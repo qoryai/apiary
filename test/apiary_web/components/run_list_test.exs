@@ -502,23 +502,29 @@ defmodule ApiaryWeb.RunListTest do
              )
     end
 
-    test "the steps after the only session are in it, with no Start session 2" do
-      # After fails at 383 s, Commit and Merge run after it; no other session starts.
+    test "After, Commit and Merge of the only session are in its Save the outputs" do
+      # After fails from 380 s, before the session's exit at 382 s; Commit, Merge and the
+      # push run after it; no other session starts.
       steps =
         preparation().steps ++
           [
-            step(11, "after", "After", 383, 1, %{state: "failed", exit_code: 1}),
-            step(12, "commit", "Commit", 385, 1),
-            step(13, "merge", "Merge", 387, 1)
+            step(11, "after", "After", 380, 1, %{state: "failed", exit_code: 1}),
+            step(12, "commit", "Commit", 383, 1),
+            step(13, "merge", "Merge", 385, 1)
           ]
 
-      html = list(preparation(%{steps: steps}), run_state: "completed")
+      push = step(3, "push", "Push proposal", 387, 2)
+      preparation = preparation(%{steps: steps, after_session: [push]})
+      html = list(preparation, run_state: "completed")
+      assert PreparationComponents.failed_outputs(preparation) == [11]
 
-      assert children(html, "prepare-machine-session-prepare") == [
-               "prepare-machine-step-2",
+      assert children(html, "prepare-machine-session-prepare") == ["prepare-machine-step-2"]
+
+      assert children(html, "prepare-machine-session-outputs-failed") == [
                "prepare-machine-step-11",
                "prepare-machine-step-12",
-               "prepare-machine-step-13"
+               "prepare-machine-step-13",
+               "prepare-machine-step-3"
              ]
 
       refute "prepare-machine-session-2" in rows(html)
@@ -736,8 +742,8 @@ defmodule ApiaryWeb.RunListTest do
     end
 
     test "the steps after session 1, before session 2's join, are in session 1" do
-      # After fails at 195 s; Commit and Merge run after it, before session 2 joins at
-      # 201 s.
+      # After fails from 195 s, before session 1's exit at 200 s; Commit and Merge run
+      # after it, before session 2 joins at 201 s.
       steps =
         two_sessions().steps ++
           [
@@ -748,8 +754,9 @@ defmodule ApiaryWeb.RunListTest do
 
       html = list(two_sessions(%{steps: steps}))
 
-      assert children(html, "prepare-machine-session-prepare") == [
-               "prepare-machine-step-2",
+      assert children(html, "prepare-machine-session-prepare") == ["prepare-machine-step-2"]
+
+      assert children(html, "prepare-machine-session-outputs-failed") == [
                "prepare-machine-step-11",
                "prepare-machine-step-12",
                "prepare-machine-step-13"

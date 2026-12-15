@@ -98,6 +98,11 @@ defmodule ApiaryWeb.PreparationComponents do
   # How long after the run ended Stop machine waits for a report, in seconds.
   @clean_up_wait_seconds 15 * 60
 
+  # The kinds of step that run after a session's agent and show under its Save the
+  # outputs, beside its pushes: the After command, and the commit and the merge of the
+  # session's work.
+  @output_kinds ~w(after commit merge)
+
   @typedoc """
   What the last row of the list shows: the starter's last report, `{:report, state, at}`;
   that a report is awaited until `due_at`, `{:waiting, due_at}`; that none came,
@@ -108,6 +113,19 @@ defmodule ApiaryWeb.PreparationComponents do
           | {:waiting, DateTime.t()}
           | :no_report
           | :stays
+
+  @doc """
+  The numbers of the failed steps that a Save the outputs shows: the pushes, and the
+  steps of the kinds after, commit and merge.
+  """
+  @spec failed_outputs(Preparation.t()) :: [pos_integer]
+  def failed_outputs(preparation) do
+    steps = Enum.filter(Map.get(preparation, :steps) || [], &(&1.kind in @output_kinds))
+
+    for %{state: "failed", number: number} <-
+          (Map.get(preparation, :after_session) || []) ++ steps,
+        do: number
+  end
 
   @doc """
   Whether a preparation has a row to show: a machine, a step with a row, a push, or an
@@ -1063,12 +1081,13 @@ defmodule ApiaryWeb.PreparationComponents do
   # Where each step of the run goes: `machine`, the steps of Prepare machine, and
   # `sessions`, one place per agent session in the order they started, each with its
   # join, its wall, the other steps between its start and the next session's, its pushes
-  # and the versions it saved. A join belongs to the first agent session that starts after it,
-  # else to a session that has not started, after the others. A wall goes to the session
-  # of the last join before it when no agent session started between the two, else to
-  # the last session that started before it. Any other step that runs after the first
-  # session's start goes to the last session that started before it, by its start, else
-  # by its exit; a push to the last session that started before it; a version to the
+  # and the versions it saved. A join belongs to the first agent session that starts
+  # after it, else to a session that has not started, after the others. A wall goes to
+  # the session of the last join before it when no agent session started between the
+  # two, else to the last session that started before it. Any other step that runs after
+  # the first session's start goes to the last session that started before it, by its
+  # start, else by its exit: an after, a commit or a merge to its pushes, any other to
+  # its steps. A push goes to the last session that started before it; a version to the
   # last that started before its time. A step or a push with no session, as on a run
   # that failed before any session started, goes to a session that has not started. The
   # `image` step of a prebuild from before, which Forager wrote in the session's join
@@ -1093,9 +1112,17 @@ defmodule ApiaryWeb.PreparationComponents do
     {machine, places, next} =
       Enum.reduce(steps, {[], places, next}, fn step, {machine, places, next} ->
         case place_of(step, places, steps, preparation[:prebuild]) do
-          :machine -> {[step | machine], places, next}
-          :next -> {machine, places, put_step(next, step)}
-          index -> {machine, update_place(places, index, &put_step(&1, step)), next}
+          :machine ->
+            {[step | machine], places, next}
+
+          :next ->
+            {machine, places, put_step(next, step)}
+
+          {:outputs, i} ->
+            {machine, update_place(places, i, &%{&1 | pushes: &1.pushes ++ [step]}), next}
+
+          index ->
+            {machine, update_place(places, index, &put_step(&1, step)), next}
         end
       end)
 
@@ -1173,6 +1200,9 @@ defmodule ApiaryWeb.PreparationComponents do
 
       # Forager writes a session's start as its join ends, so every later step of the
       # session comes after its start. A step with only its exit is placed by its exit.
+      step.kind in @output_kinds ->
+        {:outputs, started_before(places, seq).index}
+
       true ->
         started_before(places, seq).index
     end
@@ -1789,7 +1819,8 @@ defmodule ApiaryWeb.PreparationComponents do
       ticking: row.ticking,
       events: events,
       versions: place.versions,
-      children: Enum.map(place.pushes, &step_node/1)
+      children:
+        place.pushes |> Enum.sort_by(&{sequence(&1) || 0, &1.number}) |> Enum.map(&step_node/1)
     )
   end
 

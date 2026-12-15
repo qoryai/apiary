@@ -4250,15 +4250,14 @@ defmodule ApiaryWeb.RunLive.Show do
   defp resend_window(socket, _was), do: socket
 
   # Whether the page has the **Run** list (`listed?/1`); the starts of the sessions that
-  # never ran their agent, whose items are under the steps; and the pushes that failed,
-  # whose Save the outputs is then a new row, with new lists inside it.
+  # never ran their agent, whose items are under the steps; and the steps of a Save the
+  # outputs that failed (`PreparationComponents.failed_outputs/1`), whose Save the outputs
+  # is then a new row, with new lists inside it.
   defp layout(assigns) do
     preparation = assigns[:preparation] || %{}
     unrun = Map.get(preparation, :unrun) || []
 
-    failed =
-      for %{state: "failed", number: number} <- Map.get(preparation, :after_session) || [],
-          do: number
+    failed = PreparationComponents.failed_outputs(preparation)
 
     {listed?(assigns), Enum.map(unrun, & &1.sequence), failed}
   end
