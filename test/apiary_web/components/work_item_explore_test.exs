@@ -3375,9 +3375,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {by.("forge_unreachable", nil),
              "The machine could not reach acme/shop. Run Explore again."},
             {by.("harness_invalid", :workspace),
-             "The harness of Main could not be used on the machine. Whoever maintains the harness corrects it, for example a workflow whose agent cannot run unattended. Run Explore again."},
+             "The harness stopped this run. Run Explore again."},
             {by.("harness_invalid", :instance),
-             "The harness could not be used on the machine. Nothing in acme/shop needs to change. Run Explore again."}
+             "The harness stopped this run. Nothing in acme/shop needs to change. Run Explore again."}
           ] do
         r =
           run(%{

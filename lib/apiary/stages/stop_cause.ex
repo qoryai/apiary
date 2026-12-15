@@ -225,7 +225,7 @@ defmodule Apiary.Stages.StopCause do
   # round, with no note. That is a run that ended by its exit, sent no result with an
   # error and was not cancelled by a member, whose exit is the end code `harness_invalid`
   # on a harness shared with every workspace (`stopped_by/2`, place `:instance`): the run
-  # whose stop cause is "The harness could not be used on the machine." A
+  # whose stop cause is "The harness stopped this run." A
   # `harness_invalid` on the workspace's harness, which its maintainer can fix, does not
   # pause. paused?/2 is the same for `run` with its registered run `registered`, as
   # `stopped_by/2` takes it with `cancel_requested_at`; paused_all/1 is the ids of the runs
@@ -825,19 +825,13 @@ defmodule Apiary.Stages.StopCause do
          target: facts.target
        ), nil}
 
+  # Every place that shows this line also shows Run another round or Run Explore again,
+  # so it has no fix.
   defp end_code_parts("harness_invalid", :instance, _facts),
-    do: {gettext("The harness could not be used on the machine."), :nothing, nil, nil}
+    do: {gettext("The harness stopped this run."), :nothing, nil, nil}
 
-  defp end_code_parts("harness_invalid", _place, facts) do
-    corrects =
-      gettext(
-        "Whoever maintains the harness corrects it, for example a workflow whose agent cannot run unattended."
-      )
-
-    {gettext("The harness of %{workspace} could not be used on the machine.",
-       workspace: facts.workspace
-     ), nil, corrects <> " " <> gettext("Then run another round."), corrects}
-  end
+  defp end_code_parts("harness_invalid", _place, _facts),
+    do: {gettext("The harness stopped this run."), nil, nil, nil}
 
   defp not_started(:image),
     do: gettext("The agent did not start, because the machine could not pull the run's image.")

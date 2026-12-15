@@ -2997,12 +2997,10 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     example that no rule in acme/shop blocks the change, then run another round." ("Check
     that the integration for acme/shop may push to branches named qory/…, for example that
     no branch rule protects them, then run another round."); `harness_invalid`, "harness
-    could not be used", "the harness of Main could not be used on the machine.", fix
-    "Whoever maintains the harness corrects it, for example a workflow whose agent cannot
-    run unattended. Then run another round.", and for a harness shared with every
-    workspace, the one built into Qory Apiary or the Qory harness of the workspace's type,
-    "the harness could not be used on the machine. Nothing in acme/shop needs to
-    change.".
+    stopped the run", "the harness stopped this run.", with no fix, as the card already
+    shows Run another round, and for a harness shared with every workspace, the one built
+    into Qory Apiary or the Qory harness of the workspace's type, "the harness stopped
+    this run. Nothing in acme/shop needs to change.".
 
   A run that stopped with `harness_invalid` on a harness shared with every workspace
   pauses its stage: the fault is in Qory, not in the work item
@@ -3022,7 +3020,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   every other escalation, the round limit included, stay as above.
 
   A run that stopped on a fault in Qory is stored `failed` and reads Stopped wherever its
-  state shows: on its page "Stopped · harness could not be used", with no "Continues in
+  state shows: on its page "Stopped · harness stopped the run", with no "Continues in
   run", and in every list. It keeps the mark and colours of a failed run, and its page
   keeps its cause line. The runs list's Stopped filter finds it and Failed does not,
   Ended badly does not count it, the overview's days count it as stopped, not as ended
@@ -3102,7 +3100,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   the lost-run check marked for its silence; a paused run as its page reads it, "Stopped ·
   usage limit · Continues in run 15", or "Stopped · usage limit" where no run continues
   it (`ApiaryWeb.PauseWords.line/2`); a run that stopped on a fault in Qory as its header
-  reads it, "Stopped · harness could not be used"; and "Heartbeats resumed." when a quiet
+  reads it, "Stopped · harness stopped the run"; and "Heartbeats resumed." when a quiet
   run is heard again. A state stored under an older name is said as its new state.
 - **A run through a gateway** looks as any run: its Machine or pool is the machine or pool that registered it,
   and its Host the machine the runtime ran on.

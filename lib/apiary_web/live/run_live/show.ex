@@ -3912,7 +3912,7 @@ defmodule ApiaryWeb.RunLive.Show do
   end
 
   # A run that stopped on a fault in Qory is said as its header reads: its starter's
-  # outcome, else its badge's word and its reason, "Stopped · harness could not be used".
+  # outcome, else its badge's word and its reason, "Stopped · harness stopped the run".
   defp announce_change(socket, _old, %Run{qory_paused: true} = run, _was_quiet?) do
     words = [RunComponents.state_label(run.state, true) | List.wrap(reason_words(run))]
     announce(socket, outcome_sentence(run) || Enum.join(words, " · "), :now)

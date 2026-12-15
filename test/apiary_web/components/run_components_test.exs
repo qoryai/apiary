@@ -198,7 +198,7 @@ defmodule ApiaryWeb.RunComponentsTest do
             {"history_rewritten", "earlier work changed"},
             {"push_head_changed", "changed during the run"},
             {"push_refused", "target did not allow the work"},
-            {"harness_invalid", "harness could not be used"},
+            {"harness_invalid", "harness stopped the run"},
             {"outputs_invalid", "an output does not match its type"},
             {"run_api_failed", "lost contact"}
           ] do

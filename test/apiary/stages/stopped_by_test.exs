@@ -316,12 +316,11 @@ defmodule Apiary.Stages.StoppedByTest do
                 "Check that the integration for #{t} may push to branches named qory/…, for example that no branch rule protects them, then run another round."}
     end
 
-    test "a harness that could not be used: the workspace's, or the one built in", ctx do
+    test "a harness that stopped the run: the workspace's, or the one built in", ctx do
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "harness_invalid")
 
       assert point(dispatch_run, work_item) ==
-               {"The run stopped: the harness of #{ctx.scope.workspace.name} could not be used on the machine.",
-                "Whoever maintains the harness corrects it, for example a workflow whose agent cannot run unattended. Then run another round."}
+               {"The run stopped: the harness stopped this run.", nil}
 
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "harness_invalid")
 
@@ -332,7 +331,7 @@ defmodule Apiary.Stages.StoppedByTest do
         )
 
       assert point(dispatch_run, work_item) ==
-               {"The run stopped: the harness could not be used on the machine. " <>
+               {"The run stopped: the harness stopped this run. " <>
                   "Nothing in #{work_item.target_path} needs to change.", nil}
 
       # The Qory harness of the workspace's type, which a walk takes where the workspace
@@ -345,11 +344,11 @@ defmodule Apiary.Stages.StoppedByTest do
           set: [origin: :setting, stack_id: nil, document: %{"extends" => %{"stack" => "core"}}]
         )
 
-      assert {"The run stopped: the harness could not be used on the machine." <> _nothing, nil} =
+      assert {"The run stopped: the harness stopped this run." <> _nothing, nil} =
                point(dispatch_run, work_item)
     end
 
-    test "a harness shared with every workspace that could not be used pauses the stage",
+    test "a harness shared with every workspace that stopped the run pauses the stage",
          ctx do
       shared = fn dispatch_run ->
         {1, _rows} =
