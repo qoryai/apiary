@@ -3044,33 +3044,31 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   no target.
 
   Explore's tab shows these under "The run ended without a result.": the cause as a
-  sentence, then who acts as on the work item, with "An admin of Main can see the cause
-  on the page of run #128." for its admin. Its step card keeps "Attempt 1 (Run 16) ended
-  without a result.".
-  A run whose agent did not start reads, after "The run stopped:", "the agent did not
-  start, because the machine could not pull the run's image." when its first failed step
-  of the machine's side was an image step or it ended with one of Forager's image codes,
-  and "the agent did not start on the run's machine." when it was a join or a wall step.
-  On the Qory Pool, "Nothing in acme/shop needs to change." follows (none for a work item
-  with no target) and the card asks for another round. On a pool of the workspace, the
-  fix "An admin of Main can see the cause on the page of run #128." replaces "Run another
-  round.". A run that ended with `session_lost`, or that the lost-run check ended for 10
-  minutes of silence, reads "it was lost, because its machine stopped responding. Nothing
-  in acme/shop needs to change.". A run lost another way, and a run with another end,
-  keep their lines. Explore's tab shows the same causes: "The agent did not start." over
-  "The machine could not pull the run's image." or "The machine could not start the
-  agent.", and "The run was lost." over "Its machine stopped responding.", then who acts
-  as on the work item, on a pool of the workspace "An admin of Main can see the cause on
-  the page of run #128.". Its step card reads "Attempt 1 (Run 16)
-  stopped before its agent started, so Explore has no result." and "Attempt 1 (Run 16)
-  was lost when its machine stopped responding, so Explore has no result.", with "That
-  was attempt 3 of 3, the last attempt of this take in." after it on the last attempt. The
+  sentence, then who acts as on the work item, with "An admin of Main can see the cause on
+  the page of run #128." for its admin. Its step card keeps "Attempt 1 (Run 16) ended
+  without a result.". A run whose agent did not start reads, after "The run stopped:",
+  "the agent did not start, because the machine could not pull the run's image." when its
+  first failed step of the machine's side was an image step or it ended with one of
+  Forager's image codes, and "the agent did not start on the run's machine." when it was a
+  join or a wall step. On the Qory Pool, "Nothing in acme/shop needs to change." follows
+  (none for a work item with no target) and the card asks for another round. On a pool of
+  the workspace, the fix "An admin of Main can see the cause on the page of run #128."
+  replaces "Run another round.". A run that ended with `session_lost`, or that the
+  lost-run check ended for 10 minutes of silence, reads "it was lost, because its machine
+  stopped responding. Nothing in acme/shop needs to change.". A run lost another way, and
+  a run with another end, keep their lines. Explore's tab shows the same causes: "The
+  agent did not start." over "The machine could not pull the run's image." or "The machine
+  could not start the agent.", and "The run was lost." over "Its machine stopped
+  responding.", then who acts as on the work item, on a pool of the workspace "An admin of
+  Main can see the cause on the page of run #128.". Its step card reads "Attempt 1 (Run
+  16) stopped before its agent started, so Explore has no result." and "Attempt 1 (Run 16)
+  was lost when its machine stopped responding, so Explore has no result.", with "That was
+  attempt 3 of 3, the last attempt of this take in." after it on the last attempt. The
   Thread reads "Attempt 2 (Run 20) was lost when its machine stopped responding, so Build
   has no result" for such a lost run, and "Attempt 2 (Run 19) stopped before its agent
   started, so Build has no result" for a run whose agent did not start ("Explore" at
-  Explore). Any
-  other code is the run's starter's, shown as given with spaces for underscores: "no
-  longer needed".
+  Explore). Any other code is the run's starter's, shown as given with spaces for
+  underscores: "no longer needed".
   A run a pool's claim registered whose machine never started it reads its cause in
   the meta line, the rail and the preview: "No machine was made: <the starter's reason>."
   when the starter released its dispatch, "The pool did not start a machine within 10

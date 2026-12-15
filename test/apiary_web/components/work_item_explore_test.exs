@@ -3357,7 +3357,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
-    test "a run that ended with an end code: the cause, who acts, the fix" do
+    test "a run that ended with an end code: the cause, who acts" do
       by = fn code, place ->
         %{
           cause: {:end_code, code, place},
@@ -3390,6 +3390,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
         heading = "The run ended without a result (Run 12)."
         assert Enum.take(texts(html, "#work-item-explore-none p"), 2) == [heading, body]
+
+        earlier =
+          tab(work_item(%{number: 97, status: :no_result, run: r}), proposal: proposal_v(1))
+
+        assert Enum.at(texts(earlier, "#work-item-explore-none p"), 1) ==
+                 body <> " The proposal below is from an earlier round."
+
         # The step card keeps its line: it gives no cause for an end code.
         assert text(
                  card(work_item(%{number: 97, status: :no_result, run: r})),
