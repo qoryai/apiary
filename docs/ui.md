@@ -238,7 +238,7 @@ place:
   image again.
   Its title is the act's name as a question ("Run another round?"), then one line on what
   starts, with the stage the run is in first, then the pool by the name the pages show
-  ("Starts Explore on Qory Pool."): for Approve and
+  ("Starts Explore on the Qory Pool."): for Approve and
   Confirm the stage they enter, or a later one where that stage passes on; for Accept as
   it is the same stage, or the next one where the stage passes on; for Run another round,
   Request changes and Check again the same stage, unless Request changes returns the work

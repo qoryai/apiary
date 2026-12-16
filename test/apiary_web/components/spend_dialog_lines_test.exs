@@ -27,13 +27,13 @@ defmodule ApiaryWeb.SpendDialogLinesTest do
                "#{scope.workspace.name}."
   end
 
-  # The instance's pool, where it serves the workspace, by the name the pages show.
-  test "the instance's pool: Qory Pool" do
+  # The instance's pool, where it serves the workspace, in the words the pages use.
+  test "the instance's pool: the Qory Pool" do
     scope = scope_fixture()
     instance_pool_fixture(name: "pool")
 
     assert SpendDialog.test_line(scope.workspace) ==
-             "Starts a run of qory's hello example on Qory Pool."
+             "Starts a run of qory's hello example on the Qory Pool."
   end
 
   # The line of a run of a stage's workflow (`SpendDialog.run_line/2`): the stage, then

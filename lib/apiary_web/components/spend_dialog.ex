@@ -315,13 +315,13 @@ defmodule ApiaryWeb.SpendDialog do
       )
 
   # The machine a run takes: the one pool that serves the workspace's runs
-  # (`Apiary.WorkspaceSetup.serving_pools/1`), by the name the pages show
-  # (`ApiaryWeb.NodeComponents.shown_name/1`); with more than one, a machine of a pool in
-  # the workspace; with none, a machine with no pool.
+  # (`Apiary.WorkspaceSetup.serving_pools/1`), in the words the pages use in a sentence
+  # (`ApiaryWeb.NodeComponents.in_text/2`); with more than one, a machine of a pool in the
+  # workspace; with none, a machine with no pool.
   defp machine(%Workspace{} = workspace) do
     case WorkspaceSetup.serving_pools(workspace) do
       [] -> gettext("a machine")
-      [pool] -> NodeComponents.shown_name(pool)
+      [pool] -> NodeComponents.in_text(pool)
       _more -> gettext("a machine of a pool in %{workspace}", workspace: workspace.name)
     end
   end
