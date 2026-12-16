@@ -91,8 +91,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert line(view, "#spend-dialog-title") == "capture-demo?"
       assert line(view, "#spend-dialog-go") == "capture-demo"
 
-      assert line(view, "#spend-dialog-line") ==
-               "Starts Build on a machine: capture-demo. The run uses model tokens."
+      assert line(view, "#spend-dialog-line") == "Starts Build on a machine."
 
       refute render(view) =~ @accept
 
@@ -251,7 +250,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
                "The preview's booking site has no courts, so the demo shows an empty week."
              ]
 
-      assert_dialog(view, "implement-the-change", "Build", "implement-the-change")
+      assert_dialog(view, "implement-the-change", "Build")
     end
 
     test "4. the next entry has a name: Acceptance test run, in the button and the fix",
@@ -271,8 +270,8 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
                  "the 2 open findings, then pick Acceptance test run or Run another round."
              ]
 
-      # The dialog line has the stage and the workflow the run starts.
-      assert_dialog(view, "Acceptance test run", "Verify", "verify-implementation")
+      # The dialog line has the stage the run starts in.
+      assert_dialog(view, "Acceptance test run", "Verify")
     end
 
     test "4, a point stored with no count of open findings: the fix ends with Run another round",
@@ -313,7 +312,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
                "The spec does not say who gets the court when two members wait for it."
              ]
 
-      assert_dialog(view, "implement-the-change", "Build", "implement-the-change")
+      assert_dialog(view, "implement-the-change", "Build")
     end
   end
 
@@ -447,8 +446,8 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
   end
 
   # Opens the accept's dialog: its title and button read `label`, and its line has the
-  # stage of the run, `stage`, and its workflow, `workflow`.
-  defp assert_dialog(view, label, stage, workflow) do
+  # stage of the run, `stage`.
+  defp assert_dialog(view, label, stage) do
     view
     |> form("#work-item-stage-escalation-form", %{"note" => ""})
     |> render_submit(%{"how" => "accept"})
@@ -456,8 +455,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
     assert line(view, "#spend-dialog-title") == "#{label}?"
     assert line(view, "#spend-dialog-go") == label
 
-    assert line(view, "#spend-dialog-line") ==
-             "Starts #{stage} on a machine: #{workflow}. The run uses model tokens."
+    assert line(view, "#spend-dialog-line") == "Starts #{stage} on a machine."
 
     refute render(view) =~ @accept
   end

@@ -9,41 +9,42 @@ defmodule ApiaryWeb.SpendDialogLinesTest do
 
   # The pool of a run's machine in the line on what starts (`SpendDialog.test_line/1`):
   # none, one or several pools serve the workspace.
-  test "no pool: a machine; one pool: a machine of the pool; several: a machine of a pool in the workspace" do
+  test "no pool: a machine; one pool: the pool; several: a machine of a pool in the workspace" do
     scope = scope_fixture()
 
     assert SpendDialog.test_line(scope.workspace) ==
-             "Starts a run of qory's hello example on a machine. The run uses model tokens."
+             "Starts a run of qory's hello example on a machine."
 
     pool_fixture(scope, name: "build-eu")
 
     assert SpendDialog.test_line(scope.workspace) ==
-             "Starts a run of qory's hello example on a machine of build-eu. " <>
-               "The run uses model tokens."
+             "Starts a run of qory's hello example on build-eu."
 
     pool_fixture(scope, name: "build-us")
 
     assert SpendDialog.test_line(scope.workspace) ==
              "Starts a run of qory's hello example on a machine of a pool in " <>
-               "#{scope.workspace.name}. The run uses model tokens."
+               "#{scope.workspace.name}."
   end
 
-  # The line of a run of a stage's workflow (`SpendDialog.run_line/3`): the stage first,
-  # then the workflow's name from the names the page read, else its id, and the machine.
-  test "a run of a workflow: the stage, then the workflow's name and the machine" do
+  # The instance's pool, where it serves the workspace, in the words the pages use.
+  test "the instance's pool: the Qory Pool" do
+    scope = scope_fixture()
+    instance_pool_fixture(name: "pool")
+
+    assert SpendDialog.test_line(scope.workspace) ==
+             "Starts a run of qory's hello example on the Qory Pool."
+  end
+
+  # The line of a run of a stage's workflow (`SpendDialog.run_line/2`): the stage, then
+  # the machine.
+  test "a run of a workflow: the stage, then the machine" do
     scope = scope_fixture()
     pool_fixture(scope, name: "build-eu")
-    names = %{"analyze-feedback" => "Analyze feedback"}
 
-    for {workflow, shown} <- [
-          {"analyze-feedback", "Analyze feedback"},
-          {"fix-failed-checks", "fix-failed-checks"}
-        ] do
-      line = SpendDialog.run_line({:workflow, workflow, "Build"}, scope.workspace, names)
+    line = SpendDialog.run_line({:workflow, "analyze-feedback", "Build"}, scope.workspace)
 
-      assert RichText.plain_text(line) ==
-               "Starts Build on a machine of build-eu: #{shown}. The run uses model tokens."
-    end
+    assert RichText.plain_text(line) == "Starts Build on build-eu."
   end
 
   # The line of a target's Rebuild (`SpendDialog.build_line/1`): it names the workspace

@@ -209,12 +209,11 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       assert %WorkItem{state: :closed, take_in: 1} = Repo.get!(WorkItem, work_item.id)
     end
 
-    test "the footer says what starts, and that the run uses model tokens", ctx do
+    test "the footer says what starts", ctx do
       {:ok, view, _html} = live(ctx.conn, open(ctx.scope, ctx.ticket))
       view |> element("#backlog-ticket-take-in-button") |> render_click()
 
-      assert words(view, "#take-in-dialog-line") =~ ~r/^Take in starts a run .*on a machine/
-      assert words(view, "#take-in-dialog-line") =~ "The run uses model tokens."
+      assert words(view, "#take-in-dialog-line") == "Take in starts a run on a machine."
     end
 
     test "under the box, where the comment goes, in the source's words", ctx do
@@ -416,7 +415,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       assert_dialog(view, "Take in")
       refute has_element?(view, "#take-in-dialog-line")
       refute has_element?(view, "dialog#take-in-dialog[aria-describedby]")
-      refute render(view) =~ "model tokens"
+      refute render(view) =~ "starts a run on"
 
       confirm_take_in(view, "")
       assert [%WorkItem{stage_state: :waiting_inputs}] = work_items(ctx.ticket)

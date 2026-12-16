@@ -111,12 +111,7 @@ msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
-msgid "%{action} starts a run on %{machine}. The run uses model tokens."
-msgstr ""
-
-#: lib/apiary_web/components/spend_dialog.ex
-#, elixir-autogen, elixir-format
-msgid "%{action} starts a run on %{machine}: %{workflow}. The run uses model tokens."
+msgid "%{action} starts a run on %{machine}."
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
@@ -21278,12 +21273,12 @@ msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
-msgid "Starts %{stage} on %{machine}: %{workflow}. The run uses model tokens."
+msgid "Starts %{stage} on %{machine}."
 msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
-msgid "Starts a run of qory's hello example on %{machine}. The run uses model tokens."
+msgid "Starts a run of qory's hello example on %{machine}."
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -21303,7 +21298,7 @@ msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
-msgid "Starts the next run of %{stage} on %{machine}. The run uses model tokens."
+msgid "Starts the next run of %{stage} on %{machine}."
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -27330,11 +27325,6 @@ msgstr ""
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
 msgid "a machine"
-msgstr ""
-
-#: lib/apiary_web/components/spend_dialog.ex
-#, elixir-autogen, elixir-format
-msgid "a machine of %{pool}"
 msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex

@@ -1,6 +1,6 @@
 defmodule ApiaryWeb.SpendDialog do
-  # The confirmation before an action that spends: one that starts a run, which uses a
-  # machine and model tokens, or a Rebuild, after which the next run builds its image. The action's click opens a dialog over
+  # The confirmation before an action that spends: one that starts a run, which takes a
+  # machine, or a Rebuild, after which the next run builds its image. The action's click opens a dialog over
   # the page, with the action's name as a question, one line on what starts, the
   # action's fields where it has them, and Cancel and the action's name. Only the
   # confirm button acts.
@@ -39,8 +39,8 @@ defmodule ApiaryWeb.SpendDialog do
   use ApiaryWeb, :html
 
   alias Apiary.Organisations.Workspace
-  alias Apiary.Stages
   alias Apiary.WorkspaceSetup
+  alias ApiaryWeb.NodeComponents
   alias ApiaryWeb.WorkItemLive.StageComponents
 
   @note_units 2 * 2_000
@@ -265,69 +265,41 @@ defmodule ApiaryWeb.SpendDialog do
 
   ## The lines
 
-  # run_line/3 is what a run starts: `{:workflow, id, stage}` where the code knows the
-  # run's workflow, by its name in `names`, the workspace's workflow names that the page
-  # read once (`Apiary.Stages.workflow_names/1`), else its id, with the name of the stage
-  # the run is in, else `{:stage, name}`, the stage whose next run it is; on a machine of
-  # the workspace's one serving pool, by its name, or of a pool in the workspace.
+  # run_line/2 is what a run starts: `{:workflow, id, stage}` where the code knows the
+  # run's workflow, with the name of the stage the run is in, else `{:stage, name}`, the
+  # stage whose next run it is; on a machine, in the words of `machine/1`.
   @doc false
-  @spec run_line(
-          {:workflow, String.t(), String.t()} | {:stage, String.t()},
-          Workspace.t(),
-          %{String.t() => String.t()}
-        ) :: term
-  def run_line({:workflow, workflow, stage}, %Workspace{} = workspace, names) do
-    gettext("Starts %{stage} on %{machine}: %{workflow}. The run uses model tokens.",
-      stage: stage,
-      workflow: Stages.workflow_name(names, workflow),
-      machine: machine(workspace)
-    )
+  @spec run_line({:workflow, String.t(), String.t()} | {:stage, String.t()}, Workspace.t()) ::
+          term
+  def run_line({:workflow, _workflow, stage}, %Workspace{} = workspace) do
+    gettext("Starts %{stage} on %{machine}.", stage: stage, machine: machine(workspace))
   end
 
-  def run_line({:stage, stage}, %Workspace{} = workspace, _names) do
-    gettext("Starts the next run of %{stage} on %{machine}. The run uses model tokens.",
+  def run_line({:stage, stage}, %Workspace{} = workspace) do
+    gettext("Starts the next run of %{stage} on %{machine}.",
       stage: stage,
       machine: machine(workspace)
     )
   end
 
-  # take_in_line/4 is what a take in starts, said with the action's name (`action`, the
-  # confirm button's words), from what `Apiary.Stages.take_in_starts/2` reads: a run of
-  # `workflow`, by its name in `names` as `run_line/3` reads it, or a run with no workflow
-  # named for nil, on a machine, in the words of `run_line/3`; nil where the take in
-  # starts no run, so the foot has no line.
+  # take_in_line/3 is what a take in starts, said with the action's name (`action`, the
+  # confirm button's words), from what `Apiary.Stages.take_in_starts/2` reads: a run, on a
+  # machine, in the words of `run_line/2`; nil where the take in starts no run, so the
+  # foot has no line.
   @doc false
-  @spec take_in_line(
-          String.t(),
-          {:run, String.t() | nil} | :none,
-          Workspace.t(),
-          %{String.t() => String.t()}
-        ) :: term | nil
-  def take_in_line(action, {:run, workflow}, %Workspace{} = workspace, names)
-      when is_binary(workflow) do
-    gettext("%{action} starts a run on %{machine}: %{workflow}. The run uses model tokens.",
-      action: action,
-      workflow: Stages.workflow_name(names, workflow),
-      machine: machine(workspace)
-    )
+  @spec take_in_line(String.t(), {:run, String.t() | nil} | :none, Workspace.t()) ::
+          term | nil
+  def take_in_line(action, {:run, _workflow}, %Workspace{} = workspace) do
+    gettext("%{action} starts a run on %{machine}.", action: action, machine: machine(workspace))
   end
 
-  def take_in_line(action, {:run, nil}, %Workspace{} = workspace, _names) do
-    gettext("%{action} starts a run on %{machine}. The run uses model tokens.",
-      action: action,
-      machine: machine(workspace)
-    )
-  end
-
-  def take_in_line(_action, :none, %Workspace{}, _names), do: nil
+  def take_in_line(_action, :none, %Workspace{}), do: nil
 
   # test_line/1 is what the set-up's Run the test starts: a run of the harness built in.
   @doc false
   @spec test_line(Workspace.t()) :: String.t()
   def test_line(%Workspace{} = workspace) do
-    gettext("Starts a run of qory's hello example on %{machine}. The run uses model tokens.",
-      machine: machine(workspace)
-    )
+    gettext("Starts a run of qory's hello example on %{machine}.", machine: machine(workspace))
   end
 
   # build_line/1 is what a target's Rebuild asks for: in the target's workspace, the next
@@ -342,13 +314,14 @@ defmodule ApiaryWeb.SpendDialog do
         workspace: name
       )
 
-  # The machine a run takes: of the one pool that serves the workspace's runs
-  # (`Apiary.WorkspaceSetup.serving_pools/1`), by its name; with more than one, of a pool
-  # in the workspace; with none, a machine with no pool.
+  # The machine a run takes: the one pool that serves the workspace's runs
+  # (`Apiary.WorkspaceSetup.serving_pools/1`), in the words the pages use in a sentence
+  # (`ApiaryWeb.NodeComponents.in_text/2`); with more than one, a machine of a pool in the
+  # workspace; with none, a machine with no pool.
   defp machine(%Workspace{} = workspace) do
     case WorkspaceSetup.serving_pools(workspace) do
       [] -> gettext("a machine")
-      [%{name: name}] when is_binary(name) -> gettext("a machine of %{pool}", pool: name)
+      [pool] -> NodeComponents.in_text(pool)
       _more -> gettext("a machine of a pool in %{workspace}", workspace: workspace.name)
     end
   end

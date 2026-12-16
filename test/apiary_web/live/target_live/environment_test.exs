@@ -762,7 +762,6 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
                "In #{scope.workspace.name}, the next run on each machine architecture builds the image again first."
              )
 
-      refute has_element?(view, "#spend-dialog-line", "model tokens")
       assert %Record{stale_at: nil} = Environments.fetch(shop.id, "amd64")
       view |> element("#spend-dialog-cancel") |> render_click()
       refute has_element?(view, "#spend-dialog")

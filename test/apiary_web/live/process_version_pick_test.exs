@@ -82,11 +82,11 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
 
     assert has_element?(view, "#{@field} option[selected]", "Current")
     assert has_element?(view, "#{@field} option", "Trial #{trial.number}")
-    assert has_element?(view, "#spend-dialog-line", "Analyze request")
+    assert has_element?(view, "#spend-dialog-line", "Starts Explore on ")
 
     pick(view, @dialog, "#{trial.number}")
     assert has_element?(view, "#{@field} option[selected]", "Trial #{trial.number}")
-    assert has_element?(view, "#spend-dialog-line", "look-closer")
+    assert has_element?(view, "#spend-dialog-line", "Starts Explore on ")
 
     view |> form(@dialog) |> render_submit()
     run = newest_run(work_item)
@@ -113,7 +113,7 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
     refute has_element?(view, "#spend-dialog-line")
 
     pick(view, @dialog, "#{trial.number}")
-    assert has_element?(view, "#spend-dialog-line", "look-closer")
+    assert has_element?(view, "#spend-dialog-line", "Starts Shape on ")
 
     view |> form(@dialog) |> render_submit()
     run = newest_run(work_item)
@@ -220,7 +220,7 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
     assert has_element?(view, "#{@take_in} #{@field} option[selected]", "Current")
 
     pick(view, @take_in, "#{trial.number}")
-    assert render(view) =~ "look-closer"
+    assert has_element?(view, "#{@take_in} #{@field} option[selected]", "Trial #{trial.number}")
 
     view |> form(@take_in) |> render_submit()
     work_item = Repo.get_by!(WorkItem, external_ref: ticket.external_ref)

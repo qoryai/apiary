@@ -3597,7 +3597,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
 
       # No pool serves the workspace: the line has no pool.
       assert words(lv, "#spend-dialog-line") ==
-               "Starts a run of qory's hello example on a machine. The run uses model tokens."
+               "Starts a run of qory's hello example on a machine."
 
       refute Repo.exists?(WorkItem)
       lv |> element("#spend-dialog-cancel") |> render_click()
