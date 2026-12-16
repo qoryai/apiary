@@ -7,6 +7,7 @@ defmodule ApiaryWeb.ActivityWorkItemMovesTest do
   use Apiary.DataCase, async: true
 
   import Ecto.Query
+  import Apiary.DeliveryFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
 
@@ -97,6 +98,44 @@ defmodule ApiaryWeb.ActivityWorkItemMovesTest do
 
     # Only a take in's entries are looked up.
     assert Audit.names(scope, [%{taken_in | action: "work_item.close"}]).item_nouns == %{}
+  end
+
+  test "a take in of a change request names it with its integration's word" do
+    %{scope: scope} = sign_up_fixture()
+    connection = ticket_connection_fixture(scope)
+    source_collection_fixture(scope, connection, %{external_ref: "R_shop"})
+
+    work_item =
+      source_work_item_fixture(
+        scope,
+        seen_change_request_fixture(scope.organisation.id,
+          adapter_id: connection.adapter_id,
+          collection: "R_shop"
+        )
+      )
+
+    taken_in = entry(:"work_item.take_in", %{"take_in" => 1}, work_item.id)
+    read = fn -> Audit.names(scope, [taken_in]) end
+    sentence = &Core.sentence(:"work_item.take_in", &1, &2)
+
+    # An integration with no word for one has the general word, and no ticket's.
+    assert sentence.(taken_in, read.()) == "Took in a change request"
+
+    Repo.update_all(from(n in Apiary.Nodes.Node, where: n.id == ^connection.adapter_id),
+      set: [
+        item_noun_one: "issue",
+        item_noun_other: "issues",
+        change_kinds: ["pull-request"],
+        change_nouns: %{"pull-request" => %{"one" => "pull request", "other" => "pull requests"}}
+      ]
+    )
+
+    names = read.()
+    assert names.item_nouns == %{}
+    assert sentence.(taken_in, names) == "Took in a pull request"
+
+    again = %{taken_in | details: %{"again" => true, "take_in" => 2}}
+    assert sentence.(again, names) == "Took a work item in again"
   end
 
   test "a take in of a test is a test run, with no items of a source" do

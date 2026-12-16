@@ -60,6 +60,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       Apiary.WorkItems.WorkItem
       |> Repo.get!(dispatch_run.work_item_id)
       |> Repo.preload(:workspace)
+      |> Apiary.Stages.at_row()
 
     %{
       scope: scope,
@@ -80,7 +81,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       run: fixture.run,
       key: fixture.secrets_key,
       dispatch_run: dispatch_run,
-      work_item: Repo.get!(WorkItem, dispatch_run.work_item_id)
+      work_item: Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
     }
   end
 
@@ -146,16 +147,13 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
   # The work item placed in Explore, its first round running, as the stage runner places
   # it.
   defp place!(ctx) do
-    {1, _rows} =
-      Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-        set: [
-          stage_id: @explore,
-          stage_state: :running,
-          stage_round: 1,
-          stage_entry: 0,
-          stage_workflow: "explore-a-ticket"
-        ]
-      )
+    Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+      stage_id: @explore,
+      stage_state: :running,
+      stage_round: 1,
+      stage_entry: 0,
+      stage_workflow: "explore-a-ticket"
+    )
   end
 
   # The run claimed on the process version `version`, which it reads its stage in.
@@ -167,7 +165,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
   end
 
   defp decide!(ctx, kind, fields) do
-    work_item = Repo.get!(WorkItem, ctx.work_item.id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
 
     Repo.insert!(
       struct!(
@@ -456,19 +454,16 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       on_version!(ctx, version)
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [
-            stage_id: shape,
-            stage_state: :at_gate,
-            stage_round: 0,
-            stage_entry: 0,
-            stage_workflow: "",
-            stage_entered_at: DateTime.utc_now()
-          ]
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+        stage_id: shape,
+        stage_state: :at_gate,
+        stage_round: 0,
+        stage_entry: 0,
+        stage_workflow: "",
+        stage_entered_at: DateTime.utc_now()
+      )
 
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
 
       assert [] =
                json_response(read(ctx, "/work-item"), 200)["inputs"] |> Enum.filter(& &1["from"])
@@ -540,22 +535,24 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       on_version!(ctx, version)
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [
-            stage_id: build,
-            stage_state: :running,
-            stage_round: 1,
-            stage_entry: 0,
-            stage_workflow: "",
-            stage_entered_at: DateTime.utc_now()
-          ]
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+        stage_id: build,
+        stage_state: :running,
+        stage_round: 1,
+        stage_entry: 0,
+        stage_workflow: "",
+        stage_entered_at: DateTime.utc_now()
+      )
 
       # The run of Verify that ended and returned the work item to Build.
       {1, _rows} =
         Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
-          set: [stage_id: verify, returned_to: build, returned_at: DateTime.utc_now()]
+          set: [
+            stage_id: verify,
+            returned_to: build,
+            returned_entry: 0,
+            returned_at: DateTime.utc_now()
+          ]
         )
 
       conn = read(ctx, "/work-item")
@@ -582,9 +579,104 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["notes"] == []
     end
 
+    test "lists, after a return and then a go-back, the go-back's verdict, then Verify's " <>
+           "verdict and verification",
+         ctx do
+      build = "st_6ns22c4pav"
+      verify = "st_m1mqbeywdg"
+      people = %{"inputs" => [], "sequence" => [], "outputs" => []}
+      gate = %{"kind" => "person", "approvers" => "members"}
+
+      stages = [
+        Map.merge(people, %{"id" => @explore, "name" => "Explore", "gate" => gate}),
+        Map.merge(people, %{"id" => build, "name" => "Build", "gate" => gate}),
+        Map.merge(people, %{"id" => verify, "name" => "Verify", "gate" => gate})
+      ]
+
+      document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
+      {:ok, _version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+      now = DateTime.utc_now()
+
+      # The run of Verify that returned the work item to Build first.
+      verifying =
+        Repo.insert!(%DispatchRun{
+          organisation_id: ctx.dispatch_run.organisation_id,
+          workspace_id: ctx.dispatch_run.workspace_id,
+          work_item_id: ctx.work_item.id,
+          run_id: Ecto.UUID.generate(),
+          step: ctx.dispatch_run.step,
+          take_in: ctx.dispatch_run.take_in,
+          attempt: ctx.dispatch_run.attempt + 1,
+          of: ctx.dispatch_run.of + 1,
+          stage_id: verify,
+          returned_to: build,
+          returned_entry: 0,
+          returned_at: DateTime.add(now, -60, :second),
+          queued_at: Apiary.Dispatches.now()
+        })
+
+      verification =
+        store!(
+          %{ctx | dispatch_run: verifying},
+          "verification",
+          [
+            file(
+              "verification.json",
+              "application/json",
+              Jason.encode!(Apiary.StagesFixtures.verification_document())
+            )
+          ],
+          stage_id: verify
+        )
+
+      {:ok, verdict} =
+        Apiary.Stages.Artifacts.push_json(
+          {:run, verifying},
+          ctx.work_item,
+          "verdict",
+          %{"verdict" => "changes-requested"},
+          stage_id: verify
+        )
+
+      # The run of Build that went back to Build after it.
+      {:ok, go_back} =
+        Apiary.Stages.Artifacts.push_json(
+          {:run, ctx.dispatch_run},
+          ctx.work_item,
+          "verdict",
+          %{"verdict" => "changes-requested"},
+          stage_id: build
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [stage_id: build, returned_to: build, returned_entry: 0, returned_at: now]
+        )
+
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+        stage_id: build,
+        stage_state: :running,
+        stage_round: 1,
+        stage_entry: 0,
+        stage_entered_at: now
+      )
+
+      body = json_response(read(ctx, "/work-item"), 200)
+
+      assert [
+               %{"type" => "verdict", "required" => false, "from" => "return"} = newer,
+               %{"type" => "verdict", "required" => false, "from" => "return"} = older,
+               %{"type" => "verification", "required" => false, "from" => "return"} = checked
+             ] = body["inputs"]
+
+      assert newer["version"]["id"] == go_back.public_id
+      assert older["version"]["id"] == verdict.public_id
+      assert checked["version"]["id"] == verification.public_id
+    end
+
     test "leaves out the move that resolved an escalation, and lists the escalation", ctx do
       place!(ctx)
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
       now = DateTime.utc_now()
 
       escalation =
@@ -620,7 +712,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     test "lists an escalation a member accepted, with resolution accepted, with its note or none",
          ctx do
       place!(ctx)
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
 
       accepted = fn note, at ->
         Repo.insert!(%Apiary.Stages.Escalation{
@@ -698,19 +790,16 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       on_version!(ctx, version)
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [
-            stage_id: build,
-            stage_state: :escalated,
-            stage_round: 1,
-            stage_entry: 0,
-            stage_workflow: "",
-            stage_entered_at: DateTime.utc_now()
-          ]
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+        stage_id: build,
+        stage_state: :escalated,
+        stage_round: 1,
+        stage_entry: 0,
+        stage_workflow: "",
+        stage_entered_at: DateTime.utc_now()
+      )
 
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
       decide!(ctx, :approve, track: "fast-track", take_in: work_item.take_in)
       now = DateTime.utc_now()
 
@@ -762,16 +851,13 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       on_version!(ctx, version)
 
       slug = fn stage_id ->
-        {1, _rows} =
-          Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-            set: [
-              stage_id: stage_id,
-              stage_state: :at_gate,
-              stage_round: 0,
-              stage_entry: 0,
-              stage_workflow: ""
-            ]
-          )
+        Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+          stage_id: stage_id,
+          stage_state: :at_gate,
+          stage_round: 0,
+          stage_entry: 0,
+          stage_workflow: ""
+        )
 
         json_response(read(ctx, "/work-item"), 200)["stage"]["slug"]
       end
@@ -806,16 +892,13 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     end
 
     test "a work item the stage runner has not placed has the run's stage id alone", ctx do
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [
-            stage_id: nil,
-            stage_state: nil,
-            stage_round: nil,
-            stage_entry: nil,
-            stage_workflow: nil
-          ]
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+        stage_id: nil,
+        stage_state: nil,
+        stage_round: nil,
+        stage_entry: nil,
+        stage_workflow: nil
+      )
 
       body = json_response(read(ctx, "/work-item"), 200)
 
@@ -842,7 +925,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       scope = with_domain(scope, "example")
       fixture = sealed_run_fixture(scope, work_item: %{target_system: nil, target_path: nil})
       dispatch_run = Repo.get!(DispatchRun, fixture.run.dispatch_run_id)
-      work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
       # A run's repository is its work item's target: `ctx`'s has one, this run none.
       assert {ctx.work_item.target_system, ctx.work_item.target_path} ==
                {"forge.example.com", "acme/shop"}
@@ -852,10 +935,12 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       document = Apiary.Processes.version_for(work_item).document
       [stage | _later] = document["stages"]
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_id: stage["id"], stage_state: :running, stage_round: 1, stage_entry: 0]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id,
+        stage_id: stage["id"],
+        stage_state: :running,
+        stage_round: 1,
+        stage_entry: 0
+      )
 
       conn = read(%{run: fixture.run, key: fixture.secrets_key}, "/work-item")
       body = json_response(conn, 200)
@@ -906,7 +991,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
         )
 
       second = decide!(ctx, :move, note: "Back to Explore.")
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
 
       check =
         Repo.insert!(%Check{
@@ -971,7 +1056,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
         )
 
       move = decide!(ctx, :move, note: "Back to Explore.", inserted_at: time.(2))
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
 
       Repo.insert!(%Apiary.Stages.Escalation{
         organisation_id: work_item.organisation_id,
@@ -1029,7 +1114,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       # Explore's request and failed check, then Explore's approval.
       decide!(ctx, :request_changes, note: "Add the empty cart.", inserted_at: time.(1))
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
 
       Repo.insert!(%Check{
         organisation_id: work_item.organisation_id,
@@ -1720,6 +1805,18 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       refute Map.has_key?(writer, "workflow")
     end
 
+    test "has the kind alone in the writer of a version Qory Apiary wrote", ctx do
+      place!(ctx)
+      file = %{filename: "change-description.md", content_type: "text/markdown", binary: "# A"}
+
+      {:ok, _version} =
+        Apiary.Artifacts.push(:apiary, ctx.work_item, "change-description", [file])
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      assert [%{"writer" => %{"kind" => "apiary"} = writer}] = artifact["versions"]
+      assert map_size(writer) == 1
+    end
+
     # A run of the work item after `ctx`'s that continues it, as a run that continues a
     # paused run (`Apiary.Dispatches.requeue_for_pause/3`), with no harness walk.
     defp continuing_run!(ctx) do
@@ -2049,10 +2146,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
         )
       end
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [stage_id: "st_p9w5cvh311"]
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id, stage_id: "st_p9w5cvh311")
 
       by_type = fn ->
         body = json_response(read(ctx, "/artifacts"), 200)
@@ -3106,16 +3200,13 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
           set: [stage_id: nil, workflow: nil, step: "workflow"]
         )
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [
-            stage_id: nil,
-            stage_state: nil,
-            stage_round: nil,
-            stage_entry: nil,
-            stage_workflow: nil
-          ]
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+        stage_id: nil,
+        stage_state: nil,
+        stage_round: nil,
+        stage_entry: nil,
+        stage_workflow: nil
+      )
 
       refute Apiary.Artifacts.exists?(ctx.work_item, @explore, "proposal")
 
@@ -3419,6 +3510,20 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
       assert [%{"number" => 1, "withdrawn" => false}] = artifact["versions"]
+    end
+
+    test "a push and a withdrawal of a type only Qory Apiary writes are 400", ctx do
+      file = {"change-description.md", "text/markdown", "# A"}
+
+      for body <- [
+            push_body("change-description", [file]),
+            withdrawal("change-description", "main")
+          ] do
+        assert json_response(write(ctx, "/artifacts", body), 400) ==
+                 %{"error" => "invalid_request", "names" => ["type"]}
+      end
+
+      assert RunApiStubs.pushed() == []
     end
 
     test "takes files as an empty list, and withdraw only as true, false or null", ctx do
@@ -3727,7 +3832,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       # The run that pushed it is now registered with a target of another adapter, with
       # the same collection ref.
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
       other = Apiary.WorkItemsFixtures.work_item_fixture(ctx.scope)
       assert other.adapter_id != work_item.adapter_id
 
@@ -4254,7 +4359,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
         "software"
         |> Apiary.Processes.default_document()
         |> Map.put("tracks", @tracks)
-        |> ApiaryWeb.StagesLive.Draft.update_stage(@explore, fn stage ->
+        |> Apiary.StagesFixtures.update_stage(@explore, fn stage ->
           %{stage | "gate" => Map.put(stage["gate"], "tracks", ids)}
         end)
 
@@ -4344,6 +4449,56 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert write(ctx, "/artifacts", push_body("verdict", [file.(offered)])).status == 201
     end
 
+    @stage_message "Leave stage out of the verdict: only the run that picks where a work item starts sends one."
+
+    test "a stage is 422 invalid_artifact for stage, on POST verdict and POST artifacts", ctx do
+      stage_id = Apiary.Stages.at_row(Apiary.Repo.reload!(ctx.work_item)).stage_id
+      verdict = %{"verdict" => "passed", "stage" => %{"id" => stage_id, "reason" => "Ready."}}
+
+      conn = write(ctx, "/verdict", verdict)
+
+      assert json_response(conn, 422) == %{
+               "error" => "invalid_artifact",
+               "names" => ["stage"],
+               "message" => @stage_message
+             }
+
+      file = {"verdict.json", "application/json", Jason.encode!(verdict)}
+      conn = write(ctx, "/artifacts", push_body("verdict", [file]))
+
+      assert json_response(conn, 422) == %{
+               "error" => "invalid_artifact",
+               "names" => ["stage"],
+               "message" => @stage_message
+             }
+
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "a stage beside changes-requested is the schema's to refuse, at files[0]", ctx do
+      stage = %{"id" => "st_0000000001", "reason" => "Ready."}
+      conn = write(ctx, "/verdict", %{"verdict" => "changes-requested", "stage" => stage})
+      assert %{"error" => "invalid_artifact", "names" => ["files[0]"]} = json_response(conn, 422)
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "a point with a tag character is 422 at files[0], and one with a joiner is stored",
+         ctx do
+      body = fn text ->
+        %{
+          "verdict" => "changes-requested",
+          "points" => [%{"text" => text, "action" => "run_again"}]
+        }
+      end
+
+      conn = write(ctx, "/verdict", body.("The flag \u{E0067} is in the title."))
+      assert %{"error" => "invalid_artifact", "names" => ["files[0]"]} = json_response(conn, 422)
+      assert RunApiStubs.pushed() == []
+
+      assert write(ctx, "/verdict", body.("The emoji \u{1F468}\u200D\u{1F469} is cut.")).status ==
+               201
+    end
+
     test "a track the schema refuses is the schema's, with no id echoed", ctx do
       offering!(ctx, ["standard"])
       long = String.duplicate("a", 5_000)
@@ -4379,6 +4534,13 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     test "a null track is no track, and is stored without the member", ctx do
       offering!(ctx, ["standard"])
       assert write(ctx, "/verdict", %{"verdict" => "passed", "track" => nil}).status == 201
+      [version] = RunApiStubs.pushed()
+      assert [%{content: content}] = version.files
+      assert Jason.decode!(content) == %{"verdict" => "passed"}
+    end
+
+    test "a null stage is no stage, and is stored without the member", ctx do
+      assert write(ctx, "/verdict", %{"verdict" => "passed", "stage" => nil}).status == 201
       [version] = RunApiStubs.pushed()
       assert [%{content: content}] = version.files
       assert Jason.decode!(content) == %{"verdict" => "passed"}
@@ -4832,10 +4994,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       on_version!(ctx, version)
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [stage_id: stage_id] ++ placed
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id, [stage_id: stage_id] ++ placed)
 
       json_response(read(ctx, "/work-item"), 200)["stage"]["criteria_locked"]
     end
@@ -4846,9 +5005,10 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       _current = process!(ctx, Enum.reverse(stages))
 
       listed = fn work_item_fields, version_id ->
-        {1, _rows} =
-          Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-            set: [updated_at: DateTime.utc_now()] ++ work_item_fields
+        :ok =
+          Apiary.StagesFixtures.update_work_item!(
+            ctx.work_item.id,
+            [updated_at: DateTime.utc_now()] ++ work_item_fields
           )
 
         {1, _rows} =
@@ -4904,6 +5064,25 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert criteria_locked(ctx, current, @build) == false
     end
 
+    test "in a v2 file, stages, stage.slug and stage.criteria_locked read its processes' stages",
+         ctx do
+      process!(ctx, [
+        {@explore, "Explore", ["proposal"]},
+        {@shape, "Shape", ["acceptance-criteria"]},
+        {@build, "Build", ["screenshot"]}
+      ])
+
+      %{"stages" => [%{"id" => fix}]} =
+        Apiary.StagesFixtures.fix_process_fixture(ctx.work_item_workspace)
+
+      version = Apiary.Processes.current(ctx.work_item_workspace)
+      assert criteria_locked(ctx, version, @build) == true
+
+      body = json_response(read(ctx, "/work-item"), 200)
+      assert body["stages"] == [@explore, @shape, @build, fix]
+      assert body["stage"]["slug"] == "build"
+    end
+
     test "is false for a work item in no stage", ctx do
       stages = [{@explore, "Explore", ["acceptance-criteria"]}, {@build, "Build", []}]
       assert criteria_locked(ctx, process!(ctx, stages), nil) == false
@@ -4927,6 +5106,261 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       version = process!(ctx, stages)
       assert criteria_locked(ctx, version, @explore) == false
       assert criteria_locked(ctx, version, @build) == false
+    end
+  end
+
+  describe "GET work-item verdict.workflow, verdict.draft_version and verdict.stage" do
+    defp verdict_version!(ctx, changes) do
+      assert write(ctx, "/verdict", %{"verdict" => "passed"}).status == 201
+      [pushed] = RunApiStubs.pushed()
+      Repo.update_all(from(v in Version, where: v.public_id == ^pushed.public_id), set: changes)
+      pushed
+    end
+
+    defp served_verdict(ctx), do: json_response(read(ctx, "/work-item"), 200)["verdict"]
+
+    test "a version with none of them has none of the members", ctx do
+      pushed = verdict_version!(ctx, workflow: nil, draft_version: nil, stage_id: nil)
+
+      assert served_verdict(ctx) == %{
+               "verdict" => "passed",
+               "points" => nil,
+               "version" => %{"id" => pushed.public_id, "number" => 1}
+             }
+    end
+
+    test "a version with a workflow alone has workflow", ctx do
+      verdict_version!(ctx, workflow: "review-changes", draft_version: nil)
+      verdict = served_verdict(ctx)
+      assert verdict["workflow"] == "review-changes"
+      refute Map.has_key?(verdict, "draft_version")
+    end
+
+    test "a version with a draft version alone has draft_version", ctx do
+      verdict_version!(ctx, workflow: nil, draft_version: "0123abc")
+      verdict = served_verdict(ctx)
+      assert verdict["draft_version"] == "0123abc"
+      refute Map.has_key?(verdict, "workflow")
+    end
+
+    test "a version with all has them after version", ctx do
+      verdict_version!(ctx, workflow: "review-changes", draft_version: "0123abc")
+      conn = read(ctx, "/work-item")
+      ordered = Jason.decode!(conn.resp_body, objects: :ordered_objects)
+
+      assert Enum.map(ordered["verdict"].values, &elem(&1, 0)) ==
+               ~w(verdict points version workflow draft_version stage)
+
+      assert %{"workflow" => "review-changes", "draft_version" => "0123abc"} =
+               json_response(conn, 200)["verdict"]
+    end
+  end
+
+  describe "GET work-item event notes" do
+    alias Apiary.Facts.Fact
+
+    defp event_change_request!(ctx, attrs \\ []) do
+      Apiary.DeliveryFixtures.change_request_fixture(
+        ctx.work_item,
+        [adapter_id: ctx.work_item.adapter_id] ++ attrs
+      )
+    end
+
+    defp event_fact!(change_request, kind, attrs \\ []) do
+      Repo.insert!(
+        struct!(
+          %Fact{
+            organisation_id: change_request.organisation_id,
+            workspace_id: change_request.workspace_id,
+            adapter_id: change_request.adapter_id,
+            change_request_id: change_request.id,
+            work_item_id: change_request.work_item_id,
+            kind: kind,
+            key: "9a8b7c6d5e4f",
+            state: :open,
+            summary: "The change has conflicts with main.",
+            reported_at: ~U[2026-12-01 09:30:00.123456Z]
+          },
+          attrs
+        )
+      )
+    end
+
+    # The processes `entries` besides the work item's (`Apiary.StagesFixtures.starts_fixture/3`).
+    defp starts!(ctx, entries) do
+      workspace = Repo.get!(Apiary.Organisations.Workspace, ctx.work_item.workspace_id)
+      Apiary.StagesFixtures.starts_fixture(workspace, entries)
+    end
+
+    defp event_kinds!(ctx, event_kinds) do
+      {1, _rows} =
+        Repo.update_all(
+          from(n in Apiary.Nodes.Node, where: n.id == ^ctx.work_item.adapter_id),
+          set: [event_kinds: event_kinds]
+        )
+    end
+
+    defp work_item_answer(ctx), do: json_response(read(ctx, "/work-item"), 200)
+
+    test "no change request, or no open record: no event note, and the same answer", ctx do
+      assert write(ctx, "/verdict", %{"verdict" => "passed"}).status == 201
+
+      starts!(ctx, [
+        %{"id" => "fix-checks", "workflow" => "fix-checks", "when" => %{"event" => "x.y"}}
+      ])
+
+      before = read(ctx, "/work-item").resp_body
+      assert Jason.decode!(before)["notes"] == []
+
+      change_request = event_change_request!(ctx)
+      event_fact!(change_request, "change.conflicted", state: :cleared)
+      assert read(ctx, "/work-item").resp_body == before
+    end
+
+    test "each of the three kinds has a note, with id and by null", ctx do
+      event_kinds!(ctx, [%{"kind" => "change.checks_failed", "label" => "Checks failed"}])
+      change_request = event_change_request!(ctx)
+
+      event_fact!(change_request, "change.conflicted", key: "k1")
+
+      event_fact!(change_request, "change.out_of_date",
+        key: "k2",
+        summary: "The change is behind main.",
+        reported_at: ~U[2026-12-01 09:31:00.000000Z]
+      )
+
+      event_fact!(change_request, "change.checks_failed",
+        key: "k3",
+        summary: "2 checks failed.",
+        reported_at: ~U[2026-12-01 09:32:00.000000Z]
+      )
+
+      conn = read(ctx, "/work-item")
+
+      assert json_response(conn, 200)["notes"] == [
+               %{
+                 "id" => nil,
+                 "kind" => "event",
+                 "stage_id" => nil,
+                 "by" => nil,
+                 "note" => "The change has conflicts with main.",
+                 "at" => "2026-12-01T09:30:00Z",
+                 "event" => %{"kind" => "change.conflicted", "key" => "k1", "label" => nil}
+               },
+               %{
+                 "id" => nil,
+                 "kind" => "event",
+                 "stage_id" => nil,
+                 "by" => nil,
+                 "note" => "The change is behind main.",
+                 "at" => "2026-12-01T09:31:00Z",
+                 "event" => %{"kind" => "change.out_of_date", "key" => "k2", "label" => nil}
+               },
+               %{
+                 "id" => nil,
+                 "kind" => "event",
+                 "stage_id" => nil,
+                 "by" => nil,
+                 "note" => "2 checks failed.",
+                 "at" => "2026-12-01T09:32:00Z",
+                 "event" => %{
+                   "kind" => "change.checks_failed",
+                   "key" => "k3",
+                   "label" => "Checks failed"
+                 }
+               }
+             ]
+
+      [note | _] = Jason.decode!(conn.resp_body, objects: :ordered_objects)["notes"]
+      assert Enum.map(note.values, &elem(&1, 0)) == ~w(id kind stage_id by note at event)
+      assert Enum.map(note["event"].values, &elem(&1, 0)) == ~w(kind key label)
+    end
+
+    test "a member's comment has no note", ctx do
+      starts!(ctx, [
+        %{
+          "id" => "triage-review",
+          "workflow" => "triage-review",
+          "when" => %{"event" => "change.review_commented"}
+        }
+      ])
+
+      event_fact!(event_change_request!(ctx), "change.review_commented")
+      assert work_item_answer(ctx)["notes"] == []
+    end
+
+    test "a comment that a member ran another round on is a comment note, with no event note",
+         ctx do
+      fact =
+        event_fact!(event_change_request!(ctx), "change.review_commented",
+          comment_author_name: "Riley Example",
+          comment_text: "Round the tax too.",
+          comment_url: "https://example.com/pull/7#comment-1"
+        )
+
+      :ok =
+        Apiary.Facts.Comments.mark(fact, nil, ~U[2026-12-01 10:00:00.000000Z], ctx.work_item.id)
+
+      assert [
+               %{
+                 "id" => nil,
+                 "kind" => "comment",
+                 "stage_id" => nil,
+                 "by" => %{"name" => "Riley Example"},
+                 "note" => "Round the tax too.",
+                 "at" => "2026-12-01T10:00:00Z"
+               }
+             ] = work_item_answer(ctx)["notes"]
+    end
+
+    test "another kind has a note only when a process starts on it", ctx do
+      change_request = event_change_request!(ctx)
+      event_fact!(change_request, "change.labelled", key: "k1")
+      event_fact!(change_request, "change.renamed", key: "k2")
+      assert work_item_answer(ctx)["notes"] == []
+
+      starts!(ctx, [
+        %{
+          "id" => "sort-labels",
+          "workflow" => "sort-labels",
+          "when" => %{"event" => "change.labelled"}
+        }
+      ])
+
+      assert [%{"kind" => "event", "event" => %{"kind" => "change.labelled", "key" => "k1"}}] =
+               work_item_answer(ctx)["notes"]
+    end
+
+    test "a change request that the run names has its notes, in that run alone", ctx do
+      seen =
+        Apiary.DeliveryFixtures.seen_change_request_fixture(ctx.work_item.organisation_id,
+          adapter_id: ctx.work_item.adapter_id,
+          write_path: "fix-total"
+        )
+
+      event_fact!(seen, "change.checks_failed", key: "k1", work_item_id: nil, workspace_id: nil)
+      assert work_item_answer(ctx)["notes"] == []
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [named_change_request_id: seen.id]
+        )
+
+      assert [%{"kind" => "event", "event" => %{"kind" => "change.checks_failed", "key" => "k1"}}] =
+               work_item_answer(ctx)["notes"]
+    end
+
+    test "the event notes follow the notes of people", ctx do
+      place!(ctx)
+
+      event_fact!(event_change_request!(ctx), "change.conflicted",
+        reported_at: ~U[2020-01-01 00:00:00.000000Z]
+      )
+
+      decide!(ctx, :request_changes, note: "Add the empty cart.")
+
+      assert [%{"kind" => "request_changes"}, %{"kind" => "event"}] =
+               work_item_answer(ctx)["notes"]
     end
   end
 end

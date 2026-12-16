@@ -44,7 +44,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   alias Apiary.Dispatches.{DispatchRun, Pause}
   alias Apiary.Runs.{Cancel, Run}
   alias Apiary.Stages.{Approvers, Points}
-  alias Apiary.WorkItems.{ExploreView, WorkItem}
+  alias Apiary.WorkItems.{ExploreView, WorkItem, WorkItemProcess}
   alias ApiaryWeb.{People, RunPaths}
   alias ApiaryWeb.WorkItemLive.{GateChanges, StageComponents, View}
 
@@ -83,13 +83,81 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # (`Apiary.Artifacts.withdrawn?/1`), and what the reader may do; nil for a work item the
   # stage runner has not placed. With `proposal: true`, the work item waits at Explore's
   # Confirm gate and the page reads the track the runs proposed (`proposed`); with none,
-  # `proposed` is nil and no verdict is read.
+  # `proposed` is nil and no verdict is read. `seen` is when the reader last saw the gate
+  # asking (`Apiary.Stages.gate_mark/2`), nil for never.
   @spec page(Scope.t(), struct, keyword) :: map | nil
   def page(scope, row, opts \\ []) do
     case Stages.status(row, scope) do
       nil -> nil
       status -> page(scope, row, status, opts)
     end
+  end
+
+  @doc false
+  # start/2 is what the work item page draws of `row` while it is in no stage at the start
+  # of its take in (`Apiary.Stages.start_run/3`): a live work item taken in from a change
+  # request by a start run, in no stage; nil for any other. It has the stages of the
+  # version it is in (`Apiary.Processes.version_for/1`), none of them reached (`stages`,
+  # as `page/2` has them), what the Executions tab reads (`document`, and no current
+  # `stage`, runs or skips), the start run's `workflow` and the `name` the page shows for
+  # it (`Apiary.Stages.workflow_name/2`), and, once that run ended with no stage picked,
+  # why (`points`, `Apiary.Stages.start_points/1`) and the stages the reader may start the
+  # work at (`picks`, `%{id:, name:}`, `Apiary.Stages.start_stages/1`; [] for a reader who
+  # may not take a work item in).
+  @spec start(Scope.t(), struct) :: map | nil
+  def start(scope, %WorkItem{source_change_request_id: source, stage_id: nil} = row)
+      when is_binary(source) do
+    if row.state == :exploring and Stages.taken_in_by_start_run?(row), do: started(scope, row)
+  end
+
+  def start(_scope, _row), do: nil
+
+  defp started(scope, row) do
+    version = Processes.version_for(row)
+    document = version.document
+    all = Enum.map(document_stages(document), &stage_map/1)
+    points = Stages.start_points(row)
+    workflow = start_workflow(row)
+
+    picks =
+      if points && Access.can?(scope, :"work_item.take_in", scope.workspace),
+        do: for(id <- Stages.start_stages(version), do: Enum.find(all, &(&1.id == id))),
+        else: []
+
+    %{
+      stages: track(all, nil, nil),
+      state: nil,
+      ended: false,
+      document: document,
+      stage: %{id: nil},
+      all_runs: [],
+      skips: [],
+      held_read: %{},
+      track: nil,
+      workflow: workflow,
+      name: workflow && Stages.workflow_name(workflow_names(scope), workflow),
+      points: points,
+      picks: picks
+    }
+  end
+
+  defp start_of(row) do
+    case Map.get(row, :start_stage_id) do
+      nil -> nil
+      id -> %{stage_id: id, reason: Map.get(row, :start_reason)}
+    end
+  end
+
+  # The workflow of the take in's start run, nil for none.
+  defp start_workflow(row) do
+    Repo.one(
+      from r in DispatchRun,
+        where: r.work_item_id == ^row.id and r.take_in == ^row.take_in,
+        where: is_nil(r.stage_id) and not is_nil(r.list_entry_id),
+        order_by: [desc: r.attempt],
+        limit: 1,
+        select: r.workflow
+    )
   end
 
   defp page(scope, row, status, opts) do
@@ -100,7 +168,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     names = workflow_names(scope)
     runs = runs(row, all_runs, index, names)
     document = get(version, :document) || %{}
-    all = Enum.map(get(document, :stages) || [], &stage_map/1)
+    all = Enum.map(document_stages(document), &stage_map/1)
     current_id = id_of(get(status, :stage))
     at = Enum.find_index(all, &(&1.id == current_id))
     state = state(get(status, :state))
@@ -131,14 +199,26 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         do: Stages.proposed_track_with_reason(row, artifacts)
 
     queued = state == :running and match?([%{shows: :queued} | _], runs)
+
+    # A question of a run of a process that starts besides at take in, alone, offers Run
+    # another round and Close.
+    side_workflow = get(get(status, :escalation) || %{}, :side_workflow) == true
+    offers? = not (state == :escalated and side_workflow)
     # The escalation card's accept and switches as a member's act reads them.
     act = act_version(scope, status)
     {card, card_version, acts} = card_status(scope, row, status, version, act)
-    switch = switch_tracks(row, state, card_version)
+    switch = if offers?, do: switch_tracks(row, state, card_version), else: []
     # The work item waits in a stage that the process has no more: a member moves it to
     # any stage.
     removed = get(status, :removed) == true
-    earlier = if(removed, do: all, else: Enum.take(all, at || 0))
+
+    earlier =
+      cond do
+        not offers? -> []
+        removed -> all
+        true -> Enum.take(all, at || 0)
+      end
+
     can_decide = Access.can?(scope, :"gate.approve", row)
     changes = changes(scope, row, artifacts)
     accept_needs = List.wrap(get(card, :accept_needs))
@@ -228,6 +308,19 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # its public id (`changes/3`); the page fills a changed acceptance criteria's
       # `criteria`.
       changes: changes,
+      # At a gate, what holds it while a run goes on (`Apiary.Stages.gate_hold/1`), with its
+      # workflow by its name, nil for none.
+      hold: if(state == :at_gate, do: named_hold(Stages.gate_hold(row), names)),
+      # At a gate, what runs changed since the reader last saw it asking, the option
+      # `seen` (`Apiary.Stages.gate_mark/2`), else since a person last approved a stage
+      # (`GateChanges.since/3`), nil for none.
+      changed_since:
+        if(state == :at_gate,
+          do:
+            row
+            |> Stages.changes_since(artifacts, opts[:seen], version)
+            |> GateChanges.since(all, scope.user.id)
+        ),
       # Who decides at the gate, for a reader who may not, where a version is changed
       # (`gate_approver_line/6`); nil otherwise.
       gate_approver_line: gate_approver_line(scope, stage, state, gate_kind, can_decide, changes),
@@ -236,6 +329,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # (`Apiary.Submissions.repositories/1`), which it reads once per version.
       submission: submission(version, index),
       drafts: [],
+      # The words for the work item's change request; the work item page fills it from its
+      # ticket (`Apiary.WorkItems.ticket/4`, `change_noun`). nil says "change request".
+      change_noun: nil,
       earlier: earlier,
       # The tracks an escalation offers a switch to (`Apiary.Stages.switch_tracks/1`), each
       # with its `id`, `name`, `gate`, `first` and `later`; with any, the card shows no
@@ -253,6 +349,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       tabs: [],
       ended: false,
       can_decide: can_decide,
+      # The stage the take in started at, and the one line of why that the run that picked
+      # it gave (`start_stage_id`, `start_reason`), nil for a take in that started at the
+      # first stage.
+      start: start_of(row),
       # The name each workflow the workspace's harness lists gives, by id
       # (`Apiary.Stages.workflow_names/1`).
       workflow_names: names
@@ -264,6 +364,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     do: Apiary.Stages.workflow_names(workspace)
 
   defp workflow_names(_scope), do: %{}
+
+  defp named_hold(%{workflow: workflow} = hold, names) when is_binary(workflow),
+    do: %{hold | workflow: Stages.workflow_name(names, workflow)}
+
+  defp named_hold(hold, _names), do: hold
 
   # The entry an accept starts, as `Apiary.Stages.status/2` gives it: the entry's name in
   # the process, else its workflow's id, which reads as the workflow's name.
@@ -482,6 +587,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         workflow_name: run.workflow && Apiary.Stages.workflow_name(names, run.workflow),
         round: run.round,
         shows: shows(run, asked),
+        stage_session: run.stage_session,
         paused: nil,
         paused_path: nil,
         cancelling: false,
@@ -626,6 +732,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   defp shows(%{verdict: verdict}, _asked) when verdict in [:passed, :failed], do: verdict
   defp shows(%{status: :ended, end_cause: :undone}, _asked), do: :undone
   defp shows(%{status: status}, _asked) when status in [:waiting, :claimed], do: :queued
+
   defp shows(%{status: :handed_over}, _asked), do: :running
   defp shows(%{paused: true}, _asked), do: :paused
 
@@ -751,7 +858,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
     result =
       List.wrap(missing) == [] and
-        result?(cause, outputs, get(escalation, :no_verdict) == true, run)
+        result?(cause, outputs, get(escalation, :no_verdict) == true, run) and
+        get(escalation, :side_workflow) != true
 
     accept = accept?(result, switch) and Map.get(controls, :acts, true)
 
@@ -770,6 +878,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # A `run_stopped` whose run stopped on a fault in Qory: the card shows a pause line
       # and Run another round, with no note (`Apiary.Stages.StopCause.paused?/1`).
       paused: get(escalation, :paused) == true,
+      # A question of a run of a process that starts besides at take in, alone, which
+      # offers no accept.
+      side_workflow: get(escalation, :side_workflow) == true,
+      # A question at a file's chain limit, whose Run another round reads Continue.
+      chain: get(escalation, :chain) == true,
       accept: accept,
       start: start,
       # What the accept starts as the card read it (`card_start/2`), which the accept
@@ -1096,14 +1209,16 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # row_statuses/3 is, for the Work items list's rows (`Apiary.WorkItems.WorkList`), the
   # status each live work item the stage runner placed shows in place of Explore's words,
   # by the row's id: the stage and its state, with its mark, as the work item page's head
-  # shows them (`ApiaryWeb.WorkItemLive.StageComponents.head_status/1`), or, for rows under
-  # their stage's group (`grouped`), the state alone
-  # (`ApiaryWeb.WorkItemLive.StageComponents.group_status/1`). A row is left out, and keeps
-  # Explore's words, where it is not placed, or is at Explore, the first stage of its
-  # version, while a run, its questions or its gate are what the stage is at. A row that ended keeps its words, and has a mark
-  # alone: `:done` where every stage is done, else `:stopped`. A row whose stage paused
-  # reads Paused, as on its page (`Apiary.Stages.paused_work_items/1`, read for all the
-  # rows at once).
+  # shows them (`ApiaryWeb.WorkItemLive.StageComponents.head_status/1`), or, for rows
+  # under their stage's group (`grouped`), the state alone
+  # (`ApiaryWeb.WorkItemLive.StageComponents.group_status/1`). A row is left out, and
+  # keeps Explore's words, where it is not placed, or is at Explore, the first stage of
+  # its version, while a run, its questions or its gate are what the stage is at. A row
+  # at the start of a take in from a change request reads Queued, Running or Waits for a
+  # person (`ApiaryWeb.WorkItemLive.StageComponents.start_status/1`). A row that ended
+  # keeps its words, and has a mark alone: `:done` where every stage is done, else
+  # `:stopped`. A row whose stage paused reads Paused, as on its page
+  # (`Apiary.Stages.paused_work_items/1`, read for all the rows at once).
   @spec row_statuses(Scope.t(), [map], boolean) :: %{String.t() => map}
   def row_statuses(scope, rows, grouped \\ false)
 
@@ -1124,6 +1239,15 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     |> Enum.reject(fn {_id, status} -> is_nil(status) end)
     |> Map.new()
     |> Map.merge(ended_marks(rows))
+    |> Map.merge(start_statuses(rows))
+  end
+
+  # A live work item taken in from a change request, in no stage, is at the start of its
+  # take in: it has no Explore (`StageComponents.start_status/1`).
+  defp start_statuses(rows) do
+    for %{id: id, state: :exploring, stage_id: nil, change_request: %{}} = row <- rows,
+        into: %{},
+        do: {id, StageComponents.start_status(row.status)}
   end
 
   defp ended_marks(rows) do
@@ -1224,6 +1348,46 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     |> Map.new(fn {id, run} -> {id, View.liveness_of(ExploreView.heard(run))} end)
   end
 
+  @doc false
+  # row_processes/2 is, for the Work items list's rows of the public ids `ids`, each work
+  # item's other processes that run, by the row's id: the live rows of processes other
+  # than the taken-in one whose stage runs, in the order they started, each with its
+  # process's name in the workspace's current process version and its state as
+  # `StageComponents.start_status/1` gives it: Running once a run of the row is handed
+  # over, else Queued. A row whose process the version does not name is left out. One
+  # query for any number of rows.
+  @spec row_processes(Scope.t(), [String.t()]) :: %{String.t() => [map]}
+  def row_processes(_scope, []), do: %{}
+
+  def row_processes(%Scope{workspace: workspace}, ids) do
+    names =
+      for %{"id" => id, "name" => name} <- Processes.processes(Processes.current(workspace)),
+          into: %{},
+          do: {id, name}
+
+    query =
+      from p in WorkItemProcess,
+        as: :row,
+        join: w in WorkItem,
+        on: w.id == p.work_item_id,
+        where: w.workspace_id == ^workspace.id and w.public_id in ^ids,
+        where: is_nil(w.taken_in_work_item_process_id) or p.id != w.taken_in_work_item_process_id,
+        where: is_nil(p.ended_at) and p.stage_state == :running,
+        order_by: [asc: p.inserted_at, asc: p.id],
+        select:
+          {w.public_id, p.process_id,
+           exists(
+             from r in DispatchRun,
+               where: r.work_item_process_id == parent_as(:row).id and r.state == :handed_over
+           )}
+
+    for {id, process_id, running} <- Repo.all(query), Map.has_key?(names, process_id) do
+      status = StageComponents.start_status(if running, do: :running, else: :queued)
+      {id, Map.put(status, :name, names[process_id])}
+    end
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
   # The work items of the public ids `ids` that the stage runner placed, by public id, each
   # with the workspace's current process version, also for one in a trial, so that `Apiary.Access` reads no version
   # per work item: a query for the work items and one for the version.
@@ -1233,9 +1397,12 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     work_items =
       Repo.all(
         from w in WorkItem,
+          join: p in WorkItemProcess,
+          on: p.id == w.taken_in_work_item_process_id,
           where: w.workspace_id == ^workspace_id and w.public_id in ^ids,
-          where: not is_nil(w.stage_id) and not is_nil(w.stage_state)
+          where: not is_nil(p.stage_state)
       )
+      |> Stages.at_row()
 
     if work_items == [] do
       %{}
@@ -1480,8 +1647,19 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     }
   end
 
-  defp stages_of(nil), do: []
-  defp stages_of(version), do: get(get(version, :document) || %{}, :stages) || []
+  defp stages_of(version), do: document_stages(get(version, :document))
+
+  # The stages of a process version's document: in a `qory.process/v2` document, those of
+  # the process that starts at take in (`Apiary.Processes.take_in_process/1`).
+  defp document_stages(document) do
+    case document || %{} do
+      %{"schema" => "qory.process/v2"} = document ->
+        (Processes.take_in_process(document) || %{})["stages"] || []
+
+      document ->
+        get(document, :stages) || []
+    end
+  end
 
   ## Reading the contract's maps
 

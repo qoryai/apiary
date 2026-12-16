@@ -288,13 +288,15 @@ defmodule ApiaryWeb.Routes do
 
       # An adapter's read of its change feed, after a cursor, its report that it stopped
       # trying to post the comment of one of the feed's entries or to apply a change
-      # request, and its reply for a change request.
+      # request, its reply for a change request, and its report that something changed, or
+      # ended, at a system it works with.
       scope "/v1", ApiaryWeb.Contract do
         pipe_through :contract_adapter
 
         get "/work-items/changes", ChangesController, :index
         post "/work-items/changes/failed", ChangesFailedController, :create
         post "/work-items/changes/submitted", ChangesSubmittedController, :create
+        post "/work-item-events", WorkItemEventsController, :create
       end
 
       # An adapter's requests: its declaration as it starts, and the secrets it stores in
@@ -339,12 +341,14 @@ defmodule ApiaryWeb.Routes do
         post "/grants/end", GrantEndController, :create
       end
 
-      # An adapter's items of a collection, and its comments of an item.
+      # An adapter's items of a collection, its comments of an item, and the change requests
+      # of a collection.
       scope "/v1", ApiaryWeb.Contract do
         pipe_through :contract_adapter
 
         post "/source-items", SourceItemsController, :create
         post "/source-items/comments", SourceItemCommentsController, :create
+        post "/changes-seen", ChangesSeenController, :create
       end
 
       # LiveDashboard and the Swoosh mailbox preview, in development only. Their scripts
@@ -821,9 +825,11 @@ defmodule ApiaryWeb.Routes do
               live "/network", ConnectionLive.Index, :index
               # The work, with the `factory` feature: the work items, one by its number in
               # the workspace, with its ticket, its Explore and the proposal's edit, its
-              # questions and its thread; and the Backlog, the tickets it takes in from, and
-              # one ticket by its public id (`tk_…`). Its Executions tab is the stages canvas
-              # for the work item, with the `workflow_model` feature.
+              # questions and its thread; the Backlog, the tickets it takes in from, and
+              # one ticket by its public id (`tk_…`); and the change requests, and the take in
+              # of one by its public id (`cr_…`), with the `workflow_model` feature. A work
+              # item's Executions tab is the stages canvas for it, with that feature. Add
+              # work item adds a work item to a group.
               live "/work", WorkItemLive.Index, :index
               live "/work/:number", WorkItemLive.Show, :open
               live "/work/:number/ticket", WorkItemLive.Show, :ticket
@@ -832,11 +838,18 @@ defmodule ApiaryWeb.Routes do
               live "/work/:number/executions", WorkItemLive.Show, :executions
               live "/work/:number/questions", WorkItemLive.Show, :questions
               live "/work/:number/thread", WorkItemLive.Show, :thread
+              live "/work/:number/add-work-item", WorkItemLive.AddWorkItem, :new
               # One version of a work item's artifact, with the `workflow_model` feature, by
               # the version's public id (`av_…`).
               live "/work/:number/artifacts/:version_id", ArtifactLive.Show, :show
               live "/backlog", BacklogLive.Index, :index
               live "/backlog/:item_id", BacklogLive.Ticket, :show
+              live "/change-requests", ChangeRequestLive.Index, :index
+
+              live "/change-requests/:change_request_id/take-in",
+                   ChangeRequestLive.TakeIn,
+                   :take_in
+
               # The targets the workspace's runs changed, and one target's page. `:target_id`
               # is the target's public id (`tg_…`), never its system or its path
               # (`ApiaryWeb.TargetComponents.target_path/3`). Its Overview is the bare

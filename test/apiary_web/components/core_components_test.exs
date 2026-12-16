@@ -786,6 +786,24 @@ defmodule ApiaryWeb.CoreComponentsTest do
     end
   end
 
+  describe "an icon" do
+    test "draws each vendored Lucide icon as it draws a Heroicon: a span with the icon's class" do
+      lucide =
+        for file <-
+              Path.wildcard(Path.expand("../../../assets/vendor/lucide/icons/*.svg", __DIR__)),
+            do: "lucide-" <> Path.basename(file, ".svg")
+
+      assert length(lucide) == 6
+
+      for name <- ["hero-x-mark-micro" | lucide] do
+        html = render_component(&CoreComponents.icon/1, name: name, class: "size-3.5 text-error")
+        span = html |> LazyHTML.from_fragment() |> LazyHTML.query("span")
+
+        assert LazyHTML.attribute(span, "class") == ["#{name} size-3.5 text-error"]
+      end
+    end
+  end
+
   describe "an empty state" do
     test "as the page's h1 it takes the focus after a navigation; as an h2 it does not" do
       assigns = %{}

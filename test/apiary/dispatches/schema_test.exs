@@ -94,6 +94,11 @@ defmodule Apiary.Dispatches.SchemaTest do
   @build_version 20_261_205_100_000
   @build Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt
 
+  # The later migration that keeps on a comment the run it went to, whose key links to the
+  # runs of the queue: down first, up last.
+  @comment_run_version 20_261_218_100_000
+  @comment_run Apiary.Repo.Migrations.KeepTheRunACommentWentTo
+
   # The later migration that keeps the sessions of a shared run, whose table links to the
   # runs of the queue: down first, up last.
   @sessions_version 20_261_118_130_000
@@ -142,7 +147,8 @@ defmodule Apiary.Dispatches.SchemaTest do
           {@sessions_version, @sessions, "keep_the_sessions_of_a_shared_run"},
           {@records_version, @records, "keep_a_record_of_each_session_of_a_run"},
           {@drop_columns_version, @drop_columns, "drop_a_run_s_one_provider_columns"},
-          {@build_version, @build, "build_the_environment_in_the_run_that_needs_it"}
+          {@build_version, @build, "build_the_environment_in_the_run_that_needs_it"},
+          {@comment_run_version, @comment_run, "keep_the_run_a_comment_went_to"}
         ],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
@@ -344,7 +350,8 @@ defmodule Apiary.Dispatches.SchemaTest do
                      "'runtime_unserved', 'key_gone', 'model_gone', 'secrets_not_allowed', " <>
                      "'build_failed', 'harness_unresolved', 'target_access_gone', " <>
                      "'write_without_work_item', 'shared_access_differs', " <>
-                     "'model_choice_missing', 'too_many_providers', 'session_key_missing') " <>
+                     "'model_choice_missing', 'too_many_providers', 'session_key_missing', " <>
+                     "'change_request_unwritable') " <>
                      "THEN 'error' END",
                    [Atom.to_string(cause)]
                  )
@@ -752,7 +759,9 @@ defmodule Apiary.Dispatches.SchemaTest do
 
       move!(run.work_item_id, elsewhere)
 
-      assert %WorkItem{workspace_id: moved_to} = Repo.get!(WorkItem, run.work_item_id)
+      assert %WorkItem{workspace_id: moved_to} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id))
+
       assert moved_to == elsewhere.id
       assert %DispatchRun{workspace_id: stayed} = Repo.get!(DispatchRun, run.id)
       assert stayed == scope.workspace.id
@@ -1255,6 +1264,7 @@ defmodule Apiary.Dispatches.SchemaTest do
   @options [log: false, migration_lock: false]
 
   defp down! do
+    assert :ok = Ecto.Migrator.down(Repo, @comment_run_version, @comment_run, @options)
     assert :ok = Ecto.Migrator.down(Repo, @build_version, @build, @options)
     assert :ok = Apiary.OneProviderColumns.back!()
     assert :ok = Ecto.Migrator.down(Repo, @records_version, @records, @options)
@@ -1313,8 +1323,8 @@ defmodule Apiary.Dispatches.SchemaTest do
     assert :ok = Ecto.Migrator.up(Repo, @records_version, @records, @options)
     assert :ok = Ecto.Migrator.up(Repo, @drop_columns_version, @drop_columns, @options)
 
-    # `DispatchRun` writes `image_requeue` and `machine_type_was_default`, of migrations
-    # left down, on every insert.
+    # `DispatchRun` writes `image_requeue`, `machine_type_was_default` and `held_by_base`,
+    # of migrations left down, on every insert.
     Repo.query!(
       "ALTER TABLE dispatch_runs ADD COLUMN image_requeue boolean NOT NULL DEFAULT false"
     )
@@ -1323,9 +1333,15 @@ defmodule Apiary.Dispatches.SchemaTest do
       "ALTER TABLE dispatch_runs ADD COLUMN machine_type_was_default boolean NOT NULL DEFAULT false"
     )
 
+    Repo.query!(
+      "ALTER TABLE dispatch_runs ADD COLUMN held_by_base boolean NOT NULL DEFAULT false"
+    )
+
     # `Run` reads `registry_build_credential_sha256`, of the migration left down, on every
     # read.
     Repo.query!("ALTER TABLE runs ADD COLUMN registry_build_credential_sha256 bytea")
+
+    assert :ok = Ecto.Migrator.up(Repo, @comment_run_version, @comment_run, @options)
   end
 
   defp exists?(sql) do

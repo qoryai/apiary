@@ -63,7 +63,9 @@ defmodule Apiary.Dispatches.QueuedRunsMigrationTest do
     {:ok, :ok} =
       Repo.transact(fn ->
         {:ok,
-         Dispatches.cancel_for_undo(Repo.get!(Apiary.WorkItems.WorkItem, ended.work_item_id))}
+         Dispatches.cancel_for_undo(
+           Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, ended.work_item_id))
+         )}
       end)
 
     first = queue!(scope)

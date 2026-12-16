@@ -232,8 +232,13 @@ defmodule Apiary.Runs.ListFacts do
     end
   end
 
-  defp first_stage_id(%Version{document: %{"stages" => [%{"id" => id} | _rest]}}), do: id
-  defp first_stage_id(_version), do: nil
+  # The first stage of the process a take in enters (`Apiary.Processes.take_in_process/1`).
+  defp first_stage_id(%Version{} = version) do
+    case Processes.take_in_process(version) do
+      %{"stages" => [%{"id" => id} | _rest]} -> id
+      _none -> nil
+    end
+  end
 
   defp work_item(%{work_item_id: nil}), do: nil
 

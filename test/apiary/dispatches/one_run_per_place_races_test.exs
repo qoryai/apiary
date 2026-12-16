@@ -1,21 +1,21 @@
-defmodule Apiary.Dispatches.OneRunPerWorkItemRacesTest do
-  # Two claims of two pools at once, each picking a run of one work item
-  # (`Apiary.Dispatches.claim/4`, `take_work_item/1`), each on a separate connection, outside the
-  # SQL sandbox, so each commits and each waits on the other's locks as it would in
-  # production. Not async: what these tests commit is visible to every other test while
-  # they run, and they delete it again before they end; the adapters and the keys' public
-  # halves, which outlive an organisation, by what they made.
+defmodule Apiary.Dispatches.OneRunPerPlaceRacesTest do
+  # Two claims of two pools at once, each picking a run that writes one place
+  # (`Apiary.Dispatches.claim/4`, `Apiary.Dispatches.WritePlace.take/1`), each on a separate
+  # connection, outside the SQL sandbox, so each commits and each waits on the other's locks
+  # as it would in production. Not async: what these tests commit is visible to every other
+  # test while they run, and they delete it again before they end; the adapters and the
+  # keys' public halves, which outlive an organisation, by what they made.
   #
   # The rule under test: the second claim does not see the first claim's run as claimed
-  # until the first commits, so only the work item's lock stops it; it passes its run
-  # without waiting on the first, and the run stays waiting.
+  # until the first commits, so only the place's lock stops it; it passes its run without
+  # waiting on the first, and the run stays waiting.
   use ExUnit.Case, async: false
 
   @before_compile Apiary.TestSetup
 
   import Ecto.Query
   import Apiary.AccessKeysFixtures
-  import Apiary.DispatchedRunsFixtures, only: [walks_resolved!: 0, workspace_gateway!: 1]
+  import Apiary.DispatchedRunsFixtures, only: [walk_resolved!: 2, workspace_gateway!: 1]
   import Apiary.NodesFixtures
   import Apiary.Races
   import Apiary.WorkItemsFixtures
@@ -71,17 +71,18 @@ defmodule Apiary.Dispatches.OneRunPerWorkItemRacesTest do
     %{work_item: work_item, keys: Enum.map(keys, & &1.access_key)}
   end
 
+  # A run of take in `take_in` of the work item that writes its place.
   defp queue!(work_item, take_in) do
     {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item, take_in) end)
+    walk_resolved!(run, access_level: :write)
     run
   end
 
-  test "of two pools, the second while the first is open after it took a work item's run: the second passes the work item's other run without waiting, and the run stays waiting",
+  test "of two pools, the second while the first is open after it took a place's run: the second passes the place's other run without waiting, and the run stays waiting",
        ctx do
     [first, second] = ctx.keys
     taken = queue!(ctx.work_item, 1)
     waiting = queue!(ctx.work_item, 2)
-    :ok = walks_resolved!()
 
     # The first claim took the work item's first run, and has not committed.
     {held, held_backend} = hold(fn -> Dispatches.claim(first, Dispatches.now()) end)

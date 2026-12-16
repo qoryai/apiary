@@ -44,7 +44,7 @@ defmodule ApiaryWeb.WorkItemLive.TestWorkItemTest do
     {work_item, run}
   end
 
-  defp state(work_item), do: Repo.get!(WorkItem, work_item.id).state
+  defp state(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).state
 
   # No part of the page has the word ticket or label, or Take in again. A row of
   # the runs fold has the run's workflow by the workflow's name, `explore-a-ticket`, as the

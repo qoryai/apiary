@@ -48,10 +48,10 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
 
   ## The run's columns of the workflow model
 
-  # workflow/1 and round/1 are the run's workflow and round now: for a run of a stage
-  # with `shared_run: true`, those of its newest session (`Apiary.Stages.newest_session/1`;
-  # workflow/1 reads it with `Apiary.Stages.session_workflow/1`), as the run's columns
-  # keep only its first session's.
+  # workflow/1 and round/1 are the run's workflow and round now: for a run with sessions,
+  # the workflow of its newest one (`Apiary.Stages.session_workflow/1`) and the round of
+  # its newest one of the stage (`Apiary.Stages.newest_stage_session/1`), as the run's
+  # columns keep only its first session's.
   @spec workflow(DispatchRun.t()) :: String.t() | nil
   def workflow(%DispatchRun{} = run), do: Apiary.Stages.session_workflow(run)
 
@@ -67,7 +67,7 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
 
   @spec round(DispatchRun.t()) :: pos_integer | nil
   def round(%DispatchRun{} = run) do
-    case Apiary.Stages.newest_session(run) do
+    case Apiary.Stages.newest_stage_session(run) do
       nil -> run.round
       session -> session.round
     end
@@ -156,8 +156,17 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   @spec artifact_index(WorkItem.t()) :: [map]
   def artifact_index(work_item), do: Apiary.Stages.artifact_index(work_item)
 
-  @spec notes(WorkItem.t()) :: [map]
-  def notes(work_item), do: Apiary.Stages.notes(work_item)
+  # The notes of the work item as the run of the queue `dispatch_run` reads them, nil for
+  # any run (`Apiary.Stages.run_notes/2`).
+  @spec notes(WorkItem.t(), Apiary.Dispatches.DispatchRun.t() | nil) :: [map]
+  def notes(work_item, dispatch_run \\ nil),
+    do: Apiary.Stages.run_notes(work_item, dispatch_run)
+
+  # The open records of the work item's open change requests, and of the one that the run
+  # of the queue `dispatch_run` names (`Apiary.Facts.Reader.open/2`), oldest first.
+  @spec open_facts(WorkItem.t(), Apiary.Dispatches.DispatchRun.t()) :: [map]
+  def open_facts(work_item, dispatch_run),
+    do: Apiary.Facts.Reader.open(work_item, run: dispatch_run)
 
   # The commits the work item's earlier runs reported pushing (`Apiary.Runs.PushedCommit`).
   @spec pushed_commits(WorkItem.t(), Apiary.Runs.Run.t()) :: [map]

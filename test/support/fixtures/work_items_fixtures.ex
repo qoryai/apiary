@@ -22,7 +22,7 @@ defmodule Apiary.WorkItemsFixtures do
   `target_collection_external_ref` (else the target's path, for a work item with a
   target), `owner_id` and `first_instruction`. The adapter is the connection's.
   """
-  def work_item_fixture(%Scope{workspace: workspace, user: user} = scope, attrs \\ %{}) do
+  def work_item_fixture(%Scope{user: user} = scope, attrs \\ %{}) do
     attrs =
       attrs
       |> Map.new()
@@ -47,6 +47,40 @@ defmodule Apiary.WorkItemsFixtures do
         source_item_fixture(scope, connection: connection, external_ref: attrs.external_ref).id
       end)
 
+    taken_in!(scope, &WorkItem.take_in_changeset(&1, attrs))
+  end
+
+  @doc """
+  A work item of the scope's workspace taken in from the change request `change_request`,
+  one that an adapter saw, by the scope's person, who owns it: with the change request's
+  address, title and collection, and the connection of its adapter, which the scope's
+  organisation has, written straight to the database. `attrs` overrides the snapshot.
+  """
+  def source_work_item_fixture(%Scope{} = scope, change_request, attrs \\ %{}) do
+    connection =
+      Repo.get_by!(Connection,
+        organisation_id: change_request.organisation_id,
+        adapter_id: change_request.adapter_id
+      )
+
+    attrs =
+      Enum.into(attrs, %{
+        source_change_request_id: change_request.id,
+        connection_id: connection.id,
+        adapter_id: change_request.adapter_id,
+        url: change_request.url,
+        title: change_request.title,
+        collection_title: change_request.collection,
+        target_collection_external_ref: change_request.collection,
+        owner_id: scope.user.id
+      })
+
+    taken_in!(scope, &WorkItem.source_change_request_changeset(&1, attrs))
+  end
+
+  # A work item with the changeset of `changeset_of`, the next number and its `taken_in`
+  # event.
+  defp taken_in!(%Scope{workspace: workspace, user: user}, changeset_of) do
     {:ok, work_item} =
       Repo.transact(fn ->
         now = DateTime.utc_now()
@@ -60,7 +94,7 @@ defmodule Apiary.WorkItemsFixtures do
             taken_in_by_id: user.id,
             taken_in_at: now
           }
-          |> WorkItem.take_in_changeset(attrs)
+          |> changeset_of.()
           |> Repo.insert!()
 
         %WorkItemEvent{
@@ -239,7 +273,9 @@ defmodule Apiary.WorkItemsFixtures do
       set: [state: :ended, end_cause: :run_ended]
     )
 
-    {:ok, _closed} = Apiary.WorkItems.close(scope, Repo.get!(WorkItem, work_item.id))
+    {:ok, _closed} =
+      Apiary.WorkItems.close(scope, Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)))
+
     ticket |> Ecto.Changeset.change(disconnected_at: DateTime.utc_now()) |> Repo.update!()
 
     record =
@@ -352,7 +388,7 @@ defmodule Apiary.WorkItemsFixtures do
   settles it (`Apiary.Dispatches.Settle.settle_locked/1`, unless `settle: false`). A run
   ended for a cause its handover gives (`variables_invalid`, `ticket_gone`,
   `inputs_invalid`, `target_access_gone`, `write_without_work_item`,
-  `shared_access_differs`) has the outcome `:error`, as the handover writes
+  `shared_access_differs`, `change_request_unwritable`) has the outcome `:error`, as the handover writes
   it. With the workflow model on, a workspace with no stack row with a workflow first gets
   one for `explore-a-ticket` (`explore_workflow!/1`). Returns `%{dispatch_run:
   dispatch_run, run: run_or_nil}`.
@@ -490,11 +526,16 @@ defmodule Apiary.WorkItemsFixtures do
   def push_result!(%DispatchRun{} = dispatch_run, %Run{} = run, %{"verdict" => _} = result) do
     push_output!(dispatch_run, run, result)
 
-    push_as_run!(dispatch_run, Repo.get!(WorkItem, dispatch_run.work_item_id), "verdict", %{
-      filename: "verdict.json",
-      content_type: "application/json",
-      binary: Jason.encode!(%{"verdict" => "passed"})
-    })
+    push_as_run!(
+      dispatch_run,
+      Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id)),
+      "verdict",
+      %{
+        filename: "verdict.json",
+        content_type: "application/json",
+        binary: Jason.encode!(%{"verdict" => "passed"})
+      }
+    )
   end
 
   @doc """
@@ -507,7 +548,7 @@ defmodule Apiary.WorkItemsFixtures do
   that context.
   """
   def push_output!(%DispatchRun{} = dispatch_run, %Run{} = run, %{"verdict" => verdict} = result) do
-    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
 
     case verdict do
       "understood" ->
@@ -550,7 +591,7 @@ defmodule Apiary.WorkItemsFixtures do
   """
   def push_decided!(%DispatchRun{} = dispatch_run, %Run{} = run, decisions)
       when is_list(decisions) do
-    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
 
     earlier =
       case Apiary.Explore.Questions.newest(work_item) do
@@ -620,7 +661,7 @@ defmodule Apiary.WorkItemsFixtures do
         outcome \\ "changed",
         question \\ nil
       ) do
-    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
     {_version, document} = Apiary.Explore.ReviewComments.newest(work_item)
     at = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
 
@@ -667,6 +708,7 @@ defmodule Apiary.WorkItemsFixtures do
               :target_access_gone,
               :write_without_work_item,
               :shared_access_differs,
+              :change_request_unwritable,
               :build_failed,
               :harness_unresolved
             ],

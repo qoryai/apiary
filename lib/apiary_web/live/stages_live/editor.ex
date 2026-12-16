@@ -19,9 +19,58 @@ defmodule ApiaryWeb.StagesLive.Editor do
   @events ~w(reorder move add_stage remove_stage edit_stage edit_process add_entry
              remove_entry add_loop remove_loop add_artifact remove_artifact)
 
+  @process_events ~w(add_process reorder_processes move_process change_process)
+
   @doc false
   # The events `edit_event/4` takes.
   def events, do: @events
+
+  @doc false
+  # The events `process_event/4` takes: the lanes of a `qory.process/v2` document, on the
+  # Workflows page alone. Its socket also has `process` (a process's id),
+  # `process_limit_refused` and `process_limit_resets`.
+  def process_events, do: @process_events
+
+  @doc false
+  # process_event/4 is the socket after the edit `event` of a lane or of the process
+  # panel, with `params`.
+  def process_event("add_process", _params, socket, refresh) do
+    workflow = first_workflow(socket)
+    names = Map.get(socket.assigns, :workflow_names, %{})
+    {draft, id} = Draft.add_process(socket.assigns.draft, workflow, process_name(names, workflow))
+
+    socket
+    |> assign(draft: draft, process: id, save_errors: [], notice: nil, save_note: nil)
+    |> refresh.()
+  end
+
+  def process_event("reorder_processes", %{"ids" => ids}, socket, refresh),
+    do: edit(socket, &Draft.reorder_processes(&1, ids), refresh)
+
+  def process_event("move_process", %{"id" => id, "by" => by}, socket, refresh)
+      when by in ["-1", "1"],
+      do: edit(socket, &Draft.move_process(&1, id, String.to_integer(by)), refresh)
+
+  # A round limit outside 1 to 10 keeps the process as it was, with an error under the
+  # field; an id that changes with each refusal replaces the field, so it shows the
+  # process's limit again.
+  def process_event("change_process", %{"process" => %{"id" => id} = params}, socket, refresh)
+      when is_binary(id) do
+    names = Map.get(socket.assigns, :workflow_names, %{})
+
+    case Draft.apply_process_form(socket.assigns.draft, id, params, names) do
+      {:ok, draft} ->
+        socket |> assign(process_limit_refused: false) |> edit(fn _draft -> draft end, refresh)
+
+      {:error, :round_limit} ->
+        assign(socket,
+          process_limit_refused: true,
+          process_limit_resets: socket.assigns.process_limit_resets + 1
+        )
+    end
+  end
+
+  def process_event(_event, _params, socket, _refresh), do: socket
 
   @doc false
   # edit_event/4 is the socket after the edit `event`, with `params`, of the canvas or the
@@ -104,7 +153,7 @@ defmodule ApiaryWeb.StagesLive.Editor do
   # A loop whose condition cannot move onto a workflow that has one stays, with the reason
   # above the canvas (`Draft.loop_blocker/2`).
   def edit_event("remove_loop", %{"at" => at}, socket, refresh) do
-    stage = Enum.find(socket.assigns.draft["stages"], &(&1["id"] == socket.assigns.selected))
+    stage = Enum.find(Draft.stages(socket.assigns.draft), &(&1["id"] == socket.assigns.selected))
 
     case stage && Draft.loop_blocker(stage, at(at)) do
       workflow when is_binary(workflow) ->
@@ -127,9 +176,13 @@ defmodule ApiaryWeb.StagesLive.Editor do
       do: edit_selected(socket, &Draft.remove_artifact(&1, key, at(at)), refresh)
 
   @doc false
-  # The id of the document's first stage, nil for none.
-  def first_id(%{"stages" => [%{"id" => id} | _]}), do: id
-  def first_id(_doc), do: nil
+  # The id of the first stage of the canvas's column (`Draft.stages/1`), nil for none.
+  def first_id(doc) do
+    case Draft.stages(doc) do
+      [%{"id" => id} | _] -> id
+      _none -> nil
+    end
+  end
 
   @doc false
   # refused_document/3 shows the errors of a refused save of the draft. A duplicate id or
@@ -149,7 +202,7 @@ defmodule ApiaryWeb.StagesLive.Editor do
       Enum.split_with(
         errors,
         &(&1.error in [:duplicate_stage_id, :duplicate_stage_name] or
-            Regex.match?(~r{^#/stages/\d+/name$}, &1.path))
+            Regex.match?(~r{^#/(?:processes/\d+/)?stages/\d+/name$}, &1.path))
       )
 
     {unchanged, rest} = Enum.split_with(rest, &(&1.error == :unchanged))
@@ -182,10 +235,10 @@ defmodule ApiaryWeb.StagesLive.Editor do
     selected = socket.assigns.selected
 
     first =
-      Enum.find_value(draft["stages"], fn stage ->
+      Enum.find_value(Draft.stages(draft), fn stage ->
         Map.has_key?(stage_errors, stage["id"]) && stage["id"]
       end) || if(selected in refused_stages, do: selected) ||
-        Enum.find_value(draft["stages"], selected, &(&1["id"] in refused_stages && &1["id"]))
+        Enum.find_value(Draft.stages(draft), selected, &(&1["id"] in refused_stages && &1["id"]))
 
     # Read once per save, and only for a schema of type settings that fails a value.
     qory? = Enum.any?(rest, &(&1.error == :type_settings_schema)) and qory?(socket)
@@ -222,7 +275,7 @@ defmodule ApiaryWeb.StagesLive.Editor do
   @doc false
   def banner(%{save_errors: errors, draft: draft, refused_machines: refused}) do
     marked =
-      for stage <- draft["stages"],
+      for stage <- Draft.stages(draft),
           Draft.machine_in?(stage, refused),
           do: Words.fields_marked(stage["name"])
 
@@ -254,11 +307,12 @@ defmodule ApiaryWeb.StagesLive.Editor do
     end)
   end
 
-  # The id of the stage at a place such as `#/stages/1/name`.
+  # The id of the stage at a place such as `#/stages/1/name`, or
+  # `#/processes/0/stages/1/name` in a v2 document.
   defp stage_at(draft, path) do
-    case Regex.run(~r{^#/stages/(\d+)/}, path) do
-      [_all, index] -> (Enum.at(draft["stages"], String.to_integer(index)) || %{})["id"]
-      nil -> nil
+    case Draft.stage_at(draft, path) do
+      {stage, "/" <> _field} -> stage["id"]
+      _none -> nil
     end
   end
 
@@ -388,7 +442,7 @@ defmodule ApiaryWeb.StagesLive.Editor do
   defp first_type(socket), do: List.first(socket.assigns.types).name
 
   defp new_name(doc) do
-    names = MapSet.new(doc["stages"], & &1["name"])
+    names = MapSet.new(Draft.stages(doc), & &1["name"])
 
     Stream.iterate(1, &(&1 + 1))
     |> Stream.map(fn
@@ -397,4 +451,12 @@ defmodule ApiaryWeb.StagesLive.Editor do
     end)
     |> Enum.find(&(not MapSet.member?(names, &1)))
   end
+
+  @doc false
+  # process_name/2 is the name of a process of one step that runs `workflow`: the name
+  # `names` gives the workflow, else "No workflow" for nil.
+  def process_name(names, workflow) when is_binary(workflow),
+    do: Apiary.Stages.workflow_name(names, workflow)
+
+  def process_name(_names, nil), do: gettext("No workflow")
 end

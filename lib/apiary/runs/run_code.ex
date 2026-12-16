@@ -79,7 +79,7 @@ defmodule Apiary.Runs.RunCode do
   alias Apiary.{AccessKeys, Repo, SigningKey}
   alias Apiary.AccessKeys.EnrolmentCode
   alias Apiary.Contract.{Ed25519, Enrolment}
-  alias Apiary.Dispatches.{Dispatch, DispatchRun, Handover, RunEnd, Slots}
+  alias Apiary.Dispatches.{Dispatch, DispatchRun, Handover, RunEnd, Settle, Slots}
   alias Apiary.Organisations.Organisation
   alias Apiary.Runs.{Projector, Registration, Run, RateLimit, RunKey}
 
@@ -149,10 +149,20 @@ defmodule Apiary.Runs.RunCode do
   end
 
   # Once the first redemption committed, the run is broadcast as changed, so its page
-  # shows the machine's start at once (`Apiary.Dispatches.Handover.broadcast_run/1`). A
-  # retry changes nothing the page shows, and is not broadcast.
+  # shows the machine's start at once (`Apiary.Dispatches.Handover.broadcast_run/1`), and
+  # its work item is told, whose page shows the run's process as Running. A retry changes
+  # nothing the page shows, and is not broadcast.
   defp broadcast_redeemed({:ok, {answer, %Run{} = run}}) do
     Handover.broadcast_run({:ok, %{run: run}})
+
+    Apiary.Dispatches.broadcast(
+      Settle.told(
+        Repo.one(
+          from d in DispatchRun, where: d.id == ^run.dispatch_run_id, select: d.work_item_id
+        )
+      )
+    )
+
     {:ok, answer}
   end
 

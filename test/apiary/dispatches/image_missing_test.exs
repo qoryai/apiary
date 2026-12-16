@@ -278,7 +278,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
   # The explore input of the run of the queue `queued`, decoded, after it is checked
   # against the explore contract's `inputs.schema.json`.
   defp input!(queued) do
-    work_item = Repo.get!(WorkItem, queued.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, queued.work_item_id))
     target = WorkItem.target(work_item)
     {:ok, inputs} = Inputs.explore(work_item, queued, %{domain: "software", target: target})
     inputs = inputs |> Jason.encode!() |> Jason.decode!()
@@ -307,7 +307,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     %{run: again} = handed_over(ctx.scope, ctx.key, requeued, ctx.given)
     exit!(again, %{"state" => "failed", "exit_code" => 1})
 
-    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
 
     {:ok, next} =
       Repo.transact(fn -> Dispatches.queue_next(work_item, dispatch_run.take_in) end)

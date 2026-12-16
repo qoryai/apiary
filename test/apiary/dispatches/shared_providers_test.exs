@@ -932,7 +932,8 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
   end
 
   describe "the lines of a run the claim ended for its stage's model choices" do
-    defp work_item(%DispatchRun{work_item_id: id}), do: Repo.get!(WorkItem, id)
+    defp work_item(%DispatchRun{work_item_id: id}),
+      do: Apiary.Stages.at_row(Repo.get!(WorkItem, id))
 
     defp line(%DispatchRun{id: id} = queued),
       do: StopCause.text(Repo.get!(DispatchRun, id), work_item(queued), %{})
@@ -1101,7 +1102,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       {:ok, _version} =
         Apiary.Stages.Artifacts.push_json(
           {:run, run},
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "verdict",
           %{"verdict" => verdict},
           stage_id: run.stage_id
@@ -1496,6 +1497,136 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       choose!(ctx.scope, {:workspace, "write-acceptance-checks"}, northwind)
 
       assert {{:ended, :model_choice_missing}, _queued} = claimed!(ctx, continuation)
+    end
+  end
+
+  describe "a claim of a run of a stage, beside a process that starts besides at take in" do
+    @triage %{
+      "id" => "triage-review",
+      "workflow" => "triage-review",
+      "when" => %{"feedback" => "new"}
+    }
+
+    # Northwind keys for the workspace, Checkout keys for the other process's workflow,
+    # whose time limit is 45 minutes; the process of one stage, Build, with or without
+    # `shared_run`, and the process of triage-review.
+    defp beside!(ctx, shared?) do
+      northwind = provider!(ctx.scope, "Northwind keys")
+      checkout = provider!(ctx.scope, "Checkout keys")
+      choose!(ctx.scope, :workspace, northwind)
+
+      document = document(~w(plan-the-build write-acceptance-checks))
+
+      document =
+        if shared?,
+          do: document,
+          else: %{
+            document
+            | "stages" => Enum.map(document["stages"], &Map.delete(&1, "shared_run"))
+          }
+
+      assert {:ok, _version} = Processes.save(ctx.scope, ctx.scope.workspace, document)
+      Apiary.StagesFixtures.starts_fixture(ctx.scope.workspace, [@triage])
+
+      # A save of the process deletes the choice and the limit of a workflow that no
+      # stored version names, so these come after the processes.
+      choose!(ctx.scope, {:workspace, "triage-review"}, checkout)
+      {:ok, _limit} = Apiary.TimeLimits.put_limit(ctx.scope, :workspace, "triage-review", 45)
+      %{northwind: northwind, checkout: checkout}
+    end
+
+    # A queued run of the stage's second entry, which is no run of Explore.
+    defp second_entry!(queued) do
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^queued.id),
+          set: [explore: false, stage_entry: 1, workflow: "write-acceptance-checks"]
+        )
+
+      Repo.get!(DispatchRun, queued.id)
+    end
+
+    test "the page of a waiting run reads sign-ins against the longest limit of the stage's workflows, not the other process's",
+         ctx do
+      beside!(ctx, true)
+      scope = ctx.scope
+
+      {:ok, _limit} =
+        Apiary.TimeLimits.put_limit(scope, :workspace, "write-acceptance-checks", 300)
+
+      {:ok, _limit} = Apiary.TimeLimits.put_limit(scope, :workspace, "triage-review", 600)
+
+      # The run is of plan-the-build, whose limit is the default.
+      queued = queued!(ctx)
+      work_item = Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, queued.work_item_id))
+      Apiary.DeliveryFixtures.change_request_fixture(work_item)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^queued.id), set: [explore: false])
+
+      queued = Repo.get!(DispatchRun, queued.id)
+      now = DateTime.utc_now()
+
+      assert Apiary.Dispatches.RunSettings.horizon_for(queued, now) == DateTime.add(now, 300 * 60)
+    end
+
+    test "keeps the mark of a stage its process marks, and counts no other process's workflow",
+         ctx do
+      %{northwind: northwind} = beside!(ctx, true)
+
+      {{:ok, run}, _queued} = claimed!(ctx, second_entry!(queued!(ctx)))
+
+      assert %{"shared_mark" => true} = run.session_settings
+      refute Enum.any?(Map.keys(run.session_settings), &String.starts_with?(&1, "list:"))
+      assert names(stored_keys(run)) == ["#{northwind.public_id}-1"]
+      assert %{"shared_run" => true} = Jason.decode!(run.run_documents)
+    end
+
+    for shared? <- [true, false] do
+      test "counts no other process's workflow for a run of Explore (shared_run #{shared?})",
+           ctx do
+        %{northwind: northwind} = beside!(ctx, unquote(shared?))
+
+        {{:ok, run}, _queued} = claim!(ctx)
+
+        if unquote(shared?),
+          do: assert(Map.keys(run.session_settings) == ["0", "1"]),
+          else: assert(run.session_settings == nil)
+
+        assert names(stored_keys(run)) == ["#{northwind.public_id}-1"]
+      end
+
+      test "keeps the other process's workflow's model choice and time limit for a run of that process (shared_run #{shared?})",
+           ctx do
+        %{checkout: checkout} = beside!(ctx, unquote(shared?))
+        # Another model than the workspace's choice, so the run's model is the workflow's.
+        choose!(ctx.scope, {:workspace, "triage-review"}, checkout, %{model: "claude-sonnet-5-5"})
+        work_item = work_item_fixture(ctx.scope)
+        Apiary.StagesFixtures.place_row!(work_item.id, stage_id: @build, stage_state: :at_gate)
+        id = Apiary.StagesFixtures.start_id("triage-review")
+
+        {:ok, queued} =
+          Repo.transact(fn ->
+            Apiary.Stages.queue_fact_run(Repo.get!(WorkItem, work_item.id), id)
+          end)
+
+        assert %DispatchRun{list_entry_id: ^id, workflow: "triage-review"} = queued
+        {{:ok, run}, _queued} = claimed!(ctx, queued)
+
+        assert %{
+                 "workflow" => "triage-review",
+                 "time_limit_minutes" => 45,
+                 "model_choice" => %{"model" => "claude-sonnet-5-5"}
+               } = run.session_settings["list:" <> id]
+
+        assert %{
+                 "time_limit_minutes" => 45,
+                 "run_settings" => %{"model" => "claude-sonnet-5-5"}
+               } = Jason.decode!(run.run_documents)
+
+        assert run.provider_connection_id == checkout.id
+        assert names(stored_keys(run)) == ["#{checkout.public_id}-1"]
+        assert Run.session_provider_ids(run, nil) == [checkout.id]
+      end
     end
   end
 end

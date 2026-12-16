@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "time": "2026-12-08T09:30:00Z",
+  "kind": "ticket.change_linked",
+  "key": "6b6d7b6300089250240d9e6a0186bfc522937f7f765b8e2f699f0b99f32d4fcf",
+  "state": "open",
+  "summary": "The ticket links to a pull request.",
+  "url": "https://code.example.com/acme/shop/pull/34",
+  "change_ref": {
+    "collection": "R_1001",
+    "ref": "34"
+  }
+}

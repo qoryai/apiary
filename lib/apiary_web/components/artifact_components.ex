@@ -260,7 +260,7 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   @doc """
   writer/2 is who made a version, in words: a person's email address, "Former member" for an
-  account that is gone; for a run, "Run" and the number of the run its claim registered
+  account that is gone; "Qory Apiary" for one it wrote itself; for a run, "Run" and the number of the run its claim registered
   (`Apiary.Runs.Run`), and the round where the run of the queue has one and `round` is
   true, such as "Run 14 · round 2" or "Run 14". For a run of a stage with `shared_run: true`
   the round is that of the loop session that wrote the version: the newest of the run's
@@ -283,6 +283,8 @@ defmodule ApiaryWeb.ArtifactComponents do
     do: People.email(user)
 
   defp run_writer(%Version{writer: :person}, _round), do: People.former_member()
+
+  defp run_writer(%Version{writer: :apiary}, _round), do: gettext("Qory Apiary")
 
   defp run_writer(%Version{writer: :run, run: %{run: %Run{number: number}}} = version, true),
     do: run_words(number, version_round(version))

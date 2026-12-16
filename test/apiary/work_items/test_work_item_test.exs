@@ -244,7 +244,7 @@ defmodule Apiary.WorkItems.TestWorkItemTest do
       before = DateTime.utc_now()
 
       assert {:ok, %WorkItem{} = work_item} = WorkItems.take_in_test(scope, @line)
-      assert %WorkItem{test: true} = Repo.get!(WorkItem, work_item.id)
+      assert %WorkItem{test: true} = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
       assert work_item.test
       assert work_item.organisation_id == scope.organisation.id
@@ -643,12 +643,15 @@ defmodule Apiary.WorkItems.TestWorkItemTest do
       none = %{
         integration: nil,
         item_noun: nil,
+        change_noun: nil,
         collection_noun: nil,
         adapter_removed: false,
         uninstalled: false,
         uninstalled_at: nil,
         ticket: nil,
-        comments: []
+        comments: [],
+        change_request: nil,
+        source_noun: nil
       }
 
       assert WorkItems.ticket(ctx.scope, work_item) == none

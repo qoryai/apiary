@@ -14,8 +14,9 @@ defmodule ApiaryWeb.LingoCatalogueTest do
   # whose stage started no run (the build report), what Shape's tab says of a Shape that
   # did not run (the criterion), the two lines of a device sign-in that say when its code
   # stops working (the code), where a missing development container configuration goes
-  # (the default branch), and the causes, fixes and run page words of the end codes of a
-  # run's push (the push, the branch and the commits).
+  # (the default branch), the causes, fixes and run page words of the end codes of a run's
+  # push (the push, the branch and the commits), and the hints of a change request's states
+  # (merged, and the base branch).
   @software_sentences [
     "%{contact_support} to correct the version of %{source}: a version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces.",
     "%{contact_support}. A run that writes needs a wall, and this machine has none.",
@@ -38,8 +39,10 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "Choose a harness with a process for this type of workspace. The harness has no template of this workspace's type at this version.",
     "Compare version %{number} of the stages with the process at harness version %{commit}, then save it as a new version.",
     "Contact support: a run that writes needs a work item.",
-    "Correct the version: a version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces.",
-    "Correct the version: give a version name, refs/heads/<name>, refs/tags/<name> or a full version id. People without write access can change other refs, such as a change request's.",
+    "A version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces.",
+    "Give a version name, refs/heads/<name>, refs/tags/<name> or a full version id.",
+    "write the ref %{ref} as HEAD, a version name, refs/heads/<name>, refs/tags/<name> or a full version id",
+    "write the ref as HEAD, a version name, refs/heads/<name>, refs/tags/<name> or a full version id",
     "Harness version",
     "Latest",
     "Harness version in use: %{commit}, process version %{number}",
@@ -72,7 +75,13 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "The agent changed the work that the run started from, so the run's work was not sent.",
     "The changes of this work item in %{target} were changed or removed during the run, so the run's work was not sent.",
     "changed during the run",
-    "earlier work changed"
+    "earlier work changed",
+    "Record the changes",
+    "Update from the base",
+    {"change request state", "Accepted"},
+    {"change request state", "Behind its base"},
+    {"change request state", "Closed without being accepted"},
+    {"change request state", "Has conflicts with its base"}
   ]
 
   use ApiaryWeb.LingoCatalogueCase,
@@ -89,6 +98,24 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "must be a repository's path or an https address of a description.json"
   ]
 
+  # The texts that say "change request" in every domain: each can span systems, or names
+  # the word itself.
+  @change_request_spans [
+    "Back to change requests",
+    "Change request",
+    "Change request address",
+    "Change request link changed",
+    "Change requests",
+    "Link a change request",
+    "Linked a change request to a work item",
+    "No open change requests",
+    "Removed a change request's link to a work item",
+    "%{number} change request",
+    "The run opened no change request.",
+    {"change request, when its integration names none", "change request"},
+    {"plain", "Change request handover"}
+  ]
+
   alias Expo.Message
 
   @fixture Path.expand("../support/gettext_fallback", __DIR__)
@@ -101,6 +128,19 @@ defmodule ApiaryWeb.LingoCatalogueTest do
       These source strings use a software word, which a workspace of any other domain
       would show. Write them in the engine's words, and say them in the software
       domain's words in its catalogue:
+
+      #{Enum.join(failures, "\n")}
+      """
+    end
+  end
+
+  describe "the words for a change request" do
+    test "only a text that can span systems says change request" do
+      failures = change_request_texts_in(@priv, @change_request_spans)
+
+      assert failures == [], """
+      A line about one change request binds %{noun} (SourceComponents.change_request/1); a
+      text that can span systems goes in the list:
 
       #{Enum.join(failures, "\n")}
       """
@@ -275,6 +315,42 @@ defmodule ApiaryWeb.LingoCatalogueTest do
       edit(dir, "de", &String.replace(&1, ~s(msgid "Settings"), ~s(#, fuzzy\nmsgid "Settings")))
 
       assert fuzzy_in(dir) == [~s(de/LC_MESSAGES/default.po: {"", "Settings"})]
+    end
+
+    test "lists a text that says change request outside the list, and no binding", %{
+      tmp_dir: dir
+    } do
+      File.write!(Path.join(dir, "default.pot"), """
+      msgid "Change requests"
+      msgstr ""
+
+      msgid "No change request is sent."
+      msgstr ""
+
+      msgid "Open the %{noun}."
+      msgstr ""
+
+      msgid "Renamed %{change_request}."
+      msgstr ""
+
+      msgctxt "plain"
+      msgid "Change request handover"
+      msgstr ""
+      """)
+
+      handover = ~s(default: {"plain", "Change request handover"})
+
+      assert change_request_texts_in(dir, ["Change requests"]) ==
+               [~s(default: {"", "No change request is sent."}), handover]
+
+      # A msgid alone is a key with no context: it does not clear the plain one.
+      assert handover in change_request_texts_in(dir, ["Change request handover"])
+
+      assert change_request_texts_in(dir, [
+               "Change requests",
+               "No change request is sent.",
+               {"plain", "Change request handover"}
+             ]) == []
     end
 
     defp edit(dir, locale, fun) do

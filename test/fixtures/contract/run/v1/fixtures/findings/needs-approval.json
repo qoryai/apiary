@@ -10,7 +10,7 @@
           "path": "acme/shop"
         }
       },
-      "stage": "build",
+      "stage": "st_8w3k0q9t2v",
       "source": {
         "kind": "check",
         "name": "agent-files"
@@ -31,7 +31,7 @@
         {
           "kind": "raised",
           "round": 1,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "agent-files"

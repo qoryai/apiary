@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.conflicted",
+  "key": "3e2d1c0b9a8f/4c3b2a190807",
+  "state": "open",
+  "summary": "The change request conflicts with its base.",
+  "change_ref": {
+    "collection": "R_1001",
+    "ref": "34"
+  }
+}

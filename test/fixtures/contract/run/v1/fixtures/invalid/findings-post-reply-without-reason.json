@@ -23,7 +23,7 @@
           "path": "acme/shop"
         }
       },
-      "stage": "build",
+      "stage": "st_8w3k0q9t2v",
       "source": {
         "kind": "reviewer",
         "name": "code-reviewer"
@@ -47,7 +47,7 @@
     },
     {
       "kind": "reply_fixed",
-      "by": "implement-changes",
+      "by": "implement-plan",
       "id": "f3"
     },
     {

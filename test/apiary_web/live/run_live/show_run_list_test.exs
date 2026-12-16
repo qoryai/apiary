@@ -218,7 +218,10 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
     refute has_element?(lv, "#prepare-machine-session-outputs")
 
     dispatch_run = Apiary.Repo.get!(Apiary.Dispatches.DispatchRun, dispatch_run.id)
-    work_item = Apiary.Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id)
+
+    work_item =
+      Apiary.Stages.at_row(Apiary.Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id))
+
     file = %{filename: "proposal.md", content_type: "text/markdown", binary: "Plan\n"}
 
     {:ok, _version} =
@@ -252,7 +255,10 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
       ])
 
     dispatch_run = Apiary.Repo.get!(Apiary.Dispatches.DispatchRun, dispatch_run.id)
-    work_item = Apiary.Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id)
+
+    work_item =
+      Apiary.Stages.at_row(Apiary.Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id))
+
     file = %{filename: "proposal.md", content_type: "text/markdown", binary: "Plan\n"}
 
     push = fn type, name, seconds ->
@@ -304,7 +310,10 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
 
     run = project!(run, [{1, "run.started", started_data(), time: DateTime.utc_now()}])
     dispatch_run = Apiary.Repo.get!(Apiary.Dispatches.DispatchRun, dispatch_run.id)
-    work_item = Apiary.Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id)
+
+    work_item =
+      Apiary.Stages.at_row(Apiary.Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id))
+
     file = %{filename: "walkthrough.md", content_type: "text/markdown", binary: "Plan\n"}
 
     {:ok, pushed} =

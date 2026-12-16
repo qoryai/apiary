@@ -175,9 +175,7 @@ defmodule Apiary.DispatchesTest do
       # With the workflow model, the stage runner counts the runs of a work item it placed
       # by the rounds of the stage's loop; this work item is one it did not place. Its next
       # run has the workflow of the workspace's stack row, or ends when it is queued.
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [stage_id: nil, stage_state: nil]
-      )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_id: nil, stage_state: nil)
 
       {:ok, _stack} =
         Apiary.Stacks.put_stack(
@@ -1360,17 +1358,20 @@ defmodule Apiary.DispatchesTest do
     @tag needs: [:factory, :registry, :workflow_model]
     test "with the workflow model, a held run's end escalates its stage run_stopped", ctx do
       {build, held} = build_and_held!(ctx)
-      public_id = Repo.get!(WorkItem, held.work_item_id).public_id
+      public_id = Apiary.Stages.at_row(Repo.get!(WorkItem, held.work_item_id)).public_id
       :ok = Apiary.WorkItems.subscribe(ctx.scope)
 
       :ok = lose_on_deleted_pool!(ctx, build)
 
       assert %DispatchRun{state: :ended, end_cause: :build_failed} = run!(held)
-      assert %WorkItem{stage_state: :escalated} = Repo.get!(WorkItem, held.work_item_id)
+
+      assert %WorkItem{stage_state: :escalated} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, held.work_item_id))
+
       assert_received {:work_items_changed, told}
       assert public_id in told
 
-      target = Repo.get!(WorkItem, held.work_item_id).target_path
+      target = Apiary.Stages.at_row(Repo.get!(WorkItem, held.work_item_id)).target_path
 
       assert %Apiary.Stages.Escalation{cause: :run_stopped, points: points} =
                Repo.get_by!(Apiary.Stages.Escalation, work_item_id: held.work_item_id)
@@ -1391,7 +1392,7 @@ defmodule Apiary.DispatchesTest do
     @tag needs: [:factory, :registry, :workflow_model]
     test "with the workflow model, a held run with unreadable questions still ends", ctx do
       {build, held} = build_and_held!(ctx)
-      work_item = Repo.get!(WorkItem, held.work_item_id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, held.work_item_id))
       asked_run = Apiary.StagesFixtures.asked_before!(held)
       path = Apiary.StagesFixtures.unreadable_questions!(ctx.scope, work_item, asked_run)
 
@@ -1401,11 +1402,15 @@ defmodule Apiary.DispatchesTest do
                "stage end left for later, newest questions unreadable dispatch_run=#{held.id}"
 
       assert %DispatchRun{state: :ended, end_cause: :build_failed} = run!(held)
-      assert %WorkItem{stage_state: :running} = Repo.get!(WorkItem, held.work_item_id)
+
+      assert %WorkItem{stage_state: :running} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, held.work_item_id))
 
       File.rename!(path <> ".away", path)
       assert {[_], nil} = Apiary.Stages.sweep(Dispatches.now(), nil)
-      assert %WorkItem{stage_state: :waiting_answers} = Repo.get!(WorkItem, held.work_item_id)
+
+      assert %WorkItem{stage_state: :waiting_answers} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, held.work_item_id))
     end
 
     test "ends no held run while a record of the build's architecture has the image for the target",

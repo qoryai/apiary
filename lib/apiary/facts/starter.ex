@@ -1,0 +1,210 @@
+defmodule Apiary.Facts.Starter do
+  # The runs that the facts of a work item start (`Apiary.Stages.queue_fact_run/3`): a run
+  # of each process of a `qory.process/v2` file whose start the fact matches
+  # (`Apiary.Facts.Reader`), with what started it (`Apiary.Stages.cause/0`). A
+  # fact with no entry starts none, such as a `change.base_failed` or a
+  # `change.review_commented`. A refusal is no error: the work
+  # item ended, a run of it goes on and reads the fact, or it waits for a person. Of a
+  # `qory.process/v2` file, only a run of the fact's process reads it: a fact of another
+  # process starts a run whatever other run goes on. A red
+  # base (`Apiary.Facts.Base`) refuses nothing: the run waits in the queue. The records of
+  # a change request that a work item only links start none, for any work item that links
+  # it: they are facts inside a run that a member named it for alone.
+  #
+  # A run starts in these places, each in the caller's transaction, which holds the work
+  # item `FOR UPDATE`:
+  #
+  #   * `opened/3`, where an adapter's event opens a record (`Apiary.Facts.report/2`). It
+  #     comes last: the queue takes the number of the run from its workspace's counter.
+  #   * `run_ended/1`, where a run of the work item ended (`Apiary.Stages.run_ended/2`):
+  #     the oldest fact still open and not handled starts one. A run that a member
+  #     cancelled starts none. Neither does a fact for which a run already started while
+  #     it was open, whether or not that run is the one that ended: without this, a run
+  #     that fails would start again and again, or two would start each other. A fact that
+  #     opened after such a run started does start one. A run whose `event` sessions a
+  #     red base held (`dispatch_runs.held_by_base`) does not count as such a run.
+  #   * `row_ended/1`, where a row of a process other than the taken-in one ended, as
+  #     `run_ended/1` does: a start of that process waits while its row goes on.
+  #   * `base_cleared/1`, where an adapter's `cleared` event clears a `change.base_failed`
+  #     record of a collection (`Apiary.Facts.report/2`): each live work item with an open
+  #     change request there that a run opened, as `opened/3` does for an open record of
+  #     it. That transaction holds the collection's record; then every such work item,
+  #     `FOR UPDATE` in one query in the order of their ids, before the first run takes
+  #     the workspace's counter of run numbers.
+  @moduledoc false
+
+  import Ecto.Query
+
+  alias Apiary.Adapters.Collection
+  alias Apiary.ChangeRequests.ChangeRequest
+  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Facts.{Fact, Reader}
+  alias Apiary.Repo
+  alias Apiary.Runs.{Cancel, Run}
+  alias Apiary.Stages
+  alias Apiary.WorkItems.WorkItem
+
+  # The ends of a run that never started: it was taken out of the queue.
+  @taken_out [:closed, :undone, :released, :superseded]
+
+  @doc """
+  Starts a run for the open record of `kind` and `key` of the change request
+  `change_request_id`, of the work item `work_item_id`, where one starts.
+  """
+  @spec opened(Ecto.UUID.t() | nil, Ecto.UUID.t(), {kind :: String.t(), key :: String.t()}) ::
+          :ok
+  def opened(nil, _change_request_id, _kind_and_key), do: :ok
+
+  def opened(work_item_id, change_request_id, {kind, key}) do
+    if Stages.on?() do
+      work_item = Stages.at_row(Repo.get!(WorkItem, work_item_id))
+
+      id =
+        Repo.one(
+          from f in Fact,
+            where: f.change_request_id == ^change_request_id,
+            where: f.kind == ^kind and f.key == ^key,
+            select: f.id
+        )
+
+      work_item |> facts() |> Enum.filter(&(&1.id == id)) |> start(work_item)
+    end
+
+    :ok
+  end
+
+  @doc """
+  Starts a run for each work item with an open change request, that a run opened, in the
+  collection `collection_id`, for its oldest `event` record open and not handled, where
+  one starts.
+  """
+  @spec base_cleared(Ecto.UUID.t()) :: :ok
+  def base_cleared(collection_id) do
+    if Stages.on?() do
+      collection = Repo.get!(Collection, collection_id)
+
+      ids =
+        Repo.all(
+          from c in ChangeRequest,
+            where: c.organisation_id == ^collection.organisation_id,
+            where: c.adapter_id == ^collection.adapter_id,
+            where: c.collection == ^collection.external_ref,
+            where: c.origin == :run and c.state == :open and not is_nil(c.work_item_id),
+            distinct: true,
+            order_by: c.work_item_id,
+            select: c.work_item_id
+        )
+
+      # Every work item is held before the first run takes the workspace's counter.
+      work_items =
+        Repo.all(from w in WorkItem, where: w.id in ^ids, order_by: w.id, lock: "FOR UPDATE")
+        |> Stages.at_row()
+
+      for work_item <- work_items,
+          do: work_item |> facts() |> Enum.filter(&event?/1) |> start(work_item)
+    end
+
+    :ok
+  end
+
+  defp event?(%{entry: %{"when" => %{"event" => _kind}}}), do: true
+  defp event?(_fact), do: false
+
+  @doc """
+  Starts a run for a fact that the ended run `run` left open and not handled, where one
+  starts: `{:ok, run}`, or `:none`.
+  """
+  @spec run_ended(DispatchRun.t()) :: {:ok, DispatchRun.t()} | :none
+  def run_ended(%DispatchRun{end_cause: cause}) when cause in @taken_out, do: :none
+
+  # A run whose outcome is not stored yet has its end read again once it is.
+  def run_ended(%DispatchRun{end_cause: :run_ended, result_outcome: nil}), do: :none
+
+  def run_ended(%DispatchRun{work_item_id: id, take_in: take_in} = run) do
+    work_item = Stages.at_row(Repo.get!(WorkItem, id))
+
+    with true <- work_item.take_in == take_in,
+         [_ | _] = facts <- facts(work_item),
+         false <- Cancel.dispatch_run_cancelled?(run) do
+      started = started(work_item)
+
+      facts
+      |> Enum.reject(&tried?(&1, Stages.fact_run_entry(work_item, &1.entry_id), started))
+      |> start(work_item)
+    else
+      _none -> :none
+    end
+  end
+
+  @doc """
+  Starts a run for a fact of the work item `id` left open and not handled, where one
+  starts, once a row of a process other than the taken-in one ended: a start of that
+  process waits while its row goes on (`Apiary.Stages`). `{:ok, run}`, or `:none`.
+  """
+  @spec row_ended(Ecto.UUID.t()) :: {:ok, DispatchRun.t()} | :none
+  def row_ended(id) when is_binary(id) do
+    work_item = Stages.at_row(Repo.get!(WorkItem, id))
+
+    case facts(work_item) do
+      [] ->
+        :none
+
+      facts ->
+        started = started(work_item)
+
+        facts
+        |> Enum.reject(&tried?(&1, Stages.fact_run_entry(work_item, &1.entry_id), started))
+        |> start(work_item)
+    end
+  end
+
+  defp facts(work_item) do
+    for %{entry_id: id, handled_on: nil} = fact <- Reader.open(work_item),
+        is_binary(id),
+        do: fact
+  end
+
+  # Each fact tries to start its run, as one event starts each process whose start it
+  # matches; while a run that reads it goes on, it waits for that run and its end.
+  defp start(facts, work_item) do
+    Enum.reduce(facts, :none, fn fact, started ->
+      case Stages.queue_fact_run(work_item, fact.entry_id, cause: cause(fact)) do
+        {:ok, run} when started == :none -> {:ok, run}
+        _queued_or_refused -> started
+      end
+    end)
+  end
+
+  # What started the process of a fact's run, as its documents have it.
+  defp cause(%{kind: "feedback"}), do: {:feedback, nil}
+  defp cause(%{kind: "member.start"}), do: {:member, nil}
+  defp cause(%{kind: "process.start"} = fact), do: {:process, fact[:started_by]}
+  defp cause(%{kind: kind}), do: {:event, %{"event" => kind}}
+
+  # Whether a run started for the fact's entry, `entry_id` as a run has it, while the fact
+  # was open.
+  defp tried?(fact, entry_id, started) do
+    Enum.any?(started, fn {id, at} ->
+      id == entry_id and DateTime.compare(fact.opened_at, at) != :gt
+    end)
+  end
+
+  # The runs of a process that starts besides at take in, in the work item's take in, that
+  # ended, each `{process id, when it started}`: when a claim registered it, or when it
+  # ended for one that ended before a claim did.
+  defp started(%WorkItem{id: id, take_in: take_in}) do
+    rows =
+      Repo.all(
+        from d in DispatchRun,
+          left_join: r in Run,
+          on: r.dispatch_run_id == d.id,
+          where: d.work_item_id == ^id and d.take_in == ^take_in,
+          where: d.state == :ended and not is_nil(d.list_entry_id),
+          where: d.end_cause not in @taken_out and not d.held_by_base,
+          group_by: d.id,
+          select: {d.list_entry_id, max(r.registered_at), d.updated_at}
+      )
+
+    for {entry_id, registered_at, ended_at} <- rows, do: {entry_id, registered_at || ended_at}
+  end
+end

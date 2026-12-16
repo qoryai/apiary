@@ -3,14 +3,14 @@ defmodule Apiary.ContractCopiesTest do
 
   # Every copy of the qoryai/integrations integration contract and data descriptions in this
   # repository is the file at the integrations commit `@ref`. The run contract is at
-  # `@ref` too, the provisioner contract at a commit whose files are the same, and the
-  # explore and diagnostics contracts at other commits;
+  # `@ref` too, and so are the provisioner and diagnostics contracts; the explore contract
+  # is at another commit;
   # other tests check those copies (see @other_ref_files). CI has no integrations checkout,
   # so the files are checked against `test/fixtures/contract-copies.sha256`: the SHA-256
   # and the path here of each file at `@ref`, one per line, sorted by path.
   # `.integration-contract-ref` has the command that writes that manifest again after a
   # new copy.
-  @ref "25f0a6aed2fa6c9766c1d0c28555bc2ae7e2ab52"
+  @ref "850c9b80e45d084e75cb8a9bb822b8236554e143"
 
   @root Path.expand("../..", __DIR__)
 

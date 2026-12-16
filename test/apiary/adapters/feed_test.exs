@@ -30,7 +30,9 @@ defmodule Apiary.Adapters.FeedTest do
 
   # The contract's answers whose entries an answer never has: every refused answer under
   # `invalid/` but the one without `revision`, whose entries are good, and the failure
-  # reports and replies, which are no answer; and six answers that the contract's open
+  # reports, the replies and the bodies of `POST /v1/changes-seen`, which are no answer
+  # (`ApiaryWeb.Contract.ChangesSeenControllerTest` sends those bodies); and six answers
+  # that the contract's open
   # schema accepts, as it ignores a member that it does not define:
   # `changes/unknown-kind.json`, `closed/changes-watch-with-ref.json` and the four
   # `closed/changes-change-request-*.json`. This writer raises on the entries of those
@@ -41,8 +43,10 @@ defmodule Apiary.Adapters.FeedTest do
       fixtures("{closed,invalid}/changes-*.json") ++ ["changes/unknown-kind.json"],
       &(String.starts_with?(&1, [
           "closed/changes-failed-",
+          "closed/changes-seen-",
           "closed/changes-submitted-",
           "invalid/changes-failed-",
+          "invalid/changes-seen-",
           "invalid/changes-submitted-"
         ]) or &1 == "invalid/changes-without-revision.json")
     )

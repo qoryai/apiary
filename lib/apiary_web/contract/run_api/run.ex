@@ -48,8 +48,11 @@ defmodule ApiaryWeb.Contract.RunApi.Run do
   # The work item of the run of the queue, of the run's workspace, with its workspace.
   defp work_item(%DispatchRun{work_item_id: id, workspace_id: workspace_id}) do
     case Repo.get(WorkItem, id) do
-      %WorkItem{workspace_id: ^workspace_id} = work_item -> Repo.preload(work_item, :workspace)
-      _other -> nil
+      %WorkItem{workspace_id: ^workspace_id} = work_item ->
+        work_item |> Repo.preload(:workspace) |> Apiary.Stages.at_row()
+
+      _other ->
+        nil
     end
   end
 

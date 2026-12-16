@@ -37,14 +37,17 @@ defmodule Apiary.Runs.Waiting do
   #         id is nil for a key deleted since the reason was found, and the name is the
   #         provider's name); a provider of
   #         another organisation has none of these two;
-  #   * `{:work_item_run, run}`, another run of its work item is claimed or handed over
-  #     (`Apiary.Dispatches.take_work_item/1`): `run` is that run's registered run,
-  #     `%{number:, public_id:}`, both nil before its claim registered it. Its number,
-  #     unlike its attempt, which starts again at 1 with each take in, names it apart from
-  #     the waiting run. It comes after
-  #     the reasons above, which still hold the run once that run ends, so that a person
-  #     can act on them while it runs; and before the image, which the claim checks after
-  #     it takes the work item (`pick_run/5`), and which that run may be building;
+  #   * `{:base, title}`, a red base holds it (`Apiary.Facts.Base`): `title` is the title
+  #     of the collection of its work item's change request;
+  #   * `{:place_run, run}`, another run, of any work item, that is claimed or handed over
+  #     holds a place that the run writes, or a waiting run of an earlier process goes
+  #     before it there (`Apiary.Dispatches.WritePlace.take/1`): `run` is
+  #     that run's registered run, `%{number:, public_id:}`, both nil before its claim
+  #     registered it. Its number, unlike its attempt, which starts again at 1 with each
+  #     take in, names it apart from the waiting run. It comes after the reasons above,
+  #     which still hold the run once that run ends, so that a person can act on them while
+  #     it runs; and before the image, which the claim checks after it takes the places
+  #     (`pick_run/5`), and which that run may be building;
   #   * `{:image, target, build}`, it is held on a run that builds its target's
   #     environment image for the CPU architecture of its machine
   #     (`Apiary.Environments.held/1`): `build` is `{:running, run}` while such a run is
@@ -56,7 +59,7 @@ defmodule Apiary.Runs.Waiting do
   #     first pool, with its numbers; `{:busy, :instance}` for the instance's pool, whose
   #     count covers the runs of other organisations;
   #   * `{:behind, n}`, `n` runs of the workspace were queued before it and wait, not
-  #     counting a run that waits for its work item's other run;
+  #     counting a run that waits for a run that holds its place, or for its base;
   #   * `{:pool, name}`, none of these: the pool `name` has not taken it yet, "Qory Pool"
   #     for the instance's pool, as `Apiary.Runs.Place` shows it; nil for no pool.
 
@@ -67,7 +70,8 @@ defmodule Apiary.Runs.Waiting do
   alias Apiary.Dispatches.RunSettings
   alias Apiary.Adapters.Collection
   alias Apiary.Connections.Connection
-  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Dispatches.{DispatchRun, WritePlace}
+  alias Apiary.Facts.Base
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Workspace
@@ -84,7 +88,8 @@ defmodule Apiary.Runs.Waiting do
           | {:cooldown | :cooldown_or_new_key, String.t() | nil, DateTime.t()}
           | {:refreshing | :restart | :sign_in | :new_key, String.t(),
              %{id: Ecto.UUID.t() | nil, identity: String.t()}}
-          | {:work_item_run, %{number: pos_integer | nil, public_id: String.t() | nil}}
+          | {:base, String.t()}
+          | {:place_run, %{number: pos_integer | nil, public_id: String.t() | nil}}
           | {:image, String.t(),
              {:running, %{number: pos_integer | nil, public_id: String.t() | nil}} | nil}
           | {:busy, String.t(), non_neg_integer, pos_integer}
@@ -120,8 +125,11 @@ defmodule Apiary.Runs.Waiting do
       cooling = cooldown(queued, now) ->
         cooling
 
-      active = active_run(queued) ->
-        {:work_item_run, active}
+      base = Base.holds(queued) ->
+        {:base, base}
+
+      active = place_run(queued) ->
+        {:place_run, active}
 
       image = image(queued, pools) ->
         image
@@ -251,23 +259,33 @@ defmodule Apiary.Runs.Waiting do
     end
   end
 
-  # The registered run of the other run of the run's work item that is claimed or handed
-  # over, as the claim reads it (`Apiary.Dispatches.waiting_query/5`): its number and
-  # public id, both nil before its claim registered it; the newest such run where a work
-  # item has two, left from before a work item had one active run at a time.
-  defp active_run(%DispatchRun{work_item_id: nil}), do: nil
+  # The registered run of the run that holds a place that the run writes, as the claim
+  # reads it (`Apiary.Dispatches.WritePlace.take/1`): its number and public id, both nil
+  # before its claim registered it.
+  defp place_run(%DispatchRun{} = queued) do
+    case holder(queued) do
+      nil ->
+        nil
 
-  defp active_run(%DispatchRun{id: id, work_item_id: work_item_id}) do
-    Repo.one(
-      from r in DispatchRun,
-        left_join: g in subquery(Apiary.Runs.Run.registered()),
-        on: g.dispatch_run_id == r.id,
-        where: r.work_item_id == ^work_item_id and r.id != ^id,
-        where: r.state in [:claimed, :handed_over],
-        order_by: [desc: r.take_in, desc: r.attempt, desc: r.id],
-        limit: 1,
-        select: %{number: g.number, public_id: g.public_id}
-    )
+      %DispatchRun{id: id} ->
+        Repo.one(
+          from r in DispatchRun,
+            left_join: g in subquery(Apiary.Runs.Run.registered()),
+            on: g.dispatch_run_id == r.id,
+            where: r.id == ^id,
+            select: %{number: g.number, public_id: g.public_id}
+        )
+    end
+  end
+
+  # The run that holds a place that the run of the queue writes, else the waiting run that
+  # goes before it there (`Apiary.Dispatches.WritePlace.ahead/3`, with `order` read once
+  # for many runs); nil for none.
+  defp holder(%DispatchRun{} = queued, order \\ :read) do
+    places = WritePlace.of_run(queued)
+
+    WritePlace.holder(queued.organisation_id, places, queued.id) ||
+      if(places != [], do: WritePlace.ahead(queued, places, order))
   end
 
   # Held on a run that builds its target's environment image for the CPU architecture of
@@ -336,20 +354,22 @@ defmodule Apiary.Runs.Waiting do
     end
   end
 
-  # A run that waits for its work item's other run (`{:work_item_run, run}`) is not
-  # counted: the claim passes it (`Apiary.Dispatches.work_item_active/0`).
+  # A run that waits for a run that holds its place (`{:place_run, run}`), or that a red
+  # base holds (`{:base, title}`), is not counted: the claim passes it
+  # (`Apiary.Dispatches.waiting_query/5`).
   defp behind(queued) do
-    Repo.aggregate(
-      from(r in DispatchRun,
-        as: :run,
-        where: r.workspace_id == ^queued.workspace_id and r.state == :waiting,
-        where: not exists(Apiary.Dispatches.work_item_active()),
-        where:
-          r.queued_at < ^queued.queued_at or
-            (r.queued_at == ^queued.queued_at and r.id < ^queued.id)
-      ),
-      :count
+    order = WritePlace.order(queued.workspace_id)
+
+    from(r in DispatchRun,
+      as: :run,
+      where: r.workspace_id == ^queued.workspace_id and r.state == :waiting,
+      where: ^Base.not_held(),
+      where:
+        r.queued_at < ^queued.queued_at or
+          (r.queued_at == ^queued.queued_at and r.id < ^queued.id)
     )
+    |> Repo.all()
+    |> Enum.count(&is_nil(holder(&1, order)))
   end
 
   # The first serving pool of a run that no pool fits: `:instance` for the instance's

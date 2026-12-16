@@ -14,7 +14,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
   alias Apiary.Findings.Base, as: StoredBase
   alias Apiary.Findings.Finding
   alias Apiary.Repo
-  alias Apiary.Runs.{Run, Target}
+  alias Apiary.Runs.{Run, RunCredentials, Target}
   alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.Contract.RunApi.FindingsBody
   alias ApiaryWeb.RunApiStubs
@@ -24,6 +24,10 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
   @fixtures Path.expand("../../../fixtures/contract/run/v1/fixtures", __DIR__)
   @roots [Path.expand("../../../fixtures/contract", __DIR__)]
   @base String.duplicate("a", 40)
+  @folder "r-1001-34-5d41402a"
+  # The ids of Build and Verify in the seeded process.
+  @build "st_6ns22c4pav"
+  @verify "st_m1mqbeywdg"
 
   setup {Apiary.DataCase, :without_registry}
 
@@ -34,7 +38,10 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
     dispatch_run = Repo.get!(DispatchRun, fixture.run.dispatch_run_id)
 
     work_item =
-      WorkItem |> Repo.get!(dispatch_run.work_item_id) |> Repo.preload(:workspace)
+      WorkItem
+      |> Repo.get!(dispatch_run.work_item_id)
+      |> Repo.preload(:workspace)
+      |> Apiary.Stages.at_row()
 
     target = Target.dispatched(dispatch_run.id)
 
@@ -74,7 +81,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
         "by" => "code-reviewer",
         "ref" => ref,
         "target" => ctx.target,
-        "stage" => "build",
+        "stage" => @build,
         "source" => %{"kind" => "reviewer", "name" => "code-reviewer"},
         "severity" => "blocking",
         "place" => %{"quote" => "total = price + tax", "file" => "src/cart.go", "line" => 4},
@@ -111,6 +118,63 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
 
   defp stored_bases(ctx),
     do: Repo.all(from b in StoredBase, where: b.work_item_id == ^ctx.work_item.id, select: b.base)
+
+  # The run as one that a member named a change request of `collection` for, by default
+  # its target's: its documents list it, and `folder` is the name qory gives its folder.
+  defp named!(ctx, collection \\ nil) do
+    change_request =
+      Apiary.DeliveryFixtures.seen_change_request_fixture(ctx.work_item.organisation_id,
+        collection: collection || ctx.target["collection"],
+        adapter_id: ctx.work_item.adapter_id
+      )
+
+    {1, _} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+        set: [named_change_request_id: change_request.id]
+      )
+
+    listed!(ctx, change_request, "named")
+    Map.put(ctx, :folder, folder(change_request))
+  end
+
+  # The name qory gives the folder of `change_request`.
+  defp folder(change_request),
+    do:
+      RunCredentials.folder_name(%{
+        collection: change_request.collection,
+        ref: change_request.external_ref
+      })
+
+  # The run's documents, as its claim stored them, with `change_request` in their
+  # `change_requests`, for the reason `why`.
+  defp listed!(ctx, change_request, why) do
+    documents =
+      (Repo.get!(Run, ctx.run.id).run_documents || "{}")
+      |> Jason.decode!()
+      |> Map.put("change_requests", [
+        %{
+          "collection" => change_request.collection,
+          "ref" => change_request.external_ref,
+          "why" => why
+        }
+      ])
+
+    {1, _} =
+      Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id),
+        set: [run_documents: Jason.encode!(documents)]
+      )
+  end
+
+  # A body with the base of the working folder and the base of the folder `name`, by
+  # default the folder of the run's change request.
+  defp named_bases(ctx, named, name \\ nil),
+    do: %{
+      "bases" => [
+        %{"target" => ctx.target, "base" => @base},
+        %{"target" => ctx.target, "name" => name || ctx[:folder] || @folder, "base" => named}
+      ],
+      "events" => []
+    }
 
   defp end_run!(ctx) do
     {1, _rows} =
@@ -153,7 +217,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
 
     {:ok, %{created: [{"v1", id}]}} =
       Findings.post(
-        Repo.get!(WorkItem, ctx.work_item.id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)),
         %{run_id: ctx.run.id, dispatch_run_id: ctx.dispatch_run.id},
         %{bases: [], events: events}
       )
@@ -191,12 +255,12 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
 
       assert %{
                "created" => [%{"ref" => "r1", "id" => "f1"}, %{"ref" => "r2", "id" => "f2"}],
-               "open_blocking" => [%{"stage" => "build", "count" => 1}]
+               "open_blocking" => [%{"stage" => @build, "count" => 1}]
              } = valid!("findings-post-answer", json_response(conn, 200))
 
       conn = write(ctx, %{"events" => [event("close_fixed", "f1")]})
 
-      assert %{"created" => [], "open_blocking" => [%{"stage" => "build", "count" => 0} | _]} =
+      assert %{"created" => [], "open_blocking" => [%{"stage" => @build, "count" => 0} | _]} =
                json_response(conn, 200)
 
       finding = Repo.get_by!(Finding, number: 1)
@@ -282,6 +346,145 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
       assert stored_bases(ctx) == [@base]
     end
 
+    test "a run that lists a change request stores a base for each folder, each once", ctx do
+      ctx = named!(ctx)
+      other = String.duplicate("b", 40)
+
+      assert json_response(write(ctx, named_bases(ctx, other)), 200)
+      assert Enum.sort(stored_bases(ctx)) == [@base, other]
+
+      # The same bases again write nothing; another base of the folder is refused.
+      assert json_response(write(ctx, named_bases(ctx, other)), 200)
+
+      assert json_response(write(ctx, named_bases(ctx, @base)), 409) ==
+               refusal_fixture("base-changed")
+
+      assert Enum.sort(stored_bases(ctx)) == [@base, other]
+    end
+
+    test "a base with a name is refused for a run that lists no change request", ctx do
+      conn = write(ctx, named_bases(ctx, @base))
+
+      assert json_response(conn, 400) ==
+               Map.put(refusal_fixture("invalid-request"), "names", ["bases[1].name"])
+
+      assert stored_bases(ctx) == []
+    end
+
+    test "a base of the folder of a source that the run's documents list is stored", ctx do
+      source =
+        Apiary.DeliveryFixtures.seen_change_request_fixture(ctx.work_item.organisation_id,
+          collection: ctx.target["collection"],
+          adapter_id: ctx.work_item.adapter_id
+        )
+
+      {1, _} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [source_change_request_id: source.id, external_ref: nil, item_id: nil]
+        )
+
+      other = String.duplicate("b", 40)
+      body = named_bases(ctx, other, folder(source))
+
+      # Listed for another reason, its collection and ref are another change request's.
+      listed!(ctx, source, "named")
+
+      assert json_response(write(ctx, body), 400) ==
+               Map.put(refusal_fixture("invalid-request"), "names", ["bases[1].name"])
+
+      listed!(ctx, source, "source")
+      assert json_response(write(ctx, body), 200)
+      assert Enum.sort(stored_bases(ctx)) == [@base, other]
+    end
+
+    test "a base of the folder of a source that the run's documents leave out is refused",
+         ctx do
+      # The work item's source is a change request that a run opened, which the documents
+      # leave out (`Apiary.Dispatches.WritableChanges`).
+      source =
+        Apiary.DeliveryFixtures.change_request_fixture(ctx.work_item,
+          collection: ctx.target["collection"],
+          adapter_id: ctx.work_item.adapter_id,
+          external_ref: "#9"
+        )
+
+      {1, _} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [source_change_request_id: source.id, external_ref: nil, item_id: nil]
+        )
+
+      conn = write(ctx, named_bases(ctx, @base, folder(source)))
+
+      assert json_response(conn, 400) ==
+               Map.put(refusal_fixture("invalid-request"), "names", ["bases[1].name"])
+
+      assert stored_bases(ctx) == []
+    end
+
+    test "a name other than the folder of the run's change request is refused", ctx do
+      ctx = named!(ctx)
+      conn = write(ctx, named_bases(ctx, @base, @folder))
+
+      assert json_response(conn, 400) ==
+               Map.put(refusal_fixture("invalid-request"), "names", ["bases[1].name"])
+
+      assert stored_bases(ctx) == []
+    end
+
+    test "a named base of a change request in another collection is of that collection's target",
+         ctx do
+      %{organisation_id: organisation_id, workspace_id: workspace_id} = ctx.work_item
+
+      :ok =
+        Target.insert_new(organisation_id, workspace_id, [
+          %{
+            adapter_id: ctx.work_item.adapter_id,
+            collection_external_ref: "R_web",
+            system: "forge.example.com",
+            path: "acme/web"
+          }
+        ])
+
+      ctx = named!(ctx, "R_web")
+      web = %{"collection" => "R_web"}
+
+      base =
+        &%{"bases" => [%{"target" => &1, "name" => ctx.folder, "base" => @base}], "events" => []}
+
+      # Not of the run's target.
+      assert json_response(write(ctx, base.(ctx.target)), 400) ==
+               Map.put(refusal_fixture("invalid-request"), "names", ["bases[0].target"])
+
+      assert json_response(write(ctx, base.(web)), 200)
+
+      assert [%StoredBase{name: name, target_id: target_id}] = Repo.all(StoredBase)
+      assert name == ctx.folder
+
+      assert Repo.get!(Target, target_id).collection_external_ref == "R_web"
+    end
+
+    test "a named base of a collection that the workspace has no target of is refused", ctx do
+      ctx = named!(ctx, "R_gone")
+
+      body = %{
+        "bases" => [
+          %{"target" => %{"collection" => "R_gone"}, "name" => ctx.folder, "base" => @base}
+        ],
+        "events" => []
+      }
+
+      assert json_response(write(ctx, body), 400) ==
+               Map.put(refusal_fixture("invalid-request"), "names", ["bases[0].target"])
+
+      assert stored_bases(ctx) == []
+    end
+
+    test "must_understand may list the name of a base", ctx do
+      ctx = named!(ctx)
+      body = Map.put(named_bases(ctx, @base), "must_understand", ["/bases/1/name"])
+      assert json_response(write(ctx, valid!("findings-post", body)), 200)
+    end
+
     test "an unknown id and a finding of another take in are not found", ctx do
       assert json_response(write(ctx, %{"events" => [raise_event(ctx, "r1")]}), 200)
 
@@ -303,7 +506,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
 
       for {body, member} <- [
             {%{"events" => [raise_event(ctx, "r1", %{"target" => other})]}, "events[0].target"},
-            {%{"events" => [raise_event(ctx, "r1", %{"stage" => "no-such-stage"})]},
+            {%{"events" => [raise_event(ctx, "r1", %{"stage" => "st_0000000000"})]},
              "events[0].stage"},
             {%{
                "bases" => [%{"target" => other, "base" => @base}],
@@ -317,6 +520,14 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
       end
 
       assert Repo.aggregate(Finding, :count) == 0
+    end
+
+    test "in a v2 file, a raise for the run's stage is written", ctx do
+      Apiary.StagesFixtures.fix_process_fixture(ctx.work_item.workspace)
+
+      conn = write(ctx, %{"events" => [raise_event(ctx, "r1")]})
+
+      assert %{"created" => [%{"ref" => "r1", "id" => "f1"}]} = json_response(conn, 200)
     end
 
     test "a run that ended writes nothing", ctx do
@@ -345,7 +556,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
     end
 
     test "a raise for a stage other than the run's is refused", ctx do
-      conn = write(ctx, %{"events" => [raise_event(ctx, "r1", %{"stage" => "verify"})]})
+      conn = write(ctx, %{"events" => [raise_event(ctx, "r1", %{"stage" => @verify})]})
       other_stage!(conn, "events[0].stage", @raise_other_stage)
       assert Repo.aggregate(Finding, :count) == 0
     end
@@ -406,7 +617,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
       assert %{"findings" => [%{"id" => "f1", "severity" => "needs-approval", "state" => "open"}]} =
                valid!("findings", json_response(read(ctx), 200))
 
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
       :ok = Findings.accept_approval(work_item, "st_6ns22c4pav", ctx.scope.user.id)
 
       assert %{"findings" => [%{"severity" => "needs-approval", "state" => "accepted"} = f1]} =
@@ -430,7 +641,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
         ]
       })
 
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
       :ok = Findings.accept_open(work_item, "st_m1mqbeywdg", ctx.scope.user.id)
 
       assert %{"bases" => [base], "findings" => [f2, f1, f3]} =
@@ -442,7 +653,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
       assert {f3["id"], f3["state"]} == {"f3", "accepted"}
       assert Enum.map(f1["events"], & &1["kind"]) == ~w(raised replied_fixed closed_fixed)
       assert Enum.at(f1["events"], 1)["version"] == @base
-      assert f1["stage"] == "build"
+      assert f1["stage"] == @build
       assert List.last(f3["events"])["actor"] == %{"kind" => "person"}
 
       assert f3["place"] == %{
@@ -450,6 +661,67 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
                "file" => "src/cart.go",
                "line" => 4
              }
+    end
+
+    test "shows the name of a named base, which must_understand lists, and none for \".\"",
+         ctx do
+      ctx = named!(ctx)
+      other = String.duplicate("b", 40)
+      assert json_response(write(ctx, named_bases(ctx, other)), 200)
+
+      assert valid!("findings", json_response(read(ctx), 200)) == %{
+               "bases" => [
+                 %{"target" => ctx.target, "base" => @base},
+                 %{"target" => ctx.target, "name" => ctx.folder, "base" => other}
+               ],
+               "findings" => [],
+               "must_understand" => ["/bases/1/name"]
+             }
+    end
+
+    test "lists the base of a listed change request in another collection, and no base of a folder the run does not list",
+         ctx do
+      %{organisation_id: organisation_id, workspace_id: workspace_id} = ctx.work_item
+
+      :ok =
+        Target.insert_new(organisation_id, workspace_id, [
+          %{
+            adapter_id: ctx.work_item.adapter_id,
+            collection_external_ref: "R_web",
+            system: "forge.example.com",
+            path: "acme/web"
+          }
+        ])
+
+      ctx = named!(ctx, "R_web")
+      other = String.duplicate("b", 40)
+
+      body = %{
+        "bases" => [
+          %{"target" => ctx.target, "base" => @base},
+          %{"target" => %{"collection" => "R_web"}, "name" => ctx.folder, "base" => other}
+        ],
+        "events" => []
+      }
+
+      assert json_response(write(ctx, body), 200)
+
+      # A base that an earlier run stored for a change request this run does not list.
+      target_id = Target.dispatched_id(workspace_id, ctx.dispatch_run.id)
+
+      {:ok, _posted} =
+        Findings.post(
+          Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)),
+          %{run_id: ctx.run.id, dispatch_run_id: ctx.dispatch_run.id},
+          %{bases: [%{target_id: target_id, name: @folder, base: other}], events: []}
+        )
+
+      assert %{"bases" => [working, folder], "must_understand" => ["/bases/1/name"]} =
+               valid!("findings", json_response(read(ctx), 200))
+
+      assert working == %{"target" => ctx.target, "base" => @base}
+      assert %{"name" => name, "base" => ^other, "target" => %{"collection" => "R_web"}} = folder
+      assert name == ctx.folder
     end
 
     test "a run of another gateway and an unknown run get not found", ctx do
@@ -464,6 +736,11 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
         assert {:ok, %{bases: bases, events: events}} = FindingsBody.post(File.read!(path)), path
         assert events != [] or bases != [], path
       end
+
+      assert {:ok, %{bases: [%{name: "."}, %{name: @folder}]}} =
+               FindingsBody.post(
+                 File.read!(Path.join([@fixtures, "findings-post", "bases-named.json"]))
+               )
     end
 
     test "an empty events list is read only beside a base", _ctx do
@@ -486,11 +763,11 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
     test "every invalid fixture, and every one that only the check refuses, is refused", _ctx do
       refused =
         Path.wildcard(Path.join([@fixtures, "invalid", "findings-post-*.json"]))
-        |> Enum.reject(&(Path.basename(&1) =~ "findings-post-answer"))
+        |> Enum.reject(&(Path.basename(&1) =~ ~r/findings-post-answer/))
 
       checked =
         Enum.map(
-          ~w(findings-post-ref-twice findings-post-bases-target-twice),
+          ~w(findings-post-ref-twice findings-post-bases-target-twice findings-post-bases-name-twice),
           &Path.join([@fixtures, "check", &1 <> ".json"])
         )
 
@@ -500,6 +777,16 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
         assert {:error, :invalid_request, member} = FindingsBody.post(File.read!(path)), path
         assert is_binary(member)
       end
+
+      for name <- ~w(65-characters empty leading-dash slash upper-case) do
+        path = Path.join([@fixtures, "invalid", "findings-post-base-name-#{name}.json"])
+
+        assert FindingsBody.post(File.read!(path)) == {:error, :invalid_request, "bases[0].name"},
+               name
+      end
+
+      path = Path.join([@fixtures, "check", "findings-post-bases-name-twice.json"])
+      assert FindingsBody.post(File.read!(path)) == {:error, :invalid_request, "bases[1].name"}
     end
 
     test "an undefined member is ignored unless must_understand lists it", _ctx do
@@ -526,7 +813,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
         "by" => "code-reviewer",
         "ref" => "r1",
         "target" => %{"collection" => "R_1"},
-        "stage" => "build",
+        "stage" => @build,
         "source" => %{"kind" => "reviewer", "name" => "code-reviewer"},
         "severity" => "blocking",
         "place" => %{"quote" => "a"},
@@ -546,7 +833,8 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
       assert refused.(Map.put(base, "point", "two\nlines")) == "events[0].point"
       assert refused.(put_in(base, ["place", "version"], "a b")) == "events[0].place.version"
       assert refused.(put_in(base, ["place", "line"], 3)) == "events[0].place.file"
-      assert refused.(Map.put(base, "stage", "Build")) == "events[0].stage"
+      assert refused.(Map.put(base, "stage", "build")) == "events[0].stage"
+      assert refused.(Map.put(base, "stage", "st_6ns22c4paV")) == "events[0].stage"
 
       assert refused.(put_in(base, ["target", "address"], %{"system" => "forge"})) ==
                "events[0].target"
@@ -586,8 +874,6 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
   end
 
   describe "POST verdict" do
-    @build "st_6ns22c4pav"
-
     # The run and its work item at Build.
     setup ctx do
       {1, _} =
@@ -595,10 +881,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
           set: [stage_id: @build]
         )
 
-      {1, _} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [stage_id: @build, stage_state: :running]
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id, stage_id: @build, stage_state: :running)
 
       :ok
     end
@@ -678,13 +961,27 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
     end
   end
 
-  # A refusal as the contract's fixture has it, without `from`, which the gateway adds.
+  # A refusal as the contract's fixture has it, without `from`, which the gateway adds,
+  # and with Build of the seeded process in place of the fixture's stage.
   defp refusal_fixture(name) do
-    [@fixtures, "findings-refusal", name <> ".json"]
-    |> Path.join()
-    |> File.read!()
-    |> Jason.decode!()
-    |> Map.delete("from")
+    refusal =
+      [@fixtures, "findings-refusal", name <> ".json"]
+      |> Path.join()
+      |> File.read!()
+      |> Jason.decode!()
+      |> Map.delete("from")
+
+    case refusal do
+      %{"stage" => "st_8w3k0q9t2v", "message" => message} ->
+        %{
+          refusal
+          | "stage" => @build,
+            "message" => String.replace(message, "st_8w3k0q9t2v (build)", "#{@build} (Build)")
+        }
+
+      other ->
+        other
+    end
   end
 
   defp uuid, do: Ecto.UUID.generate()

@@ -493,6 +493,38 @@ defmodule Apiary.Adapters do
     if adapters = organisation_sources(scope), do: shared_collection_noun(adapters)
   end
 
+  ## The words for a change request
+
+  @doc false
+  # change_noun/2 is what `adapter` calls one change request and many, for a work item that
+  # can send it changes of the kinds `kinds` (the types its process version delivers):
+  # `%{one: one, other: other}`, from the `change_nouns` of its description
+  # (`Apiary.Nodes.Node`), when every kind of `kinds` that the adapter applies (its
+  # `change_kinds`) has the same words. nil otherwise, for the default, "change request":
+  # no kind it applies, kinds with different words, or a kind with none.
+  @spec change_noun(Node.t(), [String.t()]) :: %{one: String.t(), other: String.t()} | nil
+  def change_noun(%Node{kind: :adapter, change_kinds: applied, change_nouns: nouns}, kinds)
+      when is_list(kinds) do
+    sent = kinds |> Enum.uniq() |> Enum.filter(&(&1 in List.wrap(applied)))
+
+    case sent |> Enum.map(&kind_noun(nouns, &1)) |> Enum.uniq() do
+      [%{} = noun] -> noun
+      _none_or_several -> nil
+    end
+  end
+
+  defp kind_noun(%{} = nouns, kind) do
+    case nouns[kind] do
+      %{"one" => one, "other" => other} when is_binary(one) and is_binary(other) ->
+        %{one: one, other: other}
+
+      _none ->
+        nil
+    end
+  end
+
+  defp kind_noun(nil, _kind), do: nil
+
   @doc false
   # connection_nouns/2 is, for each of `public_ids`, the public ids of connections of the
   # organisation `organisation_id`, ended ones too, what the source behind it calls its

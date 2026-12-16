@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/run/v1/documents.schema.json",
   "title": "Run documents",
-  "description": "The run's documents: one object of the members step, domain, inputs, access, target, read_targets, target_version, subject, trigger, run_settings, time_limit_minutes, shared_run, base_held, type_settings, workflow, harness_hidden, harness, deliver and build, and optionally must_understand, which the control plane writes and the job reads. The object is the documents member of Forager's run answer: the machine receives it, signed, in the 201 of the run code's redemption, https://qory.dev/contracts/forager/v1/enrolment.schema.json, beside the run key. Forager passes it on unread. step, domain, inputs, subject, run_settings and workflow are present for every run. access is present exactly when target is, and target_version only when target is. read_targets is present with or without target. workflow is present exactly when harness_hidden is. A run with workflow has harness, target_version, or both. deliver is present only with workflow and with access write. When the run composes a harness, the harness comes from one of two places. If target_version is present and the read of the harness file of the target returned a file whose harness section extends a stack or defines one, harness is absent. For a target that is a repository, the machine composes that file at target_version, as described there. A harness section extends a stack when it has extends, a base, and defines one when it has no extends and lists at least one module. The run documents contain harness in three cases: target_version is present and the read returned a file whose harness section is absent, or has no extends and lists no module; target_version is present and the read returned found: false; or target_version is absent, because the run has no target or the control plane read no harness file of the target. When harness is present, the machine composes harness instead of the harness section of the harness file of the target. Of that file, the machine applies the qory version that the file requires, the worktree section, and the tiers of the harness section, as described under run_settings.tiers. If the machine's qory version does not meet that requirement, the run stops. It reads none of the other machine harness settings of that file and none of its git and env sections, so the harness file of the target does not set how the run starts. A run runs the workflow named in workflow. build is optional and present only with target: a run with build builds the environment image of its target, as build describes. The run documents are the documents of session 1: its workflow, its run_settings, its time_limit_minutes, its type_settings and its inputs. The control plane sets shared_run true for every run of a work item that has a change request, and not for an Explore run or a run with no change request. With shared_run true, qory first sends the session-0 request. When the answer to it sets a first session whose workflow is not the workflow of the documents, the workflow of the documents does not run, and the answer's session is session 1. With shared_run true, qory also asks for each later session after the session before it ends, and the answer, https://qory.dev/contracts/run/v1/next-session-answer.schema.json, sets that session's workflow, model_choice, model_provider_credential_name, time_limit_minutes, type_settings and inputs. With base_held true, qory makes no merge of the base into the change request before session 1. The base_held of each answer decides the merge after the session that the answer starts. A reader ignores a member that this schema does not define, at any depth, unless must_understand lists it. must_understand lists JSON Pointers, such as /run_settings/runtime. A reader refuses a document whose must_understand lists a pointer to a member that it does not define. The values of inputs, of type_settings and of harness.harness.extensions follow the schemas that define them.",
+  "description": "The run's documents: one object of the members step, domain, inputs, access, target, read_targets, change_requests, target_version, subject, trigger, process, started_by, write_place, run_settings, time_limit_minutes, shared_run, base_held, type_settings, workflow, harness_hidden, harness, deliver and build, and optionally must_understand, which the control plane writes and the job reads. The object is the documents member of Forager's run answer: the machine receives it, signed, in the 201 of the run code's redemption, https://qory.dev/contracts/forager/v1/enrolment.schema.json, beside the run key. Forager passes it on unread. step, domain, inputs, subject, run_settings and workflow are present for every run. access is present exactly when target is, and target_version only when target is. read_targets is present with or without target. started_by is present only with trigger. workflow is present exactly when harness_hidden is. A run with workflow has harness, target_version, or both. deliver is present only with workflow and with access write. When the run composes a harness, the harness comes from one of two places. If target_version is present and the read of the harness file of the target returned a file whose harness section extends a stack or defines one, harness is absent. For a target that is a repository, the machine composes that file at target_version, as described there. A harness section extends a stack when it has extends, a base, and defines one when it has no extends and lists at least one module. The run documents contain harness in three cases: target_version is present and the read returned a file whose harness section is absent, or has no extends and lists no module; target_version is present and the read returned found: false; or target_version is absent, because the run has no target or the control plane read no harness file of the target. When harness is present, the machine composes harness instead of the harness section of the harness file of the target. Of that file, the machine applies the qory version that the file requires, the worktree section, and the tiers of the harness section, as described under run_settings.tiers. If the machine's qory version does not meet that requirement, the run stops. It reads none of the other machine harness settings of that file and none of its git and env sections, so the harness file of the target does not set how the run starts. A run runs the workflow named in workflow. build is optional and present only with target: a run with build builds the environment image of its target, as build describes. The run documents are the documents of session 1: its workflow, its run_settings, its time_limit_minutes, its type_settings and its inputs. Qory Apiary sets shared_run true for every run with access write at a stage, for a run of a stage that its process marks for it, for a run of a work item that has a change request, and for every run whose change_requests lists one, an Explore run included, and not for any other run. With shared_run true, qory first sends the session-0 request. When the answer to it sets a first session whose workflow is not the workflow of the documents, the workflow of the documents does not run, and the answer's session is session 1. With shared_run true, qory also asks for each later session after the session before it ends, and the answer, https://qory.dev/contracts/run/v1/next-session-answer.schema.json, sets that session's workflow, model_choice, model_provider_credential_name, time_limit_minutes, type_settings and inputs. With base_held true, qory makes no merge of the base into the change request before session 1. The base_held of each answer decides the merge after the session that the answer starts. A reader ignores a member that this schema does not define, at any depth, unless must_understand lists it. must_understand lists JSON Pointers, such as /run_settings/runtime. A reader refuses a document whose must_understand lists a pointer to a member that it does not define. The values of inputs, of type_settings and of harness.harness.extensions follow the schemas that define them.",
   "type": "object",
   "required": [
     "step",
@@ -31,6 +31,9 @@
     "read_targets": {
       "$ref": "#/$defs/read_targets"
     },
+    "change_requests": {
+      "$ref": "#/$defs/change_requests"
+    },
     "target_version": {
       "$ref": "#/$defs/target_version"
     },
@@ -39,6 +42,15 @@
     },
     "trigger": {
       "$ref": "#/$defs/trigger"
+    },
+    "process": {
+      "$ref": "#/$defs/process"
+    },
+    "started_by": {
+      "$ref": "#/$defs/started_by"
+    },
+    "write_place": {
+      "$ref": "#/$defs/write_place"
     },
     "run_settings": {
       "$ref": "#/$defs/run_settings"
@@ -75,6 +87,55 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "required": [
+          "trigger"
+        ],
+        "properties": {
+          "trigger": {
+            "const": "event"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "started_by"
+        ],
+        "properties": {
+          "started_by": {
+            "required": [
+              "event"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "trigger"
+        ],
+        "properties": {
+          "trigger": {
+            "const": "process"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "started_by"
+        ],
+        "properties": {
+          "started_by": {
+            "required": [
+              "run",
+              "process"
+            ]
+          }
+        }
+      }
+    },
     {
       "if": {
         "required": [
@@ -133,6 +194,9 @@
     "deliver": [
       "workflow",
       "access"
+    ],
+    "started_by": [
+      "trigger"
     ]
   },
   "$defs": {
@@ -145,7 +209,7 @@
         "type": "string",
         "maxLength": 256,
         "not": {"pattern": "\\n"},
-        "pattern": "^(?:/access|/base_held|/build|/build/environment_destination|/build/environment_image|/build/environment_ref|/build/image_destination|/build/largest_prebuilt_image_bytes|/deliver|/deliver/(?:0|[1-9][0-9]*)|/deliver/(?:0|[1-9][0-9]*)/send|/deliver/(?:0|[1-9][0-9]*)/type|/domain|/harness|/harness/harness|/harness/harness/bind|/harness/harness/bind/agents|/harness/harness/bind/agents/(?:[^/~]|~[01])+|/harness/harness/bind/agents/(?:[^/~]|~[01])+/(?:0|[1-9][0-9]*)|/harness/harness/bind/commands|/harness/harness/bind/commands/(?:[^/~]|~[01])+|/harness/harness/bind/skills|/harness/harness/bind/skills/(?:[^/~]|~[01])+|/harness/harness/description|/harness/harness/extends|/harness/harness/extends/git|/harness/harness/extends/path|/harness/harness/extends/ref|/harness/harness/extends/stack|/harness/harness/extensions|/harness/harness/extensions(?:/(?:[^/~]|~[01])*)*|/harness/harness/modules|/harness/harness/modules/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/agents|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/agents/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/commands|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/commands/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/env|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/env/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/files|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/files/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/hooks|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/hooks/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/instructions|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/mcp|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/mcp/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/output-styles|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/output-styles/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/settings|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/settings/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/skills|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/skills/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/name|/harness/harness/modules/(?:0|[1-9][0-9]*)/only|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/agents|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/agents/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/commands|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/commands/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/env|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/env/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/files|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/files/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/hooks|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/hooks/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/instructions|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/mcp|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/mcp/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/output-styles|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/output-styles/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/settings|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/settings/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/skills|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/skills/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/source|/harness/harness/modules/(?:0|[1-9][0-9]*)/source/git|/harness/harness/modules/(?:0|[1-9][0-9]*)/source/module|/harness/harness/modules/(?:0|[1-9][0-9]*)/source/path|/harness/harness/modules/(?:0|[1-9][0-9]*)/source/ref|/harness/harness/modules/(?:0|[1-9][0-9]*)/variant|/harness/harness/name|/harness/harness/workflows|/harness/harness/workflows/(?:[^/~]|~[01])+|/harness/harness/workflows/(?:[^/~]|~[01])+/access|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/artifact|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/member|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/pinned_by|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/pinned_by/artifact|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/pinned_by/member|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/pushed_by|/harness/harness/workflows/(?:[^/~]|~[01])+/judges|/harness/harness/workflows/(?:[^/~]|~[01])+/plan|/harness/harness/workflows/(?:[^/~]|~[01])+/review_group|/harness/harness/workflows/(?:[^/~]|~[01])+/runs_locked_checks|/harness/harness/workflows/(?:[^/~]|~[01])+/tier|/harness_hidden|/inputs|/inputs(?:/(?:[^/~]|~[01])*)*|/read_targets|/read_targets/(?:0|[1-9][0-9]*)|/read_targets/(?:0|[1-9][0-9]*)/address|/read_targets/(?:0|[1-9][0-9]*)/address/path|/read_targets/(?:0|[1-9][0-9]*)/address/system|/read_targets/(?:0|[1-9][0-9]*)/collection|/run_settings|/run_settings/effort|/run_settings/model|/run_settings/provider_models|/run_settings/provider_models/(?:0|[1-9][0-9]*)|/run_settings/provider_models/(?:0|[1-9][0-9]*)/effort|/run_settings/provider_models/(?:0|[1-9][0-9]*)/effort/(?:0|[1-9][0-9]*)|/run_settings/provider_models/(?:0|[1-9][0-9]*)/id|/run_settings/runtime|/run_settings/tiers|/run_settings/tiers/balanced|/run_settings/tiers/balanced/effort|/run_settings/tiers/balanced/model|/run_settings/tiers/light|/run_settings/tiers/light/effort|/run_settings/tiers/light/model|/run_settings/tiers/thinking|/run_settings/tiers/thinking/effort|/run_settings/tiers/thinking/model|/shared_run|/step|/subject|/subject/id|/subject/kind|/subject/title|/subject/url|/target|/target/address|/target/address/path|/target/address/system|/target/collection|/target_version|/time_limit_minutes|/trigger|/type_settings|/type_settings(?:/(?:[^/~]|~[01])*)*|/workflow)$"
+        "pattern": "^(?:/access|/base_held|/build|/build/environment_destination|/build/environment_image|/build/environment_ref|/build/image_destination|/build/largest_prebuilt_image_bytes|/change_requests|/change_requests/(?:0|[1-9][0-9]*)|/change_requests/(?:0|[1-9][0-9]*)/base_ref|/change_requests/(?:0|[1-9][0-9]*)/collection|/change_requests/(?:0|[1-9][0-9]*)/ref|/change_requests/(?:0|[1-9][0-9]*)/why|/change_requests/(?:0|[1-9][0-9]*)/write_path|/deliver|/deliver/(?:0|[1-9][0-9]*)|/deliver/(?:0|[1-9][0-9]*)/send|/deliver/(?:0|[1-9][0-9]*)/type|/domain|/harness|/harness/harness|/harness/harness/bind|/harness/harness/bind/agents|/harness/harness/bind/agents/(?:[^/~]|~[01])+|/harness/harness/bind/agents/(?:[^/~]|~[01])+/(?:0|[1-9][0-9]*)|/harness/harness/bind/commands|/harness/harness/bind/commands/(?:[^/~]|~[01])+|/harness/harness/bind/skills|/harness/harness/bind/skills/(?:[^/~]|~[01])+|/harness/harness/description|/harness/harness/extends|/harness/harness/extends/git|/harness/harness/extends/path|/harness/harness/extends/ref|/harness/harness/extends/stack|/harness/harness/extensions|/harness/harness/extensions(?:/(?:[^/~]|~[01])*)*|/harness/harness/modules|/harness/harness/modules/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/agents|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/agents/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/commands|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/commands/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/env|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/env/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/files|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/files/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/hooks|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/hooks/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/instructions|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/mcp|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/mcp/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/output-styles|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/output-styles/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/settings|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/settings/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/skills|/harness/harness/modules/(?:0|[1-9][0-9]*)/exclude/skills/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/name|/harness/harness/modules/(?:0|[1-9][0-9]*)/only|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/agents|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/agents/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/commands|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/commands/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/env|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/env/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/files|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/files/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/hooks|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/hooks/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/instructions|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/mcp|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/mcp/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/output-styles|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/output-styles/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/settings|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/settings/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/skills|/harness/harness/modules/(?:0|[1-9][0-9]*)/only/skills/(?:0|[1-9][0-9]*)|/harness/harness/modules/(?:0|[1-9][0-9]*)/source|/harness/harness/modules/(?:0|[1-9][0-9]*)/source/git|/harness/harness/modules/(?:0|[1-9][0-9]*)/source/module|/harness/harness/modules/(?:0|[1-9][0-9]*)/source/path|/harness/harness/modules/(?:0|[1-9][0-9]*)/source/ref|/harness/harness/modules/(?:0|[1-9][0-9]*)/variant|/harness/harness/name|/harness/harness/workflows|/harness/harness/workflows/(?:[^/~]|~[01])+|/harness/harness/workflows/(?:[^/~]|~[01])+/access|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/artifact|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/member|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/pinned_by|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/pinned_by/artifact|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/pinned_by/member|/harness/harness/workflows/(?:[^/~]|~[01])+/before_session/pushed_by|/harness/harness/workflows/(?:[^/~]|~[01])+/judges|/harness/harness/workflows/(?:[^/~]|~[01])+/name|/harness/harness/workflows/(?:[^/~]|~[01])+/plan|/harness/harness/workflows/(?:[^/~]|~[01])+/review_group|/harness/harness/workflows/(?:[^/~]|~[01])+/runs_locked_checks|/harness/harness/workflows/(?:[^/~]|~[01])+/tier|/harness_hidden|/inputs|/inputs(?:/(?:[^/~]|~[01])*)*|/process|/process/id|/process/stage|/read_targets|/read_targets/(?:0|[1-9][0-9]*)|/read_targets/(?:0|[1-9][0-9]*)/address|/read_targets/(?:0|[1-9][0-9]*)/address/path|/read_targets/(?:0|[1-9][0-9]*)/address/system|/read_targets/(?:0|[1-9][0-9]*)/collection|/run_settings|/run_settings/effort|/run_settings/model|/run_settings/provider_models|/run_settings/provider_models/(?:0|[1-9][0-9]*)|/run_settings/provider_models/(?:0|[1-9][0-9]*)/effort|/run_settings/provider_models/(?:0|[1-9][0-9]*)/effort/(?:0|[1-9][0-9]*)|/run_settings/provider_models/(?:0|[1-9][0-9]*)/id|/run_settings/runtime|/run_settings/tiers|/run_settings/tiers/balanced|/run_settings/tiers/balanced/effort|/run_settings/tiers/balanced/model|/run_settings/tiers/light|/run_settings/tiers/light/effort|/run_settings/tiers/light/model|/run_settings/tiers/thinking|/run_settings/tiers/thinking/effort|/run_settings/tiers/thinking/model|/shared_run|/started_by|/started_by/event|/started_by/process|/started_by/run|/step|/subject|/subject/id|/subject/kind|/subject/title|/subject/url|/target|/target/address|/target/address/path|/target/address/system|/target/collection|/target_version|/time_limit_minutes|/trigger|/type_settings|/type_settings(?:/(?:[^/~]|~[01])*)*|/workflow|/write_place|/write_place/collection|/write_place/kind|/write_place/ref)$"
       }
     },
     "step": {
@@ -212,7 +276,7 @@
       ]
     },
     "access": {
-      "description": "What the run may do on its target: read, write-no-push or write. With read, the run gets a read credential and works on a copy of the target that the agent cannot change. With write-no-push, the run gets a read credential and a copy that the agent may change, and the run sends nothing back to the target. With write, the run gets a write credential, the run sends the agent's changes to the target, and only a run with write may have deliver. On a target that is a repository, the copy is a checkout and a change is a commit. The machine's credential integration narrows the run's access to it. Present exactly when target is present.",
+      "description": "What the run may do on its target: read, write-no-push or write. With read, the run gets a read credential and works on a copy of the target that the agent cannot change. With write-no-push, the run gets a read credential and a copy that the agent may change, and the run sends nothing back to the target. With write, the run gets a write credential for each collection that it writes, the run sends the agent's changes to the target, and only a run with write may have deliver. On a target that is a repository, the copy is a checkout and a change is a commit. The machine's credential integration narrows the run's access to it. Present exactly when target is present.",
       "type": "string",
       "enum": [
         "read",
@@ -232,8 +296,68 @@
         "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/target"
       }
     },
+    "change_requests": {
+      "description": "The change requests that the run checks out, and with access write may write to, besides what it delivers: a list of 1 to 16 items, each as change_request describes it. Besides write_place, qory writes only to the write_path of a listed item, and opens or updates no change_request entry for it. A run with no such change request leaves change_requests out: absent means none, and an empty list is refused, so there is one way to say none. No two items with ref have the same collection and ref, and no two items have the same collection and write_path when one of them has no ref. This schema cannot check that: a reader refuses run documents that break it, and Qory Apiary writes none. The control plane lists /change_requests in must_understand whenever it sets change_requests, so a qory that does not define the list refuses the documents instead of starting a run that cannot write to the change request.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/change_request"
+      }
+    },
+    "change_request": {
+      "description": "One change request that the run checks out, and with access write may write to: collection, write_path and why, all required, ref, required unless why is grouped, and base_ref, optional. collection is the ref of the collection that has the change request, as target.collection is. ref is the change request's ref in that collection, 1 to 200 characters, the ref that changes-seen.schema.json and the change_ref of a work item event have. write_path is the path inside the collection where the run writes to update the change request, as changes-seen.schema.json has it for the change: 1 to 255 characters (code points), with no control character, no U+2028 or U+2029, and no format character other than U+200C and U+200D. why is source when the work item came from this change request, named when a member named it for this run, and grouped when the run's subject groups the work item whose place this is. An item of why grouped is the change request of the grouped work item, with its ref and write_path. When that work item has no change request yet, the item has no ref, and its write_path is the write_place.ref of that work item's runs: Qory Apiary sets this write_path, and the integration sets every other one.",
+      "type": "object",
+      "required": [
+        "collection",
+        "write_path",
+        "why"
+      ],
+      "if": {
+        "required": [
+          "why"
+        ],
+        "properties": {
+          "why": {
+            "const": "grouped"
+          }
+        }
+      },
+      "else": {
+        "required": [
+          "ref"
+        ]
+      },
+      "properties": {
+        "collection": {
+          "description": "The collection's ref, as the adapter's source-collections.schema.json listed it, with the rule of target.collection.",
+          "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/ref"
+        },
+        "ref": {
+          "description": "The change request's ref in the collection, such as #34 for a pull request, 1 to 200 characters, with the rule of change_address.ref in https://qory.dev/contracts/integration/v1/definitions.schema.json.",
+          "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/change_address/properties/ref"
+        },
+        "write_path": {
+          "description": "The path inside the collection where the run writes to update the change request, as changes-seen.schema.json has it: for a pull request, its head branch. 1 to 255 characters (code points), with no control character, no U+2028 or U+2029, and no format character other than U+200C and U+200D, with the rule of write_path in https://qory.dev/contracts/integration/v1/definitions.schema.json.",
+          "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/write_path"
+        },
+        "base_ref": {
+          "description": "The ref that the change request merges into: for a pull request, the branch that the pull request targets. The control plane takes it from the base_ref of the change in changes-seen.schema.json, and leaves it out when the change has none. qory merges this base into the change request before session 1 and after sessions, as base_held describes. When base_ref is absent, the base is the default of the collection. 1 to 255 characters (code points), with no control character, no U+2028 or U+2029, and no format character other than U+200C and U+200D, with the rule of write_path in https://qory.dev/contracts/integration/v1/definitions.schema.json. The control plane lists /change_requests/N/base_ref in must_understand whenever it sets base_ref for item N, because a qory that does not define the member would merge the wrong base. The schema cannot check that.",
+          "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/write_path"
+        },
+        "why": {
+          "description": "Why the run lists the change request. source: the work item came from this change request. named: a member named this change request for this run. grouped: the run's subject groups the work item whose place this is, and the run writes that place.",
+          "type": "string",
+          "enum": [
+            "source",
+            "named",
+            "grouped"
+          ]
+        }
+      }
+    },
     "target_version": {
-      "description": "The version of the target at which the control plane checked for a harness file: the resolved_at of the read at the path of the harness file, https://qory.dev/contracts/integration/v1/read-answer.schema.json, whether the read returned the file or found: false. The run documents contain harness when the read returned found: false. They also contain harness when the read returned a file whose harness section is absent, or has no extends and lists no module. In both cases, the machine composes harness instead of the harness section of that file, as described under harness. The value is the exact version that the read returned, never a name that can point to another version later. The grammar is generic, because a target in another system has another kind of version: 1 to 255 letters, digits and the characters ._/-. Present only when target is present. The rest of this description applies to a target that is a repository: a target on the system of the repositories that the run configuration lists. The machine reads the harness file at this version, whether or not the run works on a branch of its work item. At this version, the machine composes the harness section of that file when the section has extends or lists at least one module. The machine applies the qory version that the file requires, the worktree section and the tiers at this version too. After the compose, the machine works at this version, or checks out the branch of the run's work item and works on that branch. The run documents contain no branch: the machine reads the branch from the control plane. An agent may change, on that branch, the harness file of the target or a file that the compose reads. A run composes that change only when the target_version of that run contains the change. Because target_version is exact, the machine reads the same file that the control plane read.",
+      "description": "The version of the target at which the control plane checked for a harness file: the resolved_at of the read at the path of the harness file, https://qory.dev/contracts/integration/v1/read-answer.schema.json, whether the read returned the file or found: false. The run documents contain harness when the read returned found: false. They also contain harness when the read returned a file whose harness section is absent, or has no extends and lists no module. In both cases, the machine composes harness instead of the harness section of that file, as described under harness. The value is the exact version that the read returned, never a name that can point to another version later. The grammar is generic, because a target in another system has another kind of version: 1 to 255 letters, digits and the characters ._/-. Present only when target is present. The rest of this description applies to a target that is a repository: a target on the system of the repositories that the run configuration lists. The machine reads the harness file at this version, whether or not the run works on the branch in write_place.ref. At this version, the machine composes the harness section of that file when the section has extends or lists at least one module. The machine applies the qory version that the file requires, the worktree section and the tiers at this version too. After the compose, the machine works at this version, or checks out the branch in write_place.ref and works on that branch. An agent may change, on that branch, the harness file of the target or a file that the compose reads. A run composes that change only when the target_version of that run contains the change. Because target_version is exact, the machine reads the same file that the control plane read.",
       "type": "string",
       "pattern": "^[A-Za-z0-9._/-]{1,255}$"
     },
@@ -284,10 +408,87 @@
       }
     },
     "trigger": {
-      "description": "What started the run, in snake_case: lower-case letters and digits in words that single underscores join, the first word starting with a letter, at most 64 characters. take_in is the first value: the control plane took in the subject, a work item, and started the first workflow of the first stage of the process. The set is open: this contract lists no other value, and a value it does not list is valid. A run that nothing recorded a trigger for has none.",
+      "description": "What started the run, in snake_case: lower-case letters and digits in words that single underscores join, the first word starting with a letter, at most 64 characters. take_in: Qory Apiary took in the subject, a work item, and started the stage picked at take in. event: an event started the run's process, and started_by.event is its kind. feedback: new feedback from a member started the run's process. process: the result of a run of another process started the run's process, and started_by.run and started_by.process are that run and its process. member: a member of the workspace started the run's process. The set is open: a value that this contract does not list is valid. A run that nothing recorded a trigger for has none.",
       "type": "string",
       "maxLength": 64,
       "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+    },
+    "process": {
+      "description": "The process and the stage that the run is for: id, the process's id, and stage, the stage's id, both required. A process is one chain of stages in the process file of the workspace, and a work item can be in several processes at once. Qory Apiary sets process on every run that it starts for a stage of a process. qory writes it to the run's log, and stage is the stage of each finding that the run raises.",
+      "type": "object",
+      "required": [
+        "id",
+        "stage"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/process_id"
+        },
+        "stage": {
+          "$ref": "#/$defs/stage_id"
+        }
+      }
+    },
+    "process_id": {
+      "description": "A process id: pr_ and 10 characters of 0-9 and a-z but i, l, o and u, as Qory Apiary makes it, such as pr_6t2m9k4v0q. A process keeps its id across the versions of the process file.",
+      "type": "string",
+      "pattern": "^pr_[0-9a-hjkmnp-tv-z]{10}$"
+    },
+    "stage_id": {
+      "description": "A stage id: st_ and 10 characters of 0-9 and a-z but i, l, o and u, as Qory Apiary makes it, such as st_8w3k0q9t2v. A stage keeps its id across the versions of the process file.",
+      "type": "string",
+      "pattern": "^st_[0-9a-hjkmnp-tv-z]{10}$"
+    },
+    "started_by": {
+      "description": "What started the run's process: event, run and process, each optional. trigger decides which members are present. With trigger event, started_by has event. With trigger process, it has run and process. With trigger take_in, feedback or member, Qory Apiary sets no started_by. Present only with trigger. Qory Apiary counts the runs that start each other and stops the chain at its limit, so the run documents have no chain depth.",
+      "type": "object",
+      "dependentRequired": {
+        "run": [
+          "process"
+        ],
+        "process": [
+          "run"
+        ]
+      },
+      "properties": {
+        "event": {
+          "description": "The kind of the event that started the process, with the rule of event_kind in https://qory.dev/contracts/integration/v1/definitions.schema.json, such as case.replied.",
+          "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/event_kind"
+        },
+        "run": {
+          "description": "The run whose result started the process: the run_id of that run's run answer, https://qory.dev/contracts/forager/v1/enrolment.schema.json, a UUID in the canonical lower-case form. Present exactly when process is present.",
+          "$ref": "https://qory.dev/contracts/forager/v1/enrolment.schema.json#/$defs/run_answer/properties/run_id"
+        },
+        "process": {
+          "description": "The id of the process of that run, as process.id has it. Present exactly when run is present.",
+          "$ref": "#/$defs/process_id"
+        }
+      }
+    },
+    "write_place": {
+      "description": "The place that the run writes: collection, kind and ref, all required. collection is the collection of the place written, which may differ from the collection of target: qory writes to write_place.collection and never takes it to be target.collection. kind is what sort of place it is, and ref is the place inside the collection. The workspace type sets the values of kind and the rule that makes ref. Qory Apiary sets write_place on every run of a work item that has a target, at any access, and lists /write_place in must_understand whenever it sets it. With access write, qory writes the run's changes to ref, and Qory Apiary lets one run at a time write each place: write_place and the write_path of each item of change_requests, at most 17 places. A run with access read or write-no-push writes nothing to the place and locks no place.",
+      "type": "object",
+      "required": [
+        "collection",
+        "kind",
+        "ref"
+      ],
+      "properties": {
+        "collection": {
+          "description": "The ref of the collection of the place written, as the adapter's source-collections.schema.json listed it.",
+          "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/ref"
+        },
+        "kind": {
+          "description": "What sort of place it is, in snake_case: lower-case letters and digits in words that single underscores join, the first word starting with a letter, at most 64 characters, such as work_branch in a software factory, reply_thread in customer care or campaign in marketing. The set is open.",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
+        },
+        "ref": {
+          "description": "The place inside the collection, such as a branch in a software factory: 1 to 255 characters (code points), with no control character, no U+2028 or U+2029, and no format character other than U+200C and U+200D, with the rule of write_path in https://qory.dev/contracts/integration/v1/definitions.schema.json.",
+          "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/write_path"
+        }
+      }
     },
     "run_settings": {
       "description": "The runtime and model settings the job composes the agent's harness with. The control plane sets run_settings for every run of the step workflow. run_settings are the settings of session 1: the runtime is the runtime of session 1 and of each later session whose model_choice has no runtime, and model, effort, provider_models and tiers are the model choice of session 1. The model choice of each later session is the model_choice of the answer to the next-session call. run_settings contains no key or secret. With no provider chosen, model, effort, provider_models and tiers are absent: the run uses the run's default model provider credential, a local model provider credential when the run configuration has none, and the runtime's default model. The control plane guarantees four rules that this schema cannot check: the ids in provider_models are unique; effort is listed for model in provider_models; each tier's model is in provider_models; and a tier's effort is listed for that tier's model in provider_models. The job writes the values as given, and maps no model or effort value to another. The control plane keeps the serialized signed 201 of the run code's redemption within 1 MiB. When that 201 with run_settings would exceed it, the control plane drops the oldest comments from inputs and sets comments_omitted, as the 768 KiB rule for inputs does, until the 201 fits.",
@@ -413,11 +614,11 @@
       "maximum": 1440
     },
     "shared_run": {
-      "description": "Whether qory sends the next-session request, https://qory.dev/contracts/run/v1/next-session-request.schema.json, before session 1 and after each workflow session that did not pause, and runs the session that the answer sets. The control plane sets it true for every run of a work item that has a change request, and not for an Explore run or a run with no change request: the request of such a run gets 404 not_found, as next-session-refusal.schema.json says. Absent and false mean the same: qory sends no request, and the run has session 1 only.",
+      "description": "Whether qory sends the next-session request, https://qory.dev/contracts/run/v1/next-session-request.schema.json, before session 1 and after each workflow session that did not pause, and runs the session that the answer sets. Qory Apiary sets it true for every run with access write at a stage (a run whose documents have process), for a run of a stage that its process marks for it, for a run of a work item that has a change request, and for every run whose change_requests lists one, an Explore run included, and not for any other run: the request of such a run gets 404 not_found, as next-session-refusal.schema.json says. A run with access write locks the places that it writes, so a later start of the same process for the same subject joins it as its next session. Absent and false mean the same: qory sends no request, and the run has session 1 only.",
       "type": "boolean"
     },
     "base_held": {
-      "description": "Whether qory holds the merge of the base into the change request before session 1, for example while the checks of the base fail. The merge runs before qory sends the session-0 request. With true, qory makes no merge and sends the session-0 request without base and base_version. Absent and false mean the same: qory merges the base. It matters for a run whose documents have shared_run true. base_held does not decide the merge after a session: the base_held of the next-session answer that starts the session decides it. To hold the merge before session 1 and after it, the run documents and the answer to the session-0 request both set base_held.",
+      "description": "Whether qory holds the merge of the base into the change request before session 1, for example while the checks of the base fail. The merge runs before qory sends the session-0 request. With true, qory makes no merge in any folder, and sends the session-0 request without base and base_version, in the request and in each entry of its change_requests. Absent and false mean the same: qory merges the base. It matters for a run whose documents have shared_run true. base_held does not decide the merge after a session: the base_held of the next-session answer that starts the session decides it. To hold the merge before session 1 and after it, the run documents and the answer to the session-0 request both set base_held.",
       "type": "boolean"
     },
     "type_settings": {
@@ -490,7 +691,7 @@
           "type": "object"
         },
         "workflows": {
-          "description": "The settings of each workflow of the stack the section defines, by the workflow's name, with the names, keys and values of workflows in qory-stack.yaml, https://qory.dev/contracts/harness/v1/stack.schema.json. A name is a lower-case letter, then up to 54 lower-case letters, digits and hyphens, as workflow is. Only in a section without extends: a section with extends takes the workflows of its base, and workflows is refused there.",
+          "description": "The settings of each workflow of the stack the section defines, by the workflow's id, with the keys and values of workflows in qory-stack.yaml, https://qory.dev/contracts/harness/v1/stack.schema.json. An id is a lower-case letter, then up to 54 lower-case letters, digits and hyphens, as workflow is. Only in a section without extends: a section with extends takes the workflows of its base, and workflows is refused there.",
           "type": "object",
           "propertyNames": {
             "pattern": "^[a-z][a-z0-9-]{0,54}$"
@@ -517,7 +718,7 @@
       }
     },
     "harness_workflow": {
-      "description": "The settings of one workflow of a stack that a harness section defines: access, plan, tier, judges, review_group, runs_locked_checks and before_session, each optional, with the keys and values of workflows in qory-stack.yaml. A workflow with plan has access write.",
+      "description": "The settings of one workflow of a stack that a harness section defines: name, access, plan, tier, judges, review_group, runs_locked_checks and before_session, each optional, with the keys and values of workflows in qory-stack.yaml. A workflow with plan has access write.",
       "type": "object",
       "if": {
         "required": [
@@ -535,6 +736,16 @@
         }
       },
       "properties": {
+        "name": {
+          "description": "The name a person reads for the workflow, as name in qory-stack.yaml: one line of 1 to 60 characters with a character that is not a space, and no control character, no U+2028 or U+2029, and no format character other than U+200C and U+200D.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^(?:[^\\p{Cc}\\p{Cf}\u2028\u2029]|[\u200c\u200d])+$",
+          "not": {
+            "pattern": "^[\\s\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]*$"
+          }
+        },
         "access": {
           "description": "The access level the workflow declares for what a run of it works on: read, write-no-push or write, as described under access in the run documents. Left out, it is read.",
           "type": "string",
@@ -723,7 +934,7 @@
       }
     },
     "deliver": {
-      "description": "The artifacts that the run delivers: a list of 1 to 16 entries, each with type and send, both required. The control plane writes deliver whenever the process version of the workspace has a type to deliver. deliver is present only on a run with workflow and with access write. A run without deliver delivers nothing. A type appears in at most one entry. This schema cannot check that: a reader refuses run documents whose entries repeat a type. deliver sets the type and the send of each artifact that the run stores. On a run with a run code, qory takes these settings only from deliver of the run documents, never from process.yaml. If the process.yaml of the composed harness has different settings, qory prints one line with both values and uses deliver of the run documents. On that run, the adapter of the forge opens the change request from the change_request entry, and no submit program runs. A run that a person starts with no run code has no run documents, so it has no deliver. That run runs the submit program of the composed harness, which qory finds as submit-program/README.md describes.",
+      "description": "The artifacts that the run delivers: a list of 1 to 16 entries, each with type and send, both required. Qory Apiary writes deliver whenever the run's process, in the process version of the workspace, has a type to deliver. deliver is present only on a run with workflow and with access write. A run without deliver delivers nothing. A type appears in at most one entry. This schema cannot check that: a reader refuses run documents whose entries repeat a type. deliver sets the type and the send of each artifact that the run stores. On a run with a run code, qory takes these settings only from deliver of the run documents, never from process.yaml. If the process.yaml of the composed harness has different settings, qory prints one line with both values and uses deliver of the run documents. On that run, the adapter of the forge opens the change request from the change_request entry, and no submit program runs. A run that a person starts with no run code has no run documents, so it has no deliver. That run runs the submit program of the composed harness, which qory finds as submit-program/README.md describes.",
       "type": "array",
       "minItems": 1,
       "maxItems": 16,

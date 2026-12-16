@@ -34,6 +34,7 @@
       ],
       "workflows": {
         "hello": {
+          "name": "Hello",
           "access": "write-no-push"
         }
       }

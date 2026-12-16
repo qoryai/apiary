@@ -33,8 +33,26 @@ defmodule Apiary.WorkItems.WorkItem do
   # A test work item (`test` true, `test_changeset/2`) is one Qory Apiary makes from a line
   # a person types, with no ticket and no work source behind it: no `connection_id`,
   # `adapter_id`, `item_id`, `external_ref` or `url`, the line as its `title`, and the
-  # fixed `collection_title` of `test_collection_title/0`. Any other has all of them but
-  # `item_id`, which the database holds (`work_items_test_check`).
+  # fixed `collection_title` of `test_collection_title/0`.
+  #
+  # A work item taken in from a change request (`source_change_request_changeset/2`) has no
+  # ticket either: `source_change_request_id` is the change request
+  # (`Apiary.ChangeRequests.ChangeRequest`), its source, and `connection_id`, `adapter_id`,
+  # `url`, `title` and `collection_title` are the change request's. It has no `item_id` and
+  # no `external_ref`. It keeps its source when it is closed or undone, so a change request
+  # is the source of one work item, and a fold of the change request moves it
+  # (`Apiary.ChangeRequests.addressed/2`). One taken in for a comment on the change request
+  # has the comment: `source_comment`, `source_comment_author`, its author's name in the
+  # other system, and `source_comment_at`, when it was written. No changeset casts them.
+  #
+  # A take in that started at a later stage than the first has that stage,
+  # `start_stage_id`, and the one line of why that the run that picked it gave,
+  # `start_reason`, nil for a stage a member picked (`Apiary.Stages.start_at/4`). Each
+  # stage before it is passed over whole, `started_later` (`Apiary.Stages.Skip`). A take in
+  # again and an undo clear both. No changeset casts them.
+  #
+  # Any other has a connection, an adapter, an `external_ref` and a `url`. The database
+  # holds all three shapes (`work_items_test_check`).
   #
   # `public_id` is its name outside the database: `wi_`, then sixteen lowercase Crockford
   # base32 characters, made once with it (`Apiary.PublicId`). The database holds every
@@ -85,30 +103,43 @@ defmodule Apiary.WorkItems.WorkItem do
     field :state, Ecto.Enum, values: State.states()
     field :taken_in_at, :utc_datetime_usec
     field :closed_at, :utc_datetime_usec
-    # Where the work item is in its workspace's current process (`Apiary.Processes`): its
-    # stage, the stage's state, the round, the entry of the stage's sequence and, inside a
-    # loop, the entry of the loop's body, each nil before the process places it; and the
-    # round that each loop the stage's sequence left in this pass ended with, by the loop's
-    # index, empty before. No changeset casts them.
     # `process_version` is the workspace's current version where a caller read it already,
     # so a check of Access on several work items reads it once; it is stored nowhere.
     field :process_version, :any, virtual: true
-    field :stage_id, :string
-    field :stage_state, Ecto.Enum, values: Apiary.Processes.Version.stage_states()
-    field :stage_round, :integer
-    field :stage_entered_at, :utc_datetime_usec
-    field :stage_entry, :integer
-    field :loop_entry, :integer
-    field :stage_loop_rounds, :map, default: %{}
-    # The workflow at the place (`Apiary.Stages.Place`), "" at the sequence's end; nil for
-    # a work item in no stage.
-    field :stage_workflow, :string
+    # Where the work item is in its process, as its process row keeps it
+    # (`Apiary.WorkItems.WorkItemProcess`), filled from the row where a caller read it
+    # (`Apiary.Stages.at_row/1`) and stored nowhere here: its stage, the stage's state,
+    # the round, when it entered the stage, the entry of the stage's sequence and, inside
+    # a loop, the entry of the loop's body, each nil before the process places it; the
+    # round that each loop the stage's sequence left in this pass ended with, by the
+    # loop's index, empty before; and the workflow at the place (`Apiary.Stages.Place`),
+    # "" at the sequence's end, nil for a work item in no stage. No changeset casts them.
+    field :stage_id, :string, virtual: true
+    field :stage_state, Ecto.Enum, values: Apiary.Processes.Version.stage_states(), virtual: true
+    field :stage_round, :integer, virtual: true
+    field :stage_entered_at, :utc_datetime_usec, virtual: true
+    field :stage_entry, :integer, virtual: true
+    field :loop_entry, :integer, virtual: true
+    field :stage_loop_rounds, :map, default: %{}, virtual: true
+    field :stage_workflow, :string, virtual: true
+    # The row whose place the fields above carry: the taken-in row, or the row of another
+    # process that `Apiary.Stages` steps (`Apiary.Stages.at_row/2`); nil for none.
+    field :process_row_id, :binary_id, virtual: true
+    # The row of the process whose stage the take in picked, which holds the place the
+    # pages read (`Apiary.WorkItems.WorkItemProcess`); nil for a work item in no process.
+    field :taken_in_work_item_process_id, :binary_id
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace
     belongs_to :connection, Apiary.Adapters.Connection
     belongs_to :adapter, Apiary.Nodes.Node
     belongs_to :item, Item
+    belongs_to :source_change_request, Apiary.ChangeRequests.ChangeRequest
+    field :source_comment, :string
+    field :source_comment_author, :string
+    field :source_comment_at, :utc_datetime_usec
+    field :start_stage_id, :string
+    field :start_reason, :string
     belongs_to :owner, Apiary.Accounts.User
     belongs_to :taken_in_by, Apiary.Accounts.User
     belongs_to :closed_by, Apiary.Accounts.User
@@ -156,35 +187,45 @@ defmodule Apiary.WorkItems.WorkItem do
   @spec take_in_changeset(t, map) :: Ecto.Changeset.t()
   def take_in_changeset(%__MODULE__{} = work_item, attrs) do
     work_item
-    |> cast(
-      attrs,
-      [
-        :connection_id,
-        :adapter_id,
-        :item_id,
-        :external_ref,
-        :url,
-        :title,
-        :collection_title,
-        :target_collection_external_ref,
-        :target_system,
-        :target_path,
-        :owner_id,
-        :first_instruction
-      ],
-      empty_values: [nil]
-    )
-    |> validate_required([
-      :connection_id,
-      :adapter_id,
-      :item_id,
-      :external_ref,
-      :url,
-      :title,
-      :collection_title,
-      :owner_id
-    ])
+    |> first_take_in(attrs, [:item_id, :external_ref])
     |> validate_length(:external_ref, min: 1, max: @max_external_ref, count: :codepoints)
+    |> check_constraint(:external_ref, name: :work_items_external_ref_check)
+    |> unique_constraint(:external_ref,
+      name: :work_items_organisation_id_adapter_id_external_ref_index
+    )
+    |> foreign_key_constraint(:item_id, name: :work_items_item_id_fkey)
+  end
+
+  # source_change_request_changeset/2 is `take_in_changeset/2` for a new work item taken in
+  # from a change request: it has the change request, `source_change_request_id`, where
+  # another has its ticket and the ticket's ref. A second work item of the same change
+  # request is an error on `source_change_request_id`, and so is a change request that is
+  # gone or of another organisation.
+  @doc false
+  @spec source_change_request_changeset(t, map) :: Ecto.Changeset.t()
+  def source_change_request_changeset(%__MODULE__{} = work_item, attrs) do
+    work_item
+    |> first_take_in(attrs, [:source_change_request_id])
+    |> unique_constraint(:source_change_request_id)
+    |> foreign_key_constraint(:source_change_request_id)
+  end
+
+  # What the two changesets of a new work item from a source hold, with `source`, the
+  # fields that only one of them has, each required.
+  defp first_take_in(work_item, attrs, source) do
+    required =
+      [:connection_id, :adapter_id, :url, :title, :collection_title, :owner_id] ++ source
+
+    optional = [
+      :target_collection_external_ref,
+      :target_system,
+      :target_path,
+      :first_instruction
+    ]
+
+    work_item
+    |> cast(attrs, required ++ optional, empty_values: [nil])
+    |> validate_required(required)
     |> validate_length(:url, max: @max_url, count: :codepoints)
     |> validate_format(:url, @url)
     |> validate_length(:title, min: 1, max: @max_title, count: :codepoints)
@@ -193,7 +234,6 @@ defmodule Apiary.WorkItems.WorkItem do
     |> validate_instruction()
     |> put_change(:public_id, Apiary.PublicId.generate(@prefix))
     |> put_change(:take_in, 1)
-    |> check_constraint(:external_ref, name: :work_items_external_ref_check)
     |> check_constraint(:url, name: :work_items_url_check)
     |> check_constraint(:title, name: :work_items_title_check)
     |> check_constraint(:collection_title, name: :work_items_collection_title_check)
@@ -208,12 +248,8 @@ defmodule Apiary.WorkItems.WorkItem do
     )
     |> check_constraint(:first_instruction, name: :work_items_first_instruction_check)
     |> unique_constraint(:number, name: :work_items_workspace_id_number_index)
-    |> unique_constraint(:external_ref,
-      name: :work_items_organisation_id_adapter_id_external_ref_index
-    )
     |> foreign_key_constraint(:owner_id, name: :work_items_owner_id_fkey)
     |> foreign_key_constraint(:connection_id, name: :work_items_connection_id_fkey)
-    |> foreign_key_constraint(:item_id, name: :work_items_item_id_fkey)
   end
 
   # take_in_again_changeset/2 is the changeset of a take in again of an ended work item:
@@ -223,16 +259,19 @@ defmodule Apiary.WorkItems.WorkItem do
   # the bounds `take_in_changeset/2` holds, with the take in counted one more. Its adapter
   # and its ref stay: they are the key the work item was found by. The state, who took it
   # in and when, the ended fields and a move to another workspace are the caller's to put.
+  # A work item taken in from a change request has no ticket record: its changeset has no
+  # `item_id`.
   @doc false
   @spec take_in_again_changeset(t, map) :: Ecto.Changeset.t()
   def take_in_again_changeset(%__MODULE__{take_in: take_in} = work_item, attrs)
       when is_integer(take_in) do
+    ticket = if work_item.source_change_request_id, do: [], else: [:item_id]
+
     work_item
     |> cast(
       attrs,
       [
         :connection_id,
-        :item_id,
         :url,
         :title,
         :collection_title,
@@ -241,17 +280,10 @@ defmodule Apiary.WorkItems.WorkItem do
         :target_path,
         :owner_id,
         :first_instruction
-      ],
+      ] ++ ticket,
       empty_values: [nil]
     )
-    |> validate_required([
-      :connection_id,
-      :item_id,
-      :url,
-      :title,
-      :collection_title,
-      :owner_id
-    ])
+    |> validate_required([:connection_id, :url, :title, :collection_title, :owner_id] ++ ticket)
     |> validate_length(:url, max: @max_url, count: :codepoints)
     |> validate_format(:url, @url)
     |> validate_length(:title, min: 1, max: @max_title, count: :codepoints)

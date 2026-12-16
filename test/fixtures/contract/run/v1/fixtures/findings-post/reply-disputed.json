@@ -2,7 +2,7 @@
   "events": [
     {
       "kind": "reply_disputed",
-      "by": "implement-changes",
+      "by": "implement-plan",
       "id": "f1",
       "reason": "The shop's rule charges the tax on the full price."
     }

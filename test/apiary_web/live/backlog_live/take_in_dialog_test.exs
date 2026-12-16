@@ -100,7 +100,10 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
     do: view |> form("#take-in-dialog-form", %{comment: comment}) |> render_change()
 
   defp work_items(ticket),
-    do: Repo.all(from w in WorkItem, where: w.external_ref == ^ticket.external_ref)
+    do:
+      Apiary.Stages.at_row(
+        Repo.all(from w in WorkItem, where: w.external_ref == ^ticket.external_ref)
+      )
 
   defp member_comments(ticket),
     do: Repo.all(from c in Comment, where: c.item_id == ^ticket.id and not is_nil(c.comment_id))
@@ -159,7 +162,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
              "Shorten the comment to 65,000 characters. It has 65,001."
 
     assert comment_box(view) == long
-    assert Repo.get!(WorkItem, work_item.id) == work_item
+    assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)) == work_item
     assert member_comments(ticket) == []
   end
 
@@ -206,7 +209,8 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       view |> element("#backlog-ticket-take-in-button") |> render_click()
       assert_dialog(view, "Take in again")
 
-      assert %WorkItem{state: :closed, take_in: 1} = Repo.get!(WorkItem, work_item.id)
+      assert %WorkItem{state: :closed, take_in: 1} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
     end
 
     test "the footer says what starts", ctx do
@@ -371,7 +375,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
     test "a comment too long through Take in again", ctx do
       {:ok, work_item} = WorkItems.take_in(ctx.scope, ctx.ticket.public_id)
       {:ok, _closed} = WorkItems.close(ctx.scope, work_item)
-      closed = Repo.get!(WorkItem, work_item.id)
+      closed = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
       {:ok, view, _html} = live(ctx.conn, open(ctx.scope, ctx.ticket))
       view |> element("#backlog-ticket-take-in-button") |> render_click()
@@ -381,7 +385,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
 
     test "a comment too long through Take in here", ctx do
       %{there: there, record: record, work_item: work_item} = moved(ctx)
-      undone = Repo.get!(WorkItem, work_item.id)
+      undone = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
       {:ok, view, _html} = live(ctx.conn, open(there, record))
       view |> element("#backlog-ticket-take-in-button") |> render_click()
@@ -430,7 +434,10 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       confirm_take_in(view, "Again, with the logs.")
 
       assert_redirect(view, work_path(ctx.scope, work_item.number))
-      assert %WorkItem{state: :exploring, take_in: 2} = Repo.get!(WorkItem, work_item.id)
+
+      assert %WorkItem{state: :exploring, take_in: 2} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+
       assert [%Comment{body: "Again, with the logs."}] = member_comments(ctx.ticket)
     end
 
@@ -452,7 +459,9 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
                ~r/^You took this in .+\. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket\.$/
 
       %{user: member} = member_fixture(ctx.scope, :member)
-      {:ok, _undone} = WorkItems.undo(ctx.scope, Repo.get!(WorkItem, work_item.id))
+
+      {:ok, _undone} =
+        WorkItems.undo(ctx.scope, Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)))
 
       {:ok, _again} =
         WorkItems.take_in_again(workspace_scope(member, ctx.scope.workspace), id, %{
@@ -595,7 +604,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       assert words(view, "#take-in-dialog-go") == "Take in here"
       confirm_take_in(view, "Moved here.")
 
-      moved = Repo.get!(WorkItem, work_item.id)
+      moved = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
       assert {moved.workspace_id, moved.state, moved.take_in} == {shop.id, :exploring, 2}
       assert_redirect(view, work_path(there, moved.number))
     end
@@ -627,12 +636,15 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
 
       view |> element("#backlog-ticket-take-in-button") |> render_click()
       assert words(view, "#take-in-dialog-go") == "Take in here"
-      assert %WorkItem{workspace_id: workspace_id} = Repo.get!(WorkItem, work_item.id)
+
+      assert %WorkItem{workspace_id: workspace_id} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+
       assert workspace_id == main.workspace.id
 
       confirm_take_in(view, "Moved here.")
 
-      moved = Repo.get!(WorkItem, work_item.id)
+      moved = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
       assert {moved.workspace_id, moved.state, moved.take_in} == {shop.id, :exploring, 2}
       assert_redirect(view, work_path(there, moved.number))
       assert [%Comment{body: "Moved here."}] = member_comments(record)

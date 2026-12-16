@@ -11,14 +11,18 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   #   been checked against their decoded sizes (`decoded_size/1`). With `withdraw` true,
   #   `files` may be absent, null or empty, which reads as no files; files sent with it are
   #   read as without it, and the caller refuses them.
-  # - `verdict/1`: `{"verdict", "points"?, "track"?}`, at most `max_bytes(:verdict)` bytes.
-  #   The points and the track pass as they are: the schema of the type `verdict` checks
-  #   them (`priv/schemas/artifacts/verdict.schema.json`).
-  # - `pushed_commits/1`: `{"repositories": [{"system", "path", "commit"}]}`, at most
-  #   `max_bytes(:pushed_commits)` bytes, else `{:error, :too_large}`, and at most
-  #   `max_repositories/0` repositories, else `{:error, :invalid_request, "repositories"}`.
+  # - `verdict/1`: `{"verdict", "points"?, "track"?, "stage"?}`, at most
+  #   `max_bytes(:verdict)` bytes. The points, the track and the stage pass as they are:
+  #   the schema of the type `verdict` checks them
+  #   (`priv/schemas/artifacts/verdict.schema.json`), and `Apiary.Artifacts.push/5` checks
+  #   who may send a stage.
+  # - `pushed_commits/1`: `{"repositories": [{"system", "path", "collection",
+  #   "write_path", "commit"}]}`, at most `max_bytes(:pushed_commits)` bytes, else
+  #   `{:error, :too_large}`, and at most `max_repositories/0` repositories, else
+  #   `{:error, :invalid_request, "repositories"}`.
   # - `next_session/1`: `{"session", "state", "reason", "draft_version"?, "base"?,
-  #   "base_version"?}`, at most `max_bytes(:next_session)` bytes, as the run contract's
+  #   "base_version"?, "change_requests"?}`, at most `max_bytes(:next_session)` bytes, as
+  #   the run contract's
   #   `next-session-request.schema.json` has it: `session` an integer from 0, where 0 is the
   #   request before the first session, whose `state` and `reason` are null; else `state`
   #   `succeeded`, `failed` or `cancelled`, and `reason` null or a code of a lower-case
@@ -27,10 +31,14 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   #   and `gateway_lost` for a `failed` one only, else `{:error, :invalid_request,
   #   "reason"}`. `draft_version` and `base_version`, when present, are 1 to 256 characters
   #   with no line feed, and `base` is `current`, `merged` or `conflicted`; absent, each
-  #   reads as nil, and null is refused. A member the schema does not define is ignored, at
-  #   any depth. A `must_understand` that lists a member other than these six, or breaks
-  #   the schema's bounds (`Apiary.Contract.MustUnderstand`), is
-  #   `{:error, :invalid_request, "must_understand"}`.
+  #   reads as nil, and null is refused. `change_requests`, absent read as `[]`, is 1 to 16
+  #   entries `{"name", "draft_version"?, "base"?, "base_version"?}`, one for each folder
+  #   of a change request other than the working folder, with the forms of the request's
+  #   members of the same names, and no two with one `name`, else `{:error,
+  #   :invalid_request, "change_requests[1].name"}` for the second. A member the schema
+  #   does not define is ignored, at any depth. A `must_understand` that lists a member the
+  #   schema does not define, or breaks the schema's bounds
+  #   (`Apiary.Contract.MustUnderstand`), is `{:error, :invalid_request, "must_understand"}`.
   #
   # In the other three bodies, a member the body does not define is
   # `{:error, :invalid_request, member}`. In every body, a member of the wrong form or a
@@ -53,11 +61,20 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   @reason ~r/\A[a-z][a-z0-9_]{0,63}\z/
   @bases ["current", "merged", "conflicted"]
   @max_version 256
+  @max_change_requests 16
+  # The name of a folder of a change request, as qory gives it.
+  @folder_name ~r/\A[a-z0-9][a-z0-9-]{0,63}\z/
   # The members of a next-session request that its reader reads: every member the
   # request's schema defines.
   @next_session_reads [
     ["base"],
     ["base_version"],
+    ["change_requests"],
+    ["change_requests", :index],
+    ["change_requests", :index, "base"],
+    ["change_requests", :index, "base_version"],
+    ["change_requests", :index, "draft_version"],
+    ["change_requests", :index, "name"],
     ["draft_version"],
     ["reason"],
     ["session"],
@@ -124,20 +141,21 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   defp push_files(files, _withdraw), do: files(files)
 
   @spec verdict(binary) ::
-          {:ok, %{verdict: String.t(), points: term, track: term}}
+          {:ok, %{verdict: String.t(), points: term, track: term, stage: term}}
           | {:error, :too_large}
           | {:error, :invalid_request, String.t()}
   def verdict(raw_body) when byte_size(raw_body) > @verdict_max_bytes, do: {:error, :too_large}
 
   def verdict(raw_body) do
     with {:ok, body} <- object(raw_body),
-         :ok <- members(body, ~w(verdict points track)),
+         :ok <- members(body, ~w(verdict points track stage)),
          {:ok, verdict} <- required(body, "verdict", &(&1 in @verdicts)) do
       {:ok,
        %{
          verdict: verdict,
          points: Map.get(body, "points"),
-         track: Map.get(body, "track")
+         track: Map.get(body, "track"),
+         stage: Map.get(body, "stage")
        }}
     end
   end
@@ -164,7 +182,15 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
              reason: String.t() | nil,
              draft_version: String.t() | nil,
              base: String.t() | nil,
-             base_version: String.t() | nil
+             base_version: String.t() | nil,
+             change_requests: [
+               %{
+                 name: String.t(),
+                 draft_version: String.t() | nil,
+                 base: String.t() | nil,
+                 base_version: String.t() | nil
+               }
+             ]
            }}
           | {:error, :too_large}
           | {:error, :invalid_request, String.t()}
@@ -180,7 +206,8 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
          :ok <- reason_of(state, reason),
          {:ok, draft_version} <- unless_absent(body, "draft_version", &version?/1),
          {:ok, base} <- unless_absent(body, "base", &(&1 in @bases)),
-         {:ok, base_version} <- unless_absent(body, "base_version", &version?/1) do
+         {:ok, base_version} <- unless_absent(body, "base_version", &version?/1),
+         {:ok, change_requests} <- change_requests(Map.get(body, "change_requests", :absent)) do
       {:ok,
        %{
          session: session,
@@ -188,10 +215,52 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
          reason: reason,
          draft_version: draft_version,
          base: base,
-         base_version: base_version
+         base_version: base_version,
+         change_requests: change_requests
        }}
     end
   end
+
+  defp change_requests(:absent), do: {:ok, []}
+
+  defp change_requests([_ | _] = entries) when length(entries) <= @max_change_requests do
+    entries
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, []}, fn {entry, index}, {:ok, read} ->
+      case change_request(entry, index) do
+        {:ok, %{name: name} = entry} ->
+          if Enum.any?(read, &(&1.name == name)),
+            do: {:halt, invalid("change_requests[#{index}].name")},
+            else: {:cont, {:ok, [entry | read]}}
+
+        error ->
+          {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, read} -> {:ok, Enum.reverse(read)}
+      error -> error
+    end
+  end
+
+  defp change_requests(_entries), do: invalid("change_requests")
+
+  defp change_request(%{} = entry, index) do
+    member = &"change_requests[#{index}].#{&1}"
+
+    with {:ok, name} <- prefixed(required(entry, "name", &folder_name?/1), member),
+         {:ok, draft_version} <-
+           prefixed(unless_absent(entry, "draft_version", &version?/1), member),
+         {:ok, base} <- prefixed(unless_absent(entry, "base", &(&1 in @bases)), member),
+         {:ok, base_version} <-
+           prefixed(unless_absent(entry, "base_version", &version?/1), member) do
+      {:ok, %{name: name, draft_version: draft_version, base: base, base_version: base_version}}
+    end
+  end
+
+  defp change_request(_entry, index), do: invalid("change_requests[#{index}]")
+
+  defp folder_name?(name), do: is_binary(name) and Regex.match?(@folder_name, name)
 
   @doc false
   # The members of a next-session request that `next_session/1` reads, as
@@ -257,12 +326,22 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   defp repository(%{} = repository, index) do
     member = &"repositories[#{index}].#{&1}"
 
-    with :ok <- prefixed(members(repository, ~w(system path commit)), member),
+    with :ok <-
+           prefixed(members(repository, ~w(system path collection write_path commit)), member),
          {:ok, system} <- prefixed(required(repository, "system", &label?/1), member),
          {:ok, path} <- prefixed(required(repository, "path", &label?/1), member),
+         {:ok, collection} <- prefixed(required(repository, "collection", &label?/1), member),
+         {:ok, write_path} <- prefixed(required(repository, "write_path", &label?/1), member),
          {:ok, commit} <-
            prefixed(required(repository, "commit", &Apiary.Runs.PushedCommit.commit?/1), member) do
-      {:ok, %{system: system, path: path, commit: commit}}
+      {:ok,
+       %{
+         system: system,
+         path: path,
+         collection: collection,
+         write_path: write_path,
+         commit: commit
+       }}
     end
   end
 

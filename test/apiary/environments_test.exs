@@ -395,7 +395,7 @@ defmodule Apiary.EnvironmentsTest do
       assert %Record{image: nil, built_ref: nil} = Environments.fetch(shop.id, "amd64")
 
       # Held on the run that builds: the next claim takes nothing and gives no build.
-      held_item = Repo.get!(Apiary.WorkItems.WorkItem, second.work_item_id)
+      held_item = Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, second.work_item_id))
       assert claim_image("amd64", held_item) == :held
       assert claim(ctx, ctx.pool) == :none
       assert builds(shop) == [{ctx.pool.id, "env-1"}]
@@ -651,7 +651,7 @@ defmodule Apiary.EnvironmentsTest do
         ~s({"version":1,"security_policy":{"version":1,"egress":{"mode":"observe","allow":[]},"image":"with-docker"}})
       )
 
-      item = Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id)
+      item = Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id))
       shop_id = shop.id
       assert {:build, %Collection{id: ^shop_id}} = claim_image("amd64", item)
 

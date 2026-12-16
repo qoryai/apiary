@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.closed",
+  "key": "3e2d1c0b9a8f",
+  "state": "open",
+  "summary": "The change request was closed without being merged.",
+  "change_ref": {
+    "collection": "R_1001",
+    "ref": "34"
+  }
+}

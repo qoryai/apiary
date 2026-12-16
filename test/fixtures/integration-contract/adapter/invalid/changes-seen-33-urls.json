@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "time": "2026-12-08T09:00:00Z",
+  "collection_ref": "R_1001",
+  "changes": [
+    {
+      "ref": "#34",
+      "url": "https://code.example.com/acme/shop/pull/34",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://docs.example.com/shop/page-1",
+        "https://docs.example.com/shop/page-2",
+        "https://docs.example.com/shop/page-3",
+        "https://docs.example.com/shop/page-4",
+        "https://docs.example.com/shop/page-5",
+        "https://docs.example.com/shop/page-6",
+        "https://docs.example.com/shop/page-7",
+        "https://docs.example.com/shop/page-8",
+        "https://docs.example.com/shop/page-9",
+        "https://docs.example.com/shop/page-10",
+        "https://docs.example.com/shop/page-11",
+        "https://docs.example.com/shop/page-12",
+        "https://docs.example.com/shop/page-13",
+        "https://docs.example.com/shop/page-14",
+        "https://docs.example.com/shop/page-15",
+        "https://docs.example.com/shop/page-16",
+        "https://docs.example.com/shop/page-17",
+        "https://docs.example.com/shop/page-18",
+        "https://docs.example.com/shop/page-19",
+        "https://docs.example.com/shop/page-20",
+        "https://docs.example.com/shop/page-21",
+        "https://docs.example.com/shop/page-22",
+        "https://docs.example.com/shop/page-23",
+        "https://docs.example.com/shop/page-24",
+        "https://docs.example.com/shop/page-25",
+        "https://docs.example.com/shop/page-26",
+        "https://docs.example.com/shop/page-27",
+        "https://docs.example.com/shop/page-28",
+        "https://docs.example.com/shop/page-29",
+        "https://docs.example.com/shop/page-30",
+        "https://docs.example.com/shop/page-31",
+        "https://docs.example.com/shop/page-32",
+        "https://docs.example.com/shop/page-33"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    }
+  ]
+}

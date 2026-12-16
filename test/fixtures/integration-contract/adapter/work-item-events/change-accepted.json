@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.accepted",
+  "key": "4c3b2a190807f6e5d4c3",
+  "state": "open",
+  "summary": "The change request was merged.",
+  "change_request_id": "av_7k2m9q4v1x8z3c5d",
+  "target": {
+    "collection": "R_1001",
+    "address": {
+      "system": "code.example.com",
+      "path": "acme/shop"
+    }
+  }
+}

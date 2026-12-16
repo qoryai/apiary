@@ -2,10 +2,12 @@ defmodule Apiary.Runs.PushedCommit do
   # One commit a run reported it pushed to a place in another system, one row per commit and
   # place, kept in the order the run reported them. The run's qory reports each push through
   # the run API (`POST /v1/runs/<run_id>/pushed-commits`, docs/contract/run-api.md); the
-  # next run of the work item reads the list (`for_run/2`) to continue from it.
+  # next run of the work item reads the list (`for_run/2`) to continue from it, and the
+  # place keeps the last one as its head (`Apiary.Dispatches.WritePlace.pushed!/3`).
   #
-  # `collection` is the collection of the run's target when the run reported the commit
-  # (`Apiary.Runs.Target.dispatched/1`). `system` and `path` are the place the commit went
+  # `collection` and `write_path` are the place the commit moved, as the run sent them: the
+  # collection's ref and the path there, such as the run's `write_place` ref or a change
+  # request's `write_path`. `system` and `path` are the repository the commit went
   # to, labels as the run sent them (`Apiary.Runs.Target.label/1`). `commit` is the full
   # commit id, 40 or 64 lowercase hex characters: Qory Apiary reads no git, so it checks
   # only that form. `sequence` is the position in the run's list, from 1; `at` is when
@@ -18,7 +20,7 @@ defmodule Apiary.Runs.PushedCommit do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Dispatches.{DispatchRun, WritePlace}
   alias Apiary.Repo
   alias Apiary.Runs.{Run, Target}
   alias Apiary.WorkItems.WorkItem
@@ -29,6 +31,7 @@ defmodule Apiary.Runs.PushedCommit do
   @typedoc "A commit as `for_run/2` lists it."
   @type entry :: %{
           collection: String.t(),
+          write_path: String.t(),
           system: String.t(),
           path: String.t(),
           commit: String.t(),
@@ -43,6 +46,7 @@ defmodule Apiary.Runs.PushedCommit do
   schema "run_pushed_commits" do
     field :sequence, :integer
     field :collection, :string
+    field :write_path, :string
     field :system, :string
     field :path, :string
     field :commit, :string
@@ -72,10 +76,12 @@ defmodule Apiary.Runs.PushedCommit do
   def refusal(_dispatch_run), do: nil
 
   @doc """
-  Stores the commits `repositories`, `[%{system:, path:, commit:}]`, as the next rows of
-  the run's list, in the order given, `:ok`, each with the collection of the run's target.
-  A commit the run reported before for the same system and path, or twice in
-  `repositories`, is stored once and takes no position. Under the work item's lock, as a
+  Stores the commits `repositories`, `[%{system:, path:, collection:, write_path:,
+  commit:}]`, as the next rows of the run's list, in the order given, `:ok`, and keeps the
+  last commit of each place the run holds as its head
+  (`Apiary.Dispatches.WritePlace.pushed!/3`). A commit the run reported before for the
+  same place, system and path, or twice in `repositories`, is stored once and takes no
+  position. Under the work item's lock, as a
   push and a cancel take it, with the run's run of the queue read again:
   `{:error, :run_ended}` when `refusal/1` says so, `{:error, :not_writable}` for a run
   with no target, and `{:error, :not_found}` for a work item or a run that is gone.
@@ -89,9 +95,9 @@ defmodule Apiary.Runs.PushedCommit do
              %Run{} = run <- Repo.get(Run, run.id),
              %DispatchRun{} = dispatch_run <- Repo.get(DispatchRun, run.dispatch_run_id),
              nil <- refusal(dispatch_run),
-             {:target, %{collection_external_ref: collection}} <-
-               {:target, Target.dispatched(dispatch_run.id)} do
-          {:ok, store(run, collection, repositories)}
+             {:target, %{}} <- {:target, Target.dispatched(dispatch_run.id)} do
+          :ok = store(run, repositories)
+          {:ok, WritePlace.pushed!(run.organisation_id, dispatch_run.id, repositories)}
         else
           :run_ended -> {:error, :run_ended}
           {:target, nil} -> {:error, :not_writable}
@@ -110,13 +116,13 @@ defmodule Apiary.Runs.PushedCommit do
     )
   end
 
-  defp store(%Run{} = run, collection, repositories) do
+  defp store(%Run{} = run, repositories) do
     stored =
       MapSet.new(
         Repo.all(
           from c in __MODULE__,
             where: c.run_id == ^run.id,
-            select: {c.system, c.path, c.commit}
+            select: {c.collection, c.write_path, c.system, c.path, c.commit}
         )
       )
 
@@ -127,11 +133,11 @@ defmodule Apiary.Runs.PushedCommit do
 
     rows =
       repositories
-      |> Enum.map(&{&1.system, &1.path, &1.commit})
+      |> Enum.map(&{&1.collection, &1.write_path, &1.system, &1.path, &1.commit})
       |> Enum.uniq()
       |> Enum.reject(&MapSet.member?(stored, &1))
       |> Enum.with_index(last + 1)
-      |> Enum.map(fn {{system, path, commit}, sequence} ->
+      |> Enum.map(fn {{collection, write_path, system, path, commit}, sequence} ->
         %{
           id: Ecto.UUID.generate(),
           organisation_id: run.organisation_id,
@@ -139,6 +145,7 @@ defmodule Apiary.Runs.PushedCommit do
           run_id: run.id,
           sequence: sequence,
           collection: collection,
+          write_path: write_path,
           system: system,
           path: path,
           commit: commit,
@@ -153,34 +160,60 @@ defmodule Apiary.Runs.PushedCommit do
   @doc """
   The commits the earlier runs of the run's work item reported, each as an entry, with none
   that `run` reported: the runs of the work item (`work_item_id` of their run of the queue,
-  whatever their stage) with a lower number than `run`'s, ordered by run number, then by
-  the position in the run's list. `stage_id` is the stage of the run that reported the
+  whatever their stage) with a lower number than `run`'s, and the earlier runs of the
+  workspace that pushed to the work item's place, such as its group's runs
+  (`Apiary.Dispatches.WritableChanges.grouped/1`), ordered by run number, then by the
+  position in the run's list. `stage_id` is the stage of the run that reported the
   commit, nil for a run in no stage. `cancelled` is whether a member cancelled the run that
   reported the commit (`cancel_requested_at`), read now: a run that ended at its time limit,
   was released or lost its machine has no mark. `[]` for none.
   """
   @spec for_run(WorkItem.t(), Run.t()) :: [entry]
-  def for_run(%WorkItem{id: work_item_id}, %Run{id: run_id, number: number})
+  def for_run(%WorkItem{id: work_item_id} = work_item, %Run{id: run_id, number: number})
       when is_integer(number) do
-    from(c in __MODULE__,
-      join: r in Run,
-      on: r.id == c.run_id,
-      join: d in DispatchRun,
-      on: d.id == r.dispatch_run_id,
-      where: d.work_item_id == ^work_item_id and r.id != ^run_id and r.number < ^number,
-      order_by: [asc: r.number, asc: c.sequence],
-      select: %{
-        collection: c.collection,
-        system: c.system,
-        path: c.path,
-        commit: c.commit,
-        run_id: r.node_run_id,
-        stage_id: d.stage_id,
-        cancelled: not is_nil(r.cancel_requested_at),
-        at: c.at
-      }
-    )
-    |> Repo.all()
+    query =
+      from(c in __MODULE__,
+        join: r in Run,
+        on: r.id == c.run_id,
+        join: d in DispatchRun,
+        on: d.id == r.dispatch_run_id,
+        where: r.id != ^run_id and r.number < ^number,
+        select: %{
+          id: c.id,
+          number: r.number,
+          sequence: c.sequence,
+          collection: c.collection,
+          write_path: c.write_path,
+          system: c.system,
+          path: c.path,
+          commit: c.commit,
+          run_id: r.node_run_id,
+          stage_id: d.stage_id,
+          cancelled: not is_nil(r.cancel_requested_at),
+          at: c.at
+        }
+      )
+
+    # Two reads, each by its own index: the runs of the work item, and the commits of its
+    # place, which runs of another work item, such as its group's, may have pushed.
+    place =
+      case WritePlace.work_place(work_item) do
+        nil ->
+          []
+
+        place ->
+          Repo.all(
+            from [c] in query,
+              where: c.workspace_id == ^work_item.workspace_id,
+              where: c.collection == ^place.collection and c.write_path == ^place.path
+          )
+      end
+
+    Repo.all(from [_c, _r, d] in query, where: d.work_item_id == ^work_item_id)
+    |> Enum.concat(place)
+    |> Enum.uniq_by(& &1.id)
+    |> Enum.sort_by(&{&1.number, &1.sequence})
+    |> Enum.map(&Map.drop(&1, [:id, :number, :sequence]))
     |> selection()
   end
 

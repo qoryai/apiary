@@ -34,6 +34,9 @@ defmodule ApiaryWeb.SpendDialogLinesTest do
 
     assert SpendDialog.test_line(scope.workspace) ==
              "Starts a run of qory's hello example on the Qory Pool."
+
+    line = SpendDialog.run_line({:workflow, "analyze-feedback", "Build"}, scope.workspace)
+    assert RichText.plain_text(line) == "Starts Build on the Qory Pool."
   end
 
   # The line of a run of a stage's workflow (`SpendDialog.run_line/2`): the stage, then
@@ -45,6 +48,15 @@ defmodule ApiaryWeb.SpendDialogLinesTest do
     line = SpendDialog.run_line({:workflow, "analyze-feedback", "Build"}, scope.workspace)
 
     assert RichText.plain_text(line) == "Starts Build on build-eu."
+  end
+
+  # The line of a process that Request changes starts (`SpendDialog.process_line/2`): the
+  # workflow's name, else its id.
+  test "a process that starts besides at take in: its workflow's name, else its id" do
+    names = %{"analyze-feedback" => "Analyze feedback"}
+
+    assert SpendDialog.process_line("analyze-feedback", names) == "Runs Analyze feedback."
+    assert SpendDialog.process_line("fix-failed-checks", names) == "Runs fix-failed-checks."
   end
 
   # The line of a target's Rebuild (`SpendDialog.build_line/1`): it names the workspace

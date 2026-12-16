@@ -8,6 +8,14 @@ defmodule ApiaryWeb.StagesLive.Canvas do
   #   * `:view`: the cards show their stages, workflows, loops and gates, with no "+", no
   #     drag and no move; the canvas sends no event that changes the document.
   #
+  # A `qory.process/v2` document is drawn as one lane per process, top to bottom in rank
+  # order, each with its number, its name and its starts: the take-in process's lane
+  # frames the stage cards, and each other lane has its step. With `lanes: :edit` a lane
+  # has a grip: a drag, or the up and down arrow keys on the lane, sends
+  # "reorder_processes" or "move_process"; Add process under the last lane sends
+  # "add_process", and a click or Enter on a lane other than the take-in process's sends
+  # "select_process" with its id.
+  #
   # In both modes a click or Enter on a card sends "select" with the stage's id, unless
   # `selectable` is false: then a card opens nothing and the canvas sends no event, for a
   # page with no "select" to take, such as New workspace's preview. The
@@ -28,8 +36,8 @@ defmodule ApiaryWeb.StagesLive.Canvas do
 
   use ApiaryWeb, :html
 
-  alias Apiary.Stages
-  alias ApiaryWeb.StagesLive.Words
+  alias Apiary.{Processes, Stages}
+  alias ApiaryWeb.StagesLive.{Draft, Words}
 
   attr :id, :string, required: true
   attr :document, :map, required: true, doc: "the process document, with its stages"
@@ -50,6 +58,16 @@ defmodule ApiaryWeb.StagesLive.Canvas do
   attr :selectable, :boolean,
     default: true,
     doc: "whether a click or Enter on a card sends \"select\"; false sends no event"
+
+  attr :lanes, :atom,
+    default: :read,
+    values: [:edit, :read],
+    doc:
+      "what the lanes of a `qory.process/v2` document send: `:edit`, a click, a drag, the arrow keys and Add process; `:read`, nothing"
+
+  attr :process, :string, default: nil, doc: "the id of the selected process, nil for none"
+
+  attr :labels, :map, default: %{}, doc: "an event kind to the label its integration gives it"
 
   attr :view, :map,
     default: nil,
@@ -72,7 +90,10 @@ defmodule ApiaryWeb.StagesLive.Canvas do
               people: @people,
               alerts: @alerts,
               marks: @marks,
-              selectable: @selectable
+              selectable: @selectable,
+              lanes: @lanes,
+              process: @process,
+              labels: @labels
             )
         )
       }
@@ -104,15 +125,20 @@ defmodule ApiaryWeb.StagesLive.Canvas do
   # description (nil for none), its line for a track that skips it (`Words.card_condition/2`,
   # nil for none), its line for the handover for review (`Words.hands_over/1`, nil for
   # none), its lanes (`Words.card_lanes/3`), and lines, as text, with `offers`, the
-  # tracks its gate offers (nil for none). `opts`: `selected`, `people`, `alerts`, `marks`
-  # and `selectable`, as the component's attributes, and `names`, the name of each
-  # workflow by id (`Stages.workflow_names/1`).
+  # tracks its gate offers (nil for none). The stages are the take-in process's
+  # (`ApiaryWeb.StagesLive.Draft.stages/1`). `opts`: `selected`, `people`, `alerts`,
+  # `marks`, `selectable`, `lanes`, `process` and `labels`, as the component's
+  # attributes, and `names`, the name of each workflow by id (`Stages.workflow_names/1`).
+  #
+  # A `qory.process/v2` document also has `processes`, one lane per process in rank
+  # order (`lanes/2`), and with `lanes: :edit`, `add_process`, the words of Add process
+  # under the last lane. A v1 document has neither key.
   def view(document, mode, opts \\ []) when mode in [:edit, :view] do
     people = Keyword.get(opts, :people, %{})
     alerts = Keyword.get(opts, :alerts, %{})
     listed = Keyword.get(opts, :marks)
     names = Keyword.get(opts, :names, %{})
-    stages = document["stages"] || []
+    stages = Draft.stages(document)
 
     %{
       editable: mode == :edit,
@@ -143,7 +169,60 @@ defmodule ApiaryWeb.StagesLive.Canvas do
           |> put_words(:offers, Words.offers(stage, document))
         end
     }
+    |> lanes(document, opts)
   end
+
+  # The lanes of a v2 document (`view/3`): each process's `id`, its `number` in rank
+  # order, its `name`, its `starts` (`Words.process_starts/2`), whether it is the
+  # `column`, the take-in process whose stages are the cards, its `steps`, the name of
+  # each other process's step, and whether it is `selected`. `lanes` says what the lanes
+  # send, as the component's attribute, is `process_mode`. A v1 document has no lane.
+  defp lanes(view, document, opts) do
+    if Processes.v2?(document) do
+      process_lanes(view, Processes.processes(document), opts)
+      |> put_words(
+        :add_process,
+        if(Keyword.get(opts, :lanes, :read) == :edit, do: gettext("Add process"))
+      )
+    else
+      view
+    end
+  end
+
+  defp process_lanes(view, processes, opts) do
+    labels = Keyword.get(opts, :labels, %{})
+    names = Keyword.get(opts, :names, %{})
+    selected = Keyword.get(opts, :process)
+    column = Processes.take_in_process(%{"processes" => processes}) || %{}
+
+    view
+    |> Map.put(:process_mode, Keyword.get(opts, :lanes, :read))
+    |> Map.put(
+      :processes,
+      for {process, number} <- Enum.with_index(processes, 1) do
+        %{
+          id: process["id"],
+          number: number,
+          name: process["name"],
+          starts: Words.process_starts(process, labels),
+          column: process == column,
+          steps: if(process == column, do: [], else: steps(process, names)),
+          selected: selected != nil and process["id"] == selected
+        }
+      end
+    )
+  end
+
+  # The step of a process of one stage: its workflow by name, "No workflow" for none; for
+  # a process of several stages, each stage's name.
+  defp steps(%{"stages" => [stage]}, names) do
+    case Processes.workflows(stage) do
+      [] -> [gettext("No workflow")]
+      workflows -> Enum.map(workflows, &Stages.workflow_name(names, &1))
+    end
+  end
+
+  defp steps(process, _names), do: Enum.map(process["stages"] || [], & &1["name"])
 
   # The key of a card's data that a stage with a track, a condition or the handover mark
   # has, and no key for a stage with none, so that a process with none is drawn as it was.

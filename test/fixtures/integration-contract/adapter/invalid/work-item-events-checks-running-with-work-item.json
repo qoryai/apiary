@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.checks_running",
+  "key": "3e2d1c0b9a8f",
+  "state": "open",
+  "summary": "Checks run on the change request.",
+  "work_item_id": "wi_8Kq2mZ4vX1"
+}

@@ -615,7 +615,10 @@ defmodule Apiary.Sources.IngestTest do
 
       # The work item is untouched; its key finds the ticket that holds the ref now.
       kept = [:item_id, :connection_id, :adapter_id, :external_ref, :state, :updated_at]
-      assert Map.take(Repo.get!(WorkItem, work_item.id), kept) == Map.take(work_item, kept)
+
+      assert Map.take(Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)), kept) ==
+               Map.take(work_item, kept)
+
       assert holders(work_item) == [new.id]
 
       # The "closed" the source sends to the collection it moved out of, with a later
@@ -889,7 +892,7 @@ defmodule Apiary.Sources.IngestTest do
       %{ticket: ticket, work_item: work_item}
     end
 
-    defp reloaded(work_item), do: Repo.get!(WorkItem, work_item.id)
+    defp reloaded(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
     defp closed_event(work_item),
       do:

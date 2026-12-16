@@ -12,13 +12,114 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: workflow_model -->
+- A process file can be `qory.process/v2`: it holds several processes, in rank order, each
+  with its id, what starts it, its stages and what its result starts next. Qory Apiary
+  reads, stores and exports such a file as read, and checks it against qory's schema of
+  `process.yaml` at `ca5050db`. A v1 file reads as one process that starts at take in. A
+  run's `process.id` is the id of the process that has its stage, and its `stages` lists
+  the stages of each process, in the order of the file.
+- Qory Apiary keeps where a work item is in its process.
+- A work item can be in several processes of a `qory.process/v2` file at once. Take in
+  starts the process that starts at take in, at the stage its picker chooses, and taking
+  a ticket in again brings back its done work item there. Each other process starts on
+  the start that the file gives it: an event starts each process it names, once the work
+  item is taken in, feedback from a person starts a process that starts on feedback, a
+  member starts one that allows it, and a process's result starts the process its `then`
+  names. After
+  `chain_limit` such starts in a row (5 unless set), the work item asks "Fix failed
+  checks started 5 runs in a row.", and Continue starts the next one. Each process runs
+  its stages, gates, loops and rounds, with its runs and its questions, apart from the
+  others, while the taken-in process stays where it is; a run of it that stops asks a
+  person. A start of a process joins a run of that process that goes on, at its next
+  session; a start of another process gets a separate run, and a conflict with the base
+  gets a run of the process that starts on one. Runs that write one place go one after
+  another: the run that resolves a conflict first, then the process that comes first in
+  the file. A process's `then` moves a process the
+  work item is in to the stage it names, such as Analyze feedback's `changes-requested`
+  sending Deliver back to Build. A member's Start a run on a comment that joins a run
+  says "It joins Run 12.". A run's documents have its `trigger` and `started_by`. When
+  the taken-in process ends at its last stage, or a work item is closed, its other
+  processes end with it: their waiting runs end, a running run's end changes nothing,
+  and their questions no longer ask.
+- The Work items board shows a line under a work item's row for each of its other running
+  processes. With a `qory.process/v2` file, the board, the stage page and the start panel
+  show the stages of the process that starts at take in.
+- A work item's page shows the same line under its header for each of its other running
+  processes, such as "Fix failed checks · Running".
+<!-- /feature -->
+
+<!-- feature: factory -->
+- A work item can group others: **Add work item** on Details of a work item in no group
+  links one, and Details shows a group's work items and the group a work item is in. A
+  group run that writes lists each grouped work item's place in `change_requests`, with
+  `why` `grouped`, locks it and may push there. `pushed_commits` of `GET work-item` of a grouped
+  work item also lists what its group's runs pushed to its place.
+<!-- /feature -->
+
+- A run's documents have `process`, the process and the stage the run is for, and every run
+  of a work item with a target has `write_place`, the place it writes, which
+  `must_understand` lists. The workspace type sets the place's kind and ref: in a software
+  factory the branch `qory/<work item id>`, as before, and a write run's push credential
+  allows that branch and the branches of its change requests alone. A run that a member
+  starts from a work item's "..." menu has the trigger `member`, and every run with access
+  `write` at a stage has `shared_run`. The run, provisioner and diagnostics contracts are
+  copies of integrations main at `850c9b80`.
+
+<!-- feature: workflow_model -->
+- A run can name one change request that no run opened, which a member chose for it. Its
+  documents list the change request in `change_requests`, with `why` `named`, and the run
+  may push to its `write_path`, also in a collection of the workspace that is not the
+  run's target: that collection then has the credentials `work-2` and `push-2` in that
+  run. A claim ends the run `change_request_unwritable` where it may not write there,
+  such as once the change request is closed, and the page says "Qory can't change this
+  pull request.", with the integration's word. A run that continues a paused run names
+  the same change request, and no other run does. No page starts such a run yet.
+- In a run that names a change request, that change request's open events count as events
+  of that run: each starts the session of the process that starts on its kind, and a
+  session that passes handles them. The run starts with the process of its first open
+  event in the order of the file's processes, or with the `feedback: new` one when none is
+  open. A failing base of its collection holds the run as it holds a run of the work
+  item's change request. The run moves no work item: a `changes-requested` from it returns
+  nothing, also once a person answers its question. Outside that run, the change request's
+  events start nothing, for every work item that links it.
+- A next-session request whose `change_requests` has an entry with `base` `conflicted`
+  starts the session of the process that starts on `change.conflicted`, as a `conflicted`
+  working folder does, and counts for its round limit.
+- A member who may decide at a work item's stage starts a process of a `qory.process/v2`
+  file that allows it from the work item's More menu, by the process's name, such as
+  "Run Fix failed checks". With no run of the work item going on, the spend dialog asks
+  first. A run of that process that goes on starts it after its current session; else a
+  run of that process starts for it. The start counts as a person's act for the round
+  limit. It stays open, its item off, reading "Queued" while its run waits, nothing
+  while its session runs, else "Starts next.", until a session of the process that began
+  after it ends, the run started for it ends, the work item's run fails or is cancelled,
+  or the work item ends; nothing runs it again. There is no item on an ended work item,
+  while an escalation or questions wait, or while a member's cancel of a run winds down.
+  An adapter's event of kind `member.start` is refused as a kind it does not list.
+<!-- /feature -->
+- A base in `POST findings` of the run API may have `name`, the folder of a change request
+  other than the working folder: a target has one base for each name, each written once.
+  Qory Apiary takes a base with a name only where it is the name qory gives the folder
+  of a change request that the run's documents list, with that change request's
+  collection as its target, and refuses two bases with one target and name. `GET
+  findings` returns each base of the run's folders, a named one with its `name`, and
+  lists `/bases/<i>/name` in `must_understand`; a base stored for a change request the
+  run does not list is not listed.
+- A next-session request can have `change_requests`, what the merge did in each other
+  folder. Qory Apiary reads it and refuses two entries with one name. A request, or an
+  entry, with `base` `merged` and a `base_version` replaces the stored base of the
+  findings of its folder: the request's the base with no name, an entry's the base with
+  its name on the target of the change request that the run lists with that folder. A
+  folder with no stored base gets the version as its base; one with that base stored
+  writes nothing.
+- The run page shows the commit and merge steps around each session.
 - A run's diagnostics list the model keys the run was given, in `run.model_keys`: each
   key's credential name, as the run's events have it, and whether it is the default,
   with the provider's name and the label a person gave the key. The provider's name
   stays after its key is deleted. A person's copy has the name and the label only for a
   provider of the run's organisation. Qory Apiary writes no part of a key's value into
   the list.
-
 - Qory Apiary keeps each `dev.qory.run.egress_ended` a run's gateway sends, the bytes
   each way and the time of one connection, and a run's diagnostics list it among the
   events. A connection with no end has unknown bytes, never zero. Each run keeps the
@@ -26,14 +127,96 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   that began before its event was written, such as the start of the machine, keeps the
   start Forager gives it in `started_at`, on the run page and in the diagnostics.
 <!-- feature: workflow_model -->
-- A run of a stage with `shared_run: true` may send the next-session request before its
+- Workspace settings › Workflows reads a `qory.process/v1` file as v2: one process,
+  Deliver, with its stages, which starts at take in. Any Save stores v2. Instance
+  settings › Workspace types reads a type's v1 file the same way, and saves v2.
+- The documents of every run of a work item that has a change request have `shared_run`
+  true, at any stage but Explore, and so do those of every run of a stage that its process
+  marks with `shared_run: true`. Such a run may send the next-session request before its
   first session, with `session` 0: the answer is the session the claim recorded, with the
-  workflow of the documents, and a repeat gets the same answer. Qory Apiary keeps
-  `draft_version`, `base` and `base_version` of each next-session request with the
-  session. A request with `base` `merged` replaces the base of the findings of the work
-  item's take in on the run's target with its `base_version`. It refuses a
-  `base_version` that the base of the findings could not store, with `400`
-  `invalid_request`. A run that sends none of this works as before.
+  workflow of the documents, and a repeat gets the same answer. At a stage without
+  `shared_run: true`, the run still runs one workflow entry, and the stage's next entry
+  gets its run as before. Qory Apiary keeps `draft_version`, `base` and `base_version` of
+  each next-session request with the session. It refuses a `base_version` that the base of
+  the findings could not store, with `400` `invalid_request`. A run that sends none of
+  this works as before. The migrations add three columns to `shared_run_sessions` and let
+  its `sequence` and `forager_session` be 0 for the stored answer (20261209120000), and
+  add `artifact_versions.draft_version`, which a session's verdict fills (20261209120500).
+  They change no row. Rolled back, the first deletes the stored answers and the rows of
+  the runs of a stage without `shared_run: true`, so each such run is read by its end
+  again.
+- `GET work-item` of the run API reports more about a change request. `verdict` has
+  `workflow`, the workflow whose session pushed the verdict, and `draft_version`, the
+  version of the change request that the session worked on, each left out where the
+  verdict has none. A verdict of a session of a process that starts besides at take in is
+  never the `verdict`. `notes` ends with one note of kind `event` for each open
+  `change.conflicted`, `change.out_of_date` and `change.checks_failed` event of the work
+  item's open change requests, and for each open event of another kind that a process of a
+  `qory.process/v2` file starts on; a `change.review_commented` event has none.
+  `docs/contract/run-api.md` has the shape of the note.
+- A run of a process that starts besides at take in runs that process. At each
+  next-session request, the process gets a session where it has an open fact that no
+  session handled: an open event of its kind on the change request, a merge of the base
+  that stopped on conflicts, or a member's note. Its end steps nothing, and its verdict
+  is none of the stage's. `passed` marks the fact as handled. `changes-requested` on a
+  member's note adds no entry to the `inputs` of `GET work-item`. A person must act where
+  no process can take a run's conflict, where a process reached its `round_limit`,
+  counted over the runs of the take in since a person last acted, and where such a process
+  escalates or asks questions: the run ends, and the work item waits. **Run another
+  round** starts the work again; at a gate it runs the process alone, and the work item
+  stays at its gate. The database migration adds a column to the runs of the queue.
+- The gate of a stage waits for a run of the work item. While one waits for a machine or
+  runs, **Approve** is off, and the gate says when it is on again: “You can approve when
+  Run 69 ends. If you request changes now, Analyze feedback reads your note in that run.”
+  Where that run cannot read a note, **Request changes** is off too. A move forward is
+  refused; a move back and **Close work item** work as before. With no run going on, and a
+  process that starts on `feedback` whose start holds, **Request changes** starts a run of
+  that process and the work item stays at its gate, where it started the stage again or
+  returned the work item before. A run that still waits for a machine ends when its work
+  item leaves the run's stage. A note that no session read when the run ended starts such
+  a run. **Approve** also covers the changes that processes that start besides at take in
+  made in the stage, and the gate lists those made since the reader last saw it asking,
+  under “Changed since you last looked”, with a link to each new version; a reader who
+  never saw it asking gets those since the last approval, under “Changed since Verify was
+  last approved” unless they gave it.
+- An adapter's event starts a run of the process that starts on its kind: when it opens on
+  an open change request that a run opened and no run of the work item goes on, or at that
+  run's end. A run that fails does not start again for an event that was open when it
+  started.
+- A member's **Run another round** on a comment from outside, an adapter's
+  `change.review_commented` event on a change request of the work item, makes the comment
+  a note of kind `comment` for the next run, with its author's name in the other system.
+  The note goes where a **Request changes** note goes: to the run that goes on, at its
+  next session; to a run of the process that starts on `feedback`; or, at a gate with no
+  such process, to the stage. With an open escalation, the act is that escalation's **Run
+  another round**. A second act on the comment, and an act while the stage waits for
+  answers, are refused. The act starts the round count of the processes again.
+- A comment from outside on a work item's change request shows in the work item's Thread,
+  and counts beside the Thread's tab, with **Open on GitHub**, the integration's name. A
+  member who may decide at the stage gets **Run another round** under it, with a line that
+  says which workflow reads the comment, or that the act works like **Request changes**.
+  The button is off while the stage waits for answers, or while a run that reads no note
+  goes on, and the line says when it turns on. Once a member acted, the line says who did
+  and which run reads the comment.
+- A comment from outside on a change request that no run opened and that is linked to a
+  work item shows in the work item's Thread, and counts, with the change request in its
+  head. A member who may decide at the stage gets **Start a run on #8** under it, asked in
+  the spend dialog. The click starts one run of processes that start besides at take in
+  that names the change request; only that run reads the comment. While a run of the work
+  item goes on, the run starts once that run ends, or once a member resolves the
+  escalation or answers the questions the stage then waits for, after the click's checks
+  again. The clicks on one change request that wait go with one run, which reads them all.
+  Where Qory can't change the change request, the reason shows in place of the button. A
+  second click, also from another work item that links the change request, is refused.
+  Once the run ended wanting changes, **Take in #8** leads to the change request's Take in
+  page.
+- While a `change.base_failed` event is open on the collection of a work item's change
+  request, a run for an event waits, and its page says “Waiting for checks to pass on the
+  base of acme/shop.” In a run that goes on, the processes that start on an event get no
+  session. When the event clears, each work item with an open event and no run going on
+  starts a run for it. **Request changes** starts the run that waits, to read the note;
+  its documents have `base_held` true. Such a run holds no gate: **Approve**, a move
+  forward, and **Request changes** where no process reads the note, end it.
 - The newest verdict in `GET work-item` has `workflow`, the workflow whose session pushed
   it, `draft_version`, the version of the change request that the session worked on, as
   the request that reported the session's end had it, and `stage`, each where it has one.
@@ -61,14 +244,169 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   moves to qory `bedd06bccf`, which adds `hands_over` to a stage of a harness's process.
 - An integration's description can list `event_kinds` in its source role: the kinds of
   work item event that its adapter sends. Qory Apiary accepts such a description, and
-  refuses one that lists the same kind in two items. It does not show the kinds, so a
-  description whose `must_understand` lists `event_kinds` is refused. The integration
-  contract copy moves to integrations `25f0a6aed2`.
+  refuses one that lists the same kind in two items. It reads the kinds, so a description
+  whose `must_understand` lists `event_kinds` is accepted. The integration contract copy
+  moves to integrations `25f0a6aed2`.
+- An adapter reports that something changed, or ended, at a system it works with, with
+  the signed `POST /v1/work-item-events` of the integrations contract. Qory Apiary keeps
+  one record for each subject, kind and key, with the state `open` or `cleared`, the
+  adapter's line and, for a comment on a change request, the comment. The subject is a
+  change request, by a version's id with its target or by its collection and ref
+  (`change_ref`), a work item taken in from the adapter, or one of the adapter's linked
+  collections. The answers, in order: `400` `invalid_request` for a body that breaks the
+  schema; `403` `forbidden` for a key without the new action `work_item_event.report`,
+  which an adapter's key has; for a `collection_ref`, `409` `connection_ended`,
+  `connection_suspended` or `collection_not_linked`; `400` `invalid_request` for a kind
+  that the adapter's `event_kinds` does not list; else a signed `204`. The `204` changes
+  nothing for a subject that Qory Apiary does not hold, a `change_ref` whose collection
+  no workspace links, a change request or a work item of an organisation that is out of
+  use or whose connection to the adapter ended, a repeat, an event older than the record,
+  and a `cleared` event with no record. A `cleared` event of a subject with a record
+  clears it, also once its collection is not linked or has no open item.
+  `change.accepted` marks the change request accepted and `change.closed` marks it
+  closed, and each clears its other open records;
+  `change.closed` with `cleared` opens it again, once no close of it is open.
+  `change.handed_over` sets what the adapter reported, handed over while any such record
+  is open, and writes no entry. An adapter's kinds are stored at its next start; until
+  then its events get `400`. `docs/contract-assumptions.md`, An adapter's work item
+  events, has every answer.
+- Qory Apiary can keep a change request that no run opened, and a work item's links to
+  change requests. A row of
+  `change_requests` has the origin `run` or `seen`: a seen row has no work item and no
+  workspace, and has the ref, url, title, kind, linked addresses, addresses and texts
+  that an adapter reported last. `change_request_links` has one row for each work item
+  linked to a change request, with its evidence and the mark of a member's removal. A
+  work item event with a `change_ref` of a seen change request keeps its record with no
+  work item, and ends the change request or opens it again; it changes nothing while no
+  workspace has the change request's collection, which is linked to the workspace or is
+  the collection of one of its targets.
 - An integration's description can have `change_nouns` in its source role: its words for
   a change request of each kind in `change_kinds`. Qory Apiary accepts such a
-  description and refuses one with a key that `change_kinds` does not list. It does not
-  show the nouns, so a description whose `must_understand` lists `change_nouns` is
-  refused.
+  description and refuses one with a key that `change_kinds` does not list.
+- An integration's description can have `keys_unique` in its source role: whether the key
+  of an item, such as SHOP-12, is unique among all the source's collections. Each start
+  of an adapter stores it, true only for a source that reports items and has
+  `keys_unique: true`. A description whose `must_understand` lists
+  `/roles/source/keys_unique` is accepted.
+- An adapter's work item event can have the kind `ticket.change_linked`: the ticket's
+  system records a link between a work item and a change request. The event has `url`,
+  the https address of the change request, `work_item_id` as its subject, and a `key` of
+  64 lower-case hexadecimal characters. Qory Apiary answers `400` `invalid_request` for
+  the kind without `url`, with another subject or with another form of `key`, and for
+  `url` on any other kind. It keeps the record of the event with its `url`. A
+  `must_understand` that lists `/url` is accepted.
+- Qory Apiary links change requests to work items, by the integrations contract's rules.
+  It links a work item when the ticket's system or the change request's system records
+  the link, when the change request's text has the ticket's address, or when its title or
+  one of its texts has the ticket's key, in a source with `keys_unique`. The strongest of
+  these is kept. A link to an open work item goes once nothing gives evidence for it. A
+  link to a finished work item, one that a member made and one that a member removed stay
+  as they are, and an undo removes the links of the work item. The links are made again
+  after an adapter's report of change requests, after a `ticket.change_linked` event and
+  after a take in. A link starts no run.
+- Qory Apiary answers an adapter's signed `POST /v1/changes-seen`, with which it reports
+  the change requests of a collection, whether a run opened them or not. Qory Apiary
+  keeps each one, and the newest report of one replaces the one before, with its
+  `write_path`, `base_ref`, `author_name`, `created_at`, `body` and `body_format`, each
+  removed by a report that has none. Nothing shows `base_ref` yet, and no key or
+  address is looked for in `body`. A report changes no state, and a listing closes none. The access key needs
+  `changes_seen.post`. The answers are `400` `invalid_request`; `401`; `403` `forbidden`;
+  `409` `connection_ended`, `connection_suspended` or `collection_not_linked`, the last
+  for a collection that is linked to no workspace and is no workspace's target; else a
+  signed `204`. `docs/contract-assumptions.md`, The change requests an adapter reports,
+  has every answer.
+- A workspace has a **Change requests** page under Work, after the Backlog, for each
+  person who may read its work items. It lists the open change requests of the
+  workspace's collections, whether a run opened them or not, the newest first, with the
+  work items each is linked to. It filters them by collection, by whether they are linked
+  and by state, and it updates as they change. A change request that no run opened shows
+  the newest comment on it while no work item is linked to it, and a member can link it to
+  one by the work item's number. One that Qory Apiary cannot change says so.
+- When a run's change request gets an address that a change request no run opened already
+  has, the two become one: the run's takes the other's records and links, and keeps the
+  more final state. Before, the run's change request got no address.
+- Details on a work item's page lists the change requests that its runs opened and those
+  that it is linked to, under **Change requests**, after the ticket. Only a change request
+  whose adapter reported an address is listed. They are grouped by the place they were
+  sent to, under its path or its collection's title, newest first, and accepted and closed
+  ones stay. Each line has an icon for its state (open, handed over, has conflicts,
+  accepted or closed), a link that opens the change request in a new tab, a mark while its
+  checks run or fail, and a mark while it is behind its base. A hint on the line, and the
+  link's words for a screen reader, say the same in words, such as "Open and handed over
+  for review" and "Checks are running"; a software factory reads "Merged", "Closed without
+  merging" and "base branch". A software factory shows git icons, and every other kind of
+  workspace general ones. The line changes when the adapter reports a change, with no
+  reload.
+  Handed over is what Qory Apiary last wrote to the change request; for one that no run
+  opened it is what the adapter reported.
+- A member links a change request to a live work item by its address, with **Link a change
+  request** in Details, and removes a link with **Remove link** in the "…" menu of its
+  line. A change request that a run of the work item opened has no such menu. A removed link
+  stays removed until a member links the change request again. Owners, admins and members
+  have the new permission `work_item.link_change`, and each act is in Activity.
+<!-- /feature -->
+<!-- feature: factory, workflow_model -->
+- **Take in** on a row of Change requests makes a work item of a change request that no
+  run opened, with the `workflow_model` feature, for a member who may take an item in. Its
+  page shows the change request, the newest open comment on it and **Instructions**. With
+  no process that picks the start stage (`start_stage.picked_by`), the member picks the
+  stage where the work starts under **Start at**; with one, the page names its workflow
+  by the `name` its stack declares, else by its id. Take in writes the change request's title and
+  text as the work item's first `change-description`, takes the comment with it, and
+  starts that process's run, or the stage picked. It writes nothing for a change request that
+  is no longer open, one taken in already, or one Qory Apiary cannot change, and says why.
+  A row that a work item holds shows that work item and no Take in. A member's Close lets
+  it be taken in again, as the same work item.
+- Until it is in a stage, a work item taken in from a change request lists its stages
+  none reached, has no Explore, and shows its start run on the rail. Its status reads
+  Queued or Running, and Waits for a person once that run ends with no stage picked, when
+  the card says why and has **Start at**. Executions shows the start run in its process's
+  lane, after the file's processes if the file no longer has that process. The stage the
+  run picked says why on its card and on Executions, where each stage before it reads
+  Skipped.
+- For a work item taken in from a change request, Qory Apiary sends no change to that
+  change request's collection: a run's version of a delivered type is kept as the record
+  of what the run wrote, and the run may withdraw it. No stage of the work item requires
+  an input or an output of such a type.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `change-description` is a new standard artifact type: one Markdown file of up to 256 KiB,
+  `change-description.md`, with the title and the text of the change request that a work
+  item was taken in from. It is always on, and only Qory Apiary writes it: a run's push or
+  withdrawal of it returns `400` `invalid_request`, and a process that has it as an output
+  is refused. A stage that requires it as an input does not wait for one on a work item
+  taken in from a ticket. In `GET artifacts` of the run API, a version that Qory Apiary wrote has
+  `"writer": {"kind": "apiary"}`. Take in from a change request writes the first one.
+- A run of a work item in no stage, as one taken in from a change request starts, is a run
+  of the process that picks the start stage alone: one session of it, then the end. Its
+  documents and its answer to the next-session request with `session` 0 have `base_held`
+  true. The input of a work item taken in from a change request has no `ticket`, and its
+  `notes` have `take_in`, what the person who took it in wrote, and `comment`, the comment
+  it was taken in for.
+- That session picks the stage where the work item starts, in its `passed` verdict's
+  `stage`, with one line of why. When the session ends, the work item enters that stage,
+  which gets a run of its own, and each stage before it reads "Skipped" on its tab. Only
+  that session may send a `stage`, and it must send one with `passed`: `POST verdict` and
+  a push of a verdict refuse a `stage` from any other session, a stage with no workflow
+  or the first stage, and from that session a `passed` with no `stage` and a
+  `changes-requested`, each `422` `invalid_artifact` at `stage`. A stage that reads an
+  output only of the stages before the start does not require it.
+- A work item's processes that start besides at take in also start on what the adapter
+  reports about the change request it was taken in from, while that change request is
+  open.
+- Every run of a work item taken in from a change request lists that change request in
+  its documents' `change_requests`, with `why` `source`, at every access level. A run
+  with write access may push to its `write_path`, as for a change request a member names,
+  and a claim ends it `change_request_unwritable` where it may not, such as once the
+  change request is closed, where its `write_path` starts with `qory/`, the branches of
+  work items, or where it is its collection's `default_ref`. An integration's listing of
+  collections may give a collection's `default_ref`, the ref that its change requests
+  merge into by default; the latest listing that names the collection sets it, and one
+  without it clears it. A run that pushes nothing, with `read` or `write-no-push` access or the
+  start run, gets no push ref and lists the change request as it stands, closed or not;
+  it leaves it out where its collection is no longer the workspace's. Such a run of every
+  stage, Explore included, has `shared_run` true, as a run of a work item with a change
+  request that a run opened does.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A model provider key can have a name. **New model provider key**, **Edit key** and
@@ -99,12 +437,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   also after a move back, read Not reached yet. A loop shows its round, such as “Round 2
   of 3”. The current stage has “Now”, and the workflow that runs or waits has a ring; a
   finished or closed work item has no “Now” and keeps its last states. A workflow whose
-  condition is not met yet is hidden until it is, and one the runner passed over, such
-  as after a first attempt that passed, is hidden in the current stage. A workflow that a
-  member's feedback starts, such as triage-review, shows in a box “Standalone workflows”
-  under the last stage once it ran, with “Ran 1 time”. A click on a workflow that ran
-  lists each of its runs, such as “Run 10 · round 1”, with a link to its place on the run
-  page.
+  condition is not met yet is hidden until it is, and one the runner passed over, such as
+  after a first attempt that passed, is hidden in the current stage. A work item that was
+  in more than one process has a lane for each, the taken-in process first, then the
+  others in the file's order. A process the file no longer has keeps its lane after them,
+  with the name and stages of its start run's version. Each lane has its stages and their
+  states. A run of another process, such as Analyze feedback, shows in that process's
+  lane, as do the start run and the run a comment's Run another round queues. Every run of
+  a stage's entry stays on its stage. A click on a workflow that ran lists each of its
+  runs, such as “Run 10 · round 1”, with a link to its place on the run page.
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - A finding can have the severity `needs-approval`. It never refuses a run's `passed`
@@ -208,6 +549,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A workspace variable named `OPENAI_API_KEY` or `CODEX_API_KEY` is left out of every run,
   as Forager's deny list names both as model keys. The save works, and the variable form
   and list say “OPENAI_API_KEY is on Forager's deny list.”
+- A workspace variable named `IS_SANDBOX` or `CLAUDE_CODE_BUBBLEWRAP` is left out of every
+  run, as both names are on Forager's deny list. The save works, and the variable form and
+  list warn, as for any name on the list.
 <!-- /feature -->
 <!-- feature: observability -->
 - On a run's page, a Codex session shows its session events and the version it started
@@ -571,11 +915,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   changes until support fixes it." A process with no such schema saves.
 <!-- /feature -->
 <!-- feature: workflow_model -->
-- The gate card of a stage starts with the pull request of the work item's newest
+- The gate card of a stage starts with the change request of the work item's newest
   submission, the type in `submit.type` of a process version saved with a submit step, one
   line per repository that has one: “Submission: the pull request in example/shop”, a link
-  that opens the pull request in a new tab. A submission with no pull request, a pull
-  request with no number or a link that is not `https` shows no line.
+  that opens the change request in a new tab. The line uses the word that the work item's
+  integration declares for its change requests, and "change request" where it declares
+  none. A submission with no change request, a change request with no number or a link
+  that is not `https` shows no line.
 - The tab of a stage with a `verification` output, such as Verify, shows the run's
   verification as a table of the acceptance criteria with the columns Criterion, State
   and Evidence and the states Met and Not met, another state as the run wrote it; the
@@ -634,11 +980,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   page shows it: a document as its text and a structured file as its table of values. The
   versions of the verdict and of other runs are not listed. The block shows those outputs
   first, then the points, then the note and Run another round. A line under each action
-  says what it does: under **Switch to `<track>`**, the stage it starts and the stages after
-  it that run on the track; under **Run another round**, the entry it runs again; under
-  **Close**, "Ends the work item. No pull request is opened or updated." A refused switch
-  to a track that the gate does not offer names the gate that recorded the track. One
-  component takes a run and lists its versions, so another page can show them.
+  says what it does: under **Switch to `<track>`**, the stage it starts and the stages
+  after it that run on the track; under **Run another round**, the entry it runs again;
+  under **Close**, "Ends the work item." A refused switch to a track that the gate does
+  not offer names the gate that recorded the track. One component takes a run and lists
+  its versions, so another page can show them.
 - A `diff` code block in a run's Markdown shows as a diff box with the file and the count of
   changed lines, on every page that renders a run's Markdown. In the block "What Qory
   needs from you" and in the text of the frames of a stage's tab, the headings of the
@@ -1425,9 +1771,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   stack with no stack file, with “acme/tools lists the stack web under exports, but
   stacks/web has no qory-stack.yaml. Add that file.”; a file that is not valid, with
   “Correct qory.yaml in acme/tools:” and the rule; an address, folder or version in a
-  form Qory Apiary does not read, with the rule it breaks, such as “Correct the version:
-  a branch, tag or commit name has 1 to 255 letters, digits, dots, underscores, slashes
-  and hyphens, and no spaces.”; a harness whose content breaks a rule, with “Correct the
+  form Qory Apiary does not read, with the rule it breaks, such as “A branch, tag or
+  commit name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and
+  no spaces.”; a harness whose content breaks a rule, with “Correct the
   harness in acme/tools:” and the rule, such as “it has no harness file and no harness is
   set”; and an error in Qory Apiary, with “Qory Apiary could not read acme/tools because
   of an error in Qory Apiary. Try again. If it repeats, tell an instance admin.” A run on
@@ -2312,6 +2658,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the title of the things it changes for each kind of change request, as the description
   has them. A description whose `must_understand` lists `/roles/source/applied_titles`
   or a title under it is read. Nothing shows the titles yet.
+- Each start of an adapter stores the `change_nouns` of its description's source role, its
+  words for one change request of each kind and for many, such as "pull request". A line
+  about one change request on a work item's page says it in the words of the work item's
+  integration, for the kinds its process version delivers, when every such kind has the
+  same words; else it says "change request". A heading or a line that can span systems,
+  such as "The run opened no change request.", says "change request" in every kind of
+  workspace. A software factory no longer says "pull request" where the integration
+  declares no word. A description whose `must_understand` lists
+  `/roles/source/change_nouns` or a pointer under it is read. The two Activity lines of
+  a change request's handover say it in those words too, such as "The pull request is
+  handed over for review".
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A workspace's secret can be a package source, so that a run's checks can install
@@ -2363,6 +2720,19 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 - The dialogs that start a run no longer say that the run uses model tokens, and name the
   pool as the pages do: “Starts Build on the Qory Pool.”
+- A run with access `write` now locks the places it writes, its `write_place` and the
+  `write_path` of each change request, in place of its work item. Runs that share a place
+  go one after another in queue order, whatever their work item; a run that reads locks
+  nothing. The run page says "Waiting for run #14 to end.", and a gate's Approve waits only
+  for a run that writes the work item's draft. Each entry of `POST pushed-commits` and of
+  `pushed_commits` in `GET work-item` has the place's `collection` and `write_path`, and
+  Qory Apiary keeps the last commit of each place.
+
+- The run API takes and gives a finding's stage by its id, `st_` and 10 characters, in
+  `GET findings`, `POST findings` and their answers, in place of its name in lower case.
+  The `open_blocking_findings` refusal has the stage's id, and its message the id with the
+  stage's name: "Send changes-requested in place of passed: st_6ns22c4pav (Build) has 1
+  open blocking finding."
 
 <!-- feature: workflow_model -->
 - A loop runs at most 2 rounds by default, where it ran 3: a new loop in the Workflows
@@ -2374,6 +2744,42 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 - The runs list's preview of a run shows the run's id, under Run id after Machine id.
 
+<!-- feature: workflow_model -->
+- A close of a finding by a run of processes that start besides at take in alone, also one
+  that names a change request, no longer moves the work item past a gate `none`: the close
+  is kept, and the stage's next run or a member acts on it.
+<!-- /feature -->
+- The integration and run contract copies have what integrations added after
+  `ca71b8a877`. A change that an adapter reports with `POST /v1/changes-seen` may have
+  `base_ref`, the ref that the change request merges into, `author_name`, `created_at`,
+  `body` and `body_format`. A change request in a run's documents may have `base_ref`, a
+  next-session request may have `change_requests`, and a base of the findings may have
+  `name`. Qory Apiary reads the last two, and refuses run documents that list one change
+  request twice.
+- The integration and run contract copies move to integrations `ca71b8a877`. At that
+  commit the integration contract has `POST /v1/changes-seen`, with which an adapter
+  reports the change requests of a collection, `write_path` on such a change request, the
+  rules by which a change request is linked to a work item, with a shared table of key
+  match cases, and `change.review_commented` also for a change request that no run opened.
+  The run documents may have `change_requests`, the change requests that a run may write
+  to. Qory Apiary writes no `change_requests` in a run's documents.
+- The integration and run contract copies move to integrations `e97975d519`. At that
+  commit, an adapter's work item event can name its change request with `change_ref`, the
+  collection and the adapter's ref of the change there, and the events have four more
+  kinds: `change.accepted`, `change.closed`, `change.handed_over` and
+  `change.checks_running`. The run contract's files are the same as before. Qory Apiary
+  has no endpoint for work item events, so no request or answer changes.
+<!-- feature: workflow_model -->
+- The verdict schema is the copy of qory's verdict format. A one-line text of a verdict,
+  which is a point's `text` and `fix` and each `reason`, refuses every format character
+  but the two emoji joiners. A posted verdict with a tag
+  character, such as the flag of Scotland, is now `422` `invalid_artifact`. A stored
+  verdict is not checked again. The format has `stage` for a `passed` verdict, the stage
+  where a work item starts. Qory Apiary does not start a work item at a stage, so it
+  refuses a verdict with a `stage`, on `POST verdict` and on a push of the artifact
+  `verdict`: `422` `invalid_artifact` with `names` `["stage"]`. `POST verdict` answered
+  `400` `invalid_request` for `stage` before.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - Every screen shows a workflow by the name its harness gives it, in `name` of its
   entry in `qory-stack.yaml`, where it showed the workflow's id. A workflow the harness
@@ -2965,13 +3371,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `invalid_artifact`, "at #, property 'failed_scenarios' is required". With it, a text
   or a line of a verification has no format character (Unicode category Cf) other than
   U+200C and U+200D, as in the questions format.
-- A verification has a sixth member, `criteria_version`, required: the number of the
+- A verification has a sixth member, `criteria_version`, optional: the number of the
   version of the acceptance criteria that the verification checked, an integer of at
-  least 1, whose criterion ids `matrix` and `not_verified` use. The copy of qory's
-  verification format moves to the contract's current one, so a push of a verification
-  without `criteria_version` is `422` `invalid_artifact`, "at #, property
-  'criteria_version' is required", and one with a value that is not an integer of at
-  least 1 is refused at `#/criteria_version`.
+  least 1, whose criterion ids `matrix` and `not_verified` use. It is absent for a work
+  item with no acceptance criteria. A value that is not an integer of at least 1 is
+  refused at `#/criteria_version`.
 - The standard artifact type `explainer` is now `walkthrough`, a document of one Markdown
   file of up to 1 MiB. A run's push of `explainer`, or a template that lists `explainer`
   by name alone, fails, as with any type that is not standard.
@@ -3946,8 +4350,20 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
-- On the run page, a session's After, Commit and Merge are in its Save the outputs,
-  and any other step that ran after a session's start is in that session. They were in
+<!-- feature: workflow_model -->
+- A run with access `write` merges no red base, whatever started it: a person's note, a
+  member's start or a process's `then` too, not only an event. While a `change.base_failed`
+  event of its change request's collection is open, its documents and the answer that
+  starts each session have `base_held` true.
+- The run of a process whose first stage has no workflow, such as Update from base, is a
+  run of that process, not of the process that starts on `change.conflicted`: its
+  documents name it, with the workflow of that process. Its answer after a clean base
+  merge and push handles the event that started it; on a conflict in any folder or a
+  failed push the event stays open.
+<!-- /feature -->
+
+- On the run page, a session's After is in its Save the outputs, and any other step
+  that ran after a session's start is in that session. They were in
   the next session, or in a Start session that never started.
 
 <!-- feature: factory -->
@@ -3975,6 +4391,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   show. Before, it read "The run stopped: it ended without a result."
 - A queued run that waits for a sign-in whose provider rejected its token reads "Starts
   when <key> is valid." Before, it read "Starts after <key> has a new value."
+<!-- /feature -->
+
+<!-- feature: workflow_model -->
+- After a return, a later return or **Move back** to the same stage keeps the earlier
+  return's `verdict` and `verification` in the next run's `inputs`
+  (`"from": "return"`), until the work item leaves the stage. The newest return is
+  first, and of the runs of one stage only the run that returned last is listed. Before,
+  the newest return replaced every earlier one: after a return from a later stage, a
+  `go_back` in the stage's loop removed that stage's findings from the inputs.
 <!-- /feature -->
 
 <!-- feature: workflow_model -->
@@ -4483,6 +4908,36 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `work_item_links` (20261224090500): the group of each grouped work item. A new table;
+  rolled back, it goes.
+- `gate_views` (20261223093700): when each person last saw the gate of a work item's
+  process row asking. A new table; rolled back, it goes.
+- `work_items` (20261220120000): the place columns go, as the place is in
+  `work_item_processes`; rolled back, they come back, filled from those rows.
+- `work_item_processes` (20261220090000): a work item's place in each process; the upgrade
+  writes one row for each work item in a stage.
+- `finding_bases` (20261216110000 and 20261216110100): `finding_bases` gets `name`; every
+  stored base becomes the base of the working folder. The column has the default ".",
+  which rewrites no row, and a check on its form, added `NOT VALID` and validated by the
+  next migration. The unique index of a take in and a target becomes one of a take in, a
+  target and a name. Rolled back, all is as before; the roll back fails while a base has
+  a name other than ".".
+<!-- feature: workflow_model -->
+- `dispatch_runs`, `dispatches` and `run_credentials` (20261216090000 to
+  20261216090200): a nullable column `dispatch_runs.named_change_request_id`, which
+  rewrites no row, with a key to `change_requests`, and the checks of the end cause and
+  of the outcome with `change_request_unwritable`. The key and the checks are added
+  `NOT VALID` and validated by the next migration; the last one indexes the key
+  concurrently, outside a transaction. A run may have more
+  than one work and one push entry: the indexes `run_credentials_work_index` and
+  `run_credentials_push_index` go. Rolled back, all is as before; the roll back fails
+  while a run or a dispatch has the cause, or a run has two entries of one purpose.
+<!-- /feature -->
+<!-- feature: factory -->
+- `dispatch_runs` (20261216100000): a column `held_by_base`, false for every run there
+  is, whether a run passed over an adapter's event because the base of its work item's
+  change request was red. Adding it rewrites no row. Rolled back, the column is dropped.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - `shared_run_sessions` (20261209120000): nullable columns `draft_version`, `base` and
   `base_version`, what a run's next-session request says of its change request and its
@@ -4518,6 +4973,88 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - `model_key_logins` (20261210150000): a nullable column `renewal_asked_at`, when a
   run's gateway first asked to renew the sign-in after its provider returned 401. Nil
   for every sign-in there is. Rolled back, the column is dropped.
+<!-- feature: factory -->
+- `work_items` (20261215090000 and 20261215090100): a nullable column
+  `source_change_request_id`, which rewrites no row, with a key to `change_requests` and
+  a unique index, and the check `work_items_test_check` with a case for a work item that
+  has one. The check and the key are added `NOT VALID` and validated by the next
+  migration. Rolled back, the column goes; the roll back fails while a work item has one.
+- `work_items` (20261217090000 and 20261217090100): three nullable columns,
+  `source_comment`, `source_comment_author` and `source_comment_at`, which rewrite no row,
+  and the check `work_items_source_comment_check`: a work item has all three or none. The
+  check is added `NOT VALID` and validated by the next migration. Rolled back, the columns
+  go, with the comments in them.
+- `work_items` and `stage_skips` (20261217090200 and 20261217090300): two nullable
+  columns, `start_stage_id` and `start_reason`, which rewrite no row, the check
+  `work_items_start_check` (a reason needs a stage), and the reason `started_later` in
+  `stage_skips_condition_check`. The checks are added `NOT VALID` and validated by the
+  next migration. Rolled back, the columns go, and so do the skips `started_later`.
+- `source_collections` (20261217090400): a nullable column `default_ref`, which rewrites
+  no row. Rolled back, the column is dropped.
+- `work_item_facts` (20261218090000 and 20261218090100): two nullable columns,
+  `acted_by_id`, with a key to `users`, and `acted_at`, which rewrite no row, a partial
+  index on `acted_by_id`, and the check `work_item_facts_acted_check`: only a
+  `change.review_commented` record has `acted_at`. The key and the check are added
+  `NOT VALID` and validated by the next migration. Rolled back, the columns go, with the
+  members' marks.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `artifact_versions` (20261215090200 and 20261215090300): the check
+  `artifact_versions_writer_check` lets a version have the writer `apiary`. It is added
+  `NOT VALID` and validated by the next migration. Rolled back, the check is as it was; the
+  roll back fails while a version has that writer.
+<!-- /feature -->
+<!-- feature: factory -->
+- `change_requests` (20261213090800): the nullable columns `base_ref`, `author_name`,
+  `created_at`, `body` and `body_format`, which rewrite no row. Rolled back, they go.
+<!-- /feature -->
+<!-- feature: factory -->
+- `change_request_listings` and `change_requests` (20261213090600 and 20261213090700): a
+  new, empty table `change_request_listings`, and a nullable column
+  `change_requests.write_path`, which rewrites no row. Rolled back, both go.
+<!-- /feature -->
+<!-- feature: factory -->
+- `change_requests`, `change_request_links` and `work_item_facts` (20261213090100 to
+  20261213090500): `change_requests.work_item_id` and `workspace_id` take NULL, for a
+  change request that no run opened, with the nullable columns `title`, `change_kind`,
+  `links`, `urls`, `texts` and `seen_at`, and four indexes; a new, empty table
+  `change_request_links`; and on `work_item_facts` a nullable column `url`, a
+  `workspace_id` that takes NULL, and one partial index. The keys of both tables to
+  `workspaces` change from `MATCH FULL` to `MATCH SIMPLE`. No row is rewritten: each
+  check and key is added `NOT VALID` and validated by the next migration. Rolled back,
+  the table goes, and so does every change request that no run opened, with its records.
+<!-- /feature -->
+<!-- feature: factory -->
+- `nodes` and `work_item_facts` (20261209090300 and 20261209090400): a column
+  `nodes.event_kinds`, `[]` on every row, which rewrites no row, and a new, empty table
+  `work_item_facts`, the records of adapters' work item events. Rolled back, the table
+  and the column go, with every record.
+<!-- /feature -->
+<!-- feature: factory -->
+- `change_requests` and `artifact_versions` (20261209090000, 20261209090100 and
+  20261209090200): a new table, `change_requests`, with one row for each change request
+  that a run opened, and a nullable column `artifact_versions.change_request_id`, the row
+  a version was sent for. Each artifact gets one open row for each adapter and collection that
+  its versions were sent to, with the newest url and the newest ref that the adapter's
+  replies to those versions have, and the path of the newest one's entry in the adapter's
+  feed. Every sent version points to the row of its adapter and collection; a version
+  that was never sent points to none. Where two artifacts of one adapter and collection
+  have the same ref, the one sent first keeps it, and the other row has no ref and no url. The fill
+  writes each sent version once, and `artifact_versions` is locked until the migration
+  ends: reads and writes of it wait. The key is validated in a migration of its own,
+  which blocks no write. From then on, each version sent to an adapter belongs to a
+  change request: a version follows the open change request of its artifact at the
+  same adapter and collection, and a version sent after that change request was accepted
+  or closed, or sent to another collection, opens another, with no `previous` in its
+  entry. A reply's address sets the url and the ref of the change
+  request, each where the address has one: a url with no ref keeps the ref. A reply whose
+  ref another change request of the adapter and collection has leaves the change request
+  with no ref and no url; the reply is stored all the same. An entry's `previous.address`
+  is the newest address that the adapter reported for the change request, also when a
+  newer reply had no address; before, such a reply left the next entry without one.
+  Rolled back, the column goes and every row of `change_requests` is deleted, then the
+  table goes.
+<!-- /feature -->
 <!-- feature: factory -->
 - `run_credentials` (20261210090000): in each row, every item of `apply` and of
   `issued_apply` with `push_ref` gets `push_refs`, a list of that one ref, and loses
@@ -5258,6 +5795,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   check that only an adapter has it, as a JSON object. The first migration adds them
   without a scan; the second validates the check with a scan that does not block writes.
   Rolling back drops the column.
+- `nodes` (20261209200000 and 20261209200100): a nullable column, `change_nouns`, an
+  adapter's words for a change request of each kind, as its source role gives them, with
+  a check that only an adapter has it, as a JSON object. The first migration adds them
+  without a scan; the second validates the check with a scan that does not block writes.
+  Rolling back drops the column.
+- `nodes` (20261213090000 and 20261213090050): a column `keys_unique`, false on every
+  row, which rewrites no row, with a check that only an adapter has true. The first
+  migration adds them without a scan; the second validates the check with a scan that
+  does not block writes. An adapter's next start stores the value. Rolling back drops
+  the column.
 <!-- /feature -->
 <!-- feature: factory -->
 - `dispatch_runs`, `dispatches`, `environments` and `runs` (20261205100000): ends every run

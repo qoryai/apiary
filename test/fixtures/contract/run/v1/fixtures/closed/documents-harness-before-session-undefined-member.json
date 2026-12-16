@@ -19,7 +19,7 @@
   "run_settings": {
     "runtime": "claude"
   },
-  "workflow": "verify-a-ticket",
+  "workflow": "verify-implementation",
   "harness_hidden": true,
   "harness": {
     "harness": {
@@ -33,7 +33,8 @@
         }
       ],
       "workflows": {
-        "verify-a-ticket": {
+        "verify-implementation": {
+          "name": "Verify implementation",
           "access": "write-no-push",
           "tier": "thinking",
           "before_session": {
@@ -48,6 +49,7 @@
           }
         },
         "write-checks": {
+          "name": "Write checks",
           "access": "write",
           "tier": "thinking"
         }

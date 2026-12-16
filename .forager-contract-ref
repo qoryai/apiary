@@ -149,12 +149,15 @@
 # `dev.qory.run.started` and `dev.qory.run.registered`; and `CLAUDE_CODE_BUBBLEWRAP` and
 # `IS_SANDBOX` in `denied-variables.json`; and a `dev.qory.runtime.tool_denied` for a
 # call that a hook denied; and a runtime's `agent_variables` in runtimes.json, the
-# variables it sets in its processes to mark them as run by an agent.
+# variables it sets in its processes to mark them as run by an agent; and the host step
+# kinds `merge`, which brings the work up to date with its base, and `commit`, which
+# records what a session left and checks it; and a `commit` step that fails with a merge
+# left open, which also undoes that merge, so no `merge` step is an abort.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-b9294c0294326bc03425e28eaad78a3d8ad527ef
+38b7f930e91796b36ca13275f62b553a0baaa669
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json

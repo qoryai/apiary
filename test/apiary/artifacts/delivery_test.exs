@@ -8,8 +8,12 @@ defmodule Apiary.Artifacts.DeliveryTest do
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
 
-  alias Apiary.Adapters.ChangeRequest
+  alias Apiary.Adapters.{ChangeRequest, Collection}
   alias Apiary.Artifacts.{Delivery, Version}
+  alias Apiary.{ChangeRequests, WorkItems}
+  alias Apiary.ChangeRequests.ChangeRequest, as: Row
+  alias Apiary.ChangeRequests.Link
+  alias Apiary.Sources.Item
 
   @moduletag needs: :workflow_model
 
@@ -21,7 +25,7 @@ defmodule Apiary.Artifacts.DeliveryTest do
   setup do
     scope = scope_fixture()
     work_item = work_item_fixture(scope)
-    %{work_item: work_item, artifact: artifact!(work_item, "reply", "t-1")}
+    %{scope: scope, work_item: work_item, artifact: artifact!(work_item, "reply", "t-1")}
   end
 
   defp artifact!(work_item, type, name), do: artifact_fixture(work_item, type, name)
@@ -112,18 +116,25 @@ defmodule Apiary.Artifacts.DeliveryTest do
   end
 
   describe "previous_address/2" do
+    # The artifact's change request: a version with `change_request_id` is one sent for it.
+    setup %{work_item: work_item} do
+      %{row: change_request_fixture(work_item)}
+    end
+
     test "is nil for the first version of the artifact", %{artifact: artifact} do
       assert Delivery.previous_address(version!(artifact, 1)) == nil
     end
 
-    test "is the address of the newest reply of the artifact", %{artifact: artifact} do
+    test "is the address of the newest reply of the artifact", %{artifact: artifact, row: row} do
       version!(artifact, 1,
+        change_request_id: row.id,
         delivery: :delivered,
         delivery_reply: reply("old"),
         delivery_at: ~U[2026-11-20 10:00:00.000000Z]
       )
 
       version!(artifact, 2,
+        change_request_id: row.id,
         delivery: :delivered,
         delivery_reply: reply("new"),
         delivery_at: ~U[2026-11-20 11:00:00.000000Z]
@@ -133,14 +144,16 @@ defmodule Apiary.Artifacts.DeliveryTest do
                %{"url" => "https://x.example/new"}
     end
 
-    test "is ordered by delivery_at, not by version number", %{artifact: artifact} do
+    test "is ordered by delivery_at, not by version number", %{artifact: artifact, row: row} do
       version!(artifact, 1,
+        change_request_id: row.id,
         delivery: :delivered,
         delivery_reply: reply("later"),
         delivery_at: ~U[2026-11-20 12:00:00.000000Z]
       )
 
       version!(artifact, 2,
+        change_request_id: row.id,
         delivery: :delivered,
         delivery_reply: reply("earlier"),
         delivery_at: ~U[2026-11-20 10:00:00.000000Z]
@@ -151,11 +164,13 @@ defmodule Apiary.Artifacts.DeliveryTest do
     end
 
     test "falls back to inserted_at on equal delivery_at, and puts no delivery_at last", %{
-      artifact: artifact
+      artifact: artifact,
+      row: row
     } do
       at = ~U[2026-11-20 10:00:00.000000Z]
 
       version!(artifact, 1,
+        change_request_id: row.id,
         delivery: :delivered,
         delivery_reply: reply("a"),
         delivery_at: at,
@@ -163,13 +178,18 @@ defmodule Apiary.Artifacts.DeliveryTest do
       )
 
       version!(artifact, 2,
+        change_request_id: row.id,
         delivery: :delivered,
         delivery_reply: reply("b"),
         delivery_at: at,
         inserted_at: ~U[2026-11-20 09:30:00.000000Z]
       )
 
-      version!(artifact, 3, delivery: :delivered, delivery_reply: reply("none"))
+      version!(artifact, 3,
+        change_request_id: row.id,
+        delivery: :delivered,
+        delivery_reply: reply("none")
+      )
 
       assert Delivery.previous_address(version!(artifact, 4)) == %{"url" => "https://x.example/b"}
     end
@@ -177,26 +197,33 @@ defmodule Apiary.Artifacts.DeliveryTest do
     test "leaves out the version itself, a failure, a version with no reply, and other artifacts",
          %{
            work_item: work_item,
-           artifact: artifact
+           artifact: artifact,
+           row: row
          } do
       other = artifact!(work_item, "reply", "t-2")
 
       version!(other, 1,
+        change_request_id: change_request_fixture(work_item).id,
         delivery: :delivered,
         delivery_reply: reply("other"),
         delivery_at: ~U[2026-11-20 13:00:00.000000Z]
       )
 
       version!(artifact, 1,
+        change_request_id: row.id,
         delivery: :failed,
         delivery_failure: :refused,
         delivery_at: ~U[2026-11-20 13:00:00.000000Z]
       )
 
-      version!(artifact, 2, delivery: :sent)
+      version!(artifact, 2,
+        change_request_id: row.id,
+        delivery: :sent
+      )
 
       own =
         version!(artifact, 3,
+          change_request_id: row.id,
           delivery: :delivered,
           delivery_reply: reply("self"),
           delivery_at: ~U[2026-11-20 14:00:00.000000Z]
@@ -205,25 +232,75 @@ defmodule Apiary.Artifacts.DeliveryTest do
       assert Delivery.previous_address(own) == nil
     end
 
-    test "is nil when the newest reply has no address", %{artifact: artifact} do
+    test "is nil for a version that follows no row: its row ended, or the other versions have none",
+         %{work_item: work_item, artifact: artifact, row: row} do
       version!(artifact, 1,
+        change_request_id: row.id,
+        delivery: :delivered,
+        delivery_reply: reply("old"),
+        delivery_at: ~U[2026-11-20 10:00:00.000000Z]
+      )
+
+      next = version!(artifact, 2)
+      assert Delivery.previous_address(next) == %{"url" => "https://x.example/old"}
+
+      {:ok, _row} = Apiary.ChangeRequests.finish(row, :closed, DateTime.utc_now())
+      assert Delivery.previous_address(next) == nil
+
+      bare = artifact!(work_item, "reply", "t-3")
+      version!(bare, 1, delivery: :delivered, delivery_reply: reply("bare"))
+      assert Delivery.previous_address(version!(bare, 2)) == nil
+    end
+
+    test "is the newest address reported, past a newer reply with none and a failed delivery",
+         %{artifact: artifact, row: row} do
+      version!(artifact, 1,
+        change_request_id: row.id,
         delivery: :delivered,
         delivery_reply: reply("old"),
         delivery_at: ~U[2026-11-20 10:00:00.000000Z]
       )
 
       version!(artifact, 2,
+        change_request_id: row.id,
         delivery: :delivered,
         delivery_reply: %{"data" => %{}},
         delivery_at: ~U[2026-11-20 11:00:00.000000Z]
       )
 
-      assert Delivery.previous_address(version!(artifact, 3)) == nil
+      # A version whose entry was written again and then failed keeps its reply.
+      version!(artifact, 3,
+        change_request_id: row.id,
+        delivery: :failed,
+        delivery_failure: :unreachable,
+        delivery_reply: reply("kept"),
+        delivery_at: ~U[2026-11-20 12:00:00.000000Z]
+      )
+
+      version!(artifact, 4,
+        change_request_id: row.id,
+        delivery: :failed,
+        delivery_failure: :refused,
+        delivery_at: ~U[2026-11-20 13:00:00.000000Z]
+      )
+
+      assert Delivery.previous_address(version!(artifact, 5)) ==
+               %{"url" => "https://x.example/kept"}
+
+      {1, _rows} =
+        Repo.update_all(
+          from(v in Version, where: v.number == 3 and v.artifact_id == ^artifact.id),
+          set: [delivery_reply: nil]
+        )
+
+      assert Delivery.previous_address(version!(artifact, 6)) ==
+               %{"url" => "https://x.example/old"}
     end
 
     test "written again, is the newest address of the artifact, the version's own included",
-         %{artifact: artifact} do
+         %{artifact: artifact, row: row} do
       version!(artifact, 1,
+        change_request_id: row.id,
         delivery: :delivered,
         delivery_reply: reply("old"),
         delivery_at: ~U[2026-11-20 10:00:00.000000Z]
@@ -231,6 +308,7 @@ defmodule Apiary.Artifacts.DeliveryTest do
 
       own =
         version!(artifact, 2,
+          change_request_id: row.id,
           delivery: :delivered,
           delivery_reply: %{"data" => %{}},
           delivery_at: ~U[2026-11-20 11:00:00.000000Z]
@@ -370,8 +448,9 @@ defmodule Apiary.Artifacts.DeliveryTest do
           collection_external_ref: "R_1001"
         })
 
-      sent = version!(artifact, 1, sent_to(target))
-      %{target: target, sent: sent}
+      row = change_request_fixture(work_item, adapter_id: target.adapter_id, collection: "R_1001")
+      sent = version!(artifact, 1, sent_to(target) ++ [change_request_id: row.id])
+      %{target: target, sent: sent, row: row}
     end
 
     # Where a version sent to `target` went, as `Apiary.Artifacts.Delivery` stores it.
@@ -514,6 +593,193 @@ defmodule Apiary.Artifacts.DeliveryTest do
 
       assert Delivery.delivered(ctx.target.adapter_id, submitted(done)) == {:ok, :ignored}
       assert Repo.get!(Version, ctx.sent.id).delivery == :sent
+    end
+
+    test "delivered/2 sets the url and the ref of the version's change request", ctx do
+      address = %{"url" => "https://x.example/p/31", "ref" => "#31"}
+      reply = %{"action" => "created", "address" => address}
+
+      assert Delivery.delivered(ctx.target.adapter_id, submitted(ctx.sent, %{reply: reply})) ==
+               {:ok, :stored}
+
+      assert %{url: "https://x.example/p/31", external_ref: "#31", state: :open} =
+               Repo.get!(Row, ctx.row.id)
+    end
+
+    test "delivered/2 tells the workspace of a new address once it is stored, and of none else",
+         ctx do
+      %{work_item: work_item, row: row} = ctx
+      {public_id, id} = {row.public_id, work_item.public_id}
+      Phoenix.PubSub.subscribe(Apiary.PubSub, ChangeRequests.topic(work_item.workspace_id))
+      Phoenix.PubSub.subscribe(Apiary.PubSub, WorkItems.topic(work_item.workspace_id))
+      address = %{"url" => "https://x.example/p/31", "ref" => "#31"}
+      reply = %{reply: %{"action" => "created", "address" => address}}
+
+      assert Delivery.delivered(ctx.target.adapter_id, submitted(ctx.sent, reply)) ==
+               {:ok, :stored}
+
+      assert_received {:change_requests_changed, [^public_id]}
+      assert_received {:work_items_changed, [^id]}
+
+      # The same address again, then none.
+      for {reply, number} <- [{reply, 2}, {%{reply: %{"action" => "updated"}}, 3}] do
+        next =
+          version!(ctx.artifact, number, sent_to(ctx.target) ++ [change_request_id: row.id])
+
+        assert Delivery.delivered(ctx.target.adapter_id, submitted(next, reply)) ==
+                 {:ok, :stored}
+
+        refute_received {:change_requests_changed, _ids}
+      end
+    end
+
+    test "delivered/2 with no address keeps the url and the ref of the change request", ctx do
+      adapter_id = ctx.target.adapter_id
+      address = %{"url" => "https://x.example/p/31", "ref" => "#31"}
+      first = %{reply: %{"action" => "created", "address" => address}}
+      assert Delivery.delivered(adapter_id, submitted(ctx.sent, first)) == {:ok, :stored}
+
+      next = version!(ctx.artifact, 2, sent_to(ctx.target) ++ [change_request_id: ctx.row.id])
+      bare = %{reply: %{"action" => "updated"}}
+      assert Delivery.delivered(adapter_id, submitted(next, bare)) == {:ok, :stored}
+
+      assert %{url: "https://x.example/p/31", external_ref: "#31"} =
+               Repo.get!(Row, ctx.row.id)
+
+      # An address with a url alone replaces the url and keeps the ref.
+      last = version!(ctx.artifact, 3, sent_to(ctx.target) ++ [change_request_id: ctx.row.id])
+
+      moved = %{
+        reply: %{"action" => "updated", "address" => %{"url" => "https://x.example/p/32"}}
+      }
+
+      assert Delivery.delivered(adapter_id, submitted(last, moved)) == {:ok, :stored}
+
+      assert %{url: "https://x.example/p/32", external_ref: "#31"} =
+               Repo.get!(Row, ctx.row.id)
+
+      # And a ref alone keeps the url.
+      assert Apiary.ChangeRequests.addressed(ctx.row.id, %{"ref" => "#32"}) == :ok
+
+      assert %{url: "https://x.example/p/32", external_ref: "#32"} =
+               Repo.get!(Row, ctx.row.id)
+    end
+
+    test "delivered/2 stores a reply whose ref another change request has, and the row keeps no address",
+         ctx do
+      adapter_id = ctx.target.adapter_id
+      address = %{"url" => "https://x.example/p/31", "ref" => "#31"}
+      reply = %{reply: %{"action" => "created", "address" => address}}
+      assert Delivery.delivered(adapter_id, submitted(ctx.sent, reply)) == {:ok, :stored}
+      {:ok, _row} = Apiary.ChangeRequests.finish(ctx.row, :closed, DateTime.utc_now())
+
+      newer =
+        change_request_fixture(ctx.work_item, adapter_id: adapter_id, collection: "R_1001")
+
+      again = artifact!(ctx.work_item, "reply", "t-2")
+      next = version!(again, 1, sent_to(ctx.target) ++ [change_request_id: newer.id])
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert Delivery.delivered(adapter_id, submitted(next, reply)) == {:ok, :stored}
+        end)
+
+      assert log =~ "change_request=#{newer.public_id} holder=#{ctx.row.public_id}"
+
+      assert %{delivery: :delivered, delivery_reply: %{"address" => ^address}} =
+               Repo.get!(Version, next.id)
+
+      assert %{url: nil, external_ref: nil} = Repo.get!(Row, newer.id)
+
+      assert %{url: "https://x.example/p/31", external_ref: "#31"} =
+               Repo.get!(Row, ctx.row.id)
+
+      # A row that had an address keeps none either.
+      {1, _rows} =
+        Repo.update_all(from(r in Row, where: r.id == ^newer.id),
+          set: [url: "https://x.example/p/40", external_ref: "#40"]
+        )
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert Apiary.ChangeRequests.addressed(newer.id, address) == :ok
+        end)
+
+      assert log =~ "change_request=#{newer.public_id} holder=#{ctx.row.public_id}"
+      assert %{url: nil, external_ref: nil} = Repo.get!(Row, newer.id)
+
+      # The same ref in another collection of the adapter is another change request's.
+      other = change_request_fixture(ctx.work_item, adapter_id: adapter_id, collection: "R_2002")
+      assert Apiary.ChangeRequests.addressed(other.id, address) == :ok
+      assert %{external_ref: "#31"} = Repo.get!(Row, other.id)
+    end
+
+    test "delivered/2 stores a reply whose ref a change request has that another work item was taken in from",
+         ctx do
+      adapter_id = ctx.work_item.adapter_id
+      place = [adapter_id: adapter_id, collection: "R_1001"]
+      row = change_request_fixture(ctx.work_item, place)
+      to = sent_to(%{adapter_id: adapter_id, collection_external_ref: "R_1001"})
+      sent = version!(ctx.artifact, 2, to ++ [change_request_id: row.id])
+
+      %{id: id} =
+        seen =
+        seen_change_request_fixture(
+          ctx.work_item.organisation_id,
+          [external_ref: "#31"] ++ place
+        )
+
+      other = source_work_item_fixture(ctx.scope, seen)
+      address = %{"url" => "https://x.example/p/31", "ref" => "#31"}
+      reply = %{reply: %{"action" => "created", "address" => address}}
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert Delivery.delivered(adapter_id, submitted(sent, reply)) == {:ok, :stored}
+        end)
+
+      assert log =~ "change_request=#{row.public_id} holder=#{seen.public_id}"
+
+      assert %{delivery: :delivered, delivery_reply: %{"address" => ^address}} =
+               Repo.get!(Version, sent.id)
+
+      assert %{url: nil, external_ref: nil} = Repo.get!(Row, row.id)
+
+      assert %{source_change_request_id: ^id} =
+               Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, other.id))
+    end
+
+    test "delivered/2 folds a seen change request with the reply's ref into the version's", ctx do
+      adapter_id = ctx.target.adapter_id
+
+      # The workspace has the collection, and the report names another ticket of it.
+      further_collections_fixture(%{ctx.target | system: "forge.example.com"}, "acme/shop")
+
+      Repo.update_all(from(c in Collection, where: c.adapter_id == ^adapter_id),
+        set: [external_ref: "R_1001"]
+      )
+
+      other = work_item_fixture(ctx.scope)
+      url = Repo.get!(Item, other.item_id).url
+
+      seen = [adapter_id: adapter_id, collection: "R_1001", external_ref: "#31", links: [url]]
+      ended = [state: :closed, ended_at: ~U[2026-11-21 10:00:00.000000Z]]
+      %{id: id} = seen_change_request_fixture(ctx.work_item.organisation_id, seen ++ ended)
+
+      address = %{"url" => "https://x.example/p/31", "ref" => "#31"}
+      reply = %{reply: %{"action" => "created", "address" => address}}
+      assert Delivery.delivered(adapter_id, submitted(ctx.sent, reply)) == {:ok, :stored}
+
+      assert Repo.get(Row, id) == nil
+
+      assert %{url: "https://x.example/p/31", external_ref: "#31", state: :closed, title: title} =
+               Repo.get!(Row, ctx.row.id)
+
+      assert is_binary(title)
+
+      # The links are matched again once the reply is stored.
+      assert [%Link{evidence: :recorded} = link] = Repo.all(Link)
+      assert {link.change_request_id, link.work_item_id} == {ctx.row.id, other.id}
     end
 
     test "the next entry's previous.address is the address of the reply that was stored", ctx do

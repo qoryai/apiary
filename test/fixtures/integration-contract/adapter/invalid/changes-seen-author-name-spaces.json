@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "time": "2026-12-08T09:00:00Z",
+  "collection_ref": "R_1001",
+  "changes": [
+    {
+      "ref": "#34",
+      "url": "https://code.example.com/acme/shop/pull/34",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ],
+      "write_path": "shop-12-delivery-date",
+      "base_ref": "main",
+      "author_name": "   ",
+      "created_at": "2026-12-08T08:30:00Z",
+      "body": "Closes #12.\n\nThe ticket: https://tracker.example.com/browse/SHOP-12",
+      "body_format": "markdown"
+    }
+  ]
+}

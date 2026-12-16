@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.handed_over",
+  "key": "3e2d1c0b9a8f",
+  "state": "cleared",
+  "summary": "The change request went back to being worked on.",
+  "change_ref": {
+    "collection": "R_1001",
+    "ref": "34"
+  }
+}

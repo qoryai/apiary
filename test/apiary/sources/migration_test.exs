@@ -40,13 +40,19 @@ defmodule Apiary.Sources.MigrationTest do
   @build {20_261_205_100_000, Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt,
           "build_the_environment_in_the_run_that_needs_it"}
 
+  # The later migration that keeps the listings of change requests. Its check on the parts
+  # calls `source_parts_valid`, which `@items` drops: down first, up last.
+  @change_listings {20_261_213_090_600, Apiary.Repo.Migrations.KeepTheListingsOfChangeRequests,
+                    "keep_the_listings_of_change_requests"}
+
   @tables ~w(source_items source_item_comments source_item_listings)
   @functions ~w(source_item_public_id source_parts_valid source_texts_valid)
   @columns ~w(adapter_id item_id target_system target_path take_in declined_at declined_by_id)
 
   setup_all do
     for {version, migration, name} <-
-          [@items, @again, @listed, @left_out, @prebuilds, @hold, @declined, @records, @build],
+          [@items, @again, @listed, @left_out, @prebuilds, @hold, @declined, @records, @build] ++
+            [@change_listings],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
       |> Path.join("#{version}_#{name}.exs")
@@ -97,6 +103,7 @@ defmodule Apiary.Sources.MigrationTest do
   defp check(name), do: key(name)
 
   test "down removes the tickets and the work item's new columns and keys; up brings them back" do
+    down!(@change_listings)
     down!(@build)
     down!(@records)
     down!(@declined)
@@ -151,6 +158,7 @@ defmodule Apiary.Sources.MigrationTest do
     up!(@declined)
     up!(@records)
     up!(@build)
+    up!(@change_listings)
     %{scope: scope} = sign_up_fixture()
     assert %{take_in: 1, item_id: item_id} = work_item_fixture(scope)
     assert item_id

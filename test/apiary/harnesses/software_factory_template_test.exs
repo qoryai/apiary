@@ -36,8 +36,29 @@ defmodule Apiary.Harnesses.SoftwareFactoryTemplateTest do
 
     # Verify's output keeps its condition, which the stage runner reads.
     outputs =
-      for stage <- template.process["stages"], output <- stage["outputs"] || [], do: output
+      for stage <- Processes.stages(template.process),
+          output <- stage["outputs"] || [],
+          do: output
 
     assert %{"type" => "verification", "required" => true, "unless" => %{"track" => "fast-track"}} in outputs
+
+    # The five processes in rank order, each with its id; Build and Verify share a run.
+    processes = Processes.processes(template.process)
+
+    assert Enum.map(processes, & &1["name"]) ==
+             [
+               "Deliver",
+               "Resolve conflicts",
+               "Analyze feedback",
+               "Fix failed checks",
+               "Update from base"
+             ]
+
+    assert Enum.all?(processes, &(&1["id"] =~ ~r/^pr_[0-9a-hjkmnp-tv-z]{10}$/))
+
+    shared =
+      for stage <- Processes.stages(template.process), stage["shared_run"], do: stage["name"]
+
+    assert Enum.take(shared, 2) == ["Build", "Verify"]
   end
 end

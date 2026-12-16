@@ -67,7 +67,7 @@ defmodule ApiaryWeb.Contract.ClosedWorkItemRunTest do
   test "the removal closes the work item; the run's result and exit are then taken", ctx do
     {:ok, _deleted} = Adapters.delete_adapter(instance_admin_scope(), ctx.adapter)
 
-    assert %WorkItem{state: :closed} = Repo.get!(WorkItem, ctx.work_item.id)
+    assert %WorkItem{state: :closed} = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
 
     assert %DispatchRun{state: :handed_over, end_cause: nil} =
              Repo.get!(DispatchRun, ctx.queued.id)

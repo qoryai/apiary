@@ -58,7 +58,7 @@ defmodule Apiary.Stages.Notes do
   @doc false
   @spec given(Ecto.UUID.t()) :: [%{id: String.t(), at: DateTime.t(), by_id: Ecto.UUID.t() | nil}]
   def given(work_item_id) do
-    case Repo.get(WorkItem, work_item_id) do
+    case Apiary.Stages.at_row(Repo.get(WorkItem, work_item_id)) do
       %WorkItem{} = work_item -> with_ids(Given.all(work_item))
       nil -> []
     end
@@ -73,7 +73,7 @@ defmodule Apiary.Stages.Notes do
   # answered (`Given.reader/1`).
   defp given_checked(work_item_id, id) do
     with true <- candidate?(work_item_id, id) || nil,
-         %WorkItem{} = work_item <- Repo.get(WorkItem, work_item_id),
+         %WorkItem{} = work_item <- Apiary.Stages.at_row(Repo.get(WorkItem, work_item_id)),
          {:ok, questions} <- Questions.current(work_item),
          {:ok, comments} <- ReviewComments.current(work_item) do
       events = Explore.events(work_item.id)

@@ -124,7 +124,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
   end
 
-  defp reload(%WorkItem{id: id}), do: Repo.get!(WorkItem, id)
+  defp reload(%WorkItem{id: id}), do: Apiary.Stages.at_row(Repo.get!(WorkItem, id))
 
   defp page(scope, number), do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{number}"
 
@@ -134,7 +134,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         type,
         document,
         stage_id: run.stage_id
@@ -1007,6 +1007,19 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert hint(view, "spend-dialog-criteria") == @from_build
       confirm!(view, [], ["ac-1"])
       assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
+    end
+
+    test "in a v2 file, Request changes that returns the work item to Shape names Build",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "sequence" => [%{"workflow" => "plan-the-build", "return" => %{"stage" => @shape}}]
+      })
+
+      work_item = at_gate!(scope)
+      fix_process_fixture(scope.workspace)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      assert hint(view, "work-item-stage-gate-changes-criteria") == @from_build
     end
 
     test "the form keeps the hint when the page reads the work item again and opens again",

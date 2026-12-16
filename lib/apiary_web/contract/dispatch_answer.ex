@@ -6,6 +6,8 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
   # its target, present together with the target or left out with it, and the run's
   # harness members (`Apiary.Harnesses.WalkJob`); and a time in UTC to the whole second.
 
+  alias Apiary.Adapters.Collection
+  alias Apiary.Dispatches.WritableChanges
   alias Apiary.WorkItems
 
   # The characters a prose line of the integration contract refuses
@@ -30,16 +32,22 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
 
   # documents/1 is a run's documents (the run contract's `documents.schema.json`), in
   # this order: the run's `step`, the workspace's `domain`, the run's `access` and
-  # `target` (none for a run without a target), its `target_version`, its `subject`, the
+  # `target` (none for a run without a target), its `read_targets` (`read_targets/1`), its
+  # `target_version`, its `subject`, the
   # run's work item (none for a run with no work item), its `trigger` (`trigger/1`), its
+  # `process` and its `write_place` (`process/1`, `write_place/1`), its
   # `run_settings` (a `Jason.OrderedObject`; every run of the step workflow has them,
   # `Apiary.Dispatches.RunSettings`), the members about its first session,
-  # `time_limit_minutes`, `shared_run` and `type_settings`, each where present
+  # `time_limit_minutes`, `shared_run`, `base_held` and `type_settings`, each where present
   # (`:session`, `{name, value}` members), its `workflow`, `harness_hidden` and `harness`
-  # (`harness/1`), its `deliver` (`deliver/1`), the `build` of a run that builds its
+  # (`harness/1`), its `change_requests` (`change_requests/1`), its `deliver`
+  # (`deliver/1`), the `build` of a run that builds its
   # target's environment image (`:build`, a `Jason.OrderedObject`, none for any other
-  # run) and with it `must_understand` listing `/build`, so a machine that cannot build
-  # refuses the run rather than start it without its image, and its `inputs`. The claim
+  # run), `must_understand` listing `/build`, `/base_held`, `/change_requests`, the
+  # `base_ref` of each change request and `/write_place` where they are there, so a
+  # machine that cannot build, that merges the base all the same, that does not know the
+  # change requests, or that does not know where to write, refuses the run rather than
+  # start it without its image, on a merge, or where it cannot write, and its `inputs`. The claim
   # measures them (`Apiary.Dispatches.Handover`).
   @doc false
   @spec documents(%{
@@ -53,27 +61,114 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
           optional(:session) => [{String.t(), pos_integer | boolean | map}],
           optional(:deliver) => [Jason.OrderedObject.t()],
           optional(:build) => Jason.OrderedObject.t() | nil,
+          optional(:change_requests) => [WritableChanges.change()],
+          optional(:write_place) => %{collection: String.t(), kind: String.t(), ref: String.t()},
+          optional(:process) => %{id: String.t(), stage: String.t()},
           optional(atom) => term
         }) :: Jason.OrderedObject.t()
   def documents(%{step: step} = run) do
     subject = if run.work_item, do: [{"subject", subject(run.work_item)}], else: []
     run_settings = if run.run_settings, do: [{"run_settings", run.run_settings}], else: []
+    session = Map.get(run, :session, [])
+    build = build(Map.get(run, :build))
+    changes = Map.get(run, :change_requests, [])
+    place = write_place(Map.get(run, :write_place))
 
     Jason.OrderedObject.new(
       [{"step", step}, {"domain", run.domain}] ++
         reach(run.harness, run.target) ++
+        read_targets(changes) ++
         target_version(run.harness) ++
         subject ++
         trigger(run) ++
+        process(Map.get(run, :process)) ++
+        place ++
         run_settings ++
-        Map.get(run, :session, []) ++
+        session ++
         harness(run.harness) ++
-        deliver(run) ++ build(Map.get(run, :build)) ++ [{"inputs", run.inputs}]
+        change_requests(changes) ++
+        deliver(run) ++
+        build ++
+        must_understand(build ++ session ++ place, changes) ++ [{"inputs", run.inputs}]
     )
   end
 
+  # The `change_requests` of a run's documents, the change requests that the run may write
+  # to (`Apiary.Dispatches.WritableChanges`), with no `ref` for a grouped work item's place
+  # with none; no member for none.
+  defp change_requests([]), do: []
+
+  defp change_requests(changes) do
+    items =
+      for change <- changes do
+        ref = if change.ref, do: [{"ref", change.ref}], else: []
+        base = if change.base_ref, do: [{"base_ref", change.base_ref}], else: []
+
+        Jason.OrderedObject.new(
+          [{"collection", change.collection}] ++
+            ref ++
+            [{"write_path", change.write_path}] ++ base ++ [{"why", Atom.to_string(change.why)}]
+        )
+      end
+
+    [{"change_requests", items}]
+  end
+
+  # The `read_targets` of a run's documents: the places of its change requests that are
+  # not its target, each once, as qory finds a change request's place among the target and
+  # these; no member for none.
+  defp read_targets(changes) do
+    places =
+      for(
+        %{place: {collection, _connection, _adapter}} <- changes,
+        do: Collection.target(collection)
+      )
+      |> Enum.uniq()
+
+    if places == [],
+      do: [],
+      else: [{"read_targets", Enum.map(places, &Apiary.Runs.Target.document/1)}]
+  end
+
+  # The `process` of a run's documents: the process's id and the stage's id; none for a run
+  # with no stage.
+  defp process(nil), do: []
+
+  defp process(%{id: id, stage: stage}),
+    do: [{"process", Jason.OrderedObject.new([{"id", id}, {"stage", stage}])}]
+
+  # The `write_place` of a run's documents, the place that the run writes; none for a run
+  # with no work item or no target. Qory Apiary never reads `ref`.
+  defp write_place(nil), do: []
+
+  defp write_place(%{collection: collection, kind: kind, ref: ref}),
+    do: [
+      {"write_place",
+       Jason.OrderedObject.new([{"collection", collection}, {"kind", kind}, {"ref", ref}])}
+    ]
+
   defp build(nil), do: []
-  defp build(build), do: [{"build", build}, {"must_understand", ["/build"]}]
+  defp build(build), do: [{"build", build}]
+
+  # What the run's qory must know, or it refuses the documents: the build, a base held
+  # back, the change requests, with the base of each that has one, and the place written.
+  defp must_understand(members, changes) do
+    pointers = for {name, _value} <- members, do: "/" <> name
+    first = Enum.filter(pointers, &(&1 in ~w(/build /base_held)))
+    listed = if changes == [], do: [], else: ["/change_requests"]
+
+    bases =
+      for {%{base_ref: base}, n} <- Enum.with_index(changes),
+          base,
+          do: "/change_requests/#{n}/base_ref"
+
+    place = Enum.filter(pointers, &(&1 == "/write_place"))
+
+    case first ++ listed ++ bases ++ place do
+      [] -> []
+      pointers -> [{"must_understand", pointers}]
+    end
+  end
 
   defp target_version(%{target_version: version}) when is_binary(version),
     do: [{"target_version", version}]
@@ -148,12 +243,31 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
 
   # The trigger of the run that a take in starts: `take_in`, on each of its attempts
   # (`Apiary.Dispatches.take_in_run?/1`): its first, and each requeue of it after a missing
-  # image or a pause. A later round, a retry and a return to the first stage have none.
-  defp trigger(%{dispatch_run: %{explore: true} = dispatch_run, work_item: %{}}) do
-    if Apiary.Dispatches.take_in_run?(dispatch_run), do: [{"trigger", "take_in"}], else: []
+  # image or a pause. Any other run has the trigger its queue recorded, with its
+  # `started_by` (`Apiary.Dispatches.DispatchRun`): the event's kind for `event`, the run
+  # and process for `process`, none for `feedback` and `member`. A later round, a retry and
+  # a return to the first stage have none.
+  defp trigger(%{dispatch_run: %{explore: true} = dispatch_run, work_item: %{}} = run) do
+    if Apiary.Dispatches.take_in_run?(dispatch_run),
+      do: [{"trigger", "take_in"}],
+      else: recorded_trigger(run)
   end
 
-  defp trigger(_run), do: []
+  defp trigger(run), do: recorded_trigger(run)
+
+  defp recorded_trigger(%{dispatch_run: %{trigger: trigger, started_by: started_by}})
+       when is_atom(trigger) and not is_nil(trigger),
+       do: [{"trigger", Atom.to_string(trigger)}] ++ started_by(started_by)
+
+  defp recorded_trigger(_run), do: []
+
+  defp started_by(%{"event" => kind}),
+    do: [{"started_by", Jason.OrderedObject.new([{"event", kind}])}]
+
+  defp started_by(%{"run" => run_id, "process" => id}),
+    do: [{"started_by", Jason.OrderedObject.new([{"run", run_id}, {"process", id}])}]
+
+  defp started_by(_none), do: []
 
   # access/1 is what a run with the harness members `harness` may do on its target: the
   # level its harness walk resolved, lowered by its stage entry: `read`, `write-no-push`

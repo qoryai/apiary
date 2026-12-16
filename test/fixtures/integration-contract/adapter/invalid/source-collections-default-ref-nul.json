@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "time": "2026-10-15T12:00:00Z",
+  "connection_id": "ac_c0deh0st00000000",
+  "collections": [
+    {
+      "ref": "C_2001",
+      "url": "https://code.example.com/acme/shop",
+      "title": "acme/shop",
+      "grant_ref": "G_1",
+      "target": {
+        "collection": "C_2001",
+        "address": {
+          "system": "code.example.com",
+          "path": "acme/shop"
+        }
+      },
+      "default_ref": "ma\u0000in"
+    },
+    {
+      "ref": "C_2002",
+      "url": "https://code.example.com/acme/docs",
+      "title": "acme/docs",
+      "grant_ref": "G_1",
+      "target": {
+        "collection": "C_2002",
+        "address": {
+          "system": "code.example.com",
+          "path": "acme/docs"
+        }
+      }
+    }
+  ],
+  "listing": {
+    "id": "collections-8",
+    "part": 1,
+    "started_at": "2026-10-15T11:59:58Z",
+    "complete": true
+  }
+}

@@ -530,7 +530,9 @@ defmodule ApiaryWeb.Contract.DiagnosticsControllerTest do
           set: [state: :resolved, origin: :none, workflow: "hello"]
         )
 
-      number = Repo.get!(Apiary.WorkItems.WorkItem, queued.work_item_id).number
+      number =
+        Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, queued.work_item_id)).number
+
       _plain = run_at!(scope, DateTime.add(run.inserted_at, 1, :second))
 
       assert ids(page!(list(key, seed, "workflow=hello"))) == [run.public_id]

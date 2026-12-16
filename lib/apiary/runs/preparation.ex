@@ -28,8 +28,8 @@ defmodule Apiary.Runs.Preparation do
       attempt; `end` is what the pool's starter last reported about the removal of the
       machine, nil while it has reported nothing; `removal_cause` is why the machine was
       removed (`t:machine/0`).
-    * `steps`: the run's steps of every kind but `push` and `copy`, by number, each with
-      its output:
+    * `steps`: the run's steps of every kind but `commit`, `merge`, `push` and `copy`, by
+      number, each with its output:
       its last log lines as plain text (`Apiary.Runs.Record.plain_line/1`), at most 64 KiB
       and 2,500 lines, each with its number in the step and its time, and whether that is
       cut (`t:output/0`). The output is nil for a reader who may not read the run's log
@@ -38,10 +38,12 @@ defmodule Apiary.Runs.Preparation do
       ended failed with a code of the build, such as `build_commands_failed`, while
       nothing ran after the build, no step with a row failed and no agent session
       started, that step is failed with no exit code.
-    * `after_session`: the run's `push` and `copy` steps by number, in the same shape.
-      Both run after the last agent session, so they are no part of the preparation:
-      `machine` and `stopped` are read from `steps` alone, and a failed push or copy is no
-      failed preparation.
+    * `after_session`: the run's `commit`, `merge`, `push` and `copy` steps by number, in
+      the same shape: the host's work around the agent sessions, a merge before the first
+      and the push of its merge commit, a commit, a merge and a push after each, and the
+      copy after the last; no merge or push follows a failed commit. They are no part of
+      the preparation: `machine` and `stopped` are read from `steps` alone, and a failed
+      one is no failed preparation.
     * `log_pruned_at`: when retention deleted the run's log lines (`runs.log_pruned_at`),
       nil while they are kept.
     * `sessions`: the run's agent sessions in the order they started, each with how it
@@ -104,9 +106,10 @@ defmodule Apiary.Runs.Preparation do
   # contract's list counts as the workspace's.
   @pool_kinds ~w(image join wall machine)
 
-  # The kinds of step that run after the last agent session: the push of the run's work,
-  # and the copy of it back from the wall.
-  @after_kinds ~w(push copy)
+  # The kinds of the host's steps around the agent sessions: the commit of what a session
+  # left, the merge of the base, the push of the run's work, and the copy of it back from
+  # the wall.
+  @after_kinds ~w(commit merge push copy)
 
   # The build codes whose fix `build_fix/2` gives in place of the step's.
   @build_fix_reasons ~w(build_config_missing build_config_refused build_commands_failed
@@ -1375,9 +1378,10 @@ defmodule Apiary.Runs.Preparation do
   `fetch`, Compose the harness for `compose`, Pull the images for `image`, Build the
   image for `build`, Set up the dev container for `setup`, Start the agent for `join`,
   or Start the build for the join of a prebuild from before, whose step has
-  `prebuild: true`, Start the wall for `wall`, Start machine for `machine` and Build the
-  environment image for `build_join`, the build of a run's environment image; nil for any
-  other kind, whose row has the step's name (`step_name/1`).
+  `prebuild: true`, Start the wall for `wall`, Start machine for `machine`, Build the
+  environment image for `build_join`, the build of a run's environment image, Record the
+  changes for `commit` and Update from the base for `merge`; nil for any other kind, whose
+  row has the step's name (`step_name/1`).
   """
   @spec step_label(map) :: String.t() | nil
   # A fetch clones a repository in a workspace of any domain, so the label is the same in
@@ -1392,6 +1396,8 @@ defmodule Apiary.Runs.Preparation do
   def step_label(%{kind: "wall"}), do: gettext("Start the wall")
   def step_label(%{kind: "machine"}), do: gettext("Start machine")
   def step_label(%{kind: "build_join"}), do: gettext("Build the environment image")
+  def step_label(%{kind: "commit"}), do: gettext("Record the changes")
+  def step_label(%{kind: "merge"}), do: gettext("Update from the base")
   def step_label(_step), do: nil
 
   @doc "The name of a step's row: its label (`step_label/1`), else its name (`step_name/1`)."
@@ -1405,12 +1411,14 @@ defmodule Apiary.Runs.Preparation do
   "setup postCreateCommand: npm ci", else the whole name. Nil for a step with no label,
   with no name, with a name of one word (qory's "prepare"), or whose words are all words
   of its label, as "compose harness" for Compose the harness, for a `join`, whose name
-  has the session's number alone, and for a `build_join`, whose label says it all. An
+  has the session's number alone, and for a `build_join`, a `commit` and a `merge`, whose
+  labels say it all: qory names a commit as its push, and a merge by its branches. An
   `image` step whose name is one word, its image reference, has that name, unless the
   word is the kind. An `image` step's detail is shortened (`short_image/1`).
   """
   @spec step_detail(map) :: String.t() | nil
-  def step_detail(%{kind: kind}) when kind in ["join", "build_join"], do: nil
+  def step_detail(%{kind: kind}) when kind in ["join", "build_join", "commit", "merge"],
+    do: nil
 
   def step_detail(%{kind: kind, sent_name: sent_name} = step) when is_binary(sent_name) do
     label = step_label(step)
@@ -1470,21 +1478,27 @@ defmodule Apiary.Runs.Preparation do
   def stop_line(_preparation), do: nil
 
   @doc """
-  How a run whose push or copy failed ended, as the run page's header shows it, for the
-  first failed one: for a push, what happened, the first sentence of its cause line, with
-  no advice; for the copy of the run's work back from the wall, that the work did not
-  come back from the machine. Nil when neither failed.
+  How a run whose commit, merge, push or copy failed ended, as the run page's header
+  shows it, for the first failed one (`after_line/1`). Nil when none failed.
   """
   @spec push_line(t) :: String.t() | nil
-  def push_line(%{after_session: steps}) do
-    case Enum.find(steps, &(&1.state == "failed")) do
-      nil -> nil
-      %{kind: "copy"} -> gettext("The run's work did not come back from the machine.")
-      push -> step_what(push)
-    end
-  end
+  def push_line(%{after_session: steps}),
+    do: steps |> Enum.find(&(&1.state == "failed")) |> after_line()
 
-  @doc "Whether a step after the last agent session, a push or a copy, failed."
+  @doc """
+  The line of a failed step of `after_session`: for a commit, a merge or a push, what
+  happened, the first sentence of its cause line, with no advice, as "Record the changes
+  failed with exit code 1."; for the copy of the run's work back from the wall, that the
+  work did not come back from the machine. Nil for nil and for a step that did not fail.
+  """
+  @spec after_line(step | nil) :: String.t() | nil
+  def after_line(%{state: "failed", kind: "copy"}),
+    do: gettext("The run's work did not come back from the machine.")
+
+  def after_line(%{state: "failed"} = step), do: step_what(step)
+  def after_line(_step), do: nil
+
+  @doc "Whether a step of `after_session`, a commit, a merge, a push or a copy, failed."
   @spec push_failed?(t) :: boolean
   def push_failed?(%{after_session: steps}), do: Enum.any?(steps, &(&1.state == "failed"))
 

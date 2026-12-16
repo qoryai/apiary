@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "time": "2026-12-08T09:00:00Z",
+  "collection_ref": "ADS",
+  "changes": [
+    {
+      "ref": "204",
+      "url": "https://ads.example.com/accounts/acme/changes/204",
+      "change_kind": "bid-changes",
+      "title": "Raise the spring bid",
+      "links": [],
+      "urls": [],
+      "texts": [
+        "BR-17"
+      ]
+    }
+  ]
+}

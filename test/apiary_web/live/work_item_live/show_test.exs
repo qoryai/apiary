@@ -15,12 +15,13 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
   import Apiary.DispatchedRunsFixtures, only: [handover_place_fixture: 1, dispatched!: 1]
   import Apiary.OrganisationsFixtures
   import Apiary.RunEventsFixtures, only: [event_fixture: 4]
+  import Apiary.StagesFixtures, only: [fix_process_fixture: 1, taken_in_fixture: 1]
   import Apiary.WorkItemsFixtures
 
   alias Apiary.{Dispatches, Edition, EditionStubs, Repo, WorkItems}
   alias Apiary.Dispatches.{DispatchRun, Settle}
   alias Apiary.Runs.Projector
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemProcess}
 
   @moduletag needs: :factory
 
@@ -48,7 +49,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
     {work_item, run}
   end
 
-  defp state(work_item), do: Repo.get!(WorkItem, work_item.id).state
+  defp state(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).state
 
   # Runs `push` with the run of the queue `dispatch_run` live, as a run pushes before it
   # ends (`Apiary.Artifacts.push/5` returns `{:error, :run_ended}` for a run that
@@ -138,7 +139,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
             Settle.settle(dispatch_run.id)
           end
 
-          read = Repo.get!(WorkItem, work_item.id)
+          read = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
           assert %{status: ^status} = WorkItems.explore(scope, read, DateTime.utc_now())
           work_item
         end
@@ -335,6 +336,77 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
       assert get(conn, ~p"/#{other.organisation}/#{other.workspace}/work/#{theirs.number}").status ==
                404
+    end
+
+    @tag needs: [:factory, :workflow_model]
+    test "the header has a line for each other process that runs", %{conn: conn, scope: scope} do
+      work_item = taken_in_fixture(scope)
+      lines = "#work-item-head-meta ~ p.q-wi-meta"
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      refute has_element?(view, lines)
+
+      fix = fix_process_fixture(scope.workspace)
+
+      process =
+        Repo.insert!(%WorkItemProcess{
+          organisation_id: work_item.organisation_id,
+          workspace_id: work_item.workspace_id,
+          work_item_id: work_item.id,
+          process_id: fix["id"],
+          stage_id: "st_7h2xn4c9pd",
+          stage_state: :running,
+          stage_round: 1
+        })
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert view |> element(lines) |> render() =~ "Fix failed checks · Queued"
+
+      %{dispatch_run: dispatch_run} = explore_run_fixture(work_item, state: :handed_over)
+      set_run!(dispatch_run, work_item_process_id: process.id)
+
+      # One line: the taken-in process has none.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert view |> element(lines) |> render() =~ "Fix failed checks · Running"
+      assert has_element?(view, "#{lines} .q-sdot-running")
+
+      process |> Ecto.Changeset.change(ended_at: DateTime.utc_now()) |> Repo.update!()
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      refute has_element?(view, lines)
+    end
+
+    @tag needs: [:factory, :workflow_model]
+    test "the header's line turns Running when its process's run is handed over, with no reload",
+         %{conn: conn, scope: scope} do
+      work_item = taken_in_fixture(scope)
+      fix = fix_process_fixture(scope.workspace)
+
+      process =
+        Repo.insert!(%WorkItemProcess{
+          organisation_id: work_item.organisation_id,
+          workspace_id: work_item.workspace_id,
+          work_item_id: work_item.id,
+          process_id: fix["id"],
+          stage_id: "st_7h2xn4c9pd",
+          stage_state: :running,
+          stage_round: 1
+        })
+
+      # The work item's queued run, as a run of the process.
+      [queued] =
+        Repo.all(
+          from d in DispatchRun, where: d.work_item_id == ^work_item.id and d.state == :waiting
+        )
+
+      set_run!(queued, work_item_process_id: process.id)
+      place = handover_place_fixture(scope)
+
+      lines = "#work-item-head-meta ~ p.q-wi-meta"
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert view |> element(lines) |> render() =~ "Fix failed checks · Queued"
+
+      %{run: %DispatchRun{id: id}} = dispatched!(place.key)
+      assert id == queued.id
+      assert view |> element(lines) |> render() =~ "Fix failed checks · Running"
     end
   end
 
@@ -1069,7 +1141,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       view |> element("#work-item-close-go") |> render_click()
 
       assert state(work_item) == :closed
-      assert Repo.get!(WorkItem, work_item.id).closed_by_id == member.id
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).closed_by_id == member.id
     end
 
     test "Run Explore again after a run without a result", %{conn: conn, scope: scope} do
@@ -1231,6 +1303,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
              "Check the integration that brings in this repository on the organisation's Integrations page, then run Explore again. The run had no access to its repository: the integration no longer reaches it, or the repository's path has a character that access rules do not allow."},
             {:write_without_work_item,
              "Contact support: a run that writes needs a branch, which comes from its work item."},
+            {:change_request_unwritable, "Qory can't change this change request."},
             # A run held on a build with no run that built found, as no build ran here.
             {:build_failed,
              "Qory could not prepare the environment for repository acme/shop. Nothing in acme/shop needs to change."}

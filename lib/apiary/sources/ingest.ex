@@ -213,31 +213,40 @@ defmodule Apiary.Sources.Ingest do
          do: {:ok, collection}
   end
 
-  # Adds the part's number to its listing's bookkeeping, held `FOR UPDATE`, so that the
-  # purge does not delete it meanwhile: `{:ok, listing}`, as it now stands, `{:ok, nil}`
-  # for an event, or `{:error, :invalid}` for a part that disagrees with the parts before
-  # it. A part whose bookkeeping the purge deleted starts it again.
-  defp record_part(_collection, nil), do: {:ok, nil}
+  @doc false
+  # record_part/3 adds the part's number to its listing's bookkeeping, a row of `schema`,
+  # held `FOR UPDATE`, so that the purge does not delete it meanwhile: `{:ok, listing}`,
+  # as it now stands, `{:ok, nil}` for an event, or `{:error, :invalid}` for a part that
+  # disagrees with the parts before it. A part whose bookkeeping the purge deleted starts
+  # it again. The caller holds a lock, so that no other transaction records a part of the
+  # listing meanwhile. `Apiary.ChangeRequests.Seen` keeps its listings by it too.
+  @spec record_part(Collection.t(), map | nil, module) ::
+          {:ok, struct | nil} | {:error, :invalid}
+  def record_part(collection, part, schema \\ Listing)
 
-  defp record_part(%Collection{id: collection_id} = collection, part) do
+  def record_part(_collection, nil, _schema), do: {:ok, nil}
+
+  def record_part(%Collection{id: collection_id} = collection, part, schema) do
     case Repo.one(
-           from l in Listing,
+           from l in schema,
              where: l.collection_id == ^collection_id and l.external_id == ^part.id,
              lock: "FOR UPDATE"
          ) do
       nil ->
         {:ok,
-         Repo.insert!(%Listing{
-           organisation_id: collection.organisation_id,
-           collection_id: collection.id,
-           external_id: part.id,
-           started_at: part.started_at,
-           parts: [part.part],
-           last_part: if(part.complete, do: part.part),
-           inserted_at: DateTime.utc_now()
-         })}
+         Repo.insert!(
+           struct!(schema,
+             organisation_id: collection.organisation_id,
+             collection_id: collection.id,
+             external_id: part.id,
+             started_at: part.started_at,
+             parts: [part.part],
+             last_part: if(part.complete, do: part.part),
+             inserted_at: DateTime.utc_now()
+           )
+         )}
 
-      %Listing{} = listing ->
+      listing ->
         with :ok <- agrees(listing, part) do
           {:ok,
            listing
@@ -271,11 +280,13 @@ defmodule Apiary.Sources.Ingest do
     end
   end
 
-  # Whether `listing` became complete with this part: every part from 1 to the last has
-  # arrived, and it was not complete before.
-  defp completing?(nil), do: false
+  @doc false
+  # completing?/1 is whether `listing` became complete with this part: every part from 1 to
+  # the last has arrived, and it was not complete before.
+  @spec completing?(struct | nil) :: boolean
+  def completing?(nil), do: false
 
-  defp completing?(%Listing{} = listing),
+  def completing?(listing),
     do:
       is_nil(listing.completed_at) and is_integer(listing.last_part) and
         length(listing.parts) == listing.last_part
@@ -956,12 +967,12 @@ defmodule Apiary.Sources.Ingest do
   ## Purge
 
   @doc false
-  # purge_listings/1 deletes the bookkeeping of items listings whose first part arrived
-  # more than a day before `now`. The number deleted.
-  @spec purge_listings(DateTime.t()) :: non_neg_integer
-  def purge_listings(%DateTime{} = now) do
+  # purge_listings/2 deletes the bookkeeping of listings, the rows of `schema`, whose first
+  # part arrived more than a day before `now`. The number deleted.
+  @spec purge_listings(DateTime.t(), module) :: non_neg_integer
+  def purge_listings(%DateTime{} = now, schema \\ Listing) do
     before = DateTime.add(now, -@listing_seconds, :second)
-    {count, _} = Repo.delete_all(from l in Listing, where: l.inserted_at < ^before)
+    {count, _} = Repo.delete_all(from l in schema, where: l.inserted_at < ^before)
     count
   end
 end

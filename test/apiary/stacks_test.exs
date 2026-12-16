@@ -279,9 +279,8 @@ defmodule Apiary.StacksTest do
             "extends: {git: #{@stacks}, ref: v2}\nmodules:\n  - source: {git: #{@stacks}, ref: '#{ref}'}\n"
           ] do
         assert refused(ctx, document) == [
-                 "write the ref #{ref} as HEAD, a branch or tag name, refs/heads/<name>, " <>
-                   "refs/tags/<name> or a full commit id: people without write access can " <>
-                   "change other refs, such as a pull request's"
+                 "write the ref #{ref} as HEAD, a version name, refs/heads/<name>, " <>
+                   "refs/tags/<name> or a full version id"
                ],
                document
       end
@@ -467,17 +466,10 @@ defmodule Apiary.StacksTest do
     test "refuse workflows with extends, and a document with neither extends nor modules",
          ctx do
       assert refused(ctx, "extends: {git: #{@stacks}, ref: v2}\nworkflows: {explore: {}}\n") ==
-               [
-                 "remove workflows or extends: " <>
-                   "a harness document that extends a stack takes that stack's workflows"
-               ]
+               ["remove workflows or extends"]
 
       for document <- ["name: web\n", "bind: {agents: {coder: x}}\n"] do
-        assert refused(ctx, document) == [
-                 "add extends or at least one module: " <>
-                   "a harness document extends a stack, or defines one with at least one module"
-               ],
-               document
+        assert refused(ctx, document) == ["add extends or at least one module"], document
       end
     end
 
@@ -495,10 +487,7 @@ defmodule Apiary.StacksTest do
       scp = "git@code.example.com:team/stacks"
 
       # The address is shown without what comes before its last `@`.
-      expected = [
-        "write code.example.com:team/stacks as an https address: " <>
-          "Qory Apiary fetches harness sources over https only"
-      ]
+      expected = ["write code.example.com:team/stacks as an https address"]
 
       assert refused(ctx, "extends: {git: '#{scp}', ref: v2, stack: web}\n") == expected
 
@@ -514,8 +503,7 @@ defmodule Apiary.StacksTest do
     test "refuse an http address and any other address that is not https", ctx do
       for address <- ["http://code.example.com/team/stacks", "ssh://code.example.com/s", "s"] do
         assert refused(ctx, "extends: {git: '#{address}', ref: v2}\n") == [
-                 "write #{address} as an https address: " <>
-                   "Qory Apiary fetches harness sources over https only"
+                 "write #{address} as an https address"
                ]
       end
     end
@@ -531,7 +519,7 @@ defmodule Apiary.StacksTest do
         refute error =~ "someone"
 
         assert error =~
-                 ~r{^remove the user name and password from https?://code\.example\.com/team/stacks: a harness source address may not contain a credential$}
+                 ~r{^remove the user name and password from https?://code\.example\.com/team/stacks$}
       end
 
       module = """
@@ -571,9 +559,7 @@ defmodule Apiary.StacksTest do
     end
 
     test "show the address as \"the address\" when a ? or # comes before its last @", ctx do
-      text =
-        " with no query (?) and no fragment (#): a harness source address is " <>
-          "https://, a host, an optional port and an optional path"
+      text = " with no query (?) and no fragment (#)"
 
       for address <- [
             "https://user:SECRET#x@host.example.com/r",
@@ -596,9 +582,7 @@ defmodule Apiary.StacksTest do
     end
 
     test "refuse an address that is not https, a host, a port and a path", ctx do
-      text =
-        " as https://, a host, an optional port and an optional path: " <>
-          "Qory Apiary fetches harness sources over https only"
+      text = " as https://, a host, an optional port and an optional path"
 
       for address <- [
             "https://",
@@ -633,9 +617,7 @@ defmodule Apiary.StacksTest do
     end
 
     test "refuse a query or a fragment, and never show the query", ctx do
-      text =
-        " with no query (?) and no fragment (#): a harness source address is " <>
-          "https://, a host, an optional port and an optional path"
+      text = " with no query (?) and no fragment (#)"
 
       for {address, shown} <- [
             {"https://code.example.com/team/stacks?private_token=SECRET",
@@ -660,9 +642,7 @@ defmodule Apiary.StacksTest do
     end
 
     test "refuse whitespace or a control character in an address", ctx do
-      text =
-        " as an https address with no space or control character: " <>
-          "Qory Apiary fetches harness sources over https only"
+      text = " as an https address with no space or control character"
 
       assert refused(ctx, ~s(extends: {git: "https://host.example.com r", ref: v2}\n)) ==
                ["write https://host.example.com r" <> text]
@@ -690,7 +670,7 @@ defmodule Apiary.StacksTest do
             "extends: {git: #{@stacks}, ref: v2}\nextensions: {a: !!binary //79}\n"
           ] do
         assert refused(ctx, document) == [
-                 "uses a YAML type a harness document does not take, such as !!binary: " <>
+                 "uses a YAML type such as !!binary: " <>
                    "write each value as text, a number, true, false or null"
                ],
                document
@@ -698,7 +678,7 @@ defmodule Apiary.StacksTest do
     end
 
     test "refuse a control character, written or escaped, with no crash", ctx do
-      expected = ["contains a control character, which a harness document may not"]
+      expected = ["contains a control character"]
 
       for character <- [<<0>>, <<1>>, <<0x1B>>] do
         document = "extends: {git: #{@stacks}, ref: v2}\nname: a" <> character <> "b\n"
@@ -718,10 +698,7 @@ defmodule Apiary.StacksTest do
     end
 
     test "refuse a document that takes too long to read", ctx do
-      expected = [
-        "takes more work to read than a harness document may: " <>
-          "write long lists as block lists, with one - item per line"
-      ]
+      expected = ["is too complex: write long lists with one - item per line"]
 
       # The read passes the reader's budget of 30 million reductions within 3 s on an
       # idle machine; the reader's backstop of 10 s bounds it on a busy one.
@@ -761,8 +738,7 @@ defmodule Apiary.StacksTest do
             "workflows:\n  implement-changes: {#{access}plan: build-plan}\n"
 
         assert refused(ctx, document) == [
-                 "Set access: write on workflow implement-changes, or remove its plan: " <>
-                   "only a workflow with access: write takes a plan."
+                 "Set access: write on workflow implement-changes, or remove its plan."
                ],
                access
       end
@@ -770,7 +746,7 @@ defmodule Apiary.StacksTest do
 
     test "refuse a document the reader refuses", ctx do
       assert refused(ctx, "extends: &b {git: #{@stacks}, ref: v2}\n") == [
-               "uses a YAML anchor or alias, which a harness document may not"
+               "uses a YAML anchor or alias"
              ]
 
       assert refused(ctx, "extends: [a\n") == ["is not valid YAML"]

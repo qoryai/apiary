@@ -9,7 +9,7 @@ import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 
 import * as canvas from "../hooks/stages_canvas.js"
-import {outsideCard, stageCard} from "../stage_card.js"
+import {laneCard, stageCard} from "../stage_card.js"
 
 const {
   ADD_SIZE,
@@ -206,6 +206,19 @@ test("a card draws the handover line after its condition, and none when the stag
   const line = byKey(card, "hands_over")
   assert.equal(card.children.indexOf(line), card.children.indexOf(byKey(card, "condition")) + 1)
   assert.deepEqual(line.children, ["Hands the change over for <b>review</b>."])
+  assert.ok(estimateHeight(marked) > estimateHeight(plain))
+})
+
+test("on the Executions tab, a card draws why the work started at its stage under its name", () => {
+  const plain = stages(view)[1].data
+  const run = {place: "before", word: "", line: "Started here: The change is <b>written</b>."}
+  const marked = stages({...view, stages: [{...view.stages[1], run}]})[0].data
+  assert.deepEqual(marked.run, run)
+  const card = drawn(marked)
+  const started = byKey(card, "started")
+  assert.equal(card.children.indexOf(started), card.children.indexOf(byKey(card, "name")) + 1)
+  assert.deepEqual(started.children, ["Started here: The change is <b>written</b>."])
+  assert.equal(byKey(drawn(plain), "started"), undefined)
   assert.ok(estimateHeight(marked) > estimateHeight(plain))
 })
 
@@ -654,12 +667,6 @@ const executions = {
       states: {},
     },
   ],
-  outside: {
-    title: "Standalone workflows",
-    workflows: [
-      {workflow: "analyze-feedback", state: "passed", word: "Passed", current: false, count: "Ran 1 time", runs: [ran]},
-    ],
-  },
 }
 
 const texts = node =>
@@ -704,54 +711,6 @@ test("on the Executions tab, a stage's place, its workflows' states and a loop's
   }
   assert.ok(!("round" in stages(view)[0].data.lanes[0].sequence[0]))
   assert.ok(!("key" in stages(view)[0].data.lanes[0].sequence[0]))
-})
-
-test("the box of the standalone workflows sits under the last stage, centred on the column, and none without it", () => {
-  const {nodes, length} = layout(executions)
-  const box = nodes.find(node => node.type === "outside")
-  const [build, release] = nodes.filter(isStage)
-  const without = layout({...executions, outside: null})
-  // Under Release, the column's gap below it, centred as a card is; the cards do not move.
-  assert.equal(box.position.y, without.length + canvas.GAP.view)
-  assert.equal(box.position.x, CARD_WIDTH / 2)
-  assert.deepEqual(box.origin, [0.5, 0])
-  assert.ok(box.position.y > release.position.y)
-  assert.equal(build.position.x, CARD_WIDTH / 2)
-  assert.deepEqual(
-    without.nodes.filter(isStage).map(node => node.position),
-    [build.position, release.position],
-  )
-  // The column is as long as the cards and the box, so a pan reaches the box.
-  assert.equal(length, box.position.y + canvas.estimateOutside(box.data))
-  assert.deepEqual(box.data.workflows[0], {
-    workflow: "analyze-feedback",
-    count: "Ran 1 time",
-    state: "passed",
-    word: "Passed",
-    current: false,
-    runs: [ran],
-  })
-  assert.equal(box.ariaLabel, "Standalone workflows")
-  assert.equal(layout(executions).edges.length, 1)
-  assert.ok(!without.nodes.some(node => node.type === "outside"))
-})
-
-test("the box's measured height sets the column's length: its list of runs, once open, can be reached", () => {
-  const box = layout(executions).nodes.find(node => node.type === "outside")
-  const open = layout(executions, {outside: 400})
-  assert.equal(open.length, box.position.y + 400)
-  // A narrow canvas pans down to the box's end.
-  const size = {width: 400, height: 300}
-  const [[, top], [, bottom]] = canvas.panExtent(size, open.length, 1)
-  assert.ok(top < 0)
-  assert.ok(bottom >= box.position.y + 400)
-  const end = canvas.fitViewport({x: 0, y: -10000, zoom: 1}, size, open.length)
-  assert.equal(end.y, size.height - canvas.MARGIN_BOTTOM - open.length)
-})
-
-test("on a canvas with cards to edit, no box shows", () => {
-  const editing = layout({...executions, editable: true})
-  assert.ok(!editing.nodes.some(node => node.type === "outside"))
 })
 
 test("a card draws each workflow's state under its name, rings the current one and dashes one not reached yet", () => {
@@ -806,23 +765,6 @@ test("a workflow that ran opens the list of its runs, each a link to its place o
   assert.ok(texts(first).includes("Run 10 · round 1"))
 })
 
-test("the box of the standalone workflows draws its title, each workflow with its state, its count and its runs", () => {
-  const box = layout(executions).nodes.find(node => node.type === "outside")
-  const card = outsideCard(h, {data: box.data})
-  assert.equal(card.props.style.width, canvas.OUTSIDE_WIDTH)
-  const all = texts(card)
-  for (const word of ["Standalone workflows", "analyze-feedback", "Passed", "Ran 1 time", "Run 10 · round 1"])
-    assert.ok(all.includes(word), word)
-  assert.equal(find(card, node => node.type === "a").props.href, ran.path)
-
-  // A workflow with a name shows it in place of its id.
-  const [item] = executions.outside.workflows
-  const named = layout({...executions, outside: {...executions.outside, workflows: [{...item, name: "Sort feedback"}]}})
-  const shown = texts(outsideCard(h, {data: named.nodes.find(node => node.type === "outside").data}))
-  assert.ok(shown.includes("Sort feedback"))
-  assert.ok(!shown.includes("analyze-feedback"))
-})
-
 test("each workflow's state line adds to a card's estimated height", () => {
   const [build] = layout(executions).nodes.filter(isStage)
   assert.ok(estimateHeight(build.data) > estimateHeight({...build.data, states: null}))
@@ -845,7 +787,7 @@ test("a workflow named twice in a stage has a state for each place", () => {
       2: {state: "running", word: "Running", current: true, runs: []},
     },
   }
-  const [node] = layout({...executions, stages: [twice], outside: null}).nodes.filter(isStage)
+  const [node] = layout({...executions, stages: [twice]}).nodes.filter(isStage)
   const steps = findAll(drawn(node.data), n => n.props?.className?.split(" ").includes("q-step"))
   assert.deepEqual(
     steps.map(step => texts(step)),
@@ -928,4 +870,139 @@ test("a workflow's name, and each of a loop's, reach the card, which shows the n
   // A loop's names that do not match its workflows are dropped: the card shows the ids.
   const odd = {...named, stages: [{...named.stages[0], lanes: oneLane([{loop: "x", workflows: ["a"], names: []}])}]}
   assert.deepEqual(stages(odd)[0].data.lanes[0].sequence, [{loop: "x", workflows: ["a"]}])
+})
+
+// A `qory.process/v2` document's lanes, on Workspace settings › Workflows: the take-in
+// process ranked second, framing the stages, and two lanes of one step.
+const lanes = {
+  ...view,
+  process_mode: "edit",
+  add_process: "Add process",
+  processes: [
+    {id: "pr_a", number: 1, name: "Resolve conflicts", starts: [{text: "When the pull request has merge conflicts", code: false}, {text: "From the … menu", code: false}], column: false, steps: ["resolve-conflicts"], selected: false},
+    {id: "pr_b", number: 2, name: "Deliver", starts: [{text: "When taken in", code: false}], column: true, steps: [], selected: false},
+    {id: "pr_c", number: 3, name: "<b>Fix</b>", starts: [{text: "case.replied", code: true}], column: false, steps: ["Fix failed checks"], selected: true},
+  ],
+}
+
+const laneNodes = (v, h = heights) => layout(v, h).nodes.filter(canvas.isLane)
+
+test("lanes lie top to bottom in rank order; the take-in process's lane frames the stage cards", () => {
+  const {nodes, length} = layout(lanes, heights)
+  const [first, deliver, fix] = ["pr_a", "pr_b", "pr_c"].map(id => nodes.find(node => node.id === `lane:${id}`))
+  assert.equal(first.position.y, 0)
+  const firstHeight = canvas.estimateLane(first.data)
+  assert.equal(deliver.position.y, firstHeight + canvas.LANE_SPACE)
+  // The cards and their + sit inside the take-in lane, under its head, in their own order.
+  const column = layout(view, heights)
+  const cards = nodes.filter(isStage)
+  assert.deepEqual(cards.map(card => card.id), ["st_a", "st_b", "st_c"])
+  const offset = cards[0].position.y - column.nodes.find(node => node.id === "st_a").position.y
+  assert.ok(offset > deliver.position.y)
+  assert.equal(deliver.style.height, offset - deliver.position.y + column.length + 20)
+  assert.equal(deliver.zIndex, -1)
+  assert.equal(fix.position.y, deliver.position.y + deliver.style.height + canvas.LANE_SPACE)
+  // A measured lane moves the ones under it.
+  const measured = layout(lanes, {...heights, "lane:pr_a": 300}).nodes.find(node => node.id === "lane:pr_b")
+  assert.equal(measured.position.y, 300 + canvas.LANE_SPACE)
+  // Add process under the last lane, and the column ends after it.
+  const add = nodes.find(node => node.type === "addProcess")
+  assert.equal(add.position.y, fix.position.y + canvas.estimateLane(fix.data) + canvas.LANE_SPACE)
+  assert.equal(add.data.label, "Add process")
+  assert.equal(length, add.position.y + 32)
+  for (const lane of [first, deliver, fix]) {
+    assert.equal(lane.style.width, CARD_WIDTH + 48)
+    assert.equal(lane.draggable, true)
+    assert.equal(lane.dragHandle, ".q-lane-grip")
+    assert.equal(lane.selectable, false)
+  }
+})
+
+test("on the Executions tab, each process the work item was in frames its own cards, in order", () => {
+  const fix = {id: "st_f", name: "Fix", lanes: [{tracks: null, sequence: [{workflow: "fix-checks", key: "0"}]}], gate: "No gate", run: {place: "now", word: "Now"}, states: {"0": {state: "running", word: "Running", current: true, runs: []}}}
+  const executions = {
+    ...view,
+    editable: false,
+    process_mode: "read",
+    processes: [
+      {id: "pr_b", number: 1, name: "Deliver", starts: [], column: true, steps: [], selected: false},
+      {id: "pr_c", number: 2, name: "Fix failed checks", starts: [], column: true, steps: [], selected: false, stages: [fix]},
+    ],
+  }
+  const {nodes, length} = layout(executions, heights)
+  const [deliver, fixLane] = ["lane:pr_b", "lane:pr_c"].map(id => nodes.find(node => node.id === id))
+  // Deliver frames the view's stages; Fix failed checks, under it, its own.
+  assert.deepEqual(nodes.filter(isStage).map(card => card.id), ["st_a", "st_b", "st_c", "st_f"])
+  assert.equal(fixLane.position.y, deliver.position.y + deliver.style.height + canvas.LANE_SPACE)
+  const card = nodes.find(node => node.id === "st_f")
+  assert.ok(card.position.y > fixLane.position.y && card.position.y < fixLane.position.y + fixLane.style.height)
+  assert.deepEqual(card.data.run, {place: "now", word: "Now"})
+  assert.equal(card.data.states["0"].state, "running")
+  assert.equal(fixLane.zIndex, -1)
+  assert.equal(length, fixLane.position.y + fixLane.style.height)
+  // No arrow joins the cards of two processes.
+  assert.ok(!layout(executions, heights).edges.some(edge => edge.source === "st_c" && edge.target === "st_f"))
+})
+
+test("a view with no processes is the column, and a lane that is read only has no grip, no button and no Add process", () => {
+  assert.equal(laneNodes(view).length, 0)
+  assert.equal(laneNodes({...lanes, processes: []}).length, 0)
+  const read = {...lanes, editable: false, process_mode: "read", add_process: undefined}
+  const nodes = layout(read, heights).nodes
+  assert.ok(!nodes.some(node => node.type === "addProcess" || node.type === "add"))
+  for (const lane of laneNodes(read)) {
+    assert.equal(lane.draggable, false)
+    const drawn = laneCard(h, {data: lane.data, onSelect: () => assert.fail("no event")})
+    assert.equal(findAll(drawn, node => node.type === "button").length, 0)
+    assert.ok(!find(drawn, node => node.props?.className?.includes?.("q-lane-grip")))
+  }
+})
+
+test("a process alone, as of a v1 file, has its lane with no grip, as there is no other to move past", () => {
+  const [deliver] = lanes.processes.filter(item => item.column)
+  const alone = laneNodes({...lanes, processes: [{...deliver, number: 1, name: null}]})
+  assert.equal(alone.length, 1)
+  assert.equal(alone[0].data.grip, false)
+  assert.equal(alone[0].draggable, false)
+  const drawn = laneCard(h, {data: alone[0].data})
+  assert.ok(texts(drawn).includes("When taken in"))
+})
+
+test("the take-in process's lane takes its stage cards with it while it is dragged, and another lane none", () => {
+  const base = layout(lanes, heights).nodes
+  const frame = base.find(node => node.id === "lane:pr_b")
+  const moved = canvas.withColumn(base, base, {...frame, position: {x: frame.position.x + 5, y: frame.position.y + 40}})
+  for (const node of base.filter(node => !canvas.isLane(node) && node.type !== "addProcess")) {
+    const now = moved.find(other => other.id === node.id)
+    assert.deepEqual(now.position, {x: node.position.x + 5, y: node.position.y + 40}, node.id)
+  }
+  for (const node of base.filter(node => canvas.isLane(node) || node.type === "addProcess"))
+    assert.deepEqual(moved.find(other => other.id === node.id).position, node.position, node.id)
+  const other = base.find(node => node.id === "lane:pr_a")
+  assert.equal(canvas.withColumn(base, base, {...other, position: {x: 0, y: 999}}), base)
+})
+
+test("a lane draws its number, name, starts and step as text, and sends its selection and its moves", () => {
+  const [fix] = laneNodes(lanes).filter(lane => lane.id === "lane:pr_c")
+  const sent = []
+  const drawn = laneCard(h, {data: fix.data, onSelect: id => sent.push(["select", id]), onMove: (id, by) => sent.push(["move", id, by])})
+  const all = texts(drawn)
+  for (const words of ["3.", "<b>Fix</b>", "case.replied", "Fix failed checks"]) assert.ok(all.includes(words), words)
+  // A kind no integration labels is in code font.
+  assert.ok(find(drawn, node => node.children?.includes?.("case.replied")).props.className.includes("font-mono"))
+  assert.ok(drawn.props.className.includes("ring-2"))
+  assert.ok(find(drawn, node => node.props?.className?.includes?.("q-lane-grip")))
+  const [button] = findAll(drawn, node => node.type === "button")
+  assert.equal(button.props["aria-pressed"], "true")
+  button.props.onClick()
+  const key = k => ({key: k, preventDefault: () => {}, stopPropagation: () => {}})
+  button.props.onKeyDown(key("ArrowUp"))
+  button.props.onKeyDown(key("ArrowDown"))
+  button.props.onKeyDown(key("ArrowLeft"))
+  assert.deepEqual(sent, [["select", "pr_c"], ["move", "pr_c", "-1"], ["move", "pr_c", "1"]])
+  // The take-in process's lane opens nothing: its cards do.
+  const [deliver] = laneNodes(lanes).filter(lane => lane.id === "lane:pr_b")
+  const frame = laneCard(h, {data: deliver.data, onSelect: () => assert.fail("no event")})
+  assert.equal(findAll(frame, node => node.type === "button").length, 0)
+  assert.ok(texts(frame).includes("When taken in"))
 })

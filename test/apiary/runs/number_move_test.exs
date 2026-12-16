@@ -31,7 +31,7 @@ defmodule Apiary.Runs.NumberMoveTest do
     %{scope: scope, connection: connection, ticket: ticket, work_item: work_item, there: there}
   end
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp move(ctx, there),
     do: moved_work_item_fixture(ctx.scope, ctx.work_item, ctx.ticket, ctx.connection, there)

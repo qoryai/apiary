@@ -52,13 +52,16 @@ defmodule ApiaryWeb.Contract.RawBody do
   # `served?/1` holds, as below: `POST /v1/adapter`, `POST /v1/source-collections`,
   # `POST /v1/source-items`, `POST /v1/sources/disconnect`,
   # `POST /v1/source-items/comments`, `POST /v1/adapter/secrets`, `POST /v1/grants`,
-  # `POST /v1/grants/end`, `POST /v1/work-items/changes/failed` and
-  # `POST /v1/work-items/changes/submitted`.
+  # `POST /v1/grants/end`, `POST /v1/work-items/changes/failed`,
+  # `POST /v1/work-items/changes/submitted`, `POST /v1/work-item-events` and
+  # `POST /v1/changes-seen`.
   @adapter_paths [
     ["v1", "adapter"],
     ["v1", "source-collections"],
     ["v1", "source-items"],
-    ["v1", "grants"]
+    ["v1", "grants"],
+    ["v1", "work-item-events"],
+    ["v1", "changes-seen"]
   ]
   @adapter_three_paths [
     ["v1", "sources", "disconnect"],

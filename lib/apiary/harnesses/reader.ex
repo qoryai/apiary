@@ -145,7 +145,7 @@ defmodule Apiary.Harnesses.Reader do
 
   @typedoc """
   A factory's `process.yaml`: its texts, the workspace type, the stack its workflows run
-  on, `process`, the `qory.process/v1` document as written, `artifact_types`, the
+  on, `process`, the `qory.process/v1` or `v2` document as written, `artifact_types`, the
   artifact types its workspaces use as written, nil when the key is absent, and
   `type_settings`, the JSON Schema of the type settings of a run as written, nil when the
   key is absent.

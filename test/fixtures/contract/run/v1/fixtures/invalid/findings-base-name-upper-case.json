@@ -1,0 +1,16 @@
+{
+  "bases": [
+    {
+      "target": {
+        "collection": "R_1001",
+        "address": {
+          "system": "code.example.com",
+          "path": "acme/shop"
+        }
+      },
+      "name": "Shop",
+      "base": "0123456789abcdef0123456789abcdef01234567"
+    }
+  ],
+  "findings": []
+}

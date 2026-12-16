@@ -83,7 +83,7 @@ defmodule Apiary.Sources.TicketCloseRacesTest do
   defp close(ctx), do: fn -> WorkItems.close(ctx.scope, ctx.work_item) end
   defp take_in_again(ctx), do: fn -> WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id) end
   defp await(%{task: task}), do: Task.await(task, @await)
-  defp reloaded(ctx), do: Repo.get!(WorkItem, ctx.work_item.id)
+  defp reloaded(ctx), do: Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
 
   defp close_reason(ctx) do
     Repo.one!(

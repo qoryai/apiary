@@ -162,7 +162,10 @@ defmodule Apiary.WorkItems.TakeInRacesTest do
       commit(first)
 
       assert await(second) == {:ok, 1}
-      assert %WorkItem{workspace_id: workspace_id} = Repo.get!(WorkItem, work_item.id)
+
+      assert %WorkItem{workspace_id: workspace_id} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+
       assert workspace_id == ctx.scope.workspace.id
       assert %Collection{workspace_id: moved} = Repo.get!(Collection, ctx.ticket.collection_id)
       assert moved == elsewhere.id
@@ -225,7 +228,9 @@ defmodule Apiary.WorkItems.TakeInRacesTest do
       commit(first)
 
       assert await(second) == {:error, :claimed}
-      assert %WorkItem{state: :exploring} = Repo.get!(WorkItem, work_item.id)
+
+      assert %WorkItem{state: :exploring} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
     end
 
     test "a claim beside an undo claims nothing once the undo commits", ctx do
@@ -238,7 +243,7 @@ defmodule Apiary.WorkItems.TakeInRacesTest do
       commit(first)
 
       assert await(second) == {:ok, :none}
-      assert %WorkItem{state: :undone} = Repo.get!(WorkItem, work_item.id)
+      assert %WorkItem{state: :undone} = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
     end
   end
 

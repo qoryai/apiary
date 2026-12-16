@@ -222,7 +222,7 @@ defmodule Apiary.Dispatches.Settle do
   # for each run (`Apiary.Runs.StuckLog`).
   defp unread(%DispatchRun{id: id, work_item_id: work_item_id} = dispatch_run) do
     Apiary.Runs.StuckLog.log(:warning, {:settle, id}, nil, fn ->
-      work_item = Repo.get(WorkItem, work_item_id)
+      work_item = Apiary.Stages.at_row(Repo.get(WorkItem, work_item_id))
       ids = "dispatch_run=#{id} work_item=#{work_item && work_item.public_id}"
 
       if verdict_unread?(work_item, dispatch_run) do

@@ -236,16 +236,22 @@ defmodule ApiaryProWeb.RefusalsRows do
   defp key_rows do
     # A key is at its row id in a path (`:org_key_main`, `:org_key_spare`), as it has no name
     # that a person gives; Add value and Rename value are not offered for a key, and their
-    # paths are refused as they open.
+    # paths are refused as they open, or answer 404 where the organisation's secrets are
+    # not there (`organisation_variables` off).
+    not_offered =
+      if :organisation_variables in Apiary.Features.enabled(),
+        do: :refused_at_mount,
+        else: :not_found_at_mount
+
     changes = fn secret, key ->
       [
         {"#{secret}/values/:#{key}_main/change", "set_value",
          %{"secret_value" => %{"value" => "not-to-be-saved"}}, []},
         {"#{secret}/add-value", "add_value",
          %{"secret_value" => %{"value_id" => "b", "value" => "not-to-be-saved"}},
-         [answer: :refused_at_mount]},
+         [answer: not_offered]},
         {"#{secret}/values/:#{key}_main/rename", "rename_value",
-         %{"secret_value" => %{"value_id" => "renamed"}}, [answer: :refused_at_mount]},
+         %{"secret_value" => %{"value_id" => "renamed"}}, [answer: not_offered]},
         {"#{secret}/values/:#{key}_spare/delete", "delete_value", %{}, []},
         {"#{secret}/delete", "delete_secret", %{}, []}
       ]

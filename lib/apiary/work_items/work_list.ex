@@ -28,7 +28,7 @@ defmodule Apiary.WorkItems.WorkList do
   # `Apiary.Stages.resolve_escalation/5` asks; elsewhere for its owner. `gates/2` reads
   # the process versions once, and checks with `Apiary.Access` whether the reader may
   # confirm, and may resolve an escalation, at each gate that lists approvers;
-  # `waits_for_reader/2` and `for_reader/3` apply the results in the query, so the count,
+  # `waits_for_reader/3` and `for_reader/4` apply the results in the query, so the count,
   # the view and the row (`ApiaryWeb.WorkItemLive.Workflow.row_confirmers/2`) follow one
   # rule, with no query per work item.
   #
@@ -39,7 +39,8 @@ defmodule Apiary.WorkItems.WorkList do
   # came through (`integration`, `Apiary.Adapters.title/1`; nil for a test work item,
   # which came through none, and `test` true), its state and take in, where Explore stands
   # for it (`status`; for an ended one, that of its last take in), the attempt and the run
-  # limit of its take in's latest run (`attempt`, `of`, nil before its first run), the
+  # limit of its take in's latest run (`attempt`, `of`, nil before its first run), whether
+  # that run is the take in's start run (`start_run`, `Apiary.Stages.start_run?/1`), the
   # stage of the workflow model it is at (`stage_id`, nil where the process has not placed
   # it), its owner's account id, when it was taken in (`taken_in_at`, at its latest take in),
   # created (`inserted_at`) and last changed, and for an ended one when and by whom it
@@ -67,86 +68,91 @@ defmodule Apiary.WorkItems.WorkList do
 
   import Ecto.Query, warn: false
 
-  alias Apiary.{Access, Features, Processes, Repo, Stages, WorkItems}
+  alias Apiary.{Access, ChangeRequests, Features, Processes, Repo, Stages, WorkItems}
   alias Apiary.Accounts.Scope
+  alias Apiary.ChangeRequests.ChangeRequest
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.Filters
   alias Apiary.Stages.Approvers
-  alias Apiary.WorkItems.{Explore, WorkItem, WorkItemEvent}
+  alias Apiary.WorkItems.{Explore, WorkItem, WorkItemEvent, WorkItemProcess}
 
-  # Whether the work item `w` stands at a gate of `keys` (`gates/2`): a placed work item,
-  # at its stage.
-  defmacrop at_gate(w, keys) do
+  # Whether the work item of the place `p` (`:place`, its process row) stands at a gate of
+  # `keys` (`gates/2`): a placed work item, at its stage.
+  defmacrop at_gate(p, keys) do
     quote do
       fragment(
         "coalesce(? IS NOT NULL AND ? = ANY(?), false)",
-        unquote(w).stage_state,
-        unquote(w).stage_id,
+        unquote(p).stage_state,
+        unquote(p).stage_id,
         type(^unquote(keys), {:array, :string})
       )
     end
   end
 
-  # Whether the work item `w` is at Explore's stage, as its page reads it: not placed, or
-  # placed at the stage `gates.explore` (`gates/2`). Every work item is, where
-  # `gates.explore` is nil.
-  defmacrop at_explore(w, gates) do
+  # Whether the work item of the place `p` is at Explore's stage, as its page reads it:
+  # not placed, or placed at the stage `gates.explore` (`gates/2`). Every work item is,
+  # where `gates.explore` is nil.
+  defmacrop at_explore(p, gates) do
     quote do
       fragment(
         "coalesce(? IS NULL OR ?::varchar IS NULL OR ? = ?, false)",
-        unquote(w).stage_id,
+        unquote(p).stage_id,
         type(^unquote(gates).explore, :string),
-        unquote(w).stage_id,
+        unquote(p).stage_id,
         type(^unquote(gates).explore, :string)
       )
     end
   end
 
-  # Whether the work item `w`, at Confirm, waits for the reader of `gates` (`gates/2`): at a
-  # listing gate, where the reader may confirm; else where the reader owns it. Never when
-  # escalated, as its page hides Confirm, or when it left Explore (`at_explore/2`).
-  defmacrop waits_for_reader(w, gates) do
+  # Whether the work item `w` at the place `p`, at Confirm, waits for the reader of
+  # `gates` (`gates/2`): at a listing gate, where the reader may confirm; else where the
+  # reader owns it. Never when escalated, as its page hides Confirm, or when it left
+  # Explore (`at_explore/2`).
+  defmacrop waits_for_reader(w, p, gates) do
     quote do
       fragment(
-        "CASE WHEN ? THEN FALSE WHEN NOT ? THEN FALSE WHEN ? THEN TRUE WHEN ? THEN FALSE ELSE ? = ? END",
-        coalesce(unquote(w).stage_state == :escalated, false),
-        at_explore(unquote(w), unquote(gates)),
-        at_gate(unquote(w), unquote(gates).you),
-        at_gate(unquote(w), unquote(gates).listed),
+        """
+        CASE WHEN ? THEN FALSE WHEN NOT ? THEN FALSE WHEN ? THEN TRUE WHEN ? THEN FALSE \
+        ELSE ? = ? END\
+        """,
+        coalesce(unquote(p).stage_state == :escalated, false),
+        at_explore(unquote(p), unquote(gates)),
+        at_gate(unquote(p), unquote(gates).you),
+        at_gate(unquote(p), unquote(gates).listed),
         unquote(w).owner_id,
         type(^unquote(gates).reader, :binary_id)
       )
     end
   end
 
-  # Whether the work item `w`, escalated, waits for the reader of `gates` (`gates/2`): at
-  # a gate that lists approvers, where the reader may resolve the escalation there; else
-  # where the reader owns it.
-  defmacrop resolves_for_reader(w, gates) do
+  # Whether the work item `w` at the place `p`, escalated, waits for the reader of `gates`
+  # (`gates/2`): at a gate that lists approvers, where the reader may resolve the
+  # escalation there; else where the reader owns it.
+  defmacrop resolves_for_reader(w, p, gates) do
     quote do
       fragment(
         "CASE WHEN ? THEN TRUE WHEN ? THEN FALSE ELSE ? = ? END",
-        at_gate(unquote(w), unquote(gates).resolve),
-        at_gate(unquote(w), unquote(gates).listed),
+        at_gate(unquote(p), unquote(gates).resolve),
+        at_gate(unquote(p), unquote(gates).listed),
         unquote(w).owner_id,
         type(^unquote(gates).reader, :binary_id)
       )
     end
   end
 
-  # Whether the live work item `w`, with its Explore status `s`, waits for the reader of
-  # `gates` (`gates/2`): at Confirm (`waits_for_reader/2`), or escalated
-  # (`resolves_for_reader/2`). FALSE, never NULL, where `stage_state` is NULL: a sort with
+  # Whether the live work item `w` at the place `p`, with its Explore status `s`, waits
+  # for the reader of `gates` (`gates/2`): at Confirm (`waits_for_reader/3`), or escalated
+  # (`resolves_for_reader/3`). FALSE, never NULL, where `stage_state` is NULL: a sort with
   # `desc:` puts NULL first.
-  defmacrop for_reader(w, s, gates) do
+  defmacrop for_reader(w, p, s, gates) do
     quote do
       coalesce(
         (unquote(s).status == ^Explore.status_name(:confirm) and
-           waits_for_reader(unquote(w), unquote(gates))) or
-          (unquote(w).stage_state == :escalated and
-             resolves_for_reader(unquote(w), unquote(gates))),
+           waits_for_reader(unquote(w), unquote(p), unquote(gates))) or
+          (unquote(p).stage_state == :escalated and
+             resolves_for_reader(unquote(w), unquote(p), unquote(gates))),
         false
       )
     end
@@ -209,12 +215,17 @@ defmodule Apiary.WorkItems.WorkList do
   @typedoc "A stage of a live work item."
   @type stage :: :explore | :confirm | :shape
 
-  @typedoc "A work item as the list draws it."
+  @typedoc """
+  A work item as the list draws it: `key` is its ticket's key, or the ref of the change
+  request it was taken in from, which then is `change_request`, its slots
+  (`t:Apiary.ChangeRequests.Slots.t/0`) with its `ref` and its `url`.
+  """
   @type row :: %{
           id: String.t(),
           number: pos_integer,
           title: String.t(),
           key: String.t() | nil,
+          change_request: map | nil,
           repository: String.t(),
           integration: String.t() | nil,
           test: boolean,
@@ -223,6 +234,7 @@ defmodule Apiary.WorkItems.WorkList do
           status: Explore.status(),
           attempt: pos_integer | nil,
           of: pos_integer | nil,
+          start_run: boolean | nil,
           stage_id: String.t() | nil,
           owner_id: Ecto.UUID.t(),
           taken_in_at: DateTime.t(),
@@ -306,8 +318,8 @@ defmodule Apiary.WorkItems.WorkList do
   #   * `stage:` one of `t:stage/0`, or its string: in the view `:open`, the work items of
   #     that stage alone; any other value matches nothing, and so does a stage in another
   #     view;
-  #   * `search:` text the title or the ticket's key holds, any case, its `%`, `_` and
-  #     `\` as they are, or the work item's number, with or without a `#` before it; at
+  #   * `search:` text the title, the ticket's key or the ref of the change request it was
+  #     taken in from holds, any case, its `%`, `_` and `\` as they are, or the work item's number, with or without a `#` before it; at
   #     most 1,024 characters of valid UTF-8 with no NUL, else nothing matches;
   #   * `owner:` an owner's account id, or a list of them;
   #   * `collection:` the title of a collection, as a row names it, or a list of them;
@@ -371,7 +383,9 @@ defmodule Apiary.WorkItems.WorkList do
             rows =
               open
               |> stage(:open, stage)
-              |> order_by([work_item: w, explore_status: s], desc: for_reader(w, s, gates))
+              |> order_by([work_item: w, place: p, explore_status: s],
+                desc: for_reader(w, p, s, gates)
+              )
               |> rows({params.sort, :desc}, @band_size)
 
             {stage, rows}
@@ -402,8 +416,8 @@ defmodule Apiary.WorkItems.WorkList do
         |> filtered(workspace_id, normalise(params), now)
         |> view(:open, nil)
         |> exclude(:select)
-        |> group_by([work_item: w], w.stage_id)
-        |> select([work_item: w], %{stage_id: w.stage_id, count: count(w.id)})
+        |> group_by([place: p], p.stage_id)
+        |> select([work_item: w, place: p], %{stage_id: p.stage_id, count: count(w.id)})
         |> Repo.all()
 
       :error ->
@@ -513,7 +527,8 @@ defmodule Apiary.WorkItems.WorkList do
     |> updated(params.updated, now)
   end
 
-  # The work items of the workspace, each with its ticket (`:ticket`), its latest undo or
+  # The work items of the workspace, each with its ticket (`:ticket`), the change request
+  # it was taken in from (`:source`, `WorkItems.source_query/0`), its latest undo or
   # close (`:ended`), and where Explore stands for it (`:explore_status`).
   defp work_items(organisation_id, workspace_id) do
     from(w in WorkItem,
@@ -521,6 +536,11 @@ defmodule Apiary.WorkItems.WorkList do
       left_lateral_join: t in subquery(WorkItems.ticket_query()),
       as: :ticket,
       on: true,
+      left_lateral_join: f in subquery(WorkItems.source_query()),
+      on: true,
+      left_join: x in ChangeRequest,
+      as: :source,
+      on: x.id == f.id,
       left_lateral_join:
         e in subquery(
           from e in WorkItemEvent,
@@ -541,6 +561,9 @@ defmodule Apiary.WorkItems.WorkList do
         ),
       as: :closed,
       on: true,
+      left_join: p in WorkItemProcess,
+      as: :place,
+      on: p.id == w.taken_in_work_item_process_id,
       where: w.organisation_id == ^organisation_id and w.workspace_id == ^workspace_id
     )
     |> Explore.with_status()
@@ -554,15 +577,15 @@ defmodule Apiary.WorkItems.WorkList do
     do:
       where(
         query,
-        [work_item: w, explore_status: s],
-        w.state == :exploring and for_reader(w, s, gates)
+        [work_item: w, place: p, explore_status: s],
+        w.state == :exploring and for_reader(w, p, s, gates)
       )
 
   defp view(query, :closed, _gates),
     do: where(query, [work_item: w], w.state in [:closed, :undone])
 
   # The gates of the workspace's current process that list approvers, for
-  # `waits_for_reader/2` and `resolves_for_reader/2`, each by its stage's id:
+  # `waits_for_reader/3` and `resolves_for_reader/3`, each by its stage's id:
   # `listed`, all of them; `you`, those where `Apiary.Access` allows the reader
   # `work_item.confirm` on a work item at that gate; `resolve`, those where it allows the
   # reader `gate.approve`, which resolves an escalation; `explore`, Explore's stage
@@ -574,7 +597,7 @@ defmodule Apiary.WorkItems.WorkList do
     version = if Features.on?(:workflow_model), do: Processes.current(workspace)
 
     listed =
-      for %{"id" => stage_id} = stage <- (version && version.document["stages"]) || [],
+      for %{"id" => stage_id} = stage <- Processes.stages(version),
           [_ | _] <- [Approvers.listed(stage)] do
         {stage_id,
          %WorkItem{
@@ -621,15 +644,16 @@ defmodule Apiary.WorkItems.WorkList do
       {pattern, nil} ->
         where(
           query,
-          [work_item: w, ticket: t],
-          ilike(w.title, ^pattern) or ilike(t.key, ^pattern)
+          [work_item: w, ticket: t, source: x],
+          ilike(w.title, ^pattern) or ilike(t.key, ^pattern) or ilike(x.external_ref, ^pattern)
         )
 
       {pattern, number} ->
         where(
           query,
-          [work_item: w, ticket: t],
-          ilike(w.title, ^pattern) or ilike(t.key, ^pattern) or w.number == ^number
+          [work_item: w, ticket: t, source: x],
+          ilike(w.title, ^pattern) or ilike(t.key, ^pattern) or
+            ilike(x.external_ref, ^pattern) or w.number == ^number
         )
     end
   end
@@ -810,7 +834,11 @@ defmodule Apiary.WorkItems.WorkList do
               d.take_in == parent_as(:work_item).take_in,
           order_by: [desc: d.attempt],
           limit: 1,
-          select: %{attempt: d.attempt, of: d.of}
+          select: %{
+            attempt: d.attempt,
+            of: d.of,
+            start_run: is_nil(d.stage_id) and not is_nil(d.list_entry_id)
+          }
       ),
       on: true,
       as: :latest_run
@@ -824,17 +852,20 @@ defmodule Apiary.WorkItems.WorkList do
       [
         work_item: w,
         ticket: t,
+        source: x,
         ended: e,
         closed: c,
         explore_status: s,
         adapter: n,
-        latest_run: r
+        latest_run: r,
+        place: p
       ],
       %{
         id: w.public_id,
         number: w.number,
         title: w.title,
-        key: t.key,
+        key: coalesce(t.key, x.external_ref),
+        change_request: x,
         repository: coalesce(t.title, w.collection_title),
         integration: coalesce(n.title, n.name),
         test: w.test,
@@ -843,7 +874,8 @@ defmodule Apiary.WorkItems.WorkList do
         status: s.status,
         attempt: r.attempt,
         of: r.of,
-        stage_id: w.stage_id,
+        start_run: r.start_run,
+        stage_id: p.stage_id,
         owner_id: w.owner_id,
         taken_in_at: w.taken_in_at,
         inserted_at: w.inserted_at,
@@ -875,6 +907,20 @@ defmodule Apiary.WorkItems.WorkList do
     )
     |> Repo.all()
     |> Enum.map(&typed/1)
+    |> with_change_requests()
+  end
+
+  # `rows`, each with its change request as the list draws it.
+  defp with_change_requests(rows) do
+    sources = for %{change_request: %ChangeRequest{} = source} <- rows, do: source
+    slots = if sources == [], do: %{}, else: ChangeRequests.slots(sources)
+
+    Enum.map(rows, fn row ->
+      update_in(
+        row.change_request,
+        &(&1 && Map.merge(slots[&1.id], %{ref: &1.external_ref, url: &1.url}))
+      )
+    end)
   end
 
   # The fragments come back as the database gives them: the time as a naive one, the id
@@ -964,21 +1010,21 @@ defmodule Apiary.WorkItems.WorkList do
 
   # How many work items of the query each view and each stage holds, by one grouped
   # query: by state and status, with how many of each would wait for the reader at Confirm
-  # (`waits_for_reader/2`), how many stand at a gate that lists approvers, how many wait
-  # for the reader at all, escalations included (`for_reader/3`), and how many are at
+  # (`waits_for_reader/3`), how many stand at a gate that lists approvers, how many wait
+  # for the reader at all, escalations included (`for_reader/4`), and how many are at
   # Explore (`at_explore/2`): one that left Explore waits at Confirm for no one.
   defp counts(query, gates) do
     query
     |> exclude(:select)
     |> group_by([work_item: w, explore_status: s], [w.state, s.status])
-    |> select([work_item: w, explore_status: s], {
+    |> select([work_item: w, place: p, explore_status: s], {
       w.state,
       s.status,
       count(w.id),
-      filter(count(w.id), waits_for_reader(w, gates)),
-      filter(count(w.id), at_gate(w, gates.listed) and at_explore(w, gates)),
-      filter(count(w.id), for_reader(w, s, gates)),
-      filter(count(w.id), at_explore(w, gates))
+      filter(count(w.id), waits_for_reader(w, p, gates)),
+      filter(count(w.id), at_gate(p, gates.listed) and at_explore(p, gates)),
+      filter(count(w.id), for_reader(w, p, s, gates)),
+      filter(count(w.id), at_explore(p, gates))
     })
     |> Repo.all()
     |> Enum.reduce(%{counts: @no_counts, stages: @no_stages}, fn row, acc ->

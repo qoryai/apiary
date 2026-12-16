@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "time": "2026-12-08T09:00:00Z",
+  "collection_ref": "R_1001",
+  "changes": [
+    {
+      "ref": "#34",
+      "url": "https://code.example.com/acme/shop/pull/34",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://tracker.example.com/browse/SHOP-1",
+        "https://tracker.example.com/browse/SHOP-2",
+        "https://tracker.example.com/browse/SHOP-3",
+        "https://tracker.example.com/browse/SHOP-4",
+        "https://tracker.example.com/browse/SHOP-5",
+        "https://tracker.example.com/browse/SHOP-6",
+        "https://tracker.example.com/browse/SHOP-7",
+        "https://tracker.example.com/browse/SHOP-8",
+        "https://tracker.example.com/browse/SHOP-9",
+        "https://tracker.example.com/browse/SHOP-10",
+        "https://tracker.example.com/browse/SHOP-11",
+        "https://tracker.example.com/browse/SHOP-12",
+        "https://tracker.example.com/browse/SHOP-13",
+        "https://tracker.example.com/browse/SHOP-14",
+        "https://tracker.example.com/browse/SHOP-15",
+        "https://tracker.example.com/browse/SHOP-16",
+        "https://tracker.example.com/browse/SHOP-17",
+        "https://tracker.example.com/browse/SHOP-18",
+        "https://tracker.example.com/browse/SHOP-19",
+        "https://tracker.example.com/browse/SHOP-20",
+        "https://tracker.example.com/browse/SHOP-21",
+        "https://tracker.example.com/browse/SHOP-22",
+        "https://tracker.example.com/browse/SHOP-23",
+        "https://tracker.example.com/browse/SHOP-24",
+        "https://tracker.example.com/browse/SHOP-25",
+        "https://tracker.example.com/browse/SHOP-26",
+        "https://tracker.example.com/browse/SHOP-27",
+        "https://tracker.example.com/browse/SHOP-28",
+        "https://tracker.example.com/browse/SHOP-29",
+        "https://tracker.example.com/browse/SHOP-30",
+        "https://tracker.example.com/browse/SHOP-31",
+        "https://tracker.example.com/browse/SHOP-32",
+        "https://tracker.example.com/browse/SHOP-33"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    }
+  ]
+}

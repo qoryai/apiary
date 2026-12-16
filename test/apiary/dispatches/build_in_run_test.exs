@@ -382,7 +382,11 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     # (`Apiary.Stages.StopCause.parts/3`), read again from the database.
     defp stopped(%DispatchRun{} = queued) do
       queued = Repo.reload!(queued)
-      Apiary.Stages.StopCause.parts(queued, Repo.get!(WorkItem, queued.work_item_id))
+
+      Apiary.Stages.StopCause.parts(
+        queued,
+        Apiary.Stages.at_row(Repo.get!(WorkItem, queued.work_item_id))
+      )
     end
 
     defp fails!(ctx, build, reason) do
@@ -564,7 +568,10 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     # has it (`Apiary.WorkItems.ExploreView`).
     defp explore_build(%DispatchRun{work_item_id: id}),
       do:
-        Apiary.WorkItems.ExploreView.explore(Repo.get!(WorkItem, id), Dispatches.now()).run.build
+        Apiary.WorkItems.ExploreView.explore(
+          Apiary.Stages.at_row(Repo.get!(WorkItem, id)),
+          Dispatches.now()
+        ).run.build
 
     @tag needs: [:factory, :registry, :workflow_model]
     test "a failed build: the held run and the run that built store the line", ctx do

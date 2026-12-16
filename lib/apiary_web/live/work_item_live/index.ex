@@ -46,7 +46,9 @@ defmodule ApiaryWeb.WorkItemLive.Index do
   # and how many live work items are in it under the search and the filters. Under the
   # board, in place of the bands and Fold, the Open view is a page of rows grouped by the
   # board's stages (`ApiaryWeb.WorkItemLive.Workflow.groups/2`), with no group for a stage
-  # with no row on the page, a row showing its stage's state alone. Every other view is a
+  # with no row on the page, a row showing its stage's state alone, and under its title a
+  # line for each other process of its work item that runs, with the process's name and
+  # state (`ApiaryWeb.WorkItemLive.Workflow.row_processes/2`). Every other view is a
   # page of rows with the pager, a row showing the stage its work item is at and the
   # stage's state, as the work item page's head does
   # (`ApiaryWeb.WorkItemLive.Workflow.row_statuses/3`). An address with `stage` keeps that
@@ -239,6 +241,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                     statuses={@stage_statuses}
                     confirmers={@confirmers}
                     liveness={@liveness}
+                    processes={@processes}
                   />
                 </.stage_group>
               </div>
@@ -326,10 +329,15 @@ defmodule ApiaryWeb.WorkItemLive.Index do
 
   attr :liveness, :map, default: %{}, doc: "`ApiaryWeb.WorkItemLive.Workflow.row_liveness/2`"
 
+  attr :processes, :map,
+    default: %{},
+    doc: "`ApiaryWeb.WorkItemLive.Workflow.row_processes/2`"
+
   defp rows(assigns) do
     ~H"""
     <.work_item_row
       :for={row <- @rows}
+      workspace={@scope.workspace}
       id={"work-item-#{row.id}"}
       work_item={work_item(row, @people, @scope, @confirmers[row.id])}
       integration={row.integration}
@@ -338,6 +346,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
       now={@now}
       stage_status={@statuses[row.id]}
       liveness={@liveness[row.id]}
+      processes={Map.get(@processes, row.id, [])}
     />
     """
   end
@@ -363,6 +372,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
        groups: nil,
        stage_statuses: %{},
        liveness: %{},
+       processes: %{},
        running_ids: [],
        quiet_timer: nil,
        confirmers: %{},
@@ -491,11 +501,15 @@ defmodule ApiaryWeb.WorkItemLive.Index do
     # head does, or only the stage's state under its group.
     stage_statuses = if flow, do: Workflow.row_statuses(scope, rows, !!groups), else: %{}
 
+    # Under its group a row has a line for each other process of its work item that runs.
+    processes = if groups, do: Workflow.row_processes(scope, Enum.map(rows, & &1.id)), else: %{}
+
     socket
     |> assign(
       board: board,
       groups: groups,
       stage_statuses: stage_statuses,
+      processes: processes,
       running_ids: running_ids(rows, stage_statuses),
       confirmers: confirmers,
       list: list,
@@ -649,10 +663,11 @@ defmodule ApiaryWeb.WorkItemLive.Index do
       title: row.title,
       test: row.test,
       key: row.key,
+      change_request: row.change_request,
       repository: row.repository,
       status: status(row),
       stage: Explore.stage(row.status),
-      run: if(row.of, do: %{attempt: row.attempt, of: row.of}),
+      run: if(row.of, do: %{attempt: row.attempt, of: row.of, start_run: row.start_run == true}),
       owner: person(people, row.owner_id, scope),
       ended_by: person(people, row.ended_by_id, scope),
       ended_at: row.ended_at,

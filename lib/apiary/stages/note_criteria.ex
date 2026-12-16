@@ -21,20 +21,22 @@ defmodule Apiary.Stages.NoteCriteria do
     only: [apply_action: 2, change: 2, get_change: 2, put_change: 3, validate_change: 3]
 
   alias Apiary.Artifacts
+  alias Apiary.Processes
   alias Apiary.Stages.Artifacts, as: Stored
   alias Apiary.WorkItems.WorkItem
 
   @pattern ~r/\Aac-[1-9][0-9]{0,3}\z/
 
   # locked?/2 is whether the acceptance criteria are locked at the stage `stage_id` of a
-  # process version's document: the stage comes after the last stage, in the
-  # process's order, whose declared outputs list `acceptance-criteria`. With no such
-  # stage they are locked at no stage. The order is the document's, whatever track the
-  # work item is on, so a stage that a track skips still counts.
+  # process version's document: the stage comes after the last stage of its process
+  # (`Apiary.Processes.process_of/2`), in the process's order, whose declared outputs list
+  # `acceptance-criteria`. With no such stage they are locked at no stage. The order is the
+  # document's, whatever track the work item is on, so a stage that a track skips still
+  # counts.
   @doc false
   @spec locked?(map | nil, String.t() | nil) :: boolean
-  def locked?(%{"stages" => stages}, stage_id) when is_list(stages) and is_binary(stage_id) do
-    stages = Enum.filter(stages, &is_map/1)
+  def locked?(document, stage_id) when is_binary(stage_id) do
+    stages = process_stages(document, stage_id)
     at = Enum.find_index(stages, &(&1["id"] == stage_id))
     last = stages |> Enum.reverse() |> Enum.find_index(&writes_criteria?/1)
 
@@ -43,20 +45,26 @@ defmodule Apiary.Stages.NoteCriteria do
 
   def locked?(_document, _stage_id), do: false
 
-  # locked_from/2 is the name of the first stage, in the document's order, from the stage
-  # `stage_id` on, where the criteria are locked (`locked?/2`): the name of `stage_id` where
-  # they are locked there; nil where they are locked nowhere after it.
+  # locked_from/2 is the name of the first stage, in the order of the process of the stage
+  # `stage_id`, from that stage on, where the criteria are locked (`locked?/2`): the name of
+  # `stage_id` where they are locked there; nil where they are locked nowhere after it.
   @doc false
   @spec locked_from(map | nil, String.t() | nil) :: String.t() | nil
-  def locked_from(%{"stages" => stages} = document, stage_id)
-      when is_list(stages) and is_binary(stage_id) do
-    stages
-    |> Enum.filter(&is_map/1)
+  def locked_from(document, stage_id) when is_binary(stage_id) do
+    document
+    |> process_stages(stage_id)
     |> Enum.drop_while(&(&1["id"] != stage_id))
     |> Enum.find_value(&(locked?(document, &1["id"]) && &1["name"]))
   end
 
   def locked_from(_document, _stage_id), do: nil
+
+  # The stages of the process of `document` that has the stage `stage_id`, in order; []
+  # for none.
+  defp process_stages(document, stage_id) do
+    stages = (Processes.process_of(document, stage_id) || %{})["stages"] || []
+    Enum.filter(stages, &is_map/1)
+  end
 
   defp writes_criteria?(stage) do
     case stage["outputs"] do

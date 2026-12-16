@@ -110,16 +110,18 @@ defmodule Mix.Tasks.Apiary.Demo.WorkflowTest do
 
     # The Qory harness of the tests, whose template gives Shape the workflow
     # `shape-a-ticket`, with that workflow declared in the software stack where `declared`
-    # is true, served and read as `main`'s newest commit.
-    defp serve_shape_workflow!(declared \\ true) do
+    # is true, served and read as `main`'s newest commit. With `v2`, the template's process
+    # is a `qory.process/v2` file (`as_v2/1`).
+    defp serve_shape_workflow!(declared \\ true, v2 \\ false) do
       files =
         Apiary.QoryHarnessFixture.files()
         |> Map.update!("modules/software-factory/process.yaml", fn process ->
-          String.replace(
-            process,
+          process
+          |> String.replace(
             "      name: Shape\n      inputs: []\n      sequence: []\n",
             "      name: Shape\n      inputs: []\n      sequence: [{workflow: shape-a-ticket}]\n"
           )
+          |> then(&if(v2, do: as_v2(&1), else: &1))
         end)
         |> Map.update!("stacks/software/qory-stack.yaml", fn stack ->
           if declared,
@@ -136,6 +138,38 @@ defmodule Mix.Tasks.Apiary.Demo.WorkflowTest do
       repository = Apiary.QoryHarnessFixture.serve!(files)
       assert {:ok, commit} = Apiary.Harnesses.Qory.read({:branch, "main"})
       assert commit == repository.commit
+    end
+
+    # The process of a template's process file as `qory.process/v2`: its stages, with the
+    # same ids, those of one process that starts at take in.
+    defp as_v2(process) do
+      Regex.replace(
+        ~r/^  schema: qory\.process\/v1\n  machine: default\n  stages:\n((?:    .*\n)+)/m,
+        process,
+        fn _all, stages ->
+          "  schema: qory.process/v2\n  machine: default\n  processes:\n" <>
+            "    - id: pr_7whv0xsbsg\n      name: Deliver\n      start: {take_in: true}\n" <>
+            "      stages:\n" <> String.replace(stages, ~r/^/m, "    ")
+        end
+      )
+    end
+
+    test "fills from a v2 process file" do
+      serve_shape_workflow!(true, true)
+      Workflow.run([])
+
+      workspace =
+        Repo.one!(
+          from w in Workspace,
+            join: o in assoc(w, :organisation),
+            where: w.name == "Web shop" and is_nil(o.deletion_marked_at)
+        )
+
+      assert %{"schema" => "qory.process/v2"} = Processes.current(workspace).document
+      assert Processes.current(workspace).number == 3
+
+      assert Repo.aggregate(from(w in WorkItem, where: w.workspace_id == ^workspace.id), :count) ==
+               9
     end
 
     test "stops on a fill that ended between the set-up and the workspace" do
@@ -229,6 +263,7 @@ defmodule Mix.Tasks.Apiary.Demo.WorkflowTest do
 
       items =
         Repo.all(from w in WorkItem, where: w.workspace_id == ^workspace.id)
+        |> Apiary.Stages.at_row()
         |> Map.new(&{&1.title, &1})
 
       assert map_size(items) == 9

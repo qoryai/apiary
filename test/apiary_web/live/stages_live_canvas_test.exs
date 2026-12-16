@@ -9,7 +9,6 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
 
   alias Apiary.Processes
   alias ApiaryWeb.StagesLive.Canvas
-  alias ApiaryWeb.StagesLive.Draft
 
   defp document, do: Processes.default_document("software")
 
@@ -31,6 +30,8 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
 
     refute view["editable"]
     assert view["selected"] == nil
+    # The pages of workspace types and New workspace pass no list: no card.
+    refute Map.has_key?(view, "list")
     assert Enum.map(view["stages"], & &1["name"]) == ~w(Explore Shape Build Verify Release)
 
     assert %{
@@ -77,7 +78,7 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
     [explore | _] = document()["stages"]
 
     doc =
-      ApiaryWeb.StagesLive.Draft.update_stage(
+      Apiary.StagesFixtures.update_stage(
         document(),
         explore["id"],
         &ApiaryWeb.StagesLive.Draft.add_entry(&1, "constructor", nil)
@@ -153,7 +154,10 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
   test "a stage with hands_over has the handover line, and a stage without has none" do
     doc = document()
     build = Enum.find(doc["stages"], &(&1["name"] == "Build"))
-    marked = Draft.update_stage(doc, build["id"], &Map.put(&1, "hands_over", true))
+
+    marked =
+      Apiary.StagesFixtures.update_stage(doc, build["id"], &Map.put(&1, "hands_over", true))
+
     stages = Canvas.view(marked, :view).stages
 
     build = Enum.find(stages, &(&1.name == "Build"))
@@ -180,11 +184,11 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
         %{"id" => "standard", "name" => "Standard"},
         %{"id" => "fast-track", "name" => "Fast track"}
       ])
-      |> Draft.update_stage(id.("Explore"), fn stage ->
+      |> Apiary.StagesFixtures.update_stage(id.("Explore"), fn stage ->
         %{stage | "gate" => Map.put(stage["gate"], "tracks", ["standard", "fast-track"])}
       end)
-      |> Draft.update_stage(id.("Shape"), &Map.put(&1, "unless", on_fast))
-      |> Draft.update_stage(id.("Build"), fn stage ->
+      |> Apiary.StagesFixtures.update_stage(id.("Shape"), &Map.put(&1, "unless", on_fast))
+      |> Apiary.StagesFixtures.update_stage(id.("Build"), fn stage ->
         Map.put(stage, "sequence", [
           %{
             "loop" => %{
@@ -199,11 +203,11 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
           %{"workflow" => "make-a-small-change", "when" => on_fast}
         ])
       end)
-      |> Draft.update_stage(
+      |> Apiary.StagesFixtures.update_stage(
         id.("Verify"),
         &Map.put(&1, "sequence", [%{"workflow" => "capture-demos"}])
       )
-      |> Draft.update_stage(id.("Release"), fn stage ->
+      |> Apiary.StagesFixtures.update_stage(id.("Release"), fn stage ->
         Map.put(stage, "sequence", [
           %{"workflow" => "deploy", "when" => %{"track" => "standard"}}
         ])
@@ -248,7 +252,7 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
       id = fn name -> Enum.find(document()["stages"], &(&1["name"] == name))["id"] end
 
       looped = fn key ->
-        Draft.update_stage(document(), id.("Verify"), fn stage ->
+        Apiary.StagesFixtures.update_stage(document(), id.("Verify"), fn stage ->
           Map.put(stage, "sequence", [
             %{
               "loop" => %{
@@ -290,7 +294,7 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
       # under the workflows do not.
       both =
         document()
-        |> Draft.update_stage(id.("Verify"), fn stage ->
+        |> Apiary.StagesFixtures.update_stage(id.("Verify"), fn stage ->
           body =
             for {name, limit} <- [{"capture-demos", 1}, {"verify-a-ticket", 2}] do
               %{"workflow" => name, "return" => %{"stage" => id.("Verify"), "limit" => limit}}
@@ -341,7 +345,7 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
 
     test "a stage that runs on one track has that track's lane and no Runs on line" do
       doc =
-        Draft.update_stage(
+        Apiary.StagesFixtures.update_stage(
           laned_document(),
           laned("Verify").id,
           &Map.put(&1, "when", %{"track" => "fast-track"})
@@ -353,7 +357,13 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
       assert verify.label =~ ~r/\AVerify\. Fast track: capture-demos\. /
 
       # With an unless too, the card keeps the Skipped line only.
-      both = Draft.update_stage(doc, verify.id, &Map.put(&1, "unless", %{"track" => "standard"}))
+      both =
+        Apiary.StagesFixtures.update_stage(
+          doc,
+          verify.id,
+          &Map.put(&1, "unless", %{"track" => "standard"})
+        )
+
       assert laned(both, "Verify").condition == "Skipped on Standard"
       refute laned(both, "Verify").label =~ "Runs on"
     end
@@ -369,7 +379,7 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
 
     test "a loop with no workflow on a track is left out of that lane; a condition on an input decides no lane" do
       doc =
-        Draft.update_stage(laned_document(), laned("Build").id, fn stage ->
+        Apiary.StagesFixtures.update_stage(laned_document(), laned("Build").id, fn stage ->
           Map.put(stage, "sequence", [
             %{
               "loop" => %{
@@ -463,5 +473,88 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
              {"html.q-canvas-focus :where(#stages-editor, #type-editor) > .q-canvas-side, " <>
                 ":where(#stages-editor, #type-editor):fullscreen > .q-canvas-side", side}
            ]
+  end
+
+  # The default process as a qory.process/v2 document: Fix failed checks ranked first, then
+  # the take-in process Deliver, then a process of two stages.
+  defp v2_document do
+    %{
+      "schema" => "qory.process/v2",
+      "processes" => [
+        %{
+          "id" => "pr_1s52kpm3y1",
+          "name" => "Fix failed checks",
+          "start" => %{"event" => "change.checks_failed", "member" => true},
+          "stages" => [
+            %{
+              "id" => "st_dv07zvw92x",
+              "name" => "Fix",
+              "sequence" => [%{"workflow" => "fix-checks"}]
+            }
+          ]
+        },
+        %{
+          "id" => "pr_7whv0xsbsg",
+          "name" => "Deliver",
+          "start" => %{"take_in" => true},
+          "stages" => document()["stages"]
+        },
+        %{
+          "id" => "pr_8htn51amwd",
+          "name" => "Review",
+          "start" => %{"feedback" => "new"},
+          "stages" => [
+            %{"id" => "st_0000000001", "name" => "Read", "sequence" => []},
+            %{"id" => "st_0000000002", "name" => "Answer", "sequence" => []}
+          ]
+        }
+      ]
+    }
+  end
+
+  test "a v2 document: the take-in process's stages, and one lane per process in rank order" do
+    view =
+      Canvas.view(v2_document(), :edit,
+        lanes: :edit,
+        process: "pr_8htn51amwd",
+        labels: %{"change.checks_failed" => "When checks fail"},
+        names: %{"fix-checks" => "Fix failed checks"}
+      )
+
+    assert Enum.map(view.stages, & &1.name) == ~w(Explore Shape Build Verify Release)
+    assert view.process_mode == :edit
+    assert view.add_process == "Add process"
+
+    assert [fix, deliver, review] = view.processes
+    assert %{number: 1, column: false, steps: ["Fix failed checks"], selected: false} = fix
+
+    assert fix.starts == [
+             %{text: "When checks fail", code: false},
+             %{text: "From the … menu", code: false}
+           ]
+
+    assert %{number: 2, column: true, steps: [], starts: [%{text: "When taken in"}]} = deliver
+
+    # A process of several stages shows each stage's name.
+    assert %{number: 3, selected: true, steps: ["Read", "Answer"]} = review
+    assert review.starts == [%{text: "When a member gives feedback", code: false}]
+
+    # Read only: no Add process; a v1 document has no lanes.
+    refute Map.has_key?(Canvas.view(v2_document(), :view), :add_process)
+    assert Canvas.view(v2_document(), :view).process_mode == :read
+    refute Map.has_key?(Canvas.view(document(), :edit, lanes: :edit), :processes)
+  end
+
+  test "a v2 document's canvas component draws its lanes read only by default" do
+    element = canvas(%{document: v2_document(), mode: :view, selectable: false})
+    view = data(element, "data-view")
+
+    assert view["process_mode"] == "read"
+    assert Enum.map(view["processes"], & &1["name"]) == ["Fix failed checks", "Deliver", "Review"]
+    # No integration labels the kind here: it shows as itself, in code font.
+    assert hd(hd(view["processes"])["starts"]) == %{
+             "text" => "change.checks_failed",
+             "code" => true
+           }
   end
 end

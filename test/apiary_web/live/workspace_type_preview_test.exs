@@ -49,6 +49,46 @@ defmodule ApiaryWeb.WorkspaceTypePreviewTest do
     assert html =~ @line
   end
 
+  test "a qory.process/v2 document shows its lanes under the line, read only" do
+    v1 = TypeTemplates.newest("qory.software").document
+
+    document = %{
+      "schema" => "qory.process/v2",
+      "processes" => [
+        %{
+          "id" => "pr_7whv0xsbsg",
+          "name" => "Deliver",
+          "start" => %{"take_in" => true},
+          "stages" => v1["stages"]
+        },
+        %{
+          "id" => "pr_mk63qn1fdz",
+          "name" => "Update from base",
+          "start" => %{"event" => "change.out_of_date"},
+          "stages" => [%{"id" => "st_2p9202s6j9", "name" => "Update from base", "sequence" => []}]
+        }
+      ]
+    }
+
+    html =
+      render_component(&WorkspaceComponents.process_preview/1, %{
+        id: "preview",
+        document: document
+      })
+
+    [json] =
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#preview-canvas")
+      |> LazyHTML.attribute("data-view")
+
+    view = Jason.decode!(json)
+    assert view["process_mode"] == "read"
+    assert Enum.map(view["processes"], & &1["name"]) == ["Deliver", "Update from base"]
+    refute Map.has_key?(view, "add_process")
+    assert length(view["stages"]) == length(v1["stages"])
+  end
+
   test "the kind cards show no preview: the type's page shows the stages", %{
     conn: conn,
     user: user,

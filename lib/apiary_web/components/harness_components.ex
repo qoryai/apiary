@@ -1170,7 +1170,7 @@ defmodule ApiaryWeb.HarnessComponents do
   defp ref_form_words,
     do:
       gettext(
-        "Correct the version: a version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces."
+        "A version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces."
       )
 
   @doc false
@@ -1693,7 +1693,7 @@ defmodule ApiaryWeb.HarnessComponents do
 
         %{"message" => @ref_message, "values" => %{"ref" => ^ref}} ->
           gettext(
-            "Correct the version: give a version name, refs/heads/<name>, refs/tags/<name> or a full version id. People without write access can change other refs, such as a change request's."
+            "Give a version name, refs/heads/<name>, refs/tags/<name> or a full version id."
           )
 
         _other ->

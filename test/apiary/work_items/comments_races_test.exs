@@ -83,7 +83,7 @@ defmodule Apiary.WorkItems.CommentsRacesTest do
     commit(closed)
 
     assert {:ok, %Comment{body: "After the close"}} = await(commenting)
-    assert %WorkItem{state: :closed} = Repo.get!(WorkItem, ctx.work_item.id)
+    assert %WorkItem{state: :closed} = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
     assert entries("work_item.comment", ctx) == 1
   end
 

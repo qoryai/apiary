@@ -479,7 +479,7 @@ defmodule ApiaryWeb.AdapterLive.ShowUnassignTest do
     lv |> element("#{row(connection, "acme/shop")}-confirm-button") |> render_click()
 
     assert collection(connection, "acme/shop").workspace_id == nil
-    kept = Repo.get!(WorkItem, work_item.id)
+    kept = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
     assert {kept.workspace_id, kept.state} == {scope.workspace.id, :exploring}
   end
 

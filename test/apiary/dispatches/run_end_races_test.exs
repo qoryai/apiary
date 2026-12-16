@@ -1213,7 +1213,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       for _round <- 1..4 do
         handed = missing_handed_over!(ctx)
         missing_exit!(handed)
-        work_item = Repo.get!(WorkItem, handed.dispatch_run.work_item_id)
+        work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, handed.dispatch_run.work_item_id))
 
         [projected, closed] =
           together([

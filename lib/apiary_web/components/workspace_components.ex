@@ -69,8 +69,8 @@ defmodule ApiaryWeb.WorkspaceComponents do
   @doc """
   process_preview/1 is the stages a new workspace starts with, the newest version of its
   type's default process (`Apiary.Processes.TypeTemplates.newest/1`), on the Stages canvas
-  in its view-only mode, whose cards open nothing and send no event, under one line on
-  where they change after.
+  in its view-only mode, whose cards open nothing and send no event, with the lanes of a
+  `qory.process/v2` process, read only, under one line on where they change after.
 
       <WorkspaceComponents.process_preview id="new-preview" document={document} />
   """
@@ -78,7 +78,12 @@ defmodule ApiaryWeb.WorkspaceComponents do
     ~H"""
     <section id={@id} class="grid gap-2">
       <p id={"#{@id}-line"} class="text-[13.5px]/5">{preview_line(@workspace)}</p>
-      <Canvas.canvas id={"#{@id}-canvas"} document={@document} mode={:view} selectable={false} />
+      <Canvas.canvas
+        id={"#{@id}-canvas"}
+        document={@document}
+        mode={:view}
+        selectable={false}
+      />
     </section>
     """
   end

@@ -1,9 +1,9 @@
 defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
   # The work item's Executions tab (`ApiaryWeb.WorkItemLive.Executions`): the stages canvas
   # cut to the work item's track, each workflow entry with its state in the take in, by its
-  # place in the stage's sequence, the loop's round, the current stage and workflow, the
-  # box of the standalone workflows, and the list of each workflow's runs. The tests read
-  # the view the canvas draws, its `data-view`.
+  # place in the stage's sequence, the loop's round, the current stage and workflow, a lane
+  # for each process the work item was in, and the list of each workflow's runs. The tests
+  # read the view the canvas draws, its `data-view`.
   #
   # The fake changes the whole node (`ApiaryWeb.WorkflowFake.install/0`), so the module is
   # not async.
@@ -18,7 +18,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.RunHarness
   alias Apiary.RunEventsFixtures
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemProcess}
   alias ApiaryWeb.WorkflowFake
 
   @moduletag needs: [:factory, :workflow_model]
@@ -129,7 +129,10 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
           |> then(&if(tracks?, do: Map.put(&1, "unless", %{"track" => "fast-track"}), else: &1))
 
         %{"id" => @build} = stage ->
-          Map.merge(stage, %{"sequence" => List.wrap(first) ++ build, "shared_run" => true})
+          Map.merge(stage, %{
+            "sequence" => List.wrap(first) ++ build,
+            "shared_run" => Keyword.get(opts, :shared, true)
+          })
 
         %{"id" => @verify} = stage ->
           stage
@@ -154,11 +157,13 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
           ]),
         else: document
 
-    {:ok, version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
-    version
+    case Processes.save(scope, scope.workspace, %{document | "stages" => stages}) do
+      {:ok, version} -> version
+      {:error, [%{error: :unchanged}]} -> Processes.current(scope.workspace)
+    end
   end
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp page(scope, number, rest),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{number}" <> rest
@@ -211,16 +216,18 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
 
   defp state(view, stage, workflow), do: (entry(view, stage, workflow) || %{})["state"]
 
+  # The stage's last loop: Build's loop of implement-changes and review-changes, after the
+  # loop of triage-review.
   defp loop(view, stage) do
     for(lane <- card(view, stage)["lanes"], %{"loop" => _} = step <- lane["sequence"], do: step)
-    |> List.first()
+    |> List.last()
   end
 
   defp passed!(run) do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         "verdict",
         %{"verdict" => "passed"},
         stage_id: run.stage_id
@@ -233,7 +240,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         "verdict",
         %{"verdict" => verdict},
         stage_id: run.stage_id
@@ -285,6 +292,44 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
     {:ok, work_item} = Stages.approve(scope, at_gate!(scope, opts), nil, expect_stage: @shape)
     run = newest_run(work_item)
     {reload(work_item), run, claimed!(run)}
+  end
+
+  # The work item's row of the process `fix`, of one stage (`fix_process_fixture/1`,
+  # `starts_fixture/3`), at that stage, as the session of its start in `run` writes it
+  # (`Apiary.Stages.process_started!/3`), with `fields` besides.
+  defp fix_row!(work_item, fix, run, fields \\ []) do
+    [%{"id" => stage_id}] = fix["stages"]
+
+    %WorkItemProcess{
+      organisation_id: work_item.organisation_id,
+      workspace_id: work_item.workspace_id,
+      work_item_id: work_item.id,
+      process_id: fix["id"],
+      stage_id: stage_id,
+      stage_state: :running,
+      stage_round: 1,
+      stage_entered_at: DateTime.utc_now(),
+      stage_entry: 0,
+      stage_workflow: "fix-checks",
+      start_run_id: run.id
+    }
+    |> struct!(fields)
+    |> Repo.insert!()
+  end
+
+  # The end as the answer to the request of `run` before its first session.
+  defp end_first!(run) do
+    Repo.insert!(%Apiary.Stages.Session{
+      organisation_id: run.organisation_id,
+      workspace_id: run.workspace_id,
+      dispatch_run_id: run.id,
+      sequence: 0,
+      forager_session: 0,
+      workflow: "plan-the-build",
+      stage_entry: 0,
+      round: 1,
+      response: %{"next" => "end"}
+    })
   end
 
   # The run of the queue `run` claimed as a run of a shared stage: its registered run
@@ -502,7 +547,8 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert state(view, "Shape", "shape-a-ticket") == "passed"
       assert card(view, "Explore")["run"]["place"] == "before"
 
-      # Build: now, on the Standard track alone; triage-review is a standalone workflow.
+      # Build: now, on the Standard track alone; triage-review is hidden while no feedback
+      # waits.
       build = card(view, "Build")
       assert build["run"] == %{"place" => "now", "word" => "Now"}
 
@@ -514,7 +560,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert entry(view, "Build", "plan-the-build")["word"] == "Passed"
 
       # Each workflow's state is keyed by its place in Build's sequence.
-      assert Enum.sort(Map.keys(build["states"])) == ~w(1 2 3.0 3.1)
+      assert Enum.sort(Map.keys(build["states"])) == ~w(0.0 1 2 3.0 3.1)
       assert state(view, "Build", "write-acceptance-checks") == "passed"
 
       # The loop shows round 2, and its workflows that round's states.
@@ -532,8 +578,8 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert card(view, "Verify")["run"] == %{"place" => "later", "word" => "Not reached yet"}
       assert card(view, "Release")["run"] == %{"place" => "later", "word" => "Not reached yet"}
 
-      # No standalone workflow ran.
-      assert view["outside"] == nil
+      # The work item is in one process: no lanes.
+      assert view["processes"] == nil
 
       # The runs of implement-changes: round 1, which ended with no verdict, and round 2,
       # which has not started on the machine: the run page has no place for it yet, so its
@@ -616,6 +662,19 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
 
       {:ok, run_view, _html} = live(conn, path)
       assert has_element?(run_view, "#prepare-machine-session")
+    end
+
+    test "a run that ran no session of the stage is not among its workflow's", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run, registered} = in_build!(scope)
+      end_first!(run)
+      :ok = exited!(run, registered)
+
+      view = executions(conn, scope, work_item.number)
+
+      assert %{"state" => "not_reached", "runs" => []} = entry(view, "Build", "plan-the-build")
     end
 
     test "a session's link follows the run page's order of starts, not the session's number",
@@ -1162,8 +1221,8 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
     :ok
   end
 
-  describe "the standalone workflows" do
-    test "triage-review shows in the box once it ran, with how many times",
+  describe "a run of another process" do
+    test "a feedback entry left in a stage stays there once it ran",
          %{conn: conn, scope: scope} do
       {work_item, run, registered} = in_build!(scope)
 
@@ -1196,7 +1255,6 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       queued = newest_run(reload(work_item))
       assert queued.workflow == "triage-review"
       view = executions(conn, scope, work_item.number)
-      assert view["outside"] == nil
       assert state(view, "Build", "plan-the-build") == "not_reached"
 
       assert [%{"state" => "failed", "word" => "Did not pass"}] =
@@ -1208,34 +1266,50 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       {:session, %{workflow: "plan-the-build"}} = report!(queued, 1)
 
       view = executions(conn, scope, work_item.number)
+      assert "triage-review" in workflows(card(view, "Build"))
 
-      assert %{
-               "title" => "Standalone workflows",
-               "workflows" => [
-                 %{
-                   "workflow" => "triage-review",
-                   "state" => "passed",
-                   "word" => "Passed",
-                   "count" => "Ran 1 time",
-                   "current" => false,
-                   "runs" => [%{"label" => label, "path" => path}]
-                 }
-               ]
-             } = view["outside"]
+      assert %{"state" => "passed", "word" => "Passed", "runs" => [%{"label" => label} = link]} =
+               entry(view, "Build", "triage-review")
 
       assert label == "Run #{registered.number} · round 1"
-      assert path == run_path(scope, registered.number) <> "#prepare-machine-session"
-      refute "triage-review" in workflows(card(view, "Build"))
+      assert link["path"] == run_path(scope, registered.number) <> "#prepare-machine-session"
       assert state(view, "Build", "plan-the-build") == "running"
+    end
 
-      # A run of it that ended before it started does not count; one that ran does.
-      _undone = ended_copy!(queued, :undone)
-      view = executions(conn, scope, work_item.number)
-      assert [%{"count" => "Ran 1 time", "state" => "passed"}] = view["outside"]["workflows"]
+    test "the run of a process that a comment queues is in that process's lane, and the " <>
+           "stage keeps its states",
+         %{conn: conn, scope: scope} do
+      {work_item, _registered} = at_build_gate!(scope)
 
-      _lost = ended_copy!(queued, :lost)
+      starts_fixture(scope.workspace, [
+        %{"id" => "triage", "workflow" => "triage-review", "when" => %{"feedback" => "new"}}
+      ])
+
+      triage_id = start_id("triage")
+
+      triage =
+        scope.workspace
+        |> Processes.current()
+        |> Processes.processes()
+        |> Enum.find(&(&1["id"] == triage_id))
+
+      # Run another round on a comment queues it (`Apiary.Stages.comment_round/4`).
+      {:ok, queued} =
+        Repo.transact(fn -> Stages.queue_fact_run(reload(work_item), triage_id) end)
+
+      assert %DispatchRun{stage_id: @build, list_entry_id: ^triage_id} = queued
+      registered = claimed!(queued)
+      :ok = started!(registered, [1])
+      fix_row!(work_item, triage, queued, stage_workflow: "triage-review")
       view = executions(conn, scope, work_item.number)
-      assert [%{"count" => "Ran 2 times"}] = view["outside"]["workflows"]
+
+      assert [_deliver, %{"id" => ^triage_id, "stages" => [triage_card]}] = view["processes"]
+      assert triage_card["run"] == %{"place" => "now", "word" => "Now"}
+      assert %{"state" => "running", "runs" => [_triage_run]} = triage_card["states"]["0"]
+
+      refute "triage-review" in workflows(card(view, "Build"))
+      assert state(view, "Build", "review-changes") == "passed"
+      assert [_run] = entry(view, "Build", "review-changes")["runs"]
     end
 
     test "an entry with unless feedback stays in its stage", %{conn: conn, scope: scope} do
@@ -1249,10 +1323,9 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert "build-it" in workflows(card(view, "Build"))
       assert state(view, "Build", "build-it") == "running"
       refute "triage-review" in workflows(card(view, "Build"))
-      assert view["outside"] == nil
     end
 
-    test "a workflow standalone in one stage stays a step of another", %{
+    test "a workflow of the list that a stage runs stays a step of that stage", %{
       conn: conn,
       scope: scope
     } do
@@ -1262,7 +1335,6 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
 
       assert workflows(card(view, "Shape")) == ~w(triage-review)
       assert state(view, "Shape", "triage-review") == "passed"
-      assert view["outside"] == nil
     end
   end
 
@@ -1378,6 +1450,122 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert card(view, "Verify")["gate"] == "Gate: #{name} approves"
       refute card(view, "Verify")["label"] =~ "a former member"
     end
+
+    test "in a v2 file, draws the stages of its processes and names the member",
+         %{conn: conn, scope: scope} do
+      process!(scope,
+        verify_gate: %{"kind" => "person", "approvers" => %{"members" => [scope.user.id]}}
+      )
+
+      {work_item, _run, _registered} = in_build!(scope)
+      fix_process_fixture(scope.workspace)
+      view = executions(conn, scope, work_item.number)
+
+      name = ApiaryWeb.People.short(ApiaryWeb.People.email(scope.user))
+      assert card(view, "Build")["run"]["place"] == "now"
+      assert card(view, "Verify")["gate"] == "Gate: #{name} approves"
+
+      # Fix failed checks never started on it: no lanes.
+      assert view["processes"] == nil
+    end
+  end
+
+  describe "a work item in two processes" do
+    test "has a lane for each, the take-in process's first, each with its stages and states",
+         %{conn: conn, scope: scope} do
+      {work_item, _registered} = at_build_gate!(scope)
+      %{"id" => fix_id} = fix = fix_process_fixture(scope.workspace)
+
+      # A member starts Fix failed checks: a run of the list for that process, at Build.
+      {:ok, _work_item} =
+        Stages.member_start(scope, reload(work_item), fix_id, expect_stage: @build)
+
+      start = newest_run(reload(work_item))
+      assert %DispatchRun{stage_id: @build, list_entry_id: ^fix_id} = start
+      registered = claimed!(start)
+      :ok = started!(registered, [1])
+      row = fix_row!(work_item, fix, start)
+      view = executions(conn, scope, work_item.number)
+
+      assert [
+               %{"number" => 1, "name" => "Deliver", "column" => true} = deliver,
+               %{
+                 "id" => ^fix_id,
+                 "number" => 2,
+                 "name" => "Fix failed checks",
+                 "column" => true,
+                 "stages" => [%{"name" => "Fix"} = fix_card]
+               }
+             ] = view["processes"]
+
+      # Deliver frames the stages, with their states, as alone.
+      refute Map.has_key?(deliver, "stages")
+      assert Enum.map(view["stages"], & &1["name"]) == ~w(Explore Shape Build Verify Release)
+      assert card(view, "Build")["run"] == %{"place" => "now", "word" => "Now"}
+      assert state(view, "Build", "review-changes") == "passed"
+      refute "fix-checks" in workflows(card(view, "Build"))
+
+      # Fix is at its one stage, its start runs its workflow.
+      assert fix_card["run"] == %{"place" => "now", "word" => "Now"}
+
+      assert %{"state" => "running", "current" => true, "runs" => [%{"label" => label}]} =
+               fix_card["states"]["0"]
+
+      assert label == "Run #{registered.number} · round 1"
+
+      # Once the process ended, its stage keeps its state with no Now.
+      :ok = verdict!(start, "passed")
+      :ok = exited!(start, registered)
+
+      start
+      |> Repo.reload!()
+      |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+      |> Repo.update!()
+
+      row |> Ecto.Changeset.change(ended_at: DateTime.utc_now()) |> Repo.update!()
+      view = executions(conn, scope, work_item.number)
+
+      assert [_deliver, %{"stages" => [fix_card]}] = view["processes"]
+      assert fix_card["run"] == %{"place" => "before", "word" => nil}
+      assert %{"state" => "passed", "current" => false} = fix_card["states"]["0"]
+    end
+  end
+
+  describe "a process the file no longer has" do
+    test "keeps its lane after the file's, as the version of its start had it",
+         %{conn: conn, scope: scope} do
+      {work_item, _registered} = at_build_gate!(scope)
+      %{"id" => fix_id} = fix = fix_process_fixture(scope.workspace)
+
+      {:ok, _work_item} =
+        Stages.member_start(scope, reload(work_item), fix_id, expect_stage: @build)
+
+      start = newest_run(reload(work_item))
+      registered = claimed!(start)
+      :ok = started!(registered, [1])
+      fix_row!(work_item, fix, start)
+
+      version = Processes.current(scope.workspace)
+      processes = Enum.reject(version.document["processes"], &(&1["id"] == fix_id))
+
+      {:ok, _version} =
+        Processes.save(scope, scope.workspace, %{version.document | "processes" => processes})
+
+      view = executions(conn, scope, work_item.number)
+
+      assert [
+               %{"number" => 1, "name" => "Deliver"},
+               %{
+                 "id" => ^fix_id,
+                 "number" => 2,
+                 "name" => "Fix failed checks",
+                 "stages" => [card]
+               }
+             ] = view["processes"]
+
+      assert card["run"] == %{"place" => "now", "word" => "Now"}
+      assert %{"state" => "running", "runs" => [_run]} = card["states"]["0"]
+    end
   end
 
   describe "an earlier take in" do
@@ -1404,7 +1592,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         "verdict",
         %{"verdict" => "escalate", "points" => [%{"text" => "Ask.", "action" => "run_again"}]},
         stage_id: run.stage_id
@@ -1554,8 +1742,9 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
         refute entry["current"]
       end
 
+      # The move's note is feedback: triage-review shows in Build, not reached yet.
       assert workflows(card(view, "Build")) ==
-               ~w(plan-the-build write-acceptance-checks implement-changes review-changes)
+               ~w(triage-review plan-the-build write-acceptance-checks implement-changes review-changes)
 
       # A click still lists the earlier runs.
       assert [%{"label" => label, "state" => "passed"}] =
@@ -1584,8 +1773,8 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
     end
   end
 
-  describe "a standalone workflow and an entry of the same workflow" do
-    test "the entry keeps its runs, and the box has none", %{conn: conn, scope: scope} do
+  describe "a feedback entry and another entry of the same workflow" do
+    test "the entry keeps its runs", %{conn: conn, scope: scope} do
       process!(scope, build_first: %{"workflow" => "triage-review"})
       {work_item, run, _registered} = in_build!(scope)
 
@@ -1596,8 +1785,6 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert %{"state" => "running", "current" => true} =
                entry(view, "Build", "triage-review")
 
-      assert view["outside"] == nil
-
       :ok = verdict!(run, "passed")
       {:session, %{workflow: "plan-the-build"}} = report!(run, 1)
 
@@ -1605,8 +1792,6 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
 
       assert %{"state" => "passed", "runs" => [%{"state" => "passed"}]} =
                entry(view, "Build", "triage-review")
-
-      assert view["outside"] == nil
     end
   end
 
@@ -1980,10 +2165,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
           set: [run_id: nil]
         )
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_state: :waiting_answers]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_state: :waiting_answers)
 
       view = executions(conn, scope, work_item.number)
 

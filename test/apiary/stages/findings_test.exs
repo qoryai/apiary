@@ -100,7 +100,7 @@ defmodule Apiary.Stages.FindingsTest do
     work_item
   end
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   # The end of a run that raises `findings`, each `{stage_id, severity, point}`, then pushes
   # the verdict `verdict` (nil for none), as `Apiary.StagesFixtures.end_run!/3` takes it.
@@ -133,7 +133,7 @@ defmodule Apiary.Stages.FindingsTest do
 
   defp post(run, run_id, events) do
     Findings.post(
-      Repo.get!(WorkItem, run.work_item_id),
+      Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
       %{run_id: run_id, dispatch_run_id: run.id},
       %{bases: [], events: events}
     )
@@ -163,7 +163,7 @@ defmodule Apiary.Stages.FindingsTest do
 
     Stages.Artifacts.push_json(
       {:run, run},
-      Repo.get!(WorkItem, run.work_item_id),
+      Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
       "verdict",
       document,
       stage_id: run.stage_id

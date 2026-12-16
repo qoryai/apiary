@@ -476,6 +476,23 @@ signed request (`ApiaryWeb.Contract.SignedRequest`). `pool_key` also has the
 dispatch actions, `dispatch.claim`, `dispatch.dispatched`
 and `dispatch.release`, of the feature `factory`.
 
+`adapter_key` alone has `work_item_event.report`, of the feature `factory`, for an
+adapter's `POST /v1/work-item-events`. `Apiary.Facts.report/2` asks it of the adapter, from
+the key alone, before it looks up a change request, a work item or a collection, so a key
+without it gets `403` `forbidden` whatever the event is about. An event is kept as a record
+of its subject and writes no audit entry.
+
+`adapter_key` alone has `changes_seen.post` too, of the feature `factory`, for an adapter's
+`POST /v1/changes-seen`. `Apiary.ChangeRequests.Seen.post/2` asks it of the adapter, from the
+key alone, before it looks up a collection. The change requests are kept as they are and
+write no audit entry.
+
+Owners, admins and members have `work_item.link_change`, of the feature `factory`, to link a
+change request to a live work item of their workspace and to remove a link.
+`Apiary.ChangeRequests.Links` asks it of the work item, and each act writes one audit entry,
+about the work item. A change request of a collection that the workspace does not have is
+answered as one that Qory Apiary does not hold.
+
 `access_key` alone has `secret.seal` and `run_credential.issue`, both of `factory`, for a
 gateway's secrets request:
 

@@ -505,6 +505,36 @@ defmodule Apiary.Adapters.SyncTest do
       end
     end
 
+    test "stores whether the keys of the adapter's source are unique at each start, on an adapter alone",
+         %{scope: scope, adapter: adapter, key_scope: key_scope} do
+      # Before its first start, and for a description with no `keys_unique`: false.
+      assert reload(adapter).keys_unique == false
+      assert {:ok, declared} = Adapters.declare(key_scope, declaration())
+      assert declared.keys_unique == false
+
+      unique = read_description("example-source-keys-unique.json")
+      assert {:ok, declared} = Adapters.declare(key_scope, %{declaration() | description: unique})
+      assert declared.keys_unique == true
+      assert reload(adapter).keys_unique == true
+
+      # The next start replaces it.
+      not_unique = read_description("example-source-keys-not-unique.json")
+
+      assert {:ok, _} =
+               Adapters.declare(key_scope, %{declaration() | description: not_unique})
+
+      assert reload(adapter).keys_unique == false
+
+      # Only an adapter has true (`nodes_keys_unique_check`).
+      for other <- [pool_fixture(scope), node_fixture(scope)] do
+        assert reload(other).keys_unique == false
+
+        assert_raise Postgrex.Error, ~r/nodes_keys_unique_check/, fn ->
+          Repo.update_all(from(n in Node, where: n.id == ^other.id), set: [keys_unique: true])
+        end
+      end
+    end
+
     test "stores the change kinds of the adapter's source at each start, on an adapter alone",
          %{scope: scope, adapter: adapter, key_scope: key_scope} do
       assert reload(adapter).change_kinds == nil
@@ -587,6 +617,115 @@ defmodule Apiary.Adapters.SyncTest do
 
       assert_raise Postgrex.Error, ~r/nodes_applied_titles_check/, fn ->
         Repo.query!("UPDATE nodes SET applied_titles = '[]'::jsonb WHERE id = $1", [
+          Ecto.UUID.dump!(adapter.id)
+        ])
+      end
+    end
+
+    test "stores only the change nouns of the contract's form, and logs what it drops",
+         %{adapter: adapter, key_scope: key_scope} do
+      pull = %{"one" => "pull request", "other" => "pull requests"}
+
+      # The description as parsed, with `change_nouns` put in after the parse, so the guard
+      # is what checks them, whatever the parse says of them.
+      described = read_description("example-source-change-kinds.json")
+
+      declare = fn nouns ->
+        description =
+          update_in(described.document, &put_in(&1, ["roles", "source", "change_nouns"], nouns))
+
+        log =
+          capture_log(fn ->
+            assert {:ok, _declared} =
+                     Adapters.declare(key_scope, %{declaration() | description: description})
+          end)
+
+        {reload(adapter).change_nouns, log}
+      end
+
+      # A value that is not an object of 1 to 16 kinds: none stored, the start goes on.
+      many = Map.new(1..17, &{"kind-#{&1}", pull})
+
+      for nouns <- [[pull], "pull request", %{}, many] do
+        assert {nil, log} = declare.(nouns)
+        assert log =~ "Stored no change_nouns for adapter"
+      end
+
+      # An entry that breaks a rule is dropped; the well-formed ones are stored.
+      for bad <- [
+            %{"one" => String.duplicate("a", 33), "other" => "replies"},
+            %{"one" => "Reply", "other" => "replies"},
+            %{"one" => "reply  case", "other" => "replies"},
+            %{"one" => "-reply", "other" => "replies"},
+            %{"one" => "work item", "other" => "replies"},
+            %{"one" => "reply"},
+            %{"one" => 1, "other" => "replies"},
+            "reply"
+          ] do
+        assert {%{"pull-request" => ^pull}, log} =
+                 declare.(%{"pull-request" => pull, "reply" => bad})
+
+        assert log =~ ~s(Stored no change_nouns for the kinds ["reply"])
+      end
+
+      # A kind that change_kinds does not list, or not of the kind's form, is dropped too.
+      for kind <- ["summary", "Pull-Request", String.duplicate("a", 65)] do
+        assert {%{"pull-request" => ^pull}, log} =
+                 declare.(%{"pull-request" => pull, kind => pull})
+
+        assert log =~ "Stored no change_nouns for the kinds"
+      end
+
+      # Every entry dropped: none stored. A member beside one and other is not stored.
+      assert {nil, _log} = declare.(%{"summary" => pull})
+
+      assert {%{"reply" => %{"one" => "reply", "other" => "replies"}}, log} =
+               declare.(%{"reply" => %{"one" => "reply", "other" => "replies", "note" => "x"}})
+
+      refute log =~ "change_nouns"
+    end
+
+    test "stores the change nouns of the adapter's source at each start, on an adapter alone",
+         %{scope: scope, adapter: adapter, key_scope: key_scope} do
+      assert reload(adapter).change_nouns == nil
+
+      # A description with no `change_nouns`: nil.
+      assert {:ok, declared} = Adapters.declare(key_scope, declaration())
+      assert declared.change_nouns == nil
+
+      # A description with nouns for a kind, whose must_understand lists them, is read, and
+      # they are stored as the description has them.
+      nouns = %{"pull-request" => %{"one" => "pull request", "other" => "pull requests"}}
+
+      naming =
+        "example-source-change-kinds.json"
+        |> contract_description()
+        |> put_in(["roles", "source", "change_nouns"], nouns)
+        |> Map.put("must_understand", [
+          "/roles/source/change_nouns",
+          "/roles/source/change_nouns/pull-request",
+          "/roles/source/change_nouns/pull-request/one",
+          "/roles/source/change_nouns/pull-request/other"
+        ])
+        |> read_description()
+
+      assert {:ok, declared} = Adapters.declare(key_scope, %{declaration() | description: naming})
+      assert declared.change_nouns == nouns
+      assert reload(adapter).change_nouns == nouns
+
+      # The next start replaces them.
+      assert {:ok, _} = Adapters.declare(key_scope, declaration())
+      assert reload(adapter).change_nouns == nil
+
+      # Only an adapter has them, as an object (`nodes_change_nouns_check`).
+      for other <- [pool_fixture(scope), node_fixture(scope)] do
+        assert_raise Postgrex.Error, ~r/nodes_change_nouns_check/, fn ->
+          Repo.update_all(from(n in Node, where: n.id == ^other.id), set: [change_nouns: nouns])
+        end
+      end
+
+      assert_raise Postgrex.Error, ~r/nodes_change_nouns_check/, fn ->
+        Repo.query!("UPDATE nodes SET change_nouns = '[]'::jsonb WHERE id = $1", [
           Ecto.UUID.dump!(adapter.id)
         ])
       end

@@ -1,5 +1,5 @@
 defmodule ApiaryWeb.Contract.AdapterFeatureOffTest do
-  # Eight of an adapter's signed POST routes where the feature is off, by their paths and by
+  # Ten of an adapter's signed POST routes where the feature is off, by their paths and by
   # paths with a character escaped, which the router decodes: an unsigned request is
   # answered exactly as a path the router does not know, whatever its body, as its body is
   # parsed as any request's is (`ApiaryWeb.Contract.RawBody`) and its route is found as the
@@ -27,7 +27,9 @@ defmodule ApiaryWeb.Contract.AdapterFeatureOffTest do
     "/v1/grants",
     "/v1/grants/end",
     "/v1/work-items/changes/failed",
-    "/v1/work-items/changes/submitted"
+    "/v1/work-items/changes/submitted",
+    "/v1/work-item-events",
+    "/v1/changes-seen"
   ]
   # The same routes, a character of each escaped, as the router decodes them, with the
   # route each names.
@@ -44,7 +46,9 @@ defmodule ApiaryWeb.Contract.AdapterFeatureOffTest do
     {"/v1/grants/%65nd", "/v1/grants/end"},
     {"/v1/work-items/changes/%66ailed", "/v1/work-items/changes/failed"},
     {"/v1/work%2Ditems/changes/failed", "/v1/work-items/changes/failed"},
-    {"/v1/work-items/changes/%73ubmitted", "/v1/work-items/changes/submitted"}
+    {"/v1/work-items/changes/%73ubmitted", "/v1/work-items/changes/submitted"},
+    {"/v1/work-item%2Devents", "/v1/work-item-events"},
+    {"/v1/changes%2Dseen", "/v1/changes-seen"}
   ]
   # Paths the router does not know, of two segments, of three and of four.
   @unknown_two "/v1/source-unknown"

@@ -5,7 +5,10 @@ defmodule Mix.Tasks.ApiaryPro.Notices do
   Writes `THIRD_PARTY_NOTICES`, which the image carries beside the release: Qory Apiary's
   notice and licence, which the Apache License 2.0 asks a redistribution to carry, then,
   for every package of `mix.lock`, its name, version and licences, with the licence and
-  notice files the package ships.
+  notice files the package ships, then every folder under `assets/vendor` that holds a
+  licence file (`LICENSE`, `LICENSE-d3`, `LICENSE-classcat.md`), with those files. The
+  bundled JavaScript and CSS drop the comments that carry a vendored library's notice, so
+  the notices carry its licence files; `assets/vendor/README.md` names each library.
 
       mix apiary_pro.notices                  # writes THIRD_PARTY_NOTICES
       mix apiary_pro.notices --output PATH
@@ -19,6 +22,9 @@ defmodule Mix.Tasks.ApiaryPro.Notices do
   use Mix.Task
 
   @licence_file ~r/^(licen[cs]e|copying|notice)(\.(md|txt))?$/i
+  # A vendored folder may carry the licence of each library bundled into its file, named after
+  # the library: `LICENSE-zustand`.
+  @vendored_licence_file ~r/^(licen[cs]e|copying|notice)(-[\w.-]+|\.(md|txt))?$/i
   @rule String.duplicate("=", 80)
 
   @impl Mix.Task
@@ -31,7 +37,7 @@ defmodule Mix.Tasks.ApiaryPro.Notices do
 
   @doc """
   notices/0 is the text of the notices: Qory Apiary's notice and licence, then every package
-  of the project's lock, by name.
+  of the project's lock, by name, then the vendored folders (`vendored/1`).
   """
   @spec notices() :: String.t()
   def notices do
@@ -48,11 +54,30 @@ defmodule Mix.Tasks.ApiaryPro.Notices do
     Enum.join(
       [
         "Third-party notices\n\nQory Apiary carries the software below, each under its " <>
-          "licence: Qory Apiary itself,\nand the packages it is built with.\n"
-        | [core | packages]
+          "licence: Qory Apiary itself,\nthe packages it is built with, and the browser " <>
+          "code it vendors.\n"
+        | [core | packages] ++ vendored(Path.join(File.cwd!(), "assets/vendor"))
       ],
       "\n"
     )
+  end
+
+  @doc """
+  vendored/1 is an entry for every folder under `root`, at any depth, that holds a licence
+  file, by its path under `root`: the folder's licence files, each under its name. A new
+  vendored library needs only its licence file in its folder.
+  """
+  @spec vendored(Path.t()) :: [String.t()]
+  def vendored(root) do
+    Path.join(root, "**")
+    |> Path.wildcard()
+    |> Enum.filter(&(File.regular?(&1) and Path.basename(&1) =~ @vendored_licence_file))
+    |> Enum.group_by(&Path.dirname/1)
+    |> Enum.sort()
+    |> Enum.map(fn {dir, paths} ->
+      texts = for path <- Enum.sort(paths), do: Path.basename(path) <> "\n\n" <> File.read!(path)
+      entry("#{Path.relative_to(dir, root)} (vendored in assets/vendor)", [], texts)
+    end)
   end
 
   # The lock as Mix writes it, a map of quoted atoms, read without the warnings its quotes

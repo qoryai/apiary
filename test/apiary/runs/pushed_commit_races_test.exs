@@ -74,7 +74,16 @@ defmodule Apiary.Runs.PushedCommitRacesTest do
     %{work_item: work_item, run: run}
   end
 
-  defp report(commit, path \\ "acme/shop"), do: [%{system: "forge", path: path, commit: commit}]
+  defp report(commit, path \\ "acme/shop"),
+    do: [
+      %{
+        system: "forge",
+        path: path,
+        collection: "R_1001",
+        write_path: "qory/wi_8kx2mq4vt9a3b7c1",
+        commit: commit
+      }
+    ]
 
   defp rows(run) do
     Repo.all(

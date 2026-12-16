@@ -3,7 +3,8 @@ defmodule Apiary.Stages.SessionDraftMigrationTest do
   # inside the test's transaction, which rolls it all back: up adds `draft_version`, `base`
   # and `base_version` to `shared_run_sessions` and lets the row of the answer before the
   # first session have `sequence` 0 and `forager_session` 0, together only; down deletes
-  # that row and takes the columns away. It changes `shared_run_sessions` under every
+  # that row, and the rows of a run of a stage without `shared_run`, and takes the columns
+  # away. It changes `shared_run_sessions` under every
   # other test, so this is not async.
   use Apiary.DataCase, async: false
 
@@ -34,6 +35,16 @@ defmodule Apiary.Stages.SessionDraftMigrationTest do
 
   @options [log: false, migration_lock: false]
 
+  @stage %{
+    "id" => "st_6ns22c4pav",
+    "name" => "Build",
+    "sequence" => [%{"workflow" => "plan-the-build"}, %{"workflow" => "implement-changes"}],
+    "inputs" => [],
+    "outputs" => [],
+    "gate" => %{"kind" => "person", "approvers" => "members"},
+    "shared_run" => true
+  }
+
   defp down!, do: assert(:ok = Ecto.Migrator.down(Repo, @version, @migration, @options))
   defp up!, do: assert(:ok = Ecto.Migrator.up(Repo, @version, @migration, @options))
 
@@ -58,17 +69,7 @@ defmodule Apiary.Stages.SessionDraftMigrationTest do
   setup do
     %{scope: scope} = sign_up_fixture()
 
-    stage = %{
-      "id" => "st_6ns22c4pav",
-      "name" => "Build",
-      "sequence" => [%{"workflow" => "plan-the-build"}, %{"workflow" => "implement-changes"}],
-      "inputs" => [],
-      "outputs" => [],
-      "gate" => %{"kind" => "person", "approvers" => "members"},
-      "shared_run" => true
-    }
-
-    document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => [stage]}
+    document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => [@stage]}
     {:ok, _version} = Processes.save(scope, scope.workspace, document)
     run = scope |> taken_in_fixture() |> newest_run()
     {:ok, :ok} = Repo.transact(fn -> {:ok, Stages.claim_sessions!(run, %{})} end)
@@ -76,7 +77,7 @@ defmodule Apiary.Stages.SessionDraftMigrationTest do
     assert {:session, %{session: 1}} =
              Stages.next_session(run, %{session: 0, state: nil, reason: nil, base: "current"})
 
-    %{run: run}
+    %{run: run, scope: scope}
   end
 
   test "up lets 0 in for the answer's row alone, and keeps a base of the three", %{run: run} do
@@ -100,8 +101,35 @@ defmodule Apiary.Stages.SessionDraftMigrationTest do
   test "down deletes the answer's row and the columns, and up brings the columns back", %{
     run: run
   } do
+    # A run of a stage without `shared_run`, with the row its claim kept, in another
+    # workspace: a save here would move the waiting run to the new version.
+    %{scope: scope} = sign_up_fixture()
+
+    document = %{
+      "schema" => "qory.process/v1",
+      "machine" => "default",
+      "stages" => [Map.delete(@stage, "shared_run")]
+    }
+
+    {:ok, _version} = Processes.save(scope, scope.workspace, document)
+    other = scope |> taken_in_fixture() |> newest_run()
+    refute other.process_version_id == run.process_version_id
+
+    Repo.insert!(%Session{
+      organisation_id: other.organisation_id,
+      workspace_id: other.workspace_id,
+      dispatch_run_id: other.id,
+      sequence: 1,
+      stage_entry: 0,
+      round: 1,
+      workflow: other.workflow
+    })
+
+    assert sequences(other) == [{1, nil}]
+
     down!()
     assert sequences(run) == [{1, nil}]
+    assert sequences(other) == []
     refused(~r/shared_run_sessions_sequence_check/, fn -> update!(1, "sequence = 0", run) end)
     refused(~r/column "base" of relation/, fn -> update!(1, "base = 'merged'", run) end)
 

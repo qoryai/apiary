@@ -2384,9 +2384,8 @@ defmodule Apiary.Harnesses.WalkTest do
 
         assert rule == %{
                  "message" =>
-                   "write the ref %{ref} as HEAD, a branch or tag name, refs/heads/<name>, " <>
-                     "refs/tags/<name> or a full commit id: people without write access can " <>
-                     "change other refs, such as a pull request's",
+                   "write the ref %{ref} as HEAD, a version name, refs/heads/<name>, " <>
+                     "refs/tags/<name> or a full version id",
                  "values" => %{"ref" => ref}
                }
 
@@ -2434,9 +2433,8 @@ defmodule Apiary.Harnesses.WalkTest do
 
       assert rule == %{
                "message" =>
-                 "write the ref as HEAD, a branch or tag name, refs/heads/<name>, " <>
-                   "refs/tags/<name> or a full commit id: people without write access can " <>
-                   "change other refs, such as a pull request's",
+                 "write the ref as HEAD, a version name, refs/heads/<name>, " <>
+                   "refs/tags/<name> or a full version id",
                "values" => %{}
              }
     end
@@ -2936,7 +2934,9 @@ defmodule Apiary.Harnesses.WalkTest do
       run = queued(ctx)
 
       work_item =
-        Repo.get!(Apiary.WorkItems.WorkItem, Repo.get!(DispatchRun, run.id).work_item_id)
+        Apiary.Stages.at_row(
+          Repo.get!(Apiary.WorkItems.WorkItem, Repo.get!(DispatchRun, run.id).work_item_id)
+        )
 
       serve([ctx.run],
         covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
@@ -3229,7 +3229,7 @@ defmodule Apiary.Harnesses.WalkTest do
       assert :ok = job(run)
 
       assert %Apiary.WorkItems.WorkItem{stage_state: :escalated} =
-               Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id)
+               Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id))
 
       assert %Apiary.Stages.Escalation{cause: :run_stopped, points: [point]} =
                Repo.get_by!(Apiary.Stages.Escalation, work_item_id: run.work_item_id)
@@ -3253,7 +3253,7 @@ defmodule Apiary.Harnesses.WalkTest do
          ctx do
       setting(ctx.scope, @setting)
       run = queued(ctx)
-      work_item = Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id)
+      work_item = Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id))
       asked_run = Apiary.StagesFixtures.asked_before!(run)
       path = Apiary.StagesFixtures.unreadable_questions!(ctx.scope, work_item, asked_run)
 
@@ -3268,14 +3268,14 @@ defmodule Apiary.Harnesses.WalkTest do
                Repo.get!(DispatchRun, run.id)
 
       assert %Apiary.WorkItems.WorkItem{stage_state: :running} =
-               Repo.get!(Apiary.WorkItems.WorkItem, work_item.id)
+               Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, work_item.id))
 
       File.rename!(path <> ".away", path)
       assert {[_], nil} = Apiary.Stages.sweep(Dispatches.now(), nil)
 
       # Open questions come before a run that stopped.
       assert %Apiary.WorkItems.WorkItem{stage_state: :waiting_answers} =
-               Repo.get!(Apiary.WorkItems.WorkItem, work_item.id)
+               Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, work_item.id))
     end
 
     test "a refusal fails the walk on the first attempt and ends the run harness_unresolved",
@@ -3595,6 +3595,7 @@ defmodule Apiary.Harnesses.WalkTest do
       work_item =
         Apiary.WorkItems.WorkItem
         |> Repo.get!(run.work_item_id)
+        |> Apiary.Stages.at_row()
         |> Apiary.StagesFixtures.end_run!(understood_result())
 
       Enum.any?(Apiary.Artifacts.list(work_item), &(&1.type == "proposal")) and
@@ -3683,7 +3684,7 @@ defmodule Apiary.Harnesses.WalkTest do
       assert {:ok, nil} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
 
       assert %Apiary.WorkItems.WorkItem{stage_state: :waiting_workflow} =
-               Repo.reload!(work_item)
+               Apiary.Stages.at_row(Repo.reload!(work_item))
     end
 
     test "a row of its workflow lowers it", ctx do

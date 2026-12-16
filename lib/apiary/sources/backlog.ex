@@ -54,7 +54,7 @@ defmodule Apiary.Sources.Backlog do
   @moduledoc false
 
   import Ecto.Query, warn: false
-  import Apiary.WorkItems.Finished, only: [finished: 2]
+  import Apiary.WorkItems.Finished, only: [finished: 3]
 
   alias Apiary.{Access, Adapters, Organisations, Repo}
   alias Apiary.Accounts.{Scope, User}
@@ -64,7 +64,7 @@ defmodule Apiary.Sources.Backlog do
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.Filters
   alias Apiary.Sources.{Comment, Item, Topic}
-  alias Apiary.WorkItems.{WorkItem, WorkItemEvent}
+  alias Apiary.WorkItems.{WorkItem, WorkItemEvent, WorkItemProcess}
   alias ApiaryWeb.People
 
   # The rows a page holds; the characters a search or a name search holds at most, a
@@ -529,6 +529,9 @@ defmodule Apiary.Sources.Backlog do
       on:
         w.organisation_id == i.organisation_id and w.adapter_id == i.adapter_id and
           w.external_ref == i.external_ref,
+      left_join: p in WorkItemProcess,
+      as: :work_item_place,
+      on: p.id == w.taken_in_work_item_process_id,
       where:
         i.organisation_id == ^organisation_id and c.workspace_id == ^workspace_id and
           c.backlog and c.items and n.items and is_nil(c.ended_at) and k.state == :connected and
@@ -541,17 +544,17 @@ defmodule Apiary.Sources.Backlog do
     do:
       where(
         query,
-        [item: i, work_item: w],
+        [item: i, work_item: w, work_item_place: p],
         i.state == :open and (is_nil(w.id) or w.state in [:undone, :closed]) and
-          not finished(w, i)
+          not finished(w, p, i)
       )
 
   defp view(query, :taken),
     do:
       where(
         query,
-        [item: i, work_item: w],
-        i.state == :open and (w.state == :exploring or finished(w, i))
+        [item: i, work_item: w, work_item_place: p],
+        i.state == :open and (w.state == :exploring or finished(w, p, i))
       )
 
   defp view(query, :all), do: query
@@ -796,10 +799,10 @@ defmodule Apiary.Sources.Backlog do
   # How many tickets of the query each view holds, and in all, by one grouped query.
   defp counts(query) do
     query
-    |> group_by([item: i, work_item: w], [i.state, w.state, finished(w, i)])
+    |> group_by([item: i, work_item: w, work_item_place: p], [i.state, w.state, finished(w, p, i)])
     |> select(
-      [item: i, work_item: w],
-      {i.state, w.state, finished(w, i), count(i.id)}
+      [item: i, work_item: w, work_item_place: p],
+      {i.state, w.state, finished(w, p, i), count(i.id)}
     )
     |> Repo.all()
     |> Enum.reduce(@no_counts, fn {state, work_item_state, finished, n}, counts ->
@@ -830,35 +833,45 @@ defmodule Apiary.Sources.Backlog do
       as: :work_item_workspace,
       on: s.id == w.workspace_id and s.organisation_id == w.organisation_id
     )
-    |> select([item: i, collection: c, adapter: n, work_item: w, work_item_workspace: s], %{
-      id: i.public_id,
-      key: i.key,
-      title: i.title,
-      url: i.url,
-      repository: c.title,
-      repository_id: c.id,
-      integration_name: coalesce(n.title, n.name),
-      integration_id: n.public_id,
-      integration_comments: n.comments,
-      filed_by_name: i.filed_by_name,
-      filed_by_kind: i.filed_by_kind,
-      labels: i.labels,
-      comment_count: i.comment_count,
-      source_created_at: i.source_created_at,
-      source_updated_at: i.source_updated_at,
-      state: i.state,
-      state_reason: i.state_reason,
-      work_item_id: w.id,
-      work_item_here: w.workspace_id == ^workspace.id,
-      work_item_number: w.number,
-      work_item_state: w.state,
-      work_item_finished: finished(w, i),
-      work_item_workspace: s.name,
-      work_item_workspace_slug: s.slug,
-      work_item_workspace_id: s.id,
-      path: ^path,
-      organisation_path: ^("/" <> organisation.slug <> "/")
-    })
+    |> select(
+      [
+        item: i,
+        collection: c,
+        adapter: n,
+        work_item: w,
+        work_item_place: p,
+        work_item_workspace: s
+      ],
+      %{
+        id: i.public_id,
+        key: i.key,
+        title: i.title,
+        url: i.url,
+        repository: c.title,
+        repository_id: c.id,
+        integration_name: coalesce(n.title, n.name),
+        integration_id: n.public_id,
+        integration_comments: n.comments,
+        filed_by_name: i.filed_by_name,
+        filed_by_kind: i.filed_by_kind,
+        labels: i.labels,
+        comment_count: i.comment_count,
+        source_created_at: i.source_created_at,
+        source_updated_at: i.source_updated_at,
+        state: i.state,
+        state_reason: i.state_reason,
+        work_item_id: w.id,
+        work_item_here: w.workspace_id == ^workspace.id,
+        work_item_number: w.number,
+        work_item_state: w.state,
+        work_item_finished: finished(w, p, i),
+        work_item_workspace: s.name,
+        work_item_workspace_slug: s.slug,
+        work_item_workspace_id: s.id,
+        path: ^path,
+        organisation_path: ^("/" <> organisation.slug <> "/")
+      }
+    )
   end
 
   # The rows as a page draws them, with the workspaces whose work items the person may

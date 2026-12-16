@@ -2,8 +2,9 @@ defmodule Apiary.Processes.WorkflowRenameMigrationTest do
   # The migration that gives the workflows of the software stack their new ids, run down
   # and up inside the test's transaction, which rolls it all back. Each table it changes
   # gets a row with old ids; up writes the new ids, down the old ones again, and values
-  # that are not one of the 14 old ids stay as they are. It changes many tables under
-  # every other test, so this is not async.
+  # that are not one of the 14 old ids stay as they are. The later migration that drops
+  # the place columns of `work_items` runs down first. It changes many tables under every
+  # other test, so this is not async.
   use Apiary.DataCase, async: false
 
   # Running a migration down and up again while later ones are applied makes Ecto warn.
@@ -18,14 +19,25 @@ defmodule Apiary.Processes.WorkflowRenameMigrationTest do
   @version 20_261_212_130_000
   @migration Apiary.Repo.Migrations.RenameTheWorkflowsOfTheSoftwareStack
   @options [log: false, migration_lock: false]
+  @drop_version 20_261_220_120_000
+  @drop Apiary.Repo.Migrations.DropThePlaceColumnsOfAWorkItem
 
   setup_all do
-    if not Code.ensure_loaded?(@migration) do
+    for {version, migration, name} <- [
+          {@version, @migration, "rename_the_workflows_of_the_software_stack"},
+          {@drop_version, @drop, "drop_the_place_columns_of_a_work_item"}
+        ],
+        not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
-      |> Path.join("#{@version}_rename_the_workflows_of_the_software_stack.exs")
+      |> Path.join("#{version}_#{name}.exs")
       |> Code.require_file()
     end
 
+    :ok
+  end
+
+  setup do
+    assert :ok = Ecto.Migrator.down(Repo, @drop_version, @drop, @options)
     :ok
   end
 

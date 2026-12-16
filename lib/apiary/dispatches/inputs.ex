@@ -17,8 +17,9 @@ defmodule Apiary.Dispatches.Inputs do
   #     and continuations up to the run, from 1, with no maximum;
   #   - `ticket`: the ticket as the work item kept it when it was taken in, its ref, its
   #     address, its title and its collection's title, and as the ticket's row holds it now,
-  #     its text, who filed it and when (`Apiary.Sources.Item`). A test work item has no
-  #     ticket (`Apiary.WorkItems.WorkItem.test_changeset/2`), and its input none;
+  #     its text, who filed it and when (`Apiary.Sources.Item`). A test work item
+  #     (`Apiary.WorkItems.WorkItem.test_changeset/2`) and one taken in from a change
+  #     request have no ticket, and their input none;
   #   - `instruction`: the work item's first instruction, empty for none, or for a test
   #     work item the line the person typed, its title; who took it in and when. Who took
   #     it in is named by their account: the local part of its email address
@@ -26,7 +27,7 @@ defmodule Apiary.Dispatches.Inputs do
   #     account deleted. The words are data on the wire, never translated;
   #   - `comments`: the ticket's comments not deleted at their source, oldest first, each
   #     with its author as the source named them, when it was written there and its text;
-  #     none for a test work item.
+  #     none for a work item with no ticket.
   #     The names the source gave, who filed the ticket and who wrote each comment, are the
   #     integration contract's `person` names: 1 to 100 characters, which may hold a tab
   #     or a line break but never U+0000. Their columns already hold them to that
@@ -52,7 +53,7 @@ defmodule Apiary.Dispatches.Inputs do
   #   Every time is in UTC to the whole second, and every length is counted in code
   #   points, as the contract counts it. The answer is `{:ok, inputs}`, a
   #   `Jason.OrderedObject`, or `{:error, :ticket_gone}` when the ticket of a work item that
-  #   is no test is no longer kept, or `{:error, :inputs_invalid}` when a value breaks the
+  #   was taken in from one is no longer kept, or `{:error, :inputs_invalid}` when a value breaks the
   #   contract's rule for it and no input can be formed: an address that is not the
   #   contract's URL, an instruction or a name that holds a character the contract refuses,
   #   or is too long.
@@ -141,6 +142,7 @@ defmodule Apiary.Dispatches.Inputs do
   end
 
   defp ticket(%WorkItem{test: true, item_id: nil}), do: {:ok, nil}
+  defp ticket(%WorkItem{source_change_request_id: id}) when is_binary(id), do: {:ok, nil}
   defp ticket(%WorkItem{item_id: nil}), do: {:error, :ticket_gone}
 
   defp ticket(%WorkItem{item_id: item_id}) do
@@ -256,7 +258,7 @@ defmodule Apiary.Dispatches.Inputs do
     attempt - requeues
   end
 
-  # The ticket, left out for a test work item, which has none.
+  # The ticket, left out for a work item with none.
   defp ticket_entry(_work_item, nil), do: []
 
   defp ticket_entry(work_item, %Item{} = item) do

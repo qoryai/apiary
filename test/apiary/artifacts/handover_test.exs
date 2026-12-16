@@ -14,6 +14,8 @@ defmodule Apiary.Artifacts.HandoverTest do
   alias Apiary.Adapters.{Collection, Feed}
   alias Apiary.Artifacts.{Delivery, Handover, Version}
   alias Apiary.Audit.Entry
+  alias Apiary.ChangeRequests
+  alias Apiary.ChangeRequests.ChangeRequest, as: Row
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Nodes.Node
   alias Apiary.Runs.{Run, Target}
@@ -134,7 +136,7 @@ defmodule Apiary.Artifacts.HandoverTest do
       {:ok, _version} =
         Stages.Artifacts.push(
           {:run, run},
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "pull-request",
           [pull_request_file(content)],
           stage_id: @explore
@@ -189,8 +191,11 @@ defmodule Apiary.Artifacts.HandoverTest do
     reload(work_item)
   end
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   defp stored(version), do: Repo.get!(Version, version.id)
+
+  # The change request of `version`.
+  defp row(version), do: Repo.get!(Row, stored(version).change_request_id)
 
   defp versions(work_item) do
     for a <- Artifacts.list(work_item), a.type == "pull-request", v <- a.versions, do: v
@@ -224,6 +229,12 @@ defmodule Apiary.Artifacts.HandoverTest do
     version = Apiary.DeliveryFixtures.version_fixture(artifact, 1)
     collection = ctx.content["target"]["collection"]
 
+    row =
+      Apiary.DeliveryFixtures.change_request_fixture(work_item,
+        adapter_id: ctx.adapter.id,
+        collection: collection
+      )
+
     {:ok, seq} =
       Repo.transact(fn ->
         Feed.append(ctx.adapter, %{
@@ -246,7 +257,8 @@ defmodule Apiary.Artifacts.HandoverTest do
           delivery_collection_ref: collection,
           delivery_seq: seq,
           delivery_handed_over: true,
-          delivery_at: DateTime.utc_now()
+          delivery_at: DateTime.utc_now(),
+          change_request_id: row.id
         ]
       )
 
@@ -286,7 +298,7 @@ defmodule Apiary.Artifacts.HandoverTest do
     Repo.all(
       from e in Entry,
         where: e.action == "change_request.hand_over" and e.subject_id == ^work_item.id,
-        order_by: e.inserted_at,
+        order_by: [e.inserted_at, e.id],
         select: {e.actor_kind, e.details}
     )
   end
@@ -316,10 +328,7 @@ defmodule Apiary.Artifacts.HandoverTest do
     end
 
     test "is false for a work item with no stage", ctx do
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [stage_id: nil, stage_state: nil]
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id, stage_id: nil, stage_state: nil)
 
       assert Handover.handed_over?(ctx.work_item.id) == false
     end
@@ -783,7 +792,177 @@ defmodule Apiary.Artifacts.HandoverTest do
     end
   end
 
+  describe "the entry of a change request that was accepted or closed" do
+    for state <- [:accepted, :closed] do
+      test "is not written again after #{state}", ctx do
+        {work_item, version} = approved!(ctx)
+        settle!(ctx, version)
+        {:ok, _row} = ChangeRequests.finish(row(version), unquote(state), DateTime.utc_now())
+
+        work_item = move!(ctx, work_item, @explore)
+
+        assert [_first] = changes(ctx)
+        assert %{delivery: :delivered, delivery_handed_over: true} = stored(version)
+        assert handovers(work_item) == []
+      end
+    end
+
+    test "is written again at a reopen, with the fact the work item has by then", ctx do
+      {work_item, version} = approved!(ctx)
+      settle!(ctx, version)
+      {:ok, closed} = ChangeRequests.finish(row(version), :closed, DateTime.utc_now())
+
+      work_item = move!(ctx, work_item, @explore)
+      assert [_first] = changes(ctx)
+
+      assert {:ok, %Row{state: :open, ended_at: nil}} = ChangeRequests.reopen(closed)
+
+      assert [%{data: first}, %{data: copy}] = changes(ctx)
+      assert copy["change_request_id"] == version.public_id
+      assert copy["handed_over"] == false
+      assert copy["previous"] == %{"title" => first["title"], "address" => @created["address"]}
+      assert %{delivery: :sent, delivery_handed_over: false} = stored(version)
+
+      assert handovers(work_item) == [
+               {:instance, %{"handed_over" => false, "change_request_id" => version.public_id}}
+             ]
+    end
+
+    test "is written again when the adapter reports that the close ended", ctx do
+      {work_item, version} = approved!(ctx)
+      settle!(ctx, version)
+      %Row{adapter_id: adapter_id, collection: collection} = row(version)
+
+      {1, _rows} =
+        Repo.update_all(from(n in Node, where: n.id == ^adapter_id),
+          set: [event_kinds: [%{"kind" => "change.closed", "label" => "When it is closed"}]]
+        )
+
+      # The scope of a request under a key of the adapter (`Apiary.Facts.report/2`, which
+      # `POST /v1/work-item-events` calls).
+      adapter = Repo.get!(Node, adapter_id)
+
+      key_scope = %Apiary.Accounts.Scope{
+        access_key: %Apiary.AccessKeys.AccessKey{
+          node_id: adapter_id,
+          organisation_id: nil,
+          workspace_id: nil,
+          node: adapter
+        }
+      }
+
+      event = fn state, time ->
+        %{
+          time: time,
+          kind: "change.closed",
+          key: "3e2d1c0b9a8f",
+          state: state,
+          summary: "The change request was closed.",
+          subject: {:change_request, version.public_id, collection},
+          comment: nil,
+          url: nil
+        }
+      end
+
+      assert {:ok, :accepted} =
+               Apiary.Facts.report(key_scope, event.(:open, ~U[2026-12-01 09:30:00.000000Z]))
+
+      assert %Row{state: :closed} = row(version)
+      move!(ctx, work_item, @explore)
+      assert [_first] = changes(ctx)
+
+      assert {:ok, :accepted} =
+               Apiary.Facts.report(key_scope, event.(:cleared, ~U[2026-12-01 09:31:00.000000Z]))
+
+      assert %Row{state: :open, ended_at: nil} = row(version)
+      assert [_first, %{data: copy}] = changes(ctx)
+      assert copy["change_request_id"] == version.public_id
+      assert copy["handed_over"] == false
+      assert %{delivery: :sent, delivery_handed_over: false} = stored(version)
+    end
+
+    test "is not written at a reopen when the fact is what the entry said", ctx do
+      {work_item, version} = approved!(ctx)
+      settle!(ctx, version)
+      {:ok, closed} = ChangeRequests.finish(row(version), :closed, DateTime.utc_now())
+
+      assert {:ok, %Row{state: :open}} = ChangeRequests.reopen(closed)
+
+      assert [_first] = changes(ctx)
+      assert stored(version).delivery == :delivered
+      assert handovers(work_item) == []
+    end
+
+    test "is not written again for a version with no change request", ctx do
+      {work_item, version} = approved!(ctx)
+      settle!(ctx, version)
+
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^version.id),
+          set: [change_request_id: nil]
+        )
+
+      work_item = move!(ctx, work_item, @explore)
+
+      assert [_first] = changes(ctx)
+      assert %{delivery: :delivered, delivery_handed_over: true} = stored(version)
+      assert handovers(work_item) == []
+    end
+
+    test "is written per change request: the newest version of each open one", ctx do
+      {work_item, first} = approved!(ctx)
+      settle!(ctx, first)
+      {:ok, closed} = ChangeRequests.finish(row(first), :closed, DateTime.utc_now())
+      work_item = move!(ctx, work_item, @explore)
+
+      # The next version of the artifact opens another change request.
+      second = pushed_at_stage!(ctx, work_item)
+      assert row(second).id != closed.id
+      assert %{data: sent} = List.last(changes(ctx))
+      assert sent["handed_over"] == false
+      refute Map.has_key?(sent, "previous")
+      settle!(ctx, second)
+      assert length(changes(ctx)) == 2
+
+      # Open again, the first change request gets the fact it missed. The second already
+      # says it.
+      {:ok, _row} = ChangeRequests.reopen(closed)
+      assert [_first, _second, %{data: copy}] = changes(ctx)
+      assert {copy["change_request_id"], copy["handed_over"]} == {first.public_id, false}
+      settle!(ctx, first)
+
+      _work_item = move!(ctx, work_item, @review)
+
+      assert [_first, _second, _copy, %{data: one}, %{data: other}] = changes(ctx)
+      assert one["handed_over"] and other["handed_over"]
+
+      assert Enum.sort([one["change_request_id"], other["change_request_id"]]) ==
+               Enum.sort([first.public_id, second.public_id])
+    end
+  end
+
   describe "the entry not written again" do
+    test "where the change request is that the work item was taken in from", ctx do
+      {work_item, version} = approved!(ctx)
+      settle!(ctx, version)
+
+      source =
+        Apiary.DeliveryFixtures.seen_change_request_fixture(work_item.organisation_id,
+          adapter_id: ctx.adapter.id,
+          collection: ctx.content["target"]["collection"]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [source_change_request_id: source.id, item_id: nil, external_ref: nil]
+        )
+
+      _work_item = move!(ctx, reload(work_item), @explore)
+      assert length(changes(ctx)) == 1
+      assert stored(version).delivery == :delivered
+      assert handovers(work_item) == []
+    end
+
     test "for an artifact whose newest version is a withdrawal", ctx do
       {work_item, version} = approved!(ctx)
       assert %{delivery: :delivered, delivery_handed_over: true} = settle!(ctx, version)

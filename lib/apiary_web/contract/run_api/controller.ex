@@ -49,7 +49,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   #   5. for a withdrawal, a push with `withdraw` true: an unknown type as for a push, then
   #      `questions`, `review-comments`, `verdict` or `proposal`, the types Qory Apiary
   #      reads itself, a type with `withdrawable` false, and a type that the run's process
-  #      version or the work item's marks `deliver`, `422` `type_not_withdrawable`,
+  #      version or the work item's marks `deliver`, where a version of it is sent,
+  #      `422` `type_not_withdrawable`,
   #      then files with it `422` `withdrawal_with_files`, then what
   #      `Apiary.Artifacts.withdraw/4` returns under the work item's lock: a name whose
   #      newest version a person approved at a gate `422` `type_not_withdrawable`, a name
@@ -74,9 +75,10 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   require Logger
 
   alias Apiary.Artifacts.Format
-  alias Apiary.Dispatches.RunEnd
+  alias Apiary.Dispatches.{RunEnd, WritableChanges}
   alias Apiary.Findings
   alias Apiary.Findings.Finding
+  alias Apiary.Processes
   alias Apiary.PublicId
   alias Apiary.Runs.{PushedCommit, Target}
   alias ApiaryWeb.Contract.Configuration
@@ -120,8 +122,9 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     exception -> unavailable(conn, exception)
   end
 
-  # The findings of the run's work item on the run's target and the base of that target,
-  # of the work item's current take in.
+  # The findings of the run's work item on the run's target, and the bases of the run's
+  # folders (`Apiary.Dispatches.WritableChanges.places/2`), of the work item's current
+  # take in.
   def findings(conn, %{"run_id" => run_id}) do
     case run(conn, run_id) do
       {:ok, run} ->
@@ -132,8 +135,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
           200,
           Wire.findings(
             Findings.list(run.work_item, target_id),
-            Findings.bases(run.work_item, target_id),
-            stage_names(run)
+            Findings.bases(run.work_item, WritableChanges.places(run.dispatch_run, target_id))
           )
         )
 
@@ -254,27 +256,27 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   # not write, read here and again under the work item's lock
   # (`Apiary.Findings.post/3`); a cancel that a member requested does not refuse it. Then
   # the body (`413` `payload_too_large`, `400` `invalid_request` with the member in
-  # `names`), where a raise and a base are of the run's target and a raise's stage is the
-  # run's stage (with `message`); then, under the lock, another base than the one stored
-  # `409` `base_changed`, an id the work item does not have on that target `404`
-  # `not_found`, a repeat or a close of a finding that another stage owns `400`
-  # `invalid_request` with `message`, and a close of a finding that needs approval `400`
-  # `invalid_request` with the event's `kind` in `names`.
+  # `names`), where a raise and a base are of the run's target, a base with a name is that
+  # of the folder of a change request that the run's documents list (`findings_base/4`),
+  # and a raise's stage is the run's stage (with `message`); then, under the lock, another
+  # base than the one stored `409` `base_changed`, an id the work item does not have on
+  # that target `404` `not_found`, a repeat or a close of a finding that another stage owns
+  # `400` `invalid_request` with `message`, and a close of a finding that needs approval
+  # `400` `invalid_request` with the event's `kind` in `names`.
   def post_findings(conn, %{"run_id" => run_id}) do
     with {:ok, run} <- run(conn, run_id),
          :ok <- reporting(run),
          {:ok, body} <- FindingsBody.post(conn.assigns.raw_body),
-         names = stage_names(run),
          target_id = target_id(run),
-         stages = findings_stages(run, names),
-         {:ok, batch} <- findings_batch(body, target_id, target(run), stages),
+         stages = findings_stages(run),
+         {:ok, batch} <- findings_batch(body, target_id, run, stages),
          {:ok, %{created: created, open_blocking: counts}} <-
            Findings.post(
              run.work_item,
              %{run_id: run.run.id, dispatch_run_id: run.dispatch_run.id},
              batch
            ) do
-      answer(conn, 200, Wire.findings_posted(created, counts, names))
+      answer(conn, 200, Wire.findings_posted(created, counts))
     else
       {:error, reason} when reason in [:not_found, :run_ended] ->
         error(conn, 404, "not_found")
@@ -298,34 +300,70 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     exception -> unavailable(conn, exception)
   end
 
-  # The stages a batch is checked against: the id of each stage by its name in the run
-  # contract (`ids`), and the run's stage (`run`). `Apiary.Findings.post/3` compares the
+  # The stages a batch is checked against: the ids of the stages of the run's process
+  # version (`ids`), and the run's stage (`run`). `Apiary.Findings.post/3` compares the
   # stage that owns the finding of a repeat or a close with the run's stage under the work
   # item's lock.
-  defp findings_stages(run, names) do
+  defp findings_stages(run) do
     %{
-      ids: Map.new(names, fn {id, name} -> {name, id} end),
+      ids: stage_ids(run),
       run: Apiary.Stages.run_stage_id(run.dispatch_run, run.work_item)
     }
   end
 
   # The batch with the run's target and the ids of its stages. A run without a target row
   # has no findings, so every raise and base is of another target.
-  defp findings_batch(%{bases: bases, events: events}, target_id, target, stages) do
-    with {:ok, bases} <- each(bases, &findings_base(&1, target_id, target)),
+  defp findings_batch(%{bases: bases, events: events}, target_id, run, stages) do
+    target = target(run)
+
+    folders =
+      if Enum.any?(bases, &(&1.name != ".")),
+        do: WritableChanges.folders(run.dispatch_run),
+        else: []
+
+    with {:ok, bases} <- each(bases, &findings_base(&1, target_id, target, folders)),
          {:ok, events} <- each(events, &findings_event(&1, target_id, target, stages)) do
       {:ok, %{bases: bases, events: events}}
     end
   end
 
-  defp findings_base(%{index: index, target: wire, base: base}, target_id, target) do
+  # A base with no name is the working folder's, of the run's target. A base with a name
+  # is the base of the folder of a change request that the run's documents list, by the
+  # name qory gives it (`Apiary.Dispatches.WritableChanges.folders/1`), and of that change
+  # request's collection: the run's target, or another target of the workspace.
+  defp findings_base(
+         %{index: index, target: wire, name: ".", base: base},
+         target_id,
+         target,
+         _folders
+       ) do
     if target_id && same_target?(wire, target),
-      do: {:ok, %{target_id: target_id, base: base}},
+      do: {:ok, %{target_id: target_id, name: ".", base: base}},
       else: {:error, :invalid_request, "bases[#{index}].target"}
   end
 
+  defp findings_base(
+         %{index: index, target: wire, name: name, base: base},
+         _target_id,
+         _target,
+         folders
+       ) do
+    case Enum.find(folders, &(&1.name == name)) do
+      nil ->
+        {:error, :invalid_request, "bases[#{index}].name"}
+
+      %{target_id: id, collection: collection} when is_binary(id) ->
+        if wire["collection"] == collection,
+          do: {:ok, %{target_id: id, name: name, base: base}},
+          else: {:error, :invalid_request, "bases[#{index}].target"}
+
+      _no_target ->
+        {:error, :invalid_request, "bases[#{index}].target"}
+    end
+  end
+
   defp findings_event(%{kind: "raise", index: index} = event, target_id, target, stages) do
-    stage_id = stages.ids[event.stage]
+    stage_id = if event.stage in stages.ids, do: event.stage
 
     cond do
       is_nil(target_id) or not same_target?(event.target, target) ->
@@ -378,10 +416,11 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   defp target_id(run),
     do: Target.dispatched_id(run.work_item.workspace_id, run.dispatch_run.id)
 
-  # The names of the stages of the run's process version, by stage id
-  # (`Apiary.Findings.stage_names/1`).
-  defp stage_names(run),
-    do: Findings.stage_names(Boundary.process_document(run.work_item, run.dispatch_run))
+  # The ids of the stages of the run's process version.
+  defp stage_ids(run) do
+    stages = Processes.stages(Boundary.process_document(run.work_item, run.dispatch_run))
+    MapSet.new(for %{"id" => id} when is_binary(id) <- stages, do: id)
+  end
 
   # A report of the commits the run pushed: `204`, signed, with no body. A run that has
   # ended is `409` `run_ended`, a run whose access is not `write` `409` `not_writable`
@@ -424,7 +463,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
           error: "invalid_request",
           names: [member],
           message:
-            "Send 1 to 64 repositories, each with system, path and a full commit id of 40 or 64 lowercase hex characters."
+            "Send 1 to 64 repositories, each with system, path, collection, write_path and a full commit id of 40 or 64 lowercase hex characters."
         })
 
       error ->
@@ -564,15 +603,16 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     end
   end
 
-  # The verdict's file, as the schema of the type `verdict` takes it: `points` and `track`
-  # only where the body has them, which the schema then checks.
+  # The verdict's file, as the schema of the type `verdict` takes it: `points`, `track` and
+  # `stage` only where the body has them, which the schema then checks.
   defp verdict_json(%{verdict: verdict} = body) do
     members =
       [{"verdict", verdict}] ++
         for {key, value} <-
               [
                 {"points", body.points},
-                {"track", body.track}
+                {"track", body.track},
+                {"stage", body.stage}
               ],
             value != nil do
           {key, value}
@@ -791,6 +831,25 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   # comes only for an id of the form the schema takes, at most 40 characters.
   @track_id ~r/\A[a-z][a-z0-9]*(-[a-z0-9]+)*\z/
 
+  defp stage_message(:leave_out),
+    do:
+      "Leave stage out of the verdict: only the run that picks where a work item starts " <>
+        "sends one."
+
+  # The format check passed, so `id` is a stage id of the verdict's format.
+  defp stage_message({:not_start, ids, id}),
+    do:
+      "Set stage.id to a stage where the work item can start " <>
+        "(#{Enum.join(ids, ", ")}). The stage #{id} is not one."
+
+  defp stage_message(:add),
+    do: "Add stage to the verdict: the work item is in no stage, and this run picks one."
+
+  defp stage_message(:passed_only),
+    do:
+      "Send passed with stage, or escalate: the work item is in no stage, and this run " <>
+        "picks one."
+
   defp track_not_offered(%{stage: stage, ids: ids, id: id}) do
     gate = "the gate of #{stage || "the run's stage"}"
 
@@ -826,12 +885,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   defp refused({:too_large, size_limit}, push),
     do: {:error, {:too_large, push.name, limit(size_limit, push.type, :size_limit)}}
 
-  # The stage by its name in the run contract, as `GET findings` has it.
-  defp refused({:open_blocking_findings, %{stage_id: stage_id} = refusal}, push) do
-    document = Boundary.process_document(push.run.work_item, push.run.dispatch_run)
-    stage = Findings.stage_name(document, stage_id)
-    {:error, {:open_blocking_findings, %{refusal | stage: stage}}}
-  end
+  defp refused({:open_blocking_findings, _refusal} = refusal, _push), do: {:error, refusal}
 
   defp refused({:invalid, member}, _push) when member in [:type, :name, :note, :decision],
     do: {:error, :invalid_request, Atom.to_string(member)}
@@ -853,6 +907,11 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   # `invalid_artifact` for `track`, with the fix first.
   defp refused({:invalid, {:track_not_offered, info}}, _push),
     do: {:error, {:invalid_artifact, "track", track_not_offered(info)}}
+
+  # A verdict whose `stage` breaks a rule (`Apiary.Artifacts.push/5`): `422`
+  # `invalid_artifact` for `stage`, with the fix first.
+  defp refused({:invalid, {:stage, reason}}, _push),
+    do: {:error, {:invalid_artifact, "stage", stage_message(reason)}}
 
   defp refused({:invalid, {:file, index}}, _push) when is_integer(index),
     do: {:error, :invalid_request, "files[#{index}]"}
@@ -1163,11 +1222,11 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   end
 
   defp write_error(conn, {:error, {:open_blocking_findings, refusal}}) do
-    %{stage: stage, findings: findings, count: count} = refusal
+    %{stage_id: stage_id, stage: name, findings: findings, count: count} = refusal
 
     error(conn, 409, "open_blocking_findings",
-      message: Findings.verdict_message(stage, count, findings),
-      stage: stage,
+      message: Findings.verdict_message(stage_id, name, count, findings),
+      stage: stage_id,
       findings: findings
     )
   end

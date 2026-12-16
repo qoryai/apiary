@@ -41,7 +41,7 @@ defmodule ApiaryWeb.Layouts do
 
   # The entries of the sidebar the palette's Go to leaves out, by key: Work's, which the
   # palette does not list yet.
-  @off_palette [:work_items, :backlog]
+  @off_palette [:work_items, :backlog, :change_requests]
 
   @doc """
   nav_entries/1 is the navigation of `scope`'s pages, as `ApiaryWeb.Nav.Entry` values:
@@ -54,9 +54,20 @@ defmodule ApiaryWeb.Layouts do
   A new entry of the core goes here, not in a page.
   """
   @spec nav_entries(Apiary.Accounts.Scope.t()) :: [Entry.t()]
-  def nav_entries(scope), do: core_entries() ++ ApiaryWeb.Edition.nav_entries(scope)
+  def nav_entries(scope), do: core_entries(scope) ++ ApiaryWeb.Edition.nav_entries(scope)
 
-  defp core_entries do
+  @doc false
+  # change_requests_icon/1 is the icon of the Change requests page, that of a change
+  # request handed over in the domain of the scope's workspace: `lucide-git-pull-request`
+  # in a software factory, and the outline `hero-paper-airplane` elsewhere.
+  def change_requests_icon(scope) do
+    case Apiary.Lingo.Domain.change_icon(scope.workspace, :handed_over) do
+      {"hero-paper-airplane-micro", _colour} -> "hero-paper-airplane"
+      {icon, _colour} -> icon
+    end
+  end
+
+  defp core_entries(scope) do
     [
       # A workspace's pages.
       %Entry{
@@ -68,8 +79,8 @@ defmodule ApiaryWeb.Layouts do
         action: :"run.read"
       },
       # Work, with the `factory` feature: the work items, with how many wait on the reader,
-      # and the Backlog they are taken in from. Not in the palette's Go to yet
-      # (`palette_entries/1`).
+      # the Backlog they are taken in from, and the change requests. Not in the palette's
+      # Go to yet (`palette_entries/1`).
       %Entry{
         section: :work,
         key: :work_items,
@@ -85,6 +96,14 @@ defmodule ApiaryWeb.Layouts do
         label: gettext("Backlog"),
         icon: "hero-inbox-stack",
         path: fn organisation, workspace -> ~p"/#{organisation}/#{workspace}/backlog" end,
+        action: :"work_item.read"
+      },
+      %Entry{
+        section: :work,
+        key: :change_requests,
+        label: gettext("Change requests"),
+        icon: change_requests_icon(scope),
+        path: fn organisation, workspace -> ~p"/#{organisation}/#{workspace}/change-requests" end,
         action: :"work_item.read"
       },
       %Entry{

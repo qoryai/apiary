@@ -81,8 +81,9 @@ defmodule Apiary.Policy.ComposedConfiguration do
   # `work/1`): the entry `work-1`, after the registry credential in `credentials`, with
   # `purpose` `work` and the apply items filled at the claim; and, for a run with access
   # `write`, its push entry (`push/1`) after it: `push-1`, with `purpose` `push` and the
-  # same items, each with `push_refs`; then its harness entries (`harness/1`), `harness-1`
-  # on, with `purpose` `harness`, which only the stack proxy sets, on hosts of
+  # same items, each with `push_refs`; then the entries of the other collections of its
+  # change requests (`others/1`), `work-2` and `push-2`, formed alike; then its harness
+  # entries (`harness/1`), `harness-1` on, with `purpose` `harness`, which only the stack proxy sets, on hosts of
   # `stack_hosts`. Where the document has a `security_policy`, the hosts of the work and
   # push items, all exact, are in `egress.allow_first`, as the provider's exact hosts are,
   # and in `egress.allow` only when `egress.mode` is `enforce`; the harness items' hosts
@@ -503,6 +504,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
         registry: RunAccess.member(run),
         work: RunCredentials.work(run),
         push: RunCredentials.push(run),
+        others: RunCredentials.others(run),
         harness: RunCredentials.harness(run),
         package: RunPackageSources.entries(run),
         stack_hosts: stack_hosts(pins),
@@ -611,6 +613,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
     registry = Map.get(run_members, :registry)
     work = Map.get(run_members, :work)
     push = Map.get(run_members, :push)
+    others = Map.get(run_members, :others) || []
     harness = Map.get(run_members, :harness) || []
     packages = Map.get(run_members, :package) || []
     stack_hosts = Map.get(run_members, :stack_hosts) || []
@@ -623,6 +626,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
         if(registry, do: registry.entries, else: []) ++
         if(work, do: [work.entry], else: []) ++
         if(push, do: [push.entry], else: []) ++
+        Enum.map(others, & &1.entry) ++
         Enum.map(harness, & &1.entry) ++ Enum.map(packages, & &1.entry)
 
     added =
@@ -653,7 +657,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
     with :ok <- credentials_fit(entries),
          :ok <- stack_hosts_fit(stack_hosts),
          {:ok, members} <-
-           policy_with_hosts(members, hosts, entry_hosts([work, push | packages])),
+           policy_with_hosts(members, hosts, entry_hosts([work, push] ++ others ++ packages)),
          do: {:ok, encode(policy_with_paths(members, registry, open?) ++ added)}
   end
 

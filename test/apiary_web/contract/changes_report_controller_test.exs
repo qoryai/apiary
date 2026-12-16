@@ -162,12 +162,27 @@ defmodule ApiaryWeb.Contract.ChangesReportControllerTest do
     end
 
     test "the next entry's previous.address is the address of the stored reply", ctx do
-      version = sent!(ctx, 1)
+      # The version's change request, which the reply gives its address.
+      row =
+        change_request_fixture(
+          %{
+            id: ctx.artifact.work_item_id,
+            organisation_id: ctx.artifact.organisation_id,
+            workspace_id: ctx.artifact.workspace_id
+          },
+          adapter_id: ctx.target.adapter_id,
+          collection: ctx.target.collection_external_ref
+        )
+
+      version = sent!(ctx, 1, change_request_id: row.id)
       written = body("changes-submitted/pull-request-created.json", version)
       ctx |> send_post(@submitted, written) |> no_content!()
 
       next = version_fixture(ctx.artifact, 2)
       assert Delivery.previous_address(next) == written["address"]
+
+      row = Repo.get!(Apiary.ChangeRequests.ChangeRequest, row.id)
+      assert %{"url" => row.url, "ref" => row.external_ref} == written["address"]
     end
 
     test "the contract's invalid replies, and the ones the control plane refuses, are 400",

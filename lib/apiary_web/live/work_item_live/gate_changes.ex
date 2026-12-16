@@ -511,6 +511,132 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
     """
   end
 
+  ## What runs changed since the reader last looked
+
+  @doc false
+  # since/3 is the block "Changed since ..." of the gate card for the reader with the
+  # account id `reader`, from `Apiary.Stages.changes_since/4`: the heading, the changes,
+  # each a run's `number`, the public id of its new `version` and its `cause`, and the line
+  # about the reader's approval (`yours`), nil for a reader who did not give it. The
+  # heading is "Changed since you last looked" where the basis is the reader's mark or
+  # approval, else it names the approved stage. `stages` are the stages of the process,
+  # each with its `id` and `name`. A run with no cause (`cause/1`) has no line, and nil
+  # stands for no line at all.
+  @spec since(map | nil, [map], String.t()) ::
+          %{heading: String.t(), changes: [map], yours: String.t() | nil} | nil
+  def since(nil, _stages, _reader), do: nil
+
+  def since(%{stage_id: stage_id, user_id: user_id, marked: marked, runs: runs}, stages, reader) do
+    changes =
+      for run <- runs,
+          cause = cause(run),
+          do: %{number: run.number, version: run.version, cause: cause}
+
+    stage = Enum.find_value(stages, &(&1.id == stage_id && &1.name))
+
+    yours =
+      if stage && user_id == reader,
+        do:
+          gettext("Your approval of %{stage} stays on record for the work before the change.",
+            stage: stage
+          )
+
+    cond do
+      changes == [] ->
+        nil
+
+      marked or yours != nil ->
+        %{heading: gettext("Changed since you last looked"), changes: changes, yours: yours}
+
+      stage != nil ->
+        %{
+          heading: gettext("Changed since %{stage} was last approved", stage: stage),
+          changes: changes,
+          yours: nil
+        }
+
+      true ->
+        nil
+    end
+  end
+
+  # What changed the work in `run`, by the facts of the processes whose sessions it ran: a
+  # conflict with the base, the feedback of a person, checks that failed, or with no such
+  # session a merge of the base; else a process, with the process's name; nil for any
+  # other.
+  defp cause(%{sessions: sessions, merged: merged}) do
+    facts = Enum.map(sessions, & &1.when)
+
+    cond do
+      %{"event" => "change.conflicted"} in facts -> :conflicted
+      %{"feedback" => "new"} in facts -> :feedback
+      %{"event" => "change.checks_failed"} in facts -> :checks_failed
+      merged and sessions == [] -> :merged
+      true -> Enum.find_value(sessions, &(&1.process && {:process, &1.process}))
+    end
+  end
+
+  attr :id, :string, required: true
+  attr :since, :map, required: true, doc: "`since/3`"
+
+  attr :version_path, :any,
+    default: nil,
+    doc: "a function of a version's public id (`av_…`): its page; nil for no links"
+
+  @doc false
+  # changed_since/1 is the gate card's block of what runs changed since the reader last
+  # looked, above the stage's outputs.
+  def changed_since(assigns) do
+    ~H"""
+    <div id={@id} class="flex flex-col gap-1">
+      <h3 class="text-sm font-semibold text-warning">{@since.heading}</h3>
+      <p :for={change <- @since.changes} id={"#{@id}-run-#{change.number}"}>
+        <.rich text={changed_line(change, @version_path)} />
+      </p>
+      <p :if={@since.yours} id={"#{@id}-yours"} class="text-xs opacity-70">{@since.yours}</p>
+      <p id={"#{@id}-approve"}>{gettext("Approve also covers the change.")}</p>
+    </div>
+    """
+  end
+
+  defp changed_line(%{cause: cause, number: number, version: version}, version_path) do
+    words = gettext("What changed")
+    what = if version_path, do: {:link, version_path.(version), words, "text-accent"}, else: words
+
+    case cause do
+      :conflicted ->
+        rich_gettext("%{what_changed}: Run %{run} merged the base and resolved a conflict.",
+          what_changed: what,
+          run: number
+        )
+
+      :feedback ->
+        rich_gettext("%{what_changed}: Run %{run} made the changes that were asked for.",
+          what_changed: what,
+          run: number
+        )
+
+      :checks_failed ->
+        rich_gettext("%{what_changed}: Run %{run} fixed the failing checks.",
+          what_changed: what,
+          run: number
+        )
+
+      :merged ->
+        rich_gettext("%{what_changed}: Run %{run} merged the base.",
+          what_changed: what,
+          run: number
+        )
+
+      {:process, process} ->
+        rich_gettext("%{what_changed}: Run %{run} of %{process}.",
+          what_changed: what,
+          run: number,
+          process: process
+        )
+    end
+  end
+
   defp words_list([one]), do: one
 
   defp words_list(many) do

@@ -213,11 +213,21 @@ defmodule Apiary.Runs.Run do
     has_many :model_keys, Apiary.Runs.ModelKey, preload_order: [asc: :position]
 
     # For a run of a stage with `shared_run: true`, the settings of each workflow entry of
-    # the stage as the claim read them (`Apiary.Stages.claim_sessions!/3`): by the entry's
+    # the stage as the claim read them (`Apiary.Stages.claim_sessions!/5`): by the entry's
     # place, `"0"`, or `"2.1"` for an entry of a loop's body, a map of `"workflow"`,
     # `"time_limit_minutes"`, `"type_settings"` (nil for a domain whose runs have none),
     # `"model_choice"` and `"model_provider_credential_name"`
-    # (`Apiary.Dispatches.RunSettings.build/2`).
+    # (`Apiary.Dispatches.RunSettings.build/2`). A run of any other stage that
+    # answers from the processes that start besides at take in has the same of the one
+    # entry it runs. For a run that answers from them (`Apiary.Stages`), also:
+    #   * `"shared_mark"`, true for a run of a stage that its process marks for a
+    #     shared run (`shared_run: true`);
+    #   * `"list:<id>"`, the same map for the run's process, where the claim kept it, by
+    #     the process's id;
+    #   * `"list_not_kept"`, where the claim left entries out: each such entry's id with
+    #     the code of why, `provider_gone`, `session_key_missing`, `too_many_providers`,
+    #     `no_key_slot`, `key_cooling`, `provider_unchecked`, `choice_changed` or
+    #     `sign_in_due`. No session of the run starts for such an entry.
     # Written by the claim; nil for every other run. Not folded: a rebuild keeps it.
     field :session_settings, :map
 
@@ -544,7 +554,8 @@ defmodule Apiary.Runs.Run do
   (`Apiary.ModelKeys.Group.identity/1`), chain and API among the run's keys. Session 1
   runs on the group of the run's default model provider credential: the provider of the
   run's model choice (`provider_connection_id`) first, then the other providers of that
-  group's keys. A later session runs on the group of the run's key whose name is that
+  group's keys. A later session, and a session 1 of a run of a process that starts
+  besides at take in, runs on the group of the run's key whose name is that
   session's `model_provider_credential_name` in `session_settings`, that key's provider
   first, else on the default model provider credential's group. For a nil `session`, not
   known, every provider of the run's keys (`Apiary.Runs.ModelKey`). None for a run with no
@@ -569,18 +580,17 @@ defmodule Apiary.Runs.Run do
     end
   end
 
-  def session_provider_ids(run, session) when is_integer(session) and session > 1 do
+  def session_provider_ids(run, session) when is_integer(session) do
     rows = Apiary.Runs.ProviderCredential.rows(run)
 
-    with name when is_binary(name) <- Apiary.Stages.session_credential(run, session),
+    with true <- session > 1 or Apiary.Stages.list_session?(run, session),
+         name when is_binary(name) <- Apiary.Stages.session_credential(run, session),
          %{connection_id: id} = row when is_binary(id) <- Enum.find(rows, &(&1.name == name)) do
       Enum.uniq([id | group_provider_ids(rows, row)])
     else
       _start -> start_provider_ids(run)
     end
   end
-
-  def session_provider_ids(run, _session), do: start_provider_ids(run)
 
   defp start_provider_ids(%{provider_connection_id: id} = run) when is_binary(id) do
     rows = Apiary.Runs.ProviderCredential.rows(run)

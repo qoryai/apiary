@@ -58,7 +58,7 @@ defmodule Apiary.RetentionResultsTest do
     {outcome, result}
   end
 
-  defp current(%{work_item: %WorkItem{id: id}}), do: Repo.get!(WorkItem, id)
+  defp current(%{work_item: %WorkItem{id: id}}), do: Apiary.Stages.at_row(Repo.get!(WorkItem, id))
 
   @answers %{"1" => "The small one.", "2" => "The spring sale."}
 

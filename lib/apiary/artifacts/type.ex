@@ -1,7 +1,7 @@
 defmodule Apiary.Artifacts.Type do
   # An artifact type: what a version of an artifact must be, and how a page shows it.
   #
-  # A type is standard, one of the eleven Qory Apiary ships (`standard/0`), or custom, a row
+  # A type is standard, one of the twelve Qory Apiary ships (`standard/0`), or custom, a row
   # of a workspace's `artifact_types`. Both are this struct; `standard` is true for the
   # first, and a standard type has no row, so no id, public id, organisation or
   # workspace. `view` is the dedicated view of a standard structured type (`:questions`
@@ -13,7 +13,10 @@ defmodule Apiary.Artifacts.Type do
   # `questions` document holds every question of a work item and its answers, each
   # question with a context of up to 20,000 characters, so it takes up to 1 MiB. A
   # `review-comments` document holds every review comment of a work item, on a version
-  # of an artifact such as the proposal, with its replies, up to 1 MiB. A workspace can
+  # of an artifact such as the proposal, with its replies, up to 1 MiB. A
+  # `change-description` is what the change request says that a work item was taken in
+  # from, one Markdown file of up to 256 KiB, the most a page shows; Qory Apiary alone
+  # writes it (`Apiary.Artifacts.ChangeDescription`). A workspace can
   # hide a standard type unless it is always on (`always_on/0`); `shown` is whether the
   # workspace shows the type, as `Apiary.Artifacts.all_types/1` sets it.
   #
@@ -84,13 +87,14 @@ defmodule Apiary.Artifacts.Type do
     {"questions", :structured, @mib, 1, :questions},
     {"review-comments", :structured, @mib, 1, nil},
     {"verdict", :structured, 64 * 1024, 1, :verdict},
-    {"verification", :structured, @mib, 1, nil}
+    {"verification", :structured, @mib, 1, nil},
+    {"change-description", :document, 256 * 1024, 1, nil}
   ]
 
   # The standard types no workspace can hide: Core's stage runner and Explore write and
   # read them by name (`Apiary.Stages`, `Apiary.Explore`), so a stage's run needs them in
-  # every workspace.
-  @always_on ~w(proposal questions review-comments verdict)
+  # every workspace; and a take in writes a `change-description`.
+  @always_on ~w(proposal questions review-comments verdict change-description)
 
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
@@ -149,6 +153,13 @@ defmodule Apiary.Artifacts.Type do
   @doc false
   @spec always_on() :: [String.t()]
   def always_on, do: @always_on
+
+  # input_only/0 is the names of the standard types that Qory Apiary alone writes
+  # (`Apiary.Artifacts.ChangeDescription`): a stage may have one as an input, and no stage
+  # has one as an output.
+  @doc false
+  @spec input_only() :: [String.t()]
+  def input_only, do: ~w(change-description)
 
   defp schema_path(name), do: ["schemas", "artifacts", name <> ".schema.json"]
 

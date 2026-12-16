@@ -1,0 +1,568 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "the key in the title, before a full stop",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Fixes SHOP-12.",
+      "texts": [],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key at the start of the title",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "SHOP-12: delivery date",
+      "texts": [],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key in a branch name in lower case",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "shop-12-delivery-date"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key at the start of a text",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12 delivery date"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key at the end of a text",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "Delivery date for SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key alone as a text",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key in two texts of one change request",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12 first",
+        "second SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "a key in lower case against a text in upper case",
+      "key": "shop-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key followed by a longer number",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-123"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key followed by a zero",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-120"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key with a letter before it",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "XSHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key with a letter after it",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12a"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key split across two texts",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-",
+        "12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key split across the title and a text",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Fixes SHOP-",
+      "texts": [
+        "12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "no key in the title or the texts",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "Add a test for the delivery date"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key after an underscore",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "feature_SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key before an underscore",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12_delivery"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key between slashes",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "feature/SHOP-12/delivery"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key after a number sign",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "#SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key in brackets",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "Delivery date (SHOP-12)"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key before a dot and a file extension",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12.md"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key after a hyphen",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "x-SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key before a combining mark",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12\u0301"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key after a combining mark",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "\u0301SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key before a roman numeral, which is no letter and no digit",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12\u216b"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key after an accented letter",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "\u00e9SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key before a letter of another script",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12\u597d"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key before an arabic-indic digit",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12\u0663"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key AA inside AAA, where each occurrence has a letter beside it",
+      "key": "AA",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "AAA"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key AA at the start of AA AAA",
+      "key": "AA",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "AA AAA"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "capital A with diaeresis in the key against its lower-case form",
+      "key": "\u00c4RGER-1",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "\u00e4rger-1"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the key k-1 against the Kelvin sign",
+      "key": "k-1",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "\u212a-1"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "a sharp s in the key against the capital sharp s",
+      "key": "\u00df-1",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "\u1e9e-1"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "a final sigma against a sigma",
+      "key": "\u03c3-1",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "\u03c2-1"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "the sharp s never folds to ss",
+      "key": "SS-1",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "\u00df-1"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "a dotted capital I is no special case against i",
+      "key": "\u0130-1",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "i-1"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "a dotless i is no special case against I",
+      "key": "I-1",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "\u0131-1"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "another open ticket with the same key",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12"
+      ],
+      "other_candidates": [
+        {
+          "key": "shop-12",
+          "state": "open"
+        }
+      ],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "another ticket with the same key whose work item is finished",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12"
+      ],
+      "other_candidates": [
+        {
+          "key": "shop-12",
+          "state": "finished"
+        }
+      ],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "two other tickets, one open and one finished",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12"
+      ],
+      "other_candidates": [
+        {
+          "key": "shop-12",
+          "state": "finished"
+        },
+        {
+          "key": "Shop-12",
+          "state": "open"
+        }
+      ],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the ticket's work item is finished",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "finished",
+      "match": false
+    },
+    {
+      "name": "a source without keys_unique",
+      "key": "SHOP-12",
+      "keys_unique": false,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "a source without keys_unique, key in the title",
+      "key": "SHOP-12",
+      "keys_unique": false,
+      "title": "Fixes SHOP-12.",
+      "texts": [],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "two keys in the title, the one looked for is the second",
+      "key": "SHOP-13",
+      "keys_unique": true,
+      "title": "SHOP-12 and SHOP-13",
+      "texts": [],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    },
+    {
+      "name": "two keys in the title, the one looked for is absent",
+      "key": "SHOP-13",
+      "keys_unique": true,
+      "title": "SHOP-12",
+      "texts": [],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": false
+    },
+    {
+      "name": "the key before U+0345, which folds to a letter but is no letter itself",
+      "key": "SHOP-12",
+      "keys_unique": true,
+      "title": "Delivery date on the order page",
+      "texts": [
+        "SHOP-12\u0345"
+      ],
+      "other_candidates": [],
+      "ticket_state": "open",
+      "match": true
+    }
+  ]
+}

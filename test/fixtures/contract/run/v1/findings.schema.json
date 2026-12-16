@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/run/v1/findings.schema.json",
   "title": "Findings",
-  "description": "The body of the 200 answer to GET /v1/runs/<id>/findings: the findings of the run's work item on the run's targets, open ones first, each with its events, and the base of each target. The findings and the bases are those of the current take in of the work item: a take in is one start of the work item in Qory Apiary, and taking the work item in again starts a new take in. A finding is one problem that a reviewer, a check, a criterion, a scenario or a hook raised about a target of the work item. Qory Apiary keeps the findings and mints their ids. An event is one line of a finding's history: the raise, a repeat, a reply, a close, or the action of a person. Events are only added, never changed. A finding that a person closed stays closed: a run that repeats it adds the event repeated_after_person_close. bases has one entry for each target whose base Qory Apiary has stored: the version that the first run of the take in on the target started from, or the base_version of the newest next-session request that reported base merged. A target with no earlier version has no entry in bases. The schema cannot check that no two findings have the same id, or that no two entries of bases have the same target: Findings.Check in Go does. findings has at most 500 entries, and this contract defines no answer for a work item with more. A reader ignores a member that this schema does not define, unless must_understand lists it. findings-post.schema.json is the body of the request that writes findings, and findings-refusal.schema.json is the body of a refusal.",
+  "description": "The body of the 200 answer to GET /v1/runs/<id>/findings: the findings of the run's work item on the run's targets, open ones first, each with its events, and the base of each target and name. The findings and the bases are those of the current take in of the work item: a take in is one start of the work item in Qory Apiary, and taking the work item in again starts a new take in. A finding is one problem that a reviewer, a check, a criterion, a scenario or a hook raised about a target of the work item. Qory Apiary keeps the findings and mints their ids. An event is one line of a finding's history: the raise, a repeat, a reply, a close, or the action of a person. Events are only added, never changed. A finding that a person closed stays closed: a run that repeats it adds the event repeated_after_person_close. bases has one entry for each target and name whose base Qory Apiary has stored: the version that the first run of the take in on the target started from, or the base_version of the newest next-session request that reported base merged. A target with no earlier version has no entry in bases. The schema cannot check that no two findings have the same id, or that no two entries of bases have the same target and name: Findings.Check in Go does. findings has at most 500 entries, and this contract defines no answer for a work item with more. A reader ignores a member that this schema does not define, unless must_understand lists it. findings-post.schema.json is the body of the request that writes findings, and findings-refusal.schema.json is the body of a refusal.",
   "type": "object",
   "required": [
     "bases",
@@ -10,7 +10,7 @@
   ],
   "properties": {
     "bases": {
-      "description": "The base of each target that has one, at most 20. A target with no earlier version has no entry. A base is written for each take in of the work item and each target by the first POST that has it. The control plane replaces the stored base when a next-session request reports base merged with a base_version. A POST with any other base that differs from the stored base is refused with 409 base_changed.",
+      "description": "The base of each target that has one, at most 20, and of each change request folder of the target other than the working folder: the entries of one target differ in name. A target with no earlier version has no entry. A base is written for each take in of the work item and each target and name by the first POST that has it. The control plane replaces the stored base of the entry with that name when a next-session request reports base merged with a base_version. A POST with any other base that differs from the stored base is refused with 409 base_changed.",
       "type": "array",
       "maxItems": 20,
       "uniqueItems": true,
@@ -37,7 +37,7 @@
         "not": {
           "pattern": "\\n"
         },
-        "pattern": "^(?:/bases|/bases/(?:0|[1-9][0-9]*)|/bases/(?:0|[1-9][0-9]*)/base|/bases/(?:0|[1-9][0-9]*)/target|/bases/(?:0|[1-9][0-9]*)/target/address|/bases/(?:0|[1-9][0-9]*)/target/address/path|/bases/(?:0|[1-9][0-9]*)/target/address/system|/bases/(?:0|[1-9][0-9]*)/target/collection|/findings|/findings/(?:0|[1-9][0-9]*)|/findings/(?:0|[1-9][0-9]*)/disputed|/findings/(?:0|[1-9][0-9]*)/events|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/actor|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/actor/kind|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/actor/name|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/kind|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/reason|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/round|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/stage|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/version|/findings/(?:0|[1-9][0-9]*)/fix|/findings/(?:0|[1-9][0-9]*)/id|/findings/(?:0|[1-9][0-9]*)/place|/findings/(?:0|[1-9][0-9]*)/place/file|/findings/(?:0|[1-9][0-9]*)/place/line|/findings/(?:0|[1-9][0-9]*)/place/quote|/findings/(?:0|[1-9][0-9]*)/place/version|/findings/(?:0|[1-9][0-9]*)/point|/findings/(?:0|[1-9][0-9]*)/problem|/findings/(?:0|[1-9][0-9]*)/proof|/findings/(?:0|[1-9][0-9]*)/severity|/findings/(?:0|[1-9][0-9]*)/source|/findings/(?:0|[1-9][0-9]*)/source/kind|/findings/(?:0|[1-9][0-9]*)/source/name|/findings/(?:0|[1-9][0-9]*)/stage|/findings/(?:0|[1-9][0-9]*)/state|/findings/(?:0|[1-9][0-9]*)/target|/findings/(?:0|[1-9][0-9]*)/target/address|/findings/(?:0|[1-9][0-9]*)/target/address/path|/findings/(?:0|[1-9][0-9]*)/target/address/system|/findings/(?:0|[1-9][0-9]*)/target/collection)$"
+        "pattern": "^(?:/bases|/bases/(?:0|[1-9][0-9]*)|/bases/(?:0|[1-9][0-9]*)/base|/bases/(?:0|[1-9][0-9]*)/name|/bases/(?:0|[1-9][0-9]*)/target|/bases/(?:0|[1-9][0-9]*)/target/address|/bases/(?:0|[1-9][0-9]*)/target/address/path|/bases/(?:0|[1-9][0-9]*)/target/address/system|/bases/(?:0|[1-9][0-9]*)/target/collection|/findings|/findings/(?:0|[1-9][0-9]*)|/findings/(?:0|[1-9][0-9]*)/disputed|/findings/(?:0|[1-9][0-9]*)/events|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/actor|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/actor/kind|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/actor/name|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/kind|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/reason|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/round|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/stage|/findings/(?:0|[1-9][0-9]*)/events/(?:0|[1-9][0-9]*)/version|/findings/(?:0|[1-9][0-9]*)/fix|/findings/(?:0|[1-9][0-9]*)/id|/findings/(?:0|[1-9][0-9]*)/place|/findings/(?:0|[1-9][0-9]*)/place/file|/findings/(?:0|[1-9][0-9]*)/place/line|/findings/(?:0|[1-9][0-9]*)/place/quote|/findings/(?:0|[1-9][0-9]*)/place/version|/findings/(?:0|[1-9][0-9]*)/point|/findings/(?:0|[1-9][0-9]*)/problem|/findings/(?:0|[1-9][0-9]*)/proof|/findings/(?:0|[1-9][0-9]*)/severity|/findings/(?:0|[1-9][0-9]*)/source|/findings/(?:0|[1-9][0-9]*)/source/kind|/findings/(?:0|[1-9][0-9]*)/source/name|/findings/(?:0|[1-9][0-9]*)/stage|/findings/(?:0|[1-9][0-9]*)/state|/findings/(?:0|[1-9][0-9]*)/target|/findings/(?:0|[1-9][0-9]*)/target/address|/findings/(?:0|[1-9][0-9]*)/target/address/path|/findings/(?:0|[1-9][0-9]*)/target/address/system|/findings/(?:0|[1-9][0-9]*)/target/collection)$"
       }
     }
   },
@@ -48,10 +48,8 @@
       "pattern": "^f[1-9][0-9]{0,8}$"
     },
     "stage": {
-      "description": "The name of a stage: lower-case letters and digits in groups joined by single hyphens, 1 to 64 characters.",
-      "type": "string",
-      "maxLength": 64,
-      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+      "description": "The id of a stage, as stage_id of documents.schema.json describes it, such as st_8w3k0q9t2v. It is the stage of process in the run documents. A stage name can repeat across the processes of a workspace, and a stage id cannot.",
+      "$ref": "https://qory.dev/contracts/run/v1/documents.schema.json#/$defs/stage_id"
     },
     "reason": {
       "description": "The reason of an event, 1 to 2000 characters.",
@@ -68,7 +66,7 @@
       "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/text"
     },
     "base_entry": {
-      "description": "The base of one target: target, and base, the commit where the work branch of the take in was cut from the target's history, in the grammar of target_version in documents.schema.json.",
+      "description": "The base of one target, or of one change request folder of it: target, optionally name, and base, the commit where the work branch of the take in was cut from the target's history, in the grammar of target_version in documents.schema.json.",
       "type": "object",
       "required": [
         "target",
@@ -78,6 +76,11 @@
         "target": {
           "description": "The target, as the finding has it.",
           "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/target"
+        },
+        "name": {
+          "description": "The name of the folder of a change request other than the working folder, as qory gives it in the qory.change_requests member of the run's inputs. Absent for the working folder. The base_version of an entry of change_requests of a next-session request replaces the stored base of the entry with that name, and the base_version of the request replaces the one with no name.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
         },
         "base": {
           "description": "The commit where the work branch of the take in was cut from the target's history, or the base_version of the newest next-session request that reported base merged. A take in that continues an earlier branch keeps that branch's cut.",
@@ -163,7 +166,7 @@
       "pattern": "^(?:[^\\p{Cc}\\p{Cf}\u2028\u2029]|[\u200c\u200d])+$"
     },
     "actor": {
-      "description": "Who wrote an event: kind qory, a report or a check that qory read, or person, a member of the workspace. For qory, name is the role of the session whose report the event came from, such as code-reviewer or implement-changes, or the name of the check, such as suite, locked-checks, demo-evidence or hook-1. For a person, name is absent: the run API does not show the user id.",
+      "description": "Who wrote an event: kind qory, a report or a check that qory read, or person, a member of the workspace. For qory, name is the agent or the workflow of the session whose report the event came from, such as code-reviewer or implement-plan, or the name of the check, such as suite, locked-checks, demo-evidence or hook-1. For a person, name is absent: the run API does not show the user id.",
       "type": "object",
       "required": [
         "kind"

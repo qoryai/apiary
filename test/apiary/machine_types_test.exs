@@ -651,6 +651,21 @@ defmodule Apiary.MachineTypesTest do
       document
     end
 
+    # The workspace's current version as a v2 file with Fix failed checks
+    # (`Apiary.StagesFixtures.fix_process_fixture/1`), whose `machine` is `key`: its id.
+    defp with_machine!(workspace, key) do
+      %{"id" => id} = Apiary.StagesFixtures.fix_process_fixture(workspace)
+      version = Processes.current(workspace)
+
+      document =
+        Map.update!(version.document, "processes", fn processes ->
+          Enum.map(processes, &if(&1["id"] == id, do: Map.put(&1, "machine", key), else: &1))
+        end)
+
+      version |> Ecto.Changeset.change(document: document) |> Repo.update!()
+      id
+    end
+
     @tag needs: :workflow_model
     test "key_change/1 counts the processes, the waiting runs and each organisation's files",
          %{scope: scope} do
@@ -957,6 +972,22 @@ defmodule Apiary.MachineTypesTest do
       assert rekey.details == %{"from" => "browser", "to" => "ui-tests"}
     end
 
+    @tag needs: :workflow_model
+    test "rewrites a process of a v2 file whose machine is the key", %{scope: scope} do
+      browser = browser_type()
+      %{scope: other} = sign_up_fixture()
+      fix = with_machine!(other.workspace, "browser")
+      old = Processes.current(other.workspace)
+
+      assert %{workspaces: 1} = MachineTypes.key_change(browser)
+      assert {:ok, _type} = MachineTypes.update(scope, browser, %{"key" => "ui-tests"})
+
+      new = Processes.current(other.workspace)
+      refute new.id == old.id
+      assert %{"machine" => "ui-tests"} = Enum.find(Processes.processes(new), &(&1["id"] == fix))
+      assert MachineTypes.key_change(MachineTypes.get("ui-tests")).workspaces == 1
+    end
+
     @tag with_features: Apiary.Features.all() -- [:workflow_model]
     test "with the workflow model off, changes the key in the type alone, with no version or entry of a process or workspace type",
          %{scope: scope} do
@@ -1219,6 +1250,37 @@ defmodule Apiary.MachineTypesTest do
 
       refute MachineTypes.uses_key?(%{"stages" => []}, "browser")
     end
+
+    test "rekey/3 and uses_key?/2 read each process of a v2 document, and its machine" do
+      stage = fn machine ->
+        %{"sequence" => [%{"workflow" => "a", "machine" => machine}, %{"workflow" => "b"}]}
+      end
+
+      document = fn top, process, entry ->
+        %{
+          "schema" => "qory.process/v2",
+          "machine" => top,
+          "processes" => [
+            %{"id" => "pr_0000000001", "stages" => [stage.("standard")]},
+            %{"id" => "pr_0000000002", "machine" => process, "stages" => [stage.(entry)]}
+          ]
+        }
+      end
+
+      for {key, uses} <- [
+            {"browser", document.("browser", "standard", "standard")},
+            {"browser", document.("standard", "browser", "standard")},
+            {"browser", document.("standard", "standard", "browser")}
+          ] do
+        assert MachineTypes.uses_key?(uses, key)
+        refute MachineTypes.uses_key?(MachineTypes.rekey(uses, key, "ui-tests"), key)
+      end
+
+      assert MachineTypes.rekey(document.("browser", "browser", "browser"), "browser", "ui-tests") ==
+               document.("ui-tests", "ui-tests", "ui-tests")
+
+      refute MachineTypes.uses_key?(document.("standard", "standard", "standard"), "browser")
+    end
   end
 
   describe "delete/2" do
@@ -1259,6 +1321,24 @@ defmodule Apiary.MachineTypesTest do
                    }
                  ]}}
 
+      assert MachineTypes.get("large")
+    end
+
+    @tag needs: :workflow_model
+    test "keeps a type that only a process of a v2 file picks, as its machine", %{
+      scope: scope
+    } do
+      large = machine_type_fixture(@large)
+      with_machine!(scope.workspace, "large")
+
+      use = %{
+        place: scope.workspace.name,
+        organisation_id: scope.organisation.id,
+        workflow: "fix-checks"
+      }
+
+      assert MachineTypes.uses("large") == [use]
+      assert MachineTypes.delete(scope, large) == {:error, {:in_use, [use]}}
       assert MachineTypes.get("large")
     end
   end

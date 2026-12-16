@@ -8,7 +8,8 @@ defmodule Apiary.Deletion.Tables do
   so a table added later fails it until it is listed. The list is in **delete order**: a
   table comes before every table it has a foreign key to, so deleting an organisation's
   rows table by table, in this order, never waits on a key another of its rows still
-  holds. The test checks that too.
+  holds. Where two tables have a key to each other, the one whose key deletes its rows with
+  the other's (`ON DELETE CASCADE`) comes after. The test checks that too.
 
   The walk is the edition's tables (`c:Apiary.Edition.deletion_tables/0`), in the
   edition's delete order, then the core's, in theirs. The edition's go first because a
@@ -52,11 +53,18 @@ defmodule Apiary.Deletion.Tables do
   # the keys, the codes, the runs, the instances and the organisation's connections to
   # adapters before the nodes they name; the work items before the tickets they name, a
   # ticket's comments before the ticket, and the tickets and the bookkeeping of their
-  # listings before the collections they belong to; the rules of grants before the grants
+  # listings, and of the listings of change requests, before the collections they belong
+  # to; the rules of grants before the grants
   # and the workspaces they name; an adapter's collections, the
   # bookkeeping of their listings, the grants and the linked passes before the connections
-  # they name; a work item's events, answers, confirmations and comments before the work
-  # item, and so are its findings, whose events go with them (`ON DELETE CASCADE`), the
+  # they name; a work item's events, answers, confirmations, comments and facts before the
+  # work item, the facts before the change requests and the
+  # collections they name, a work item's links to change requests before the change
+  # requests and the work item, the work items before the change requests they were taken
+  # in from, so the change requests that a work item's runs opened go with it
+  # (`ON DELETE CASCADE`), the change requests after the versions that point to them and
+  # before the nodes they name; before its work item, its findings, whose events go with
+  # them (`ON DELETE CASCADE`), and the
   # bases of its targets, its artifacts, the workspace's artifact types, the decisions at its
   # gates (before the escalations a move names) and its stages' failed checks; its
   # escalations before the runs of the queue they name; the work items and the runs of the
@@ -103,11 +111,15 @@ defmodule Apiary.Deletion.Tables do
     {"stage_checks", :workspace},
     {"stage_skips", :workspace},
     {"shared_run_sessions", :workspace},
+    {"work_item_facts", :workspace},
+    {"write_places", :organisation},
     {"dispatch_runs", :workspace},
     {"environments", :workspace},
     {"work_item_events", :workspace},
     {"work_item_confirmations", :workspace},
     {"work_item_comments", :workspace},
+    {"change_request_links", :workspace},
+    {"work_item_processes", :workspace},
     {"model_choice_fallbacks", :organisation},
     {"model_choices", :workspace},
     {"time_limits", :workspace},
@@ -116,6 +128,7 @@ defmodule Apiary.Deletion.Tables do
     {"findings", :organisation},
     {"finding_bases", :organisation},
     {"work_items", :workspace},
+    {"change_requests", :workspace},
     {"process_versions", :workspace},
     {"work_item_counters", :workspace},
     {"run_counters", :workspace},
@@ -142,6 +155,7 @@ defmodule Apiary.Deletion.Tables do
     {"source_item_comments", :organisation},
     {"source_items", :organisation},
     {"source_item_listings", :organisation},
+    {"change_request_listings", :organisation},
     {"source_collection_listings", :organisation},
     {"source_collections", :organisation},
     {"grant_rules", :workspace},

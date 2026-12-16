@@ -185,7 +185,7 @@ defmodule Apiary.Stages.Runner do
           optional(:loop_rounds) => %{optional(non_neg_integer) => non_neg_integer}
         }
 
-  @typedoc "A stage's state, as `work_items.stage_state` keeps it."
+  @typedoc "A stage's state, as `work_item_processes.stage_state` keeps it."
   @type state ::
           :running
           | :waiting_inputs

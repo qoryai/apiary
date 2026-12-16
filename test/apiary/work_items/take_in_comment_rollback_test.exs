@@ -45,8 +45,8 @@ defmodule Apiary.WorkItems.TakeInCommentRollbackTest do
     assert {:error, %Ecto.Changeset{}} =
              WorkItems.take_in_again(scope, again.public_id, %{comment: "Refused."})
 
-    assert Repo.get!(WorkItem, work_item.id).state == closed.state
-    assert Repo.get!(WorkItem, work_item.id).take_in == 1
+    assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).state == closed.state
+    assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).take_in == 1
     assert Repo.aggregate(DispatchRun, :count) == runs_before
     assert Repo.aggregate(from(c in Comment, where: c.item_id == ^again.id), :count) == 0
   end

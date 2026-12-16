@@ -41,7 +41,8 @@ defmodule Apiary.Dispatches.Release do
   # (`Apiary.Dispatches.Handover.fail_start/3`), so the code redeems no more. Then the run
   # of the queue waits again, as when its lease lapses: in its workspace's queue, with the
   # same `run_id` and the same `queued_at`, so it takes back its place in the queue. The
-  # work item is left as it is. A run that was given the build of its target's image
+  # work item is left as it is. Where it left the run's stage since the claim, the run ends
+  # instead (`Apiary.Dispatches.end_left/2`). A run that was given the build of its target's image
   # records no failure: the next claim gives the build again.
   #
   # ## The answer
@@ -49,7 +50,7 @@ defmodule Apiary.Dispatches.Release do
   # `:ok` once the release is written, with one entry in the audit trail, in the
   # transaction: `dispatch.release`, by the pool's key, about the pool, its `details` the
   # dispatch's public id, the step, `handed_over` (false), then what came of the run,
-  # `waits` (true: it waits again), and the
+  # `waits` (whether it waits again), and the
   # `reason`. The reason is kept there and on the dispatch, and the page of the run that
   # failed shows it. A refusal writes no entry: it
   # commits what the lapse of step
@@ -65,7 +66,7 @@ defmodule Apiary.Dispatches.Release do
 
   require Logger
 
-  alias Apiary.{Audit, Repo, Runs}
+  alias Apiary.{Audit, Dispatches, Repo, Runs}
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
   alias Apiary.Dispatches.{Dispatch, DispatchRun, Handover, Queued, Slots}
@@ -127,10 +128,12 @@ defmodule Apiary.Dispatches.Release do
         set: [state: :waiting, updated_at: locked.now]
       )
 
+    left = Dispatches.end_left([run.id], locked.now)
+
     # The run that waits again is a new queued run, with the next number: its run record
     # failed above (`Apiary.Dispatches.Queued`).
     _queued = Queued.requeue!([run.id], locked.now)
-    record(locked, release, %{"waits" => true}, locked.key.node)
+    record(locked, release, %{"waits" => left == []}, locked.key.node)
     {:done, {:ok, %{run: nil, failed: failed}}, changed}
   end
 

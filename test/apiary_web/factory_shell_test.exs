@@ -35,7 +35,9 @@ defmodule ApiaryWeb.FactoryShellTest do
     ApiaryWeb.InstanceLive.MachineTypes,
     ApiaryWeb.BacklogLive.Index,
     ApiaryWeb.BacklogLive.Ticket,
+    ApiaryWeb.ChangeRequestLive.Index,
     ApiaryWeb.WorkItemLive.Index,
+    ApiaryWeb.WorkItemLive.AddWorkItem,
     ApiaryWeb.WorkItemLive.Show,
     ApiaryWeb.TargetLive.FurtherRepositories,
     ApiaryWeb.ProviderLive.Index,
@@ -89,7 +91,9 @@ defmodule ApiaryWeb.FactoryShellTest do
   # starter are no page of the shell: `ApiaryWeb.Contract.AdapterRequestTest`,
   # `ApiaryWeb.Contract.ChangesControllerTest`,
   # `ApiaryWeb.Contract.ChangesFailedControllerTest`,
+  # `ApiaryWeb.Contract.ChangesSeenControllerTest`,
   # `ApiaryWeb.Contract.ChangesReportControllerTest`,
+  # `ApiaryWeb.Contract.WorkItemEventsControllerTest`,
   # `ApiaryWeb.Contract.SourceCollectionsControllerTest`,
   # `ApiaryWeb.Contract.SourceItemsTest`, `ApiaryWeb.Contract.SourceItemCommentsTest`,
   # `ApiaryWeb.Contract.AppValuesControllerTest`,
@@ -103,7 +107,9 @@ defmodule ApiaryWeb.FactoryShellTest do
     ApiaryWeb.Contract.AdapterController,
     ApiaryWeb.Contract.ChangesController,
     ApiaryWeb.Contract.ChangesFailedController,
+    ApiaryWeb.Contract.ChangesSeenController,
     ApiaryWeb.Contract.ChangesSubmittedController,
+    ApiaryWeb.Contract.WorkItemEventsController,
     ApiaryWeb.Contract.SourceCollectionsController,
     ApiaryWeb.Contract.SourcesDisconnectController,
     ApiaryWeb.Contract.SourceItemsController,
@@ -238,8 +244,8 @@ defmodule ApiaryWeb.FactoryShellTest do
                ] ++
                  for(
                    rest <-
-                     ~w(/backlog /backlog/x1 /work /work/1 /work/1/ticket /work/1/explore
-                        /work/1/stages/x1 /work/1/executions /work/1/questions /work/1/thread /targets/x1/also-read /settings/work-sources
+                     ~w(/backlog /backlog/x1 /change-requests /work /work/1 /work/1/ticket /work/1/explore
+                        /work/1/stages/x1 /work/1/executions /work/1/questions /work/1/thread /work/1/add-work-item /targets/x1/also-read /settings/work-sources
                         /settings/destinations /settings/choose /settings/harness),
                    do: {:get, workspace_path(scope, rest)}
                  )
@@ -362,9 +368,17 @@ defmodule ApiaryWeb.FactoryShellTest do
                "Backlog"
              )
 
+      assert has_element?(
+               view,
+               "#nav-group-work a#nav-change_requests[href='#{workspace_path(scope, "/change-requests")}'] .lucide-git-pull-request"
+             )
+
+      assert has_element?(view, "#nav-change_requests", "Change requests")
+
       assert before?(html, ~s(id="nav-group-home"), ~s(id="nav-group-work"))
       assert before?(html, ~s(id="nav-work_items"), ~s(id="nav-backlog"))
-      assert before?(html, ~s(id="nav-backlog"), ~s(id="nav-group-record"))
+      assert before?(html, ~s(id="nav-backlog"), ~s(id="nav-change_requests"))
+      assert before?(html, ~s(id="nav-change_requests"), ~s(id="nav-group-record"))
 
       # No work item waits for the reader: no count beside Work items.
       refute has_element?(view, "#nav-work_items .q-nav-count")
@@ -405,6 +419,7 @@ defmodule ApiaryWeb.FactoryShellTest do
 
       assert has_element?(view, "#nav-group-work #nav-work_items")
       assert has_element?(view, "#nav-group-work #nav-backlog")
+      assert has_element?(view, "#nav-group-work #nav-change_requests")
     end
 
     test "the palette's Go to leaves Work out, and a switch of workspace still lands there", %{
@@ -415,6 +430,7 @@ defmodule ApiaryWeb.FactoryShellTest do
       assert :overview in keys
       refute :work_items in keys
       refute :backlog in keys
+      refute :change_requests in keys
 
       assert Layouts.switch_target(scope, "work_items") == workspace_path(scope, "/work")
       assert Layouts.switch_target(scope, "backlog") == workspace_path(scope, "/backlog")
@@ -446,6 +462,7 @@ defmodule ApiaryWeb.FactoryShellTest do
       assert {"work_item.explore_again", "Work item explored again"} in options
       assert {"work_item.comment", "Work item comment added"} in options
       assert {"work_item.comment_delete", "Work item comment deleted"} in options
+      assert {"work_item.link_change", "Change request link changed"} in options
       assert {"collection.assign", "Assigned collections"} in options
 
       assert {"collection.set_backlog", "Taking tickets into the Backlog turned on or off"} in options
@@ -478,6 +495,7 @@ defmodule ApiaryWeb.FactoryShellTest do
             :"work_item.explore_again",
             :"work_item.comment",
             :"work_item.comment_delete",
+            :"work_item.link_change",
             :"collection.assign",
             :"collection.set_backlog",
             :"dispatch.release",
@@ -712,6 +730,7 @@ defmodule ApiaryWeb.FactoryShellTest do
       refute has_element?(view, "#nav-group-work")
       refute has_element?(view, "#nav-work_items")
       refute has_element?(view, "#nav-backlog")
+      refute has_element?(view, "#nav-change_requests")
 
       {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/settings")
       refute has_element?(view, "#settings-tab-integrations")
@@ -927,6 +946,7 @@ defmodule ApiaryWeb.FactoryShellTest do
       "/#{scope.organisation.slug}/settings/integrations",
       workspace_path(scope, "/work"),
       workspace_path(scope, "/backlog"),
+      workspace_path(scope, "/change-requests"),
       workspace_path(scope, "/settings/work-sources"),
       workspace_path(scope, "/settings/destinations")
     ]

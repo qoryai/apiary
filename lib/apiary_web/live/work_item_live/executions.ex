@@ -3,6 +3,14 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # (`ApiaryWeb.StagesLive.Canvas`), in view mode, for the version the work item is in,
   # drawn for this work item alone.
   #
+  #   * A work item in the take-in process alone has its stages. A work item that was in
+  #     other processes of a `qory.process/v2` file (`Apiary.WorkItems.WorkItemProcess`,
+  #     its rows live or ended) has a lane for each, numbered and named as on Workspace
+  #     settings › Workflows, the take-in process's first and the others in the order of
+  #     the file. Each lane has its stages, with their workflows' states as below, read from
+  #     the work item's place in that process. A process's start, a run or a session for
+  #     that process (`list_entry_id`), counts for the first entry of its first stage that
+  #     runs its workflow; one for no process counts for nothing.
   #   * Each card has only the work item's track: the steps of its lane, with no heading,
   #     no line of the tracks that skip the stage and no line of the tracks its gate offers.
   #     A stage the track skips has no card. A work item on no track yet keeps every lane.
@@ -29,10 +37,14 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   #     (`Apiary.Stages.held_entries/3`) is hidden until it is; in the current stage, an
   #     entry the runner passed over in the newest pass, such as after a first attempt
   #     that passed, is hidden while it has no run in it.
-  #   * A workflow that a fact starts sits in the box "Standalone workflows" under the
-  #     last stage, once it has run in the take in, with how many times (`outside_keys/1`).
-  #     A run counts there by the place it ran at, so a stage's entry of the same workflow
-  #     keeps its runs.
+  #   * A stage that the take in passed over to start at a later one
+  #     (`Apiary.Stages.start_at/4`) reads Skipped, with no workflows. The stage it
+  #     started at has a line of why under its name, where the run that picked it gave
+  #     one.
+  #   * A work item in no stage at the start of its take in (`Workflow.start/2`) has every
+  #     stage Not reached yet.
+  #   * Every run of a stage's entry stays in the stage, also one of an entry with
+  #     `when: {feedback: new}`.
   #   * A workflow that ran, in any take in, opens the list of its runs, each a link to
   #     its place on the run page.
   @moduledoc false
@@ -41,10 +53,11 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Apiary.{Organisations, Repo, Stages}
+  alias Apiary.{Organisations, Processes, Repo, Stages}
+  alias Apiary.Dispatches.DispatchRun
   alias Apiary.Runs.{Preparation, Record, Run, Waiting}
   alias Apiary.Stages.Runner
-  alias Apiary.WorkItems.State
+  alias Apiary.WorkItems.{State, WorkItem, WorkItemProcess}
   alias ApiaryWeb.{People, PreparationComponents, RunPaths}
   alias ApiaryWeb.StagesLive.{Canvas, Words}
 
@@ -73,42 +86,216 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # the version the work item is in (`Canvas.view/3`), each stage cut to the work item's
   # track with `run` (its place: "before", "now" or "later", and its word, nil for none)
   # and `states` (each workflow entry by its place, `key/2`: `state`, `word`, `current`
-  # and `runs`), each step with its `key` (a loop's `keys`), each loop with `round`, and
-  # `outside`, the box of the standalone workflows. The runs are `flow.all_runs`, as
-  # `Workflow.page/2` read them, and `people` the names of the gates' members
-  # (`people/2`), read here for nil. Each workflow shows its name, `flow.workflow_names`
-  # (`Stages.workflow_names/1`), else its id.
+  # and `runs`), each step with its `key` (a loop's `keys`), and each loop with `round`.
+  # The stages are those of the take-in process; for a work item that was in other
+  # processes (`sections/2`), `processes` has a lane for each, read only, the take-in
+  # process's framing the stages and each other's with its own `stages`. The runs are
+  # `flow.all_runs`, as `Workflow.page/2` read them, and `people` the names of the gates'
+  # members (`people/2`), read here for nil. Each workflow shows its name,
+  # `flow.workflow_names` (`Stages.workflow_names/1`), else its id.
   @spec view(Apiary.Accounts.Scope.t(), struct, map, map | nil) :: map
   def view(scope, row, flow, people \\ nil) do
     document = flow.document || %{}
-    names = Map.get(flow, :workflow_names, %{})
-    stages = Enum.map(document["stages"] || [], &keyed/1)
-    by_id = Map.new(stages, &{&1["id"], &1})
-    version = Map.get(flow, :version_id)
+    listed = row |> list_runs() |> Enum.filter(&started?/1)
+    sections = sections(row, document, listed)
+    by_id = Map.new(for section <- sections, stage <- section.stages, do: {stage["id"], stage})
+
+    # The first stage of each other process, where its start counts.
+    firsts =
+      for %{process: %{"id" => id}, row: %{}, stages: [first | _rest]} <- sections,
+          into: %{},
+          do: {id, first}
 
     runs =
       flow |> Map.get_lazy(:all_runs, fn -> Stages.runs(row) end) |> Enum.filter(&started?/1)
 
     take_in = take_in(row, runs)
+    version = Map.get(flow, :version_id)
 
     ran =
-      for execution <- ran(scope, runs), do: placed(execution, by_id[execution.stage_id], version)
+      for execution <- ran(scope, with_list_runs(runs, listed)),
+          execution = placed(execution, by_id, firsts, version),
+          execution != nil,
+          do: execution
 
-    shown = Enum.filter(ran, &(&1.take_in == take_in))
-    at = Enum.find_index(stages, &(&1["id"] == flow.stage.id))
-    ended? = Map.get(row, :state) in State.ended_states()
+    ctx = %{
+      row: row,
+      flow: flow,
+      document: document,
+      names: Map.get(flow, :workflow_names, %{}),
+      people: people || people(scope, document),
+      ran: ran,
+      shown: Enum.filter(ran, &(&1.take_in == take_in)),
+      passed_over: passed_over(Map.get(flow, :skips, []), by_id),
+      started_later: started_later(Map.get(flow, :stage_skips, []))
+    }
 
-    current =
-      unless ended?, do: Enum.find(Enum.reverse(shown), &(&1.state in [:running, :queued]))
+    case Enum.map(sections, &{&1, section(ctx, &1)}) do
+      [{_taken_in, view}] ->
+        view
 
+      [{taken_in, view} | others] ->
+        lanes =
+          [lane(taken_in, %{}) | for({section, other} <- others, do: lane(section, other))]
+
+        Map.merge(view, %{process_mode: :read, processes: lanes})
+    end
+  end
+
+  # The processes the work item was in, each `%{process:, number:, row:, stages:}`: the
+  # take-in process (`Processes.take_in_process/1`), with no `row`, as the work item
+  # carries its place; then each other process with a row of the work item
+  # (`Apiary.WorkItems.WorkItemProcess`), its live row, else its newest, or with a start
+  # run of it (`Apiary.Stages.start_run/3`, of `listed`), at its first stage, ended once
+  # the run ended (`places/2`). Those of the file come in its order, then those the file
+  # no longer has, as the version of their start run had them, in the order the work
+  # item entered them. `number` is the process's place in the file, from 1, and after its
+  # last for one the file no longer has; `stages` are its stages, keyed (`keyed/1`).
+  defp sections(row, document, listed) do
+    processes = Processes.processes(document)
+    taken_in = Processes.take_in_process(document) || %{}
+    places = places(row, listed)
+    numbered = Enum.with_index(processes, 1)
+
+    others =
+      for {process, number} <- numbered,
+          process != taken_in,
+          place = places[process["id"]],
+          place != nil,
+          do: process_section(process, number, place)
+
+    in_file = MapSet.new(processes, & &1["id"])
+
+    left =
+      places
+      |> Enum.reject(fn {id, _place} -> MapSet.member?(in_file, id) end)
+      |> left_processes()
+      |> Enum.with_index(length(processes) + 1)
+      |> Enum.map(fn {{process, place}, number} -> process_section(process, number, place) end)
+
+    number = Enum.find_value(numbered, fn {process, n} -> process == taken_in && n end)
+    [process_section(taken_in, number, nil) | others ++ left]
+  end
+
+  defp process_section(process, number, place) do
+    stages = Enum.map(process["stages"] || [], &keyed/1)
+
+    place =
+      case {place, stages} do
+        {%{stage_id: nil}, [first | _rest]} -> %{place | stage_id: first["id"]}
+        _other -> place
+      end
+
+    %{process: process, number: number, row: place, stages: stages}
+  end
+
+  # The work item's places by process id, each `%{stage_id:, ended_at:, run_id:}`: of its
+  # rows, the live one, else the one that ended last, with the run that started it; of a
+  # process with no row, its newest start run of `listed`, with no stage, which is its
+  # first (`process_section/3`).
+  defp places(%WorkItem{id: id}, listed) do
+    rows =
+      Repo.all(from p in WorkItemProcess, where: p.work_item_id == ^id)
+      |> Enum.group_by(& &1.process_id)
+      |> Map.new(fn {process_id, rows} ->
+        row =
+          Enum.find(rows, &is_nil(&1.ended_at)) || Enum.max_by(rows, & &1.ended_at, DateTime)
+
+        {process_id, %{stage_id: row.stage_id, ended_at: row.ended_at, run_id: row.start_run_id}}
+      end)
+
+    starts = for %{stage_id: nil} = run <- listed, do: run
+
+    processes =
+      if starts == [],
+        do: %{},
+        else:
+          Repo.all(
+            from d in DispatchRun,
+              where: d.id in ^Enum.map(starts, & &1.dispatch_run_id),
+              select: {d.id, d.list_entry_id}
+          )
+          |> Map.new()
+
+    starts
+    |> Enum.reverse()
+    |> Map.new(
+      &{processes[&1.dispatch_run_id],
+       %{stage_id: nil, ended_at: &1.ended_at, run_id: &1.dispatch_run_id}}
+    )
+    |> Map.merge(rows)
+  end
+
+  defp places(_row, _listed), do: %{}
+
+  # The processes of `places` that the file no longer has, each `{process, place}`, as the
+  # version of the run that started each had it, in the order those runs were queued; one
+  # whose run or version has no such process is left out.
+  defp left_processes([]), do: []
+
+  defp left_processes(places) do
+    runs =
+      Repo.all(
+        from d in DispatchRun,
+          where: d.id in ^for({_id, %{run_id: id}} <- places, is_binary(id), do: id),
+          select: {d.id, {d.process_version_id, d.inserted_at}}
+      )
+      |> Map.new()
+
+    versions =
+      Repo.all(
+        from v in Processes.Version,
+          where: v.id in ^for({_id, {version, _at}} <- runs, is_binary(version), do: version)
+      )
+      |> Map.new(&{&1.id, &1})
+
+    left =
+      for {id, place} <- places,
+          {version_id, at} <- [runs[place.run_id]],
+          process = Enum.find(Processes.processes(versions[version_id]), &(&1["id"] == id)),
+          process != nil,
+          do: {at, {process, place}}
+
+    left |> Enum.sort_by(&elem(&1, 0), DateTime) |> Enum.map(&elem(&1, 1))
+  end
+
+  # A process's lane: its id, its number and name, and for a process other than the take-in
+  # one, its cards (`view`'s `stages`).
+  defp lane(section, view) do
+    %{
+      id: section.process["id"],
+      number: section.number,
+      name: section.process["name"],
+      starts: [],
+      steps: [],
+      column: true,
+      selected: false
+    }
+    |> Map.merge(Map.take(view, [:stages]))
+  end
+
+  # The view of the stages of one process: the work item's place there is the one it
+  # carries for the take-in process (`flow.stage`), else its row's; a row that ended, as
+  # a work item that ended, has no "Now".
+  defp section(ctx, %{stages: stages} = section) do
+    %{flow: flow, row: row, names: names, people: people} = ctx
+    document = ctx.document |> Map.delete("processes") |> Map.put("stages", stages)
+    stage_ids = MapSet.new(stages, & &1["id"])
+
+    {stage_id, ended?} =
+      case section.row do
+        nil -> {flow.stage.id, Map.get(row, :state) in State.ended_states()}
+        place -> {place.stage_id, not is_nil(place.ended_at)}
+      end
+
+    here = &MapSet.member?(stage_ids, &1.stage_id)
+    shown = Enum.filter(ctx.shown, here)
+    at = Enum.find_index(stages, &(&1["id"] == stage_id))
+    current = unless ended?, do: current(shown)
     held = if ended?, do: %{}, else: held(row, stages, at, Map.get(flow, :held_read, %{}))
-    passed_over = passed_over(Map.get(flow, :skips, []), by_id)
-    people = people || people(scope, document)
 
-    base =
-      document
-      |> Map.put("stages", Enum.map(stages, &without_outside/1))
-      |> Canvas.view(:view, selectable: false, people: people, names: names)
+    # Without "processes", the canvas draws these keyed stages as the one lane.
+    base = Canvas.view(document, :view, selectable: false, people: people, names: names)
 
     cards =
       for {{stage, card}, i} <- Enum.with_index(Enum.zip(stages, base.stages)),
@@ -116,11 +303,10 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
           lanes != nil do
         place = place(i, at, ended?)
         here? = &(&1.stage_id == stage["id"])
-        stage_all = Enum.filter(shown, here?)
-        stage_ran = Enum.reject(stage_all, & &1.outside)
-        every = Enum.filter(ran, &(here?.(&1) and not &1.outside))
-        pass = newest_pass(stage_all, stage["shared_run"] == true)
-        pass_skips = pass_skips(passed_over[stage["id"]], pass, shown)
+        stage_ran = Enum.filter(shown, here?)
+        every = Enum.filter(ctx.ran, here?)
+        pass = newest_pass(stage_ran, stage["shared_run"] == true)
+        pass_skips = pass_skips(ctx.passed_over[stage["id"]], pass, ctx.shown)
         by_key = if place == :later, do: %{}, else: by_key(pass, pass_skips, stage_ran)
         lanes = Enum.map(lanes, &with_rounds(&1, stage, by_key))
 
@@ -140,13 +326,23 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
         shown_lanes = hidden(lanes, states, place, stage_ran, hold)
 
+        skipped? =
+          place == :before and stage_ran == [] and
+            MapSet.member?(ctx.started_later, stage["id"])
+
+        shown_lanes = if skipped?, do: [], else: shown_lanes
+
+        run =
+          if is_nil(stage_id),
+            do: %{place: "later", word: gettext("Not reached yet")},
+            else: place |> stage_run(shown_lanes) |> started(stage["id"], skipped?, flow[:start])
+
         card
-        |> Map.merge(%{lanes: shown_lanes, states: states, run: stage_run(place, shown_lanes)})
-        |> on_track(without_outside(stage), document, flow.track, people)
+        |> Map.merge(%{lanes: shown_lanes, states: states, run: run})
+        |> on_track(stage, document, flow.track, people)
       end
 
     %{base | stages: cards}
-    |> Map.put(:outside, outside_box(stages, shown, ran, current, names))
   end
 
   ## The places of the entries
@@ -176,23 +372,65 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   defp key(i, nil), do: Integer.to_string(i)
   defp key(i, j), do: "#{i}.#{j}"
 
-  # The execution with its place in `stage` (`key`) and whether that place is a standalone
-  # workflow's (`outside`, `outside_keys/1`): the place its run or session kept, where it
-  # ran under the version the work item is in (`version`); else, for a run from before runs
-  # kept one or under another process version, the first entry of its workflow that is not
-  # standalone, else the first that is; nil for none.
-  defp placed(execution, nil, _version), do: Map.merge(execution, %{key: nil, outside: false})
+  # The runs with `listed`, the work item's start runs and runs of other processes
+  # (`list_runs/1`), each with `list` true. Newest first: in a take in, its start run is
+  # before its stages' runs, and a run at a stage is in the order of its attempt.
+  defp with_list_runs(runs, listed) do
+    case listed do
+      [] ->
+        runs
 
-  defp placed(execution, stage, version) do
-    place =
-      if is_integer(execution.stage_entry) and same_version?(execution, version),
-        do: {execution.stage_entry, execution.loop_entry},
-        else: named(stage, execution.workflow)
+      listed ->
+        Enum.sort_by(
+          runs ++ Enum.map(listed, &Map.put(&1, :list, true)),
+          &{&1.take_in, if(&1.stage_id, do: 1, else: 0), &1.attempt || 0},
+          :desc
+        )
+    end
+  end
 
-    Map.merge(execution, %{
-      key: place && key(elem(place, 0), elem(place, 1)),
-      outside: place != nil and place in outside_places(stage)
-    })
+  # Its start runs, of a work item taken in from a change request
+  # (`Apiary.Stages.start_runs/1`), and its runs at a stage (`Apiary.Stages.list_runs/1`).
+  defp list_runs(%Apiary.WorkItems.WorkItem{} = row),
+    do: Stages.start_runs(row) ++ Stages.list_runs(row)
+
+  defp list_runs(_row), do: []
+
+  # The workflow of a process's stages that runs or waits for a machine: the newest.
+  defp current(shown), do: Enum.find(Enum.reverse(shown), &(&1.state in [:running, :queued]))
+
+  # The execution with its place (`key`) in its stage of `by_id`: the place its run or
+  # session kept, where it ran under the version the work item is in (`version`); else,
+  # for a run from before runs kept one or under another process version, the first entry
+  # of its workflow; nil for none. A run of another process (`list`) is the start of
+  # the process it names (`process`): it counts at its first stage of `firsts`, in its
+  # first round, at the first entry that runs its workflow. One of no such process is
+  # dropped (nil).
+  defp placed(%{list: true} = execution, _by_id, firsts, _version) do
+    with %{} = stage <- firsts[execution.process] do
+      {key, step} =
+        case named(stage, execution.workflow) do
+          {i, j} -> {key(i, j), {i, 1, j || -1}}
+          nil -> {nil, execution.step}
+        end
+
+      Map.merge(execution, %{stage_id: stage["id"], key: key, round: 1, step: step})
+    end
+  end
+
+  defp placed(execution, by_id, _firsts, version) do
+    case by_id[execution.stage_id] do
+      nil ->
+        Map.put(execution, :key, nil)
+
+      stage ->
+        place =
+          if is_integer(execution.stage_entry) and same_version?(execution, version),
+            do: {execution.stage_entry, execution.loop_entry},
+            else: named(stage, execution.workflow)
+
+        Map.put(execution, :key, place && key(elem(place, 0), elem(place, 1)))
+    end
   end
 
   defp same_version?(%{process_version_id: id}, version)
@@ -201,16 +439,11 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   defp same_version?(_execution, _version), do: true
 
-  # The place of the first entry of `stage` that runs `workflow` and is not standalone,
-  # else of the first that is; nil for none.
+  # The place of the first entry of `stage` that runs `workflow`; nil for none.
   defp named(stage, workflow) do
-    places =
-      for {entry, i} <- Enum.with_index(stage["sequence"] || []),
-          place <- named_at(entry, i, workflow),
-          do: place
-
-    outside = outside_places(stage)
-    Enum.find(places, &(&1 not in outside)) || List.first(places)
+    Enum.find_value(Enum.with_index(stage["sequence"] || []), fn {entry, i} ->
+      List.first(named_at(entry, i, workflow))
+    end)
   end
 
   defp named_at(%{"loop" => %{"body" => body}}, i, workflow),
@@ -218,89 +451,6 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   defp named_at(%{"workflow" => workflow}, i, workflow), do: [{i, nil}]
   defp named_at(_entry, _i, _workflow), do: []
-
-  ## The standalone workflows
-
-  # shortcut: the standalone workflows are those of the workflow entries with the
-  # condition `when: {feedback: new}`, and of a loop with it: a fact starts them, not the
-  # track. An entry with `unless: {feedback: new}` stays in its stage. Replace with the
-  # workspace's list of standalone workflows once it exists.
-  defp outside_keys(stage) do
-    for {entry, i} <- Enum.with_index(stage["sequence"] || []),
-        place <- feedback(entry, i),
-        do: place
-  end
-
-  defp feedback(%{"loop" => %{"body" => body}} = entry, i) do
-    for {item, j} <- Enum.with_index(body),
-        feedback?(entry) or feedback?(item),
-        do: {i, j, item["workflow"]}
-  end
-
-  defp feedback(%{"workflow" => workflow} = entry, i),
-    do: if(feedback?(entry), do: [{i, nil, workflow}], else: [])
-
-  defp feedback(_entry, _i), do: []
-
-  defp feedback?(item), do: item["when"] == %{"feedback" => "new"}
-
-  defp outside_places(stage), do: MapSet.new(outside_keys(stage), fn {i, j, _name} -> {i, j} end)
-
-  defp outside_names(stage),
-    do: for({_i, _j, name} <- outside_keys(stage), is_binary(name), uniq: true, do: name)
-
-  # The stage without its standalone workflows; a loop left with none goes too.
-  defp without_outside(stage) do
-    keys = outside_places(stage)
-
-    sequence =
-      for {entry, i} <- Enum.with_index(stage["sequence"] || []),
-          entry = without(entry, i, keys),
-          do: entry
-
-    Map.put(stage, "sequence", sequence)
-  end
-
-  defp without(%{"loop" => %{"body" => body} = loop} = entry, i, keys) do
-    case for({item, j} <- Enum.with_index(body), not MapSet.member?(keys, {i, j}), do: item) do
-      [] -> nil
-      body -> %{entry | "loop" => %{loop | "body" => body}}
-    end
-  end
-
-  defp without(entry, i, keys), do: if(MapSet.member?(keys, {i, nil}), do: nil, else: entry)
-
-  # The box under the last stage: each standalone workflow that ran in the take in, with
-  # the state of its newest run and how many times it ran; nil while none ran. One that
-  # waits for a machine has not run yet. A run counts here only where it ran at the place
-  # of a standalone workflow (`outside`, `placed/3`), not at a stage's entry of the same
-  # workflow.
-  defp outside_box(stages, shown, ran, current, names) do
-    standalone? = & &1.outside
-
-    workflows =
-      for name <- Enum.uniq(Enum.flat_map(stages, &outside_names/1)),
-          runs = Enum.filter(shown, &(&1.workflow == name and standalone?.(&1))),
-          count = Enum.count(runs, &(&1.state != :queued)),
-          count > 0 do
-        {state, word} = entry_state(List.last(runs))
-
-        %{
-          workflow: name,
-          name: Stages.workflow_name(names, name),
-          state: Atom.to_string(state),
-          word: word,
-          current: current != nil and current.workflow == name and standalone?.(current),
-          count:
-            ngettext("Ran %{count} time", "Ran %{count} times", count,
-              count: Format.number(count)
-            ),
-          runs: links(Enum.filter(ran, &(&1.workflow == name and standalone?.(&1))))
-        }
-      end
-
-    if workflows != [], do: %{title: gettext("Standalone workflows"), workflows: workflows}
-  end
 
   ## The stages
 
@@ -310,7 +460,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   defp lanes(_stage, card, _document, nil, _names), do: card.lanes
 
   defp lanes(stage, _card, document, %{id: track}, names) do
-    case Words.card_lane(without_outside(stage), document, track, names) do
+    case Words.card_lane(stage, document, track, names) do
       nil -> nil
       lane -> [lane]
     end
@@ -350,7 +500,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   def people_key(document) do
     for(
       %{"gate" => %{"approvers" => %{"members" => [_ | _] = members}}} <-
-        (document || %{})["stages"] || [],
+        Processes.stages(document),
       member <- members,
       do: member
     )
@@ -379,6 +529,21 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   end
 
   defp stage_run(:before, _lanes), do: %{place: "before", word: nil}
+
+  # The stages the take in passed over whole to start at a later one
+  # (`Apiary.Stages.start_at/4`).
+  defp started_later(stage_skips),
+    do: for(%{reason: "started_later", stage_id: id} <- stage_skips, into: MapSet.new(), do: id)
+
+  # Such a stage reads Skipped, with no workflows, while no run of the take in ran in it.
+  # The stage the take in started at has a line of why under its name, where the run that
+  # picked it gave one.
+  defp started(_run, _id, true, _start), do: %{place: "before", word: gettext("Skipped")}
+
+  defp started(run, id, false, %{stage_id: id, reason: why}) when is_binary(why),
+    do: Map.put(run, :line, gettext("Started here: %{why}", why: why))
+
+  defp started(run, _id, false, _start), do: run
 
   # The workflow entries the runner passed over in the take in (`Apiary.Stages.skips/1`),
   # by stage id, each `%{key:, attempt:, condition:}`: its place, the newest attempt of the
@@ -471,10 +636,8 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # it, which the new pass does not run again. The pass starts at the earliest of its
   # first run's place and the places the runner passed over in it (`pass_skips`): feedback
   # and Request changes start it at the first entry, also where the runner passes that
-  # entry over. Each place's runs are oldest first. The
-  # newest pass (`newest_pass/1`) is read from every run of the stage, its standalone
-  # workflows' too: feedback starts a new pass with one of them. A stage after the work
-  # item's has none: its workflows are not reached yet.
+  # entry over. Each place's runs are oldest first. A stage after the work item's has
+  # none: its workflows are not reached yet.
   defp by_key(pass, pass_skips, stage_ran) do
     start = if pass != [], do: [hd(pass) | pass_skips] |> Enum.map(&order(&1.key)) |> Enum.min()
 
@@ -684,12 +847,13 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   defp take_in(_row, []), do: nil
 
   # Each time a workflow ran on the work item, in every take in, oldest first, numbered in
-  # that order (`n`): each session of a run with sessions (`Apiary.Stages.run_sessions/1`),
-  # and a run with none as one, with its stage, its place, workflow, round, take in,
-  # state, and the run's number and the path of its place on the run page, where the
-  # reader may read the run. A waiting run that continues a run that paused has its wait
-  # on its model keys (`starts`, `Apiary.Runs.Waiting.starts_all/2`), read once for them
-  # all.
+  # that order (`n`): each session of a run with sessions
+  # (`Apiary.Stages.run_sessions/1`), and a run with none as one, but for a run whose
+  # first answer was the end, with its stage, its place, workflow, round, take in, state,
+  # and the run's number and the path of its place on the run page, where the reader may
+  # read the run. A run of another process (`list`) is one, with `process`, the process it
+  # ran (`list_entries/1`). A waiting run that continues a run that paused has its wait on
+  # its model keys (`starts`, `Apiary.Runs.Waiting.starts_all/2`), read once for them all.
   defp ran(scope, runs) do
     ids = for %{id: id} when is_binary(id) <- runs, do: id
 
@@ -699,7 +863,9 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
       )
 
     sessions = Stages.run_sessions(ids)
+
     registered = registered(ids)
+    entries = list_entries(runs)
 
     ctx = %{
       scope: scope,
@@ -720,37 +886,57 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
       registered = registered[run.id]
       path = paths[run.id]
       number = registered && registered.number
+      rows = Map.get(sessions, run.id, [])
 
-      case Map.get(sessions, run.id, []) do
-        [] ->
-          [
-            run
-            |> execution(run, ran_state(run), number, path)
-            |> Map.merge(%{
-              continues: Map.get(run, :continues, false),
-              starts: waits[Map.get(run, :dispatch_run_id)]
-            })
-          ]
+      staged =
+        cond do
+          Map.get(run, :stage_session) == :none ->
+            []
 
-        rows ->
-          anchors =
-            if path,
-              do: anchors(scope, registered, rows, starts[registered.id] || [], run),
-              else: %{}
+          rows == [] ->
+            [
+              run
+              |> execution(run, ran_state(run), number, path)
+              |> Map.merge(%{
+                continues: Map.get(run, :continues, false),
+                starts: waits[Map.get(run, :dispatch_run_id)],
+                process: entries[Map.get(run, :dispatch_run_id)]
+              })
+            ]
 
-          last = List.last(rows)
+          true ->
+            anchors =
+              if path,
+                do: anchors(scope, registered, rows, starts[registered.id] || [], run),
+                else: %{}
 
-          for session <- rows do
-            path = path && with_anchor(path, anchors[session.sequence])
+            last = List.last(rows)
 
-            run
-            |> execution(session, session_state(session, run, session == last), number, path)
-            |> Map.put(:shared, true)
-          end
-      end
+            for session <- rows do
+              path = path && with_anchor(path, anchors[session.sequence])
+
+              run
+              |> execution(session, session_state(session, run, session == last), number, path)
+              |> Map.put(:shared, true)
+            end
+        end
+
+      staged
     end)
     |> Enum.with_index()
     |> Enum.map(fn {execution, n} -> Map.put(execution, :n, n) end)
+  end
+
+  # The process that each run of `runs` of another process ran, by its run of the queue:
+  # in a `qory.process/v2` file, the id of the process it starts.
+  defp list_entries(runs) do
+    alone = for %{list: true, dispatch_run_id: id} <- runs, do: id
+
+    if alone == [],
+      do: %{},
+      else:
+        Repo.all(from d in DispatchRun, where: d.id in ^alone, select: {d.id, d.list_entry_id})
+        |> Map.new()
   end
 
   # Each registered run of `ids`, by its public id.
@@ -766,6 +952,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
     do: %{
       run: run.id,
       shared: false,
+      list: Map.get(run, :list, false),
       stage_id: run.stage_id,
       stage_entry: at.stage_entry,
       loop_entry: at.loop_entry,
@@ -780,7 +967,8 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
       number: number,
       path: path,
       continues: false,
-      starts: nil
+      starts: nil,
+      process: nil
     }
 
   # The state and word of a workflow entry, of its newest run: Paused with when it starts
@@ -810,18 +998,19 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # run page numbers the run's agent sessions in the order they started (its
   # `dev.qory.session.started`, `Apiary.Runs.Preparation`, `ApiaryWeb.PreparationComponents`).
   # A session a report ended has the start of its number; one no report ended yet, the
-  # next start that no such session has, else the place the run page has for the next
-  # session, once the machine prepares it (`PreparationComponents.session_places/1`). Any
-  # other session has no place there, and its link goes to the run. The run's
-  # preparation is read only for such a next session of a run that has not ended
-  # (`dispatch`, its record in `Apiary.Stages.runs/1`); a run that ended has no next
-  # session. `starts` are the run's session starts (`Record.session_starts_of/2`).
+  # next start that no such session has, after the run's session before it, else the place
+  # the run page has for the next session, once the machine prepares it
+  # (`PreparationComponents.session_places/1`). Any other session has no place there, and
+  # its link goes to the run. The run's preparation is read only for such a next session
+  # of a run that has not ended (`dispatch`, its record in `Apiary.Stages.runs/1`); a run
+  # that ended has no next session. `starts` are the run's session starts
+  # (`Record.session_starts_of/2`).
   defp anchors(scope, run, sessions, starts, dispatch) do
     started = for start <- starts, not start.bare, do: start.session
 
     numbered = Enum.with_index(started, 1)
     reported = for %{forager_session: number} when is_integer(number) <- sessions, do: number
-    free = for {number, index} <- numbered, number not in reported, do: index
+    free = for {number, _index} = start <- numbered, number not in reported, do: start
 
     {anchors, _left} =
       Enum.map_reduce(sessions, free, fn session, left ->
@@ -831,8 +1020,8 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
             {{session.sequence, index && session_anchor(index)}, left}
 
           nil ->
-            case left do
-              [index | rest] ->
+            case after_session(left, session.session_before) do
+              [{_number, index} | rest] ->
                 {{session.sequence, session_anchor(index)}, rest}
 
               [] ->
@@ -847,6 +1036,13 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
     Map.new(anchors)
   end
 
+  # The starts `left`, each `{number, index}`, after the one of the session `before`, nil
+  # for none.
+  defp after_session(left, before) when is_list(left) and is_integer(before),
+    do: Enum.reject(left, fn {number, _index} -> is_integer(number) and number <= before end)
+
+  defp after_session(left, _before), do: left
+
   # The place of the session after the run's `started` sessions, where the run page has it.
   defp next_anchor(_scope, _run, %{status: :ended}, _started), do: nil
 
@@ -859,8 +1055,8 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   defp session_anchor(1), do: "prepare-machine-session"
   defp session_anchor(n), do: "prepare-machine-session-#{n}"
 
-  # A run with no session: queued or running while it goes on; paused where it stopped on
-  # a fault in Qory; stopped where it paused on its model keys (`exit_state` paused);
+  # A run with no session: queued or running while it goes on; paused where it
+  # stopped on a fault in Qory; stopped where it paused on its model keys (`exit_state` paused);
   # waits for a person where its verdict escalated and the stage waits on it; once it
   # ended, passed with a verdict it stored, did not pass with one that did not
   # pass or where it stopped or failed, else done: it ended normally with no verdict, such

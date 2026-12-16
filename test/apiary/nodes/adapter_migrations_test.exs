@@ -99,6 +99,20 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
   @arch {20_261_206_100_000, Apiary.Repo.Migrations.KeepEnvironmentsPerArchitecture,
          "keep_environments_per_architecture"}
 
+  # The later migrations that keep the records of adapters' events and the listings of
+  # change requests. Each table has a key to `source_collections`, which `@collections`
+  # drops: down first, and they stay down.
+  @facts {20_261_209_090_400, Apiary.Repo.Migrations.KeepTheFactsOfAWorkItem,
+          "keep_the_facts_of_a_work_item"}
+  @change_listings {20_261_213_090_600, Apiary.Repo.Migrations.KeepTheListingsOfChangeRequests,
+                    "keep_the_listings_of_change_requests"}
+
+  # The later migration that lets a run name a change request. It drops an index of
+  # `run_credentials` that `@run_credentials` drops on its way down: down first, and it
+  # stays down.
+  @named {20_261_216_090_000, Apiary.Repo.Migrations.NameTheChangeRequestARunMayWriteTo,
+          "name_the_change_request_a_run_may_write_to"}
+
   @tables ~w(nodes access_keys access_key_enrolment_codes node_instances)
   @checks ~w(access_keys_place_check access_key_enrolment_codes_place_check
              access_keys_node_fkey access_keys_enrolment_code_fkey
@@ -130,7 +144,10 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
           @declined,
           @records,
           @build,
-          @arch
+          @arch,
+          @facts,
+          @change_listings,
+          @named
         ],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
@@ -150,6 +167,9 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
     do: assert(:ok = Ecto.Migrator.up(Repo, version, migration, @options))
 
   defp down_all! do
+    down!(@named)
+    down!(@change_listings)
+    down!(@facts)
     down!(@arch)
     down!(@build)
     down!(@records)
@@ -263,6 +283,9 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
   test "rolled back, the adapter's kind refuses to go while an adapter row is there" do
     adapter_fixture()
 
+    down!(@named)
+    down!(@change_listings)
+    down!(@facts)
     down!(@arch)
     down!(@build)
     down!(@records)

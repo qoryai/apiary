@@ -3,13 +3,15 @@
 // lanes with their workflows and loops, its gate line and its alert lines. All text is a
 // text child or a title, never markup.
 //
-// On a work item's Executions tab the card also has the stage's place (`run`: "Now" beside
-// the current stage's name, with the selected ring) and each workflow's state (`states`):
+// On a work item's Executions tab the card also has the stage's place (`run`: "Now"
+// beside the current stage's name, with the selected ring, and a line under the name of
+// why the work started at the stage, where it did) and each workflow's state (`states`):
 // a badge under its name, a ring on the current workflow, a dashed border on one not
 // reached yet, and the round a loop shows beside its limit. A workflow that ran opens the
 // list of its runs, each a link to its place on the run page. A workflow's state is read
-// by its place in the stage's sequence (`key`, a loop's `keys`), so a workflow named twice
-// has a state for each place. `outsideCard` is the box of the standalone workflows.
+// by its place in the stage's sequence (`key`, a loop's `keys`), so a workflow named
+// twice has a state for each place.
+// `laneCard` is a process's lane, on a `qory.process/v2` document's canvas.
 //
 // Each lane is a track the gates before the stage offer, headed with its name, or the
 // names of the tracks that share it. A stage before any such gate has one lane with no
@@ -17,7 +19,7 @@
 // lanes it is wider where the canvas has room, and the lanes then sit side by side
 // (`.q-stage-card` and `.q-lanes` in app.css).
 
-import {OUTSIDE_WIDTH} from "./hooks/stages_canvas.js"
+import {CARD_WIDTH, LANE_WIDTH} from "./hooks/stages_canvas.js"
 
 const line = (h, text, key, className) =>
   h("p", {key, className, title: text}, text)
@@ -44,13 +46,12 @@ const BADGE = {
 const badge = (h, kind, text, key) =>
   h("span", {key, className: `badge badge-sm shrink-0 ${BADGE[kind] ?? ""}`.trim()}, text)
 
-// A workflow's state under its name, as a badge, and `extra` after it, if any.
-const stateLine = (h, state, extra) =>
+// A workflow's state under its name, as a badge.
+const stateLine = (h, state) =>
   h(
     "p",
     {key: "s", className: "mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]/5"},
     badge(h, state.state, state.word, "b"),
-    extra ? h("span", {key: "x", className: "text-base-content"}, extra) : null,
   )
 
 // The state set for the place `key`, read with hasOwn, as `markOf` reads a mark.
@@ -277,6 +278,8 @@ export const stageCard = (h, {data, selected, words, handle}) =>
           badge(h, data.run.place, data.run.word, "w"),
         )
       : line(h, data.name, "name", "truncate text-[18px]/[26px] font-semibold text-base-content"),
+    // On the Executions tab, why the work started at this stage, if it did.
+    ...(data.run?.line ? [line(h, data.run.line, "started", "text-[14px]/5 text-muted")] : []),
     // The line of the tracks that skip the stage, if any, under the name.
     ...(data.condition ? [line(h, data.condition, "condition", "text-[14px]/5 font-medium text-muted")] : []),
     // The line of a stage that hands the change over for review, if it does.
@@ -300,24 +303,85 @@ export const stageCard = (h, {data, selected, words, handle}) =>
     handle("source"),
   )
 
-// The box of the standalone workflows, on a work item's Executions tab, under the last
-// stage: its title, and each workflow that ran with its state and how many times it ran, a
-// box as on a card.
-export const outsideCard = (h, {data}) =>
+// The grip of a lane that can be dragged: six dots, with no words.
+const grip = h =>
   h(
+    "span",
+    {key: "g", className: "q-lane-grip nopan grid cursor-grab place-items-center text-base-content/50", "aria-hidden": "true"},
+    h(
+      "svg",
+      {viewBox: "0 0 16 16", width: 16, height: 16},
+      ...[[5, 3], [11, 3], [5, 8], [11, 8], [5, 13], [11, 13]].map(([cx, cy], i) =>
+        h("circle", {key: i, cx, cy, r: 1.5, fill: "currentColor"}),
+      ),
+    ),
+  )
+
+// A process's lane: its grip where it can be dragged, its number in rank order, its name,
+// and each of its starts, in code font for a kind no integration labels. The take-in
+// process's lane (`column`) frames the stage cards drawn over it; any other lane has its
+// steps, each a box as a workflow's on a card, and is ringed while it is open beside the
+// canvas. A lane that opens (`open`) is a button: a click or Enter calls `onSelect` with
+// its id, and where it can be dragged the up and down arrow keys call `onMove` with its
+// id and "-1" or "1".
+export const laneCard = (h, {data, onSelect, onMove}) => {
+  // The number sits where the grip ends; the starts sit under the number, and the steps
+  // under the grip.
+  const head = h(
+    "span",
+    {key: "h", className: "flex items-center gap-2 pl-6"},
+    h("span", {key: "n", className: "text-[18px]/[26px] text-muted"}, `${data.number}.`),
+    h("span", {key: "t", className: "min-w-0 text-[18px]/[26px] font-semibold text-base-content [overflow-wrap:anywhere]"}, data.name),
+  )
+  const starts = data.starts.map((start, i) =>
+    h(
+      "span",
+      {key: `s${i}`, className: `block pl-6 text-[14px]/6 text-muted ${start.code ? "font-mono" : ""}`},
+      start.text,
+    ),
+  )
+  const steps = data.column
+    ? []
+    : data.steps.map((step, i) =>
+        h(
+          "span",
+          {key: `w${i}`, className: "mt-2.5 block rounded-[6px] border border-base-300 bg-base-100 px-2 py-1.5 text-[15px]/[22px] [overflow-wrap:anywhere]"},
+          step,
+        ),
+      )
+  const body = [head, ...starts, ...steps]
+  const onKeyDown = event => {
+    const by = {ArrowUp: "-1", ArrowDown: "1"}[event.key]
+    if (!by || !data.grip) return
+    event.preventDefault()
+    event.stopPropagation()
+    onMove?.(data.id, by)
+  }
+  return h(
     "div",
     {
       className: [
-        "q-outside grid gap-2 rounded-box border border-base-300 bg-base-100",
-        "px-[14px] py-3 text-left text-[16px]/6 shadow-sm",
+        "q-lane relative rounded-box border bg-base-200/60 px-6 pt-5 pb-4 text-left",
+        data.selected ? "border-primary ring-2 ring-primary" : "border-base-300",
       ].join(" "),
-      style: {width: OUTSIDE_WIDTH},
+      style: {width: LANE_WIDTH, ...(data.column ? {height: data.height} : {})},
     },
-    line(h, data.title, "t", "text-[14px]/5 font-semibold text-muted"),
-    ...data.workflows.map((item, i) =>
-      box(h, `w${i}`, `q-step rounded-[6px] border bg-base-100 px-2 py-1 ${border(item)}`, item, [
-        h("p", {key: "n", className: "text-[15px]/[22px] [overflow-wrap:anywhere]"}, item.name ?? item.workflow),
-        stateLine(h, item, item.count),
-      ]),
-    ),
+    data.grip ? h("span", {key: "gr", className: "pointer-events-auto absolute left-6 top-[25px]"}, grip(h)) : null,
+    data.open
+      ? h(
+          "button",
+          {
+            key: "b",
+            type: "button",
+            "data-process": data.id,
+            "aria-pressed": String(data.selected),
+            className:
+              "nodrag nopan grid w-full cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary",
+            onClick: () => onSelect?.(data.id),
+            onKeyDown,
+          },
+          ...body,
+        )
+      : h("div", {key: "b", className: "grid"}, ...body),
   )
+}

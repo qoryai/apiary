@@ -10,6 +10,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
 
   import Phoenix.LiveViewTest
 
+  alias Apiary.Artifacts.Type
   alias Apiary.Harnesses.Qory
   alias Apiary.QoryHarnessFixture
   alias Apiary.Processes
@@ -43,7 +44,9 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
     |> Enum.map(&{hd(LazyHTML.attribute(&1, "value")), LazyHTML.attribute(&1, "selected") != []})
   end
 
-  defp canvas_stages(view) do
+  defp canvas_stages(view), do: canvas_view(view)["stages"]
+
+  defp canvas_view(view) do
     [json] =
       view
       |> render()
@@ -51,7 +54,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
       |> LazyHTML.query("#type-canvas")
       |> LazyHTML.attribute("data-view")
 
-    Jason.decode!(json)["stages"]
+    Jason.decode!(json)
   end
 
   defp form_stage_id(view) do
@@ -93,7 +96,59 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
     |> LazyHTML.attribute("value")
   end
 
-  defp standard_names, do: Enum.map(TypeTemplates.artifact_types(), & &1.name)
+  @fix_id "pr_1s52kpm3y1"
+
+  # Serves the Qory harness with its process as a qory.process/v2 file: the stages of the
+  # fixture's v1 process as Deliver, which starts at take in, and Fix failed checks, one
+  # step on an event and from the … menu. YAML takes the JSON on one line.
+  defp serve_v2! do
+    files = QoryHarnessFixture.files()
+
+    [head, rest] =
+      String.split(files["modules/software-factory/process.yaml"], "\nprocess:\n", parts: 2)
+
+    [_v1, types] = String.split(rest, "\nartifact_types:\n", parts: 2)
+    process = Processes.default_document("software")
+
+    v2 = %{
+      "schema" => "qory.process/v2",
+      "machine" => process["machine"],
+      "processes" => [
+        %{
+          "id" => "pr_7whv0xsbsg",
+          "name" => "Deliver",
+          "start" => %{"take_in" => true},
+          "stages" => process["stages"]
+        },
+        %{
+          "id" => @fix_id,
+          "name" => "Fix failed checks",
+          "start" => %{"event" => "change.checks_failed", "member" => true},
+          "stages" => [
+            %{
+              "id" => "st_dv07zvw92x",
+              "name" => "Fix failed checks",
+              "sequence" => [%{"workflow" => "explore-a-ticket"}],
+              "gate" => %{"kind" => "none"}
+            }
+          ]
+        }
+      ]
+    }
+
+    files
+    |> Map.put(
+      "modules/software-factory/process.yaml",
+      head <> "\nprocess: " <> Jason.encode!(v2) <> "\nartifact_types:\n" <> types
+    )
+    |> QoryHarnessFixture.serve!()
+
+    {:ok, _commit} = Qory.read("main")
+  end
+
+  # The standard types that a stage may have as an output.
+  defp standard_outputs,
+    do: Enum.map(TypeTemplates.artifact_types(), & &1.name) -- Type.input_only()
 
   describe "an instance admin" do
     setup do
@@ -109,6 +164,77 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
                  ApiaryWeb.Layouts.instance_sections(scope),
                  &(&1.key == :workspace_types)
                )
+    end
+
+    test "a qory.process/v2 type: its lanes read only, its stages edited and saved as before",
+         %{conn: conn} do
+      serve_v2!()
+      {:ok, view, _html} = live(conn, @edit)
+
+      view_data = canvas_view(view)
+      assert Enum.map(canvas_stages(view), & &1["name"]) == ~w(Explore Shape Build Verify Release)
+      assert view_data["process_mode"] == "read"
+      refute Map.has_key?(view_data, "add_process")
+
+      assert [
+               %{"number" => 1, "name" => "Deliver", "column" => true, "steps" => []} = deliver,
+               %{"number" => 2, "name" => "Fix failed checks", "column" => false} = fix
+             ] = view_data["processes"]
+
+      assert deliver["starts"] == [%{"text" => "When taken in", "code" => false}]
+
+      # No integration labels the kind on a type's page: it shows as itself.
+      assert fix["starts"] == [
+               %{"text" => "change.checks_failed", "code" => true},
+               %{"text" => "From the … menu", "code" => false}
+             ]
+
+      assert fix["steps"] == ["explore-a-ticket"]
+
+      refute has_element?(view, "#process-panel")
+
+      # A stage of the take-in process is edited and saved into the v2 file.
+      assert has_element?(view, "#stage-panel-title", "Edit Explore")
+      view |> form("#stage-form", stage: %{name: "Discover"}) |> render_change()
+      before = TypeTemplates.newest(@type_key).number
+      view |> element("#type-save") |> render_click()
+      assert has_element?(view, "#type-notice", "Saved as version #{before + 1}.")
+
+      document = TypeTemplates.newest(@type_key).document
+      assert document["schema"] == "qory.process/v2"
+      assert hd(Processes.stages(document))["name"] == "Discover"
+
+      assert Enum.map(Processes.processes(document), & &1["name"]) == [
+               "Deliver",
+               "Fix failed checks"
+             ]
+    end
+
+    test "a qory.process/v1 type reads as v2, one lane, and a save stores v2", %{conn: conn} do
+      v1 = TypeTemplates.newest(@type_key)
+      refute Processes.v2?(v1.document)
+      {:ok, view, _html} = live(conn, @edit)
+
+      view_data = canvas_view(view)
+      assert view_data["process_mode"] == "read"
+      assert [%{"name" => "Deliver", "column" => true} = deliver] = view_data["processes"]
+      assert deliver["starts"] == [%{"text" => "When taken in", "code" => false}]
+
+      assert Enum.map(canvas_stages(view), & &1["name"]) ==
+               Enum.map(v1.document["stages"], & &1["name"])
+
+      refute has_element?(view, "#type-dirty")
+
+      view |> form("#stage-form", stage: %{name: "Discover"}) |> render_change()
+      view |> element("#type-save") |> render_click()
+      assert has_element?(view, "#type-notice", "Saved as version #{v1.number + 1}.")
+
+      document = TypeTemplates.newest(@type_key).document
+      assert document["schema"] == "qory.process/v2"
+      refute Map.has_key?(document, "stages")
+      assert [%{"id" => id, "name" => "Deliver"}] = Processes.processes(document)
+      assert id == Processes.process_id(v1.id)
+      assert hd(Processes.stages(document))["name"] == "Discover"
     end
 
     test "lists the types with their newest version, and opens one", %{conn: conn} do
@@ -215,7 +341,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
       view |> element("#type-save") |> render_click()
 
       assert [%{"workflow" => "triage"}] =
-               hd(TypeTemplates.newest(@type_key).document["stages"])["sequence"]
+               hd(Processes.stages(TypeTemplates.newest(@type_key).document))["sequence"]
     end
 
     test "a name the Qory harness does not list is the last option, until Discard changes", %{
@@ -547,7 +673,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
 
       {:ok, view, _html} = live(conn, @edit)
 
-      assert new_output_options(view) == standard_names() ++ [@custom_type]
+      assert new_output_options(view) == standard_outputs() ++ [@custom_type]
 
       view
       |> form("#stage-form", stage: %{outputs: %{"1" => %{type: @custom_type}}})
@@ -556,9 +682,10 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
       view |> element("#type-save") |> render_click()
       document = TypeTemplates.newest(@type_key).document
 
-      assert Enum.any?(hd(document["stages"])["outputs"], &(&1["type"] == @custom_type))
+      [first | _rest] = Processes.stages(document)
+      assert Enum.any?(first["outputs"], &(&1["type"] == @custom_type))
 
-      assert {:missing_type, hd(document["stages"])["id"], @custom_type} in Processes.placement_check(
+      assert {:missing_type, first["id"], @custom_type} in Processes.placement_check(
                document,
                TypeTemplates.workflows(),
                TypeTemplates.artifact_types()
@@ -577,14 +704,14 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
     test "offers the standard types and the Qory harness's custom type", %{conn: conn} do
       {:ok, view, _html} = live(conn, @edit)
 
-      assert new_output_options(view) == standard_names() ++ ["submission"]
+      assert new_output_options(view) == standard_outputs() ++ ["submission"]
     end
 
     test "another type's page offers the standard types, and no custom type of the template",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, @index <> "/qory.example")
 
-      assert new_output_options(view) == standard_names()
+      assert new_output_options(view) == standard_outputs()
     end
 
     test "a key no type has is a path that does not exist", %{conn: conn} do

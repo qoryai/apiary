@@ -345,13 +345,12 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     # from a map. "fails the bound on a plan that scans tables once for each run" forces
     # its plan with SET LOCAL.
     #
-    # The query reads `dispatch_runs` twice: as the queue, and for another run of each
-    # run's work item that is claimed or handed over (`Dispatches.work_item_active/0`). A
-    # plan may read the table once for each: a scan of the queue, and a scan of the table
-    # or a probe of each run's work item for the check. Each reading, the nodes of one
-    # alias, reads each run at most once, and the test holds each to the number of runs.
-    # Summed, such a plan reads more: one CI run read 199 runs of the queue in one scan of
-    # `dispatch_runs_waiting_index`, the check read more, and the test failed. "holds each
+    # A plan may read `dispatch_runs` more than once: as the queue, and for a check of each
+    # run, as the query did for another run of each run's work item. Each reading, the
+    # nodes of one alias, reads each run at most once, and the test holds each to the
+    # number of runs. Summed, such a plan reads more: one CI run read 199 runs of the queue
+    # in one scan of `dispatch_runs_waiting_index`, the check read more, and the test
+    # failed. "holds each
     # reading of dispatch_runs to one read of each run" checks the plan Postgres picks
     # with "enable_nestloop" and "enable_hashjoin" off, which reads the table once for
     # each reading, and plans that read the queue once for each workspace or the table

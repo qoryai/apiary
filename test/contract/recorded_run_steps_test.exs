@@ -6,7 +6,9 @@ defmodule Apiary.Contract.RecordedRunStepsTest do
   from 1, each with its start's name and kind and its exit's state, exit code, duration and
   sequence, and the log lines of each step those with its number. Each record's events
   are stored as the receiver leaves them, by their sequence, without going through the
-  receiver, which a record of a run with no server is never posted to.
+  receiver, which a record of a run with no server is never posted to. And projects the
+  batches of a merge step and of a commit step, `fixtures/link/link-batch-merge-step.json`
+  and `link-batch-commit-step.json`, with their kinds kept.
 
   And folds the contract's invalid step events, `fixtures/invalid/event-step-*.json` and
   `event-log-step-zero.json`, which Qory stores as received, by the fold's rules.
@@ -182,6 +184,33 @@ defmodule Apiary.Contract.RecordedRunStepsTest do
              Record.step_log(scope, run, 1)
 
     assert %{state: "failed", reason: "no_session"} = run
+  end
+
+  test "the batches of a merge step and of a commit step keep their kinds", %{scope: scope} do
+    for {file, kinds} <- [
+          {"link/link-batch-merge-step.json", ["merge"]},
+          {"link/link-batch-commit-step.json", ["commit", "merge", "push"]}
+        ] do
+      events =
+        file
+        |> contract_json!()
+        |> Enum.with_index(2)
+        |> Enum.map(fn {event, sequence} ->
+          Map.put(
+            event,
+            "sequence",
+            sequence |> Integer.to_string() |> String.pad_leading(10, "0")
+          )
+        end)
+
+      run = run_fixture(scope)
+      store!(run, events)
+      {:ok, run} = Projector.project(run)
+
+      steps = projected_steps(scope, run)
+      assert Enum.map(steps, & &1.kind) == kinds, file
+      assert Enum.all?(steps, &(&1.state == "succeeded" and &1.exit_code == 0)), file
+    end
   end
 
   test "the contract's invalid step events fold by the fold's rules" do

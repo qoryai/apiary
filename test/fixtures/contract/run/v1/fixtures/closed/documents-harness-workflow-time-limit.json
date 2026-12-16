@@ -30,6 +30,7 @@
       ],
       "workflows": {
         "hello": {
+          "name": "Hello",
           "time_limit": "45m"
         }
       }

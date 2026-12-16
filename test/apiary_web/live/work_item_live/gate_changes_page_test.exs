@@ -205,7 +205,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
   end
 
-  defp reload(%WorkItem{id: id}), do: Repo.get!(WorkItem, id)
+  defp reload(%WorkItem{id: id}), do: Apiary.Stages.at_row(Repo.get!(WorkItem, id))
 
   defp page(scope, number, rest \\ ""),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{number}" <> rest
@@ -216,7 +216,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     {:ok, _version} =
       Artifacts.push(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         type,
         [%{filename: "#{type}.md", content_type: "text/markdown", binary: text}],
         stage_id: run.stage_id
@@ -227,7 +227,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         type,
         document,
         Keyword.put(opts, :stage_id, run.stage_id)

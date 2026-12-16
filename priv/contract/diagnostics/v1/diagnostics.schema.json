@@ -641,7 +641,7 @@
           "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/time"
         },
         "truncated": {
-          "description": "true when the starter cut the log, and text is its last part; false when text is the whole log.",
+          "description": "true when the log is not whole: the starter cut it, or the machine adapter's log answer had truncated true, and text is its last part; false when text is the whole log.",
           "type": "boolean"
         },
         "text": {

@@ -13,11 +13,13 @@ defmodule Apiary.Processes.LeftoversTest do
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures, only: [backlog_ticket_fixture: 1, work_item_fixture: 1]
 
-  alias Apiary.{Connections, Dispatches, ModelChoices, Processes, Stages, TimeLimits, WorkItems}
+  alias Apiary.{Connections, Dispatches, ModelChoices, Processes, Stages}
+  alias Apiary.{TimeLimits, WorkItems}
   alias Apiary.Audit.Entry
   alias Apiary.Dispatches.{DispatchRun, RunEnd, RunSettings}
   alias Apiary.ModelChoices.{Fallback, ModelChoice}
   alias Apiary.Processes.LeftoversJob
+  alias Apiary.Secrets.Value
   alias Apiary.TimeLimits.TimeLimit
   alias Apiary.WorkItems.WorkItem
 
@@ -111,7 +113,7 @@ defmodule Apiary.Processes.LeftoversTest do
     assert [%DispatchRun{state: :waiting, workflow: workflow} = run] = runs(work_item)
     assert run.process_version_id == trial.id
     assert workflow == hd(workflows)
-    {Repo.reload!(work_item), run}
+    {Apiary.Stages.at_row(Repo.reload!(work_item)), run}
   end
 
   # The trial that `run` runs under, dropped.
@@ -300,7 +302,7 @@ defmodule Apiary.Processes.LeftoversTest do
       assert {4, %ModelChoice{workflow: @workflow}} =
                RunSettings.choice_in_effect(Repo.reload!(queued))
 
-      %{work_item: Repo.reload!(work_item), queued: queued, key: place.key}
+      %{work_item: Apiary.Stages.at_row(Repo.reload!(work_item)), queued: queued, key: place.key}
     end
 
     test "that ends before its handover leaves the overrides to the trial, which keeps them",
@@ -324,7 +326,7 @@ defmodule Apiary.Processes.LeftoversTest do
         end)
 
       assert %DispatchRun{state: :ended} = Repo.reload!(queued)
-      assert Repo.reload!(work_item).state == :exploring
+      assert Apiary.Stages.at_row(Repo.reload!(work_item)).state == :exploring
       assert %ModelChoice{} = choice(scope)
 
       assert_enqueued(
@@ -356,7 +358,7 @@ defmodule Apiary.Processes.LeftoversTest do
       # The lost-run check ends the run, its work item open.
       _changed = RunEnd.lose(DateTime.add(DateTime.utc_now(), 86_400, :second))
       assert %DispatchRun{state: :ended} = Repo.reload!(queued)
-      assert Repo.reload!(work_item).state == :exploring
+      assert Apiary.Stages.at_row(Repo.reload!(work_item)).state == :exploring
 
       assert_enqueued(
         worker: LeftoversJob,
@@ -425,6 +427,59 @@ defmodule Apiary.Processes.LeftoversTest do
     end
   end
 
+  describe "a provider of a workflow of a process that starts besides at take in" do
+    @describetag needs: [:factory, :workflow_model]
+
+    # The current version's process Fix failed checks runs fix-checks: a run of it can
+    # start, so its choice is in use.
+    setup %{scope: scope} do
+      Apiary.StagesFixtures.fix_process_fixture(scope.workspace)
+      assert "fix-checks" in Processes.kept_workflows(scope.workspace)
+      :ok
+    end
+
+    test "keeps its last key where no other provider serves the workspace", %{
+      scope: scope,
+      provider: provider
+    } do
+      %{id: choice_id} = on!(scope, provider, "fix-checks")
+      row = Repo.get_by!(Value, secret_id: provider.secret_id, value_id: "main").id
+      workspace_id = scope.workspace.id
+
+      assert {:error, {:last_key, ^workspace_id}} = Connections.remove_key(scope, provider, row)
+
+      assert %ModelChoice{connection_id: connection_id} = Repo.get!(ModelChoice, choice_id)
+      assert connection_id == provider.id
+    end
+
+    test "moves its choice to another provider of the group at the last key's removal", %{
+      scope: scope,
+      provider: provider
+    } do
+      {:ok, here, _value_id} =
+        Connections.add_key(scope, %{
+          "provider" => "anthropic",
+          "value" => "sk-ant-leftovers-0123456789abcdef",
+          "applies_to" => "selected",
+          "workspace_ids" => [scope.workspace.id]
+        })
+
+      %{id: choice_id} = on!(scope, provider, "fix-checks")
+      row = Repo.get_by!(Value, secret_id: provider.secret_id, value_id: "main").id
+
+      assert {:ok, _provider} = Connections.remove_key(scope, provider, row)
+      assert Repo.get!(ModelChoice, choice_id).connection_id == here.id
+    end
+
+    test "is in use, so its deletion is refused", %{scope: scope, provider: provider} do
+      %{id: choice_id} = on!(scope, provider, "fix-checks")
+
+      assert [%{workflow: "fix-checks"} = place] = ModelChoices.places_using(provider)
+      assert Connections.delete_provider(scope, provider) == {:error, {:model_in_use, [place]}}
+      assert Repo.get(ModelChoice, choice_id)
+    end
+  end
+
   test "an undo enqueues the job, which deletes nothing that a trial keeps",
        %{scope: scope, provider: provider} do
     # Only the trial runs write-a-brief.
@@ -432,7 +487,7 @@ defmodule Apiary.Processes.LeftoversTest do
     override!(scope, provider, "write-a-brief")
     explore!(scope, ["shape-a-ticket"])
 
-    {:ok, _undone} = WorkItems.undo(scope, Repo.reload!(work_item))
+    {:ok, _undone} = WorkItems.undo(scope, Apiary.Stages.at_row(Repo.reload!(work_item)))
 
     assert_enqueued(
       worker: LeftoversJob,

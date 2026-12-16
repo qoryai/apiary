@@ -1359,9 +1359,34 @@ msgstr ""
 msgid "%{member} approved %{track} at %{gate}'s gate on %{date}. %{track} skips %{stage}."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "%{member} asked for a run %{ago}."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "%{member} asked for a run %{ago}. It joins %{run}."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "%{member} asked for a run %{ago}. It starts once %{process} is answered."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "%{member} asked for a run %{ago}. It starts when %{run} ends."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{member} moved the work item past %{gate}'s gate on %{date}, so it runs %{track}. %{track} skips %{stage}."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "%{member} started %{run} %{ago}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -1570,6 +1595,16 @@ msgstr ""
 msgid "%{name} closed this work item on %{date}."
 msgstr ""
 
+#: lib/apiary_web/components/change_request_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{name} commented %{ago}:"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "%{name} commented on %{integration}"
+msgstr ""
+
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "%{name} connects to Qory Apiary with a key. Choose one of two ways to give it one."
@@ -1770,6 +1805,12 @@ msgstr ""
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{name} leaves this workspace's machines at once, and its name is free again. Its access keys are revoked, and a command not yet run is cancelled. Its runs stay in the record. This cannot be undone."
+msgstr ""
+
+#: lib/apiary_web/components/change_request_list_components.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{name} opened it %{ago}"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -2193,6 +2234,13 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "%{number} change"
 msgid_plural "%{number} changes"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/live/change_request_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} change request"
+msgid_plural "%{number} change requests"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -3173,6 +3221,21 @@ msgstr ""
 msgid "%{person} cancelled it."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "%{person} clicked Run another round. %{workflow} reads this comment in Run %{run} after its current session."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "%{person} clicked Run another round. %{workflow} reads this comment in Run %{run}."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "%{person} clicked Run another round. This comment went to the work item like a Request changes note."
+msgstr ""
+
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "%{person} got it at %{time}. It works once, until %{expires}. It was shown once: if it's lost, cancel it and get a new one."
@@ -3202,6 +3265,28 @@ msgstr ""
 #: lib/apiary/runs/preparation.ex
 #, elixir-autogen, elixir-format
 msgid "%{pool} did not start a machine within 10 minutes."
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "%{process} added."
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "%{process} removed."
+msgstr ""
+
+#: lib/apiary/stages/points.ex
+#, elixir-autogen, elixir-format
+msgid "%{process} started 1 run in a row."
+msgid_plural "%{process} started %{count} runs in a row."
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "%{process}: start or limits changed."
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
@@ -3260,6 +3345,12 @@ msgstr ""
 #: lib/apiary_web/components/backlog_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{ref} · by %{who} · %{ago}"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "change request link, read aloud"
+msgid "%{ref}: %{state}"
 msgstr ""
 
 #: lib/apiary_web/components/set_up_components.ex
@@ -3708,6 +3799,13 @@ msgstr ""
 msgid "%{suffix} still allows the other hosts below it."
 msgstr ""
 
+#: lib/apiary/stages/points.ex
+#, elixir-autogen, elixir-format
+msgid "%{summary} This is still so after %{count} round of %{workflow}."
+msgid_plural "%{summary} This is still so after %{count} rounds of %{workflow}."
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/live/organisation_live.ex
 #, elixir-autogen, elixir-format
 msgid "%{targets} · %{mode}"
@@ -3917,6 +4015,31 @@ msgstr ""
 msgid "%{via} sends every request to Qory Apiary through %{gateway}."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/gate_changes.ex
+#, elixir-autogen, elixir-format
+msgid "%{what_changed}: Run %{run} fixed the failing checks."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/gate_changes.ex
+#, elixir-autogen, elixir-format
+msgid "%{what_changed}: Run %{run} made the changes that were asked for."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/gate_changes.ex
+#, elixir-autogen, elixir-format
+msgid "%{what_changed}: Run %{run} merged the base and resolved a conflict."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/gate_changes.ex
+#, elixir-autogen, elixir-format
+msgid "%{what_changed}: Run %{run} merged the base."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/gate_changes.ex
+#, elixir-autogen, elixir-format
+msgid "%{what_changed}: Run %{run} of %{process}."
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "%{what}: %{from} → %{to}"
@@ -4080,6 +4203,11 @@ msgid "%{words} could not be read, so it is not applied."
 msgid_plural "%{words} could not be read, so they are not applied."
 msgstr[0] ""
 msgstr[1] ""
+
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "%{workflow} picks the start: %{stages}."
+msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
@@ -4823,6 +4951,11 @@ msgstr ""
 msgid "A variable is a named plain value, such as the address of a package registry."
 msgstr ""
 
+#: lib/apiary_web/components/harness_components.ex
+#, elixir-autogen, elixir-format
+msgid "A version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces."
+msgstr "A branch, tag or commit name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces."
+
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "A work item starts when someone takes in one of the Backlog's %{items}. Qory then explores it and proposes what to do."
@@ -4962,6 +5095,12 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Acceptance criteria"
 msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "change request state"
+msgid "Accepted"
+msgstr "Merged"
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
@@ -5442,6 +5581,11 @@ msgstr ""
 msgid "Add pool"
 msgstr ""
 
+#: lib/apiary_web/live/stages_live/canvas.ex
+#, elixir-autogen, elixir-format
+msgid "Add process"
+msgstr ""
+
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "Add rule"
@@ -5475,6 +5619,12 @@ msgstr ""
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Add value…"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/work_item_live/add_work_item.ex
+#, elixir-autogen, elixir-format
+msgid "Add work item"
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/inspector.ex
@@ -5990,6 +6140,22 @@ msgstr ""
 msgid "Already have an account?"
 msgstr ""
 
+#: lib/apiary_web/live/change_request_live/index.ex
+#: lib/apiary_web/live/work_item_live/change_links.ex
+#, elixir-autogen, elixir-format
+msgid "Already linked."
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "Already taken in as work item #%{number}."
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "Already taken in."
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Also read"
@@ -6272,6 +6438,11 @@ msgid "Approve accepts this finding. If you do not accept it, click Request chan
 msgid_plural "Approve accepts these findings. If you do not accept them, click Request changes."
 msgstr[0] ""
 msgstr[1] ""
+
+#: lib/apiary_web/live/work_item_live/gate_changes.ex
+#, elixir-autogen, elixir-format
+msgid "Approve also covers the change."
+msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -6821,6 +6992,11 @@ msgstr ""
 msgid "Back to %{step}"
 msgstr ""
 
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "Back to change requests"
+msgstr ""
+
 #: lib/apiary_web/components/core_components.ex
 #, elixir-autogen, elixir-format
 msgid "Back to every filter"
@@ -6892,6 +7068,17 @@ msgstr "Base: where the branch starts"
 msgid "Bearer token"
 msgstr ""
 
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Before the run ends"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "change request state"
+msgid "Behind its base"
+msgstr "Behind its base branch"
+
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Behind the policy in force"
@@ -6900,6 +7087,11 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Behind v%{n}"
+msgstr ""
+
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Bring the work item up to date"
 msgstr ""
 
 #: lib/apiary_web/live/workspace_setup_live.ex
@@ -6955,6 +7147,14 @@ msgstr ""
 msgid "Can you trust your agents? With Qory *you don't have to*."
 msgstr ""
 
+#: lib/apiary_web/components/change_request_list_components.ex
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "Can't take in"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#: lib/apiary_web/components/change_request_list_components.ex
 #: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/harness_components.ex
 #: lib/apiary_web/components/harness_update_components.ex
@@ -6964,6 +7164,7 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/settings_components.ex
 #: lib/apiary_web/components/spend_dialog.ex
+#: lib/apiary_web/live/change_request_live/take_in.ex
 #: lib/apiary_web/live/harness_live.ex
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #: lib/apiary_web/live/policy_live/views.ex
@@ -7210,12 +7411,30 @@ msgstr ""
 #: lib/apiary_web/components/submission_components.ex
 #, elixir-autogen, elixir-format
 msgid "Change request"
-msgstr "Pull request"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgid "Change request address"
+msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgctxt "plain"
 msgid "Change request handover"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Change request link changed"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#: lib/apiary_web/components/layouts.ex
+#: lib/apiary_web/live/change_request_live/index.ex
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "Change requests"
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -7504,6 +7723,16 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Changed on your request"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/gate_changes.ex
+#, elixir-autogen, elixir-format
+msgid "Changed since %{stage} was last approved"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/gate_changes.ex
+#, elixir-autogen, elixir-format
+msgid "Changed since you last looked"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
@@ -7938,6 +8167,18 @@ msgstr ""
 msgid "Checking the organisations you own"
 msgstr ""
 
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "change request state"
+msgid "Checks are failing"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "change request state"
+msgid "Checks are running"
+msgstr ""
+
 #: lib/apiary_web/components/integration_components.ex
 #, elixir-autogen, elixir-format
 msgid "Choose"
@@ -7953,6 +8194,11 @@ msgstr ""
 #: lib/apiary_web/live/choose_collections_live.ex
 #, elixir-autogen, elixir-format
 msgid "Choose %{collections} · %{adapter} · %{account}"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/inspector.ex
+#, elixir-autogen, elixir-format
+msgid "Choose 1 to 10 rounds."
 msgstr ""
 
 #: lib/apiary/artifacts/type_rules.ex
@@ -8369,6 +8615,12 @@ msgstr ""
 msgid "Closed when its ticket closed"
 msgstr ""
 
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "change request state"
+msgid "Closed without being accepted"
+msgstr "Closed without merging"
+
 #: lib/apiary_web/components/transcript_components.ex
 #, elixir-autogen, elixir-format
 msgid "Collapse all"
@@ -8412,6 +8664,11 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Comment deleted by you"
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "Comment on %{integration}"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -8606,6 +8863,7 @@ msgid "Connect a source"
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
+#: lib/apiary_web/components/change_request_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "Connect a work source"
 msgstr ""
@@ -8758,6 +9016,7 @@ msgid "Contact support: a run that writes needs a work item."
 msgstr "Contact support: a run that writes needs a branch, which comes from its work item."
 
 #: lib/apiary_web/live/instance_live/set_up.ex
+#: lib/apiary_web/live/work_item_live/stage_components.ex
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
 msgid "Continue"
@@ -8981,16 +9240,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Correct the process.yaml of the harness, then press Update from harness again: %{reasons}."
 msgstr ""
-
-#: lib/apiary_web/components/harness_components.ex
-#, elixir-autogen, elixir-format
-msgid "Correct the version: a version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces."
-msgstr "Correct the version: a branch, tag or commit name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces."
-
-#: lib/apiary_web/components/harness_components.ex
-#, elixir-autogen, elixir-format
-msgid "Correct the version: give a version name, refs/heads/<name>, refs/tags/<name> or a full version id. People without write access can change other refs, such as a change request's."
-msgstr "Correct the version: give a branch or tag name, refs/heads/<name>, refs/tags/<name> or a full commit id. People without write access can change other refs, such as a pull request's."
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
@@ -10022,6 +10271,11 @@ msgstr ""
 
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
+msgid "Edit %{process}"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/inspector.ex
+#, elixir-autogen, elixir-format
 msgid "Edit %{stage}"
 msgstr ""
 
@@ -10295,6 +10549,11 @@ msgstr ""
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
 msgid "Enter a new value: the stored one no longer works."
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Enter a number."
 msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
@@ -11504,6 +11763,11 @@ msgstr "From the next heartbeat, about 30 s, %{effect} in the runs that name no 
 msgid "From the start (port 465)"
 msgstr ""
 
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "From the … menu"
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "From version %{number}. This stage is not in the current version."
@@ -11685,6 +11949,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Get the key from the provider first: create an OpenRouter API key."
 msgstr ""
+
+#: lib/apiary_web/components/harness_components.ex
+#, elixir-autogen, elixir-format
+msgid "Give a version name, refs/heads/<name>, refs/tags/<name> or a full version id."
+msgstr "Give a branch or tag name, refs/heads/<name>, refs/tags/<name> or a full commit id."
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
@@ -11876,6 +12145,12 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Harness: shared harness, stack %{stack}"
 msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "change request state"
+msgid "Has conflicts with its base"
+msgstr "Has conflicts with its base branch"
 
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
@@ -12208,6 +12483,11 @@ msgstr ""
 msgid "In %{attempt}, the agent writes a reply to the line."
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "In %{item}"
+msgstr ""
+
 #: lib/apiary_web/live/adapter_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "In %{organisation}"
@@ -12415,6 +12695,11 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/workspace_types.ex
 #, elixir-autogen, elixir-format
 msgid "Instance settings › Machine types"
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "Instructions"
 msgstr ""
 
 #: lib/apiary_web/live/adapter_live/index.ex
@@ -13431,10 +13716,46 @@ msgstr ""
 msgid "Limit"
 msgstr ""
 
+#: lib/apiary_web/components/change_request_components.ex
+#: lib/apiary_web/components/change_request_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link a change request"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link to %{ref} removed."
+msgstr ""
+
+#: lib/apiary_web/components/change_request_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "Link to a work item"
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Linked"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Linked a change request to a work item"
+msgstr ""
+
 #: lib/apiary_web/components/harness_components.ex
 #, elixir-autogen, elixir-format
 msgctxt "plain"
 msgid "Linked repositories"
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Linked to a work item"
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
@@ -14168,6 +14489,13 @@ msgstr ""
 msgid "Memory (GiB)"
 msgstr ""
 
+#: lib/apiary/stages/points.ex
+#, elixir-autogen, elixir-format
+msgid "Merging the base still conflicts after %{count} round of %{workflow}."
+msgid_plural "Merging the base still conflicts after %{count} rounds of %{workflow}."
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Met"
@@ -14271,6 +14599,7 @@ msgstr ""
 msgid "Model saved. %{provider} is no longer a fallback, because it uses the same keys as the model."
 msgstr ""
 
+#: lib/apiary_web/components/change_request_list_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "More"
@@ -14284,6 +14613,12 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "More for %{name}'s comment"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_components.ex
+#: lib/apiary_web/components/change_request_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "More for %{ref}"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -14761,6 +15096,7 @@ msgstr ""
 
 #: lib/apiary_web/live/activity_live.ex
 #: lib/apiary_web/live/backlog_live/index.ex
+#: lib/apiary_web/live/change_request_live/index.ex
 #: lib/apiary_web/live/policy_live/views.ex
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
@@ -15141,6 +15477,16 @@ msgstr ""
 #: lib/apiary_web/components/backlog_components.ex
 #, elixir-autogen, elixir-format
 msgid "No open %{items}"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "No open change requests"
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "No open work item #%{number}."
 msgstr ""
 
 #: lib/apiary_web/components/core_components.ex
@@ -15530,6 +15876,7 @@ msgid "No work source is connected to %{workspace}. Connect one to bring its tic
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/canvas.ex
+#: lib/apiary_web/live/stages_live/editor.ex
 #: lib/apiary_web/live/stages_live/inspector.ex
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
@@ -15772,6 +16119,11 @@ msgstr ""
 msgid "Not in the harness"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/change_links.ex
+#, elixir-autogen, elixir-format
+msgid "Not in the linked %{collections}."
+msgstr ""
+
 #: lib/apiary_web/live/adapter_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Not installed"
@@ -15795,6 +16147,12 @@ msgstr ""
 #: lib/apiary_web/live/adapter_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Not installed. The installation ended on %{date}, when %{integration} reported it gone."
+msgstr ""
+
+#: lib/apiary_web/components/change_request_list_components.ex
+#: lib/apiary_web/live/change_request_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Not linked"
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -16041,6 +16399,16 @@ msgstr ""
 msgid "Nothing new: this rule is already in the list. To change its paths, edit it from its row."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing runs for this comment until a member clicks Run another round. That works like Request changes, with this comment as the note."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing runs for this comment until a member clicks Run another round. Then %{workflow} reads the comment."
+msgstr ""
+
 #: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Nothing to enforce yet."
@@ -16127,6 +16495,11 @@ msgstr ""
 msgid "Now v%{version}"
 msgstr ""
 
+#: lib/apiary_web/components/change_request_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "Number, such as 7"
+msgstr ""
+
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
@@ -16190,6 +16563,7 @@ msgstr ""
 
 #: lib/apiary_web/live/activity_live.ex
 #: lib/apiary_web/live/backlog_live/index.ex
+#: lib/apiary_web/live/change_request_live/index.ex
 #: lib/apiary_web/live/policy_live/views.ex
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
@@ -16215,6 +16589,11 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "On %{integration} · %{name} filed it %{when}"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "On %{integration} · %{name} opened it %{ago}"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -16756,6 +17135,12 @@ msgstr ""
 msgid "Open Workflows"
 msgstr ""
 
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "change request state"
+msgid "Open and handed over for review"
+msgstr ""
+
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Open connections to the host are closed at the reload."
@@ -16773,6 +17158,7 @@ msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
 #: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/work_item_live/comments.ex
 #, elixir-autogen, elixir-format
 msgid "Open on %{integration}"
 msgstr ""
@@ -16838,6 +17224,12 @@ msgstr ""
 msgid "Open work item #%{number} in %{workspace}"
 msgstr ""
 
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "change request state"
+msgid "Open, not handed over for review yet"
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "OpenAI ended this sign-in"
@@ -16886,6 +17278,11 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "OpenAI's response to the refresh was not in the expected form"
+msgstr ""
+
+#: lib/apiary_web/components/change_request_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "Opened by its run"
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/adapter.ex
@@ -17638,6 +18035,11 @@ msgstr ""
 msgid "Process files and stages use the key. If you change it, Qory Apiary lists the files that use it before it saves."
 msgstr ""
 
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "Process order changed."
+msgstr ""
+
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
 msgid "Process version"
@@ -17791,6 +18193,7 @@ msgid "QORY_APIARY_PUBLIC_KEY. The same for every machine connected to this Qory
 msgstr ""
 
 #: lib/apiary_web/activity/actor.ex
+#: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/components/host_components.ex
 #: lib/apiary_web/components/node_components.ex
 #: lib/apiary_web/live/policy_live/common.ex
@@ -18087,6 +18490,15 @@ msgstr ""
 msgid "Qory Pool: machines Qory Apiary provides for the runs of every workspace that has no pool."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#: lib/apiary_web/components/change_request_list_components.ex
+#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "Qory can't change this %{noun}."
+msgstr ""
+
 #: lib/apiary/runs/preparation.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -18162,13 +18574,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Quiet"
 msgstr ""
-
-#: lib/apiary_web/live/work_item_live/executions.ex
-#, elixir-autogen, elixir-format
-msgid "Ran %{count} time"
-msgid_plural "Ran %{count} times"
-msgstr[0] ""
-msgstr[1] ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
@@ -18408,6 +18813,11 @@ msgstr ""
 msgid "Record and runs"
 msgstr ""
 
+#: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "Record the changes"
+msgstr "Commit the changes"
+
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Recorded as approved automatically, with the time. At the round limit, a member decides."
@@ -18614,6 +19024,11 @@ msgstr ""
 msgid "Remove key"
 msgstr ""
 
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgid "Remove link"
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Remove loop"
@@ -18635,6 +19050,7 @@ msgid "Remove runtime…"
 msgstr ""
 
 #: lib/apiary_web/live/backlog_live/index.ex
+#: lib/apiary_web/live/change_request_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Remove the %{collection} filter"
 msgstr ""
@@ -18724,6 +19140,21 @@ msgstr ""
 msgid "Remove the label filter"
 msgstr ""
 
+#: lib/apiary_web/components/change_request_components.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the link to %{ref}?"
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the linked filter"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the output %{type} from %{stage}: only Qory Apiary writes it."
+msgstr ""
+
 #: lib/apiary/policy.ex
 #, elixir-autogen, elixir-format
 msgid "Remove the paths from the rule. %{runtime} needs every path on this host, so no rule can limit it."
@@ -18732,6 +19163,11 @@ msgstr ""
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
 msgid "Remove the pool %{pool}? Runs in %{workspace} then use the Qory Pool."
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Remove the state filter"
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
@@ -18751,7 +19187,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Remove the user name and password from %{source}, then run Explore again. A harness source address may not contain a credential."
+msgid "Remove the user name and password from %{source}, then run Explore again."
 msgstr ""
 
 #: lib/apiary_web/live/integration_live/show.ex
@@ -18797,6 +19233,11 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/common.ex
 #, elixir-autogen, elixir-format
 msgid "Removed %{subject}"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Removed a change request's link to a work item"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
@@ -19072,6 +19513,11 @@ msgstr ""
 msgid "Resets"
 msgstr ""
 
+#: lib/apiary/stages/points.ex
+#, elixir-autogen, elixir-format
+msgid "Resolve the conflicts with the base."
+msgstr ""
+
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Resolved"
@@ -19244,6 +19690,11 @@ msgstr ""
 msgid "Round %{round} of %{rounds}"
 msgstr ""
 
+#: lib/apiary_web/live/stages_live/inspector.ex
+#, elixir-autogen, elixir-format
+msgid "Rounds before a member is asked"
+msgstr ""
+
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Rule"
@@ -19313,6 +19764,17 @@ msgstr ""
 msgid "Run %{number} chose it %{when}"
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{process}"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{process}?"
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/components/overview_components.ex
@@ -19321,6 +19783,7 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/controllers/jump_controller.ex
 #: lib/apiary_web/live/run_live/show.ex
+#: lib/apiary_web/live/work_item_live/comments.ex
 #: lib/apiary_web/live/work_item_live/executions.ex
 #, elixir-autogen, elixir-format
 msgid "Run %{run}"
@@ -19369,6 +19832,7 @@ msgid "Run access sent or refused"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/work_item_live/comments.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
@@ -19460,6 +19924,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgctxt "plain"
 msgid "Run another round to apply your change."
+msgstr ""
+
+#: lib/apiary/stages/points.ex
+#, elixir-autogen, elixir-format
+msgid "Run another round."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/show.ex
@@ -19668,6 +20137,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Runs"
+msgstr ""
+
+#: lib/apiary_web/components/spend_dialog.ex
+#, elixir-autogen, elixir-format
+msgid "Runs %{workflow}."
 msgstr ""
 
 #: lib/apiary_web/live/run_live/index.ex
@@ -21045,6 +21519,8 @@ msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/set_up_components.ex
+#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
 #, elixir-autogen, elixir-format
 msgid "Skipped"
 msgstr ""
@@ -21174,19 +21650,31 @@ msgstr ""
 msgid "Stages, in order"
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/executions.ex
-#, elixir-autogen, elixir-format
-msgid "Standalone workflows"
-msgstr ""
-
 #: lib/apiary_web/live/artifact_live/types.ex
 #, elixir-autogen, elixir-format
 msgid "Standard types"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/comments.ex
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Start a run on %{ref}"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Start a run on %{ref}?"
+msgstr ""
+
 #: lib/apiary_web/live/user_live/registration.ex
 #, elixir-autogen, elixir-format
 msgid "Start an organisation. You set up its first workspace next."
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Start at"
 msgstr ""
 
 #: lib/apiary/runs/preparation.ex
@@ -21261,14 +21749,29 @@ msgstr ""
 msgid "Started as (instance admins)"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Started at %{stage}: %{why}"
+msgstr ""
+
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Started by"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/executions.ex
+#, elixir-autogen, elixir-format
+msgid "Started here: %{why}"
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Started setting up an adapter"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/inspector.ex
+#, elixir-autogen, elixir-format
+msgid "Starts"
 msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
@@ -21291,6 +21794,11 @@ msgstr ""
 msgid "Starts at %{time}"
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Starts next."
+msgstr ""
+
 #: lib/apiary_web/components/set_up_components.ex
 #, elixir-autogen, elixir-format
 msgid "Starts one run to check the set-up"
@@ -21308,6 +21816,7 @@ msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/target_components.ex
+#: lib/apiary_web/live/change_request_live/index.ex
 #: lib/apiary_web/live/instance_live/adapter.ex
 #: lib/apiary_web/live/instance_live/adapters.ex
 #: lib/apiary_web/live/instance_live/nodes.ex
@@ -21664,8 +22173,21 @@ msgid "Take fewer private harness sources from %{host}, then take the work item 
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
+#: lib/apiary_web/live/change_request_live/index.ex
+#: lib/apiary_web/live/change_request_live/take_in.ex
 #, elixir-autogen, elixir-format
 msgid "Take in"
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "Take in %{noun} %{ref}"
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "Take in %{ref}"
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -22177,6 +22699,16 @@ msgstr ""
 msgid "The %{item} is still open on %{integration} with the label that Qory Apiary added. To bring the work item back, use Take in again."
 msgstr ""
 
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "The %{noun} is handed over for review"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "The %{noun} is no longer handed over for review"
+msgstr ""
+
 #: lib/apiary_web/live/integration_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "The API's title, unless you give it another."
@@ -22397,16 +22929,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "The canvas did not load. Reload the page to see the stages."
 msgstr ""
-
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "The change request is handed over for review"
-msgstr "The pull request is handed over for review"
-
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "The change request is no longer handed over for review"
-msgstr "The pull request is no longer handed over for review"
 
 #: lib/apiary/policy.ex
 #, elixir-autogen, elixir-format
@@ -23259,6 +23781,11 @@ msgstr ""
 msgid "The process"
 msgstr ""
 
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "The process has no stage to take this into."
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "The process is too large to save. Remove stages or entries, then save again."
@@ -23416,11 +23943,13 @@ msgstr ""
 msgid "The run did not start, because the runs of target %{target} also read a target that its integration does not list."
 msgstr "The run did not start, because the runs of target %{target} also read a repository that its integration does not list."
 
+#: lib/apiary/stages/stop_cause.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run did not start."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run ended after session %{number}."
@@ -23477,7 +24006,7 @@ msgstr[1] ""
 #: lib/apiary_web/components/submission_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run opened no change request."
-msgstr "The run opened no pull request."
+msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -24127,6 +24656,11 @@ msgstr ""
 msgid "This %{item} is work item %{number}."
 msgstr ""
 
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "This %{noun} is no longer open."
+msgstr ""
+
 #: lib/apiary_web/components/host_components.ex
 #, elixir-autogen, elixir-format
 msgid "This Qory Apiary"
@@ -24728,6 +25262,11 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
+msgid "Took in a %{noun}"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
 msgid "Took in one of the Backlog's %{items} as a work item"
 msgstr ""
 
@@ -25166,6 +25705,11 @@ msgstr "Update from commit %{commit}"
 #, elixir-autogen, elixir-format
 msgid "Update from tag %{tag}"
 msgstr ""
+
+#: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "Update from the base"
+msgstr "Merge the base"
 
 #: lib/apiary_web/components/work_item_list_components.ex
 #: lib/apiary_web/live/backlog_live/index.ex
@@ -25628,12 +26172,17 @@ msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
-msgid "Waiting for another run of this work item to end."
+msgid "Waiting for another run to end."
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
-msgid "Waiting for run %{run} of this work item to end."
+msgid "Waiting for checks to pass on the base of %{collection}."
+msgstr ""
+
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Waiting for run %{run} to end."
 msgstr ""
 
 #: lib/apiary_web/live/adapter_live/access_key.ex
@@ -25827,6 +26376,7 @@ msgid "What became of the connection. Connected: the dial succeeded, with the st
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
+#: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "What changed"
 msgstr ""
@@ -25937,6 +26487,11 @@ msgstr ""
 msgid "When"
 msgstr ""
 
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "When a member gives feedback"
+msgstr ""
+
 #: lib/apiary_web/live/instance_live/general.ex
 #, elixir-autogen, elixir-format
 msgid "When a name other than Qory Apiary is set, the sidebar, the log-in pages and every email also say “Powered by Qory Apiary”."
@@ -25945,6 +26500,11 @@ msgstr ""
 #: lib/apiary_web/live/model_choice_live.ex
 #, elixir-autogen, elixir-format
 msgid "When every key of this provider is in cooldown, runs use these, in order, from the next run."
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "When taken in"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -26143,6 +26703,7 @@ msgstr ""
 msgid "Work"
 msgstr ""
 
+#: lib/apiary_web/components/change_request_list_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
@@ -26151,6 +26712,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/artifact_live/show.ex
+#: lib/apiary_web/live/work_item_live/add_work_item.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Work item #%{number}"
@@ -26197,9 +26759,11 @@ msgid "Work item taken in"
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
+#: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/components/work_item_list_components.ex
 #: lib/apiary_web/live/artifact_live/show.ex
 #: lib/apiary_web/live/instance_live/features.ex
+#: lib/apiary_web/live/work_item_live/add_work_item.ex
 #: lib/apiary_web/live/work_item_live/index.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
@@ -26431,7 +26995,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Write %{source} as an https address, then run Explore again. Qory Apiary fetches harness sources over https only, and %{source} has the form user@host:path."
+msgid "Write %{source} as an https address, then run Explore again."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/machine_types.ex
@@ -26653,6 +27217,11 @@ msgstr ""
 msgid "Yesterday, %{time}"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "You"
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "You added a note %{when}"
@@ -26803,6 +27372,16 @@ msgid_plural "You are the only owner of these organisations. Make another member
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "You can approve or request changes when Run %{run} ends."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "You can approve when Run %{run} ends. If you request changes now, %{workflow} reads your note in that run."
+msgstr ""
+
 #: lib/apiary_web/components/integration_components.ex
 #, elixir-autogen, elixir-format
 msgid "You can assign it to a workspace later."
@@ -26874,6 +27453,16 @@ msgstr ""
 msgid "You can read this policy but not change it."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "You can run another round when Run %{run} ends."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "You can run another round when the questions are answered."
+msgstr ""
+
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "You can switch back at any time."
@@ -26892,6 +27481,11 @@ msgstr ""
 #: lib/apiary_web/components/workspace_components.ex
 #, elixir-autogen, elixir-format
 msgid "You can't change the type after you create the workspace."
+msgstr ""
+
+#: lib/apiary_web/live/change_request_live/take_in.ex
+#, elixir-autogen, elixir-format
+msgid "You can't take this in."
 msgstr ""
 
 #: lib/apiary_web/controllers/adapter_redirect_controller.ex
@@ -27191,6 +27785,11 @@ msgstr ""
 #: lib/apiary_web/controllers/user_session_controller.ex
 #, elixir-autogen, elixir-format
 msgid "Your address is confirmed. The password set before it was confirmed is removed: set a new one in Account settings if you want one."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/gate_changes.ex
+#, elixir-autogen, elixir-format
+msgid "Your approval of %{stage} stays on record for the work before the change."
 msgstr ""
 
 #: lib/apiary_web/live/user_live/settings.ex
@@ -27579,6 +28178,12 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "cancelled %{when}"
+msgstr ""
+
+#: lib/apiary_web/components/source_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "change request, when its integration names none"
+msgid "change request"
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
@@ -28565,6 +29170,11 @@ msgstr ""
 msgid "open or close the item"
 msgstr ""
 
+#: lib/apiary_web/components/change_request_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "opened %{ago}"
+msgstr ""
+
 #: lib/apiary_web/live/instance_live/adapter.ex
 #, elixir-autogen, elixir-format
 msgid "organisations can install it once it is connected and running"
@@ -28899,6 +29509,11 @@ msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
+msgid "the %{noun} in %{repository}"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
 msgid "the %{type}"
 msgstr ""
 
@@ -28941,11 +29556,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "the call to the adapter timed out"
 msgstr ""
-
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "the change request in %{repository}"
-msgstr "the pull request in %{repository}"
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format

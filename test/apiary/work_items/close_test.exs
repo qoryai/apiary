@@ -93,7 +93,7 @@ defmodule Apiary.WorkItems.CloseTest do
 
       for work_item <- [first, second] do
         assert %WorkItem{state: :closed, closed_at: %DateTime{} = closed_at, closed_by_id: nil} =
-                 closed = Repo.get!(WorkItem, work_item.id)
+                 closed = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
         assert closed.taken_in_at == work_item.taken_in_at
 
@@ -134,7 +134,7 @@ defmodule Apiary.WorkItems.CloseTest do
       remove!(ctx)
 
       for work_item <- [before, now] do
-        assert Repo.get!(WorkItem, work_item.id).state == :closed
+        assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).state == :closed
         assert [%WorkItemEvent{actor_kind: :instance}] = closes(work_item)
       end
     end
@@ -150,13 +150,13 @@ defmodule Apiary.WorkItems.CloseTest do
             ] do
           work_item = taken!(ctx.first, ctx.first_connection, external_ref: ref)
           Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: changes)
-          Repo.get!(WorkItem, work_item.id)
+          Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
         end
 
       remove!(ctx)
 
       for work_item <- ended do
-        assert Repo.get!(WorkItem, work_item.id) == work_item
+        assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)) == work_item
         assert [%WorkItemEvent{kind: :taken_in}] = events(work_item)
       end
     end
@@ -166,11 +166,11 @@ defmodule Apiary.WorkItems.CloseTest do
       refute other.adapter_id == ctx.adapter.id
       run = queue!(other)
       # With the workflow model, the queue places the work item in its first stage.
-      other = Repo.get!(WorkItem, other.id)
+      other = Apiary.Stages.at_row(Repo.get!(WorkItem, other.id))
 
       remove!(ctx)
 
-      assert Repo.get!(WorkItem, other.id) == other
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, other.id)) == other
       assert closes(other) == []
       assert %DispatchRun{state: :waiting, end_cause: nil} = run!(run)
     end
@@ -181,7 +181,7 @@ defmodule Apiary.WorkItems.CloseTest do
 
       remove!(ctx)
 
-      assert Repo.get!(WorkItem, work_item.id).state == :closed
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).state == :closed
       assert Repo.get!(Item, work_item.item_id) == ticket
     end
 
@@ -206,10 +206,13 @@ defmodule Apiary.WorkItems.CloseTest do
         taken!(ctx.first, connection, item_id: ticket.id, external_ref: old.external_ref)
 
       refute new.id == old.id
-      assert %WorkItem{state: :exploring, adapter_id: adapter_id} = Repo.get!(WorkItem, new.id)
+
+      assert %WorkItem{state: :exploring, adapter_id: adapter_id} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, new.id))
+
       assert adapter_id == again.id
       assert new.number == old.number + 1
-      assert Repo.get!(WorkItem, old.id).state == :closed
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, old.id)).state == :closed
 
       # One work item per ticket of an adapter: the ref under the removed adapter is taken.
       assert {:error, changeset} =
@@ -357,7 +360,7 @@ defmodule Apiary.WorkItems.CloseTest do
 
       remove!(ctx)
 
-      assert Repo.get!(WorkItem, work_item.id).state == :closed
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).state == :closed
       assert %DispatchRun{state: :handed_over, end_cause: nil} = run!(run)
       assert dispatch!(dispatch) == handed_over
       assert Slots.held(ctx.pool.id) == 1
@@ -377,7 +380,8 @@ defmodule Apiary.WorkItems.CloseTest do
                  WorkItems.close_locked([locked], {:person, user_id}, Dispatches.now())
                end)
 
-      assert %WorkItem{state: :closed, closed_by_id: ^user_id} = Repo.get!(WorkItem, work_item.id)
+      assert %WorkItem{state: :closed, closed_by_id: ^user_id} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
       assert [%WorkItemEvent{actor_kind: :person, actor_id: ^user_id, data: data}] =
                closes(work_item)
@@ -388,7 +392,7 @@ defmodule Apiary.WorkItems.CloseTest do
     test "refuses a work item that is not live, writing nothing", ctx do
       work_item = taken!(ctx.first, ctx.first_connection)
       Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: [state: :undone])
-      undone = Repo.get!(WorkItem, work_item.id)
+      undone = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
       assert {:error, :not_live} =
                Repo.transact(fn ->
@@ -399,7 +403,7 @@ defmodule Apiary.WorkItems.CloseTest do
                  )
                end)
 
-      assert Repo.get!(WorkItem, work_item.id) == undone
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)) == undone
       assert closes(work_item) == []
     end
 

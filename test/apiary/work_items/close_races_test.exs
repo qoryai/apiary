@@ -119,7 +119,7 @@ defmodule Apiary.WorkItems.CloseRacesTest do
       )
 
   defp closed!(ctx) do
-    assert %WorkItem{state: :closed} = Repo.get!(WorkItem, ctx.work_item.id)
+    assert %WorkItem{state: :closed} = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
     assert closes(ctx) == 1
     assert %DispatchRun{state: :ended, end_cause: :closed} = Repo.get!(DispatchRun, ctx.run.id)
   end

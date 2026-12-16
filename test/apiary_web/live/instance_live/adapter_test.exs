@@ -562,7 +562,9 @@ defmodule ApiaryWeb.InstanceLive.AdapterTest do
       assert Repo.get!(AccessKey, key.id).revoked_at
       assert Repo.get!(EnrolmentCode, code.id).cancelled_at
       assert Repo.get!(Connection, connection.id).ended_at
-      assert %WorkItem{state: :closed, closed_by_id: nil} = Repo.get!(WorkItem, work_item.id)
+
+      assert %WorkItem{state: :closed, closed_by_id: nil} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
       assert_raise ApiaryWeb.NotFound, fn -> live(conn, page_path(adapter)) end
     end

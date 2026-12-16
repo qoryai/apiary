@@ -106,6 +106,10 @@ defmodule Apiary.QoryHarnessFixture do
   """
   @spec serve!(%{String.t() => binary}, keyword) :: %{dir: String.t(), commit: String.t()}
   def serve!(files \\ files(), opts \\ []) do
+    # The harness's heads and files are rows of the whole instance, and async tests that
+    # serve their own harness write them in opposite orders, which can deadlock. The lock
+    # makes those tests take turns until the test's sandbox ends.
+    Apiary.Repo.query!("SELECT pg_advisory_xact_lock(hashtextextended('test:qory-harness', 0))")
     repository = Apiary.PublicGitServer.repository!(files, opts)
     Apiary.PublicGitServer.serve(%{Apiary.Harnesses.Qory.git() => repository.dir})
     repository

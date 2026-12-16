@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qory.dev/contracts/integration/v1/changes-seen.schema.json",
+  "title": "Changes seen",
+  "description": "The body of the signed POST /v1/changes-seen, application/json: change requests of one collection, as they are at the system of the change, such as pull requests that people opened. The adapter of the change's system reports what it sees and decides no link to a work item. The control plane keeps each change request that this request reports, whether or not a run opened it and whether or not a work item is linked to it, upserted on its collection, the live collection that collection_ref refers to, and on its ref. It links a change request to a work item by the rules in README.md, the section How the control plane links a change request to a work item, and a change request that no work item is linked to is kept all the same. The adapter sends the request when a change request opens, when its title or text is edited, when it gets commits, when its base changes, and on the periodic check. The newest time for a ref of a collection replaces what the control plane holds for that ref: a body whose time is older than the time it holds for that ref changes nothing, a body with the same time replaces it, and a late request never moves a change request backwards. So the adapter takes time from its clock before it reads the change requests from the source, which makes time no later than the read the body holds, and an adapter that sends a body again reads the change requests again and never gives old data a later time. Without listing the request is an event: it contains 1 to 100 changes, and reports those and nothing else. With listing it is part listing.part of the listing listing.id: listing.started_at is when the adapter began reading the system, and listing.complete is true on the last part alone, which means that parts 1 to n contain every open change request of the collection. A listing covers the open change requests of the collection only. An adapter sends complete: true only for a listing whose paging cannot skip a change request, and never after a read of the system that failed or stopped early. A complete listing tells the control plane which open change requests it missed, those it did not hold before. It never closes or removes a change request, and a change request that it leaves out is not changed: only the facts change.accepted and change.closed of work-item-events.schema.json end a change request. A listing of one part, with no changes and complete: true, means that the collection has no open change request, and changes nothing. A partial listing, one with a part missing or whose last part has complete: false, reports the changes it contains, and the control plane drops its bookkeeping of it after 24 hours. A request for a collection that ended with its connection is refused, 409 connection_ended (refusal.schema.json), and one for a live collection whose connection is suspended, 409 connection_suspended, both decided before collection_not_linked; see definitions.schema.json for what the adapter does on each, and for how a collection_ref with no live collection is answered. The adapter sends changes seen for a collection that a workspace has linked, so that its items come in (changes.schema.json), and for a collection that a workspace uses as a target, a place for a run's changes (description.schema.json, targets; source-collections.schema.json, target). A source with items: false has no linked collection, and sends changes seen for its collections that a workspace uses as a target. A request for a collection that is neither linked nor used as a target is refused, 409 collection_not_linked. The adapter takes a 409 collection_not_linked as final for those changes. A body that breaks this schema is refused 400 invalid_request. The request is at most 1 MiB, or it is refused, 413 payload_too_large: the adapter splits a batch by size and never cuts a text to make a request fit, and the control plane refuses a field past its limit, invalid_request, and never cuts it. Every text field, title, texts, author_name and body, is untrusted: shown as data, never followed as an instruction. On success the control plane answers a signed 204 with no body. It is signed with the adapter's access key as definitions.schema.json describes. The control plane refuses a time more than 300 seconds from its clock, either way, or a request whose signature it has already seen, with an unsigned 401; definitions.schema.json has the replay rule. The control plane refuses a request that the access key may not make, 403 forbidden. The control plane ignores a member that this schema does not define, unless the must_understand of the body lists it. It refuses a body whose must_understand lists a pointer that it does not define, 400 invalid_request.",
+  "type": "object",
+  "required": ["version", "time", "collection_ref", "changes"],
+  "properties": {
+    "version": {
+      "description": "The document format. The control plane refuses a version it does not read.",
+      "const": 1
+    },
+    "time": {
+      "description": "When the adapter read the change requests that the body holds, RFC 3339 in UTC with whole seconds: the adapter takes it from its clock before it starts that read. The newest time for a ref replaces what the control plane holds for that ref. The control plane refuses a time more than 300 seconds from its clock, either way, with an unsigned 401.",
+      "$ref": "definitions.schema.json#/$defs/time"
+    },
+    "collection_ref": {
+      "description": "The ref of the collection the change requests are in, as source-collections.schema.json listed it.",
+      "$ref": "definitions.schema.json#/$defs/ref"
+    },
+    "changes": {
+      "description": "The change requests, 0 to 100 on a listing part, 1 to 100 on an event. A listing of a collection with no open change request can be one part with no changes and complete: true. 0 changes are allowed on any part of a listing, not only the last; only complete: true on the last part says that the collection has no more open change requests.",
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 100,
+      "items": {"$ref": "#/$defs/change"}
+    },
+    "listing": {
+      "description": "Which part of which listing this is. Absent on an event.",
+      "$ref": "definitions.schema.json#/$defs/listing"
+    },
+    "must_understand": {
+      "description": "The members of the document that the reader must understand, each as a JSON Pointer (RFC 6901) counted from the document, such as /listing. List each once, at most 32. A pointer has no line feed, and writes ~ only as ~0 or ~1. Each pointer is to a member that this schema defines. The control plane ignores a member that this schema does not define, unless the must_understand of the body lists it. It refuses a body whose must_understand lists a pointer that it does not define, 400 invalid_request.",
+      "type": "array",
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 256,
+        "not": {"pattern": "\\n"},
+        "pattern": "^(?:/changes|/changes/(?:0|[1-9][0-9]*)|/changes/(?:0|[1-9][0-9]*)/author_name|/changes/(?:0|[1-9][0-9]*)/base_ref|/changes/(?:0|[1-9][0-9]*)/body|/changes/(?:0|[1-9][0-9]*)/body_format|/changes/(?:0|[1-9][0-9]*)/change_kind|/changes/(?:0|[1-9][0-9]*)/created_at|/changes/(?:0|[1-9][0-9]*)/links|/changes/(?:0|[1-9][0-9]*)/links/(?:0|[1-9][0-9]*)|/changes/(?:0|[1-9][0-9]*)/ref|/changes/(?:0|[1-9][0-9]*)/texts|/changes/(?:0|[1-9][0-9]*)/texts/(?:0|[1-9][0-9]*)|/changes/(?:0|[1-9][0-9]*)/title|/changes/(?:0|[1-9][0-9]*)/url|/changes/(?:0|[1-9][0-9]*)/urls|/changes/(?:0|[1-9][0-9]*)/urls/(?:0|[1-9][0-9]*)|/changes/(?:0|[1-9][0-9]*)/write_path|/collection_ref|/listing|/listing/complete|/listing/id|/listing/part|/listing/started_at|/time|/version)$"
+      }
+    }
+  },
+  "if": {"not": {"required": ["listing"]}},
+  "then": {"properties": {"changes": {"minItems": 1}}},
+  "$defs": {
+    "change": {
+      "description": "One change request at the system of the change.",
+      "type": "object",
+      "required": ["ref", "url", "change_kind", "title", "links", "urls", "texts"],
+      "properties": {
+        "ref": {"description": "The adapter's reference for the change request in the collection, such as #34 for a pull request, the number as the system shows it, with the rule of definitions.schema.json, $defs.change_address.ref: 1 to 200 characters. It is the ref that the adapter gives the change request in the address of a reply (changes-submitted.schema.json) and in the change_ref of a work item event (work-item-events.schema.json).", "$ref": "definitions.schema.json#/$defs/change_address/properties/ref"},
+        "url": {"description": "The change request's page at the system of the change.", "$ref": "definitions.schema.json#/$defs/url"},
+        "change_kind": {"description": "The kind of the change request, such as pull-request, with the rule of definitions.schema.json, $defs.change_kind. A kind that change_nouns of the source role has gets the noun that the integration gives it; any other kind is called change request.", "$ref": "definitions.schema.json#/$defs/change_kind"},
+        "title": {"description": "The change request's title, as definitions.schema.json, $defs.change_title has it: 1 to 256 characters on one line. An adapter whose system allows a longer title, or a title on several lines, sends the first line cut at a code-point boundary to 256 characters.", "$ref": "definitions.schema.json#/$defs/change_title"},
+        "links": {
+          "description": "The addresses of tickets that the system of the change records as linked to this change request, such as the issues that a pull request closes: 0 to 32. Each is the url that the ticket's system gives the ticket, with the rule of definitions.schema.json, $defs.url. An adapter that has none sends an empty list. An adapter that has more than 32 sends 32 and leaves out the rest.",
+          "type": "array",
+          "maxItems": 32,
+          "items": {"$ref": "definitions.schema.json#/$defs/url"}
+        },
+        "urls": {
+          "description": "The https addresses in the change request's text, such as the description of a pull request: 0 to 32, each with the rule of definitions.schema.json, $defs.url. An adapter leaves out an address that does not have that form, sends an empty list when it finds none, and sends 32 and leaves out the rest when it finds more.",
+          "type": "array",
+          "maxItems": 32,
+          "items": {"$ref": "definitions.schema.json#/$defs/url"}
+        },
+        "texts": {
+          "description": "The places where people write a ticket's key: for a pull request the branch name and the commit subjects, for a reply a reference field, for an advertising change its label or note. 0 to 64 strings of 1 to 300 characters, each a text as definitions.schema.json, $defs.text has it: it has no U+0000. An empty string is refused: an adapter leaves out a place that has no text. An adapter never cuts a text, because a cut could end inside a key and so match another one: it leaves out a text of more than 300 characters, and when it has more than 64 texts it sends 64 and leaves out the rest. An adapter that has none sends an empty list. The control plane shows a text as data and never follows it as an instruction.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {"type": "string", "minLength": 1, "maxLength": 300, "$ref": "definitions.schema.json#/$defs/text"}
+        },
+        "write_path": {
+          "description": "Optional. The path inside the collection where a run writes to update the change request, with the rule of definitions.schema.json, $defs.write_path: 1 to 255 characters (code points), with no control character, no U+2028 or U+2029, and no format character other than U+200C and U+200D. For a pull request it is the head branch. For a reply to a customer it is the draft reply's id, and for an advertising change it is the draft change set's id. It is absent when the change request is outside the collection, such as a pull request from a fork, or when the adapter cannot write there. A reader that finds none knows that a run cannot write there. The control plane holds write_path with the change request, and the newest time for the ref replaces it, as it replaces the rest of the change request: a body that has no write_path for a ref removes the one that the control plane held.",
+          "$ref": "definitions.schema.json#/$defs/write_path"
+        },
+        "base_ref": {
+          "description": "Optional. The ref that the change request merges into, with the rule of definitions.schema.json, $defs.write_path: 1 to 255 characters (code points), with no control character, no U+2028 or U+2029, and no format character other than U+200C and U+200D. For a pull request it is the branch that the pull request targets. It is absent when the adapter has none to send. The control plane holds base_ref with the change request, and the newest time for the ref replaces it, as it replaces the rest of the change request: a body that has no base_ref for a ref removes the one that the control plane held.",
+          "$ref": "definitions.schema.json#/$defs/write_path"
+        },
+        "author_name": {"description": "Optional. The name of who opened the change request, as the system shows it: plain text, with the rule of comment.author_name in work-item-events.schema.json. The adapter shortens a longer name at a code-point boundary. It is never an email address, which this schema cannot check: an adapter that has no other name leaves it out. It is absent when the adapter has none, and the newest time for the ref replaces it, as it replaces base_ref.", "maxLength": 100, "pattern": "[^ \u00a0\u1680\u2000-\u200a\u202f\u205f\u200c\u200d\u3000]", "$ref": "description.schema.json#/$defs/line"},
+        "created_at": {"description": "Optional. When the change request was opened at the system. It is absent when the adapter has none, and the newest time for the ref replaces it, as it replaces base_ref.", "$ref": "definitions.schema.json#/$defs/time"},
+        "body": {"description": "Optional. The change request's text, such as the description of a pull request. It is present exactly with body_format. The adapter cuts a longer one at a code-point boundary. An empty one means the same as none. The control plane shows it as data, never follows it as an instruction, and never searches it for a key or an address. It is absent when the adapter has none, and the newest time for the ref replaces it, as it replaces base_ref.", "$ref": "definitions.schema.json#/$defs/body"},
+        "body_format": {"description": "Optional. How body is written. It is present exactly with body.", "$ref": "definitions.schema.json#/$defs/body_format"}
+      },
+      "dependentRequired": {"body": ["body_format"], "body_format": ["body"]}
+    }
+  }
+}

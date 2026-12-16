@@ -7,9 +7,10 @@ defmodule Apiary.Processes.MigrationTest do
   use Apiary.DataCase, async: false
 
   # The backfill reads `work_item_answers`, which a later migration drops: the table is
-  # back for each test (`Apiary.AnswersTable`), as is `work_items.process_version_id`,
-  # which the backfill writes, and Ecto's warning that an older
-  # migration ran after a newer one is kept from the output.
+  # back for each test (`Apiary.AnswersTable`), as are `work_items.process_version_id` and
+  # the place columns of `work_items`, which the backfill writes and a later migration
+  # drops, and Ecto's warning that an older migration ran after a newer one is kept from
+  # the output.
   @moduletag :capture_log
 
   import Apiary.OrganisationsFixtures
@@ -21,14 +22,15 @@ defmodule Apiary.Processes.MigrationTest do
 
   @migration {20_261_031_090_500, Apiary.Repo.Migrations.KeepEachWorkspaceSProcess,
               "keep_each_workspace_s_process"}
+  @drop {20_261_220_120_000, Apiary.Repo.Migrations.DropThePlaceColumnsOfAWorkItem,
+         "drop_the_place_columns_of_a_work_item"}
 
   @explore "st_r79kph11eg"
   @shape "st_p9w5cvh311"
 
   setup_all do
-    {version, migration, name} = @migration
-
-    if not Code.ensure_loaded?(migration) do
+    for {version, migration, name} <- [@migration, @drop],
+        not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
       |> Path.join("#{version}_#{name}.exs")
       |> Code.require_file()
@@ -40,6 +42,8 @@ defmodule Apiary.Processes.MigrationTest do
   setup do
     Apiary.AnswersTable.back!()
     Repo.query!("ALTER TABLE work_items ADD COLUMN process_version_id uuid")
+    {version, migration, _name} = @drop
+    :ok = Ecto.Migrator.down(Repo, version, migration, log: false, migration_lock: false)
     :ok
   end
 
@@ -97,10 +101,14 @@ defmodule Apiary.Processes.MigrationTest do
   end
 
   defp placed(work_item) do
-    work_item = Repo.reload!(work_item)
+    {stage_id, state, round, entry, loop_entry} =
+      Repo.one!(
+        from w in "work_items",
+          where: w.id == type(^work_item.id, :binary_id),
+          select: {w.stage_id, w.stage_state, w.stage_round, w.stage_entry, w.loop_entry}
+      )
 
-    {work_item.stage_id, work_item.stage_state, work_item.stage_round, work_item.stage_entry,
-     work_item.loop_entry}
+    {stage_id, state && String.to_existing_atom(state), round, entry, loop_entry}
   end
 
   defp version_id(work_item) do
@@ -178,16 +186,9 @@ defmodule Apiary.Processes.MigrationTest do
     [before] = Processes.list_versions(scope.workspace)
     work_item = work_item_fixture(scope)
 
-    Repo.update!(
-      Ecto.Changeset.change(work_item,
-        stage_id: @shape,
-        stage_state: :done
-      )
-    )
-
     Repo.update_all(
       from(w in "work_items", where: w.id == type(^work_item.id, :binary_id)),
-      set: [process_version_id: Ecto.UUID.dump!(before.id)]
+      set: [process_version_id: Ecto.UUID.dump!(before.id), stage_id: @shape, stage_state: "done"]
     )
 
     backfill!()

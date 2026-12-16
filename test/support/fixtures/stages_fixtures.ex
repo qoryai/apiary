@@ -13,6 +13,44 @@ defmodule Apiary.StagesFixtures do
   alias Apiary.WorkItems.WorkItem
 
   @doc """
+  `document`, a process document of either schema, with the stage `id` changed by `fun`:
+  the stages of a `qory.process/v1` document, else as the Workflows page changes them
+  (`ApiaryWeb.StagesLive.Draft.update_stage/3`).
+  """
+  def update_stage(%{"stages" => stages} = document, id, fun),
+    do: %{document | "stages" => Enum.map(stages, &if(&1["id"] == id, do: fun.(&1), else: &1))}
+
+  def update_stage(document, id, fun),
+    do: ApiaryWeb.StagesLive.Draft.update_stage(document, id, fun)
+
+  @doc """
+  `fun`, a change of the Workflows page (`ApiaryWeb.StagesLive.Draft`), applied to
+  `document`: the stages of a `qory.process/v1` document are changed as those of a v2
+  document's one process, and `fun`'s new stage id, if it gives one, comes back with the
+  document.
+  """
+  def on_stages(%{"stages" => stages} = document, fun) do
+    shell = %{
+      "schema" => "qory.process/v2",
+      "processes" => [
+        %{
+          "id" => "pr_0000000000",
+          "name" => "Deliver",
+          "start" => %{"take_in" => true},
+          "stages" => stages
+        }
+      ]
+    }
+
+    case fun.(shell) do
+      {%{} = changed, id} -> {%{document | "stages" => Processes.stages(changed)}, id}
+      changed -> %{document | "stages" => Processes.stages(changed)}
+    end
+  end
+
+  def on_stages(document, fun), do: fun.(document)
+
+  @doc """
   An acceptance criteria document in the format of `acceptance-criteria.schema.json`:
   criteria `ac-1` to `ac-3`, `ac-2` removed, with the words of `overrides` merged in.
   """
@@ -69,11 +107,42 @@ defmodule Apiary.StagesFixtures do
       binary: Jason.encode!(document)
     }
 
+  @doc """
+  Writes the place of a work item to its process row (`Apiary.Stages.process_row!/2`),
+  where the stage runner and the pages read it, for a set-up that places a work item
+  directly: for the work item `id`, the place its row has, changed by `fields`; for a work
+  item given whole, the place it carries, changed by `fields`.
+  """
+  def place_row!(work_item, fields \\ [])
+
+  def place_row!(%WorkItem{} = work_item, fields) do
+    work_item = struct!(work_item, fields)
+    version = work_item.stage_id && Processes.version_for(work_item)
+    :ok = Apiary.Stages.process_row!(work_item, version)
+  end
+
+  def place_row!(id, fields) when is_binary(id),
+    do: id |> then(&Repo.get!(WorkItem, &1)) |> Apiary.Stages.at_row() |> place_row!(fields)
+
+  @doc """
+  Writes `fields` to the work item `id`: its place to its process row (`place_row!/2`),
+  the rest to the work item.
+  """
+  def update_work_item!(id, fields) do
+    {place, rest} = Keyword.split(fields, Apiary.WorkItems.WorkItemProcess.place_fields())
+
+    if rest != [],
+      do: {1, _rows} = Repo.update_all(from(w in WorkItem, where: w.id == ^id), set: rest)
+
+    if place != [], do: :ok = place_row!(id, place)
+    :ok
+  end
+
   @doc "A ticket of the scope's Backlog taken in: the work item as it is after the take in."
   def taken_in_fixture(%Scope{} = scope) do
     ticket = Apiary.WorkItemsFixtures.backlog_ticket_fixture(scope)
     {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
-    Repo.get!(WorkItem, work_item.id)
+    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   @doc """
@@ -121,7 +190,7 @@ defmodule Apiary.StagesFixtures do
         set: [attempt: 2, of: max(dispatch_run.of, 2)]
       )
 
-    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
 
     %{run: %Run{number: number}} =
       Apiary.WorkItemsFixtures.explore_run_fixture(work_item,
@@ -140,7 +209,7 @@ defmodule Apiary.StagesFixtures do
   def shape_gate_fixture(%Scope{} = scope) do
     work_item = explore_gate_fixture(scope)
     {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
-    Repo.get!(WorkItem, work_item.id)
+    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   @doc """
@@ -168,6 +237,127 @@ defmodule Apiary.StagesFixtures do
   end
 
   @doc """
+  The current process version of `workspace` written again as a `qory.process/v2` file,
+  in place: its stages as the process that starts at take in, then Fix failed checks, a
+  process of one stage, Fix, that a member starts. Returns Fix failed checks.
+  """
+  def fix_process_fixture(workspace) do
+    version = Processes.current(workspace)
+
+    taken_in = %{
+      "id" => Processes.process_id(workspace.id),
+      "name" => "Deliver",
+      "start" => %{"take_in" => true},
+      "stages" => version.document["stages"]
+    }
+
+    fix = %{
+      "id" => "pr_3k8mwq5z2c",
+      "name" => "Fix failed checks",
+      "start" => %{"member" => true},
+      "stages" => [
+        %{
+          "id" => "st_7h2xn4c9pd",
+          "name" => "Fix",
+          "sequence" => [%{"workflow" => "fix-checks"}],
+          "gate" => %{"kind" => "none"}
+        }
+      ]
+    }
+
+    document =
+      version.document
+      |> Map.drop(["stages"])
+      |> Map.merge(%{"schema" => "qory.process/v2", "processes" => [taken_in, fix]})
+
+    version |> Ecto.Changeset.change(document: document) |> Repo.update!()
+    fix
+  end
+
+  @doc """
+  The current process version of `workspace` written again, in place, as a
+  `qory.process/v2` file whose processes start on `entries`, as the run tests give them:
+  Deliver, the stages of the version's taken-in process, which starts at take in, then
+  one process for each entry, in order, of one stage with no gate that runs the entry's
+  workflow, else none. A process starts on the entry's `when`, and from the "..." menu
+  where it has a workflow; it has the entry's `round_limit`, `machine` and `access`, and
+  one with no workflow, which merges the base, writes. Deliver may start at each stage
+  but its first that has a workflow, picked by the entry `picked_by` names. A save of the
+  file afterwards replaces it. Returns the version.
+
+  A process's id is `start_id/1` of the entry's id, and its stage's id is derived the
+  same way.
+  """
+  def starts_fixture(workspace, entries, picked_by \\ nil) do
+    picked_by = picked_by && start_id(picked_by)
+
+    version = Processes.current(workspace)
+    stages = Processes.take_in_process(version)["stages"]
+
+    deliver =
+      put_start_stage(
+        %{
+          "id" => Processes.process_id(workspace.id),
+          "name" => "Deliver",
+          "start" => %{"take_in" => true},
+          "stages" => stages
+        },
+        stages,
+        picked_by
+      )
+
+    document =
+      version.document
+      |> Map.drop(["stages", "processes"])
+      |> Map.merge(%{
+        "schema" => "qory.process/v2",
+        "processes" => [deliver | Enum.map(entries, &start_process/1)]
+      })
+
+    version |> Ecto.Changeset.change(document: document) |> Repo.update!()
+  end
+
+  defp put_start_stage(process, [_first | rest], picked_by) do
+    case for(stage <- rest, Apiary.Stages.Runner.workflows(stage) != [], do: stage["id"]) do
+      [] ->
+        process
+
+      [default | _rest] = from ->
+        start = %{"from" => from, "default" => default}
+        start = if picked_by, do: Map.put(start, "picked_by", picked_by), else: start
+        Map.put(process, "start_stage", start)
+    end
+  end
+
+  defp put_start_stage(process, [], _picked_by), do: process
+
+  @doc "The id of the process that `starts_fixture/3` makes of the entry with the id `id`."
+  def start_id(id), do: Processes.process_id("start:" <> id)
+
+  defp start_process(%{"id" => id} = entry) do
+    workflow = entry["workflow"]
+
+    start =
+      entry
+      |> Map.get("when", %{})
+      |> Map.take(["event", "feedback"])
+      |> then(&if(workflow, do: Map.put(&1, "member", true), else: &1))
+
+    stage = %{
+      "id" => "st_" <> binary_part(Processes.process_id("stage:" <> id), 3, 10),
+      "name" => workflow || id,
+      "inputs" => [],
+      "sequence" => if(workflow, do: [%{"workflow" => workflow}], else: []),
+      "outputs" => [],
+      "gate" => %{"kind" => "none"}
+    }
+
+    %{"id" => start_id(id), "name" => workflow || id, "start" => start, "stages" => [stage]}
+    |> Map.merge(Map.take(entry, ["round_limit", "machine", "access"]))
+    |> then(&if(workflow, do: &1, else: Map.put(&1, "access", "write")))
+  end
+
+  @doc """
   The ticket `ticket` of the scope's Backlog taken in and taken through its one stage
   (`one_stage_process_fixture/1`): the work item as it is once it finished.
   """
@@ -176,10 +366,13 @@ defmodule Apiary.StagesFixtures do
     {:ok, taken} = WorkItems.take_in(scope, ticket.public_id)
 
     work_item =
-      end_run!(Repo.get!(WorkItem, taken.id), Apiary.WorkItemsFixtures.understood_result())
+      end_run!(
+        Apiary.Stages.at_row(Repo.get!(WorkItem, taken.id)),
+        Apiary.WorkItemsFixtures.understood_result()
+      )
 
     {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
-    Repo.get!(WorkItem, work_item.id)
+    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   @doc "The newest run of the queue of the work item."
@@ -202,7 +395,7 @@ defmodule Apiary.StagesFixtures do
   stage runner follows.
   """
   def live_stage_run!(%WorkItem{} = work_item, stage_id \\ nil) do
-    work_item = Repo.get!(WorkItem, work_item.id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
     stage_id = stage_id || work_item.stage_id
 
     case newest_run(work_item) do
@@ -266,12 +459,24 @@ defmodule Apiary.StagesFixtures do
   """
   def stage_version!(%WorkItem{} = work_item, type, files, stage_id \\ nil) do
     run = live_stage_run!(work_item, stage_id)
-    work_item = Repo.get!(WorkItem, work_item.id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
     {:ok, version} =
       Apiary.Artifacts.push({:run, run}, work_item, type, files, stage_id: run.stage_id)
 
     version
+  end
+
+  @doc """
+  Ends the runs of the work item that go on, such as one of a stage that a move left or
+  `live_stage_run!/2`'s, with no step of the stage runner: a run that goes on holds the
+  gate.
+  """
+  def end_runs!(%WorkItem{id: id}) do
+    Repo.update_all(
+      from(r in DispatchRun, where: r.work_item_id == ^id and r.state != :ended),
+      set: [state: :ended, end_cause: :run_ended]
+    )
   end
 
   @doc """
@@ -333,7 +538,7 @@ defmodule Apiary.StagesFixtures do
     |> Repo.update!()
 
     run.id |> Settle.settle() |> Apiary.Dispatches.broadcast()
-    Repo.get!(WorkItem, work_item.id)
+    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   defp saved_run!(%Ecto.Changeset{data: %Run{id: nil}} = changeset),

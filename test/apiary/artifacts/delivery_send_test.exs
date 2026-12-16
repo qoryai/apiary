@@ -6,6 +6,7 @@ defmodule Apiary.Artifacts.DeliverySendTest do
   # Not async: the store's root is the application's setting.
   use Apiary.DataCase, async: false
 
+  import Apiary.DeliveryFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
   import ExUnit.CaptureLog
@@ -13,6 +14,8 @@ defmodule Apiary.Artifacts.DeliverySendTest do
   alias Apiary.{Artifacts, Processes, QoryHarnessFixture}
   alias Apiary.Adapters.{ChangeRequest, Collection, Connection, Feed}
   alias Apiary.Artifacts.{Delivery, Version}
+  alias Apiary.ChangeRequests
+  alias Apiary.ChangeRequests.ChangeRequest, as: Row
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Workspace
@@ -73,7 +76,7 @@ defmodule Apiary.Artifacts.DeliverySendTest do
     version = Processes.version_for(ctx.work_item)
 
     entry = %{
-      "name" => "pull-request",
+      "name" => Map.get(ctx, :type, "pull-request"),
       "base_view" => "structured",
       "deliver" => %{"send" => send},
       "json_schema" => schema
@@ -126,7 +129,9 @@ defmodule Apiary.Artifacts.DeliverySendTest do
   end
 
   defp push(ctx, run, document, work_item \\ nil) do
-    Artifacts.push({:run, run}, work_item || ctx.work_item, "pull-request", [
+    type = Map.get(ctx, :type, "pull-request")
+
+    Artifacts.push({:run, run}, work_item || ctx.work_item, type, [
       %{
         filename: "pull-request.json",
         content_type: "application/json",
@@ -137,12 +142,43 @@ defmodule Apiary.Artifacts.DeliverySendTest do
 
   defp stored(version), do: Repo.get!(Version, version.id)
 
+  # The change requests, oldest first.
+  defp rows, do: Repo.all(from r in Row, order_by: [asc: r.opened_at])
+
+  @address %{"url" => "https://forge.example.com/p/3", "ref" => "#3"}
+
+  # The adapter's reply to the entry of `version`, with an address.
+  defp reply!(ctx, version) do
+    Delivery.delivered(ctx.work_item.adapter_id, %{
+      change_request_id: version.public_id,
+      collection: "acme/shop",
+      reply: %{"action" => "created", "address" => @address}
+    })
+  end
+
   # The work item's collection assigned to no workspace, as a member leaves it.
   defp unassign!(ctx) do
     {1, _rows} =
       Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
         set: [workspace_id: nil]
       )
+  end
+
+  # The work item as one taken in from a change request of the collection `collection` of
+  # its adapter.
+  defp from_change_request!(ctx, collection) do
+    row =
+      seen_change_request_fixture(ctx.work_item.organisation_id,
+        adapter_id: ctx.work_item.adapter_id,
+        collection: collection
+      )
+
+    source = [source_change_request_id: row.id, item_id: nil, external_ref: nil]
+
+    {1, _rows} =
+      Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id), set: source)
+
+    %{ctx | work_item: Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))}
   end
 
   # The connection of the work item's collection ended.
@@ -494,8 +530,11 @@ defmodule Apiary.Artifacts.DeliverySendTest do
       # An approval that covers other versions sends nothing.
       assert approve!(ctx, []) == :ok
       assert entries(ctx) == []
+      assert rows() == []
 
       assert approve!(ctx, [version]) == :ok
+      assert [%Row{id: row_id}] = rows()
+      assert stored(version).change_request_id == row_id
 
       assert %{
                delivery: :sent,
@@ -511,6 +550,7 @@ defmodule Apiary.Artifacts.DeliverySendTest do
       # A second approval sends it once.
       assert approve!(ctx, [version]) == :ok
       assert length(entries(ctx)) == 1
+      assert [%Row{id: ^row_id}] = rows()
     end
 
     test "marks an invalid entry at the store, before any gate", ctx do
@@ -655,6 +695,261 @@ defmodule Apiary.Artifacts.DeliverySendTest do
     end
   end
 
+  describe "a work item taken in from a change request" do
+    test "sends no version for its change request's collection, at the end of the run", ctx do
+      ctx = from_change_request!(ctx, "acme/shop")
+      run = run!(ctx, "end_of_run", %{"type" => "object"})
+
+      assert {:ok, version} = push(ctx, run, pull_request())
+      assert %{delivery: nil, change_request_id: nil} = stored(version)
+
+      # An entry that would break the contract is no failed delivery either.
+      assert {:ok, invalid} = push(ctx, run, pull_request(%{"title" => ""}))
+      assert stored(invalid).delivery == nil
+
+      assert entries(ctx) == []
+      assert Enum.map(rows(), & &1.origin) == [:seen]
+    end
+
+    test "sends none at an approval, of any type, and the approval reads no file of it", ctx do
+      {:ok, _type} =
+        Artifacts.create_type(ctx.scope, ctx.workspace, %{
+          "name" => "reply-draft",
+          "base_view" => "structured",
+          "json_schema" => %{"type" => "object"}
+        })
+
+      kinds!(ctx.work_item.adapter_id, ["reply-draft"])
+      ctx = ctx |> Map.put(:type, "reply-draft") |> from_change_request!("acme/shop")
+      run = run!(ctx, "after_gate")
+
+      assert {:ok, version} = push(ctx, run, pull_request())
+      File.rm_rf!(Application.get_env(:apiary, :artifacts_dir))
+
+      assert approve!(ctx, [version]) == :ok
+      assert %{delivery: nil, change_request_id: nil} = stored(version)
+      assert entries(ctx) == []
+    end
+
+    test "a run withdraws a type that is sent to no other collection", ctx do
+      withdraw = fn ctx ->
+        run = run!(ctx, "after_gate")
+        assert {:ok, _version} = push(ctx, run, pull_request())
+        Artifacts.withdraw({:run, run}, ctx.work_item, "pull-request", name: "main")
+      end
+
+      assert {:ok, %{withdrawn: true}} = ctx |> from_change_request!("acme/shop") |> withdraw.()
+
+      assert ctx |> from_change_request!("acme/other") |> withdraw.() ==
+               {:error, {:withdraw, :delivered}}
+    end
+
+    test "fails a version for another collection than the run's, as any other work item", ctx do
+      ctx = from_change_request!(ctx, "acme/shop")
+      run = run!(ctx, "end_of_run")
+      assert {:ok, version} = push(ctx, run, other_collection())
+      assert %{delivery: :failed, delivery_detail: "#/target"} = stored(version)
+    end
+
+    test "sends a version for another collection than its change request's", ctx do
+      ctx = from_change_request!(ctx, "acme/other")
+
+      assert {:ok, at_once} = push(ctx, run!(ctx, "end_of_run"), pull_request())
+      assert stored(at_once).delivery == :sent
+
+      assert {:ok, version} = push(ctx, run!(ctx, "after_gate"), pull_request())
+      assert approve!(ctx, [version]) == :ok
+      assert stored(version).delivery == :sent
+      assert length(entries(ctx)) == 2
+    end
+
+    test "sends a version for a collection of another adapter with the same ref", ctx do
+      ctx = from_change_request!(ctx, "acme/shop")
+      other = ticket_connection_fixture(ctx.scope)
+
+      Repo.update_all(from(r in Row), set: [adapter_id: other.adapter_id])
+
+      assert {:ok, version} = push(ctx, run!(ctx, "end_of_run"), pull_request())
+      assert stored(version).delivery == :sent
+    end
+  end
+
+  describe "the change request of a version" do
+    test "a first version makes a row, open, at the place of its entry", ctx do
+      run = run!(ctx, "end_of_run")
+      before = DateTime.utc_now()
+
+      assert {:ok, version} = push(ctx, run, pull_request())
+      assert [%Row{} = row] = rows()
+      assert stored(version).change_request_id == row.id
+
+      assert %{
+               origin: :run,
+               state: :open,
+               collection: "acme/shop",
+               path: "acme/shop",
+               external_ref: nil,
+               url: nil,
+               handed_over_reported: false,
+               ended_at: nil
+             } = row
+
+      assert "cr_" <> _random = row.public_id
+      assert row.adapter_id == ctx.work_item.adapter_id
+      assert row.work_item_id == ctx.work_item.id
+      assert row.workspace_id == ctx.work_item.workspace_id
+      assert DateTime.compare(row.opened_at, before) in [:gt, :eq]
+
+      assert [%{data: data}] = entries(ctx)
+      refute Map.has_key?(data, "previous")
+    end
+
+    test "a second version follows the row, with previous", ctx do
+      run = run!(ctx, "end_of_run")
+      assert {:ok, first} = push(ctx, run, pull_request())
+      assert {:ok, :stored} = reply!(ctx, first)
+
+      assert {:ok, second} = push(ctx, run, pull_request(%{"title" => "Keep the sale price"}))
+
+      assert [%Row{id: row_id, url: "https://forge.example.com/p/3", external_ref: "#3"}] = rows()
+      assert stored(first).change_request_id == row_id
+      assert stored(second).change_request_id == row_id
+
+      assert [_first, %{data: data}] = entries(ctx)
+
+      assert data["previous"] == %{
+               "title" => "Keep the sale price in the basket",
+               "address" => @address
+             }
+    end
+
+    test "a second version sent to another collection gets a row there, and no previous",
+         ctx do
+      run = run!(ctx, "end_of_run")
+      assert {:ok, first} = push(ctx, run, pull_request())
+      assert {:ok, :stored} = reply!(ctx, first)
+
+      # The work item's target moves to another collection of the same adapter.
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [target_collection_external_ref: "acme/other", target_path: "acme/other"]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
+          set: [target_collection_external_ref: "acme/other", target_path: "acme/other"]
+        )
+
+      moved = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+      other_target = Target.id_of(moved.organisation_id, moved.workspace_id, target(moved))
+
+      second_run =
+        run!(
+          %{ctx | work_item: moved},
+          "end_of_run",
+          QoryHarnessFixture.pull_request_schema(),
+          other_target
+        )
+
+      assert {:ok, second} = push(ctx, second_run, other_collection(), moved)
+      assert second.artifact_id == first.artifact_id
+      assert stored(second).delivery == :sent
+
+      assert [
+               %Row{id: first_row, collection: "acme/shop"},
+               %Row{id: row, collection: "acme/other"}
+             ] =
+               rows()
+
+      assert stored(first).change_request_id == first_row
+      assert stored(second).change_request_id == row
+
+      assert [_first, %{data: data}] = entries(ctx)
+      assert data["target"]["collection"] == "acme/other"
+      refute Map.has_key?(data, "previous")
+    end
+
+    for state <- [:accepted, :closed] do
+      test "after #{state}, the next version gets a new row and no previous", ctx do
+        run = run!(ctx, "end_of_run")
+        assert {:ok, first} = push(ctx, run, pull_request())
+        assert {:ok, :stored} = reply!(ctx, first)
+        [ended] = rows()
+        at = ~U[2026-12-01 10:00:00Z]
+
+        # A time in whole seconds, as an event has it.
+        assert {:ok, %Row{state: unquote(state), ended_at: ended_at}} =
+                 ChangeRequests.finish(ended, unquote(state), at)
+
+        assert DateTime.compare(ended_at, at) == :eq
+
+        assert {:ok, second} = push(ctx, run, pull_request(%{"title" => "Keep the sale price"}))
+
+        assert [%Row{id: ended_id, state: unquote(state)}, %Row{id: row_id, state: :open}] =
+                 rows()
+
+        assert ended_id == ended.id
+        assert stored(first).change_request_id == ended_id
+        assert stored(second).change_request_id == row_id
+
+        # Not the title of the ended change request's version, and not its address.
+        assert [_first, %{data: data}] = entries(ctx)
+        assert data["change_request_id"] == second.public_id
+        refute Map.has_key?(data, "previous")
+
+        # The next version follows the new row, and its previous is of that row alone.
+        assert {:ok, third} = push(ctx, run, pull_request(%{"title" => "Keep the price"}))
+        assert stored(third).change_request_id == row_id
+        assert [_first, _second, %{data: data}] = entries(ctx)
+        assert data["previous"] == %{"title" => "Keep the sale price"}
+      end
+    end
+
+    test "two versions sent before any reply share one row", ctx do
+      run = run!(ctx, "end_of_run")
+      assert {:ok, first} = push(ctx, run, pull_request())
+      assert {:ok, second} = push(ctx, run, pull_request(%{"title" => "Keep the sale price"}))
+
+      assert [%Row{id: row_id}] = rows()
+      assert stored(first).change_request_id == row_id
+      assert stored(second).change_request_id == row_id
+    end
+
+    test "new versions follow the newest row when an older one is open again", ctx do
+      run = run!(ctx, "end_of_run")
+      assert {:ok, _first} = push(ctx, run, pull_request())
+      [older] = rows()
+      {:ok, _row} = ChangeRequests.finish(older, :closed, DateTime.utc_now())
+      assert {:ok, _second} = push(ctx, run, pull_request())
+      assert [_older, %Row{id: newest_id}] = rows()
+
+      assert {:ok, %Row{state: :open, ended_at: nil}} = ChangeRequests.reopen(older)
+
+      assert {:ok, third} = push(ctx, run, pull_request())
+      assert stored(third).change_request_id == newest_id
+      assert length(rows()) == 2
+    end
+
+    test "a version that is not sent makes no row", ctx do
+      run = run!(ctx, "end_of_run")
+
+      assert {:ok, invalid} = push(ctx, run, other_collection())
+      assert stored(invalid).delivery_failure == :invalid
+
+      kinds!(ctx.work_item.adapter_id, ["reply"])
+      assert {:ok, kept} = push(ctx, run, pull_request())
+      assert stored(kept).delivery == nil
+
+      kinds!(ctx.work_item.adapter_id, ["pull-request"])
+      unassign!(ctx)
+      assert {:ok, removed} = push(ctx, run, pull_request())
+      assert stored(removed).delivery_failure == :target_removed
+
+      assert rows() == []
+      assert Enum.map([invalid, kept, removed], &stored(&1).change_request_id) == [nil, nil, nil]
+    end
+  end
+
   describe "the collection of a target" do
     test "fails a push whose artifact has a version for a target of another adapter",
          ctx do
@@ -678,7 +973,7 @@ defmodule Apiary.Artifacts.DeliverySendTest do
           ]
         )
 
-      moved = Repo.get!(WorkItem, ctx.work_item.id)
+      moved = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
       other_target = Target.id_of(moved.organisation_id, moved.workspace_id, target(moved))
 
       second =

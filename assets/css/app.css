@@ -8,6 +8,7 @@
 @source "../js";
 @source "../../lib/apiary_web";
 @source "../../lib/apiary/sources";
+@source "../../lib/apiary/lingo";
 @source "../../lib/apiary_pro_web";
 /* Required for Tailwind to automatically pick up changes in colocated CSS files in dev */
 @source "../../_build/dev/phoenix-colocated/apiary/*/";
@@ -15,6 +16,9 @@
 /* A Tailwind plugin that makes "hero-#{ICON}" classes available.
    The heroicons installation itself is managed by your mix.exs */
 @plugin "../vendor/heroicons";
+
+/* The same for the Lucide icons in assets/vendor/lucide/icons/: "lucide-#{ICON}". */
+@plugin "../vendor/lucide";
 
 /* daisyUI Tailwind Plugin. */
 @plugin "daisyui/packages/bundle/daisyui" {
@@ -127,6 +131,11 @@
   --q-error-soft-content: oklch(45% 0.17 27);
   --q-info-soft: oklch(95.5% 0.025 248);
   --q-info-soft-content: oklch(42% 0.12 248);
+  /* An accepted change request: purple, apart from success, warning and error. */
+  --q-accepted: oklch(53% 0.2 296);
+  /* An amber mark that needs attention, such as a change request's conflicts: `warning`'s hue,
+     dark enough for an icon on the light page (3:1). */
+  --q-caution: oklch(64% 0.14 72);
   --q-overlay: oklch(21% 0.012 65 / 0.4);
   --q-shadow-xs: 0 1px 2px oklch(21% 0.02 70 / 0.06);
   --q-shadow-pop: 0 0 0 1px oklch(21% 0.02 70 / 0.06), 0 10px 28px -8px oklch(21% 0.02 70 / 0.18);
@@ -173,6 +182,8 @@
   --q-error-soft-content: oklch(80% 0.11 25);
   --q-info-soft: oklch(26% 0.04 248);
   --q-info-soft-content: oklch(82% 0.09 248);
+  --q-accepted: oklch(72% 0.15 296);
+  --q-caution: oklch(80% 0.14 75);
   --q-overlay: oklch(8% 0.005 70 / 0.62);
   --q-shadow-xs: 0 1px 2px oklch(0% 0 0 / 0.4);
   --q-shadow-pop: 0 0 0 1px oklch(100% 0 0 / 0.07), 0 12px 32px -8px oklch(0% 0 0 / 0.6);
@@ -208,6 +219,8 @@
     --q-error-soft-content: oklch(80% 0.11 25);
     --q-info-soft: oklch(26% 0.04 248);
     --q-info-soft-content: oklch(82% 0.09 248);
+    --q-accepted: oklch(72% 0.15 296);
+    --q-caution: oklch(80% 0.14 75);
     --q-overlay: oklch(8% 0.005 70 / 0.62);
     --q-shadow-xs: 0 1px 2px oklch(0% 0 0 / 0.4);
     --q-shadow-pop: 0 0 0 1px oklch(100% 0 0 / 0.07), 0 12px 32px -8px oklch(0% 0 0 / 0.6);
@@ -248,6 +261,8 @@
   --color-error-soft-content: var(--q-error-soft-content);
   --color-info-soft: var(--q-info-soft);
   --color-info-soft-content: var(--q-info-soft-content);
+  --color-accepted: var(--q-accepted);
+  --color-caution: var(--q-caution);
   --color-lane-main: var(--q-lane-main);
   --color-lane-a: var(--q-lane-a);
   --color-lane-b: var(--q-lane-b);
@@ -12138,6 +12153,147 @@
   }
 }
 
+/* ==== Change requests: a workspace's open change requests (`ChangeRequestListComponents`) ====
+   A row has three columns: the change request, the work items it is linked to, and Take
+   in's place. Its title and its comment are outsiders' texts, so each has a most number of
+   lines and wraps anywhere. ==== */
+@layer qory {
+  .q-crl {
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid var(--q-border-subtle);
+    list-style: none;
+  }
+  .q-crl-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 17rem 9.5rem;
+    align-items: start;
+    column-gap: 24px;
+    padding: 12px 8px;
+    border-bottom: 1px solid var(--q-border-subtle);
+  }
+  .q-crl-main {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .q-crl-head {
+    display: flex;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .q-crl-head > .q-cr-line {
+    min-height: 1.25rem;
+    max-width: 50%;
+    flex: none;
+  }
+  .q-crl-title,
+  .q-crl-comment > p {
+    display: -webkit-box;
+    min-width: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
+  }
+  .q-crl-title {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  /* Under the title, in line with the link after the state's icon. */
+  .q-crl-sub {
+    padding-left: 22px;
+    color: var(--q-muted);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+  .q-crl-reason,
+  .q-crl-comment {
+    display: flex;
+    min-width: 0;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .q-crl-comment {
+    margin-left: 22px;
+    padding: 6px 10px;
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-200);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+  .q-crl-comment > p {
+    -webkit-line-clamp: 6;
+    line-clamp: 6;
+  }
+  .q-crl-form {
+    max-width: 18rem;
+    margin: 4px 0 0 22px;
+  }
+  /* The Take in page (`ChangeRequestLive.TakeIn`): the change request in a box, then the
+     comment on it, each in full. */
+  .q-crl-box {
+    padding: 12px 16px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+  }
+  .q-crl-text {
+    margin-top: 4px;
+    padding-left: 22px;
+    font-size: 0.875rem;
+  }
+  .q-crl-take-in .q-crl-title,
+  .q-crl-take-in .q-crl-comment > p {
+    display: block;
+  }
+  .q-crl-take-in .q-crl-comment {
+    margin-left: 0;
+    padding: 8px 12px;
+    font-size: 0.875rem;
+  }
+  .q-crl-links {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+  .q-crl-link {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+  }
+  .q-crl-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .q-crl-act {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  /* Narrow: the work items go under the change request. */
+  @media (max-width: 1023.98px) {
+    .q-crl-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      row-gap: 6px;
+    }
+    .q-crl-links {
+      grid-column: 1;
+      grid-row: 2;
+      padding-left: 22px;
+    }
+  }
+}
+
 /* ==== Backlog: a workspace's tickets, and one ticket (`BacklogComponents`) ==================
    The page holds the list and the open ticket in `.q-bl`: the list in `.q-bl-main` (its bar
    a `.q-bar`, its rows `ticket_row/1`s in a `.q-blk` > `.q-rows`), then the ticket's scrim
@@ -13307,6 +13463,23 @@
   .q-wl-sub {
     display: none;
   }
+  /* A row with a line for each other process that runs (`.q-wl-proc`) grows to hold the
+     lines, each under the title. */
+  .q-wl-row:where(:has(.q-wl-proc)) {
+    height: auto;
+    min-height: 44px;
+    padding-block: 8px;
+  }
+  .q-wl-ttl:where(:has(.q-wl-proc)) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .q-wl-proc {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    gap: 6px;
+  }
   .q-wl-test {
     flex: none;
   }
@@ -13323,6 +13496,10 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* A change request's hint opens above its icons; its ref cuts itself. */
+  .q-wl-tk > .q-cr-tip:last-child {
+    overflow: visible;
   }
   .q-wl-nx {
     overflow: hidden;
@@ -14025,6 +14202,89 @@
     color: var(--q-faint);
   }
 
+  /* ---- A work item's change requests in Details ----
+     One group for each place: its heading, then a line for each change request. A line
+     is the state's icon, the link, then the checks and behind-its-base slots. Its hint
+     opens while the link has keyboard focus, and has one line for each icon. */
+  .q-cr,
+  .q-cr-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .q-cr {
+    gap: 6px;
+  }
+  .q-cr-place {
+    font-size: 0.75rem;
+  }
+  .q-cr-line,
+  .q-cr-tip {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+  }
+  .q-cr-dot {
+    flex: none;
+    width: 0.375rem;
+    height: 0.375rem;
+    margin-inline: 0.3125rem;
+    border-radius: 9999px;
+    background-color: currentColor;
+  }
+  .q-cr-tip[data-tip]::before {
+    text-align: left;
+    white-space: pre-line;
+  }
+  /* A member's acts: the line's menu at its end, the question in the line's place, and the
+     form or its button under the list. */
+  .q-cr-more {
+    margin-block: -6px;
+    margin-left: auto;
+  }
+  .q-cr-remove.q-confirm {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-box);
+  }
+  .q-cr-remove .q-confirm-what {
+    flex: none;
+  }
+  .q-cr-remove .q-confirm-q {
+    font-weight: 400;
+  }
+  .q-cr-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .q-cr-form > label {
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+  }
+  .q-cr-error {
+    color: var(--color-error);
+    font-size: 0.75rem;
+  }
+  .q-cr-act {
+    display: flex;
+    gap: 8px;
+  }
+  .q-cr-note {
+    color: var(--q-muted);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+  .q-cr-add {
+    align-self: flex-start;
+    margin-left: -8px;
+  }
+
   /* ---- The Ticket tab: the ticket as the integration sent it ---- */
   .q-wi-stale {
     display: flex;
@@ -14223,6 +14483,16 @@
     line-height: 1.375rem;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+  /* Under a comment from outside: Run another round and its line. */
+  .q-wi-box-f {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--q-border-subtle);
+    color: var(--q-faint);
+    font-size: 0.78125rem;
   }
   .q-wi-composer {
     display: grid;

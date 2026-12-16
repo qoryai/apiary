@@ -91,21 +91,24 @@ defmodule ApiaryWeb.ArtifactLive.PlayerPageTest do
   # A work item at Verify's gate, whose run of Verify pushed what `push` pushes.
   defp at_verify_gate!(scope, push) do
     {:ok, work_item} = WorkItems.take_in(scope, backlog_ticket_fixture(scope).public_id)
-    work_item = Repo.get!(WorkItem, work_item.id) |> end_run!(understood_result())
+
+    work_item =
+      Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)) |> end_run!(understood_result())
+
     {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
-    work_item = Repo.get!(WorkItem, work_item.id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
     {:ok, _work_item} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
 
     work_item =
       work_item
-      |> then(&Repo.get!(WorkItem, &1.id))
+      |> then(&Apiary.Stages.at_row(Repo.get!(WorkItem, &1.id)))
       |> end_run!(fn run, _registered ->
-        push.(run, Repo.get!(WorkItem, run.work_item_id))
+        push.(run, Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)))
 
         {:ok, _version} =
           Stages.Artifacts.push_json(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             %{"verdict" => "passed"},
             stage_id: run.stage_id
@@ -273,6 +276,15 @@ defmodule ApiaryWeb.ArtifactLive.PlayerPageTest do
         assert has_element?(view, ~s(#{item} a[href="#{path}"]))
         refute has_element?(view, "#{item} a[aria-current]")
       end
+    end
+
+    test "in a v2 file, lists the scenarios of its Verify stage", %{conn: conn, scope: scope} do
+      work_item = three_scenarios!(scope)
+      fix_process_fixture(scope.workspace)
+      [_first, second, _tenth] = queue(work_item)
+      view = page(conn, scope, work_item, second)
+
+      assert has_element?(view, "#artifact-queue-title", "2 of 3")
     end
 
     test "has the first picture of a pictures scenario, and its count",

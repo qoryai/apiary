@@ -91,10 +91,13 @@ defmodule Apiary.Runs.StepKindBuildJoinMigrationTest do
     assert :ok = Ecto.Migrator.up(Repo, @validate_version, @validate, @options)
     assert validated?()
 
-    for {kind, step} <- Enum.with_index(Step.kinds(), 1),
+    # The kinds of this migration's list: a later migration adds more.
+    kinds = ~w(fetch compose image build setup join wall push machine copy build_join)
+
+    for {kind, step} <- Enum.with_index(kinds, 1),
         do: assert({:ok, _} = insert(run, step, kind))
 
-    assert kinds(run) == Step.kinds()
+    assert kinds(run) == kinds
 
     assert {:error, %Postgrex.Error{postgres: %{constraint: "run_steps_kind_check"}}} =
              insert(run, 20, "deploy")

@@ -201,7 +201,9 @@ defmodule ApiaryWeb.BacklogLive.FinishedTest do
       close_ticket(ctx, 60)
 
       assert {nil, _view} = shown_in(ctx.conn, ctx.scope, ctx.ticket)
-      assert %WorkItem{state: :closed, closed_by_id: nil} = Repo.get!(WorkItem, work_item.id)
+
+      assert %WorkItem{state: :closed, closed_by_id: nil} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
       {:ok, list, _html} = live(ctx.conn, work_list(ctx.scope, "closed"))
       assert words(list, work_row(work_item) <> " .q-wl-nx") == "Closed when its ticket closed"
@@ -241,7 +243,7 @@ defmodule ApiaryWeb.BacklogLive.FinishedTest do
       assert_redirect(view, work_path(ctx.scope, work_item.number))
 
       assert %WorkItem{state: :exploring, take_in: 2, stage_state: :running} =
-               Repo.get!(WorkItem, work_item.id)
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
       assert %DispatchRun{take_in: 2, attempt: 1, of: 3} = newest_run(work_item)
 
@@ -337,7 +339,10 @@ defmodule ApiaryWeb.BacklogLive.FinishedTest do
       render_click(view, "take_in_again", %{"id" => ctx.ticket.public_id})
 
       assert has_element?(view, "#flash-error")
-      assert %WorkItem{state: :closed, take_in: 1} = Repo.get!(WorkItem, work_item.id)
+
+      assert %WorkItem{state: :closed, take_in: 1} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+
       assert newest_run(work_item).take_in == 1
     end
   end
@@ -416,7 +421,9 @@ defmodule ApiaryWeb.BacklogLive.FinishedTest do
           []
         )
 
-      {:ok, _undone} = WorkItems.undo(ctx.scope, Repo.get!(WorkItem, again.id))
+      {:ok, _undone} =
+        WorkItems.undo(ctx.scope, Apiary.Stages.at_row(Repo.get!(WorkItem, again.id)))
+
       {:ok, view, _html} = live(ctx.conn, page(ctx.scope, work_item))
 
       assert words(view, "#work-item-ended-line") == "Every stage done"

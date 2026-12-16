@@ -80,7 +80,7 @@ defmodule Apiary.Dispatches.InputsTrackTest do
     work_item = taken_in_fixture(scope) |> end_run!(understood_result())
     opts = if track, do: [track: track], else: []
     {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, opts)
-    Repo.get!(WorkItem, work_item.id)
+    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   # The claim of the oldest waiting run, with its inputs decoded.
@@ -94,7 +94,7 @@ defmodule Apiary.Dispatches.InputsTrackTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         "verdict",
         verdict,
         stage_id: run.stage_id
@@ -121,7 +121,7 @@ defmodule Apiary.Dispatches.InputsTrackTest do
     assert inputs["track"] == "fast-track"
 
     assert next_inputs!(run, %{"verdict" => "passed"})["track"] == "fast-track"
-    assert Stages.track(Repo.get!(WorkItem, work_item.id)) == "fast-track"
+    assert Stages.track(Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))) == "fast-track"
   end
 
   test "a Build run of a work item with no track has no track member", ctx do
@@ -179,7 +179,7 @@ defmodule Apiary.Dispatches.InputsTrackTest do
     {:ok, _moved} =
       Stages.approve(ctx.scope, work_item, nil, expect_stage: @explore, track: "fast-track")
 
-    work_item = Repo.get!(WorkItem, work_item.id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
     assert Stages.track(work_item) == "fast-track"
 
     assert Stages.input_track(Repo.get!(DispatchRun, later.id), work_item) == nil

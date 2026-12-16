@@ -18,7 +18,10 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
   workflow is a dropdown of the Qory harness's workflows
   (`Apiary.Processes.TypeTemplates.workflows/0`), with the entry's workflow last when the
   list does not have it; each workflow has a check when the Qory harness lists it, else a
-  cross. A gate is none or any member, since a type has no members to name. The history
+  cross. A gate is none or any member, since a type has no members to name. A
+  `qory.process/v2` document's processes are lanes on the canvas, read only
+  (`StagesLive.Canvas`): their number, name, starts and step, with no Add process. A
+  `qory.process/v1` document is read as v2, one process, and a save stores v2. The history
   lists every version with its changes against the version it started from. A type key no
   type has is a path that does not exist.
   """
@@ -30,7 +33,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
   alias Apiary.{Access, Processes}
   alias Apiary.Processes.{TypeTemplate, TypeTemplates}
   alias ApiaryWeb.{MachineTypeWords, People, SettingsComponents}
-  alias ApiaryWeb.StagesLive.{Canvas, Editor, Inspector, Words}
+  alias ApiaryWeb.StagesLive.{Canvas, Draft, Editor, Inspector, Words}
 
   @edits Editor.events()
 
@@ -95,10 +98,12 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
         [gettext("Workspace types") | parts]
       )
 
-  # The editor on `version`, the newest: its document and its texts as the draft, its
-  # first stage selected.
+  # The editor on `version`, the newest: its document, read as v2 (`Draft.as_v2/2`, with
+  # the version's id for the derived process id), and its texts as the draft, its first
+  # stage selected. A save stores v2.
   defp load(socket, %TypeTemplate{} = version) do
     texts = Processes.type_texts(version)
+    version = %{version | document: Draft.as_v2(version.document, version.id)}
 
     socket
     |> assign(
@@ -142,7 +147,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
       )
 
   defp canvas_alerts(assigns) do
-    Map.new(assigns.draft["stages"], fn stage ->
+    Map.new(Draft.stages(assigns.draft), fn stage ->
       {stage["id"],
        Inspector.stage_alerts(assigns.problems, stage, :qory) ++
          Map.get(assigns.stage_errors, stage["id"], [])}
@@ -347,8 +352,8 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
                 doc={@draft}
                 may={true}
                 named={false}
-                last={length(@draft["stages"]) == 1}
-                stages={@draft["stages"]}
+                last={length(Draft.stages(@draft)) == 1}
+                stages={Draft.stages(@draft)}
                 declared={@declared}
                 names={@workflow_names}
                 types={@types}

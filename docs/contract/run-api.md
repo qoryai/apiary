@@ -29,6 +29,81 @@ of the workflow's entry in the stage of `process.yaml`, which may be `read` or
 none declares `read`. A run of a stage whose version has no entry for its workflow has
 `read`.
 
+## A change request the run may write to
+
+A run may list two change requests: the one its work item was taken in from, and one
+that a member names for that run alone, with the runs that continue it after a pause.
+Nothing that an integration or a person outside the organisation writes gives a run one:
+not a ticket's key, an address or a link. Every run of a work item that was taken in from
+a change request lists it, at every access level: it checks it out, and writes to it only
+where its access is `write`. A run does not list it where a run opened it: the run's own
+branch is that change request's. One that is both is listed once. The run's documents then
+have:
+
+- `change_requests`, with one item for each: the change request's `collection`, `ref` and
+  `write_path`, its `base_ref` where the integration reported one, and `why`, `source`
+  for the change request the work item was taken in from, `grouped` for a grouped work
+  item's place (below), with no `ref` where that work item has no open change request,
+  else `named`;
+- `must_understand` with `/change_requests`, and `/change_requests/<n>/base_ref` for each
+  item with a `base_ref`;
+- `access` `write` for a named change request, and `shared_run` true at any stage, so qory
+  merges the base into the change request before its first session (POST next-session);
+- `read_targets` with the change request's collection, where that is not the run's
+  target: qory finds its repository there;
+- `workflow`, the workflow of the process that starts on the change request's first open
+  event that no session handled, in the order of the file's processes, else the workflow
+  of the process that starts on `feedback`.
+
+In that run alone, the change request's open events are events of the run
+([What comes next](#what-comes-next)), and a failing base of its collection holds the run
+as for a change request of the work item. The run runs no session of the stage, and no
+verdict of it moves the work item: its `changes-requested` returns nothing. Outside that
+run, the change request's events start no run.
+
+For a run with access `write`, the push credential takes two more refs, which the
+workspace type gives: in a software factory `refs/heads/` with the `write_path`, and
+`refs/heads/qory/<work item id>-<name>`, the branch that qory pushes to when it cannot push
+to the `write_path`. `<name>` is qory's name for the change request. They are on `push-1`
+for a change request of the run's target. Another collection has its credentials, for
+that run alone: `work-2`, to read, and `push-2`, to push those two refs only. A run with
+another access level gets no ref and no `push-2`, and so does the run that picks the
+stage where a work item starts, which has no push credential at all. The claim fixes
+these refs for the whole run: a `write_path` that changes later, or a change request
+named or closed later, does not change them.
+
+For a run that pushes, and for a named change request, the claim ends the run before it
+starts, with the end cause `change_request_unwritable`, where one of these does not hold:
+
+- the change request is open, has a `write_path` that is not its `base_ref` and does not
+  start as the places of runs do (`qory/` in a software factory), and is of the run's
+  organisation and of the integration of the run's target; no run opened it;
+- its `write_path` is not its collection's `default_ref`, the ref that the integration's
+  latest listing of collections gave as where its change requests merge by default. Where
+  the integration gave none, the system's own protection of that ref is the guard;
+- its collection is live, connected and linked to the run's workspace;
+- for a named change request, the run's access level is `write`;
+- the `write_path` makes a ref that a push credential takes;
+- its collection is the run's target by its ref and its address, or is not by both, and
+  in that case the credentials of the two cover no path of one host together.
+
+A run that pushes nothing, one below `write` or the run that picks the stage where a work
+item starts, lists the change request its work item was taken in from as it stands:
+closed, accepted, or with a `write_path` that a run that pushes could not take, and goes
+on. Where the change request fails one of the other conditions, such as a collection
+that is no longer linked to the run's workspace, the run leaves it out and goes on.
+
+Qory Apiary sends an integration no `change_request` entry for such a change request, so
+it never changes its title, its text or whether it is a draft.
+
+A run of a group, a work item that groups others, that pushes also lists the place of each
+work item the group groups, with `why` `grouped`: the change request that work item was
+taken in from while it is open, checked as above; else the open change request that a run
+of that work item opened; else an item with no `ref`, whose `write_path` is that work
+item's `write_place.ref`. The run locks each of those places, as it locks its own, and its
+push credential takes their refs. A place that starts as the places of runs do has no
+fallback branch: qory alone pushes there.
+
 ## The run's harness credentials
 
 A run whose harness comes from private sources gets one read-only credential entry for
@@ -270,7 +345,8 @@ Returns `200` with the work item snapshot:
      "at": "..."}
   ],
   "pushed_commits": [
-    {"collection": "R_1001", "system": "forge", "path": "acme/shop",
+    {"collection": "R_1001", "write_path": "qory/wi_8kx2mq4vt9a3b7c1",
+     "system": "forge", "path": "acme/shop",
      "commit": "0123456789abcdef0123456789abcdef01234567", "run_id": "<run_id>",
      "stage_id": "st_...", "cancelled": false, "at": "2026-11-17T09:00:00Z"}
   ]
@@ -280,10 +356,14 @@ Returns `200` with the work item snapshot:
 - `work_item.take_in.number` is the take in that the work item is in at the read, from 1.
   Taking the work item in again adds 1, and the next read of a run shows the new number.
   `GET findings` returns the findings and the bases of this take in.
-- `stage.slug` is the name that `GET findings` and `POST findings` use for the stage, made
-  as `GET findings` describes. `stage` is the work item's stage, which can differ from the
-  run's stage after a member moved the work item; a raise of `POST findings` takes the
-  run's stage.
+- `stage.slug` is the stage's name in lower case, with each run of characters other than
+  `a-z` and `0-9` written as one hyphen, at most 64 characters: `Code review` is
+  `code-review`. A stage gets the characters of its id after `st_` in place of that name
+  when its name has no letter or digit, when that name is also another stage's, or when that
+  name equals the characters after `st_` of another stage's id. `GET findings` and
+  `POST findings` take the stage by `stage.id`. `stage` is the work item's stage, which can
+  differ from the run's stage after a member moved the work item; a raise of
+  `POST findings` takes the run's stage.
 - `stage.criteria_locked` is true when the work item's stage comes after the last stage,
   in the order of the process version's stages, whose outputs list
   `acceptance-criteria`. It is false at that stage and at every stage before it, at every
@@ -307,6 +387,10 @@ Returns `200` with the work item snapshot:
   run after that approval, in any stage, also after a move back to a stage at or before
   that approval.
   `questions` and `review-comments` are never a change.
+  An input `change-description` is the newest version that Qory Apiary wrote. A work item
+  with none, such as one taken in from a ticket, does not wait for it: `version` is null
+  and `required` false. For a work item taken in from a change request, `required` is
+  false in `inputs` and `outputs` for each type that its process version marks `deliver`.
   After a person moves the work item to an earlier stage (a move back, an
   escalation's move back or a switch of track), `inputs` ends with one more entry for each output of each stage
   that the work item left that way and that comes after its current stage:
@@ -324,16 +408,22 @@ Returns `200` with the work item snapshot:
   `return` key of a workflow entry; in a loop, a run returns it to the same stage with a
   `go_back` point, [POST verdict](#post-verdict)), or a member picks **Move back** on an
   escalation of a run, `inputs` ends with the newest `verdict` and then the newest
-  `verification` that the returning or escalated run made, in any of its sessions or
+  `verification` that each returning or escalated run made, in any of its sessions or
   before a pause that it continues, each as
   `{"type": "verdict", "required": false, "version": {"id": "av_...", "number": 2},
   "from": "return"}`. A type with no such version has no entry, and an entry is left out
   when an input above it already has that version. The entries last until the gate of the
   stage that the work item returned to passes again (an approval of that stage) or the
   work item leaves that stage by a move, after the return; a Request changes at its gate
-  and a decision in another stage end nothing. A later return or Move back lists the newer
-  versions. No approval lists them, and `notes` does not. A Move back counts no return.
-  A return or a Move back with no note does not meet `{feedback: new}`.
+  and a decision in another stage end nothing. A Move back from an escalation of that
+  stage to that stage ends nothing either. Of the returns and Move backs whose entries
+  still last, `inputs` lists the newest from each stage (the stage of the returning or
+  escalated run), the newest return first, and each version once: a second `go_back` in
+  a stage replaces the first, and a return from a later stage stays beside it. A return
+  that a session of a process that starts besides at take in caused gives no entry and
+  replaces none, and no verdict of such a session is listed. No approval lists them, and
+  `notes` does not. A Move back counts no return. A return or a Move back with no note
+  does not meet `{feedback: new}`.
 - `outputs` contains each output of the current stage with the version its gate shows
   and its check: `passed`, `missing` or `not_checked`. The version is the newest one
   made in the stage, or a higher-numbered version of that artifact that a person's
@@ -342,24 +432,26 @@ Returns `200` with the work item snapshot:
 - `verdict` is the work item's newest verdict that counts, or null for none. A verdict
   counts unless a member cancelled its run or its run ended before it exited, such as a
   run that was lost; or, for any verdict but `escalate`, its run exited failed, lost or
-  cancelled, or its run is a shared run whose newest reported session failed or was
-  cancelled. The step on that session's report ends the run, so from that step on, before
-  the run exits too, no verdict of the run but `escalate` counts, not even one that an
-  earlier session pushed. A run that has not ended reads the verdicts it pushed, and none
-  once a member cancelled it. The verdict can be
-  from an earlier stage or an earlier run. At a run's end, the stage reads only a verdict
-  that run pushed. `points` is its list of points, as the verdict's file has them, or
-  null for a verdict with none. `workflow` is the workflow whose session pushed the
-  verdict, such as `review-implementation`, `draft_version` is the version of the change
-  request that the session worked on, as the next-session request that reported the
-  session's end had it, and `stage` is the id of the stage of the verdict's version. A
-  verdict without one of them has no such member.
+  cancelled, or its run is a shared run whose newest reported session of the stage failed
+  or was cancelled. The step on that session's report ends the run, so from that step on,
+  before the run exits too, no verdict of the run but `escalate` counts, not even one that
+  an earlier session pushed. A run that has not ended reads the verdicts it pushed, and
+  none once a member cancelled it. A verdict that a session of a process that starts
+  besides at take in pushed never counts, and where a run ends in such a session, however
+  it ends, the verdicts of the stage's sessions before it count as if the run had not
+  ended. The verdict can be from an earlier stage or an earlier run. At a run's end, the
+  stage reads only a verdict that run pushed. `points` is its list of points, as the
+  verdict's file has them, or null for a verdict with none. `workflow` is the workflow
+  whose session pushed the verdict, such as `review-implementation`, `draft_version` is
+  the version of the change request that the session worked on, as the next-session
+  request that reported the session's end had it, and `stage` is the id of the stage of
+  the verdict's version. A verdict without one of them has no such member.
 - `gaps` is why the stage waits for a workflow, or the failed checks that started its
   round; null otherwise.
 - `ticket`, `instruction`, `comments` and `comments_omitted` are the same as in
   Explore's input, within the same bound: at most 768 KiB encoded, with the oldest
-  comments left out first and counted in `comments_omitted`. A test work item has no
-  `ticket`.
+  comments left out first and counted in `comments_omitted`. A test work item and a work
+  item taken in from a change request have no `ticket`.
 - `notes` contains what people wrote on the work item and the gaps of failed checks,
   oldest first. `kind` is `request_changes`, a request for changes at the gate of the
   stage `stage_id`, whose `note` is never empty, and which may point at one version in
@@ -370,10 +462,17 @@ Returns `200` with the work item snapshot:
   accepted, with or without a note, which has `resolution` `"accepted"` (no other note has
   `resolution`); `answer`, an answer to a run's questions, a review comment
   on Explore's proposal or a reply to one, whose `stage_id` is null when the run it was
-  given at has no stage; or `check`, the Exists
+  given at has no stage; `take_in`, what the person who took in the work item wrote, for a
+  work item taken in from a change request; `comment`, the comment on that change request
+  for which the work item was taken in, or a comment from outside on a change request of
+  the work item that a member ran **Run another round** on, or, for a run that names a
+  change request, a comment on that change request that went with the run: the one a
+  member clicked **Start a run** on as it was queued, and each one whose start waited for
+  the work item then; or `check`, the Exists
   checks of the stage `stage_id` that failed and started another round, with one line
-  per missing output type in `note`. `by` is the person, null for `check`; `note` is the
-  text, null for an accepted escalation with none; `at` is the time it was written, or for an escalation the time it was resolved.
+  per missing output type in `note`. `by` is the person, for a `comment` its author's name
+  in the other system, null for `check`; `note` is the
+  text, null for an accepted escalation with none; `at` is the time it was written, or for an escalation the time it was resolved, and for a comment that a member ran another round on, the time of that act; for a comment that went with a run that names its change request, the time the run was queued.
   `criteria` is present on every `request_changes`, `move` and `escalation` note, and on
   no other kind: the ids of the acceptance criteria that the note changes, as the person
   ticked them under the note, in the order of the criteria. Each id was a criterion with
@@ -397,8 +496,8 @@ Returns `200` with the work item snapshot:
   decision at a gate; `es_` and 16 characters for an escalation; `an_` and 16
   characters for an `answer` to a run's question; `rc_` and 16 characters for the
   comment that a member gave with **Run another round**, unless it is an escalation's
-  note; null for every other `answer` (a review comment on an output or a reply) and
-  for `check`. A run sends it as `decision` in `POST artifacts`, for a version that the
+  note; null for every other `answer` (a review comment on an output or a reply), and
+  for `take_in`, `comment` and `check`. A run sends it as `decision` in `POST artifacts`, for a version that the
   note asked for. An answer's id and a comment's id stay the same at every read, also
   after the note closes. When a run reopens an answered question and a member answers
   it again, the new answer is a new note with a new id, and its `at` is the time of the
@@ -409,21 +508,48 @@ Returns `200` with the work item snapshot:
   accepted; a later take in does not get it. Any other note closes once the stage
   `stage_id` has an approval after `at`, and a `move` once the stage it moved to has one: a member's, or
   the automatic approval of a gate `none`. An `answer` whose `stage_id` is null stays
-  open. A move that resolves an open escalation is one `move` note, with no
+  open. A `take_in` and a `comment`, whose `stage_id` is null too, close once any stage
+  has an approval after the take in; a comment that a member ran another round on, or
+  that went with a run that names its change request, closes once any stage has an
+  approval after `at`, or once its change request is accepted or closed. Only the run that
+  a comment went with gets it. A move that resolves an open escalation is one `move` note, with no
   `escalation` note. Two records are missing from before Qory Apiary kept them: a
   `move` written then has no stage it moved to, so it stays open; and a gate `none`
   that passed on then recorded no approval, so the notes of that stage stay open until
   the stage passes its gate again.
-- `pushed_commits` contains the commits that the earlier runs of the work item reported with
-  `POST pushed-commits`, from every stage, and none that the requesting run reported. An earlier
-  run is a run of the work item with a lower `run.number`. Entries are ordered by the run's
-  number, then by the order in which Qory Apiary recorded the run's commits: entries of
-  one run are in the order Apiary recorded them, and two posts in the same second keep that
-  order. `collection` is the collection of the target of the run that reported the
-  commit, as in `target.collection` of `GET findings`, recorded with the commit. `run_id`
-  is the id of the run that reported the commit, as in `writer` of an artifact version.
-  `stage_id` is the stage that run ran at, null for a run in no stage: a run keeps its
-  stage after a member moves the work item.
+
+  After these notes, `notes` has one note of kind `event` for each open event of the
+  work item's open change requests that a run opened, of the change request it was
+  taken in from while that is open, and, in a run that names a change request, of that
+  change request while it is open, oldest first:
+
+  ```json
+  {"id": null, "kind": "event", "stage_id": null, "by": null,
+   "note": "2 checks failed.", "at": "2026-12-01T09:32:00Z",
+   "event": {"kind": "change.checks_failed", "key": "9a8b7c6d5e4f", "label": "Checks failed"}}
+  ```
+
+  An event has a note when its kind is `change.conflicted`, `change.out_of_date` or
+  `change.checks_failed`, or when a process of a `qory.process/v2` file starts
+  on its kind. A `change.review_commented` event and a `change.base_failed` event have no
+  note. `id`, `stage_id` and `by` are null, and the note has no `artifact_version_id`.
+  `note` is the adapter's line about the event and `at` is the event's time. `event.key`
+  is the adapter's key of the event, and `event.label` is the label of the kind in the
+  adapter's `event_kinds`, or null where the adapter lists no such kind. The note is gone
+  once the adapter clears the event or the change request is accepted or closed. A
+  member's start of a process is no event and has no note.
+- `pushed_commits` contains the commits that the earlier runs of the work item reported
+  with `POST pushed-commits`, from every stage, and none that the requesting run reported.
+  An earlier run is a run of the work item with a lower `run.number`. It also contains the
+  commits that earlier runs of the workspace reported to the work item's place, such as
+  its group's runs. Entries are ordered by the run's number, then by the order in which
+  Qory Apiary recorded the run's commits: entries of one run are in the order Apiary
+  recorded them, and two posts in the same second keep that order. `collection` and
+  `write_path` are the place the commit moved, as the run that reported the commit sent
+  them. `run_id` is the id of the run that reported the commit, as in `writer` of an
+  artifact version. `stage_id` is the stage that run ran at, null for a run in no stage: a
+  run keeps its stage after a member moves the work item. It may be a stage that `stages`
+  does not contain, when the run's process version does not have that stage.
   `cancelled` is true when a member cancelled that run, and false for a run that ended at
   its time limit, was released or lost its machine. `cancelled` is read
   when the work item is read, so a cancel after the report marks the run's earlier commits
@@ -439,7 +565,8 @@ Returns `200` with the work item snapshot:
   count is lower raises that count to the work item's highest number, so the workspace's
   numbers jump.
 - `stages` contains the stage ids of the run's process version, in the order of its
-  stages. The list is `[]`, never null, for a run with no process version.
+  stages: for a `qory.process/v2` file, the stages of each of its processes, in the order
+  of the file. The list is `[]`, never null, for a run with no process version.
 - `run.workflow` and `run.round` are null for a run that has neither.
 - `stage.round` is 1 again when a loop of the stage starts after **Run another round**,
   after answers that resolve an escalation, or after a failed check that follows an accept
@@ -509,7 +636,8 @@ version does not change it. The member is absent when that run's documents have 
 `target_version`, as for a run with no target, and for a run queued before Qory Apiary
 kept each run's harness walk. A version written by a person has
 `"writer": {"kind": "person", "name": "dana"}`, with no `workflow` and no
-`target_version`.
+`target_version`. A version that Qory Apiary wrote itself, of the type
+`change-description`, has `"writer": {"kind": "apiary"}` and no other member.
 `cancelled` is true when a member cancelled the run that wrote the version, and false
 for a version of any other run or of a person. `withdrawn` is true for a withdrawal, a
 version a run stored with no files (`files` is `[]`), and false for every other version.
@@ -579,7 +707,9 @@ version cannot be pushed through the run API, whatever the type's size limit:
 ```
 
 - `type`: the artifact type, 1 to 64 bytes of lowercase letters and digits, in groups
-  joined by single hyphens, such as `demo-video`.
+  joined by single hyphens, such as `demo-video`. Only Qory Apiary writes a
+  `change-description`, what the change request says that the work item was taken in
+  from: a push or a withdrawal of one is `400` `invalid_request`, with `type` in `names`.
 - `name`: optional, the same form, `main` by default. Several artifacts of one type
   have different names, such as screenshots of two screens. `questions` and
   `review-comments` take only `main`: another name is `400` `invalid_request`, with
@@ -657,13 +787,13 @@ Checks, in order, after the checks of every request:
    `verification.schema.json`, copied to `priv/schemas/artifacts/`); Qory Apiary reads
    no Markdown of either type. A criterion whose id an earlier criterion has is refused
    at its id, the fix first: "at #/criteria/2/id, give criterion 3 an id that no earlier
-   criterion has: ac-1 is taken". A verification has 6 members, each required:
-   `target_version`, `criteria_version`, `matrix`, `not_verified`, `failed_scenarios` and
+   criterion has: ac-1 is taken". A verification has 6 members, each required
+   but `criteria_version`: `target_version`, `criteria_version`, `matrix`, `not_verified`, `failed_scenarios` and
    `model_families`. `criteria_version` is the number of the version of the acceptance
    criteria that the verification checked, an integer of at least 1, and the criterion ids
-   of `matrix` and `not_verified` are ids of that version. A verification without it is
-   refused as "at #, property 'criteria_version' is required", and one with a value that
-   is not an integer of at least 1 at `#/criteria_version`.
+   of `matrix` and `not_verified` are ids of that version; it is absent for a work item
+   with no acceptance criteria, such as one taken in from a change request. A value that
+   is not an integer of at least 1 is refused at `#/criteria_version`.
    `failed_scenarios` lists each demo scenario that failed, with the cause, such as
    `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and is `[]` when none
    failed. A verification without it is refused as "at #, property 'failed_scenarios' is
@@ -876,7 +1006,9 @@ or `audience` beside it, or a custom type (`withdrawable` is true when the entry
 none). It cannot withdraw a name of a type that its harness or the workspace's current
 process version marks `deliver` (the type's entry in the template's `artifact_types` has
 `deliver: {send: end_of_run}` or `deliver: {send: after_gate}`): the process marks the
-type for delivery of its newest version. Versions stored earlier stay listed. It cannot
+type for delivery of its newest version. It can where its work item was taken in from a
+change request and the run's target is that change request's collection, as Qory Apiary
+sends no version there. Versions stored earlier stay listed. It cannot
 withdraw a name with a version that an approval at a gate covers, and pushes a new
 version instead. Both
 a member's approval and the approval that the runner records for a gate `none` count, for
@@ -890,7 +1022,8 @@ Checks, in order, after the checks of every request:
    `unknown_type`.
 3. `questions`, `review-comments`, `verdict` or `proposal`, a type with
    `withdrawable: false`, or a type that the run's harness or the workspace's current
-   process version marks `deliver`: `422` `type_not_withdrawable`.
+   process version marks `deliver`, where a version of it is sent: `422`
+   `type_not_withdrawable`.
 4. A `files` list with one file or more: `422` `withdrawal_with_files`.
 5. Under the work item's lock, with the check of a run that ended, by the newest version
    of the name, leaving out versions by a run a member cancelled: a name with a version
@@ -924,13 +1057,16 @@ whose JSON file has another `target.collection` is not sent, and its delivery fa
 with `invalid` at `#/target`. Where no collection of the adapter with the target is live,
 connected and assigned to the workspace, the version's delivery fails with
 `target_removed`. An entry that breaks the integrations contract, such as a title over
-256 characters, is not sent, and the version's delivery fails with `invalid`. A push to
+256 characters, is not sent, and the version's delivery fails with `invalid`. For a work
+item taken in from a change request, Qory Apiary sends no version for that change
+request's collection: the run writes to the change request, and the version is the record
+of what it wrote. A push to
 an artifact that has a version from a run for a target of another adapter is `409`
 `collection_clash`, and no version is stored.
 
 Each entry has `handed_over`: `true` while the work item's stage is the first stage of its
-process version with `hands_over: true`, or a later stage, and `false` otherwise. A work
-item with no stage, or a process version with no stage marked, gives `false`. An entry
+process with `hands_over: true`, or a later stage of that process, and `false` otherwise.
+A work item with no stage, or a process with no stage marked, gives `false`. An entry
 sent by an approval at a gate has the value of the stage that the approval moves the
 work item to, so an approval into the marked stage sends one entry, with `true`. Each entry
 also has `must_understand: ["/handed_over"]`, its first member, so an adapter that does
@@ -946,6 +1082,9 @@ entry before it. A value that changes more than once while it waits is written o
 its newest value, and not at all when that value equals the value last written. The
 work item's Activity gets the line "The change request is handed over for review", or
 "The change request is no longer handed over for review", for each entry written again.
+The line says "change request" in the words of the work item's integration where the
+integration declares them (`change_nouns`), such as "The pull request is handed over for
+review".
 A version sent before Qory Apiary kept the number of its entry is never written again,
 and neither is a change whose newest version is a withdrawal.
 
@@ -971,7 +1110,8 @@ template without that check, and a push checked against such a schema gets `422`
 `invalid_artifact`, "Fix pull-request.json to match the format of pull-request: at #, the
 JSON Schema cannot be read."
 
-A run cannot withdraw a name of a delivered type. No one edits or deletes a type on the
+A run cannot withdraw a name of a delivered type that Qory Apiary sends (see
+[A withdrawal](#a-withdrawal)). No one edits or deletes a type on the
 Artifact types page while the current process version, or a version in use, marks it
 `deliver` or has its entry with a JSON Schema: the page shows it as Set by the harness.
 
@@ -1039,14 +1179,20 @@ The body, at most 64 KiB:
   `run_again` point; a `run_again` point with no `fix` gets nothing after it. The page
   shows `text` and `fix` as plain text. The schema of the type `verdict` checks them
   (`priv/schemas/artifacts/verdict.schema.json`).
-  That file is the source of the schema, and qory keeps a byte copy of it at
-  `contracts/harness/v1/verdict.schema.json`.
+  That file is a byte copy of qory's verdict format,
+  `contracts/harness/v1/verdict.schema.json`. A one-line text of a verdict, which is a
+  point's `text` and `fix` and each `reason`, has no control character, no U+2028 or
+  U+2029, and no format character but the joiners U+200C and U+200D. A text with another
+  format character, such as a tag character of the flag of Scotland, is `422`
+  `invalid_artifact`. Qory Apiary checks a verdict when it is posted and reads a stored
+  verdict without the check.
   A `go_back` point asks for the stage of the run to start again at its first entry. It
   acts where the entry of the run is in a loop and has `return` in the process: a
   `changes-requested` verdict with at least one `go_back` point then returns the work item
   to the first entry of the stage, from any workflow of the loop and in any round. The run
   ends, a shared run too, and a new run starts at the first entry that runs; each loop
-  starts at round 1; and the next run's `inputs` list the verdict with `"from": "return"`
+  starts at round 1; and the next run's `inputs` list the verdict with `"from": "return"`,
+  ahead of the entries of a return from another stage that still last
   ([GET work-item](#get-work-item)). The return does not meet `{feedback: new}`. The returns of each entry
   count against the `limit` of its `return`, 2 by default. At the limit the stage
   escalates with the count of returns, then the verdict's points; where the stage owns
@@ -1067,6 +1213,27 @@ The body, at most 64 KiB:
   A verdict with no `track` proposes none, and so does a verdict that a workflow with
   `judges: false` pushes: the track that the approval checks on these terms is then the
   track of the newest verdict with a `track` that a judging workflow pushed.
+- `stage`: the verdict format has it for a `passed` verdict, `{"id", "reason"}`: the stage
+  of the process where a work item in no stage starts, and one line of why, which members
+  see. Only the session of a start run sends it: the run of a work item taken in from a
+  change request with no stage, which runs the process that picks the start stage
+  (`start_stage.picked_by`). Qory Apiary tells that session from what it stored: the run
+  has no stage and names that process, and the work item has no stage. Each of these is `422`
+  `invalid_artifact` with `names` `["stage"]` and the message in "The messages", so the
+  agent corrects its verdict in the same session:
+  - a `stage` from any other session;
+  - a `stage.id` that is not a stage where the work item can start: a stage of its process
+    version with a workflow, other than the first stage;
+  - from the start run, a `passed` with no `stage`, and a `changes-requested`. An
+    `escalate` needs no `stage`.
+
+  The stage is not picked at the push. When the session ends, at its next-session
+  request, the newest verdict of the run picks it, where it counts: none from a session
+  that failed or was cancelled, and none of a run that a member cancelled. So a verdict
+  pushed again replaces the earlier one. The work item then enters the stage, each stage
+  before it reads as skipped, the stage gets a run of its own, and the answer to the start
+  run is the end. A body with `"stage": null` on `POST verdict` has no `stage`: the
+  verdict is stored without the member, as for `"track": null`.
 
 The verdict is stored as a new version of the artifact `verdict`, name `main`, with one
 file, `verdict.json`, `{"verdict": ..., "points": ..., "track": ...}`, without `points`
@@ -1121,8 +1288,10 @@ rules for a run with no verdict apply. Between the sessions of a run of Explore 
 verdict that a workflow with `judges: false` pushes proposes no track.
 
 Checks: a body over 64 KiB is `413` `payload_too_large`; a body with a member other than
-`verdict`, `points` and `track`, or a `verdict` that is not one of the three, is `400`
-`invalid_request`; points or a track the schema refuses are `422` `invalid_artifact`. A
+`verdict`, `points`, `track` and `stage`, or a `verdict` that is not one of the three, is
+`400` `invalid_request`; points, a track or a `stage` the schema refuses are `422`
+`invalid_artifact`. A `stage` the schema takes is `422` `invalid_artifact` with `names`
+`["stage"]`, for a push of the artifact `verdict` too. A
 `track.id` that the gate of the run's stage does not offer is `422` `invalid_artifact`
 with `names` `["track"]` and the message in "The messages", for a push of the artifact
 `verdict` too. The question
@@ -1132,15 +1301,17 @@ take in, so the run pushes its questions first; otherwise the verdict is `422`
 question in verdict.json: point 2 is about question q7, which is not open." A `passed`
 verdict of a stage that owns an open blocking finding is `409` `open_blocking_findings`, as
 `findings-refusal.schema.json` of the run contract has it, and stores nothing, for a push of
-the artifact `verdict` too:
+the artifact `verdict` too. A session of a process that starts besides at take in may push
+it, as it passes no stage:
 
 ```json
 {"error": "open_blocking_findings",
- "message": "Send changes-requested in place of passed: build has 2 open blocking findings.\n  The open blocking findings are f1, f2.",
- "stage": "build", "findings": ["f1", "f2"]}
+ "message": "Send changes-requested in place of passed: st_6ns22c4pav (Build) has 2 open blocking findings.\n  The open blocking findings are f1, f2.",
+ "stage": "st_6ns22c4pav", "findings": ["f1", "f2"]}
 ```
 
-`stage` is the name that `GET findings` has for the stage, and `findings` is at most 50 ids.
+`stage` is the stage's id, the message has the stage's name in the process after it, and
+`findings` is at most 50 ids.
 
 ## POST pushed-commits
 
@@ -1149,20 +1320,26 @@ of the work item can continue from them. The body, at most 64 KiB:
 
 ```json
 {"repositories": [
-  {"system": "forge", "path": "acme/shop", "commit": "0123456789abcdef0123456789abcdef01234567"}
+  {"system": "forge", "path": "acme/shop", "collection": "R_1001",
+   "write_path": "qory/wi_8kx2mq4vt9a3b7c1", "commit": "0123456789abcdef0123456789abcdef01234567"}
 ]}
 ```
 
-- `repositories`: 1 to 64 objects, each with exactly `system`, `path` and `commit`. Send
-  every repository the push moved. `system` and `path` are the place the commit went to, as
-  a target label (1 to 256 bytes, no control character). `commit` is the full commit id:
-  40 or 64 lowercase hexadecimal characters. Qory Apiary reads no git and checks only that
-  form; whether a commit descends from another is the run's check.
+- `repositories`: 1 to 64 objects, each with exactly `system`, `path`, `collection`,
+  `write_path` and `commit`. Send every place the push moved. `system` and `path` are the
+  repository the commit went to, and `collection` and `write_path` the place: the
+  collection as the run documents name it, and the `write_place.ref` or a change request's
+  `write_path`. Each is 1 to 256 bytes with no control character. `commit` is the full
+  commit id: 40 or 64 lowercase hexadecimal characters. Qory Apiary reads no git and
+  checks only that form; whether a commit descends from another is the run's check.
 - Qory Apiary appends one entry for each commit and place, in the order of `repositories`,
-  to the run's list, with the collection of the run's target. A commit that the run
-  reported before for the same `system` and `path`, or twice in one body, is stored once
-  and takes no position: the run may send a report again. Entries of one run are in the
-  order Qory Apiary recorded them, and two posts in the same second keep that order.
+  to the run's list. A commit that the run reported before for the same place, `system`
+  and `path`, or twice in one body, is stored once and takes no position: the run may send
+  a report again. Entries of one run are in the order Qory Apiary recorded them, and two
+  posts in the same second keep that order.
+- The last commit of each place is the place's head, which Qory Apiary keeps beside the
+  place's lock: a run with access `write` holds its places from its claim to its end, and
+  only the run that holds a place moves its head.
 - Returns `204`, signed, with no body.
 - The report is stored under the lock of the work item that a push, a verdict, the end of a
   run and a cancel also take. A cancel that a member requested does not refuse it: the
@@ -1182,8 +1359,8 @@ and `repositories` for a list that is empty, over 64 or not a list.
 
 ## GET findings
 
-The findings of the run's work item on the run's target, and the base of that target, as
-`findings.schema.json` of the run contract has them, for example:
+The findings of the run's work item on the run's target, and the bases of the run's
+folders, as `findings.schema.json` of the run contract has them, for example:
 
 ```json
 {"bases": [
@@ -1192,7 +1369,7 @@ The findings of the run's work item on the run's target, and the base of that ta
  "findings": [
    {"id": "f1",
     "target": {"collection": "R_1001", "address": {"system": "forge", "path": "acme/shop"}},
-    "stage": "build",
+    "stage": "st_6ns22c4pav",
     "source": {"kind": "reviewer", "name": "code-reviewer"},
     "severity": "blocking",
     "place": {"quote": "total = price + tax - discount", "file": "src/cart.go", "line": 42},
@@ -1201,23 +1378,25 @@ The findings of the run's work item on the run's target, and the base of that ta
     "fix": "Subtract the discount first, then add the tax.",
     "proof": "An order of 100.00 with a 10.00 discount totals 110.00, not 108.00.",
     "state": "open", "disputed": false,
-    "events": [{"kind": "raised", "round": 1, "stage": "build",
+    "events": [{"kind": "raised", "round": 1, "stage": "st_6ns22c4pav",
                 "actor": {"kind": "qory", "name": "code-reviewer"}}]}]}
 ```
 
-- The findings and the base are those of the work item's current take in. Taking the work
+- The findings and the bases are those of the work item's current take in. Taking the work
   item in again starts a new take in, with no findings and no base. The target is the run's;
   a run with no target gets empty lists.
+- `bases`: the base of the working folder first, with no `name`, on the run's target, then
+  by its `name` the base of the folder of each change request that the run's documents
+  list, on the target of that change request's collection. A base that an earlier run
+  stored for a change request this run does not list is not listed. `must_understand`
+  lists `/bases/<i>/name` for each base with a `name`, and is left out when no base has
+  one.
 - `findings`: open ones first, then by id, at most 500. `id` is `f` and the finding's number,
   which counts the findings of the work item from 1, across its take ins and its targets.
   `events` is the newest 100 of the finding, oldest first. The actor of a person's event has
   no `name`.
-- `stage`, of a finding and of an event, is the name of the stage in lower case, with each
-  run of characters other than `a-z` and `0-9` written as one hyphen, at most 64 characters:
-  `Code review` is `code-review`. A stage gets the characters of its id after `st_` in
-  place of that name when its name has no letter or digit, when that name is also another
-  stage's, or when that name equals the characters after `st_` of another stage's id.
-  `stage.slug` of `GET work-item` is this name.
+- `stage`, of a finding and of an event, is the stage's id, as `stage.id` of
+  `GET work-item` has it.
 
 ## POST findings
 
@@ -1229,7 +1408,7 @@ A batch of events about the findings of the run's work item, as
    {"target": {"collection": "R_1001"}, "base": "0123456789abcdef0123456789abcdef01234567"}],
  "events": [
    {"kind": "raise", "by": "code-reviewer", "ref": "r1",
-    "target": {"collection": "R_1001"}, "stage": "build",
+    "target": {"collection": "R_1001"}, "stage": "st_6ns22c4pav",
     "source": {"kind": "reviewer", "name": "code-reviewer"}, "severity": "blocking",
     "place": {"quote": "total = price + tax - discount"},
     "point": "The discount is applied after the tax",
@@ -1254,9 +1433,24 @@ A batch of events about the findings of the run's work item, as
   open, a move forward past the stage is refused, and a stage with gate `none` waits at its
   gate for a member's approval. A run cannot close a finding of this severity: only a
   person's approval closes it. A run's repeat and reply are kept as for any finding.
-- `bases`: the base of the run's target, written once for each take in of the work item and
-  each target. The same base again writes nothing, and the answer is `200`. Another base in
-  the same take in is `409` `base_changed`, and the stored base stays.
+- `bases`: the bases of the run's target, written once for each take in of the work item,
+  each target and each `name`. A base with no `name` is the base of the working folder; one
+  with a `name` is the base of the folder of that change request, as qory names it. The same
+  base again writes nothing, and the answer is `200`. Another base in the same take in is
+  `409` `base_changed`, and the stored base stays. A next-session request that reports a
+  merge replaces the stored base, or stores it where none is
+  ([POST next-session](#post-next-session)).
+- `name` of a base: 1 to 64 lower-case letters, digits and `-`, not starting with `-`. It
+  is the name of the folder of a change request that the run's documents list in
+  `change_requests`, as qory gives it: the change request's `collection` and `ref` joined
+  with `-`, in lower case, each run of characters other than `a-z` and `0-9` one `-`, none
+  at the start, cut to 40 characters, none at the end; then `-` and the first 8
+  hexadecimal digits of the SHA-256 of the two with a NUL between them, or those digits
+  alone where nothing is left of the two. Any other name is `400` `invalid_request` with
+  `bases[<i>].name` in `names`. The `target` of a base with a `name` is the change
+  request's collection: the run's target, or another target of the workspace. Any other
+  target, or a collection the workspace has no target of, is `400` `invalid_request` with
+  `bases[<i>].target` in `names`.
 - A repeat of an open finding adds the event `repeated`. A repeat of a finding that a run
   closed adds `reopened` and opens it. A repeat of a finding that a person closed adds
   `repeated_after_person_close` and leaves it closed: a run never reopens it. A run's close
@@ -1271,10 +1465,12 @@ A batch of events about the findings of the run's work item, as
 
 Checks, after checks 1 to 4 of the order of checks, before the work item's lock: a body
 over 8 MiB is `413` `payload_too_large`; a body outside the schema, a second base of one
-target, a second raise with one `ref`, a base or a raise of a target other than the run's,
-a raise for a stage the work item's process does not have, or a raise for a stage other
-than the run's stage, is `400` `invalid_request`, with the first member that failed in
-`names`, such as `events[0].stage`. The refusal of a raise for a stage other than the
+target and `name`, a second raise with one `ref`, a raise or a base with no `name` of a
+target other than the run's, a base with a `name` that is not the folder of a change
+request the run's documents list, or whose target is not that change request's, a raise
+for a stage the work item's process does not have, or a raise for a stage other than the
+run's stage, is `400` `invalid_request`, with the first member that failed in `names`,
+such as `events[0].stage`. The refusal of a raise for a stage other than the
 run's stage also has `message`: "Raise the finding for the run's stage. A run raises findings only for the
 stage that started it."
 
@@ -1288,14 +1484,35 @@ it." A reply, `reply_fixed` or `reply_disputed`, may be about a finding of any s
 `close_fixed` or `close_dismissed` of a finding with `severity` `needs-approval` is `400`
 `invalid_request` with `events[<i>].kind` in `names`.
 
+A close from a run of the stage lets the stage pass a gate `none` where it waits there
+and owns no open blocking finding and no open finding that needs approval. A close from a
+run of processes that start besides at take in alone, also one that names a change
+request, is kept and moves nothing: the stage's next run, or a member, acts on it.
+
 ## POST next-session
 
 A run of a stage with `shared_run: true` runs the stage's workflows one after the other as
 sessions of one run. After each session that did not pause, qory sends this request from
 the run's host, never from a container, over the gateway's link; the gateway sends it here
 signed with its access key, as every request of the run API. The run's documents have
-`shared_run` true. The body, at most 4 KiB, is `next-session-request.schema.json` of the
-run contract:
+`shared_run` true.
+
+The documents also have `shared_run` true for every run of a work item that has a change
+request that a run opened and that is open, at any stage but Explore, and for every run
+of a work item that was taken in from a change request, in any state, at every stage,
+Explore included. So do those of every run of a stage that its process marks with
+`shared_run: true`, with or without a change request, but not those of a run of Explore,
+unless its work item was taken in from a change request. Every
+run with access `write` at a stage has `shared_run` too: at a stage without `shared_run:
+true`, the request before its first session gets the session of its documents, and the
+request after that session gets the end. A write run at no stage, as with the workflow
+model off, runs one session, with no `shared_run`.
+A stage without `shared_run: true` still runs one workflow entry in each run: after that
+entry's session, the answer is the end ([What comes next](#what-comes-next)), the run's
+end steps the stage, and the stage's next entry gets its run, as before. A change request
+that opens or ends during a run does not change the run's documents.
+
+The body, at most 4 KiB, is `next-session-request.schema.json` of the run contract:
 
 ```json
 {"session": 1, "state": "succeeded", "reason": null}
@@ -1311,14 +1528,27 @@ run contract:
 - `draft_version`, `base` and `base_version`: optional. Qory Apiary checks their form and
   refuses a request outside it with `400` `invalid_request`: each version is 1 to 256
   characters with no line feed, and `base` is `current`, `merged` or `conflicted`. It
-  stores them with the session whose end the request reports. A request with `base`
-  `merged` and a `base_version` replaces the base of the findings of the work item's take
-  in on the run's target with that version, so the run's next findings request sends the
-  merged base; with no base stored, the version becomes the base. Qory Apiary acts on
-  nothing else of the three. A `base_version` that the
+  stores them with the session whose end the request reports, and acts on a `base` of
+  `conflicted` ([What comes next](#what-comes-next)). A request with `base` `merged` and a
+  `base_version` replaces the stored base of the findings of the run's target that has no
+  `name`, the working folder's. A `base_version` that the
   base of the findings could not store is `400` `invalid_request` with `names`
   `["base_version"]`: it is 1 to 255 of the letters, digits, `.`, `_`, `/` and `-` of the
   documents' `target_version`.
+- `change_requests`: optional, 1 to 16 entries, one for each folder of a change request
+  other than the working folder: `name`, required, 1 to 64 lower-case letters, digits and
+  `-`, not starting with `-`, and `draft_version`, `base` and `base_version`, each optional,
+  with the forms above. Two entries with one `name` are `400` `invalid_request` with the
+  second's `change_requests[<i>].name` in `names`. An entry with `base` `merged` and a
+  `base_version` replaces the stored base of the findings with that `name`, on the target
+  of the change request that the run's documents list with that folder; an entry of
+  another name replaces nothing. An entry with `base` `conflicted` counts as a request
+  whose `base` is `conflicted` ([What comes next](#what-comes-next)). A `base_version`
+  that the base could not store is `400` `invalid_request` with
+  `change_requests[<i>].base_version` in `names`.
+- Where no base of that name is stored, the version becomes the base; where the same base
+  is stored, a replace writes nothing. It is done under the work item's lock, with the
+  step, and a repeat of the request replaces nothing.
 
 A run whose documents have `shared_run` true may send the request before its first
 session, with `session` 0 and `state` and `reason` null:
@@ -1331,7 +1561,10 @@ session, with `session` 0 and `state` and `reason` null:
 - The answer is the session the claim recorded, in the body of a next session below:
   `session` 1, the `workflow` of the documents, and the settings of its entry as the
   claim kept them, with `inputs` formed at the request. Nothing steps, and the run's
-  backstop stays the claim's.
+  backstop stays the claim's. The answer may instead be the end ([What comes
+  next](#what-comes-next)). For a run of a stage without `shared_run: true`, the claim
+  keeps the entry as the documents have it: `model_choice` is the documents'
+  `run_settings`, and the answer has no `model_provider_credential_name`.
 - Qory Apiary stores the answer with the request's `base` and `base_version`. A repeat
   gets the same body, byte for byte, also after a session of the run ended. A new claim
   of a run that reported no session forgets the answer.
@@ -1339,18 +1572,23 @@ session, with `session` 0 and `state` and `reason` null:
   is `409` `session_mismatch`.
 - The stored answer is no session of the run: no page shows it and no count reads it.
 - A run whose answer to this request is the end ran no session, and the stage does not
-  act on the end of such a run. No request gets that answer yet.
+  act on the end of such a run.
 - A run that sends no request with `session` 0 runs as before: the documents are its
   first session.
 
-Qory Apiary steps the stage on the session's end as on the end of a run of a stage that
-does not share its run: the open questions of the run's take in, else the newest
+For a session that ended in a run of a stage without `shared_run: true`, Qory Apiary
+stores the request's `session` and versions, returns `{"next": "end"}`, and steps nothing:
+the run's end steps the stage, as for a run with no `shared_run`, and how the run ended is
+read from its exit, not from the request's `state`. For a run of a stage with `shared_run:
+true`, Qory Apiary steps the stage on the session's end as on the end of a run of a stage
+that does not share its run: the open questions of the run's take in, else the newest
 `verdict` version the run stored after the previous step, else, for `failed` or
 `cancelled`, a run that stopped without a result. A verdict other than `escalate` from a
-`failed` or `cancelled` session does not count: the stage escalates with "The run
-stopped before its verdict." Then it returns `200`, signed, with
-`Content-Type: application/json` and one of two bodies, `next-session-answer.schema.json`
-of the run contract. A next session of the same stage:
+`failed` or `cancelled` session does not count: the stage escalates with "The run stopped
+before its verdict." Then it returns `200`, signed, with `Content-Type: application/json`
+and one of two bodies, `next-session-answer.schema.json` of the run contract. A next
+session, of the run's stage or, in a run of a process that starts besides at take in, of
+that process:
 
 ```json
 {"next": "session", "session": 2, "workflow": "write-acceptance-checks",
@@ -1360,12 +1598,15 @@ of the run contract. A next session of the same stage:
  "inputs": {"version": 1, "...": "..."}}
 ```
 
-- `session`: Qory Apiary's number of the session in the run, from 1; the claim's session is
-  1. It is not Forager's number.
+- `session`: Qory Apiary's number of the session in the run, from 1. It is not Forager's
+  number.
 - `workflow`, `time_limit_minutes` and `type_settings`: the entry's, as the claim kept them,
   so a time limit saved after the claim changes nothing for the run. `type_settings` are
   the type settings of the workspace's domain: a software factory's have `full_suite`, and
   a session of a domain without type settings has no `type_settings`.
+- `base_held`, `true` with `/base_held` in `must_understand`, only for the first session of
+  a run of a work item in no stage, and for a session of a run with access `write` while
+  the base of one of its change requests is red.
 - `inputs`: the input of the session, in the shape of the documents' `inputs`, with
   the work item's `track` ([The run's track](#the-runs-track)).
 - `model_choice`: the runtime and model of the session's workflow, as `runtime`, `model`,
@@ -1430,6 +1671,152 @@ escalation, open questions, the gate, or the next stage, whose run is queued as 
   the work item that a push, a verdict, the end of a run and a cancel also take. An error
   writes nothing, except the end of the run for inputs that cannot be formed.
 
+### What comes next
+
+After a session of the stage that stopped the stage, the answer is the end, and an open
+fact stays open: the session's `state` is `failed` or `cancelled`, its verdict is
+`escalate`, the stage escalated for another reason, or the session returned the work
+item. Else, in a run of a work item with a change request, or of a stage that its process
+marks with `shared_run: true`, the answer is the first of these. In any other run it is
+the stage's next session, or the end.
+
+1. A session of the run's process: in a run of a process of a `qory.process/v2` file that
+   starts besides at take in (an entry), that process, where it has an open fact that no
+   session handled. For an
+   `event` entry, a fact is an open event of its kind on an open change request of the
+   work item that a run opened or that the work item was taken in from, or on the change
+   request that the run names, and for `change.conflicted` also a request whose `base`,
+   or the `base` of an entry of its `change_requests`, is `conflicted`, with or without a
+   change request. For a `feedback` entry, it is a member's open note. For any entry with
+   a workflow, it is also a member's start of that entry from the work item's More menu,
+   which no other entry runs for. While a
+   `change.base_failed` event is open on the collection of that change request, the base
+   is red: the open events give no session and stay open, and a request whose `base` is
+   `conflicted` still does.
+2. The end, where a person must act first (below).
+3. The stage's next session.
+4. The end.
+
+A session of a process that starts besides at take in steps nothing, and its verdict is
+none of the stage's. Where it ends `passed`, it handles the events of its entry that were
+open when it started; a session of a `feedback` entry handles the notes then open where it
+ends `passed` or `changes-requested`. A member's start of its entry that was open when it
+started closes at its end, however it ends, and counts as handled where it ends `passed`
+or `changes-requested`; nothing runs it again. A start closes too at the end of the run of
+its process queued for it, and every open start of the work item closes where its newest
+run stops, a member cancels a run of it, or the work item ends. An event that is cleared
+and opens again is not handled. Once a newer run of the work item is queued, the answer
+after a session of such a process is the end: that session handles the events, but no
+note, and moves nothing.
+
+An entry starts no session in a run whose claim kept no settings for it, or whose access
+level is not the level of the entry's workflow; its fact stays open.
+
+Qory Apiary asks a person, and the answer is the end, where:
+
+- `base` is `conflicted` and no entry can run for it;
+- an entry's sessions in a row left its fact open as many times as its `round_limit`, 2
+  by default. Every run of the work item's take in counts, from the newest act of a
+  person: a decision at a gate, an answer, a note, Run another round, or a start of an
+  entry from the More menu;
+- a session of a process that starts besides at take in ended with the verdict `escalate`,
+  or left questions open.
+
+The work item then waits for the person, a session of the stage that was still to come
+does not run, and the run's end changes nothing. Where the stage already waits for a
+person, the question joins what it asks. At a stage without `shared_run: true`, the stage
+acts on its session's result first: where that queues a newer run, the answer is the end,
+and the newer run asks at its request with `session` 0. Run another round starts the
+entry the stage is at. At the stage's gate it starts a run of the process alone, and
+the work item stays at the gate whatever the run does, unless a session of it asks again
+or returns the work item.
+
+A run of processes that start besides at take in alone starts for an event too, for the
+process that starts on its kind: when the event opens and no run of the work item goes on,
+and when a run ends with the event still open and not handled. An event of a change
+request that no run opened starts none. At a run's end, an event starts none where a run
+for its entry already started while the event was open, or where a member cancelled the
+run that ended; a run that a red base kept from an event does not count. When a
+`change.base_failed` event clears, each work item with an open change request in its
+collection and no run going on starts one for such an event. An entry with no workflow
+starts the run of the `change.conflicted` entry. Such a run waits to start while the base
+is red. It holds no gate: an approval, a move forward, or a request for changes that no
+process reads ends it, and the event stays open for the next stage. If a member requests
+changes while it waits, it starts for that note: its documents have `base_held` true, so
+qory merges no base before its first session.
+
+A red base is a fact of the place that the run writes, whatever started the run: an event,
+a person's note, a member's start, a process's `then`, or a take in. While a
+`change.base_failed` event of the collection of one of its change requests is open, a run
+with access `write` has `base_held` true in its documents and in the answer that starts
+each session, so qory merges no base. Once the event clears, the next answer has no
+`base_held`, and qory merges the base after that session.
+
+A run of a process alone starts for a person's note too, where a process starts on
+`feedback` and its start holds, and a person requests changes at a gate. While a run of
+the work item goes on, the note starts no run: that run reads it at its next request. Where that run ends and no session of it handled the note,
+the note starts one run, unless a member cancelled the run or the run had started for
+that note. A member's **Run another round** on a comment from outside makes such a note
+too, at the gate or away from it, where the stage neither runs nor waits for a person.
+
+A member's start of a process from the work item's More menu starts a run of that process
+alone where no run of the work item goes on. While a run goes on, it starts no run: that
+run reads it at its next request, or, where the run ends first, the run's end starts one
+for it, as for an open event. A claim keeps the settings of each entry with an open start
+too, as the file has it.
+
+With a `qory.process/v2` file, each process that starts besides at take in is an entry,
+and a run runs the sessions of its own process alone. A start of a process joins a run of
+that process that has not ended: the run reads it at its next request, or its end starts
+a run for it. A start of another process gets a separate run at once, whatever other
+run of the work item goes on, so a run of the taken-in process runs no other process. A
+start of a process whose row is past its start joins that row: the next session of a run
+of the row handles it, as a session of the start does. Where the row waits for a person,
+that is the session of the run that the answer queues, and where it is at its gate, the
+first session of the next stage's run; a row that ends first starts a run for it.
+
+Where a request of a run of another process has `base` `conflicted`, the answer is the
+end, and the process that starts on `change.conflicted` gets a run, or its run that goes
+on takes the conflict; qory aborts the merge. What the run was to run next gets a new run:
+the stage's next session, from where the stage is, or, at the request before the first
+session of a run of a process's start, a run of that start. Where that process's row
+waits for a person or is at its gate, the conflict is a start that waits on the row, as
+above, and the new run waits on the place until a session of that process handles it. A
+file with no such process asks a person, as above.
+
+A process whose first stage has no workflow, such as Update from base, gets a run of its
+own: its documents name that process, and the workflow of the process that starts on
+`change.conflicted`, so that qory takes them. qory merges the base before the request with
+`session` 0, pushes it, and sends the request; the answer is the end. Where that
+request's `base`, and the `base` of each entry of its `change_requests`, is `merged` or
+`current`, the answer handles the records of the process's `event` start. On a conflict
+they stay open for the run of the process that starts on `change.conflicted`, and a push
+that fails sends no request, so they stay open too.
+A file with no process that starts on `change.conflicted` starts no such run.
+
+Runs that write one place go one after another, a run that holds it first: of the runs
+that wait for it, the run of the process that starts on `change.conflicted` goes first,
+then the run of the process that comes earlier in `processes[]`, then the one queued
+first. Where a process ends at its last stage, its `then`
+for its result moves the process it names to the stage it names, as a return does, where
+the work item is in that process, such as the `changes-requested` of Analyze feedback that
+sends the taken-in process back to Build; else it starts that process there. A run of the
+stage that goes on ends at its next request. A run that names a change request moves
+nothing. A start by a `then`, a join and a move each count toward `chain_limit`; past
+it, Continue makes the start or the move, its count from 0.
+
+In a run that continues one that paused in a session of the stage, the request with
+`session` 0 gets that session again. The run's documents have `base_held` true, so qory
+merges no base before that session; the answer has no `base_held`, so qory merges after
+it.
+
+A run of a work item that is in no stage yet, as one taken in from a change request, is a
+run of the process that picks the start stage alone: one session of it, then the end. Its
+documents and the answer to its request with `session` 0 have `base_held` true, so qory
+merges no base in it. Where that session's verdict picks a stage (`POST verdict`,
+`stage`), the work item enters that stage when the session ends, and the stage gets a
+run of its own.
+
 The checks follow the order of the run contract's refusals,
 [`next-session-refusal.schema.json`](../../test/fixtures/contract/run/v1/next-session-refusal.schema.json):
 the run's checks before the request's.
@@ -1447,7 +1834,8 @@ the run's checks before the request's.
    schema does not define is ignored, unless `must_understand` lists it. A
    `must_understand` that lists a member the request's schema does not define is
    `400` `invalid_request` with `must_understand` in `names`. So is a `base_version` that
-   the base of the findings could not store, with `base_version` in `names`.
+   the base of the findings could not store, with `base_version` in `names`, or
+   `change_requests[<i>].base_version` for an entry of `change_requests`.
 7. A request for an older session than the newest one the run reported is `409`
    `session_mismatch`, but for a repeat of an answered request with `session` 0.
 8. A store that cannot read the run's newest verdict or questions is `503`
@@ -1492,7 +1880,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 |---|---|---|---|
 | `400` | `invalid_request` | `names`, and `message` for a report of pushed commits, a next-session request, and a findings event for another stage | A body that is not the request's object, a report of pushed commits over its limits or with a commit that is not a full commit id, a next-session request outside its schema, a batch of findings outside its schema, with a stage the process does not have, with a raise for another stage, or a repeat or a close of another stage's finding, or a content that is not strict base64 |
 | `401` | `unauthorized` | | The request does not verify; unsigned |
-| `404` | `not_found` | | An unknown run, a run of another gateway, an unknown version or file; for `GET resume/transcript`, a run that ended, has no `resume`, or whose transcript cannot be served; for `POST next-session`, a run of Explore or of a stage without `shared_run`, and an instance without `workflow_model` |
+| `404` | `not_found` | | An unknown run, a run of another gateway, an unknown version or file; for `GET resume/transcript`, a run that ended, has no `resume`, or whose transcript cannot be served; for `POST next-session`, a run whose documents have no `shared_run`, and an instance without `workflow_model` |
 | `404` | `not_found` | | For `POST findings`, a run that ended, or an `id` the work item's current take in does not have on the run's target |
 | `404` | (the error page) | | The instance does not have `workflow_model` (except for `POST next-session`), or, for `GET resume/transcript`, `observability` |
 | `409` | `base_changed` | | A base of a target that differs from the base stored for the take in |
@@ -1510,7 +1898,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 | `422` | `unknown_type` | `type`, `message` | The workspace has no such artifact type, or hides the standard type |
 | `422` | `too_many_files` | `type`, `limit`, `message` | More files than the type's maximum |
 | `422` | `too_large` | `type`, `limit`, `message` | Files over the type's size limit together, in bytes; for `questions` and `review-comments`, as stored, with each number that is an integer in value written as an integer |
-| `422` | `type_not_withdrawable` | `type`, `message` | A withdrawal of `questions`, `review-comments`, `verdict` or `proposal`, of a name of a type with `withdrawable: false`, of a name of a type that the run's harness or the workspace's current process version marks `deliver`, or of a name with a version that an approval at a gate covers |
+| `422` | `type_not_withdrawable` | `type`, `message` | A withdrawal of `questions`, `review-comments`, `verdict` or `proposal`, of a name of a type with `withdrawable: false`, of a name of a type that the run's harness or the workspace's current process version marks `deliver`, where a version of it is sent, or of a name with a version that an approval at a gate covers |
 | `422` | `withdrawal_with_files` | `type`, `message` | A withdrawal with one file or more |
 | `422` | `unknown_decision` | `message` | A push's `decision` is not the id of a person's note on the run's work item |
 | `422` | `invalid_artifact` | `names`, `message` | A file does not match the type's format, a video version has no video, a `proposal` version has no Markdown file or more than one, a run's version of `questions` or `review-comments` breaks a rule of check 7, such as a change to what members wrote or to a `decision`, a verdict's `answer` point is about a question that is not open, a verdict's `track.id` is a track the gate of the run's stage does not offer (`names` is `["track"]`), or a version of `acceptance-criteria` has a name other than `main` (`names` is `["name"]`) |
@@ -1530,10 +1918,11 @@ The messages:
   be formed: "Close the run. The input of its next session breaks a rule for the agent's
   input, such as its size limit, so the run ended."
 - `collection_clash`: "Give the targets different collections."
-- `open_blocking_findings`: "Send changes-requested in place of passed: build has 2 open
-  blocking findings.", then the line "  The open blocking findings are f1, f2.", which starts
-  with two spaces. For one: "Send changes-requested in place of passed: build has 1 open
-  blocking finding.", then "  The open blocking finding is f1."
+- `open_blocking_findings`: "Send changes-requested in place of passed: st_6ns22c4pav
+  (Build) has 2 open blocking findings.", with the stage's id and its name in the process,
+  then the line "  The open blocking findings are f1, f2.", which starts with two spaces. For
+  one: "Send changes-requested in place of passed: st_6ns22c4pav (Build) has 1 open blocking
+  finding.", then "  The open blocking finding is f1."
 - `session_mismatch`: "Send the number of the session that ended last. A later session of
   this run ended already."
 - `invalid_request`, for a next-session request: "Send session, state and reason as the
@@ -1541,7 +1930,8 @@ The messages:
 - `not_writable`: "Record pushed commits only from a run with write access. This run cannot
   push."
 - `invalid_request`, for a report of pushed commits: "Send 1 to 64 repositories, each with
-  system, path and a full commit id of 40 or 64 lowercase hex characters."
+  system, path, collection, write_path and a full commit id of 40 or 64 lowercase hex
+  characters."
 - `unknown_type`, for a custom name: "Define the artifact type demo-findings in the
   workspace's Artifact types, then run the round again."
 - `unknown_type`, for a standard type the workspace hides: "Switch on the artifact type
@@ -1557,7 +1947,7 @@ The messages:
   version of demo-script instead. The artifact type demo-script has withdrawable set to
   false, so a run cannot withdraw its names."
 - `type_not_withdrawable`, for a type that the run's harness or the workspace's current
-  process version marks `deliver`:
+  process version marks `deliver`, where a version of it is sent:
   "Push a new version of submission instead. The process marks submission for delivery,
   so a run cannot withdraw it."
 - `type_not_withdrawable`, for a name with a version that an approval covers: "Push a new
@@ -1627,6 +2017,16 @@ The messages:
     of Shape offers no track." A stage the process version does not have reads "the run's
     stage" as its name. The check is the same for `POST verdict` and for `POST artifacts` with the type
     `verdict`.
+  - For a version of `verdict` whose `stage` breaks a rule of `POST verdict`, `names` is
+    `["stage"]` and the message is, for a `stage` from a session that is not a start
+    run's, "Leave stage out of the verdict: only the run that picks where a work item
+    starts sends one."; for a stage where the work item cannot start, "Set stage.id to a
+    stage where the work item can start (st_6ns22c4pav, st_m1mqbeywdg). The stage
+    st_2qk8vcr5td is not one."; for a `passed` with no `stage` from the start run, "Add
+    stage to the verdict: the work item is in no stage, and this run picks one."; and for
+    a `changes-requested` from the start run, "Send passed with stage, or escalate: the
+    work item is in no stage, and this run picks one." The check is the same for
+    `POST verdict` and for `POST artifacts` with the type `verdict`.
   - For a version of `acceptance-criteria` under a name other than `main`, `names` is
     `["name"]`, and the message starts "Name the acceptance criteria main: a work item
     has one set of acceptance criteria, and this push has the name" and ends with the

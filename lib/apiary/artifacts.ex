@@ -9,11 +9,11 @@ defmodule Apiary.Artifacts do
   #
   # `types(workspace)` is the standard types the workspace shows and the workspace's custom
   # types, and `type(workspace, name)` one of them, nil for a name neither has and for a
-  # hidden standard type (`Apiary.Artifacts.Type`). `all_types(workspace)` is the eleven
+  # hidden standard type (`Apiary.Artifacts.Type`). `all_types(workspace)` is the twelve
   # standard types, each with `shown` set, and the custom types, for the settings page.
   #
   # A workspace's `shown_standard_types` is the list of the standard types it shows, nil
-  # for all eleven; an always-on type (`Type.always_on/0`) is shown whatever the list
+  # for all twelve; an always-on type (`Type.always_on/0`) is shown whatever the list
   # contains. `types/1` and `all_types/1` read the list from the database by the
   # workspace's id, and `type/2` reads it the same way for a standard type that can be
   # hidden and for no other name: a caller's struct can have the field unset, or be older
@@ -58,7 +58,9 @@ defmodule Apiary.Artifacts do
   # is the stage the caller read, nil for no stage. `opts[:session]`, for a run, is the
   # number in the query `session` of the run API request, nil for none
   # (`Apiary.Stages.request_session/2`). `actor` is `{:run, run}`, a run of
-  # the queue (`Apiary.Dispatches.DispatchRun`) of that work item; or
+  # the queue (`Apiary.Dispatches.DispatchRun`) of that work item; `:apiary`, Qory
+  # Apiary itself, which writes the type `change-description` alone and is the one that
+  # writes it (`Apiary.Artifacts.ChangeDescription`); or
   # `{:member_action, scope}`, a member's answer, review comment or reply, which only
   # `Apiary.WorkItems.Moves` passes, for a person who may `work_item.review_comment` the
   # work item for the review comments, and `work_item.answer` for any other type. A
@@ -66,7 +68,8 @@ defmodule Apiary.Artifacts do
   # `artifact.write`, which no role takes (`Apiary.Access`). The questions and the review
   # comments (`member_types/0`) take a person's version only as a member action: Moves
   # writes them from the newest version, with the checks of each member action. A member
-  # action's push of any other type is `:forbidden`.
+  # action's push of any other type is `:forbidden`. A run's push or withdrawal of a
+  # `change-description` is `{:invalid, :type}`.
   #
   # `files` is a list of `%{filename: name, content_type: text, path: path}` or
   # `%{filename: name, content_type: text, binary: bytes}`; `content_type` is read by
@@ -126,10 +129,15 @@ defmodule Apiary.Artifacts do
   # version of the verdict, from any writer, has each `answer` point about a question that
   # is open in the newest questions of the work item's current take in, else
   # `{:invalid, {:kept, 0, {:not_open, point, question}}}`, `point` counted from 1: the run
-  # pushes its questions first (`verdict_kept/4`). A verdict's `track`, which the format check
+  # pushes its questions first (`verdict_kept/5`). A verdict's `track`, which the format check
   # passed, is a track that the gate of the stage the version is made in offers, in the
   # work item's version, else
-  # `{:invalid, {:track_not_offered, %{stage: name | nil, ids: offered, id: track}}}`. Then
+  # `{:invalid, {:track_not_offered, %{stage: name | nil, ids: offered, id: track}}}`. A
+  # verdict's `stage` is checked before the track (`stage_checked/4`): only the session of
+  # a start run (`Apiary.Stages.start_run/3`) of a work item in no stage, that names no
+  # change request, sends one, with
+  # `passed`, and every `passed` of that session has one, else
+  # `{:invalid, {:stage, reason}}`. Then
   # a `passed` verdict made in a stage that owns an open blocking finding is
   # `{:open_blocking_findings, findings}` (`Apiary.Findings.gate/2`).
   # Then a `decision` that is not the id of a person's note on the held work item
@@ -269,14 +277,17 @@ defmodule Apiary.Artifacts do
   @stage_id ~r/\A[A-Za-z0-9_-]{1,64}\z/
   @max_note 4000
 
+  # The types Qory Apiary alone writes.
+  @input_only Type.input_only()
+
   # The types only the member actions write for a person (`Apiary.WorkItems.Moves`).
   @member_types ~w(questions review-comments)
 
   # The types Qory Apiary reads itself, which a run cannot withdraw (`withdraw/4`).
   @not_withdrawable ~w(questions review-comments verdict proposal)
 
-  @typedoc "Who pushes a version: a run of the queue or a member action."
-  @type actor :: {:run, DispatchRun.t()} | {:member_action, Scope.t()}
+  @typedoc "Who pushes a version: a run of the queue, a member action or Qory Apiary."
+  @type actor :: {:run, DispatchRun.t()} | {:member_action, Scope.t()} | :apiary
 
   @typedoc "A file of a push."
   @type file ::
@@ -620,7 +631,7 @@ defmodule Apiary.Artifacts do
   # `Apiary.Processes.placement_check/3` reads.
   defp has_type?(document, name) do
     document
-    |> Map.get("stages", [])
+    |> Processes.stages()
     |> Enum.any?(fn stage ->
       entries = Map.get(stage, "inputs", []) ++ Map.get(stage, "outputs", [])
       Enum.any?(entries, &(&1["type"] == name))
@@ -726,8 +737,24 @@ defmodule Apiary.Artifacts do
          checked = checked_type(writer, type, files),
          {:ok, staged} <- stage_all(checked, files),
          :ok <- complete(checked, staged) do
-      writer |> write(work_item, type, fields, staged) |> broadcast()
+      written = write(writer, work_item, type, fields, staged)
+      if Keyword.get(opts, :broadcast, true), do: broadcast(written), else: version_of(written)
     end
+  end
+
+  # A push inside a caller's transaction, `broadcast: false`, leaves the telling to the
+  # caller once that transaction commits (`broadcast_pushed/2`), so no page hears of a
+  # version that a later refusal rolls back.
+  defp version_of({:ok, {%Version{} = version, %WorkItem{}}}), do: {:ok, version}
+  defp version_of(refused), do: refused
+
+  # broadcast_pushed/2 tells the work item's pages of `version` (`topic/1`), for a push
+  # with `broadcast: false` once its caller's transaction committed.
+  @doc false
+  @spec broadcast_pushed(WorkItem.t(), Version.t()) :: :ok
+  def broadcast_pushed(%WorkItem{} = work_item, %Version{} = version) do
+    {:ok, _version} = broadcast({:ok, {version, work_item}})
+    :ok
   end
 
   @doc false
@@ -784,8 +811,10 @@ defmodule Apiary.Artifacts do
   # withdrawable_type/3 is `withdrawable_type/1`, and `{:error, {:withdraw, :delivered}}`
   # for a type that the run's process version or the work item's marks `deliver`: the
   # process marks the type for delivery of its newest version, so a withdrawal would
-  # leave the work item with none. Versions stored earlier stay. The run API checks it
-  # before the files; `withdraw/4` checks it again under the work item's lock.
+  # leave the work item with none. Not for a run whose target is where the work item's
+  # change request is (`Delivery.to_source?/2`): nothing is sent there. Versions stored
+  # earlier stay. The run API checks it before the files; `withdraw/4` checks it again
+  # under the work item's lock.
   @doc false
   @spec withdrawable_type(Type.t(), DispatchRun.t(), WorkItem.t()) ::
           :ok | {:error, {:withdraw, :type | :type_off | :delivered}}
@@ -795,13 +824,17 @@ defmodule Apiary.Artifacts do
 
   # `{:error, {:withdraw, :delivered}}` where the harness of `dispatch_run`
   # (`Processes.run_record/1`) or the workspace's current process version
-  # (`Processes.version_for/1`) marks `type` `deliver`.
+  # (`Processes.version_for/1`) marks `type` `deliver`, and a version of it is sent
+  # (`Delivery.to_source?/2`).
   defp not_delivered(%Type{name: name}, dispatch_run, work_item) do
     delivered =
       delivered_names(Processes.run_record(dispatch_run)) ++
         delivered_names(work_item |> Processes.version_for() |> Processes.harness_template())
 
-    if name in delivered, do: {:error, {:withdraw, :delivered}}, else: :ok
+    if name in delivered and
+         not Delivery.to_source?(work_item, Target.dispatched(dispatch_run.id)),
+       do: {:error, {:withdraw, :delivered}},
+       else: :ok
   end
 
   # The withdrawal's row, under the locks and reads of a push's transaction (`write/5`),
@@ -935,7 +968,7 @@ defmodule Apiary.Artifacts do
   defp current(%WorkItem{id: id}) do
     case Ecto.UUID.cast(id) do
       {:ok, id} ->
-        case Repo.get(WorkItem, id) do
+        case Apiary.Stages.at_row(Repo.get(WorkItem, id)) do
           %WorkItem{} = found -> {:ok, found}
           nil -> {:error, :not_found}
         end
@@ -965,32 +998,49 @@ defmodule Apiary.Artifacts do
 
   defp writer({:run, %DispatchRun{id: run_id} = run}, %WorkItem{} = work_item, _type_name, opts)
        when is_binary(run_id) do
-    if run.work_item_id == work_item.id and run.organisation_id == work_item.organisation_id,
-      do:
-        {:ok,
-         %{
-           actor: :run,
-           writer: :run,
-           user_id: nil,
-           run_id: run_id,
-           # `:session` is the number in the query of the run API request, nil for none.
-           workflow: Apiary.Stages.session_workflow(run, Keyword.get(opts, :session)),
-           scope: nil,
-           run: run
-         }},
-      else: {:error, :not_found}
+    if run.work_item_id == work_item.id and run.organisation_id == work_item.organisation_id do
+      # `:session` is the number in the query of the run API request, nil for none.
+      session = Apiary.Stages.request_session(run, Keyword.get(opts, :session))
+
+      {:ok,
+       %{
+         actor: :run,
+         writer: :run,
+         user_id: nil,
+         run_id: run_id,
+         workflow: if(session, do: session.workflow, else: run.workflow),
+         # Whether the session is one of a run of a process that starts besides at take
+         # in (`source: :list`), whose verdict is none of the stage's.
+         list_session: match?(%{source: :list}, session),
+         scope: nil,
+         run: run
+       }}
+    else
+      {:error, :not_found}
+    end
   end
+
+  defp writer(:apiary, _work_item, _type_name, _opts),
+    do: {:ok, %{actor: :apiary, writer: :apiary, user_id: nil, run_id: nil}}
 
   defp writer(_actor, _work_item, _type_name, _opts), do: {:error, :not_found}
 
   defp member_action("review-comments"), do: :"work_item.review_comment"
   defp member_action(_type_name), do: :"work_item.answer"
 
-  # The types each actor writes: a member action only the member types, a run any.
+  # The types each actor writes: Qory Apiary and a member action only their types, a run any
+  # other but Qory Apiary's.
   defp actor_type(%{actor: :member_action}, %Type{name: name}) when name in @member_types,
     do: :ok
 
-  defp actor_type(%{actor: :member_action}, %Type{}), do: {:error, :forbidden}
+  defp actor_type(%{actor: :apiary}, %Type{name: name}) when name in @input_only, do: :ok
+
+  defp actor_type(%{actor: actor}, %Type{}) when actor in [:member_action, :apiary],
+    do: {:error, :forbidden}
+
+  defp actor_type(%{actor: :run}, %Type{name: name}) when name in @input_only,
+    do: {:error, {:invalid, :type}}
+
   defp actor_type(_writer, %Type{}), do: :ok
 
   # The one call site of `Apiary.Access.authorize/3` for this module's actions.
@@ -1571,13 +1621,16 @@ defmodule Apiary.Artifacts do
   # counted from 1. The format check passed, so the file is one JSON document of the
   # verdict's format. The newest questions, where their file cannot be read, are
   # `{:error, :store_unavailable}`. A `passed` verdict of a stage that owns an open blocking
-  # finding is `{:error, {:open_blocking_findings, _}}` (`Apiary.Findings.gate/2`); the
-  # posts of findings lock the work item too.
+  # finding is `{:error, {:open_blocking_findings, _}}` (`Apiary.Findings.gate/2`), unless
+  # a session of a run of a process that starts besides at take in pushes it, which
+  # passes no stage; the posts of findings lock the work item too.
   defp verdict_kept(writer, %WorkItem{} = held, %Artifact{type: "verdict"}, fields, [file]) do
     with {:ok, text} <- File.read(file.staged.path),
          {:ok, %{} = document} <- Jason.decode(text),
-         :ok <- track_offered(push_version(writer, held), fields.stage_id, document),
-         :ok <- passed_kept(push_version(writer, held), held, fields.stage_id, document) do
+         version = push_version(writer, held),
+         :ok <- stage_checked(writer, version, held, document),
+         :ok <- track_offered(version, fields.stage_id, document),
+         :ok <- passed_kept(writer, version, held, fields.stage_id, document) do
       case answer_points(document) do
         [] -> :ok
         answers -> answers_open(held, answers)
@@ -1591,6 +1644,49 @@ defmodule Apiary.Artifacts do
 
   defp verdict_kept(_writer, _held, _artifact, _fields, _staged), do: :ok
 
+  # The verdict's `stage`, the stage where a work item in no stage starts, which the
+  # session of its start run picks (`Apiary.Stages.start_run/3`); the pick acts when the
+  # session ends. Each refusal is `{:invalid, {:stage, reason}}`:
+  #
+  #   * `:leave_out` - a `stage` from any other writer, or once the work item is in a stage;
+  #   * `{:not_start, ids, id}` - an id that is none of the start stages of `version`, the
+  #     process version of the push (`push_version/2`), `ids`
+  #     (`Apiary.Stages.start_stages/1`);
+  #   * `:add` - a `passed` with no `stage` from the start run;
+  #   * `:passed_only` - a `changes-requested` from the start run, which has no `stage`.
+  #
+  # `escalate` needs none.
+  defp stage_checked(writer, version, held, document) do
+    start? = start_session?(writer, held)
+
+    case {document, start?} do
+      {%{"stage" => _stage}, false} ->
+        {:error, {:invalid, {:stage, :leave_out}}}
+
+      {%{"stage" => %{"id" => id}}, true} ->
+        ids = Apiary.Stages.start_stages(version)
+        if id in ids, do: :ok, else: {:error, {:invalid, {:stage, {:not_start, ids, id}}}}
+
+      {%{"verdict" => "passed"}, true} ->
+        {:error, {:invalid, {:stage, :add}}}
+
+      {%{"verdict" => "changes-requested"}, true} ->
+        {:error, {:invalid, {:stage, :passed_only}}}
+
+      _other ->
+        :ok
+    end
+  end
+
+  # Whether the writer is the start run of the held work item, which is in no stage, and
+  # names no change request: such a run moves no work item. Read from stored state alone.
+  defp start_session?(%{writer: :run, run: %DispatchRun{} = run}, %WorkItem{} = held) do
+    Apiary.Stages.start_run?(run) and is_nil(run.named_change_request_id) and
+      held.stage_id == nil and held.state == :exploring
+  end
+
+  defp start_session?(_writer, _held), do: false
+
   # The process version a push is read in: its run's, which a run finishes on, else the
   # one the work item is in.
   defp push_version(%{run: %DispatchRun{process_version_id: id}}, _held) when is_binary(id),
@@ -1599,12 +1695,15 @@ defmodule Apiary.Artifacts do
   defp push_version(_writer, held), do: Processes.version_for(held)
 
   # The stage `stage_id` of `version` may pass, for the verdict `passed`.
-  defp passed_kept(version, held, stage_id, %{"verdict" => "passed"}) when is_binary(stage_id) do
+  defp passed_kept(%{list_session: true}, _version, _held, _stage_id, _document), do: :ok
+
+  defp passed_kept(_writer, version, held, stage_id, %{"verdict" => "passed"})
+       when is_binary(stage_id) do
     stage = Processes.stage(version, stage_id)
     Findings.gate(held, stage || %{"id" => stage_id, "name" => nil})
   end
 
-  defp passed_kept(_version, _held, _stage_id, _document), do: :ok
+  defp passed_kept(_writer, _version, _held, _stage_id, _document), do: :ok
 
   # The gate of the stage `stage_id` of the process version `version` offers the track of
   # the verdict, `%{"track" => %{"id" => id}}`; no stage, or a stage whose gate offers none,
@@ -1749,10 +1848,12 @@ defmodule Apiary.Artifacts do
   # The work item held `FOR UPDATE`, where it was when the push read it; nil once it
   # moved to another workspace or went.
   defp held_work_item(%WorkItem{id: id, workspace_id: workspace_id}) do
-    Repo.one(
-      from w in WorkItem,
-        where: w.id == ^id and w.workspace_id == ^workspace_id,
-        lock: "FOR UPDATE"
+    Apiary.Stages.at_row(
+      Repo.one(
+        from w in WorkItem,
+          where: w.id == ^id and w.workspace_id == ^workspace_id,
+          lock: "FOR UPDATE"
+      )
     )
   end
 
@@ -1869,7 +1970,10 @@ defmodule Apiary.Artifacts do
     end
   end
 
-  defp audit_push(%{writer: :run}, _work_item, _artifact, _version), do: :ok
+  # Qory Apiary's version is part of an act with an entry, the take in.
+  defp audit_push(%{writer: writer}, _work_item, _artifact, _version)
+       when writer in [:run, :apiary],
+       do: :ok
 
   defp audit_push(%{writer: :person, scope: scope}, work_item, artifact, version) do
     with {:ok, _entry} <-
@@ -2013,7 +2117,9 @@ defmodule Apiary.Artifacts do
   # sequence has a loop (`loop`, nil where the run's process version or stage is not
   # found), into a version, a list of versions, or a list of artifacts with their
   # versions, as `list/1` returns them. Only `ApiaryWeb.ArtifactComponents.writer/2`
-  # needs them, for the round.
+  # needs them, for the round. A run whose stage is known to have no `shared_run: true`
+  # reads with no sessions: its rows keep only its next-session requests
+  # (`Apiary.Stages.claim_sessions!/5`), and its round is its run's.
   @doc false
   @spec with_sessions(Version.t() | [Version.t() | Artifact.t()]) ::
           Version.t() | [Version.t() | Artifact.t()]
@@ -2032,13 +2138,19 @@ defmodule Apiary.Artifacts do
       else: with_loop(versions, loops)
   end
 
-  defp with_loop(%{run: %DispatchRun{} = run} = version, loops),
-    do: %{version | run: %{run | loop: loops[{run.process_version_id, run.stage_id}]}}
+  defp with_loop(%{run: %DispatchRun{} = run} = version, loops) do
+    case loops[{run.process_version_id, run.stage_id}] do
+      {_loop, false} -> %{version | run: %{run | sessions: [], loop: nil}}
+      {loop, true} -> %{version | run: %{run | loop: loop}}
+      nil -> %{version | run: %{run | loop: nil}}
+    end
+  end
 
   defp with_loop(version, _loops), do: version
 
-  # Whether the stage has a loop in its sequence, by process version id and stage id, for
-  # each run of `versions` that has sessions.
+  # Whether the stage has a loop in its sequence, and whether it has `shared_run: true`,
+  # `{loop, shared}` by process version id and stage id, for each run of `versions` that
+  # has sessions.
   defp loops(versions) do
     keys =
       for %{run: %DispatchRun{sessions: [_ | _]} = run} <- versions,
@@ -2064,15 +2176,17 @@ defmodule Apiary.Artifacts do
     for {version_id, stage_id} = key <- keys,
         stage = Apiary.Processes.stage(documents[version_id], stage_id),
         into: %{},
-        do: {key, Apiary.Stages.Runner.first_loop(stage) != nil}
+        do:
+          {key,
+           {Apiary.Stages.Runner.first_loop(stage) != nil, Apiary.Processes.shared_run?(stage)}}
   end
 
-  # The sessions of a run of a stage with `shared_run: true`: their place and when each
-  # was written, in the order they ran.
+  # The sessions of a run of a stage with `shared_run: true` that ran an entry of the
+  # stage: their place and when each was written, in the order they ran.
   defp sessions_query,
     do:
       from(s in Apiary.Stages.Session,
-        where: s.sequence >= 1,
+        where: s.sequence >= 1 and s.source == :stage,
         order_by: s.sequence,
         select:
           struct(s, [

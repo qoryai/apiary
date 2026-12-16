@@ -66,6 +66,11 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
 
   @document "extends: {git: https://code.example.com/team/stacks, ref: v2.4.0, path: core}\n"
   @version "0123456789abcdef0123456789abcdef01234567"
+  @triage %{
+    "id" => "triage-review",
+    "workflow" => "triage-review",
+    "when" => %{"feedback" => "new"}
+  }
 
   setup do
     Process.put(:now_time, {SignedRequest.now(), 0})
@@ -210,6 +215,61 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
 
       assert documents["trigger"] == "take_in"
       refute Map.has_key?(documents, "work_item")
+    end
+
+    test "has its process and stage, and the place it writes, which must_understand lists",
+         ctx do
+      workflow!(ctx)
+      work_item = explore!(ctx, origin: :file, target_version: @version)
+      documents = documents(claim(ctx))
+      run = Repo.get_by!(Apiary.Dispatches.DispatchRun, work_item_id: work_item.id)
+
+      assert documents["process"] == %{
+               "id" => Apiary.Processes.process_id(work_item.workspace_id),
+               "stage" => Apiary.Stages.run_stage_id(run, work_item)
+             }
+
+      assert documents["write_place"] == %{
+               "collection" => work_item.target_collection_external_ref,
+               "kind" => "work_branch",
+               "ref" => "qory/" <> work_item.public_id
+             }
+
+      assert "/write_place" in documents["must_understand"]
+      refute Map.has_key?(documents, "started_by")
+    end
+
+    test "has the id of the process that has its stage in a v2 file", ctx do
+      workflow!(ctx)
+      work_item = explore!(ctx, origin: :file, target_version: @version)
+      run = Repo.get_by!(Apiary.Dispatches.DispatchRun, work_item_id: work_item.id)
+      version = Apiary.Processes.version_for(work_item)
+
+      v2 = %{
+        "schema" => "qory.process/v2",
+        "processes" => [
+          %{
+            "id" => "pr_0000000002",
+            "name" => "Fix",
+            "start" => %{"member" => true},
+            "stages" => [%{"id" => "st_00000000f1", "name" => "Fix", "sequence" => []}]
+          },
+          %{
+            "id" => "pr_0000000001",
+            "name" => "Deliver",
+            "start" => %{"take_in" => true},
+            "stages" => version.document["stages"]
+          }
+        ]
+      }
+
+      version |> Ecto.Changeset.change(document: v2) |> Repo.update!()
+      documents = documents(claim(ctx))
+
+      assert documents["process"] == %{
+               "id" => "pr_0000000001",
+               "stage" => Apiary.Stages.run_stage_id(run, work_item)
+             }
     end
 
     test "leaves out of its subject a title the contract's draft_title refuses", ctx do
@@ -753,6 +813,8 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       refute Map.has_key?(documents, "full_suite")
       refute Map.has_key?(documents["run_settings"], "time_limit_minutes")
 
+      refute Map.has_key?(documents, "base_held")
+
       assert around_settings(json) ==
                ~w(run_settings time_limit_minutes shared_run type_settings)
 
@@ -805,6 +867,266 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       assert {%{session_settings: nil}, []} = claimed(work_item)
     end
 
+    test "with shared_run, the answer before the first session is the session of the documents, also in a loop",
+         ctx do
+      first = %{"workflow" => "plan-the-build", "first_attempt" => true}
+      body = [%{"workflow" => "implement-changes"}, %{"workflow" => "review-changes"}]
+      loop = %{"rounds" => 3, "body" => body}
+
+      for sequence <- [[first], [%{"loop" => loop}]] do
+        build!(ctx, sequence, %{"shared_run" => true})
+        work_item = walked!(ctx, :write)
+        documents = documents(claim(ctx))
+        assert %{"shared_run" => true, "run_settings" => %{}} = documents
+
+        run = Repo.get_by!(Apiary.Dispatches.DispatchRun, work_item_id: work_item.id)
+
+        assert {:session, first} =
+                 Apiary.Stages.next_session(run, %{session: 0, state: nil, reason: nil})
+
+        assert first.session == 1
+        assert first.workflow == documents["workflow"]
+        assert first.time_limit_minutes == documents["time_limit_minutes"]
+        assert first.type_settings == documents["type_settings"]
+        assert first.model_choice == documents["run_settings"]
+        assert first.model_provider_credential_name == nil
+      end
+    end
+
+    test "without shared_run, of a work item with a change request, has shared_run, and the claim keeps the run's one entry",
+         ctx do
+      build!(ctx, [%{"workflow" => "plan-the-build"}, %{"workflow" => "implement-changes"}], %{})
+      work_item = walked!(ctx, :read)
+      Apiary.DeliveryFixtures.change_request_fixture(work_item)
+
+      # The take in's run is Explore's, whose documents never have shared_run; any later
+      # run of the stage is not.
+      {1, _rows} =
+        Repo.update_all(
+          from(d in Apiary.Dispatches.DispatchRun, where: d.work_item_id == ^work_item.id),
+          set: [explore: false]
+        )
+
+      json = claim(ctx) |> stored()
+      documents = Jason.decode!(json)
+      valid!(documents)
+
+      assert %{"workflow" => "plan-the-build", "shared_run" => true} = documents
+      assert %{"runtime" => _runtime} = documents["run_settings"]
+
+      assert around_settings(json) ==
+               ~w(run_settings time_limit_minutes shared_run type_settings)
+
+      {run, sessions} = claimed(work_item)
+
+      # The one entry the run runs, as the documents have its session.
+      assert run.session_settings == %{
+               "0" => %{
+                 "workflow" => documents["workflow"],
+                 "time_limit_minutes" => documents["time_limit_minutes"],
+                 "type_settings" => documents["type_settings"],
+                 "model_choice" => documents["run_settings"]
+               }
+             }
+
+      assert [%{sequence: 1, workflow: "plan-the-build", stage_entry: 0, forager_session: nil}] =
+               sessions
+    end
+
+    test "of a run that continues one that paused in its stage's session hold the base's merge, and the answer before the first session does not",
+         ctx do
+      for {extra, paused_in} <- [
+            {%{"shared_run" => true}, :stage},
+            {%{}, :stage},
+            {%{"shared_run" => true}, :list}
+          ] do
+        build!(ctx, [%{"workflow" => "plan-the-build"}], extra)
+        work_item = walked!(ctx, :write)
+        run = Repo.get_by!(Apiary.Dispatches.DispatchRun, work_item_id: work_item.id)
+        run = run |> Ecto.Changeset.change(attempt: 2, of: 3) |> Repo.update!()
+
+        paused =
+          Repo.insert!(%{
+            run
+            | id: Ecto.UUID.generate(),
+              run_id: Ecto.UUID.generate(),
+              attempt: 1,
+              state: :ended,
+              end_cause: :run_ended,
+              result_outcome: :none
+          })
+
+        if paused_in == :list do
+          Repo.insert!(%Apiary.Stages.Session{
+            organisation_id: run.organisation_id,
+            workspace_id: run.workspace_id,
+            dispatch_run_id: paused.id,
+            sequence: 1,
+            source: :list,
+            list_entry_id: "triage-review",
+            workflow: "triage-review"
+          })
+        end
+
+        run |> Ecto.Changeset.change(continues_id: paused.id) |> Repo.update!()
+        json = claim(ctx) |> stored()
+        documents = Jason.decode!(json)
+        valid!(documents)
+
+        if extra != %{} and paused_in == :stage do
+          assert %{"shared_run" => true, "base_held" => true} = documents
+          assert documents["must_understand"] == ["/base_held", "/write_place"]
+
+          assert around_settings(json) ==
+                   ~w(run_settings time_limit_minutes shared_run base_held type_settings)
+        else
+          refute Map.has_key?(documents, "base_held")
+          assert documents["must_understand"] == ["/write_place"]
+        end
+
+        if extra != %{} do
+          run = Repo.reload!(run)
+          report = %{session: 0, state: nil, reason: nil}
+          assert {:session, first} = Apiary.Stages.next_session(run, report)
+          assert %{session: 1, workflow: "plan-the-build"} = first
+          refute Map.has_key?(first, :base_held)
+        end
+      end
+    end
+
+    test "of a process alone has its workflow and access in its documents", ctx do
+      build!(ctx, [%{"workflow" => "plan-the-build", "access" => "read"}], %{})
+      triage = Apiary.StagesFixtures.start_id("triage-review")
+      work_item = walked!(ctx, :write)
+      # The walk reads the workflow of its run.
+      Repo.update_all(Apiary.Harnesses.RunHarness, set: [workflow: "triage-review"])
+
+      {1, _rows} =
+        Repo.update_all(
+          from(d in Apiary.Dispatches.DispatchRun, where: d.work_item_id == ^work_item.id),
+          set: [
+            explore: false,
+            list_entry_id: triage,
+            workflow: "triage-review",
+            stage_entry: nil
+          ]
+        )
+
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_state: :at_gate)
+      Apiary.StagesFixtures.starts_fixture(ctx.scope.workspace, [@triage])
+
+      documents = documents(claim(ctx))
+      valid!(documents)
+
+      assert %{"workflow" => "triage-review", "shared_run" => true, "access" => "write"} =
+               documents
+
+      refute Map.has_key?(documents, "base_held")
+
+      {run, sessions} = claimed(work_item)
+      key = "list:" <> triage
+      assert %{^key => %{"workflow" => "triage-review"}} = run.session_settings
+      refute Map.has_key?(run.session_settings, "0")
+
+      assert [%{source: :list, list_entry_id: ^triage, stage_entry: nil}] = sessions
+    end
+
+    test "of a work item in no stage has the workflow of the process that picks its stage, and holds the base",
+         ctx do
+      build!(ctx, [%{"workflow" => "plan-the-build", "access" => "read"}], %{})
+
+      # A run with no stage needs a stage after the first with a workflow, to pick: Plan,
+      # with no workflow, then Build.
+      {:ok, _version} =
+        Apiary.Processes.save(ctx.scope, ctx.scope.workspace, %{
+          "schema" => "qory.process/v1",
+          "machine" => "default",
+          "stages" => [
+            %{
+              "id" => "st_2qk8vcr5td",
+              "name" => "Plan",
+              "inputs" => [],
+              "sequence" => [],
+              "outputs" => [],
+              "gate" => %{"kind" => "person", "approvers" => "members"}
+            },
+            %{
+              "id" => @build,
+              "name" => "Build",
+              "inputs" => [],
+              "sequence" => [%{"workflow" => "plan-the-build", "access" => "read"}],
+              "outputs" => [],
+              "gate" => %{"kind" => "person", "approvers" => "members"}
+            }
+          ]
+        })
+
+      {:ok, _stack} =
+        Stacks.put_stack(
+          ctx.scope,
+          {:workspace, ctx.scope.workspace, "triage-review"},
+          @document
+        )
+
+      Apiary.StagesFixtures.starts_fixture(ctx.scope.workspace, [@triage], "triage-review")
+      triage = Apiary.StagesFixtures.start_id("triage-review")
+
+      connection = ticket_connection_fixture(ctx.scope)
+
+      row =
+        Apiary.DeliveryFixtures.seen_change_request_fixture(ctx.scope.workspace.organisation_id,
+          adapter_id: connection.adapter_id,
+          collection: "R_shop"
+        )
+
+      work_item = source_work_item_fixture(ctx.scope, row)
+      version = Apiary.Stages.start_version(ctx.scope.workspace)
+
+      {:ok, run} =
+        Repo.transact(fn -> Apiary.Stages.start_run(work_item.id, 1, version) end)
+
+      walk_resolved!(run,
+        origin: :setting,
+        document: section(),
+        target_version: @version,
+        access_level: :write
+      )
+
+      json = claim(ctx) |> stored()
+      documents = Jason.decode!(json)
+      valid!(documents)
+
+      assert %{
+               "workflow" => "triage-review",
+               "shared_run" => true,
+               "base_held" => true,
+               "must_understand" => ["/base_held", "/write_place"],
+               "access" => "write",
+               "inputs" => inputs
+             } = documents
+
+      refute Map.has_key?(inputs, "ticket")
+      refute Map.has_key?(documents, "trigger")
+
+      {registered, sessions} = claimed(work_item)
+
+      key = "list:" <> triage
+      assert %{^key => %{"workflow" => "triage-review"}} = registered.session_settings
+      assert [%{source: :list, list_entry_id: ^triage, stage_entry: nil}] = sessions
+
+      report = %{session: 0, state: nil, reason: nil}
+      assert {:session, first} = Apiary.Stages.next_session(Repo.reload!(run), report)
+
+      answer =
+        {:session, first}
+        |> ApiaryWeb.Contract.RunApi.Wire.next_session()
+        |> Jason.encode!()
+        |> Jason.decode!()
+
+      assert {:ok, _valid} =
+               JSV.validate(answer, validator("run/v1/next-session-answer.schema.json"))
+    end
+
     test "without shared_run has full_suite for an entry with first_attempt of a write run",
          ctx do
       build!(ctx, [%{"workflow" => "plan-the-build", "first_attempt" => true}], %{})
@@ -812,7 +1134,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       documents = documents(claim(ctx))
 
       assert %{"access" => "write", "type_settings" => %{"full_suite" => true}} = documents
-      refute Map.has_key?(documents, "shared_run")
+      assert documents["shared_run"] == true
       refute Map.has_key?(documents, "full_suite")
     end
 
@@ -870,7 +1192,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
              } = Repo.get_by!(Apiary.Dispatches.DispatchRun, work_item_id: work_item.id)
 
       assert {_run, []} = claimed(work_item)
-      work_item = Repo.get!(WorkItems.WorkItem, work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItems.WorkItem, work_item.id))
       assert work_item.stage_state == :escalated
 
       assert [%{points: [%{"text" => text, "fix" => fix}]}] =
@@ -1166,7 +1488,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
                "workflow" => "explore-a-ticket"
              } = documents
 
-      assert documents["must_understand"] == ["/build"]
+      assert documents["must_understand"] == ["/build", "/write_place"]
     end
 
     test "has its destinations in the registry under the organisation's place, valid", ctx do

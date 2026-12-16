@@ -3,7 +3,9 @@ defmodule Apiary.Stages.Skip do
   # no run (`Apiary.Stages.Runner`). Either a condition held it back, `{input: T}` (`input`
   # is the type), `{track: ID}` (`track` is the id) or `{feedback: new}` (`reason` is
   # `feedback`), or a first attempt before it passed (`reason` is `first_attempt_passed`,
-  # and `cause_entry` is the name of that entry, else its workflow). Exactly one of
+  # and `cause_entry` is the name of that entry, else its workflow), or a whole stage came
+  # before the stage where the take in started (`reason` is `started_later`,
+  # `Apiary.Stages.start_at/4`). Exactly one of
   # `input`, `track` and `reason` is set. `changed` is true
   # where a workflow entry's condition was `{input: T, changed: true}`, with `input` the
   # type `T`; it is false for every other row. `negated` is true

@@ -502,26 +502,30 @@ defmodule ApiaryWeb.RunListTest do
              )
     end
 
-    test "After, Commit and Merge of the only session are in its Save the outputs" do
+    test "After of the only session is in its Save the outputs, and Commit and Merge follow" do
       # After fails from 380 s, before the session's exit at 382 s; Commit, Merge and the
-      # push run after it; no other session starts.
+      # push run after it; no other session starts, and the run ends at 399 s.
       steps =
         preparation().steps ++
-          [
-            step(11, "after", "After", 380, 1, %{state: "failed", exit_code: 1}),
-            step(12, "commit", "Commit", 383, 1),
-            step(13, "merge", "Merge", 385, 1)
-          ]
+          [step(11, "after", "After", 380, 1, %{state: "failed", exit_code: 1})]
 
-      push = step(3, "push", "Push proposal", 387, 2)
-      preparation = preparation(%{steps: steps, after_session: [push]})
+      after_session = [
+        step(12, "commit", "Commit", 383, 1),
+        step(13, "merge", "Merge", 385, 1),
+        step(3, "push", "Push proposal", 387, 2)
+      ]
+
+      preparation = preparation(%{steps: steps, after_session: after_session})
       html = list(preparation, run_state: "completed")
       assert PreparationComponents.failed_outputs(preparation) == [11]
 
       assert children(html, "prepare-machine-session-prepare") == ["prepare-machine-step-2"]
 
       assert children(html, "prepare-machine-session-outputs-failed") == [
-               "prepare-machine-step-11",
+               "prepare-machine-step-11"
+             ]
+
+      assert children(html, "prepare-machine-run-end") == [
                "prepare-machine-step-12",
                "prepare-machine-step-13",
                "prepare-machine-step-3"
@@ -746,18 +750,21 @@ defmodule ApiaryWeb.RunListTest do
       # after it, before session 2 joins at 201 s.
       steps =
         two_sessions().steps ++
-          [
-            step(11, "after", "After", 195, 1, %{state: "failed", exit_code: 1}),
-            step(12, "commit", "Commit", 197, 1),
-            step(13, "merge", "Merge", 199, 1)
-          ]
+          [step(11, "after", "After", 195, 1, %{state: "failed", exit_code: 1})]
 
-      html = list(two_sessions(%{steps: steps}))
+      after_session = [step(12, "commit", "Commit", 197, 1), step(13, "merge", "Merge", 199, 1)]
+      html = list(two_sessions(%{steps: steps, after_session: after_session}))
 
       assert children(html, "prepare-machine-session-prepare") == ["prepare-machine-step-2"]
 
       assert children(html, "prepare-machine-session-outputs-failed") == [
-               "prepare-machine-step-11",
+               "prepare-machine-step-11"
+             ]
+
+      assert children(html, "prepare-machine-session") == [
+               "prepare-machine-session-prepare",
+               "prepare-machine-session-agent",
+               "prepare-machine-session-outputs-failed",
                "prepare-machine-step-12",
                "prepare-machine-step-13"
              ]
@@ -1381,10 +1388,10 @@ defmodule ApiaryWeb.RunListTest do
             {:harness, "Waiting until Qory Apiary reads the harness."},
             {:no_pool, "Waiting: no pool can take the run"},
             {{:no_fit, "large", "build-pool"}, "Waiting: no pool can start machine type large"},
-            {{:work_item_run, %{number: 14, public_id: "rn_0123456789abcdef"}},
-             "Waiting for run #14 of this work item to end."},
-            {{:work_item_run, %{number: nil, public_id: nil}},
-             "Waiting for another run of this work item to end."},
+            {{:place_run, %{number: 14, public_id: "rn_0123456789abcdef"}},
+             "Waiting for run #14 to end."},
+            {{:place_run, %{number: nil, public_id: nil}}, "Waiting for another run to end."},
+            {{:base, "acme/shop"}, "Waiting for checks to pass on the base of acme/shop."},
             {{:image, "acme/shop", {:running, %{number: 12, public_id: "rn_0123456789abcdef"}}},
              "Waiting for the environment image: run #12 is building it."},
             {{:image, "acme/shop", {:running, %{number: nil, public_id: nil}}},
@@ -1421,16 +1428,22 @@ defmodule ApiaryWeb.RunListTest do
       assert LazyHTML.attribute(link, "href") == ["/acme/main/runs/12"]
     end
 
-    test "names the other run of the work item by its number, a link to its page" do
+    test "names the collection whose base it waits for in code font" do
+      html = {:base, "acme/shop"} |> queued() |> list(alive: true, run_state: "queued")
+      code = LazyHTML.query(html, "#prepare-machine-why code")
+      assert text(code) == "acme/shop"
+    end
+
+    test "names the run that holds the place by its number, a link to its page" do
       html =
-        {:work_item_run, %{number: 14, public_id: "rn_0123456789abcdef"}}
+        {:place_run, %{number: 14, public_id: "rn_0123456789abcdef"}}
         |> queued()
         |> put_in([:queued, :organisation], %Apiary.Organisations.Organisation{slug: "acme"})
         |> put_in([:queued, :workspace], %Apiary.Organisations.Workspace{slug: "main"})
         |> list(alive: true, run_state: "queued")
         |> LazyHTML.query("#prepare-machine-why")
 
-      assert text(html) == "Waiting for run #14 of this work item to end."
+      assert text(html) == "Waiting for run #14 to end."
       link = LazyHTML.query(html, "a")
       assert text(link) == "#14"
       assert LazyHTML.attribute(link, "href") == ["/acme/main/runs/14"]

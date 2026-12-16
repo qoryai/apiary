@@ -55,7 +55,7 @@ defmodule Apiary.AccessApproversTest do
   defp proposed!(scope),
     do: scope |> taken_in_fixture() |> end_run!(understood_result()) |> reload()
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp workflow_model_off do
     previous = Application.get_env(:apiary, :features)
@@ -163,9 +163,7 @@ defmodule Apiary.AccessApproversTest do
       member: member,
       work_item: work_item
     } do
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [stage_id: nil, stage_state: nil]
-      )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_id: nil, stage_state: nil)
 
       for action <- @approver_actions do
         assert Access.can?(member, action, reload(work_item)), "#{action}"

@@ -21,9 +21,12 @@
       "name": "campaigns",
       "workflows": {
         "hello": {
+          "name": "Hello",
           "access": "write"
         },
-        "review": {}
+        "review": {
+          "name": "Review"
+        }
       }
     }
   },

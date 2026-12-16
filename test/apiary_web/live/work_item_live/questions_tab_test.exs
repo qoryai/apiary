@@ -127,7 +127,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
   ## Addresses and reads
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp page(scope, number, rest \\ ""),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{number}" <> rest
@@ -221,7 +221,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         "verdict",
         %{"verdict" => "passed"},
         stage_id: run.stage_id

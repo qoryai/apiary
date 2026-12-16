@@ -93,6 +93,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   alias Apiary.Harnesses.Qory
   alias Apiary.Stages.Runner
   alias ApiaryWeb.BacklogComponents
+  alias ApiaryWeb.ChangeRequestComponents
   alias ApiaryWeb.HarnessComponents
   alias ApiaryWeb.PauseWords
   alias ApiaryWeb.RunCancelComponents
@@ -461,12 +462,16 @@ defmodule ApiaryWeb.WorkItemComponents do
   A work item's header: the ticket's title as it was taken in and the work item's number,
   with the mark Test for a test work item; the meta line, its status, the ticket's key
   with the integration's mark as a link out ("Open %{ref} on %{integration}", with the
-  ticket's full form; none for a test work item), and who owns it; More,
-  with Copy link and Close work item…, on a work item that has not ended; then the stages
-  (`stage_track/1`, or `track` where the page gives it).
+  ticket's full form; none for a test work item), and who owns it; under it a line for
+  each of `processes`, its mark, name and state; More, with Copy link, Run %{process}
+  for each of `starts`, and Close work item…, on a work item that has not ended; then the
+  stages (`stage_track/1`, or `track` where the page gives it).
 
   Copy link copies `link`, the work item's address, in the browser (the `CopyToClipboard`
-  hook). Close work item… sends `"ask_close"`, and is there only with `can_close`.
+  hook). Run %{process} sends `"side_start"` with the process's id and the stage `seen`;
+  one whose start is open is off, with "Queued" while a run of it waits, no hint while
+  its session runs, else "Starts next.". Close work item… sends `"ask_close"`, and is
+  there only with `can_close`.
   """
   attr :id, :string, default: "work-item-head"
   attr :work_item, :map, required: true, doc: "the work item"
@@ -477,6 +482,18 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :link, :string, required: true, doc: "the work item's address, for Copy link"
   attr :can_close, :boolean, default: false, doc: "whether the reader may close it"
+
+  attr :starts, :list,
+    default: [],
+    doc:
+      "the processes the reader may start on it, each `%{id:, name:, open:}`: the process's id, its name, and its open start, nil, `:queued`, `:running` or `:next` (`Apiary.Stages.member_starts/1`)"
+
+  attr :processes, :list,
+    default: [],
+    doc:
+      "the work item's other processes that run, each `:name`, `:words` and `:mark`, a line each under the meta line (`ApiaryWeb.WorkItemLive.Workflow.row_processes/2`)"
+
+  attr :seen, :string, default: nil, doc: "the id of the stage the page shows, for `starts`"
 
   attr :can_act, :boolean,
     default: false,
@@ -533,6 +550,11 @@ defmodule ApiaryWeb.WorkItemComponents do
             </span>
             <span><.rich text={owner_phrase(@work_item.owner)} /></span>
           </p>
+          <p :for={process <- @processes} class="q-wi-meta">
+            <span class="q-wi-st">
+              <.work_item_mark kind={process.mark} />{process.name} · {process.words}
+            </span>
+          </p>
         </div>
       </div>
       <.row_menu
@@ -550,6 +572,19 @@ defmodule ApiaryWeb.WorkItemComponents do
         >
           {gettext("Copy link")}
         </.menu_item>
+        <.menu_divider :if={@starts != []} />
+        <.menu_item
+          :for={start <- @starts}
+          id={"#{@id}-start-#{start.id}"}
+          phx-click="side_start"
+          phx-value-number={@number}
+          phx-value-entry={start.id}
+          phx-value-seen={@seen}
+          disabled={start.open != nil}
+          hint={start_hint(start.open)}
+        >
+          {gettext("Run %{process}", process: start.name)}
+        </.menu_item>
         <.menu_divider :if={@can_close} />
         <.menu_item
           :if={@can_close}
@@ -565,6 +600,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     {render_slot(@track)}
     """
   end
+
+  defp start_hint(:queued), do: gettext("Queued")
+  defp start_hint(:next), do: gettext("Starts next.")
+  defp start_hint(_open), do: nil
 
   @doc """
   The stages, Explore, Confirm and Shape, in order: those before the work item's stage
@@ -1508,32 +1547,9 @@ defmodule ApiaryWeb.WorkItemComponents do
   # changes on the ticket. A closed work item taken in again goes back to how
   # it ended, and nothing is sent to the ticket; an undone one taken in again reads as a
   # first take in, since undoing it takes the label off again. A test work item has no
-  # ticket, so its line says nothing of one. Each line is one whole sentence for each
-  # case.
-  defp undo_line(%{work_item: %{test: true} = work_item} = assigns) do
-    by = work_item.taken_in_by
-    at = inline_ago(work_item.taken_in_at, assigns.now)
-
-    case {you?(by), assigns.can_undo} do
-      {true, true} ->
-        rich_gettext("You took this in %{when}. Until a run starts, you can undo the take in.",
-          when: at
-        )
-
-      {true, false} ->
-        rich_gettext("You took this in %{when}.", when: at)
-
-      {false, true} ->
-        rich_gettext(
-          "%{name} took this in %{when}. Until a run starts, you can undo the take in.",
-          name: by.name,
-          when: at
-        )
-
-      {false, false} ->
-        rich_gettext("%{name} took this in %{when}.", name: by.name, when: at)
-    end
-  end
+  # ticket, and one taken in from a change request put no label on it, so their line says
+  # nothing of either. Each line is one whole sentence for each case.
+  defp undo_line(%{work_item: %{test: true}} = assigns), do: plain_undo_line(assigns)
 
   defp undo_line(%{work_item: work_item, previous: :closed, uninstalled: false} = assigns) do
     by = work_item.taken_in_by
@@ -1562,6 +1578,9 @@ defmodule ApiaryWeb.WorkItemComponents do
         rich_gettext("%{name} took this in again %{when}.", name: by.name, when: at)
     end
   end
+
+  defp undo_line(%{work_item: %{from_change_request: true}} = assigns),
+    do: plain_undo_line(assigns)
 
   defp undo_line(%{work_item: work_item} = assigns) do
     by = work_item.taken_in_by
@@ -1639,6 +1658,31 @@ defmodule ApiaryWeb.WorkItemComponents do
             )
 
       {false, false, false} ->
+        rich_gettext("%{name} took this in %{when}.", name: by.name, when: at)
+    end
+  end
+
+  defp plain_undo_line(%{work_item: work_item} = assigns) do
+    by = work_item.taken_in_by
+    at = inline_ago(work_item.taken_in_at, assigns.now)
+
+    case {you?(by), assigns.can_undo} do
+      {true, true} ->
+        rich_gettext("You took this in %{when}. Until a run starts, you can undo the take in.",
+          when: at
+        )
+
+      {true, false} ->
+        rich_gettext("You took this in %{when}.", when: at)
+
+      {false, true} ->
+        rich_gettext(
+          "%{name} took this in %{when}. Until a run starts, you can undo the take in.",
+          name: by.name,
+          when: at
+        )
+
+      {false, false} ->
         rich_gettext("%{name} took this in %{when}.", name: by.name, when: at)
     end
   end
@@ -1799,11 +1843,12 @@ defmodule ApiaryWeb.WorkItemComponents do
   @doc """
   The notice that the integration's installation ended (`at`) and what that leaves: the
   work item stays, Qory changes nothing on the ticket, and the ticket is no longer in the
-  Backlog.
+  Backlog. For a work item with no ticket (`ticket` false), the first line alone.
   """
   attr :id, :string, default: "work-item-uninstalled"
   attr :integration, :string, required: true, doc: "the integration's name"
   attr :at, :any, required: true, doc: "when the integration reported the installation gone"
+  attr :ticket, :boolean, default: true, doc: "whether the work item has a ticket"
 
   attr :item_noun, :map,
     default: nil,
@@ -1829,7 +1874,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       <.icon name="hero-signal-slash" class="q-wi-note-i size-4" />
       <div class="q-wi-grow">
         <p><.rich text={@line} /></p>
-        <p>
+        <p :if={@ticket}>
           {gettext(
             "This work item stays in Qory Apiary. Qory no longer changes anything on the %{item}, and the %{item} is no longer in the Backlog.",
             item: SourceComponents.item(@item_noun)
@@ -2012,7 +2057,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   runs, and how it ended. From 1007 px a quiet list beside the page
   under its heading; below it, folded behind a button that says who owns it and the
   ticket's key, which opens it in place. A test work item has no ticket and no
-  collection: no row and no key for them.
+  collection: no row and no key for them. Under the list, the group it is in, and a
+  group's work items; Add work item where the reader may add one.
 
   It reads the work item's `:owner`, `:key`, `:url`, `:repository`,
   `:taken_in_by`, `:taken_in_at`,
@@ -2028,6 +2074,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     required: true,
     doc: "its ticket: `:filer` and `:filed_at`; nil once its record is gone, with no line"
 
+  attr :change_request, :map,
+    default: nil,
+    doc:
+      "the change request it was taken in from (`Apiary.WorkItems.ticket/4`), in the ticket's place; nil for a work item with a ticket"
+
   attr :integration, :string, required: true, doc: "the integration's name"
   attr :uninstalled, :boolean, default: false, doc: "whether the integration was uninstalled"
 
@@ -2041,6 +2092,25 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "what its ticket's source calls its collections, `%{one:, other:}` (`Apiary.Adapters.collection_noun/1`); nil for \"collection\""
 
+  attr :change_requests, :list,
+    default: [],
+    doc:
+      "its change requests, in groups (`Apiary.ChangeRequests.for_details/1`), after its ticket"
+
+  attr :change_links, :map,
+    default: %{},
+    doc:
+      "the reader's acts on the links to its change requests: `:may_act`, `:linkable`, `:open`, `:unlinked` and `:focus` of `ApiaryWeb.ChangeRequestComponents.change_requests/1`"
+
+  attr :change_noun, :map,
+    default: nil,
+    doc:
+      "what its integration calls a change request, `%{one:, other:}` (`Apiary.Adapters.change_noun/2`); nil for \"change request\""
+
+  attr :workspace, :any,
+    default: nil,
+    doc: "the workspace, whose domain chooses the icons of a change request's states"
+
   attr :now, :any, default: nil, doc: "the time it is drawn at; now by default"
 
   attr :queued, :any,
@@ -2051,6 +2121,19 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: false,
     doc:
       "whether Details stays folded behind its button at every width: while review comments take the rail"
+
+  attr :group, :map,
+    default: nil,
+    doc:
+      "the group it is in, `%{number:, title:, path:}` (`Apiary.WorkItems.Group`); nil for none"
+
+  attr :members, :list,
+    default: [],
+    doc: "the work items it groups, each `%{number:, title:, path:}`, by number"
+
+  attr :add_path, :string,
+    default: nil,
+    doc: "the page that adds a work item to it; nil where the reader may not, or it is in a group"
 
   def work_item_details(assigns) do
     work_item = assigns.work_item
@@ -2114,13 +2197,30 @@ defmodule ApiaryWeb.WorkItemComponents do
           <dt>{SourceComponents.item_label(@item_noun)}</dt>
           <dd id={"#{@id}-ticket"}>
             <span class="q-wi-l1">
-              <BacklogComponents.integration_tile name={@integration} />
-              <.external_link :if={@work_item[:key]} href={@href} class="q-wi-tkr">
+              <ChangeRequestComponents.change_request_ref
+                :if={@change_request}
+                line={@change_request.line}
+                noun={@change_request.noun}
+                workspace={@workspace}
+              />
+              <BacklogComponents.integration_tile :if={!@change_request} name={@integration} />
+              <.external_link
+                :if={@work_item[:key] && !@change_request}
+                href={@href}
+                class="q-wi-tkr"
+              >
                 <.external_text text={@work_item[:key]} />
               </.external_link>
             </span>
             <span :if={@ticket_line} class="q-wi-sub"><.rich text={@ticket_line} /></span>
           </dd>
+          <ChangeRequestComponents.change_requests
+            id={@id}
+            groups={@change_requests}
+            noun={@change_noun}
+            workspace={@workspace}
+            {@change_links}
+          />
           <dt>{SourceComponents.collection_label(@collection_noun)}</dt>
           <dd id={"#{@id}-repository"} class="q-mono">
             <.external_text text={@work_item.repository} />
@@ -2139,9 +2239,46 @@ defmodule ApiaryWeb.WorkItemComponents do
           <dd id={"#{@id}-ended"}><span><.rich text={elem(@ended, 1)} /></span></dd>
         <% end %>
       </dl>
+      <p :if={@group} id={"#{@id}-group"} class="mt-3">
+        <.rich text={rich_gettext("In %{item}", item: {:part, :group})}>
+          <:part name={:group}>
+            <.link class="q-link" navigate={@group.path}>
+              {@group.title} <span class="q-faint">#{@group.number}</span>
+            </.link>
+          </:part>
+        </.rich>
+      </p>
+      <div :if={@members != [] or @add_path} id={"#{@id}-members"} class="mt-5 grid gap-2">
+        <h2 :if={@members != []} class="q-wi-det-h">{gettext("Work items")}</h2>
+        <ul :if={@members != []} class="grid gap-1.5 text-[13.5px]/5">
+          <li :for={member <- @members}>
+            <.link class="q-link" navigate={member.path}>
+              <span class="q-faint">#{member.number}</span> {member.title}
+            </.link>
+          </li>
+        </ul>
+        <.button
+          :if={@add_path}
+          id={"#{@id}-add-member"}
+          size="sm"
+          class="justify-self-start"
+          navigate={@add_path}
+        >
+          <.icon name="hero-plus-micro" class="size-4" />{gettext("Add work item")}
+        </.button>
+      </div>
     </section>
     """
   end
+
+  defp ticket_line(%{change_request: %{author_name: name, created_at: at}} = assigns, now)
+       when is_binary(name) and not is_nil(at),
+       do:
+         rich_gettext("On %{integration} · %{name} opened it %{ago}",
+           integration: assigns.integration,
+           name: sent(name),
+           ago: inline_ago(at, now)
+         )
 
   defp ticket_line(%{ticket: nil}, _now), do: nil
 
@@ -2163,6 +2300,9 @@ defmodule ApiaryWeb.WorkItemComponents do
           when: filed
         )
   end
+
+  # A name that another system sent, as data.
+  defp sent(name), do: {:bdi, ExternalText.sent(name) || ExternalText.marked(name)}
 
   # How it ended, for Details: its word and when and by whom; a close by the instance
   # with words says why, and one without has no row.
@@ -2216,7 +2356,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   for each of `stages`, Questions (`questions_path`), with the count of open questions
   where there are any, and Thread (`thread_path`), with the count of people's comments
   where there are any; named "Work item #%{number}". A test work item has no ticket
-  (`ticket` false), so no Ticket tab.
+  (`ticket` false), so no Ticket tab. For a work item taken in from a change request,
+  Ticket is that change request's tab, named with its word.
   """
   attr :id, :string, default: "work-item-tabs"
   attr :number, :integer, required: true, doc: "the work item's number"
@@ -2318,7 +2459,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       happened, and the run's page; for a run that ended at its claim, before it started
       (`:end_cause` `:variables_invalid`, `:ticket_gone`, `:inputs_invalid`, `:target_access_gone`,
       `:write_without_work_item`, `:shared_access_differs`, `:model_choice_missing`,
-      `:too_many_providers` or `:session_key_missing`),
+      `:too_many_providers`, `:session_key_missing` or `:change_request_unwritable`),
       while it waited for its environment image's build, which failed (`:build_failed`),
       or as the run that built it (`:build`), or because its harness walk failed (`:harness_unresolved`, with
       `:harness_failure`), what a member fixes and why; for a run whose harness had no
@@ -3161,7 +3302,9 @@ defmodule ApiaryWeb.WorkItemComponents do
     <div id={@id} class="q-xp-wait">
       <.icon name="hero-arrow-path" class="q-xp-wait-i size-5" />
       <div>
-        <p id={"#{@id}-h"}><b><.rich text={place_ref(@run, @heading)} /></b></p>
+        <p id={"#{@id}-h"}>
+          <b><.rich text={place_ref(@run, @heading)} /></b>
+        </p>
         <p><.rich text={@line} /></p>
       </div>
     </div>
@@ -3535,6 +3678,9 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   defp at_limit(work_item), do: work_item
+
+  # A start run (`Apiary.Stages.start_run/3`) is not Explore's: it uses none of its runs.
+  defp next_run?(%{start_run: true}), do: true
 
   defp next_run?(%{attempt: attempt, of: of}) when is_integer(attempt) and is_integer(of),
     do: attempt < of
@@ -6473,12 +6619,13 @@ defmodule ApiaryWeb.WorkItemComponents do
   # newest proposal's version where it has a number; opened, each
   # run's line (`run_parts/4`). An earlier run of Explore that wrote a proposal is a fold with
   # that version, one without a result a fold with what happened; the latest run, a run
-  # with nothing to show, and a later stage's run, a row. A run with `sessions` is a fold
-  # of them (`shared_run/1`), open for the latest run. A workflow entry the runner passed
-  # over has no row: the work item's Executions tab shows each stage's workflows. A
-  # proposal the page has
-  # not read (`:unread`) is read when its fold opens (`"open_fold"`, with its version). The
-  # folds keep the state the reader gave them when the page draws again.
+  # with nothing to show, and a later stage's run, a row. A run that ran none of the
+  # stage's sessions (`stage_session`, `Apiary.Stages.runs/1`) has its state alone. A run
+  # with `sessions` is a fold of them (`shared_run/1`), open for the latest run. A
+  # workflow entry the runner passed over has no row: the work item's Executions tab shows
+  # each stage's workflows. A proposal the page has not read (`:unread`) is read when its
+  # fold opens (`"open_fold"`, with its version). The folds keep the state the reader gave
+  # them when the page draws again.
   defp record(assigns) do
     assigns =
       assign(assigns,
@@ -6486,7 +6633,12 @@ defmodule ApiaryWeb.WorkItemComponents do
         rows: record_rows(assigns.runs, assigns.sessions),
         pieces: assigns.pieces || explore_pieces(assigns.proposal),
         verdicts:
-          for(%{attempt: n} = run <- assigns.verdicts, is_integer(n), into: %{}, do: {n, run})
+          for(
+            %{attempt: n} = run <- assigns.verdicts,
+            is_integer(n) and run[:stage_session] != :none,
+            into: %{},
+            do: {n, run}
+          )
       )
 
     ~H"""
@@ -6891,6 +7043,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     end
   end
 
+  # A stage before the one where the take in started (`Apiary.Stages.start_at/4`).
+  defp passed_over_words(%{reason: "started_later"}, _stage, _stage_names, _now),
+    do: gettext("Skipped")
+
   defp passed_over_words(%{track: track} = skip, stage, _stage_names, _now)
        when is_binary(track) do
     if skip.negated,
@@ -6964,15 +7120,16 @@ defmodule ApiaryWeb.WorkItemComponents do
 
     parts = StageComponents.verdict_parts(stage_run, running_word_class(run))
 
+    run_word? = stage_run.shows in [:running, :no_verdict]
+
     # The verdict is the last of `parts`: `verdict_parts/2` drops only a missing workflow
     # or round.
     parts =
       cond do
-        stage_run.shows in [:running, :no_verdict] and run[:cancelling] == true ->
+        run_word? and run[:cancelling] == true ->
           List.replace_at(parts, -1, cancelling_word(%{run: run}))
 
-        stage_run.shows in [:running, :no_verdict] and
-            run[:state] in [:failed, :lost, :cancelled, :paused] ->
+        run_word? and run[:state] in [:failed, :lost, :cancelled, :paused] ->
           List.replace_at(parts, -1, state_word.(run))
 
         # One part: the words are rich text where they link a key, a list of their pieces.
@@ -7289,8 +7446,22 @@ defmodule ApiaryWeb.WorkItemComponents do
          limit: "#{div(Apiary.Variables.Resolution.max_bytes(), 1024)} KiB"
        )}
 
-  # A run of a stage with `shared_run: true` that ended after a session, as the input of
-  # its next session could not be formed.
+  # Neither cause can come from a change request, so a work item taken in from one has no
+  # words for it.
+  defp no_result_words(%{end_cause: cause, from_change_request: true} = run, _earlier)
+       when cause in [:ticket_gone, :inputs_invalid] do
+    heading =
+      case run[:ended_after_session] do
+        nil -> gettext("The run did not start.")
+        session -> gettext("The run ended after session %{number}.", number: session)
+      end
+
+    {"hero-exclamation-triangle-micro", heading, nil}
+  end
+
+  # A run that kept sessions (`Apiary.Stages.ended_after_session/1`: one of a stage with
+  # `shared_run: true`, or of any other stage whose work item had a change request) that
+  # ended after a session, as the input of its next session could not be formed.
   defp no_result_words(%{end_cause: cause, ended_after_session: session}, _earlier)
        when cause in [:ticket_gone, :inputs_invalid] and is_integer(session),
        do:
@@ -7397,6 +7568,14 @@ defmodule ApiaryWeb.WorkItemComponents do
 
     {"hero-exclamation-triangle-micro", heading, build_failed_words(build)}
   end
+
+  # A run that may not write to the change request a member named for it.
+  defp no_result_words(%{end_cause: :change_request_unwritable} = run, _earlier),
+    do:
+      {"hero-exclamation-triangle-micro", gettext("The run did not start."),
+       gettext("Qory can't change this %{noun}.",
+         noun: SourceComponents.change_request(run[:change_noun])
+       )}
 
   defp no_result_words(%{end_cause: cause}, _earlier) when cause in @unstarted,
     do:
@@ -7699,13 +7878,13 @@ defmodule ApiaryWeb.WorkItemComponents do
 
       "scp_form" ->
         gettext(
-          "Write %{source} as an https address, then run Explore again. Qory Apiary fetches harness sources over https only, and %{source} has the form user@host:path.",
+          "Write %{source} as an https address, then run Explore again.",
           source: source
         )
 
       "credential_in_address" ->
         gettext(
-          "Remove the user name and password from %{source}, then run Explore again. A harness source address may not contain a credential.",
+          "Remove the user name and password from %{source}, then run Explore again.",
           source: source
         )
 
@@ -8179,6 +8358,67 @@ defmodule ApiaryWeb.WorkItemComponents do
   ## The Ticket tab
 
   @doc """
+  The first tab of a work item taken in from a change request: the change request with its
+  icons, its collection, who opened it and when, Open on the integration, and its text.
+  Who opened it and the text are there where the integration reported them.
+
+  `change_request` is as `Apiary.WorkItems.ticket/4` has it.
+  """
+  attr :id, :string, default: "work-item-source"
+  attr :work_item, :map, required: true, doc: "the work item: `:repository` and `:url`"
+  attr :change_request, :map, required: true, doc: "the change request, as above"
+
+  attr :text, :map,
+    required: true,
+    doc: "its text (`Apiary.WorkItems.source_text/2`); nil for none"
+
+  attr :integration, :string, required: true, doc: "the integration's name"
+  attr :workspace, :any, default: nil, doc: "the workspace, whose domain chooses the icons"
+  attr :item_noun, :map, default: nil, doc: "what its integration calls it, `%{one:}`"
+  attr :now, :any, default: nil, doc: "the time it is drawn at; now by default"
+
+  def source_tab(assigns) do
+    %{author_name: name, created_at: at} = assigns.change_request
+
+    assigns =
+      assign(assigns,
+        href: if(out?(assigns.work_item[:url]), do: assigns.work_item.url),
+        opened:
+          name && at &&
+            rich_gettext("%{name} opened it %{ago}",
+              name: sent(name),
+              ago: inline_ago(at, now(assigns))
+            )
+      )
+
+    ~H"""
+    <div id={@id} class="q-wi-tkt">
+      <div class="q-wi-tkt-meta">
+        <ChangeRequestComponents.change_request_ref
+          line={@change_request.line}
+          noun={@change_request.noun}
+          workspace={@workspace}
+        />
+        <span class="q-mono"><.external_text text={@work_item.repository} /></span>
+        <span :if={@opened}>· <.rich text={@opened} /></span>
+        <span class="q-wi-grow"></span>
+        <.external_link :if={@href} id={"#{@id}-out"} href={@href} class="q-wi-out">
+          {gettext("Open on %{integration}", integration: @integration)}
+        </.external_link>
+      </div>
+      <div :if={@text && ExternalText.present_lines(@text.body)} class="q-wi-text">
+        <SourceComponents.body
+          id={"#{@id}-text"}
+          body={@text.body}
+          format={@text.format}
+          item_noun={@item_noun}
+        />
+      </div>
+    </div>
+    """
+  end
+
+  @doc """
   The Ticket tab: the ticket as the integration sent it, kept current. Its full form with
   the integration's mark, as the Backlog's ticket head names it, who filed it and when,
   when it was last updated, Open on the integration, its labels, its text
@@ -8420,6 +8660,15 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :key, :string, default: nil, doc: "`:taken_in`: the ticket's key, or none"
   attr :url, :string, default: nil, doc: "`:taken_in`: the ticket's page at the source"
 
+  attr :change_request, :map,
+    default: nil,
+    doc:
+      "`:taken_in`: the change request it was taken in from, in the ticket's place (`Apiary.WorkItems.ticket/4`)"
+
+  attr :workspace, :any,
+    default: nil,
+    doc: "the workspace, whose domain chooses the icons of a change request's states"
+
   attr :integration, :string,
     required: true,
     doc: "the integration's name, beside the key; nil for a test work item"
@@ -8519,7 +8768,14 @@ defmodule ApiaryWeb.WorkItemComponents do
         <p>
           <.rich text={@line}>
             <:part name={:ref}>
-              <span class="q-wi-ev-ref">
+              <span :if={@change_request} class="q-wi-ev-ref">
+                <ChangeRequestComponents.change_request_ref
+                  line={@change_request.line}
+                  noun={@change_request.noun}
+                  workspace={@workspace}
+                />
+              </span>
+              <span :if={!@change_request} class="q-wi-ev-ref">
                 <BacklogComponents.integration_tile name={@integration} />
                 <.external_link :if={@key} href={@href}><.external_text text={@key} /></.external_link>
               </span>

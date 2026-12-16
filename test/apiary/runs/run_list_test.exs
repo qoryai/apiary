@@ -408,7 +408,7 @@ defmodule Apiary.Runs.RunListTest do
           set: [state: :resolved, workflow: "hello"]
         )
 
-      work_item = Repo.get!(WorkItem, queued.work_item_id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, queued.work_item_id))
       %{scope: scope, run: run, dispatch: dispatch, work_item: work_item}
     end
 

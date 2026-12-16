@@ -2,7 +2,8 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
   @moduledoc """
   The Save the outputs row of a Start session in a run's Run list
   (`ApiaryWeb.PreparationComponents`): a push step's row, live on an open page, and a
-  failed push that reads as no failed preparation; each agent session's Start session
+  failed push that reads as no failed preparation; the host's commit and merge after a
+  session, and a failed commit that ends the run; each agent session's Start session
   with its Run the agent and its Timeline, and the copy of the work, which has no row.
   """
   use ApiaryWeb.ConnCase, async: true
@@ -626,6 +627,94 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
     refute has_element?(lv, "#prepare-machine-session-2-agent")
     refute has_element?(lv, "#prepare-machine-prepare")
     refute has_element?(lv, "#prepare-machine-session-outputs")
+  end
+
+  describe "the host's commit and merge" do
+    defp host_step(sequence, step, kind, name, state \\ "succeeded", exit_code \\ 0) do
+      [
+        {sequence, "run.step_started", %{"step" => step, "name" => name, "kind" => kind}},
+        {sequence + 1, "run.step_exited",
+         %{"step" => step, "state" => state, "exit_code" => exit_code, "duration_ms" => 100}}
+      ]
+    end
+
+    test "a failed commit ends the run with qory's code: Before the run ends failed, its line in How it ended",
+         ctx do
+      run =
+        session_over(
+          ctx.scope,
+          host_step(6, 1, "commit", @push, "failed", 1) ++
+            [
+              {8, "run.exited",
+               %{
+                 "state" => "failed",
+                 "exit_code" => 1,
+                 "reason" => "push_scope_refused",
+                 "duration_ms" => 1000
+               }}
+            ]
+        )
+
+      lv = open(ctx.conn, ctx.scope, run)
+      line = "Commit the changes failed with exit code 1."
+
+      assert has_element?(lv, "#prepare-machine-run-end[data-state='failed']")
+
+      assert lv
+             |> element("#prepare-machine-run-end #prepare-machine-step-1-failed[open] summary")
+             |> render() =~ "Commit the changes"
+
+      assert lv |> element("#prepare-machine-step-1-failed-cause") |> render() =~ ">#{line}</p>"
+      refute has_element?(lv, "#prepare-machine-session #prepare-machine-step-1-failed")
+
+      assert lv |> element("#run-why .q-run-why-whole") |> render() =~ ">#{line}</span>"
+      assert lv |> element("#run-reason") |> render() =~ "files changed outside the plan"
+      refute has_element?(lv, "#prepare-machine-cause")
+      assert_every_row_listed(lv)
+    end
+
+    test "the commit, the merge and the push stay in the session while the run is alive, then end the run",
+         ctx do
+      steps =
+        host_step(6, 1, "commit", @push) ++
+          host_step(8, 2, "merge", "merge main into work/3") ++ host_step(10, 3, "push", @push)
+
+      run = session_over(ctx.scope, steps)
+      lv = open(ctx.conn, ctx.scope, run)
+      at_end(lv)
+
+      for n <- 1..3,
+          do: assert(has_element?(lv, "#prepare-machine-session #prepare-machine-step-#{n}"))
+
+      refute has_element?(lv, "#prepare-machine-run-end")
+      refute has_element?(lv, "#prepare-machine-session-outputs")
+
+      arrive!(lv, run, [
+        {12, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
+      ])
+
+      for n <- 1..3,
+          do: assert(has_element?(lv, "#prepare-machine-run-end #prepare-machine-step-#{n}"))
+
+      refute has_element?(lv, "#prepare-machine-session #prepare-machine-step-1")
+
+      names =
+        lv
+        |> render()
+        |> LazyHTML.from_document()
+        |> LazyHTML.query(
+          "#prepare-machine-run-end > .q-xb > ol > li > details > summary .q-prep-name"
+        )
+        |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+
+      assert names == [
+               "Commit the changes",
+               "Merge the base",
+               "Push work to git.example.com/acme/web-shop"
+             ]
+
+      assert_every_row_listed(lv)
+    end
   end
 
   describe "agent sessions and the copy of the work" do

@@ -118,21 +118,24 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   # `:waiting_answers`, with the questions that the run asked still open.
   defp at_verify_gate!(scope, push, state \\ :at_gate) do
     {:ok, work_item} = WorkItems.take_in(scope, backlog_ticket_fixture(scope).public_id)
-    work_item = Repo.get!(WorkItem, work_item.id) |> end_run!(understood_result())
+
+    work_item =
+      Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)) |> end_run!(understood_result())
+
     {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
-    work_item = Repo.get!(WorkItem, work_item.id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
     {:ok, _work_item} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
 
     work_item =
       work_item
-      |> then(&Repo.get!(WorkItem, &1.id))
+      |> then(&Apiary.Stages.at_row(Repo.get!(WorkItem, &1.id)))
       |> end_run!(fn run, _registered ->
-        push.(run, Repo.get!(WorkItem, run.work_item_id))
+        push.(run, Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)))
 
         {:ok, _version} =
           Stages.Artifacts.push_json(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             %{"verdict" => "passed"},
             stage_id: run.stage_id
@@ -489,7 +492,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   end
 
   defp answer_of(work_item, id) do
-    {_version, document} = Apiary.Explore.Questions.newest(Repo.get!(WorkItem, work_item.id))
+    {_version, document} =
+      Apiary.Explore.Questions.newest(Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)))
+
     Enum.find(document["questions"], &(&1["id"] == id))["answer"]
   end
 
@@ -1277,7 +1282,10 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       verdict = if points == [], do: verdict, else: Map.put(verdict, "points", points)
 
       {:ok, work_item} = WorkItems.take_in(scope, backlog_ticket_fixture(scope).public_id)
-      work_item = Repo.get!(WorkItem, work_item.id) |> end_run!(understood_result())
+
+      work_item =
+        Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)) |> end_run!(understood_result())
+
       {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
 
       work_item =
@@ -1287,7 +1295,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           {:ok, _version} =
             Stages.Artifacts.push_json(
               {:run, run},
-              Repo.get!(WorkItem, run.work_item_id),
+              Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
               "verdict",
               verdict,
               stage_id: run.stage_id
@@ -1299,18 +1307,18 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       {:ok, _work_item} =
         Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build)
 
-      Repo.get!(WorkItem, work_item.id)
+      Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
     end
 
     # Verify's run ends with what `push` pushes, and passes.
     defp verify_passes!(work_item, push) do
       end_run!(work_item, fn run, _registered ->
-        push.(run, Repo.get!(WorkItem, run.work_item_id))
+        push.(run, Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)))
 
         {:ok, _version} =
           Stages.Artifacts.push_json(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             %{"verdict" => "passed"},
             stage_id: run.stage_id
@@ -1935,7 +1943,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           set: [take_in: work_item.take_in + 1]
         )
 
-      work_item = Repo.get!(WorkItem, work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
       run = verify_run!(work_item, work_item.take_in)
       verification!(run, work_item)
       scenario!(run, work_item, 1, :film)

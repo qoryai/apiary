@@ -934,7 +934,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       while_live(reopening, fn ->
         Apiary.Artifacts.push(
           {:run, reopening},
-          Repo.get!(Apiary.WorkItems.WorkItem, again.id),
+          Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, again.id)),
           "questions",
           [Apiary.Explore.Questions.file(%{"questions" => questions})],
           name: "main",
@@ -1036,7 +1036,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       while_live(dispatch_run, fn ->
         Apiary.Artifacts.push(
           {:run, dispatch_run},
-          Repo.get!(Apiary.WorkItems.WorkItem, work_item.id),
+          Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, work_item.id)),
           "questions",
           [Apiary.Explore.Questions.file(%{"questions" => questions})],
           name: "main",
@@ -1562,7 +1562,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
              "Copy your text if you need it. You can no longer send this reply, because the work item changed."}
           ] do
         work_item = commented(scope)
-        open = Repo.get!(WorkItems.WorkItem, work_item.id)
+        open = Apiary.Stages.at_row(Repo.get!(WorkItems.WorkItem, work_item.id))
         {:ok, view, _html} = live(conn, explore(scope, work_item.number) <> address)
 
         view
@@ -1765,7 +1765,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
     test "is nil for a run that no send of review comments started", %{scope: scope} do
       work_item = work_item_fixture(scope)
       explore_run_fixture(work_item, result: understood_result())
-      row = Repo.get!(WorkItems.WorkItem, work_item.id)
+      row = Apiary.Stages.at_row(Repo.get!(WorkItems.WorkItem, work_item.id))
       page = ApiaryWeb.WorkItemLive.View.page(scope, row, WorkItems.explore(scope, row), [], %{})
 
       assert page.work_item.run.sent == false
@@ -2727,7 +2727,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
         while_live(dispatch_run, fn ->
           Apiary.Artifacts.push(
             {:run, dispatch_run},
-            Repo.get!(Apiary.WorkItems.WorkItem, work_item.id),
+            Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, work_item.id)),
             "questions",
             [Apiary.Explore.Questions.file(%{"questions" => document["questions"] ++ new})],
             name: "main",

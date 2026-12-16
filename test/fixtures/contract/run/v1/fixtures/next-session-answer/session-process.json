@@ -1,0 +1,56 @@
+{
+  "next": "session",
+  "session": 2,
+  "workflow": "write-acceptance-checks",
+  "model_choice": {
+    "model": "example-large",
+    "effort": "high",
+    "provider_models": [
+      {
+        "id": "example-large",
+        "effort": [
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "id": "example-small"
+      }
+    ],
+    "tiers": {
+      "light": "example-small",
+      "thinking": {
+        "model": "example-large",
+        "effort": "high"
+      }
+    }
+  },
+  "model_provider_credential_name": "example-provider-1",
+  "time_limit_minutes": 60,
+  "type_settings": {
+    "full_suite": false
+  },
+  "inputs": {
+    "version": 1,
+    "run": {
+      "attempt": 1
+    },
+    "domain": "software"
+  },
+  "process": {
+    "id": "pr_6t2m9k4v0q",
+    "stage": "st_8w3k0q9t2v"
+  },
+  "subject": {
+    "kind": "work_item",
+    "id": "wi_8Kx2mQ4vT9",
+    "url": "https://control.example.com/work-items/wi_8Kx2mQ4vT9",
+    "title": "Checkout fails on an empty cart"
+  },
+  "trigger": "process",
+  "started_by": {
+    "run": "0192f0c1-7d4e-7a2b-8c3d-4e5f6a7b8c9d",
+    "process": "pr_3h7d2n5r9s"
+  }
+}

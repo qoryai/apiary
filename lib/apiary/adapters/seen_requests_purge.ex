@@ -3,8 +3,9 @@ defmodule Apiary.Adapters.SeenRequestsPurge do
 
   # Deletes the signatures of adapters' requests kept past their time
   # (`Apiary.Adapters.SeenRequests.purge/1`), and the bookkeeping of listings of
-  # collections and of listings of items kept past a day
-  # (`Apiary.Adapters.Collections.purge_listings/1`, `Apiary.Sources.purge_listings/1`).
+  # collections, of listings of items and of listings of change requests kept past a day
+  # (`Apiary.Adapters.Collections.purge_listings/1`, `Apiary.Sources.purge_listings/1`,
+  # `Apiary.ChangeRequests.Seen.purge_listings/1`).
   # Oban's cron plugin enqueues it every ten minutes, from the crontab the application
   # starts Oban with; it is the instance's work and names no organisation. Run twice, the
   # second run deletes nothing more.
@@ -16,6 +17,7 @@ defmodule Apiary.Adapters.SeenRequestsPurge do
     _count = Apiary.Adapters.SeenRequests.purge(now)
     _listings = Apiary.Adapters.Collections.purge_listings(now)
     _item_listings = Apiary.Sources.purge_listings(now)
+    _change_request_listings = Apiary.ChangeRequests.Seen.purge_listings(now)
     :ok
   end
 end

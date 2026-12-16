@@ -174,7 +174,7 @@ defmodule Apiary.ProcessesTest do
 
   describe "validate/1" do
     test "refuses another schema, no stages, and a stage without its gate" do
-      assert {"#/schema", :schema} in errors(%{default() | "schema" => "qory.process/v2"})
+      assert {"#/schema", :schema} in errors(%{default() | "schema" => "qory.process/v3"})
       assert errors(%{default() | "stages" => []}) != []
       assert errors(edit(&Map.delete(&1, "gate"))) != []
       assert errors(:not_a_map) == [{"#", :schema}]
@@ -273,6 +273,30 @@ defmodule Apiary.ProcessesTest do
 
       assert errors(edit(&if(&1["id"] == @shape, do: Map.put(&1, "outputs", [output]), else: &1))) ==
                [{"#/stages/1/outputs/0/when/input", :condition_input}]
+    end
+
+    test "refuses an output of a type that Qory Apiary alone writes, and takes it as an input" do
+      with_types = fn key, types ->
+        items = for type <- types, do: %{"type" => type, "required" => true}
+        edit(&if(&1["id"] == @shape, do: Map.put(&1, key, items), else: &1))
+      end
+
+      document = with_types.("outputs", ~w(mockup change-description))
+      assert {:error, [error]} = Processes.validate(document)
+
+      assert error == %{
+               path: "#/stages/1/outputs/1/type",
+               error: :output_not_allowed,
+               detail: "change-description"
+             }
+
+      assert ApiaryWeb.StagesLive.Words.refusal(error, document) ==
+               "Remove the output change-description from Shape: only Qory Apiary writes it."
+
+      input = with_types.("inputs", ~w(change-description))
+      assert Processes.validate(input) == :ok
+      types = ~w(proposal change-description)
+      assert Processes.placement_check(input, ["explore-a-ticket"], types) == []
     end
 
     test "refuses a when key other than one input condition" do
@@ -943,9 +967,23 @@ defmodule Apiary.ProcessesTest do
   defp put_sequence(document, id, sequence),
     do: edit(document, &if(&1["id"] == id, do: %{&1 | "sequence" => sequence}, else: &1))
 
+  test "process_id/1 is pr_ and 10 Crockford base32 characters, the same for a workspace" do
+    workspace_id = Ecto.UUID.generate()
+    id = Processes.process_id(workspace_id)
+    assert id =~ ~r/\Apr_[0-9a-hjkmnp-tv-z]{10}\z/
+    assert Processes.process_id(workspace_id) == id
+    assert Processes.process_id(Ecto.UUID.generate()) != id
+  end
+
   test "new_stage_id/0 mints st_ and 10 Crockford base32 characters, fresh each time" do
     ids = for _ <- 1..50, do: Processes.new_stage_id()
     assert Enum.all?(ids, &(&1 =~ ~r/\Ast_[0-9a-hjkmnp-tv-z]{10}\z/))
+    assert Enum.uniq(ids) == ids
+  end
+
+  test "new_process_id/0 mints pr_ and 10 Crockford base32 characters, fresh each time" do
+    ids = for _ <- 1..50, do: Processes.new_process_id()
+    assert Enum.all?(ids, &(&1 =~ ~r/\Apr_[0-9a-hjkmnp-tv-z]{10}\z/))
     assert Enum.uniq(ids) == ids
   end
 
@@ -953,6 +991,162 @@ defmodule Apiary.ProcessesTest do
     assert %{"name" => "Shape"} = Processes.stage(default(), @shape)
     assert Processes.stage(default(), "st_0000000000") == nil
     assert Processes.stage(default(), nil) == nil
+  end
+
+  describe "a v2 document" do
+    @deliver "pr_0000000001"
+    @fix "pr_0000000002"
+    @fix_stage "st_00000000f1"
+
+    # The default's stages as the process Deliver, which starts at take in, and a process
+    # Fix with one stage, which an event and a member start and whose result moves Deliver
+    # back to Build.
+    defp v2 do
+      %{
+        "schema" => "qory.process/v2",
+        "machine" => "default",
+        "chain_limit" => 3,
+        "processes" => [
+          %{
+            "id" => @deliver,
+            "name" => "Deliver",
+            "start" => %{"take_in" => true},
+            "start_stage" => %{
+              "picked_by" => @fix,
+              "from" => [@shape, @build],
+              "default" => @build
+            },
+            "stages" => default()["stages"]
+          },
+          %{
+            "id" => @fix,
+            "name" => "Fix",
+            "start" => %{"event" => "change.checks_failed", "member" => true},
+            "round_limit" => 2,
+            "stages" => [
+              %{
+                "id" => @fix_stage,
+                "name" => "Fix",
+                "shared_run" => true,
+                "sequence" => [%{"workflow" => "fix-failed-checks"}],
+                "gate" => %{"kind" => "none"}
+              }
+            ],
+            "then" => %{"passed" => %{"process" => @deliver, "stage" => @build}}
+          }
+        ]
+      }
+    end
+
+    test "reads its processes in rank order, and a v1 document as one process at take in" do
+      assert [%{"id" => @deliver}, %{"id" => @fix}] = Processes.processes(v2())
+      assert length(Processes.stages(v2())) == length(default()["stages"]) + 1
+      assert Processes.stage(v2(), @fix_stage)["name"] == "Fix"
+      assert Processes.process_of(v2(), @fix_stage)["id"] == @fix
+      assert Processes.process_of(v2(), @build)["id"] == @deliver
+      assert Processes.shared_run?(Processes.stage(v2(), @fix_stage))
+
+      assert [%{"start" => %{"take_in" => true}, "stages" => stages}] =
+               Processes.processes(default())
+
+      assert stages == default()["stages"]
+      refute Map.has_key?(hd(Processes.processes(default())), "id")
+    end
+
+    test "passes the schema and the stage rules" do
+      assert Processes.validate(v2()) == :ok
+    end
+
+    test "is refused where qory's schema refuses it, with no rule of its own" do
+      bad_id = put_in(v2(), ["processes", Access.at(1), "id"], "pr_1")
+      assert {"#/processes/1/id", :schema} in errors(bad_id)
+
+      work_stage = Map.put(v2(), "work_stage", @build)
+      assert errors(work_stage) != []
+
+      no_start = update_in(v2(), ["processes", Access.at(0)], &Map.delete(&1, "start"))
+      assert errors(no_start) != []
+
+      # Ids that name no process or stage of the file are for qory's check alone.
+      unknown =
+        put_in(v2(), ["processes", Access.at(1), "then", "passed"], %{
+          "process" => "pr_0000000009",
+          "stage" => "st_0000000009"
+        })
+
+      assert Processes.validate(unknown) == :ok
+    end
+
+    test "checks each process's stages by the rules of a v1 document, at their place" do
+      no_gate =
+        update_in(
+          v2(),
+          ["processes", Access.at(1), "stages", Access.at(0)],
+          &Map.delete(&1, "gate")
+        )
+
+      assert Enum.any?(errors(no_gate), &match?({"#/processes/1/stages/0" <> _, :schema}, &1))
+    end
+
+    test "hands a work item over from a stage of its own process only" do
+      marked = fn document, process, stage_id ->
+        update_in(document, ["processes", Access.at(process), "stages"], fn stages ->
+          Enum.map(
+            stages,
+            &if(&1["id"] == stage_id, do: Map.put(&1, "hands_over", true), else: &1)
+          )
+        end)
+      end
+
+      at_build = marked.(v2(), 0, @build)
+      assert Processes.handed_over?(at_build, @build)
+      refute Processes.handed_over?(at_build, @shape)
+      refute Processes.handed_over?(at_build, @fix_stage)
+
+      at_fix = marked.(v2(), 1, @fix_stage)
+      assert Processes.handed_over?(at_fix, @fix_stage)
+      refute Processes.handed_over?(at_fix, @build)
+    end
+
+    test "lists an input that no earlier stage of its own process outputs" do
+      fix_first =
+        v2()
+        |> update_in(["processes"], &Enum.reverse/1)
+        |> update_in(["processes", Access.at(0), "stages", Access.at(0)], fn stage ->
+          Map.merge(stage, %{
+            "inputs" => [%{"type" => "proposal", "required" => false}],
+            "outputs" => [%{"type" => "walkthrough", "required" => false}]
+          })
+        end)
+        |> update_in(["processes", Access.at(1), "stages"], fn stages ->
+          Enum.map(stages, fn
+            %{"id" => @shape} = stage ->
+              Map.put(stage, "inputs", [%{"type" => "walkthrough", "required" => false}])
+
+            stage ->
+              stage
+          end)
+        end)
+
+      declared = ["explore-a-ticket", "fix-failed-checks"]
+
+      assert Processes.placement_check(fix_first, declared, ~w(proposal walkthrough)) == [
+               {:input_not_output, @fix_stage, "proposal"},
+               {:input_not_output, @shape, "walkthrough"}
+             ]
+    end
+
+    test "gives a run the id of the process that has its stage" do
+      %{scope: scope} = sign_up_fixture()
+      version = %{Processes.current(scope.workspace) | document: v2()}
+
+      assert Processes.process_id(version, @fix_stage) == @fix
+      assert Processes.process_id(version, @build) == @deliver
+      assert Processes.process_id(version, "st_0000000009") == nil
+
+      v1 = %{version | document: default()}
+      assert Processes.process_id(v1, @build) == Processes.process_id(scope.workspace.id)
+    end
   end
 
   describe "a stage with shared_run" do
@@ -1749,6 +1943,40 @@ defmodule Apiary.ProcessesTest do
       %{scope: scope, first: Processes.current(scope.workspace)}
     end
 
+    test "a save of a v2 document keeps every process in rank order, with its id", %{
+      scope: scope
+    } do
+      stages = Processes.current(scope.workspace).document["stages"]
+
+      document = %{
+        "schema" => "qory.process/v2",
+        "processes" => [
+          %{
+            "id" => "pr_0000000002",
+            "name" => "Fix",
+            "start" => %{"member" => true},
+            "stages" => [%{"name" => "Fix", "sequence" => [], "gate" => %{"kind" => "none"}}]
+          },
+          %{
+            "id" => "pr_0000000001",
+            "name" => "Deliver",
+            "start" => %{"take_in" => true},
+            "stages" => stages
+          }
+        ]
+      }
+
+      assert {:ok, version} = Processes.save(scope, scope.workspace, document)
+      assert [fix, deliver] = version.document["processes"]
+      assert fix["id"] == "pr_0000000002"
+      assert [%{"id" => "st_" <> _}] = fix["stages"]
+      assert deliver["id"] == "pr_0000000001"
+
+      # A process with no id is refused: the harness and the canvas write each id.
+      no_id = update_in(document, ["processes", Access.at(0)], &Map.delete(&1, "id"))
+      assert {:error, [_ | _]} = Processes.save(scope, scope.workspace, no_id)
+    end
+
     test "a save is the new current version, and the one before is past", %{
       scope: scope,
       first: first
@@ -2045,11 +2273,13 @@ defmodule Apiary.ProcessesTest do
           )
         )
 
+      Apiary.StagesFixtures.place_row!(work_item)
+
       run!(work_item, 1, trial)
       assert %{state: :at_gate, removed: false} = Stages.status(work_item)
 
       assert {:ok, _dropped} = Processes.drop_trial(scope, trial)
-      assert Repo.reload!(work_item).stage_id == "st_0123456789"
+      assert Apiary.Stages.at_row(Repo.reload!(work_item)).stage_id == "st_0123456789"
 
       assert %{state: :waiting_inputs, removed: true, stage: %{name: "Review"}} =
                Stages.status(work_item)
@@ -2070,6 +2300,7 @@ defmodule Apiary.ProcessesTest do
           )
         )
 
+      Apiary.StagesFixtures.place_row!(work_item)
       claimed = run!(work_item, 1, first)
       waiting = run!(work_item, 2, first)
 
@@ -2092,17 +2323,18 @@ defmodule Apiary.ProcessesTest do
       ticket = backlog_ticket_fixture(scope, connection: connection)
       {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
 
-      Repo.update!(
-        Ecto.Changeset.change(work_item,
-          stage_id: @explore,
-          stage_state: :running,
-          stage_round: 1,
-          stage_entry: 0,
-          loop_entry: 0
-        )
+      work_item
+      |> Ecto.Changeset.change(
+        stage_id: @explore,
+        stage_state: :running,
+        stage_round: 1,
+        stage_entry: 0,
+        loop_entry: 0
       )
+      |> Repo.update!()
+      |> Apiary.StagesFixtures.place_row!()
 
-      {:ok, _undone} = WorkItems.undo(scope, Repo.reload!(work_item))
+      {:ok, _undone} = WorkItems.undo(scope, Apiary.Stages.at_row(Repo.reload!(work_item)))
       elsewhere = workspace_scope(scope.user, workspace_fixture(scope.organisation, "Other site"))
       ticket |> Ecto.Changeset.change(disconnected_at: DateTime.utc_now()) |> Repo.update!()
 

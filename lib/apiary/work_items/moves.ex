@@ -150,6 +150,56 @@ defmodule Apiary.WorkItems.Moves do
   # The adapter is told `taken_in` only for one that had ended undone, whose label came
   # off; a closed one kept its label, and nothing is sent.
   #
+  # ## Take in a change request
+  #
+  # A take in of a change request (`take_in_change_request/3`) is asked as a take in is,
+  # `work_item.take_in` of the scope's workspace. The change request is named by its
+  # public id (`cr_…`): a row that an adapter saw and no run opened, of the scope's
+  # organisation. It is refused before anything is written:
+  #
+  #   * `:not_open`: the row is gone, closed or accepted, has no address, or is no longer
+  #     in the workspace's list (`Apiary.ChangeRequests.open_in_workspace_query/1`), or
+  #     its collection has no live record on a connected connection;
+  #   * `{:taken, number}`: a work item was taken in from it, live, or done with its last
+  #     stage (`Apiary.WorkItems.Finished.finished?/1`), `number` its number; nil for one
+  #     of another workspace, in any state;
+  #   * `:unwritable`: it has no `write_path`, or its `write_path` is its collection's
+  #     default ref (`Apiary.Dispatches.WritableChanges.writes_default_ref?/1`);
+  #   * `:no_target`, `:target_invalid`: the collection's target, as the workspace's
+  #     domain checks it (`Apiary.Lingo.Domain.check_target/2`);
+  #   * `:no_start_stage`: the workflow model is off, or no stage of the current process
+  #     version after the first has a workflow (`Apiary.Stages.start_stages/1`);
+  #     `:not_start_stage`: there is no process for a start run
+  #     (`Apiary.Stages.start_entry/1`), and the page's `stage` is not one of those
+  #     stages.
+  #
+  # The page's first instruction is checked as a take in's. Nothing else the page sends is
+  # read: the title, the address, the text and the comment come from the row.
+  #
+  # It makes a work item of the change request (`source_change_request_id`), `:exploring`,
+  # numbered next, take in 1; or a work item of the workspace taken in from it that a
+  # member closed, or whose take in was undone, comes back, its take in counted one more,
+  # its event keeping how it had ended, `before`, for an undo, and its earlier start
+  # cleared. The newest open comment on the change request goes with it
+  # (`source_comment`, `source_comment_author`, `source_comment_at`), and the comment's
+  # record counts as handled (`handled_at`). Then its `:taken_in` event, its entry in the
+  # trail, its change description (`Apiary.Artifacts.ChangeDescription.store/1`), and,
+  # last, its start: the start run of its process (`Apiary.Stages.start_run/3`),
+  # else the stage the person picked (`Apiary.Stages.start_at/4`). No adapter is told.
+  #
+  # Locks: the connection and the collection `FOR SHARE`; the row is read in the
+  # workspace's list with no lock, so a row of another workspace's list holds nothing of
+  # that workspace; then a work item taken in from the row `FOR UPDATE`, then the row `FOR
+  # UPDATE`, as `Apiary.ChangeRequests` orders a work item before a seen row; with no work
+  # item, the row, then the new work item, the counter of numbers and the runs. Two take
+  # ins of one row: the second waits on the row or on its work item, then finds the work
+  # item taken in. The unique index on the source is the backstop. Once it commits, the
+  # workspaces of the row and of the work item are told
+  # (`Apiary.ChangeRequests.broadcast/1`), the workspace's queue, and the work item's
+  # pages of a new change description: a refusal after the push rolls it back, and no page
+  # hears of it. The file it kept in the store stays, under its content's key: the store
+  # has no way to drop a kept file, and the same content at the next take in uses it.
+  #
   # ## Undo
   #
   # An undo works on a live work item while no claim holds a run of its take in
@@ -160,6 +210,8 @@ defmodule Apiary.WorkItems.Moves do
   # its process (version, stage, state, round and entries), and
   # nothing is sent, as the label stayed; one that had ended undone becomes `:undone`
   # again, and the adapter is told `undone`, as its take in again put the label back on.
+  # The links of a work item that becomes undone, to change requests, are removed
+  # (`Apiary.ChangeRequests.Matching.unlink/1`).
   # A work item moved by its take in again stays in the workspace it moved to, with its
   # new number, and gets no place in a process: the place it had is of the old one. An
   # event written before the place was kept leaves the place as it is. The first instruction stays the one of the take in undone: it is given to
@@ -339,9 +391,14 @@ defmodule Apiary.WorkItems.Moves do
   import Ecto.Query, warn: false
 
   alias Apiary.{Access, Audit, Dispatches, MachineTypes, Names, Organisations, PublicId}
-  alias Apiary.{Repo, Stages, WorkItems}
+  alias Apiary.{Processes, Repo, Stages, WorkItems}
   alias Apiary.Accounts.Scope
   alias Apiary.Adapters.{Collection, Connection, Feed}
+  alias Apiary.ChangeRequests
+  alias Apiary.ChangeRequests.Matching
+  alias Apiary.Artifacts.ChangeDescription
+  alias Apiary.Dispatches.WritableChanges
+  alias Apiary.Facts.Fact
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Lingo.Domain
   alias Apiary.Nodes.Node
@@ -406,6 +463,7 @@ defmodule Apiary.WorkItems.Moves do
     case result do
       {:ok, {work_item, told}} ->
         tell_told(told)
+        :ok = Matching.after_take_in(work_item)
         {:ok, work_item}
 
       {:error, {:raced, ticket}} ->
@@ -572,7 +630,7 @@ defmodule Apiary.WorkItems.Moves do
              :ok <- Access.authorize(scope, :"work_item.close", held),
              {:ok, workspace_ids} <-
                WorkItems.close_locked([held], {:person, scope.user.id}, DateTime.utc_now()),
-             closed = Repo.get!(WorkItem, held.id),
+             closed = Stages.at_row(Repo.get!(WorkItem, held.id)),
              {:ok, _entry} <-
                Audit.record(Repo, scope, :"work_item.close", closed, %{
                  before: %{state: held.state},
@@ -658,6 +716,7 @@ defmodule Apiary.WorkItems.Moves do
     case result do
       {:ok, {work_item, told}} ->
         tell_told(told)
+        :ok = Matching.after_take_in(work_item)
         {:ok, work_item}
 
       {:error, _refusal} = refused ->
@@ -716,6 +775,7 @@ defmodule Apiary.WorkItems.Moves do
 
     with {:ok, changeset} <- valid(changeset),
          {:ok, work_item} <- changeset |> move(ended, workspace) |> Repo.update(),
+         :ok <- left_process(ended, work_item),
          :ok <-
            event(work_item, :taken_in, scope, now, %{
              "take_in" => take_in,
@@ -765,6 +825,14 @@ defmodule Apiary.WorkItems.Moves do
         stage_workflow: nil
       )
 
+  # A work item that moved to another workspace is in no process of it until its take in
+  # enters one (`Apiary.Stages.process_row!/2`).
+  defp left_process(%WorkItem{workspace_id: workspace_id}, %WorkItem{workspace_id: workspace_id}),
+    do: :ok
+
+  defp left_process(_ended, %WorkItem{} = work_item),
+    do: Stages.process_row!(work_item.id, nil)
+
   # The last step of a move: the next run of the work item takes a number above each run
   # it has in other workspaces (`Apiary.Runs.Number.raise_past/2`).
   defp raise_run_numbers(%WorkItem{workspace_id: workspace_id}, %Workspace{id: workspace_id}),
@@ -802,6 +870,358 @@ defmodule Apiary.WorkItems.Moves do
     }
   end
 
+  ## Take in a change request
+
+  @typedoc """
+  Why a take in of a change request is refused: the person may not take one in; the
+  change request is no longer open in the workspace's list; it is taken in already, as
+  the work item with that number in the scope's workspace, nil for one of another
+  workspace; a run could not write to it; the process has no stage to start at, or the
+  stage given is not one; its target; the artifact store; or the changeset.
+  """
+  @type change_request_refusal ::
+          :forbidden
+          | :not_open
+          | {:taken, pos_integer | nil}
+          | :unwritable
+          | :no_start_stage
+          | :not_start_stage
+          | :no_target
+          | :target_invalid
+          | :store_unavailable
+          | Ecto.Changeset.t()
+
+  @typedoc """
+  What the Take in page sends: the first instruction and the stage to start at, its id,
+  under atom keys or their strings.
+  """
+  @type change_request_attrs :: %{
+          optional(:first_instruction | String.t()) => String.t(),
+          optional(:stage | String.t()) => String.t()
+        }
+
+  @doc false
+  @spec take_in_change_request(Scope.t(), String.t(), change_request_attrs) ::
+          {:ok, WorkItem.t()} | {:error, change_request_refusal}
+  def take_in_change_request(%Scope{} = scope, id, attrs) when is_binary(id) and is_map(attrs) do
+    result =
+      Repo.transact(fn ->
+        with true <- Apiary.Stages.on?() || {:error, :no_start_stage},
+             {:ok, workspace} <- workspace(scope),
+             :ok <- Access.authorize(scope, :"work_item.take_in", workspace),
+             :ok <- MachineTypes.hold(),
+             {:ok, place} <- hold_place(scope, id),
+             :ok <- listed(workspace, place.row),
+             {:ok, ended} <- source_item(workspace, place.row),
+             {:ok, row} <- hold_row(workspace, place.row),
+             {:ok, ended} <- source_item_again(workspace, row, ended),
+             :ok <- writable(row),
+             {:ok, target} <- source_target(workspace, place.collection),
+             {:ok, version, start} <- start(workspace, attrs),
+             {:ok, comment} <- source_comment(row) do
+          source_take_in(scope, workspace, ended, place, row, target, attrs, comment)
+          |> started(version, start)
+        end
+      end)
+
+    case result do
+      {:ok, {work_item, row, pushed}} ->
+        :ok = ChangeRequests.broadcast(row)
+        Dispatches.broadcast([work_item.workspace_id])
+        if pushed, do: :ok = Apiary.Artifacts.broadcast_pushed(work_item, pushed)
+        {:ok, work_item}
+
+      {:error, {:raced, row}} ->
+        case source_of(row) do
+          %WorkItem{} = work_item -> {:error, taken(work_item, scope.workspace)}
+          nil -> {:error, {:taken, nil}}
+        end
+
+      {:error, _refusal} = refused ->
+        refused
+    end
+  end
+
+  # The seen change request `id` of the scope's organisation, read with no lock, and the
+  # live collection of its place, on a connected connection: the connection, then the
+  # collection, held `FOR SHARE` (the moduledoc). `:not_open` for none.
+  defp hold_place(%Scope{organisation: %Organisation{id: organisation_id}}, id) do
+    with true <- PublicId.valid?(ChangeRequests.ChangeRequest.prefix(), id),
+         %ChangeRequests.ChangeRequest{} = row <-
+           Repo.one(
+             from c in ChangeRequests.ChangeRequest,
+               where: c.public_id == ^id and c.organisation_id == ^organisation_id,
+               where: c.origin == :seen
+           ),
+         %Collection{} = found <-
+           Repo.one(
+             from s in Collection,
+               where: s.organisation_id == ^organisation_id and s.adapter_id == ^row.adapter_id,
+               where: s.external_ref == ^row.collection and is_nil(s.ended_at)
+           ),
+         %Connection{} <-
+           Repo.one(
+             from k in Connection,
+               where: k.id == ^found.connection_id and k.state == :connected,
+               where: is_nil(k.ended_at),
+               lock: "FOR SHARE"
+           ),
+         %Collection{ended_at: nil} = collection <-
+           Repo.one(from s in Collection, where: s.id == ^found.id, lock: "FOR SHARE") do
+      {:ok, %{row: row, collection: collection}}
+    else
+      _gone -> {:error, :not_open}
+    end
+  end
+
+  # The work item taken in from `row`, held `FOR UPDATE` before the row: `{:ok, nil}` for
+  # none, `{:ok, work_item}` for one of the workspace that a take in again brings back,
+  # closed or undone and not finished, else `{:taken, number}` (`taken/2`).
+  defp source_item(workspace, row) do
+    case source_of(row, true) do
+      nil ->
+        {:ok, nil}
+
+      %WorkItem{} = work_item ->
+        if again?(work_item, workspace),
+          do: {:ok, work_item},
+          else: {:error, taken(work_item, workspace)}
+    end
+  end
+
+  # Once the row is held, a take in that found no work item reads again: one that another
+  # take in made meanwhile, which held the row first, is taken.
+  defp source_item_again(workspace, row, nil) do
+    case source_of(row, false) do
+      nil -> {:ok, nil}
+      %WorkItem{} = work_item -> {:error, taken(work_item, workspace)}
+    end
+  end
+
+  defp source_item_again(_workspace, _row, %WorkItem{} = ended), do: {:ok, ended}
+
+  defp source_of(row, lock? \\ false) do
+    query = from w in WorkItem, where: w.source_change_request_id == ^row.id
+    Stages.at_row(Repo.one(if lock?, do: lock(query, "FOR UPDATE"), else: query))
+  end
+
+  # A take in again brings back a work item of the workspace that a member closed, or
+  # whose take in was undone; one whose last stage is done stays taken in
+  # (`Apiary.WorkItems.Finished.finished?/1`).
+  defp again?(%WorkItem{workspace_id: workspace_id, state: state} = work_item, %Workspace{
+         id: workspace_id
+       }),
+       do:
+         State.next(state, :take_in_again) == {:ok, :exploring} and
+           not Finished.finished?(work_item)
+
+  defp again?(_work_item, _workspace), do: false
+
+  defp taken(%WorkItem{workspace_id: id, number: number}, %Workspace{id: id}),
+    do: {:taken, number}
+
+  defp taken(_elsewhere, _workspace), do: {:taken, nil}
+
+  # The row held `FOR UPDATE`, read again under its lock: open, with an address, and still
+  # in the workspace's list (`Apiary.ChangeRequests.open_in_workspace_query/1`); else
+  # `:not_open`.
+  defp hold_row(workspace, %ChangeRequests.ChangeRequest{id: id}) do
+    held =
+      Repo.one(
+        from c in ChangeRequests.ChangeRequest,
+          where: c.id == ^id,
+          lock: "FOR UPDATE",
+          select_merge: %{body: c.body}
+      )
+
+    if held && listed(workspace, held) == :ok, do: {:ok, held}, else: {:error, :not_open}
+  end
+
+  # Whether the row is open, with an address, in the workspace's list
+  # (`Apiary.ChangeRequests.open_in_workspace_query/1`): read with no lock before the work
+  # item taken in from it is held, so a row of another workspace's list is `:not_open`,
+  # and that workspace's work item is not held; read again under the row's lock.
+  defp listed(workspace, %ChangeRequests.ChangeRequest{id: id}) do
+    listed? =
+      Repo.exists?(
+        from c in ChangeRequests.open_in_workspace_query(workspace.id),
+          where: c.id == ^id and c.origin == :seen and not is_nil(c.url)
+      )
+
+    if listed?, do: :ok, else: {:error, :not_open}
+  end
+
+  # A run of the work item pushes to the change request's `write_path`, never to its
+  # collection's default ref (`Apiary.Dispatches.WritableChanges.writes_default_ref?/1`).
+  defp writable(%ChangeRequests.ChangeRequest{write_path: nil}), do: {:error, :unwritable}
+
+  defp writable(row),
+    do: if(WritableChanges.writes_default_ref?(row), do: {:error, :unwritable}, else: :ok)
+
+  # The work item's target: its collection's, as the workspace's domain allows it.
+  defp source_target(workspace, %Collection{} = collection) do
+    target =
+      if is_binary(collection.target_collection_external_ref),
+        do: target_of(collection, collection)
+
+    with :ok <- Domain.check_target(workspace, target), do: {:ok, target}
+  end
+
+  # Where the work starts, read before anything is written: the process of a start run
+  # (`Apiary.Stages.start_entry/1`), else the stage the person picked, one of
+  # `Apiary.Stages.start_stages/1`.
+  defp start(workspace, attrs) do
+    version = Apiary.Stages.start_version(workspace)
+    stages = Apiary.Stages.start_stages(version)
+    stage = attr(attrs, :stage)
+
+    cond do
+      stages == [] -> {:error, :no_start_stage}
+      Apiary.Stages.start_entry(workspace) -> {:ok, version, :run}
+      is_binary(stage) and stage in stages -> {:ok, version, {:at, stage}}
+      true -> {:error, :not_start_stage}
+    end
+  end
+
+  # The newest open comment on the change request, which goes with the work item as its
+  # comment, nil for none. Its record then counts as handled.
+  defp source_comment(row) do
+    {:ok,
+     Repo.one(
+       from f in Fact,
+         where: f.change_request_id == ^row.id and f.state == :open,
+         where: f.kind == "change.review_commented" and not is_nil(f.comment_text),
+         order_by: [desc: f.reported_at, desc: f.id],
+         limit: 1
+     )}
+  end
+
+  # A new work item of the change request, or the ended one back, with its event, its
+  # comment, its entry in the trail and its change description.
+  defp source_take_in(scope, workspace, ended, place, row, target, attrs, comment) do
+    now = DateTime.utc_now()
+    take_in = if ended, do: ended.take_in + 1, else: 1
+
+    fields = %{
+      connection_id: place.collection.connection_id,
+      adapter_id: row.adapter_id,
+      source_change_request_id: row.id,
+      url: row.url,
+      title: row.title,
+      collection_title: row.path || place.collection.title || row.collection,
+      target_collection_external_ref: target && target.collection_external_ref,
+      target_system: target && target.system,
+      target_path: target && target.path,
+      owner_id: scope.user.id,
+      first_instruction: instruction(attrs)
+    }
+
+    taken_in = [
+      state: :exploring,
+      taken_in_by_id: scope.user.id,
+      taken_in_at: now,
+      source_comment: comment && comment.comment_text,
+      source_comment_author: comment && comment.comment_author_name,
+      source_comment_at: comment && comment.reported_at
+    ]
+
+    with {:ok, work_item} <- write_source_item(ended, workspace, fields, taken_in, row),
+         :ok <-
+           event(work_item, :taken_in, scope, now, %{
+             "take_in" => take_in,
+             "before" => ended && before(ended)
+           }),
+         :ok <- handled(comment, now),
+         {:ok, _entry} <-
+           Audit.record(Repo, scope, :"work_item.take_in", work_item, audited(ended, take_in)),
+         {:ok, version, new} <- ChangeDescription.store(work_item) do
+      {:ok, {work_item, row, if(new, do: version)}}
+    end
+  end
+
+  defp write_source_item(nil, workspace, fields, taken_in, row) do
+    %WorkItem{organisation_id: workspace.organisation_id, workspace_id: workspace.id}
+    |> WorkItem.source_change_request_changeset(fields)
+    |> Ecto.Changeset.change(taken_in)
+    |> valid()
+    |> case do
+      {:ok, changeset} -> insert_source(changeset, workspace, row)
+      refused -> refused
+    end
+  end
+
+  # The take in again clears the stage that the take in before it started at.
+  defp write_source_item(%WorkItem{} = ended, _workspace, fields, taken_in, _row) do
+    ended
+    |> WorkItem.take_in_again_changeset(fields)
+    |> Ecto.Changeset.change(
+      taken_in ++
+        [closed_at: nil, closed_by_id: nil, start_stage_id: nil, start_reason: nil]
+    )
+    |> valid()
+    |> case do
+      {:ok, changeset} -> Repo.update(changeset)
+      refused -> refused
+    end
+  end
+
+  # The number is taken once the changeset holds. The row's lock keeps a second take in
+  # out; the unique index on the source is the backstop.
+  defp insert_source(changeset, workspace, row) do
+    changeset
+    |> Ecto.Changeset.put_change(:number, Number.next(workspace))
+    |> PublicId.Insert.insert()
+    |> case do
+      {:ok, work_item} ->
+        {:ok, work_item}
+
+      {:error, %Ecto.Changeset{errors: errors} = refused} ->
+        case errors[:source_change_request_id] do
+          {_message, opts} when is_list(opts) ->
+            if opts[:constraint] == :unique,
+              do: {:error, {:raced, row}},
+              else: {:error, refused}
+
+          nil ->
+            {:error, refused}
+        end
+    end
+  end
+
+  defp handled(nil, _now), do: :ok
+
+  defp handled(%Fact{id: id}, now) do
+    {1, _rows} = Repo.update_all(from(f in Fact, where: f.id == ^id), set: [handled_at: now])
+    :ok
+  end
+
+  defp audited(nil, 1), do: %{after: %{state: :exploring}, details: %{"take_in" => 1}}
+
+  defp audited(%WorkItem{state: state}, take_in),
+    do: %{
+      before: %{state: state},
+      after: %{state: :exploring},
+      details: %{"again" => true, "take_in" => take_in}
+    }
+
+  # The start, last: the start run of its process, or the stage the person picked
+  # (`Apiary.Stages.start_run/3`, `Apiary.Stages.start_at/4`).
+  defp started({:ok, {work_item, row, pushed}}, version, :run) do
+    case Apiary.Stages.start_run(work_item.id, work_item.take_in, version) do
+      {:ok, _run} -> {:ok, {Stages.at_row(Repo.get!(WorkItem, work_item.id)), row, pushed}}
+      {:error, :no_entry} -> {:error, :not_start_stage}
+      {:error, _refusal} = refused -> refused
+    end
+  end
+
+  defp started({:ok, {work_item, row, pushed}}, version, {:at, stage_id}) do
+    with {:ok, _started} <-
+           Apiary.Stages.start_at(work_item.id, work_item.take_in, version, stage_id),
+         do: {:ok, {Stages.at_row(Repo.get!(WorkItem, work_item.id)), row, pushed}}
+  end
+
+  defp started({:error, _refusal} = refused, _version, _start), do: refused
+
   ## Undo
 
   @doc false
@@ -830,23 +1250,39 @@ defmodule Apiary.WorkItems.Moves do
     before = before_of(held)
     {:ok, state} = State.next(:exploring, :undo, before && before.state)
 
+    # The undone take in's start at a later stage goes with it (`Apiary.Stages.start_at/4`).
+    unpicked = [start_stage_id: nil, start_reason: nil]
+
     changes =
-      case before do
-        %{state: :closed} ->
-          [state: state, closed_at: before.at, closed_by_id: before.by_id] ++
-            taken_in_fields(before) ++ stage_fields(before, held)
+      unpicked ++
+        case before do
+          %{state: :closed} ->
+            [state: state, closed_at: before.at, closed_by_id: before.by_id] ++
+              taken_in_fields(before) ++ stage_fields(before, held)
 
-        %{state: :undone} ->
-          [state: state] ++ taken_in_fields(before) ++ stage_fields(before, held)
+          %{state: :undone} ->
+            [state: state] ++ taken_in_fields(before) ++ stage_fields(before, held)
 
-        nil ->
-          [state: state]
-      end
+          nil ->
+            [state: state]
+        end
 
-    # A test work item has no adapter to tell.
-    tell_undone? = not held.test and (is_nil(before) or before.state == :undone)
+    # A test work item has no adapter to tell, and the take in of one from a change request
+    # told its adapter nothing.
+    tell_undone? =
+      not held.test and is_nil(held.source_change_request_id) and
+        (is_nil(before) or before.state == :undone)
 
     with {:ok, work_item} <- held |> Ecto.Changeset.change(changes) |> Repo.update(),
+         # The rows of its processes follow the place the undo puts back.
+         :ok <-
+           Stages.process_row!(
+             work_item,
+             work_item.stage_id && Processes.version_for(work_item)
+           ),
+         # A member's start of a process on the take in ends with it.
+         :ok <- Apiary.Facts.MemberStart.close([held.id], now),
+         unlinked = if(state == :undone, do: Matching.unlink(work_item), else: []),
          :ok <- Apiary.Artifacts.Handover.sync(work_item),
          :ok <- event(work_item, :undone, scope, now, %{"take_in" => work_item.take_in}),
          {:ok, _seq} <- feed_if(tell_undone?, work_item, "undone"),
@@ -857,7 +1293,7 @@ defmodule Apiary.WorkItems.Moves do
              after: %{state: state},
              details: %{"take_in" => work_item.take_in}
            }) do
-      {:ok, {work_item, told(work_item)}}
+      {:ok, {work_item, work_item |> told() |> Map.put(:unlinked, {unlinked, [work_item.id]})}}
     end
   end
 
@@ -956,7 +1392,7 @@ defmodule Apiary.WorkItems.Moves do
              :ok <- Stages.close_escalation(scope, held),
              {:ok, workspace_ids} <-
                WorkItems.close_locked([held], {:person, scope.user.id}, DateTime.utc_now()),
-             closed = Repo.get!(WorkItem, held.id),
+             closed = Stages.at_row(Repo.get!(WorkItem, held.id)),
              {:ok, _entry} <-
                Audit.record(Repo, scope, :"work_item.close", closed, %{
                  before: %{state: held.state},
@@ -1014,9 +1450,9 @@ defmodule Apiary.WorkItems.Moves do
     step(scope, :"work_item.answer", work_item, fn held, current, now ->
       current = Explore.member_view(current, held)
 
-      with :ok <- waiting(current, [:questions, :confirm], attempt),
+      with {:ok, current} <- answer_waiting(held, current, attempt),
            {:ok, count, given} when count > 0 <- keep_given(held, scope, current, answers, now) do
-        {:ok, Map.merge(answered(held, attempt, count), given), true}
+        {:ok, Map.merge(answered(held, attempt, count), given), {:rows, answer_rows(held, given)}}
       else
         # Each answer was the option of a run's decision again: nothing to send.
         {:ok, 0, _given} -> {:error, :not_waiting}
@@ -1103,8 +1539,9 @@ defmodule Apiary.WorkItems.Moves do
       with :ok <- waiting(current, [:questions, :confirm, :gate], attempt),
            {:ok, count, given} <- round_answers(held, scope, current, stage, answers, now),
            :ok <- no_answer_left(scope, held, count),
-           {:ok, id} <- round_comment(held, scope, stage, comment, now) do
-        round_data(held, attempt, count, given, id, stage)
+           {:ok, id} <- round_comment(held, scope, stage, comment, now),
+           {:ok, data, true} <- round_data(held, attempt, count, given, id, stage) do
+        {:ok, data, round_rows(held, count, given, id)}
       end
     end)
   end
@@ -1127,12 +1564,23 @@ defmodule Apiary.WorkItems.Moves do
   # runs of the round's stage: a decided question does not hold the stage back.
   defp round_answers(held, scope, %{status: status}, stage, answers, now)
        when status in [:questions, :confirm, :gate] and is_list(answers),
-       do: keep_by_id(held, scope, answers, now, round_runs(held, stage))
+       do: keep_by_id(held, scope, answers, now, answer_runs(held, stage))
 
   defp round_answers(_held, _scope, _current, _stage, _answers, _now),
     do: {:error, :not_waiting}
 
-  # The numbers of the registered runs of the take in at the round's stage `stage`.
+  # The rows whose next round a round runs: with answers, the row of each question
+  # answered (`answer_rows/2`) and, for a comment, the row the move is on; without, the
+  # row the move is on.
+  defp round_rows(_held, 0, _given, _id), do: true
+
+  defp round_rows(held, _count, given, id) do
+    rows = answer_rows(held, given)
+    {:rows, if(id, do: Enum.uniq([Stages.process_row(held) | rows]), else: rows)}
+  end
+
+  # The numbers of the registered runs of the take in at the round's stage `stage`, but
+  # those a member cancelled.
   defp round_runs(held, {stage_id, explore?}) do
     Repo.all(
       from r in Run,
@@ -1140,6 +1588,7 @@ defmodule Apiary.WorkItems.Moves do
         as: :dispatch,
         on: d.id == r.dispatch_run_id,
         where: d.work_item_id == ^held.id and d.take_in == ^held.take_in,
+        where: is_nil(r.cancel_requested_at),
         where: ^Explore.at_stage(stage_id, explore?),
         select: r.number
     )
@@ -1227,6 +1676,10 @@ defmodule Apiary.WorkItems.Moves do
     )
   end
 
+  defp queued(_held, false), do: {:ok, nil}
+  defp queued(held, true), do: next_run(held, true)
+  defp queued(held, {:rows, rows}), do: queue_rows(held, rows)
+
   # One move of what a member gives Explore, in one transaction under the work item's
   # lock, asked `action` (`hold_step/4`): `give` checks and writes, and returns the
   # event's data and whether the take in's next run is queued. Every move writes the entry
@@ -1239,7 +1692,7 @@ defmodule Apiary.WorkItems.Moves do
         with {:ok, held, current} <- hold_step(scope, action, work_item, now),
              {:ok, data, queue?} <- give.(held, current, now),
              :ok <- event(held, :answered, scope, now, data),
-             {:ok, _run} <- if(queue?, do: next_run(held, true), else: {:ok, nil}),
+             {:ok, _run} <- queued(held, queue?),
              {:ok, work_item} <- touch(held, now),
              {:ok, _entry} <-
                Audit.record(Repo, scope, :"work_item.answer", work_item, %{details: data}) do
@@ -1248,6 +1701,69 @@ defmodule Apiary.WorkItems.Moves do
       end)
 
     finish(result)
+  end
+
+  # Where an answer may be given: on the taken-in row, where its latest run, `attempt`,
+  # waits for answers or Confirm; on the row of another process (`Stages.process_row/1`),
+  # where its latest run (`row_attempt/2`) is `attempt` and the row waits for answers,
+  # whatever runs on the taken-in row.
+  defp answer_waiting(held, current, attempt) do
+    row = Stages.process_row(held)
+
+    cond do
+      is_nil(row) ->
+        with :ok <- waiting(current, [:questions, :confirm], attempt), do: {:ok, current}
+
+      row_attempt(held, row) != attempt ->
+        {:error, :stale}
+
+      held.stage_state == :waiting_answers ->
+        {:ok, %{current | status: :questions}}
+
+      true ->
+        {:error, :not_waiting}
+    end
+  end
+
+  # The attempt of the latest run of the process row `row` in the take in, else of the run
+  # whose session started it.
+  defp row_attempt(held, row) do
+    Repo.one(
+      from d in DispatchRun,
+        where: d.work_item_id == ^held.id and d.take_in == ^held.take_in,
+        where: d.work_item_process_id == ^row,
+        select: max(d.attempt)
+    ) ||
+      Repo.one(
+        from p in Apiary.WorkItems.WorkItemProcess,
+          join: d in DispatchRun,
+          on: d.id == p.start_run_id,
+          where: p.id == ^row,
+          select: d.attempt
+      )
+  end
+
+  # The process rows whose next round an answer runs: the row of each question it answered
+  # (`Stages.question_rows/2`, nil for the taken-in row), else the row the move is on.
+  defp answer_rows(held, %{"questions" => [_ | _] = ids}),
+    do: held |> Stages.question_rows(ids) |> Map.values() |> Enum.uniq()
+
+  defp answer_rows(held, _given), do: [Stages.process_row(held)]
+
+  # The next round of each row of `rows` (`next_run/2`), the taken-in row's first.
+  defp queue_rows(held, rows) do
+    taken_in = Stages.at_row(%{held | process_row_id: held.taken_in_work_item_process_id})
+
+    rows
+    |> Enum.sort_by(&is_binary/1)
+    |> Enum.reduce_while({:ok, nil}, fn row, _acc ->
+      at = if row, do: Stages.at_row(taken_in, row), else: taken_in
+
+      case next_run(at, true) do
+        {:ok, _run} = queued -> {:cont, queued}
+        refused -> {:halt, refused}
+      end
+    end)
   end
 
   # The data of an `:answered` event, and of its entry in the trail.
@@ -1261,15 +1777,16 @@ defmodule Apiary.WorkItems.Moves do
   # the proposal. `{:ok, count, data}`, `data` what the event adds: the ids of the
   # questions answered and the number of the version of the questions written, or the
   # review comment's id and `"comment"` true.
-  # The answers are checked against the runs of the take in at the current stage
-  # (`round_stage/2`), so an answer at a later stage leaves Explore's questions as they are.
+  # The answers are checked against the open questions that the runs of `answer_runs/2`
+  # asked: so an answer at a later stage leaves Explore's questions as they are, and one
+  # on the taken-in row's card may answer another process's questions too.
   defp keep_given(held, scope, %{status: :questions} = current, answers, now)
        when is_list(answers),
-       do: keep_by_id(held, scope, answers, now, round_runs(held, round_stage(held, current)))
+       do: keep_by_id(held, scope, answers, now, answer_runs(held, round_stage(held, current)))
 
   defp keep_given(held, scope, %{status: :questions} = current, answers, now) do
     with {:ok, document} <- questions(held),
-         open = open_at_stage(document, round_runs(held, round_stage(held, current))),
+         open = open_at_stage(held, document, answer_runs(held, round_stage(held, current))),
          questions = Enum.map(open, &Proposal.question/1),
          {:ok, checked} <- invalid(Proposal.check_answers(questions, answers)),
          given = Enum.map(checked, &option_note(&1, open)),
@@ -1295,7 +1812,7 @@ defmodule Apiary.WorkItems.Moves do
   defp keep_by_id(held, scope, answers, now, runs) do
     with {:ok, document} <- questions(held),
          {:ok, checked} <-
-           invalid(Proposal.check_answers_by_id(answerable(document, runs), answers)) do
+           invalid(Proposal.check_answers_by_id(answerable(held, document, runs), answers)) do
       given =
         Enum.reject(checked, fn {id, option, note} ->
           Questions.same_as_decision?(Questions.entry(document, id), option, note)
@@ -1350,15 +1867,51 @@ defmodule Apiary.WorkItems.Moves do
 
   # The open questions of the newest questions that the runs `runs` asked, in order
   # (`Apiary.Explore.Questions.open_in_take_in/2`): the questions a member may answer.
-  # One left open in an earlier take in, or by another stage's runs, is not among them.
-  defp open_at_stage(document, runs), do: Questions.open_in_take_in(document, runs)
+  # One left open in an earlier take in is not among them.
+  defp open_at_stage(held, document, runs),
+    do: row_only(held, Questions.open_in_take_in(document, runs))
+
+  # The numbers of the registered runs whose questions an answer may answer, Answer's and
+  # Run another round's alike: on the taken-in row, those of the take in at the round's
+  # stage `stage` (`round_stage/2`) and every run of another process's row; on another
+  # process's row, every run of the take in, of which `row_only/2` keeps that row's
+  # questions. A run a member cancelled is none of them.
+  defp answer_runs(held, stage) do
+    if Stages.process_row(held) do
+      Questions.counted_take_in_runs(held.id, held.take_in)
+    else
+      MapSet.union(round_runs(held, stage), side_runs(held))
+    end
+  end
+
+  # The numbers of the registered runs of the take in on the row of a process other than
+  # the taken-in one, but those a member cancelled.
+  defp side_runs(held) do
+    Repo.all(
+      from r in Run,
+        join: d in DispatchRun,
+        on: d.id == r.dispatch_run_id,
+        where: d.work_item_id == ^held.id and d.take_in == ^held.take_in,
+        where: not is_nil(d.work_item_process_id) and is_nil(r.cancel_requested_at),
+        select: r.number
+    )
+    |> MapSet.new()
+  end
+
+  # `questions`, or on the row of another process only that row's.
+  defp row_only(held, questions) do
+    if Stages.process_row(held), do: Stages.row_questions(held, questions), else: questions
+  end
 
   # The questions an answer by id is checked against: the questions of the document, with
   # each open or decided question that no run of `runs` asked, one of an earlier take in
   # or of another stage's runs, as one that is not open. An answer to such a question
   # returns `{:error, {:invalid, %{id => :not_open}}}`, as for a question that is not open.
-  defp answerable(document, runs) do
-    ids = document |> Questions.answerable_in_take_in(runs) |> MapSet.new(& &1["id"])
+  defp answerable(held, document, runs) do
+    ids =
+      held
+      |> row_only(Questions.answerable_in_take_in(document, runs))
+      |> MapSet.new(& &1["id"])
 
     Enum.map(document["questions"], fn
       %{"state" => state, "id" => id} = question when state in ["open", "decided"] ->
@@ -1678,9 +2231,11 @@ defmodule Apiary.WorkItems.Moves do
     do: %{work_items: [{work_item.workspace_id, work_item.public_id}], tickets: []}
 
   # `work_item` held as `hold/3` holds it, live, of the take in the page read, with where
-  # Explore stands for it at `now`, read under its lock.
+  # Explore stands for it at `now`, read under its lock. A `work_item` at the row of a
+  # process other than the taken-in one is held at that row (`Stages.process_row/1`).
   defp hold_step(scope, action, %WorkItem{take_in: take_in} = work_item, now) do
     with {:ok, held} <- hold(scope, action, work_item),
+         held = Stages.at_row(held, Stages.process_row(work_item)),
          :ok <- live(held) do
       if held.take_in == take_in,
         do: {:ok, held, Explore.current(held, now)},
@@ -1818,7 +2373,7 @@ defmodule Apiary.WorkItems.Moves do
             w.external_ref == ^item.external_ref
 
     query = if lock?, do: lock(query, "FOR UPDATE"), else: query
-    Repo.one(query)
+    Stages.at_row(Repo.one(query))
   end
 
   # No work item of the ticket yet; else `{:taken, work_item}`, as the person sees it
@@ -1960,7 +2515,7 @@ defmodule Apiary.WorkItems.Moves do
             w.workspace_id == ^workspace_id
 
     query = if lock?, do: lock(query, "FOR UPDATE"), else: query
-    Repo.one(query)
+    Stages.at_row(Repo.one(query))
   end
 
   defp live(%WorkItem{state: state}),
@@ -2052,8 +2607,9 @@ defmodule Apiary.WorkItems.Moves do
   ## Telling
 
   # The workspaces to tell of a change to `work_item`: the one it is in, and each whose
-  # Backlog shows its ticket's live record. A test work item has no ticket.
-  defp told(%WorkItem{test: true} = work_item),
+  # Backlog shows its ticket's live record. A test work item has no ticket, nor has one
+  # taken in from a change request.
+  defp told(%WorkItem{external_ref: nil} = work_item),
     do: %{work_items: [{work_item.workspace_id, work_item.public_id}], tickets: []}
 
   defp told(%WorkItem{} = work_item) do
@@ -2103,6 +2659,9 @@ defmodule Apiary.WorkItems.Moves do
     for {workspace_id, ids} <- group(told.tickets) do
       Phoenix.PubSub.broadcast(Apiary.PubSub, Topic.topic(workspace_id), {:tickets_changed, ids})
     end
+
+    with %{unlinked: {[_ | _] = rows, work_item_ids}} <- told,
+         do: ChangeRequests.broadcast(rows, work_item_ids)
 
     Dispatches.broadcast(Map.get(told, :queues, []))
   end

@@ -275,7 +275,11 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
                  has_element?(view, "#run-#{second_run.public_id} .q-st-queued")
              end)
 
-      assert {:ok, _undone} = Apiary.WorkItems.undo(scope, Repo.get!(WorkItem, second_item.id))
+      assert {:ok, _undone} =
+               Apiary.WorkItems.undo(
+                 scope,
+                 Apiary.Stages.at_row(Repo.get!(WorkItem, second_item.id))
+               )
 
       assert eventually(fn ->
                has_element?(view, "#run-#{second_run.public_id} .q-st-cancelled")
@@ -409,7 +413,13 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       scope: scope
     } do
       {work_item, queued} = queue!(scope)
-      assert {:ok, _undone} = Apiary.WorkItems.undo(scope, Repo.get!(WorkItem, work_item.id))
+
+      assert {:ok, _undone} =
+               Apiary.WorkItems.undo(
+                 scope,
+                 Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+               )
+
       run = record(queued)
       assert run.state == "cancelled"
 
@@ -435,18 +445,19 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
              end)
     end
 
-    test "says a run waits for the running run of its work item, and updates when it ends",
+    test "says a run waits for the running run that writes its place, and updates when it ends",
          %{conn: conn, scope: scope, key: key} do
       {work_item, first} = queue!(scope)
+      Apiary.DispatchedRunsFixtures.walk_resolved!(first, access_level: :write)
       handed = Apiary.DispatchedRunsFixtures.handed_over(scope, key, first, %{})
 
       {:ok, second} = Repo.transact(fn -> Dispatches.queue(work_item, 2) end)
-      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+      Apiary.DispatchedRunsFixtures.walk_resolved!(second, access_level: :write)
 
       view = open(conn, workspace_path(scope, "/runs/#{record(second).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for run ##{record(first).number} of this work item to end."
+               "Waiting for run ##{record(first).number} to end."
 
       # The running run is lost at its backstop: it ends, and the queue tells the page.
       lost_at = DateTime.add(handed.run.backstop_at, 1, :microsecond)

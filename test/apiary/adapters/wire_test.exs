@@ -968,6 +968,10 @@ defmodule Apiary.Adapters.WireTest do
                name
       end
 
+      for name <- ~w(256 empty line-feed nul) do
+        assert listing("invalid/source-collections-default-ref-#{name}.json") == :error, name
+      end
+
       assert listing("invalid/source-collections-without-grant-ref.json") == :error
 
       assert source_disconnect("invalid/sources-disconnect-without-connection-id.json") == :error
@@ -1014,6 +1018,30 @@ defmodule Apiary.Adapters.WireTest do
       end
 
       for ref <- ["", String.duplicate("😀", 201), "a\u0000b", nil, 7, ["env"], %{}] do
+        assert Wire.listing(with_ref.(ref)) == :error, inspect(ref)
+      end
+    end
+
+    test "a collection's default_ref is read as given, and is nil when absent" do
+      assert {:ok,
+              %{
+                collections: [
+                  %{ref: "C_2001", default_ref: "main"},
+                  %{ref: "C_2002", default_ref: nil}
+                ]
+              }} = listing("source-collections/code-host-default-ref.json")
+
+      {:ok, body} = Wire.decode(fixture("source-collections/code-host-default-ref.json"))
+      [first | rest] = body["collections"]
+      with_ref = &Map.put(body, "collections", [Map.put(first, "default_ref", &1) | rest])
+
+      # 1 to 255 code points, with the rule of a write_path: a string, never null.
+      for ref <- ["m", " ", String.duplicate("😀", 255), "a‌b"] do
+        assert {:ok, %{collections: [%{default_ref: ^ref} | _]}} = Wire.listing(with_ref.(ref))
+      end
+
+      for ref <-
+            ["", String.duplicate("m", 256), "a\u0085b", "a\u2028b", "a\u200Eb", nil, 7, %{}] do
         assert Wire.listing(with_ref.(ref)) == :error, inspect(ref)
       end
     end

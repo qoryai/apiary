@@ -1,7 +1,7 @@
 {
   "next": "session",
   "session": 3,
-  "workflow": "review-changes",
+  "workflow": "review-implementation",
   "model_choice": {
     "runtime": "codex"
   },

@@ -179,6 +179,11 @@ defmodule Apiary.Artifacts.TemplateTypes do
         do: {:not_listed, name, type}
   end
 
+  # The stages of a v1 process, or of each process of a v2 one; none for a shape the
+  # schema of the file refuses.
+  defp stages(%{"processes" => processes}) when is_list(processes),
+    do: Enum.flat_map(processes, &stages/1)
+
   defp stages(%{"stages" => stages}) when is_list(stages), do: stages
   defp stages(_process), do: []
 

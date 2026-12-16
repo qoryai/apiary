@@ -30,6 +30,7 @@
       ],
       "workflows": {
         "hello": {
+          "name": "Hello",
           "access": "read",
           "plan": "build-plan"
         }

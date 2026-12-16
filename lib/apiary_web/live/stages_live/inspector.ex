@@ -25,11 +25,12 @@ defmodule ApiaryWeb.StagesLive.Inspector do
 
   import ApiaryWeb.PolicyComponents, only: [sect: 1]
 
+  alias Apiary.Artifacts.Type
   alias Apiary.Stages
   alias Apiary.Stages.Runner
   alias Apiary.TimeLimits
   alias ApiaryWeb.{MachineTypeWords, ModelTiers}
-  alias ApiaryWeb.StagesLive.{ModelPart, Words}
+  alias ApiaryWeb.StagesLive.{Draft, ModelPart, Words}
 
   # A stage's alert lines: each workflow it runs that the harness does not list, in the
   # words for `harness` and for whether the reader may edit, `may`
@@ -49,6 +50,130 @@ defmodule ApiaryWeb.StagesLive.Inspector do
       gettext(
         "Workflows that pick no machine type run on this one. The people who run this Qory Apiary add machine types."
       )
+
+  attr :process, :map, required: true, doc: "the selected process of a v2 document"
+  attr :declared, :list, default: [], doc: "the workflows offered"
+  attr :names, :map, default: %{}, doc: "a workflow's id to the name its stack declares"
+  attr :labels, :map, default: %{}, doc: "an event kind to the label its integration gives it"
+
+  attr :limit_refused, :boolean,
+    default: false,
+    doc: "whether the last round limit sent was refused, which the field says"
+
+  attr :limit_resets, :integer, default: 0, doc: "how many round limits the page refused"
+
+  @doc false
+  # process_panel/1 is the panel of a lane selected on the canvas, a process other than the
+  # take-in process, for whoever may edit the process: Starts (none, new feedback, or an
+  # event the integrations label but those that start no run), "From the … menu", the
+  # workflow of its one step where it has one
+  # (`ApiaryWeb.StagesLive.Draft.step_workflow/1`), and the rounds before a member is
+  # asked. Each change is sent as "change_process".
+  def process_panel(assigns) do
+    process = assigns.process
+    start = process["start"] || %{}
+
+    step =
+      case Draft.step_workflow(process) do
+        {:ok, workflow} -> {:ok, workflow}
+        :error -> nil
+      end
+
+    assigns =
+      assign(assigns,
+        start: start["event"] || (start["feedback"] == "new" && Draft.feedback()) || "",
+        member: start["member"] == true,
+        starts: process_starts(start, assigns.labels),
+        step: step,
+        limit: process["round_limit"] || Draft.round_limit()
+      )
+
+    ~H"""
+    <section id="process-panel" aria-labelledby="process-panel-title" class="grid gap-4">
+      <h2 id="process-panel-title" class="min-w-0 break-words text-[15px]/6 font-semibold">
+        {gettext("Edit %{process}", process: @process["name"])}
+      </h2>
+      <.form
+        for={%{}}
+        as={:process}
+        id="process-form"
+        phx-change="change_process"
+        novalidate
+        class="grid gap-4"
+      >
+        <input type="hidden" name="process[id]" value={@process["id"]} />
+        <div class="grid gap-2">
+          <.input
+            id="process-when"
+            name="process[when]"
+            type="select"
+            label={gettext("Starts")}
+            value={@start}
+            options={@starts}
+          />
+          <.input
+            id="process-member"
+            name="process[member]"
+            type="checkbox"
+            label={Words.member_start()}
+            checked={@member}
+          />
+        </div>
+        <.input
+          :if={@step}
+          id="process-workflow"
+          name="process[workflow]"
+          type="select"
+          label={gettext("Workflow")}
+          value={elem(@step, 1) || ""}
+          options={step_options(@declared, elem(@step, 1), @names)}
+        />
+        <.input
+          id={"process-round-limit-#{@limit_resets}"}
+          name="process[round_limit]"
+          type="number"
+          min="1"
+          max="10"
+          value={@limit}
+          label={gettext("Rounds before a member is asked")}
+          errors={if @limit_refused, do: [gettext("Choose 1 to 10 rounds.")], else: []}
+          phx-debounce="blur"
+          class="w-20"
+        />
+      </.form>
+    </section>
+    """
+  end
+
+  # The choices of "Starts": none, new feedback, then each kind the integrations label but
+  # those that start no run, by label, and the process's own kind where none labels it.
+  defp process_starts(start, labels) do
+    kinds =
+      labels
+      |> Enum.reject(fn {kind, _label} -> kind in Apiary.Processes.not_startable() end)
+      |> Enum.sort_by(fn {_kind, label} -> label end)
+
+    own =
+      case start do
+        %{"event" => kind} -> [{kind, kind}]
+        _none -> []
+      end
+
+    events =
+      (kinds ++ own)
+      |> Enum.uniq_by(fn {kind, _words} -> kind end)
+      |> Enum.map(fn {kind, words} -> {words, kind} end)
+
+    [{"", ""}, {Words.feedback_start(), Draft.feedback()} | events]
+  end
+
+  # The choices of a step's "Workflow": "No workflow", then each workflow offered by name,
+  # and the step's own where the harness does not offer it.
+  defp step_options(declared, workflow, names) do
+    listed = declared |> Enum.uniq() |> Enum.sort()
+    ids = if workflow in [nil | listed], do: listed, else: listed ++ [workflow]
+    [{gettext("No workflow"), ""} | for(id <- ids, do: {Stages.workflow_name(names, id), id})]
+  end
 
   attr :stage, :map, required: true
   attr :may, :boolean, required: true, doc: "whether the person may edit the process"
@@ -1338,6 +1463,11 @@ defmodule ApiaryWeb.StagesLive.Inspector do
     if workflow in [nil, ""], do: [{"", ""} | options], else: options
   end
 
+  # The types that a stage may have as an input, or as an output: not one that Qory Apiary
+  # alone writes.
+  defp offered(types, "inputs"), do: Enum.map(types, & &1.name)
+  defp offered(types, "outputs"), do: offered(types, "inputs") -- Type.input_only()
+
   attr :key, :string, required: true
   attr :stage, :map, required: true
   attr :types, :list, required: true
@@ -1379,7 +1509,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
               type="select"
               value={item["type"]}
               aria-label={gettext("Type")}
-              options={Enum.uniq(Enum.map(@types, & &1.name) ++ [item["type"]])}
+              options={Enum.uniq(offered(@types, @key) ++ [item["type"]])}
               class="w-full"
               disabled={not @may}
             />

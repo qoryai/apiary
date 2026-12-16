@@ -44,7 +44,9 @@ defmodule Apiary.WorkItems.TakenInCommentTest do
 
     refute WorkItems.taken_in_comment?(scope, again)
 
-    {:ok, _undone} = WorkItems.undo(scope, Repo.get!(WorkItem, work_item.id))
+    {:ok, _undone} =
+      WorkItems.undo(scope, Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)))
+
     {:ok, third} = WorkItems.take_in_again(scope, id, %{comment: "Second look."})
     assert WorkItems.taken_in_comment?(scope, third)
 

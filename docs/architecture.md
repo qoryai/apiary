@@ -64,6 +64,85 @@ beside it:
 - `Apiary.Targets`: the workspace's targets as the pages read them, the index in one query
   bounded by fourteen days and a target's page, and the targets a person pinned
   (`target_pins`), their reading preference, which leaves no audit entry.
+- `Apiary.Facts`: what an adapter reports with `POST /v1/work-item-events`, of the
+  feature `factory`. Two tables keep it. `nodes.event_kinds` has the kinds of event that an
+  adapter's description lists, stored at each start of the adapter. `work_item_facts` has
+  one row for each subject, kind and key: the subject is a change request
+  (`change_requests`), a work item, or one of the adapter's collections, and the row
+  has the state, `open` or `cleared`, the adapter's line, the event's time and, for a
+  comment on a change request, the comment. A row is deleted with its subject.
+  `Apiary.Facts.Starter` starts a run of the process that starts on a fact, when the event
+  opens it and when a run ends, inside the transaction that stores the event or the end.
+  Its locks come in this order: the work item, its change requests and their links, the
+  change feed, then the workspace's counter of run numbers. A `change.base_failed` that
+  clears starts a run for each work item with a change request in its collection: it
+  holds the collection's record, then every such work item, in one query by id, before
+  the counter. `Apiary.Facts.Base` says
+  whether a work item's base is red, an open `change.base_failed` on the collection of
+  its change request, and which waiting runs a claim passes over meanwhile.
+  `Apiary.Facts.Reader` reads the open records for a run: those of the work item's change
+  requests that a run opened, and, in a run that names a seen change request
+  (`dispatch_runs.named_change_request_id`), those of that change request, which the base
+  hold covers too. No start reads the records of a seen change request.
+  [contract-assumptions.md](contract-assumptions.md), An adapter's work item events, has
+  the answers.
+- `Apiary.ChangeRequests`: the change requests that Qory Apiary keeps, of the feature
+  `factory`, one row each in `change_requests`. `origin` is `run` for a change request
+  that a run opened: the row has the run's work item and that work item's workspace, and
+  each version sent for it points to the row. `origin` is `seen` for one that no run
+  opened and an adapter reported: the row has no work item and no workspace, and has
+  the ref, the url, the title, the kind, the linked addresses, the addresses in its text
+  and the texts that the adapter reported last, with the time of that report. A record of
+  a seen change request in `work_item_facts` has no work item and no workspace either,
+  so no read of a work item's records finds it. `change_request_links` has one row for
+  each work item linked to a change request, with the evidence (`member`, `recorded`,
+  `address` or `key`) and, once a member removed the link, `removed_at`; the run that
+  opened a change request links its work item through `change_requests.work_item_id`,
+  with no row there. A work item taken in from a change request, with no ticket, has it in
+  `work_items.source_change_request_id`: a change request is the source of one work item,
+  also once that work item is undone or closed. A link moves with its work item to another workspace and is deleted
+  with its work item or its change request. A workspace has a collection when the live
+  collection is linked to it, or when the workspace has a target with the collection's
+  adapter and ref (`collections_of/1`, `workspaces_of/1`);
+  `open_in_workspace_query/1` is the open change requests of those collections, and
+  `work_items_of/2` the work items of each. `finish/3` and `reopen/1` hold a run's work
+  item, and for a seen row the row. When a run's change request gets an address with a ref
+  that a seen row of the organisation has, the seen row is folded into the run's row
+  (`addressed/2`): the run's row takes what the adapter reported, the more final state of
+  the two, and the seen row's records and links, and the seen row is deleted. A run of the
+  queue that names the seen row names the run's row, which its claim refuses. A work item
+  of the run that was taken in from the seen row has the run's row as its source. A run's
+  change request whose ref another run's row has, or a seen row that another work item was
+  taken in from, keeps no address.
+  `Apiary.ChangeRequests.Seen` keeps what an adapter reports with `POST /v1/changes-seen`:
+  it writes each change request, a run's row or a seen one, unless the row has a newer
+  report, and `change_requests.write_path` has the path where a run writes to update it.
+  `Apiary.Dispatches.WritableChanges` reads it at the claim of a run that names the
+  change request (`dispatch_runs.named_change_request_id`, which a member's act sets; a
+  fold moves it to a row that the claim refuses), and of every run whose work item was
+  taken in from it (`work_items.source_change_request_id`), for the run's documents and
+  its credentials.
+  `base_ref`, `author_name`, `created_at`, `body` and `body_format` are the ref it merges
+  into, who opened it and when, and its text. A query has `body` only where it selects it.
+  `change_request_listings` has one row for each listing that an adapter sends in parts,
+  deleted a day after its first part.
+  [contract-assumptions.md](contract-assumptions.md), The change requests an adapter
+  reports, has the answers.
+  `Apiary.ChangeRequests.Matching` makes the links from what the adapters reported, by
+  the integrations contract's rules, and `Apiary.ChangeRequests.KeyMatch` finds a
+  ticket's key in a change request's title and texts. A change request's links are
+  compared with the evidence again after an adapter's report of it, after a
+  `ticket.change_linked` event with its address, after a take in and a take in
+  again of a ticket that it may name, and after a fold. Each of these runs once the
+  change has committed, in a separate transaction that locks the work items, then the
+  change request. An undo that leaves a work item undone removes its links. When a link
+  changes, the workspaces of the collection and of the linked work items get
+  `{:change_requests_changed, [public id]}` on the topic `change_requests:<workspace id>`
+  (`subscribe/1`), and so they do when a work item event changes a change request's record
+  and when an adapter's reply changes its address.
+  `Apiary.ChangeRequests.Links` has a member's acts on a work item's page: a link by the
+  change request's address, and the removal of a link. `Apiary.ChangeRequests.Page` reads a
+  workspace's Change requests page, and the Take in page of one on it.
 - `Apiary.Contract`: the signature of a signed GET, pure functions with no database.
 - `Apiary.Edition`: the edition this build is, asked at the few places where an edition
   may add to the core or narrow it (An edition's part, below). `Apiary.Edition.Core` is

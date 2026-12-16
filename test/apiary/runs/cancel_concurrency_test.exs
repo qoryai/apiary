@@ -61,7 +61,7 @@ defmodule Apiary.Runs.CancelConcurrencyTest do
       scope: scope,
       run: run,
       dispatch_run: dispatch_run,
-      work_item: Repo.get!(WorkItem, dispatch_run.work_item_id)
+      work_item: Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
     }
   end
 

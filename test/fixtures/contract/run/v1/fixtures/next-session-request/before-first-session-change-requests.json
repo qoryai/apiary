@@ -1,0 +1,16 @@
+{
+  "session": 0,
+  "state": null,
+  "reason": null,
+  "change_requests": [
+    {
+      "name": "r-1001-34-5d41402a",
+      "base": "merged"
+    },
+    {
+      "name": "r-1001-35-7c6a180b",
+      "base": "current"
+    }
+  ],
+  "must_understand": ["/change_requests"]
+}

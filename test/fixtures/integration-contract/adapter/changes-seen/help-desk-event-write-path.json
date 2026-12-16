@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "time": "2026-12-08T09:00:00Z",
+  "collection_ref": "HELP",
+  "changes": [
+    {
+      "ref": "7731-1",
+      "url": "https://help.example.com/cases/7731/replies/1",
+      "change_kind": "reply",
+      "title": "Reply to the delivery question",
+      "links": [],
+      "urls": [],
+      "texts": [
+        "CASE-00042"
+      ],
+      "write_path": "draft-7731-1"
+    }
+  ]
+}

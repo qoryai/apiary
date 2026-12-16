@@ -427,7 +427,9 @@ defmodule Apiary.Dispatches.PauseTest do
 
     assert %Run{state: "completed"} = Repo.get!(Run, run.id)
     assert runs_of(work_item.id) == [{1, :ended, :run_ended}]
-    assert %WorkItem{stage_state: :waiting_answers} = Repo.get!(WorkItem, work_item.id)
+
+    assert %WorkItem{stage_state: :waiting_answers} =
+             Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   @tag needs: [:factory, :secrets, :workflow_model]
@@ -447,7 +449,9 @@ defmodule Apiary.Dispatches.PauseTest do
 
     assert %Run{state: "completed"} = Repo.get!(Run, run.id)
     assert runs_of(work_item.id) == [{1, :ended, :run_ended}]
-    assert %WorkItem{stage_state: :at_gate} = Repo.get!(WorkItem, work_item.id)
+
+    assert %WorkItem{stage_state: :at_gate} =
+             Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   test "a proposal of an earlier run alone leaves the run paused", ctx do
@@ -489,7 +493,7 @@ defmodule Apiary.Dispatches.PauseTest do
       ])
     )
 
-    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
     {version, _document} = Apiary.Explore.Questions.newest(work_item)
     [file] = version.files
 
@@ -507,12 +511,13 @@ defmodule Apiary.Dispatches.PauseTest do
 
     assert %Run{state: "paused"} = Repo.get!(Run, run.id)
     assert %DispatchRun{result_outcome: nil} = Repo.get!(DispatchRun, dispatch_run.id)
-    refute log =~ "run outcome not stored"
+    # Another test's run may log the warning at the same time.
+    refute log =~ ~r/run outcome not stored.* dispatch_run=#{dispatch_run.id}/
   end
 
   test "the continuation's input counts the paused run once: attempt 1", ctx do
     %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
-    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
     target = WorkItem.target(work_item)
 
     attempt = fn queued ->
@@ -766,8 +771,16 @@ defmodule Apiary.Dispatches.PauseTest do
       assert run.provider_connection_id == ctx.provider.id
 
       # The paused run pushed a commit and kept a transcript of its session.
-      work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
-      commit = %{system: "forge", path: "acme/shop", commit: String.duplicate("a1", 20)}
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
+
+      commit = %{
+        system: "forge",
+        path: "acme/shop",
+        collection: "R_1001",
+        write_path: "qory/" <> work_item.public_id,
+        commit: String.duplicate("a1", 20)
+      }
+
       :ok = Apiary.Runs.PushedCommit.record(work_item, run, [commit])
       event_fixture(run, 3, "session.transcript", chunk(0, "{\"a\":1}\n"))
       exit!(run, @paused)

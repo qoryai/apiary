@@ -50,7 +50,7 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
     assert %Run{state: "failed", reason: "harness_unresolved"} =
              Repo.get_by!(Run, dispatch_run_id: id)
 
-    assert StopCause.text(run, Repo.get!(WorkItem, work_item.id)) == words
+    assert StopCause.text(run, Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))) == words
   end
 
   @tag with_features: Apiary.Features.all() -- [:workflow_model]
@@ -87,12 +87,12 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
       set: [state: :ended, end_cause: :lost, of: 3]
     )
 
-    Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-      set: [stage_id: nil, stage_state: nil]
-    )
+    Apiary.StagesFixtures.place_row!(work_item.id, stage_id: nil, stage_state: nil)
 
     {:ok, next} =
-      Repo.transact(fn -> Dispatches.queue_next(Repo.get!(WorkItem, work_item.id), 1) end)
+      Repo.transact(fn ->
+        Dispatches.queue_next(Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)), 1)
+      end)
 
     assert next.stage_id == nil
 
@@ -137,7 +137,9 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
        %{scope: scope} do
     work_item = work_item_fixture(scope)
     first = queue!(work_item)
-    assert %WorkItem{stage_state: :running} = Repo.get!(WorkItem, work_item.id)
+
+    assert %WorkItem{stage_state: :running} =
+             Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
     # The first run ended lost, with no stage, as a run queued before the workflow model
     # was on, and no stack has a workflow.
@@ -179,7 +181,8 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
                  select: r.id
              )
 
-    assert %WorkItem{stage_state: :escalated} = Repo.get!(WorkItem, work_item.id)
+    assert %WorkItem{stage_state: :escalated} =
+             Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
     assert %Apiary.Stages.Escalation{cause: :run_stopped, points: [%{"text" => ^words}]} =
              Repo.get_by!(Apiary.Stages.Escalation, work_item_id: work_item.id)
@@ -222,7 +225,9 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
 
     :ok = Phoenix.PubSub.subscribe(Apiary.PubSub, WorkItems.topic(work_item.workspace_id))
     answers = %{"1" => "The small one.", "2" => "The spring sale."}
-    {:ok, _} = WorkItems.answer(scope, Repo.get!(WorkItem, work_item.id), 1, answers)
+
+    {:ok, _} =
+      WorkItems.answer(scope, Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)), 1, answers)
 
     # The answer sends the work item's public id on the work items topic.
     public_id = work_item.public_id
@@ -265,16 +270,15 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
       ]
     )
 
-    Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-      set: [stage_id: nil, stage_state: nil]
-    )
+    Apiary.StagesFixtures.place_row!(work_item.id, stage_id: nil, stage_state: nil)
 
     Repo.delete_all(
       from s in Stacks.Stack,
         where: s.workspace_id == ^scope.workspace.id and not is_nil(s.workflow)
     )
 
-    {:ok, _closed} = WorkItems.close(scope, Repo.get!(WorkItem, work_item.id))
+    {:ok, _closed} =
+      WorkItems.close(scope, Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)))
 
     {:ok, _again} =
       WorkItems.take_in_again(scope, ticket.public_id, %{owner_id: scope.user.id})
@@ -285,7 +289,7 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
     assert is_binary(workflow)
 
     assert %WorkItem{stage_id: ^first, stage_state: :running, take_in: 2} =
-             Repo.get!(WorkItem, work_item.id)
+             Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
     run =
       Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item.id and r.take_in == 2)

@@ -196,6 +196,25 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert count(html, "#work-item-head-copy") == 1
     end
 
+    test "a started process is off: Queued, Starts next., or no hint while it runs" do
+      starts = [
+        %{id: "a", name: "resolve-conflicts", open: :queued},
+        %{id: "b", name: "fix-checks", open: :next},
+        %{id: "c", name: "triage-review", open: :running},
+        %{id: "d", name: "review-changes", open: nil}
+      ]
+
+      html = header(work_item(), starts: starts, seen: "build")
+      assert text(html, "#work-item-head-start-a") =~ "Queued"
+      assert text(html, "#work-item-head-start-b") =~ "Starts next."
+      assert text(html, "#work-item-head-start-c") == "Run triage-review"
+      assert text(html, "#work-item-head-start-d") == "Run review-changes"
+      assert count(html, "#work-item-head-start-a[disabled]") == 1
+      assert count(html, "#work-item-head-start-b[disabled]") == 1
+      assert count(html, "#work-item-head-start-c[disabled]") == 1
+      assert count(html, "#work-item-head-start-d[disabled]") == 0
+    end
+
     test "an ended work item has no More" do
       for status <- [:closed, :undone] do
         html = header(work_item(%{status: status, ended_by: @priya, ended_at: ago(60)}))
@@ -840,6 +859,35 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       refute html =~ "Check the rounding in the basket"
       assert text(html, "#work-item-details-runs") == "Attempt 1 (Run 14) · 1 run, ended"
       assert attr(html, "#work-item-details-runs a", "href") == ["/8wonders/main/runs/14"]
+    end
+
+    test "its change requests, after its ticket; none for a test work item" do
+      groups = [
+        %{
+          heading: "example/shop",
+          lines: [
+            %{
+              id: "cr_0000000000000001",
+              ref: "#31",
+              url: "https://code.example.com/example/shop/pull/31",
+              state: :open,
+              checks: nil,
+              behind: false
+            }
+          ]
+        }
+      ]
+
+      html = details(work_item(), change_requests: groups)
+
+      assert texts(html, "dt") ==
+               ["Owner", "Ticket", "Change requests", "Collection", "Taken in", "Runs"]
+
+      assert text(html, "#work-item-details-change-requests .q-cr-place") == "example/shop"
+      assert text(html, "#work-item-details-change-requests a bdi") == "#31"
+
+      html = details(work_item(%{test: true}), change_requests: groups)
+      refute "Change requests" in texts(html, "dt")
     end
 
     test "another owner; taken in by the reader; no instruction; runs, one running" do

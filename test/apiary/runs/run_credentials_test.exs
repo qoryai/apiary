@@ -837,7 +837,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
         assert {:ok, %RunCredential{name: "work-1", purpose: :work, access: :read} = work} =
                  RunCredentials.form_work(queued, work_item, @target, level)
 
-        push = RunCredentials.push_from(work, level, work_item)
+        push = RunCredentials.push_from(work, level, paths(work_item))
 
         if level == :write,
           do: assert(%RunCredential{name: "push-1", purpose: :push, access: :write} = push),
@@ -1214,6 +1214,15 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
     defp branch(%WorkItem{public_id: public_id}), do: "refs/heads/qory/" <> public_id
 
+    # The paths a run of `work_item` may push in a software workspace: those of its
+    # `write_place` (`Apiary.Lingo.Domain.write_paths/2`); nil for no work item.
+    defp paths(nil), do: nil
+
+    defp paths(%WorkItem{public_id: public_id}) do
+      place = Apiary.Lingo.Domain.write_place(nil, public_id, "R_1")
+      Apiary.Lingo.Domain.write_paths(nil, place.ref)
+    end
+
     # The run configuration with the entries of the claimed run `run`, as it is sent.
     defp document(run) do
       entries =
@@ -1316,7 +1325,9 @@ defmodule Apiary.Runs.RunCredentialsTest do
           assert {:ok, %RunCredential{} = work} =
                    RunCredentials.form_work(queued, work_item, @target, :write)
 
-          assert %RunCredential{apply: apply} = RunCredentials.push_from(work, :write, work_item)
+          assert %RunCredential{apply: apply} =
+                   RunCredentials.push_from(work, :write, paths(work_item))
+
           apply |> Enum.map(& &1["push_refs"]) |> Enum.uniq()
         end
       end
@@ -1340,7 +1351,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
         assert length(apply) == 2
         refute Enum.any?(apply, &Map.has_key?(&1, "push_refs")), inspect(level)
 
-        push = RunCredentials.push_from(work, level, work_item)
+        push = RunCredentials.push_from(work, level, paths(work_item))
 
         if level == :write do
           assert Enum.map(push.apply, & &1["push_refs"]) == [
@@ -1380,7 +1391,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
              ) == {:end, :write_without_work_item}
 
       # No work entry, so no push entry.
-      assert RunCredentials.push_from(nil, :write, work_item) == nil
+      assert RunCredentials.push_from(nil, :write, paths(work_item)) == nil
     end
 
     test "a read or write-no-push run with no work item has a read entry and no push entry",
@@ -1394,11 +1405,11 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
         assert length(apply) == 2
         refute Enum.any?(apply, &Map.has_key?(&1, "push_refs"))
-        assert RunCredentials.push_from(work, level, nil) == nil
+        assert RunCredentials.push_from(work, level, paths(nil)) == nil
       end
     end
 
-    test "the branch of a work item is the fixed string refs/heads/qory/<public id>", ctx do
+    test "the branch of a work item is the software type's refs/heads/qory/<public id>", ctx do
       {work_item, queued} = queued!(ctx)
       collection = RunCredentials.work_collection(queued, work_item, @target)
       pinned = %{work_item | public_id: "wi_01HZX"}
@@ -1407,7 +1418,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
                RunCredentials.work_from(queued, pinned, collection, @target, :write)
 
       assert %RunCredential{name: "push-1", purpose: :push, access: :write, apply: apply} =
-               RunCredentials.push_from(work, :write, pinned)
+               RunCredentials.push_from(work, :write, paths(pinned))
 
       assert Enum.map(apply, & &1["push_refs"]) == [
                ["refs/heads/qory/wi_01HZX"],
@@ -1442,8 +1453,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
   end
 
   describe "the table" do
-    test "keeps a row in its run's organisation and workspace, one work and one push entry",
-         ctx do
+    test "keeps a row in its run's organisation and workspace, each entry by its name", ctx do
       {work_item, _queued} = queued!(ctx)
       assert {:ok, %{registered: %Run{} = run}} = claim(ctx)
       [entry] = entries()
@@ -1501,7 +1511,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
       end
 
       for {changes, constraint} <- [
-            {%{}, "run_credentials_work_index"},
+            {%{name: "work-1"}, "run_credentials_run_id_name_index"},
             # Another organisation's place: the run is not of that workspace.
             {harness.(%{
                name: "harness-2",
@@ -1567,10 +1577,8 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
       assert {1, _rows} = insert.(pushing)
 
-      error =
-        assert_raise Postgrex.Error, fn -> insert.(%{pushing | name: "push-2"}) end
-
-      assert error.postgres.constraint == "run_credentials_push_index"
+      # A run has a push entry for each place it may push to.
+      assert {1, _rows} = insert.(%{pushing | name: "push-2"})
 
       # The apply items of the first credential sealed are kept on a work or a push entry
       # alone.
@@ -2227,7 +2235,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
       assert Apiary.Adapters.title(tracker) != Apiary.Adapters.title(forge_adapter)
 
       %{
-        work_item: Repo.get!(WorkItem, work_item.id),
+        work_item: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)),
         queued: queued,
         forge: forge,
         tracker: "the integration " <> Apiary.Adapters.title(tracker),

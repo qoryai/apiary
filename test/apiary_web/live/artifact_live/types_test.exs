@@ -75,14 +75,14 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
     refute render(view) =~ "Workflows</th>"
   end
 
-  test "marks proposal, questions, review-comments and verdict Always on, and no other type",
-       ctx do
+  test "marks the types no workspace can hide Always on, and no other type", ctx do
+    always_on = ~w(proposal questions review-comments verdict change-description)
     {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope))
 
-    for name <- ~w(proposal questions review-comments verdict),
+    for name <- always_on,
         do: assert(has_element?(view, "#artifact-type-#{name}", "Always on"), name)
 
-    for name <- Type.standard_names() -- ~w(proposal questions review-comments verdict),
+    for name <- Type.standard_names() -- always_on,
         do: refute(has_element?(view, "#artifact-type-#{name}", "Always on"), name)
 
     assert render(view) =~

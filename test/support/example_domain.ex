@@ -70,6 +70,18 @@ defmodule Apiary.Lingo.Domain.Example do
   def pushes?, do: true
 
   @impl true
+  def write_place(subject_id), do: %{kind: "draft_reply", ref: "drafts/" <> subject_id}
+
+  @impl true
+  def write_paths(ref), do: ["refs/heads/" <> ref]
+
+  @impl true
+  def fallback_place(ref, name), do: ref <> "." <> name
+
+  @impl true
+  def write_place_prefix, do: "drafts/"
+
+  @impl true
   def target_noun, do: "account"
 
   @impl true

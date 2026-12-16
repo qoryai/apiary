@@ -242,11 +242,12 @@ place:
   Confirm the stage they enter, or a later one where that stage passes on; for Accept as
   it is the same stage, or the next one where the stage passes on; for Run another round,
   Request changes and Check again the same stage, unless Request changes returns the work
-  item to an earlier stage; for Move back the stage it goes to, or a later one where that
-  stage passes on; for Switch the stage after the gate that recorded the track, or a later
-  one where that stage passes on. Then, while the workspace has a trial process version,
-  the field **Process version** for owners and admins (`process.edit`): "Current", chosen,
-  or "Trial 4". The line follows the pick: none where the act starts no run in Current. A
+  item to an earlier stage, or starts the process that starts on `feedback` ("Runs Analyze
+  feedback."); for Move back the stage it goes to, or a later one where that stage passes
+  on; for Switch the stage after the gate that recorded the track, or a later one where
+  that stage passes on. Then, while the workspace has a trial process version, the field
+  **Process version** for owners and admins (`process.edit`): "Current", chosen, or "Trial
+  4". The line follows the pick: none where the act starts no run in Current. A
   trial in which it starts none is not listed. Then the act's fields where it has them,
   such as its note, and Cancel with the act's name. Focus goes to Cancel, not to the act's
   button, so an Enter held down on the button that opened the dialog starts nothing. For a
@@ -264,13 +265,15 @@ place:
   "Accept as it is?". Where the accept takes the stage to its gate, or the stage escalates
   again, the button stays **Accept as it is**.
   A work item's page has one filled button at a time. While a red confirmation is open,
-  Close work item's, a comment's Delete comment on the Thread tab, or Cancel run's on a
-  run's line, its red button is that one: every other is plain until it closes, and opening
-  one closes the others. Where the stage offers only another round (the run's verdict
-  escalated, the run stopped or a check failed, with no switch, not paused, and every point
-  a `run_again` point with no fix), **Run another round** under the points of "What Qory
-  needs from you" is the filled button, and the card's accept button, the entry's name or
-  **Accept as it is**, is plain, as Move back is
+  Close work item's, a comment's Delete comment on the Thread tab, Cancel run's on a
+  run's line, or Remove link's in Details, its red button is that one: every other is plain
+  until it closes, and opening one closes the others. The form of **Link a change request**
+  in Details counts as one of them, with its **Link** filled. Where the stage offers only
+  another round (a question of a process that starts besides at take in, whose card has no
+  button; or the run's verdict escalated, the run stopped or a check failed, with no
+  switch, not paused, and every point a `run_again` point with no fix), **Run another
+  round** under the points of "What Qory needs from you" is the filled button, and the
+  card's accept button, the entry's name or **Accept as it is**, is plain, as Move back is
   (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
   round or return limit, the card's next step is the filled button and Run another round is
   plain. **Run another round of Explore** under Open questions is plain while the stage is
@@ -1991,7 +1994,11 @@ needs becomes a component, or an attribute of one, not a copy.
   px: check, x, chevrons, arrows, the deny mark, lock, warning, plus, and a row's mark, a
   badge's or a timeline node's. The current navigation item changes its background, weight
   and ring and its icon takes `accent`; the icon never turns solid. A name is written out
-  whole in the source, so Tailwind generates its class.
+  whole in the source, so Tailwind generates its class. Where a domain names its icons
+  for a change request's states (`c:Apiary.Lingo.Domain.change_icons/0`), `<.icon>` also
+  draws the six Lucide git icons in `assets/vendor/lucide/icons/`, as `lucide-<name>`,
+  at 16 px; `Apiary.Lingo.Domain.change_icon/2` gives a state's icon and colour, and
+  every other domain gets the general Heroicons.
 
 The styles are in `assets/css/app.css`. Overrides of daisyUI are in `@layer utilities`,
 wrapped in `:where()` so a Tailwind utility on the element still wins; the classes a group
@@ -2064,8 +2071,11 @@ inverted.
 - **Colours are tokens.** Beside daisyUI's theme colours, the `--q-*` custom properties
   are exposed to Tailwind as `line`, `line-strong` and `line-field` for borders, `muted`
   and `faint` for secondary and tertiary text, `ring`, `code`, `overlay`, the soft fills
-  (`primary-soft`, `success-soft`, `error-soft`, `info-soft`, each with `-content`), the
-  lanes, the terminal and the chart series; and as the shadows `xs`, `pop` and `modal`.
+  (`primary-soft`, `success-soft`, `error-soft`, `info-soft`, each with `-content`),
+  `accepted`, the purple of an accepted change request beside `success`, `warning` and
+  `error`, `caution`, an amber that reads as an icon on the light page, where `warning` is
+  too light, the lanes, the terminal and the chart series; and as the shadows `xs`, `pop`
+  and `modal`.
   A template names a token, never a literal colour. A new token is defined
   in all three places: `[data-theme="qory"]`, `[data-theme="qory-dark"]`, and the
   `prefers-color-scheme: dark` block for a page without the script. With tokens a
@@ -2456,23 +2466,26 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      page; for a key deleted since, the line has the provider's name and no link. The
      header of a run that continues a paused run shows the line too. Nothing runs when
      the cooldown ends: the first claim after that time takes the run.
-  5. "Waiting for run #14 of this work item to end." while another run of its work item
-     is claimed or running: a work item has one active run at a time. "#14" is that
-     run's number, a link to its page; "Waiting for another run of this work item to
-     end." before that run's claim registered it.
-  6. "Waiting for the environment image: run #128 is building it." while it is held on
+  5. "Waiting for checks to pass on the base of acme/shop." for a run that an event
+     started, while the checks of the base of its work item's change request fail
+     (`Apiary.Facts.Base`); the collection's title is in code font.
+  6. "Waiting for run #14 to end." while the run writes a place that another run, of
+     this work item or another, claimed or running holds: one run at a time writes a
+     place. "#14" is that run's number, a link to its page, which names its work item;
+     "Waiting for another run to end." before that run's claim registered it.
+  7. "Waiting for the environment image: run #128 is building it." while it is held on
      a run that builds its target's environment image for the CPU architecture of its
      machine, on any pool, and is claimed or handed over, until
      that run's build is over (once its report is recorded, at its first session's
      start when no report has arrived, or at its end when its report has arrived),
      "#128" that run's number, a link to its page; or "Waiting for the environment image
      of northwind/storefront." with no such run, or before that run's claim registered it.
-  7. "Waiting for a machine: build-pool runs 3 of its 3 machines." while every pool runs
+  8. "Waiting for a machine: build-pool runs 3 of its 3 machines." while every pool runs
      as many machines as its limit allows; "Waiting for a machine: Qory Pool runs all of
      its machines." on the Qory Pool, whose count covers other organisations' runs.
-  8. "Waiting for a machine: 2 runs were queued before this one." A run that waits for
-     another run of its work item (5) is not counted.
-  9. "Waiting for build-pool to run it." otherwise.
+  9. "Waiting for a machine: 2 runs were queued before this one." A run that waits for a
+     base (5) or another run of its work item (6) is not counted.
+  10. "Waiting for build-pool to run it." otherwise.
 
   The page of a queued run has no duration in its header. Details has a Workflow row,
   for a queued run alone, Arguments and Run id on the machine read n/a, and the Steps
@@ -2480,9 +2493,9 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   machine stays n/a for a run
   that ended while it waited. At the claim the page becomes the page of
   the run the pool registered, without a reload. A run that ends while it waits keeps
-  its number: Cancelled when its work item was closed or undone, and for a run of the step
-  `prebuild` from before that was superseded or whose pool was deleted; Failed with its
-  cause otherwise.
+  its number: Cancelled when its work item was closed or undone, or left the run's stage,
+  and for a run of the step `prebuild` from before that was superseded or whose pool was
+  deleted; Failed with its cause otherwise.
 
   The list has one row per step of the run, each named as an action, as in GitHub
   Actions: Queue run, Request machine, Start machine, Prepare machine, Start run, Start
@@ -2536,10 +2549,12 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      between two steps it has the word Running and no clock. A step of kind `fetch` is
      Clone the repository, `compose` Compose the harness, `image` Pull the images, `build`
      Build the image, `setup` Set up the dev container, `join` Start the agent, `wall`
-     Start the wall, `machine` Start machine (a run no pool claimed has this step here)
-     and `build_join` Build the environment image; a step of any other kind has qory's
-     name, its first letter in upper case, or "Step" and its number when only its exit is
-     recorded.
+     Start the wall, `machine` Start machine (a run no pool claimed has this step here),
+     `build_join` Build the environment image, `commit` Record the changes and `merge`
+     Update from the base (Commit the changes and Merge the base in a software workspace);
+     a step of any other kind has qory's name, its first letter in upper case, or "Step"
+     and its number when only its exit is recorded. A `commit`, a `merge` and a `push`
+     are never in Prepare machine (Start session, below).
 
      **Build the environment image** is the build of the run's environment image, which
      Forager writes as one step of kind `build_join` before the run's first agent
@@ -2574,7 +2589,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        starts; else to the last session that started before it. Any other step that runs
        after the first session's start belongs to the last session that started before
        it; a step with only its exit recorded, to the last session that started before
-       its exit. The session's After, Commit and Merge are under its Save the outputs.
+       its exit. The session's After is under its Save the outputs.
        Prepare the session is running on a live run until its session starts.
      - **Run the agent**: from the session's `dev.qory.session.started` to its last
        `dev.qory.session.exited`, with the exit's state: Stopped, with the ring of a paused
@@ -2627,18 +2642,36 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        events under the last step that started before them.
      - **Save the outputs**: the artifact versions the session's agent saved, by their run
        of the queue (`runs.dispatch_run_id`), such as "proposal Version 3", after Outputs
-       saved and the time of the first; the session's `after`, `commit` and `merge` steps;
-       and the `push` steps, the host work a run does after its last agent session, in
-       the last session. The steps are in the order they ran. A version belongs to the
+       saved and the time of the first; the session's `after` step; and the `push` steps,
+       the host work a run does after its last agent session, in the last session. The
+       steps are in the order they ran. A version belongs to the
        last session that started by its time. It starts at the first step's start and
        ends at the end of the last step; with no step, it runs from the first version to
        the last. A session that saved nothing and has none of these steps has no Save the
        outputs. A failed step fails it. A failed push is no
        failed preparation: it adds no cause line, no reason in the meta line and no note
-       above the timeline. "How it ended" in the header states what happened at the push
-       when no failed result or turn comes first (The header). When the copy of the run's
-       work back from the wall fails, "How it ended" reads "The run's work did not come
-       back from the machine.", under the same rule; the copy step has no row.
+       above the timeline.
+     - In a run with a `commit` or a `merge` step, the host's steps after the session
+       follow Save the outputs, in the order they ran: **Record the changes** (`commit`),
+       **Update from the base** (`merge`) and the push. Save the outputs then has the
+       versions and the `after` step alone. A merge that stopped on a conflict ended with exit code 0, so it is
+       green, and its output names the files. A failed commit or merge has its line under
+       its output, such as "Record the changes failed with exit code 1.", with no name in
+       parentheses, as qory names a commit as its push; a failed push has none, as in Save
+       the outputs. No merge or push step follows a failed commit. The host's steps before
+       the first agent session, qory's merge of the base and the push of its merge commit,
+       are the step **Bring the work item up to date**, between Start run and Start
+       session 1; a run with no agent session has them there too. Once the run has ended
+       with Run ended, those after the last agent session are the step **Before the run
+       ends**, after the last Start session, unless a session that has not started has a
+       step; while the run is alive they stay in that session, as another may follow, and
+       so they do in a run with no Run ended, as one marked lost, where one that was
+       running when the run was lost is cancelled, as that session's Run the agent is.
+       Both are open, and failed when one of their steps failed. A run with neither kind
+       of step has none of this. "How it ended" in the header states what happened at the
+       push when no failed result or turn comes first (The header). When the copy of the
+       run's work back from the wall fails, "How it ended" reads "The run's work did not
+       come back from the machine.", under the same rule; the copy step has no row.
 
      A run of the step `prebuild` from before, a run of the queue that only built its
      target's environment image, built it in one session that `qory` started with no
@@ -2756,17 +2789,19 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   browser (`<.duration elapsed_seconds= elapsed_at= id=>`), from the row's start, or, for
   Start machine before the starter's `dispatched`, from the claim. A run's exit closes
   a step without an exit as Cancelled; on a lost run such a step keeps the word Running,
-  with no clock and no pulse. A step's row opens on a click to its output, for a reader
-  who may read the run's log (`run.read_log`), or the run's log-pruned sentence with its
-  date once retention deleted the log lines. The output is its last lines, at most 64 KiB
-  and 2,500 lines, each with its number in the step's whole output and its time to a
-  tenth of a second ("00:33:07.6", the time of the event the line began in), in a box
-  that scrolls; a note above the lines shows that the start is cut. A step that exits
-  with code -1 has no exit status, and its line shows no code. A running or failed row is
-  open when it appears, Start machine also while its `machine` step runs or once that
-  step failed; the others are closed, and a person's open or close stays. A push step's
-  row, and Save the outputs, open when the push fails on an open page, as their `id`
-  changes to a new one that ends in `-failed`, so the page mounts them again.
+  with no clock and no pulse, except a commit, a merge or a push in a run with a
+  `commit` or a `merge` step, which is Cancelled. A step's row opens on a click to its
+  output, for a reader who may read the run's log (`run.read_log`), or the run's
+  log-pruned sentence with its date once retention deleted the log lines. The output is
+  its last lines, at most 64 KiB and 2,500 lines, each with its number in the step's
+  whole output and its time to a tenth of a second ("00:33:07.6", the time of the event
+  the line began in), in a box that scrolls; a note above the lines shows that the start
+  is cut. A step that exits with code -1 has no exit status, and its line shows no code.
+  A running or failed row is open when it appears, Start machine also while its
+  `machine` step runs or once that step failed; the others are closed, and a person's
+  open or close stays. A push step's row, and Save the outputs, open when the push fails
+  on an open page, as their `id` changes to a new one that ends in `-failed`, so the page
+  mounts them again; so does the row of a commit or a merge that fails.
 
   A failed step has one cause line under its output and its events that states what
   happened, with no advice. The cause line starts with the step's label; when the name qory or Forager
@@ -2957,9 +2992,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   match its type" or "lost contact" on its run page. The work item shows, after "The run
   stopped:" and with no fix, "after session 2, Qory Apiary refused or did not answer the
   request to start session 3." (2 is the last session the run reported; a run with no
-  session number shows "it ended without a result."; a run whose first session never
-  started shows "Qory Apiary refused or did not answer the request to start session
-  1."), "before sending its work, because the output walkthrough is missing or does not match its type." ("one of its outputs
+  session number shows "it ended without a result."), for a run whose first session
+  never started, "Qory Apiary refused or did not answer the request to start session
+  1.", "before sending its work, because
+  the output walkthrough is missing or does not match its type." ("one of its outputs
   (walkthrough, decision-record)" for a stage with several outputs, "an output" when
   none is known), or "its machine lost its connection during the run. Nothing in
   acme/shop needs to change.".
@@ -3250,6 +3286,42 @@ Executions tab use it.
   from it use it.", and "Gates that list people export as all members." follows it when a
   gate of the current version lists people. The file has each machine type key as the
   version has it, with no line about it.
+- **Lanes.** A `qory.process/v2` file is drawn as one lane per process, top to bottom in
+  rank order (`ApiaryWeb.StagesLive.Canvas`, `laneCard` in `assets/js/stage_card.js`).
+  The order of the lanes shows the rank, the order of the file's processes; no line on the
+  page says it. When runs of two processes wait to write the same place, the run of the
+  higher lane goes first. Each lane has its number, its name and
+  its starts, one per line: "When taken in", the label the workspace's integrations give
+  the event kind (the kind itself in code font where none does), "When a member gives
+  feedback" and "From the … menu". The take-in process's lane frames the stage cards;
+  each other lane has its step, the workflow by the name its stack declares ("No
+  workflow" for none), or each stage's name for a process of several stages. **Add
+  process** sits under the last lane. A lane alone has no grip. On Workspace settings ›
+  Workflows a `qory.process/v1` file reads as v2: one process, Deliver, which starts at
+  take in, with its stages. Every read gives the same ids, and any Save stores v2. On
+  Instance settings › Workspace types a type's v1 file reads as v2 the same way, as one
+  process, and Save stores v2. The view-only canvases, a template's page and a work
+  item's Executions tab, show a v1 file with no lanes.
+  On Workspace settings › Workflows, owners and admins (`process.edit`) drag a lane by its
+  grip, or move it with the up and down arrow keys, to change the rank; the take-in
+  process's lane takes its stage cards with it while it is dragged. **Add process** adds
+  a process last, with one step that runs the first workflow offered and no gate; it is
+  named after that workflow and starts only from the … menu. A click on a lane but the
+  take-in process's opens it beside the canvas, in place of the stage, as "Edit Fix failed
+  checks" with **Starts** (none, "When a member gives feedback", or a kind the
+  integrations label, but `change.review_commented`, `change.base_failed` and
+  `ticket.change_linked`), "From the … menu", **Workflow** for a process of one step
+  ("No workflow", then the workflows offered; a process named after its old workflow takes
+  the new one's name), and **Rounds before a member is asked**, 1 to 10 (2 where the file
+  sets none). A round limit that is no number from 1 to 10 changes nothing and shows
+  "Choose 1 to 10 rounds." under its field. Every change is part of the draft, and
+  **Save** keeps the whole file, its starts and the rank, as one new version; no other
+  approval of the starts follows. For a member the lanes are read only: no grip, no
+  **Add process**, and a lane opens nothing; the server refuses every change of the lanes
+  from a member.
+  Instance settings › Workspace types, the template's page under New workspace and New
+  workspace's preview (`ApiaryWeb.WorkspaceComponents.process_preview/1`) show the lanes
+  read only: no grip, no **Add process**, and a lane opens nothing.
 - **The inspector.** A stage's form has fields for the stage's name and description, then
   four boxes (`sect/1`, `q-sect-side`) in the order a stage works: Inputs, Sequence,
   Outputs and Gate.
@@ -3377,15 +3449,18 @@ Workspace settings › Workflows does.
   attempt that passed, and one its condition held back while that condition is still
   not met. In the stage a work item ended at, every entry the runner passed over in the
   newest pass is hidden.
-- **Standalone workflows.** The workflows that a fact starts, not the track, sit in a box
-  "Standalone workflows" under the last stage, centred on the column, with no arrow:
-  today the entries with the condition `when: {feedback: new}`, such as Analyze feedback.
-  An entry with `unless: {feedback: new}` stays in its stage, and a run counts here only
-  where it ran at a standalone entry: a stage's other entry of the same workflow keeps
-  its runs. One shows once it has run in the take in,
-  with its state and "Ran 1 time" or "Ran 3 times"; a run that still waits for a machine
-  does not count. The column is as long as the cards and the box, so a pan reaches the
-  box's end, also with its list of runs open.
+- **One lane per process.** A work item that was in more than one process has a lane for
+  each, numbered and named as on Workspace settings › Workflows: a process with a row of
+  the work item (`Apiary.WorkItems.WorkItemProcess`), live or ended, and the process of
+  its start run (`Apiary.Stages.start_runs/1`). The taken-in process comes first
+  (`Apiary.Processes.take_in_process/1`) and frames the stages, then the file's processes
+  in its order (`Apiary.Processes.processes/1`), then those the file no longer has, with
+  the name and stages of the version their start run ran under. Each lane has its stages
+  and their states; a running process's stage has "Now", and a process with no row is at
+  its first stage. A run of another process (`Apiary.Stages.list_runs/1`),
+  such as the one a comment's Run another round queues, counts in that process's lane,
+  at the first entry of its first stage that runs its workflow. Every run of a stage stays
+  in its stage, also one of an entry with `when: {feedback: new}`.
 - **The runs.** A click on a workflow that ran, in any take in, opens the list of its runs
   under it: "Run 10 · round 1" and the state, each a LiveView link to its session on the
   run page, which numbers the run's agent sessions in the order they started
@@ -3399,6 +3474,224 @@ Workspace settings › Workflows does.
 - **Updates.** The page reads the tab's view again on each change of the work item. The
   canvas has `data-follow` and draws each new `data-view`, which the page sends only
   when the view changed, also after a reconnect; the page pushes no `"stages:view"`.
+
+## A work item taken in from a change request
+
+A work item may have a change request in its ticket's place (`Apiary.WorkItems.ticket/4`,
+`change_request`). Its page then shows the change request where another's shows its
+ticket, in the integration's word (`SourceComponents.change_request/1`), and has no word
+of a ticket:
+
+- **Header:** the change request's ref, linked, as a ticket's key.
+- **Details:** a row named with the word, such as **Pull request**: the state's icon, the
+  ref as a link, the checks and behind-its-base slots, as in a line of Change requests
+  (`ApiaryWeb.ChangeRequestComponents.change_request_ref/1`), with "On GitHub · Riley
+  Example opened it 2 hours ago" under it. That line is there only where the integration
+  reported both who opened it and when. Change requests does not list it again.
+- **First tab:** named with the word. The icons and the ref, the collection in mono,
+  "· Riley Example opened it 2 hours ago", Open on GitHub at the right, then the text as
+  a ticket's description (`ApiaryWeb.WorkItemComponents.source_tab/1`). With no text
+  there is nothing under the line.
+- **Thread:** "You took this in from" with the icons and the ref.
+- **Undo** says nothing of a label, and the notice after an uninstall is its first line
+  alone.
+
+On the Work items list its ref, with the icons, is where a ticket's key is, without its
+link, and Search finds it by its ref. Activity has "Took in a pull request".
+
+**Before its first stage.** While its start run (`Apiary.Stages.start_run/3`) runs, the
+work item is in no stage (`ApiaryWeb.WorkItemLive.Workflow.start/2`). The header lists the
+stages, none reached, there is no Explore tab, and the rail has the start run's card
+(`ApiaryWeb.WorkItemLive.StageComponents.start_card/1`): the workflow's name, Queued or
+Running, and the run's link, as any run reads. The card names the workflow by the `name`
+its stack declares, else by its id (`Apiary.Stages.workflow_name/2`). Its status in the
+header and on the Work items list is Queued or Running, then Waits for a person, never
+Explore's words (`StageComponents.start_status/1`). On Executions every stage reads Not
+reached yet, and the start run is in its process's lane (`Apiary.Stages.start_runs/1`).
+Once that run ended with no stage picked, the card lists why
+(`Apiary.Stages.start_points/1`) and, for a member who may take an item in, **Start at**:
+the stages after the first that have a workflow, the last one chosen
+(`Apiary.Stages.start_at/3`). A Start at that starts nothing says why under it, with the
+words of a send that wrote nothing (`WorkItemComponents.send_error/1`), or as the page's
+error where the work item left that state meanwhile. Where the run picked the stage, that
+stage's card on the rail reads "Started at Build: " and the run's line of why, and its card
+on Executions "Started here: " and the same line. A member's pick has no such line. Each
+stage before it reads Skipped on Executions, with no workflows.
+
+Once another workspace has its collection, and the Change requests page of this one no
+longer lists it, none of these shows its ref, its state, who opened it or its text: they
+show what a ticket's do then.
+
+## A work item's change requests in Details
+
+Details on a work item's page lists the change requests that its runs opened and those
+that it is linked to (`Apiary.ChangeRequests.Link`), in the row **Change requests**, after
+its ticket (`ApiaryWeb.ChangeRequestComponents.change_requests/1`,
+from `Apiary.ChangeRequests.for_details/1`). The row's heading is "Change requests" in
+every kind of workspace. A test work item has no such row. A work item with no change
+request has the row, with **Link a change request** alone, for a member who may act and
+where a change request with an address is held of a collection that the workspace has
+(`Apiary.ChangeRequests.Links.linkable?/1`); else it has none.
+
+- **Only a change request with an address is listed.** One whose adapter reported no url
+  has no line.
+- **One group for each place**, the adapter's collection that the change requests were
+  sent to. The group with the newest change request is first, and in a group the newest
+  is first. Accepted and closed change requests stay in the list. A group starts with
+  its heading in mono, faint: the path of the place, such as `example/shop`; for a place
+  with no path, the collection's title; with neither, the group has no heading.
+- **A line** is the state's icon, the link, the checks slot, then the behind-its-base
+  slot. A slot is drawn only when it applies, and the line has no words for its state.
+  - **The state:** accepted or closed; else has conflicts, while the adapter's
+    `change.conflicted` is open; else handed over, when the entry that Qory Apiary last
+    wrote to the change request said so; else open. A change request that no run opened is
+    handed over while the adapter's `change.handed_over` is open, which is not shown for
+    one that a run opened.
+  - **The checks**, for an open change request: failing while `change.checks_failed` is
+    open; else running while `change.checks_running` is open, an amber dot and no icon.
+  - **Behind its base**, for an open change request, while `change.out_of_date` is open.
+  - **The link** opens the change request in a new tab. Its text is the ref as the
+    adapter reported it, such as "#31", shown as data. A change request with no ref
+    shows the word that the work item's integration declares for one, with a capital
+    first letter, such as "Pull request", and "Change request" where it declares none.
+- **The icons** are the workspace domain's (`Apiary.Lingo.Domain.change_icon/2`): the
+  Lucide git icons in a software factory, and Heroicons in every other kind of workspace.
+  The colours are the same in both.
+- **The hint** is the tooltip (`tooltip/1`), with one line for each icon shown, in the
+  icons' order: the state, the checks, then behind its base. The hint opens
+  on hover, and while the link has keyboard focus. The link is the line's one tab stop,
+  beside the menu of a member's acts.
+  The link has no `aria-label`. After its ref it
+  has the same words for a screen reader only, joined with full stops, so the link is
+  read as "#8: Open and handed over for review. Checks are running (opens in a new
+  tab)". A change request whose url may not be a link is drawn as text with the same
+  words, and is no tab stop.
+
+  | Icon | Hint | In a software factory |
+  |---|---|---|
+  | Open | Open, not handed over for review yet | the same |
+  | Handed over | Open and handed over for review | the same |
+  | Has conflicts | Has conflicts with its base | Has conflicts with its base branch |
+  | Checks running | Checks are running | the same |
+  | Checks failing | Checks are failing | the same |
+  | Behind its base | Behind its base | Behind its base branch |
+  | Accepted | Accepted | Merged |
+  | Closed | Closed without being accepted | Closed without merging |
+- **A member's acts** (`work_item.link_change`), on a live work item. Anyone else sees the
+  list alone.
+  - **Link a change request**, under the list, opens an inline form in its place: the field
+    **Change request address**, **Link** and **Cancel**. The field takes the focus. Link
+    adds the change request to the list and closes the form. An address that the workspace's
+    collections hold no change request with gets "Not in the linked repositories.", with
+    the sources' words for their collections; one that the work item is linked to gets
+    "Already linked."
+  - **Remove link** is in the "…" menu at the end of a line, never on the line of a change
+    request that a run of the work item opened. An inline confirmation takes the line's
+    place: "Remove the link to #8?", with **Remove link** and **Cancel**. Once the link is
+    removed the line is gone, its group too where it has no other line, and "Link to #8
+    removed." stays under the list until the member leaves the page. The link stays removed
+    until a member links the change request again by its address.
+  - The focus goes back to the button or the menu that opened the form or the confirmation
+    when it closes, and to **Link a change request** after a removal, and where the
+    confirmation closes because its link is gone.
+- **Updates.** The page reads the list again on each change of the work item, which an
+  adapter's event is (`POST /v1/work-item-events`), so a line changes with no reload.
+
+## The Change requests page
+
+A workspace's **Change requests** (`/<org>/<workspace>/change-requests`,
+`ApiaryWeb.ChangeRequestLive.Index`, from `Apiary.ChangeRequests.Page`) lists the open
+change requests of the workspace's collections, those that runs opened and those that an
+adapter reported. It is in the sidebar's Work group, after the Backlog, for each person
+who may read the workspace's work items. Its name is "Change requests" in every kind of
+workspace; its icon is the one that the workspace's domain has for a change request
+handed over.
+
+- **Only a change request with an address is listed**, as in Details.
+- **The order** is the one opened last first, by the time its adapter reported, or else by
+  the time Qory Apiary has for it.
+- **A row** (`ApiaryWeb.ChangeRequestListComponents.change_request_row/1`) has three parts:
+  - the line that Details has, with its icons, hint and link (A work item's change requests
+    in Details), then the title, on at most two lines; under them the collection's path, or
+    its title, and "opened 2 hours ago" for a run's change request. For another it is
+    "Riley Example opened it 2 hours ago", where its adapter reported both the name and
+    the time;
+  - the work items of the workspace that it is linked to, each a link; "Not linked" where
+    an adapter reported it and it has none; "Opened by its run" for a run's;
+  - **Take in**, then the "…" menu. A run's change request has neither. Take in leads to
+    the change request's Take in page. It is there for a member who may take an item in
+    (`work_item.take_in`), with the `workflow_model` feature, where a stage after the first
+    has a workflow. A change request that a work item holds as its source shows that work
+    item and no Take in, until a member closes the work item or its take in is undone.
+- **Link to a work item**, in the "…" menu, for a member who may (`work_item.link_change`),
+  opens an inline form in the row, one at a time: the field **Work item**, which takes a
+  work item's number, with or without #, **Link** and **Cancel**. The field takes the focus.
+  An empty field gets "Enter a number.".
+  A number of no live work item of the workspace gets "No open work item #9.", and one that
+  the change request is linked to gets "Already linked." When the form closes, the focus
+  goes back to the menu, or to the Filter button once the list has no such row.
+- **The newest open comment** on a change request that an adapter reported shows under it,
+  on at most six lines, while it is linked to no work item of the workspace.
+- **One that a run cannot write to**, because its adapter reported no `write_path`, has the
+  line "Qory can't change this pull request." under it, with the integration's word, and
+  "Can't take in" in place of Take in.
+- **Texts from other systems** (titles, comments, names, paths) are shown as text, and an
+  unbroken word wraps.
+- **The Filter menu** has the collections, Linked and State; State's values are the hints
+  of the icons. Several collections or states show the change requests that have any of
+  them. Each filter in force is a token with its ×, then Clear and the count. Each is in
+  the address: `collection` (Qory Apiary's id of it), `linked` (`yes` or `no`), `state`
+  (`open`, `handed_over`, `conflicts`, `checks_failing`, `checks_running` or `behind`),
+  and `after` or `before` for a page. A value that the page does not know matches nothing.
+- **Updates.** The page reads the list again once a change request or a work item of the
+  workspace changes, at most once in 250 ms.
+- **Empty.** With no change request under no filter the page says "No open change requests".
+  Where the workspace has no collection, a person who may connect an integration has Connect
+  a work source, to the workspace's set-up.
+- **Narrow.** Below 1024 px the work items go under the change request.
+
+## The Take in page of a change request
+
+A change request that an adapter reported has a page to take it in
+(`/<org>/<workspace>/change-requests/<cr_…>/take-in`, `ApiaryWeb.ChangeRequestLive.TakeIn`,
+from `Apiary.ChangeRequests.Page.get_take_in/2`), with the `workflow_model` feature, for
+a member who may take an item in (`work_item.take_in`). Take in on its row of Change
+requests leads to it. The address of any change
+request that the Change requests page does not list, and of one that a run opened, leads
+to that page, as does every one where no stage after the first has a workflow. That of one
+already taken in leads to its work item, or to that page where
+another workspace took it in; one whose work item was closed by a member, or whose take in
+was undone, has the form.
+
+- **The change request** is in a box, as its row starts: the line that Details has, the
+  title, the collection, and who opened it and when. Under them is its text, in the format
+  that its adapter reported, or nothing where it has none. Both are shown in full.
+- **The newest open comment** on it, linked or not, is under the heading "Comment on" with
+  the integration's name.
+- **Instructions (optional)** is the form's one text. The page focuses its `<h1>`, not
+  this field, as the change request's text stands before it.
+- **Where the work starts.** The workflow of the process that the take-in process names
+  in `start_stage.picked_by` picks it: "Analyze feedback picks the start: Build or Verify."
+  names the stages after the first that have a workflow. With no such process the member
+  picks one of them under **Start at**, the last one chosen. A workflow is named by the
+  `name` its stack declares for it, else by its id (`Apiary.Stages.workflow_name/2`).
+- **The line above Cancel** is the one in the confirmation of a ticket's take in: "Take in
+  starts a run on the Qory Pool."
+- **One that a run cannot write to** has "Can't take in", "Qory can't change this pull
+  request." and Back to change requests, in place of the comment and the form.
+- **Take in** (`Apiary.WorkItems.take_in_change_request/3`) makes the work item, or brings
+  back the one a member closed, and opens its page. It writes the change request's title
+  and text as the work item's first `change-description`, takes the comment with it, and
+  starts that process's run, or the stage picked. Where nothing can be taken in, the page says
+  why under the form and takes nothing in: "This pull request is no longer open.",
+  "Already taken in as work item #12." or, from another workspace, "Already taken in.";
+  "You can't take this in." where the member may no longer take an item in; "The process
+  has no stage to take this into." where no stage can start the work any more. One that a
+  run can no longer write to gets the box of one that a run cannot write to. Where the
+  `feedback: new` entry came meanwhile, Take in starts its run and the stage the member
+  chose is not used. Where it went, or the chosen stage can no longer start the work, the
+  form is drawn again. The Backlog's sentences for the other refusals name the change
+  request with the integration's word, such as "pull request", else "change request".
 
 ## A work item's questions
 
@@ -3496,7 +3789,115 @@ A record, of any kind, links the version of the output its `about` names that it
 pushed, as a person's note links a version (`Apiary.Explore.Questions.linked/1`).
 Such a version is a change: later runs read it in place of the approved one, and Approve
 at the next gate records it beside the gate's versions (`Apiary.Stages.gate_frames/3`). A
-version a run made with no record or note linking it is not recorded.
+version a run made with no record or note linking it is not recorded, unless the process
+delivers its type (`deliver` in the harness) and a process that starts besides at take in
+made it: Approve records the newest version of each artifact of such a type that a run of
+such processes made in the stage.
+
+## What runs changed since the reader last looked, on the gate card
+
+At a gate, the stage card shows above its outputs what runs changed since the reader last
+saw the gate asking, under "Changed since you last looked". A reader who never saw it
+asking gets what changed since the last approval, under "Changed since Verify was last
+approved", or "Changed since you last looked" if they gave that approval
+(`Apiary.Stages.changes_since/4`, `Apiary.Stages.gate_mark/2`,
+`Apiary.Stages.mark_gate/2`, `ApiaryWeb.WorkItemLive.GateChanges.since/3`). Each run, of
+any of the work item's processes, that made a version that Approve records so has one
+sentence, and its "What changed" links to that version's page. The sentence follows the
+fact that the processes of the run answered, by their `start`: a conflict with the base,
+else a member's note, else failed checks. A run of a process that starts besides at take
+in that ran no session, and only merged the base, has one too. Else a run of a process has
+"Run 12 of Release.", with the process's name. A run with none of these has no sentence,
+and with no sentence there is no block. Under the sentences, the reader who approved the
+stage reads that the approval stays on record, and every reader that Approve also covers
+the change.
+
+## The gate card while a run goes on
+
+While a run of the work item waits for a machine or runs, **Approve** is off, and a line
+above the buttons says which run the gate waits for (`Apiary.Stages.gate_hold/1`).
+**Request changes** stays on where that run reads the note, with the workflow that reads
+it in the line: a process starts on `feedback` there, and the run can start it. Elsewhere
+both are off. The line is there only for a reader who may decide. The server refuses the
+acts too, and a move forward. Confirm, Move back and Close work item do not wait. A run
+that waits for checks to pass on its base holds no gate: **Approve**, a move forward, and
+**Request changes** where no process reads the note, end it.
+
+With no run going on, **Request changes** starts a run of the process that starts on
+`feedback`, where one does and its start holds. The work item stays at its gate, and the dialog reads "Runs Analyze feedback." Elsewhere it
+starts the stage again, or returns the work item, as the stage says.
+
+## A comment from outside in a work item's Thread
+
+A comment that someone wrote on the integration about a change request of the work item
+shows in its Thread, and counts in the number beside the Thread's tab
+(`Apiary.Facts.Comments.thread/1`), with the workflow model on. The change request is one that a run of the work item
+opened, or the one it was taken in from, open or ended. The comment reads "Riley Example
+commented on GitHub", with the integration's tile before its name, its time, **Open on
+GitHub**, and its text.
+
+Under the comment, a reader who may decide at the stage gets **Run another round**, with
+what it does (`Apiary.Stages.comment_offer/1`): "Nothing runs for this comment until a
+member clicks Run another round. Then Analyze feedback reads the comment." Where no
+process that starts on `feedback` reads the note, the act works like
+**Request changes**, and the line says so. While the stage waits for answers, or a run
+that reads no note goes on, the button is off and the line says when the act is possible.
+In any other state of the stage, on a comment that is no longer open, and on one with no
+text, nothing shows. The server refuses the act too.
+
+Once a member ran another round, every reader sees where the comment went
+(`Apiary.Facts.Comments.went/2`): "You clicked Run another round. Analyze feedback reads
+this comment in Run 70.", with "after its current session" where a run went on at the act,
+or "This comment went to the work item like a Request changes note." where the act worked
+like Request changes. The comment keeps the run it went to. The lines name a workflow by
+the name its stack gives it, else by its id.
+
+### A comment on a linked change request
+
+A comment on a change request that no run opened and that is linked to the work item shows
+in its Thread too, and counts. A change request linked to two work items shows its comments
+on both. Its head names the change request: "Riley Example commented on example/payments
+#8", with the change request's icons. Once a member removes the link, its comments leave the
+Thread, but on the work item that a member started a run on them from.
+
+Under the comment, a reader who may decide at the stage gets **Start a run on #8**, with no
+line (`Apiary.Stages.named_round/4`). It asks first in the spend dialog, "Start a run on
+#8?". Where Qory can't change the change request, "Qory can't change this pull request."
+shows in its place. While the stage waits for answers, the line is "You can run another
+round when the questions are answered."; with an escalation open, nothing shows. Nothing
+shows either on a change request that another work item was taken in from, or that another
+work item's run opened. The server refuses the click in each of these cases.
+
+After the click, every reader sees "You started Run 72 1 minute ago.", with the run a link
+where it is a run of the reader's workspace. While a run of the work item goes on, the
+click starts none: the line is "You asked for a run just now. It starts when Run 71 ends.",
+or, where a process waits for a person, "It starts once Deliver is answered."
+Once the run ended wanting changes, a reader who may take in gets **Take in #8**, to the
+change request's Take in page. On another work item the change request is linked to, a
+click that waits reads "You asked for a run just now.", and there is no Take in.
+
+## Start a process from a work item's More menu
+
+A work item's More menu (`ApiaryWeb.WorkItemComponents.work_item_header/1`) has, between
+**Copy link** and **Close work item…**, one item per process of the workspace's
+`qory.process/v2` file that a member may start, with a workflow, in the file's order:
+**Run resolve-conflicts**, named by the name its stack gives the workflow, else its id
+(`Apiary.Stages.member_starts/1`). The items are
+there with the workflow model on, for a reader who may decide at the stage
+(`gate.approve`), on a work item in a stage that waits for no person: none while an
+escalation or questions wait, and none on an ended work item. The server refuses the act
+too (`Apiary.Stages.member_start/4`).
+
+With no run of the work item going on, the click opens the spend dialog, "Run
+resolve-conflicts?" with **Run resolve-conflicts**, and the confirm starts a run of that
+entry alone; the work item stays where it is. While a run goes on, the click opens no
+dialog and starts nothing: that run starts the entry after its current session, or a run
+starts for it when it ends. While a start of an entry is open, its item is off and reads
+"Queued" while its run waits for a machine, nothing while its session runs, else "Starts
+next.". The start closes once a session of the entry that began after it ends, however
+it ends: nothing runs it again. It closes too at the end of the run started for it,
+where the work item's run fails or is cancelled, and where the work item ends. While a
+member's cancel of a run winds down, the menu has no item.
 
 ## Words
 

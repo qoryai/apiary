@@ -177,7 +177,10 @@ defmodule Apiary.Dispatches.Slots do
   # of the queue. A release that holds that work item and waits on that run can then
   # deadlock with the claim: Postgres aborts one side (40P01), the aborted side returns
   # `{:error, :unavailable}`, and the starter retries its call. The order of the queue
-  # does not change.
+  # does not change. A move of the work item to another stage (`Apiary.Stages`) holds it
+  # and then locks the runs of the stage it leaves `SKIP LOCKED`, so it never waits on
+  # such a claim: the run that the claim holds goes on, and if it goes back to the queue,
+  # `Apiary.Dispatches.end_left/2` ends it there.
   #
   # The end of a run that builds (`Apiary.Dispatches.RunEnd`), by the lost-run check or
   # by its exit, keeps it too: the connections and then the live collections of its
@@ -454,6 +457,8 @@ defmodule Apiary.Dispatches.Slots do
             ),
             set: [state: :waiting, updated_at: now]
           )
+
+        _left = claimed |> Enum.map(& &1.id) |> Apiary.Dispatches.end_left(now)
 
         # The runs that wait again get their new records after the last batch (`free/2`).
         requeued = Enum.map(claimed, & &1.id) ++ requeued

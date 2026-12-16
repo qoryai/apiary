@@ -11,7 +11,10 @@ defmodule Apiary.WorkItemsTest do
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
 
+  import Ecto.Query, only: [from: 2]
+
   alias Apiary.{Edition, EditionStubs, Repo, WorkItems}
+  alias Apiary.WorkItems.WorkItem
 
   @moduletag needs: :factory
 
@@ -307,6 +310,8 @@ defmodule Apiary.WorkItemsTest do
       assert seen.uninstalled == false
       assert seen.uninstalled_at == nil
       assert seen.item_noun == nil
+      # No process version delivers a kind its adapter applies: the default word.
+      assert seen.change_noun == nil
 
       assert seen.ticket == %{
                filer: %{name: "Avery Example"},
@@ -406,6 +411,127 @@ defmodule Apiary.WorkItemsTest do
       |> Repo.update!()
 
       assert %{adapter_removed: true} = WorkItems.ticket(ctx.scope, w)
+    end
+
+    test "the integration's word for the change request of the types the template delivers",
+         ctx do
+      item = ticket(ctx, ctx.collection, %{key: "#1204"})
+      w = work_item(ctx, item)
+      pull = %{"one" => "pull request", "other" => "pull requests"}
+
+      {1, _rows} =
+        Repo.update_all(from(n in Apiary.Nodes.Node, where: n.id == ^w.adapter_id),
+          set: [change_kinds: ["pull-request"], change_nouns: %{"pull-request" => pull}]
+        )
+
+      delivered = %{
+        "name" => "pull-request",
+        "base_view" => "structured",
+        "deliver" => %{"send" => "after_gate"}
+      }
+
+      template = %{"artifact_types" => [delivered]}
+      word = %{one: "pull request", other: "pull requests"}
+
+      assert WorkItems.ticket(ctx.scope, w, :latest, template).change_noun == word
+
+      # No template, or one that delivers no kind the adapter applies: the default word.
+      assert WorkItems.ticket(ctx.scope, w).change_noun == nil
+      assert WorkItems.ticket(ctx.scope, w, :latest, %{"artifact_types" => []}).change_noun == nil
+
+      # A work item with no target sends its changes nowhere.
+      {1, _rows} =
+        Repo.update_all(from(x in WorkItem, where: x.id == ^w.id),
+          set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
+        )
+
+      assert WorkItems.ticket(ctx.scope, w, :latest, template).change_noun == nil
+
+      {1, _rows} =
+        Repo.update_all(from(x in WorkItem, where: x.id == ^w.id),
+          set: [
+            target_collection_external_ref: w.target_collection_external_ref,
+            target_system: w.target_system,
+            target_path: w.target_path
+          ]
+        )
+
+      assert WorkItems.ticket(ctx.scope, w, :latest, template).change_noun == word
+
+      # A removed adapter takes no change.
+      Apiary.Nodes.Node
+      |> Repo.get!(w.adapter_id)
+      |> Ecto.Changeset.change(deleted_at: DateTime.utc_now())
+      |> Repo.update!()
+
+      assert %{adapter_removed: true, change_noun: nil} =
+               WorkItems.ticket(ctx.scope, w, :latest, template)
+    end
+
+    test "change_nouns/2: each work item's word, with one read of each version's harness record",
+         ctx do
+      item = ticket(ctx, ctx.collection, %{key: "#1204"})
+      w = work_item(ctx, item)
+      other_item = ticket(ctx, ctx.collection, %{key: "#1205", external_ref: "123456#43"})
+      second = work_item(ctx, other_item, "123456#43")
+      organisation_id = ctx.scope.organisation.id
+      pull = %{"one" => "pull request", "other" => "pull requests"}
+      word = %{one: "pull request", other: "pull requests"}
+
+      {1, _rows} =
+        Repo.update_all(from(n in Apiary.Nodes.Node, where: n.id == ^w.adapter_id),
+          set: [change_kinds: ["pull-request"], change_nouns: %{"pull-request" => pull}]
+        )
+
+      # No version delivers a kind the adapter applies: no word, so "change request".
+      version = Apiary.Processes.current(ctx.scope.workspace)
+      assert WorkItems.change_nouns(organisation_id, [w.id]) == %{}
+      assert WorkItems.change_nouns(organisation_id, []) == %{}
+
+      delivered = %{
+        "name" => "pull-request",
+        "base_view" => "structured",
+        "deliver" => %{"send" => "after_gate"}
+      }
+
+      template = %{"commit" => String.duplicate("a", 40), "artifact_types" => [delivered]}
+
+      {1, _rows} =
+        Repo.update_all(from(v in Apiary.Processes.Version, where: v.id == ^version.id),
+          set: [template: template]
+        )
+
+      # Each work item reads its workspace's current version.
+      assert WorkItems.change_nouns(organisation_id, [w.id]) == %{w.id => word}
+
+      assert WorkItems.change_nouns(organisation_id, [w.id, second.id]) ==
+               %{w.id => word, second.id => word}
+
+      # Two work items of one version read as many times as one.
+      {_both, read_for_two} =
+        queries(fn -> WorkItems.change_nouns(organisation_id, [w.id, second.id]) end)
+
+      {_one, read_for_one} = queries(fn -> WorkItems.change_nouns(organisation_id, [w.id]) end)
+      assert read_for_two == read_for_one
+
+      # Another organisation's work items are not read.
+      %{scope: other} = sign_up_fixture()
+      assert WorkItems.change_nouns(other.organisation.id, [w.id]) == %{}
+
+      # A work item with no target and a removed adapter have no word.
+      {1, _rows} =
+        Repo.update_all(from(x in WorkItem, where: x.id == ^w.id),
+          set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
+        )
+
+      assert WorkItems.change_nouns(organisation_id, [w.id, second.id]) == %{second.id => word}
+
+      Apiary.Nodes.Node
+      |> Repo.get!(w.adapter_id)
+      |> Ecto.Changeset.change(deleted_at: DateTime.utc_now())
+      |> Repo.update!()
+
+      assert WorkItems.change_nouns(organisation_id, [second.id]) == %{}
     end
 
     test "no record: no ticket and no comments", ctx do

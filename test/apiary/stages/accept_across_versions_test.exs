@@ -82,7 +82,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
 
   defp loop(body, rounds \\ 3), do: %{"loop" => %{"rounds" => rounds, "body" => body}}
   defp workflows(names), do: Enum.map(names, &%{"workflow" => &1})
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp verdict!(run, document) do
     {:ok, _version} =

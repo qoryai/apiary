@@ -2577,10 +2577,9 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
   # digest after it. `{ctx, items}`, the context with the new digest, and the push items.
   defp push_entry!(ctx, branch) do
     pushing = Enum.map(@entry_apply, &Map.put(&1, "push_refs", [branch]))
-    item = %Apiary.WorkItems.WorkItem{public_id: Path.basename(branch)}
 
     assert %RunCredential{apply: ^pushing} =
-             push = Apiary.Runs.RunCredentials.push_from(work_row(ctx), :write, item)
+             push = Apiary.Runs.RunCredentials.push_from(work_row(ctx), :write, [branch])
 
     Repo.insert!(%{Ecto.put_meta(push, state: :built) | id: nil, issued_apply: nil})
 

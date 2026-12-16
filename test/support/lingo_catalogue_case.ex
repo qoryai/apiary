@@ -29,7 +29,9 @@ defmodule ApiaryWeb.LingoCatalogueCase do
 
   The checks are functions of a folder of catalogues too, so a test can run them against
   fixtures (`ApiaryWeb.LingoCatalogueTest`). `software_words_in/2` lists the source
-  strings that use a software word, which the core's test refuses.
+  strings that use a software word, which the core's test refuses, and
+  `change_request_texts_in/2` those that say "change request" without being in its list
+  of texts that can span systems.
   """
 
   use ExUnit.CaseTemplate
@@ -39,8 +41,15 @@ defmodule ApiaryWeb.LingoCatalogueCase do
   # The engine's surface words: the ones every domain renames. Whole words only, so
   # "targeted", "systemd" or "collected" do not count. `organisation` is not here: it is the same word
   # in the engine and the software domain. Nor is `workspace`: organisation and workspace
-  # are the same words in every domain.
-  @engine_words ~r/\b(targets?|systems?|collections?|change[ -]requests?|appl(?:y|ies|ied|ying))\b/i
+  # are the same words in every domain. Nor is `change request`: a text that can span
+  # systems says it in every domain, and a line about one change request binds the
+  # integration's word, `%{noun}`.
+  @engine_words ~r/\b(targets?|systems?|collections?|appl(?:y|ies|ied|ying))\b/i
+
+  # The words for a change request. No domain translates them: a text that can span
+  # systems says "change request" in every domain, and a line about one change request
+  # binds the integration's word, `%{noun}` (`change_request_texts_in/2`).
+  @change_request_words ~r/\bchange[ -]requests?\b/i
 
   # The words no source string or catalogue shows: apiary, hive, bee and the like.
   # `Qory Apiary`, the product's name, is taken out before the check.
@@ -248,6 +257,21 @@ defmodule ApiaryWeb.LingoCatalogueCase do
         message <- messages(pot),
         software_word?(message),
         Message.key(message) not in exempt,
+        do: "#{domain(pot)}: #{inspect(Message.key(message))}"
+  end
+
+  @doc """
+  The source strings that say "change request" outside a binding, but those of `spans`,
+  keys or msgids alone: the texts that can span systems. Any other is a line about one
+  change request, which binds the integration's word, `%{noun}`.
+  """
+  def change_request_texts_in(priv, spans) do
+    spans = keys(spans)
+
+    for pot <- pot_files(priv),
+        message <- messages(pot),
+        message |> source_text() |> without_bindings() =~ @change_request_words,
+        Message.key(message) not in spans,
         do: "#{domain(pot)}: #{inspect(Message.key(message))}"
   end
 

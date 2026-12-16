@@ -282,6 +282,26 @@ defmodule Apiary.Dispatches.ReleaseTest do
       assert Slots.held(ctx.pool.id) == 0
     end
 
+    test "ends where its work item left its stage, also as its lease lapses", ctx do
+      for give_back <- [:release, :lapse] do
+        {work_item, queued} = queued!(ctx)
+        dispatch = started!(ctx)
+        left = [stage_id: "st_6ns22c4pav"]
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^queued.id), set: left)
+        at = [stage_id: "st_2qk8vcr5td"]
+        Apiary.StagesFixtures.place_row!(work_item.id, at)
+
+        if give_back == :release,
+          do: assert(release(ctx.key, dispatch) == :ok),
+          else: Dispatches.sweep(dispatch.lease_until)
+
+        assert %DispatchRun{state: :ended, end_cause: :superseded} = queue_run!(queued)
+        refute Repo.exists?(from r in Run, where: r.dispatch_run_id == ^queued.id)
+      end
+
+      assert [%{details: %{"waits" => false}}] = entries()
+    end
+
     test "waits again, the same run_id and queued_at; the dispatch ends released", ctx do
       {work_item, queued} = queued!(ctx)
       %{dispatch: dispatch, run_code: code} = claimed!(ctx)
@@ -293,7 +313,7 @@ defmodule Apiary.Dispatches.ReleaseTest do
       assert %DispatchRun{state: :waiting, end_cause: nil} = run
       assert {run.run_id, run.queued_at} == {queued.run_id, queued.queued_at}
       released!(ctx, dispatch, queued)
-      assert Repo.get!(WorkItem, work_item.id).state == :exploring
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).state == :exploring
       assert [_only] = runs_of(work_item)
 
       entry!(ctx, dispatch, {"node", ctx.pool.id}, %{
@@ -357,7 +377,7 @@ defmodule Apiary.Dispatches.ReleaseTest do
 
       # The work waits again: the work item explores, its one run is queued with no
       # result, and nothing reads the failed run as the run of the queue's.
-      assert Repo.get!(WorkItem, work_item.id).state == :exploring
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).state == :exploring
       assert %DispatchRun{state: :waiting, result_outcome: nil} = queue_run!(queued)
       assert registered(queued) == nil
 

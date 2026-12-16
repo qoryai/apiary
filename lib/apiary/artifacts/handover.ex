@@ -22,14 +22,20 @@ defmodule Apiary.Artifacts.Handover do
   # differs from the one before only in a machine type's key, so the mark and the fact stay the
   # same.
   #
-  # For each artifact of the work item, `sync/1` takes its newest version with an entry
-  # (`delivery_seq`). An artifact whose newest version is a withdrawal
+  # For each change request of the work item (`Apiary.ChangeRequests`) that is `open`,
+  # `sync/1` takes its newest version with an entry (`delivery_seq`). A change request
+  # that is `accepted` or `closed` gets no entry, as the contract has it; once it is open
+  # again, `Apiary.ChangeRequests.reopen/1` calls `sync/1`, which writes the entry where
+  # the fact differs from the value last written. A version with no change request is
+  # never written again. An artifact whose newest version is a withdrawal
   # (`Apiary.Artifacts.withdrawn?/1`) is left out. It leaves that version as it is:
   #
   #   * while its entry waits for the adapter's reply or failure report (`delivery`
   #     `sent`): the reply's `sync/1` writes the newest fact then, once, and nothing when
   #     the fact is back to what the entry said, as the contract has it;
   #   * when its entry already says the work item's fact;
+  #   * when it went where the change request is that the work item was taken in from
+  #     (`Apiary.Artifacts.Delivery.to_source?/2`);
   #   * when the adapter no longer lists the version's kind in `change_kinds`: the change
   #     stays in Qory Apiary, as for a first entry.
   #
@@ -37,7 +43,7 @@ defmodule Apiary.Artifacts.Handover do
   # feed: the same members, with `handed_over` the fact, `must_understand`
   # `["/handed_over"]` (`Apiary.Artifacts.ChangeEntry.must_understand/0`), and `previous`
   # the entry's `title` and the newest address that the adapter reported for the change
-  # request, from a reply to this version or to an earlier one
+  # request, from a reply to this version or to another version of its row
   # (`Apiary.Artifacts.Delivery.previous_address/2`). The version is `sent` again, with the
   # new number and fact; its reply stays, and its failure is cleared. The work item's
   # trail gets the entry `change_request.hand_over`, by the instance.
@@ -87,7 +93,7 @@ defmodule Apiary.Artifacts.Handover do
   """
   @spec handed_over?(Ecto.UUID.t()) :: boolean
   def handed_over?(work_item_id) when is_binary(work_item_id),
-    do: fact(Repo.get!(WorkItem, work_item_id))
+    do: fact(Apiary.Stages.at_row(Repo.get!(WorkItem, work_item_id)))
 
   @doc """
   handed_over_after_gate?/1 is whether the work item `work_item_id` is handed over once the
@@ -99,7 +105,7 @@ defmodule Apiary.Artifacts.Handover do
   """
   @spec handed_over_after_gate?(Ecto.UUID.t()) :: boolean
   def handed_over_after_gate?(work_item_id) when is_binary(work_item_id) do
-    work_item = Repo.get!(WorkItem, work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item_id))
 
     case Apiary.Stages.rests_after_gate(work_item) do
       nil -> false
@@ -126,36 +132,47 @@ defmodule Apiary.Artifacts.Handover do
         :ok
 
       versions ->
-        # The caller may hold a struct from before its write: `Apiary.Stages` places a
-        # work item with `update_all`.
-        work_item = Repo.get!(WorkItem, work_item_id)
+        # The caller may hold a struct from before its write: the place is read from the
+        # process row again.
+        work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item_id))
         fact = fact(work_item)
 
         for %Version{delivery: delivery, delivery_handed_over: said} = version <- versions,
             delivery != :sent and said != fact,
+            not Delivery.to_source?(work_item, target(version)),
             do: write_again(version, work_item, fact, opts[:reported])
 
         :ok
     end
   end
 
+  # Where the entry of `version` went.
+  defp target(version),
+    do: %{
+      adapter_id: version.delivery_adapter_id,
+      collection_external_ref: version.delivery_collection_ref
+    }
+
   defp fact(%WorkItem{stage_id: nil}), do: false
 
   defp fact(%WorkItem{stage_id: stage_id} = work_item),
     do: Processes.handed_over?(Processes.version_for(work_item), stage_id)
 
-  # The newest version with an entry of each artifact of the work item that is not
-  # withdrawn (`Apiary.Artifacts.withdrawn?/1`). A newer version with no entry, such as one
-  # that waits for its gate, leaves the older one as the change request's newest entry.
+  # The newest version with an entry of each open change request of the work item whose
+  # artifact is not withdrawn (`Apiary.Artifacts.withdrawn?/1`); a version with no row is
+  # left out. A newer version with no entry, such as one that waits for its gate, leaves
+  # the older one as the change request's newest entry.
   # In the order of their adapters' ids, so each sync appends to the feeds' counter rows
   # in one order and two syncs cannot deadlock (the moduledoc).
   defp written(work_item_id) do
     from(v in Version,
       join: a in assoc(v, :artifact),
       as: :artifact,
+      join: c in assoc(v, :change_request),
       where: a.work_item_id == ^work_item_id and not is_nil(v.delivery_seq),
+      where: c.state == :open,
       where: ^Apiary.Artifacts.not_withdrawn_name(),
-      distinct: v.artifact_id,
+      distinct: v.change_request_id,
       order_by: [desc: v.number]
     )
     |> Repo.all()

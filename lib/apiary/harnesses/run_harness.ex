@@ -73,7 +73,7 @@ defmodule Apiary.Harnesses.RunHarness do
     # `workflows`, by name (`Apiary.Harnesses.Reader.workflow_access/2`), unlowered by
     # the stacks' recorded level; nil for a walk made before the column. A run of a stage
     # whose workflows share one run takes the level of its other workflows from it
-    # (`Apiary.Stages.run_access/2`).
+    # (`Apiary.Stages.run_access/3`).
     field :workflow_levels, {:map, Ecto.Enum},
       values: [read: "read", write_no_push: "write-no-push", write: "write"]
 
