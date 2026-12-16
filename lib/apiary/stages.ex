@@ -7852,13 +7852,11 @@ defmodule Apiary.Stages do
 
   # feedback_facts/4 is, for the condition `{feedback: new}` (`Apiary.Stages.Runner`),
   # `feedback`: whether the work item has an open note (`open_notes/2`, with the notes of
-  # the stages in `approving` closed) that is feedback
-  # (`feedback?/1`), or a run of its take in returned it to the stage (`returned_to`), or a
-  # member's Move back from an escalation of its take in moved it there, which counts as a
-  # return of the escalated stage's run, and no run handled it; `feedback_noted`: the same
+  # the stages in `approving` closed) that is feedback (`feedback?/1`) and that no run
+  # handled. A return or a Move back with no note is no feedback. `feedback_noted`: the same
   # for feedback other than a plain answer; and `feedback_comment`: the same for a review
   # comment or a reply alone. A run of an entry with `{feedback: new}` handles each such
-  # note or return older than its start, and a member's accept of an escalation of the
+  # note older than its start, and a member's accept of an escalation of the
   # stage in the take in handles each one older than the accept (`handled_at/5`). A plain answer, given while no escalation of the work item was
   # open, is the answer a run's question waited for: any run of the stage handles it.
   defp feedback_facts(work_item, stage, strict?, approving) do
@@ -7870,44 +7868,15 @@ defmodule Apiary.Stages do
           after?(note, handled),
           do: note
 
-    returns =
-      for at <- returned_at(work_item, stage), after?(%{inserted_at: at}, handled), do: at
-
     spans = escalation_spans(work_item)
     {plain, others} = Enum.split_with(unhandled, &plain_answer?(&1, spans))
-    noted = others != [] or returns != []
+    noted = others != []
 
     %{
       feedback: noted or unhandled_plain(work_item, stage, strict?, plain) != [],
       feedback_noted: noted,
       feedback_comment: Enum.any?(others, &(&1.kind == :answer and &1[:comment] == true))
     }
-  end
-
-  # When each run of the work item's take in returned it to `stage`, and when each Move
-  # back from an escalation of the take in moved it there.
-  defp returned_at(%WorkItem{id: id, take_in: take_in}, stage) do
-    returns =
-      Repo.all(
-        from d in DispatchRun,
-          where:
-            d.work_item_id == ^id and d.take_in == ^take_in and
-              d.returned_to == ^stage["id"] and not is_nil(d.returned_at),
-          select: d.returned_at
-      )
-
-    moved_back =
-      Repo.all(
-        from d in GateDecision,
-          join: e in Escalation,
-          on: e.id == d.escalation_id,
-          where:
-            d.work_item_id == ^id and d.take_in == ^take_in and d.kind == :move and
-              d.to_stage_id == ^stage["id"] and e.resolution == :move_back,
-          select: d.inserted_at
-      )
-
-    returns ++ moved_back
   end
 
   defp unhandled_plain(_work_item, _stage, _strict?, []), do: []

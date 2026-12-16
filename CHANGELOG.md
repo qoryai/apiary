@@ -409,13 +409,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   to a workflow entry: only an entry has runs to compare with." `stage_skips.changed` is true
   for the record of such an entry.
 - A condition in `when` or `unless` on a workflow entry, in a loop's body too, can be
-  `{feedback: new}`. It is met while a member's feedback on the work item is open, or a
-  run or a member's **Move back** on an escalation returned the work item to the stage,
-  and no run handled it. Feedback is the note of Request changes, the note of a move, an
-  answer, a review comment or a reply, the comment of Run another round, the note of an
-  escalation that a member resolved by any choice but Accept as it is, and a run's
-  return of the work item to the stage or a Move back on an escalation, whether or not a
-  member wrote a note; any other move with no note is no feedback. A run of the
+  `{feedback: new}`. It is met while a member's feedback on the work item is open and no
+  run handled it. Feedback is the note of Request changes, the note of a move, an
+  answer, a review comment or a reply, the comment of Run another round, and the note of
+  an escalation that a member resolved by any choice but Accept as it is. A move with no
+  note is no feedback, and neither is a run's return of the work item to the stage or a
+  **Move back** on an escalation with no note. A run of the
   stage handles the feedback that is older than its start when it runs an entry with
   `{feedback: new}` and ends with a verdict `passed` or `changes-requested`; in a stage
   with `shared_run: true`, the session of that entry handles it. An answer given while
