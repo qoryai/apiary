@@ -2180,9 +2180,10 @@ lists and the titles show a run as "Run 14"; Details' Record shows "Run id", the
 id, with Copy, because support and diagnostics find a run by it on the whole server
 (`GET /v1/runs`, signed with a diagnostics key, lists the instance's runs with this id);
 the run id on the machine on the next row, "Run id on the machine", and the search finds
-a run by its `rn_` id or the run id on the machine. Other than on Details, the run page,
-the lists and the titles show no `rn_` id. Details and the runs list's preview show the instance id
-Forager claimed for the run, when it claimed one, under "Machine id".
+a run by its `rn_` id or the run id on the machine. Other than on Details and the runs list's
+preview, the run page, the lists and the titles show no `rn_` id. Details and the runs list's
+preview show the instance id Forager claimed for the run, when it claimed one, under "Machine
+id"; the preview shows the run's `rn_` id under "Run id" on the next row.
 
 - **The header** is "Run" and the run's number, `Run 14`, alone; then the title the run
   gave in its `about`, when it gave one, on the next line; then, when the run names a kind or

@@ -19533,6 +19533,7 @@ msgstr ""
 msgid "Run failed."
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Run id"
