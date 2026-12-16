@@ -95,11 +95,11 @@ defmodule ApiaryWeb.WorkItemComponents do
   alias ApiaryWeb.BacklogComponents
   alias ApiaryWeb.ChangeRequestComponents
   alias ApiaryWeb.HarnessComponents
+  alias ApiaryWeb.OutputComponents
   alias ApiaryWeb.PauseWords
   alias ApiaryWeb.RunCancelComponents
   alias ApiaryWeb.RunComponents
   alias ApiaryWeb.SourceComponents
-  alias ApiaryWeb.SubmissionComponents
   alias ApiaryWeb.StagesLive.Words, as: StagesWords
   alias ApiaryWeb.WorkItemLive.StageComponents
 
@@ -2899,10 +2899,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: [],
     doc: "the versions the stage's runs wrote, `%{type, version}`, for the runs' summary"
 
-  attr :submissions, :map,
-    default: nil,
+  attr :output_lists, :list,
+    default: [],
     doc:
-      "the Submissions list in place of the frame of the type it is for (`ApiaryWeb.SubmissionComponents.frame/1`): `%{type:, rows:, names:}`, nil for none"
+      "the output list of each delivered type the tab shows, in place of the frames of the type (`ApiaryWeb.OutputComponents.frame/1`): `%{type:, rows:, names:, titles:, qory:, stage_names:}`; `stage_names` are the names of every stage of the work item's process version, by id"
 
   attr :questions, :list, default: []
 
@@ -3090,9 +3090,8 @@ defmodule ApiaryWeb.WorkItemComponents do
       <.tab_outputs
         id={@id}
         outputs={@people_outputs}
-        submissions={@submissions}
+        output_lists={@output_lists}
         work_item={@work_item}
-        stage_names={@stage_names}
         now={@now}
         row={@row}
       />
@@ -3130,9 +3129,8 @@ defmodule ApiaryWeb.WorkItemComponents do
             <.tab_outputs
               id={@id}
               outputs={@agent_outputs}
-              submissions={@submissions}
+              output_lists={@output_lists}
               work_item={@work_item}
-              stage_names={@stage_names}
               now={@now}
               row={@row}
             />
@@ -3208,30 +3206,35 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  # The frames of `outputs`, each as the tab draws an output: the Submissions list in place
-  # of the frame of the submission type. `row` is the stage tab's slot of an output's body.
+  # The frames of `outputs`, each as the tab draws an output: the output list of a delivered
+  # type in place of the frames of the type. `row` is the stage tab's slot of an output's
+  # body.
   attr :id, :string, required: true
   attr :outputs, :list, required: true
-  attr :submissions, :map, default: nil
+  attr :output_lists, :list, default: []
   attr :work_item, :map, required: true
-  attr :stage_names, :map, default: %{}
   attr :now, :any, default: nil
   attr :row, :list, default: []
 
   defp tab_outputs(assigns) do
+    assigns = assign(assigns, :shown, with_lists(assigns.outputs, assigns.output_lists))
+
     ~H"""
-    <%= for output <- @outputs do %>
-      <SubmissionComponents.frame
-        :if={submissions_frame?(@submissions, output)}
-        id={"#{@id}-output-#{StageComponents.frame_key(output)}"}
-        rows={@submissions.rows}
+    <%= for {output, list} <- @shown do %>
+      <OutputComponents.frame
+        :if={list}
+        id={"#{@id}-output-#{output.type}"}
+        type={list.type}
+        rows={list.rows}
         open={output.open}
-        names={@submissions.names}
-        stage_names={@stage_names}
+        names={list.names}
+        titles={list.titles}
+        qory={list.qory}
+        stage_names={list.stage_names}
         now={@now}
       />
       <.output_frame
-        :if={!submissions_frame?(@submissions, output)}
+        :if={!list}
         id={"#{@id}-output-#{StageComponents.frame_key(output)}"}
         number={@work_item.number}
         output={output}
@@ -3242,15 +3245,27 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  # Whether the Submissions list takes the place of `output`'s frame: the frame of the
-  # submission type with name `main`, the only name the list reads
-  # (`Apiary.Submissions.list_cached/5`).
-  defp submissions_frame?(%{type: type}, %{type: type} = output), do: main_frame?(output)
-  defp submissions_frame?(_submissions, _output), do: false
+  # `outputs`, each with the output list of its type, nil for none. The list takes the place
+  # of the first frame of its type, and the type's other frames go: a delivered type has a
+  # name, and so a frame, for each target, and the list shows the versions of every target.
+  defp with_lists(outputs, lists) do
+    by_type = Map.new(lists, &{&1.type, &1})
 
-  # Whether `output` is the frame of name `main`; a frame with no name is, as
-  # `StageComponents.frame_key/1` reads it.
-  defp main_frame?(output), do: Map.get(output, :name, "main") == "main"
+    {shown, _listed} =
+      Enum.flat_map_reduce(outputs, MapSet.new(), fn output, listed ->
+        case by_type[output.type] do
+          nil ->
+            {[{output, nil}], listed}
+
+          list ->
+            if MapSet.member?(listed, output.type),
+              do: {[], listed},
+              else: {[{output, list}], MapSet.put(listed, output.type)}
+        end
+      end)
+
+    shown
+  end
 
   attr :id, :string, required: true
   attr :stage, :map, required: true
@@ -3651,10 +3666,11 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A frame's heading: Scenarios for the scenarios' frame, else the type's words, with a
   # capital first letter.
-  defp output_heading(%{kind: :scenarios}), do: gettext("Scenarios")
-  defp output_heading(%{type: type}), do: output_heading(type)
+  @doc false
+  def output_heading(%{kind: :scenarios}), do: gettext("Scenarios")
+  def output_heading(%{type: type}), do: output_heading(type)
 
-  defp output_heading(type) do
+  def output_heading(type) do
     {first, rest} = type |> StageComponents.type_words() |> String.split_at(1)
     String.upcase(first) <> rest
   end

@@ -3,7 +3,7 @@ defmodule Apiary.Artifacts.SubmitTypeTest do
   # template record. Only the stage tab and the Workflow tab of a work item on that
   # version read it; for the Artifacts context the type it sets is an ordinary type. A
   # type that the process marks `deliver` is locked instead
-  # (`Apiary.Artifacts.submit_types/1`).
+  # (`Apiary.Artifacts.harness_types/1`).
   # Not async: the tests serve the Qory harness at other commits, and the store's root is
   # the application's setting.
   use Apiary.DataCase, async: false
@@ -187,7 +187,7 @@ defmodule Apiary.Artifacts.SubmitTypeTest do
     end
 
     test "is not set by the harness: a person edits and deletes it", ctx do
-      assert Artifacts.submit_types(ctx.workspace) == []
+      assert Artifacts.harness_types(ctx.workspace) == []
 
       type = Artifacts.type(ctx.workspace, "submission")
       assert {:ok, type} = Artifacts.update_type(ctx.scope, type, %{"size_limit" => 1000})
@@ -203,7 +203,7 @@ defmodule Apiary.Artifacts.SubmitTypeTest do
     end
 
     test "are those of the current version and of each version in use", ctx do
-      assert Artifacts.submit_types(ctx.workspace) == ["submission"]
+      assert Artifacts.harness_types(ctx.workspace) == ["submission"]
 
       # The current version marks another type: the older one stays locked while a run is
       # on that version, and no longer once the run ended.
@@ -221,14 +221,14 @@ defmodule Apiary.Artifacts.SubmitTypeTest do
         ])
       )
 
-      assert Enum.sort(Artifacts.submit_types(ctx.workspace)) == ["findings", "submission"]
+      assert Enum.sort(Artifacts.harness_types(ctx.workspace)) == ["findings", "submission"]
 
       {1, _rows} =
         Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
           set: [state: :ended, end_cause: :run_ended]
         )
 
-      assert Artifacts.submit_types(ctx.workspace) == ["findings"]
+      assert Artifacts.harness_types(ctx.workspace) == ["findings"]
     end
 
     test "a delivered type is refused an edit and a delete; another type is not", ctx do
@@ -259,7 +259,7 @@ defmodule Apiary.Artifacts.SubmitTypeTest do
             %{"name" => "submission", "base_view" => "document", "deliver" => %{}}
           ] do
         record!(ctx.version, &Map.put(&1, "artifact_types", [entry]))
-        assert Artifacts.submit_types(ctx.workspace) == [], inspect(entry)
+        assert Artifacts.harness_types(ctx.workspace) == [], inspect(entry)
       end
 
       type = Artifacts.type(ctx.workspace, "submission")
@@ -411,7 +411,7 @@ defmodule Apiary.Artifacts.SubmitTypeTest do
     end
 
     test "is set by the harness: a person can neither edit nor delete it", ctx do
-      assert Artifacts.submit_types(ctx.workspace) == ["submission"]
+      assert Artifacts.harness_types(ctx.workspace) == ["submission"]
 
       type = Artifacts.type(ctx.workspace, "submission")
 
@@ -432,7 +432,7 @@ defmodule Apiary.Artifacts.SubmitTypeTest do
         })
 
       # The harness sets `submission` alone.
-      assert Artifacts.submit_types(ctx.workspace) == ["submission"]
+      assert Artifacts.harness_types(ctx.workspace) == ["submission"]
 
       run = run_on!(ctx, ctx.newer)
       push_findings = &Artifacts.push({:run, run}, ctx.work_item, "findings", submission(&1))

@@ -76,6 +76,15 @@ defmodule ApiaryWeb.FormatTest do
       assert Format.number(2.5, digits: 0) == "3"
     end
 
+    test "an amount is in the currency format of the language, or a number and its unit" do
+      eur = fn value -> Format.amount(%{value: value, currency: "EUR", unit: nil}) end
+      assert eur.("0.85") == "€0.85"
+      assert eur.("45.00") == "€45.00"
+      assert eur.("1234.5") == "€1,234.50"
+      assert Format.amount(%{value: "12.50", currency: nil, unit: "kg"}) == "12.5 kg"
+      assert Format.amount(%{value: "3", currency: "XXQ", unit: nil}) == "3 XXQ"
+    end
+
     test "sizes are in decimal units, moving to the next one after rounding" do
       assert Format.bytes(0) == "0 B"
       assert Format.bytes(812) == "812 B"

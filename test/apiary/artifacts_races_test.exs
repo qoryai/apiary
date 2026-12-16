@@ -15,7 +15,7 @@ defmodule Apiary.ArtifactsRacesTest do
   #
   # `update_type/3` and `delete_type/2` take the same lock before the type's row, so a
   # change of the process that marks the type `deliver`
-  # (`Apiary.Artifacts.submit_types/1`) takes turns with them.
+  # (`Apiary.Artifacts.harness_types/1`) takes turns with them.
   use ExUnit.Case, async: false
 
   import Ecto.Query

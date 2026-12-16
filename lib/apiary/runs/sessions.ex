@@ -431,24 +431,32 @@ defmodule Apiary.Runs.Sessions do
   end
 
   # The row of the shared run's sessions that Forager's session `number` is: the row whose
-  # report has that number; else, for a session no report ended yet (the one open when a run
-  # paused), the row with none, when `number` is beyond every reported one; else the row
-  # of that sequence. Nil for a run that is not a shared run.
+  # report has that number; else, when `number` is beyond every reported one, the row with
+  # none (the session no report ended yet, or the one open when a run paused), or the
+  # newest reported row for a run with no such row. A number below the newest reported
+  # one with no row is a gap: an agent hook's session, which qory runs after a workflow
+  # session, with the next number and no next-session request. Its row is that of the
+  # newest report below `number`, the workflow session it ran after, or the first row for
+  # none. Nil for a run that is not a shared run.
+  # shortcut: from the report of the workflow session a hook ran after until the next
+  # report, the hook's number is beyond every reported one and takes the open row; replace
+  # it when the run's events mark a hook's session.
   defp shared_session([], _number), do: nil
 
   defp shared_session(sessions, number) do
-    reported = for %{forager_session: n} when is_integer(n) <- sessions, do: n
+    {reported, open} = Enum.split_with(sessions, &is_integer(&1.forager_session))
+    {below, above} = Enum.split_with(reported, &(&1.forager_session < number))
 
     cond do
-      row = Enum.find(sessions, &(&1.forager_session == number)) ->
+      row = Enum.find(above, &(&1.forager_session == number)) ->
         row
 
-      number > Enum.max(reported, fn -> 0 end) ->
-        open = Enum.filter(sessions, &is_nil(&1.forager_session))
-        Enum.find(open, &(&1.source == :list)) || List.last(open)
+      above == [] ->
+        Enum.find(open, &(&1.source == :list)) || List.last(open) ||
+          Enum.max_by(reported, & &1.forager_session, fn -> nil end)
 
       true ->
-        Enum.find(sessions, &(&1.sequence == number))
+        Enum.max_by(below, & &1.forager_session, fn -> hd(sessions) end)
     end
   end
 

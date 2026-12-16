@@ -137,7 +137,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   alias Apiary.{Access, AccessKeys, Artifacts, ChangeRequests, Edition, Findings, Gateways}
   alias Apiary.{Processes, Runs}
-  alias Apiary.{Stages, Submissions, WorkItems, WorkspaceSetup}
+  alias Apiary.{OutputVersions, Stages, WorkItems, WorkspaceSetup}
   alias Apiary.ChangeRequests.Links
   alias Apiary.Runs.Run
   alias Apiary.Stages.NoteCriteria
@@ -422,6 +422,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               artifacts={@artifacts}
               scope={@current_scope}
               number={@number}
+              delivered={@delivered_types}
             />
           </div>
           <.work_item_tabs
@@ -536,6 +537,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 scope={@current_scope}
                 number={@number}
                 round={!@flow.explore}
+                delivered={@delivered_types}
               />
             </:artifacts>
           </.explore_tab>
@@ -558,7 +560,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             runs_on_track={StageTab.runs_on_track?(@flow, @view.stage)}
             findings={@findings}
             wrote={@view.wrote}
-            submissions={@submissions}
+            output_lists={@output_lists}
             questions={@view.questions}
             waiting={@view.waiting}
             questions_path={tab_path(@current_scope, @number, :questions)}
@@ -615,6 +617,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 scope={@current_scope}
                 number={@number}
                 label={verify_label(@view.stage)}
+                delivered={@delivered_types}
               />
             </:artifacts>
             <:row :let={output}>
@@ -747,6 +750,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               artifacts={@artifacts}
               scope={@current_scope}
               number={@number}
+              delivered={@delivered_types}
             />
           </.foot_record>
         </:body>
@@ -764,6 +768,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   attr :index, :list, default: nil, doc: "the approval marks; nil for all of `flow`'s"
   attr :label, :any, default: nil, doc: "`ArtifactComponents.list/1`'s `label`"
 
+  attr :delivered, :list,
+    default: [],
+    doc: "the delivered types of the work item's process version (`output_label/2`)"
+
   # The work item's artifacts, with their approval marks.
   defp artifacts_section(assigns) do
     ~H"""
@@ -776,7 +784,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         scope={@scope}
         number={@number}
         round={@round}
-        label={@label}
+        label={output_label(@label, @delivered)}
       />
     </section>
     """
@@ -846,8 +854,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            harness: {nil, nil},
            output_frames: false,
            findings: [],
-           submissions: nil,
-           submission_reads: %{},
+           output_lists: [],
+           output_reads: %{},
+           delivered_types: [],
            frame_texts: %{},
            stored_reads: %{},
            live_criteria: [],
@@ -3247,7 +3256,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         if Workflow.on?(scope),
           do: Workflow.page(scope, row, proposal: explore.status == :confirm, seen: seen)
 
-      {flow, reads} = with_drafts(flow, socket.assigns.stored_reads)
+      {flow, reads} = with_lines(flow, socket.assigns.stored_reads)
       {flow, reads} = with_criteria(flow, reads)
 
       flow =
@@ -3255,7 +3264,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           %{
             flow
             | confirm_gate: flow.at_explore and explore.status == :confirm,
-              change_noun: source.change_noun,
               explore: flow.at_explore and explore.status in @explore_statuses,
               ended: explore.status in [:closed, :undone],
               tabs: StageTab.tabs(flow, every_run(explore))
@@ -3473,7 +3481,19 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         view.stage != nil and StageTab.gate_passed?(assigns.flow, view.stage, assigns.row)
       )
 
-    socket |> assign(:view, view) |> source_text() |> framed() |> marked()
+    # The delivered types read once per process version, kept with the output lists' reads;
+    # none, and no read of a process version, where the reader is not shown the workflow
+    # model.
+    {delivered, reads} =
+      if Workflow.on?(scope(socket)),
+        do: OutputVersions.types_cached(assigns.row, assigns.output_reads),
+        else: {[], assigns.output_reads}
+
+    socket
+    |> assign(view: view, delivered_types: delivered, output_reads: reads)
+    |> source_text()
+    |> framed()
+    |> marked()
   end
 
   # The text of the change request that the work item was taken in from, read only while
@@ -3640,7 +3660,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       end)
 
     frames = anchored(frames)
-    {submissions, submission_reads} = submissions(socket, frames)
+    {output_lists, output_reads} = output_lists(socket, frames)
     {findings, reads} = loose_findings(stage, frames, socket, reads)
 
     assign(socket,
@@ -3649,8 +3669,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       findings: findings,
       frame_texts: texts,
       stored_reads: reads,
-      submissions: submissions,
-      submission_reads: submission_reads
+      output_lists: output_lists,
+      output_reads: output_reads
     )
   end
 
@@ -3660,7 +3680,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         frames: [],
         output_frames: false,
         findings: [],
-        submissions: nil
+        output_lists: []
       )
 
   # The findings accepted at an earlier stage's round limit (`accepted_findings/3`), for the
@@ -3677,42 +3697,66 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # The Submissions list, in place of the frame of the submission type with name `main`,
-  # on the tab of a stage that outputs it: `%{type:, rows:, names:}`, nil on any other tab
-  # and where the work item has no submission to list. The rows have the address of their
-  # run's page where the reader may read runs (`Apiary.Submissions.list/4`).
-  defp submissions(%{assigns: %{view: %{stage: stage}, row: row} = assigns} = socket, frames) do
-    reads = assigns.submission_reads
+  # The output list of each delivered type that the stage outputs and the tab has a frame
+  # of, in place of the frames of the type, in the order of the harness record:
+  # `%{type:, rows:, names:, titles:, qory:, stage_names:}`. `[]` on any other tab, and no
+  # list for a type with no version to list. The rows have the address of their run's page
+  # where the reader may read runs (`Apiary.OutputVersions.list/4`). `stage_names` are the
+  # names of every stage of the work item's process version, by id, so a row stored at a
+  # stage of another process has its stage's name.
+  defp output_lists(%{assigns: %{view: %{stage: stage}, row: row} = assigns} = socket, frames) do
+    reads = assigns.output_reads
 
     if frames == [] do
-      {nil, reads}
+      {[], reads}
     else
-      {type, reads} = Submissions.type_cached(row, reads)
+      {types, reads} = OutputVersions.types_cached(row, reads)
 
-      with true <-
-             is_binary(type) and type in stage.outputs and
-               Enum.any?(frames, &(&1.type == type and &1.name == "main")),
-           {[_row | _more] = rows, reads} <-
-             Submissions.list_cached(row, type, assigns.artifacts, nil, reads) do
-        scope = scope(socket)
+      types =
+        Enum.filter(types, &(&1 in stage.outputs and Enum.any?(frames, fn f -> f.type == &1 end)))
 
-        ctx = %{
-          scope: scope,
-          readable: RunPaths.readable(scope, Enum.map(rows, & &1.workspace_id))
-        }
+      # Each type reads from the cache kept so far, and the cache returned keeps what any of
+      # them used.
+      types_read = Map.filter(reads, &match?({{:types, _id}, _types}, &1))
 
-        rows =
-          Enum.map(rows, fn row ->
-            path = RunPaths.run_path(ctx, %{number: row.run, workspace_id: row.workspace_id})
-            Map.put(row, :path, path)
-          end)
-
-        names = Submissions.system_names(assigns.row, Submissions.draft_systems(rows))
-        {%{type: type, rows: rows, names: names}, reads}
-      else
-        _none -> {nil, reads}
-      end
+      Enum.flat_map_reduce(types, types_read, fn type, used ->
+        case OutputVersions.list_cached(row, type, assigns.artifacts, nil, reads) do
+          {[], kept} -> {[], Map.merge(used, kept)}
+          {rows, kept} -> {[output_list(socket, type, rows)], Map.merge(used, kept)}
+        end
+      end)
     end
+  end
+
+  defp output_list(%{assigns: assigns} = socket, type, rows) do
+    scope = scope(socket)
+
+    ctx = %{
+      scope: scope,
+      readable: RunPaths.readable(scope, Enum.map(rows, & &1.workspace_id))
+    }
+
+    rows =
+      Enum.map(rows, fn row ->
+        path = RunPaths.run_path(ctx, %{number: row.run, workspace_id: row.workspace_id})
+        Map.put(row, :path, path)
+      end)
+
+    # The harness is read only where a row failed as `invalid`, the one row whose next step
+    # depends on it.
+    qory =
+      Enum.any?(rows, &match?(%{delivery: {:failed, :invalid, _}}, &1)) and
+        OutputVersions.qory_harness?(assigns.row)
+
+    %{
+      type: type,
+      rows: rows,
+      names: OutputVersions.names(assigns.row, rows),
+      titles: OutputVersions.applied_titles(rows),
+      qory: qory,
+      stage_names:
+        Map.new(Processes.stages(Processes.version_for(assigns.row)), &{&1["id"], &1["name"]})
+    }
   end
 
   # The output frames of the tab of `stage`: on a tab whose stage has a `verification`
@@ -3836,14 +3880,28 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp shown_output(%{assigns: %{row: row, number: number}} = socket, {type, name, version}),
     do: View.shown_output(scope(socket), number, ExploreView.output(row, type, version, name))
 
-  # The flow with the drafts of the newest submission (`Submissions.repositories/1`), its JSON
-  # document read once per version (`VerifyTab.stored_json/3`), and `reads`.
-  defp with_drafts(%{submission: %{id: id} = version} = flow, reads) do
-    reads = VerifyTab.stored_json(reads, id, version)
-    {%{flow | drafts: Submissions.repositories(reads[{:json, id}])}, reads}
+  # The flow with a line for each newest delivered version that has a target
+  # (`OutputVersions.gate_line/3`), its JSON document read once per version
+  # (`VerifyTab.stored_json/3`), and `reads`.
+  # shortcut: each version is read again (`get_version!/1`, 6 queries) and its schema read
+  # with `gate_line/3` on each page build, as its delivery can change, read them from the
+  # artifact list of `Workflow.page/3` when a page build is slow
+  defp with_lines(%{delivered: [_ | _] = delivered} = flow, reads) do
+    {lines, reads} =
+      Enum.flat_map_reduce(delivered, reads, fn %{id: id} = indexed, reads ->
+        reads = VerifyTab.stored_json(reads, id, indexed)
+        version = Artifacts.get_version!(id)
+        line = OutputVersions.gate_line(version, version.artifact.type, reads[{:json, id}])
+
+        if is_binary(line.target),
+          do: {[Map.put(line, :type, version.artifact.type)], reads},
+          else: {[], reads}
+      end)
+
+    {%{flow | lines: lines}, reads}
   end
 
-  defp with_drafts(flow, reads), do: {flow, reads}
+  defp with_lines(flow, reads), do: {flow, reads}
 
   # The flow at a gate with each changed version of the acceptance criteria that has a
   # version approved before it (`flow.changes`, `earlier`) compared with that version
@@ -4060,6 +4118,30 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp verify_label(_stage), do: nil
+
+  # The label of the artifact rows on every tab: a version of a type in `delivered`, the
+  # delivered types of the work item's process version, reads the type in words and the
+  # number, "pull request v2", not the name of its target; any other row reads as `label`,
+  # else `ArtifactComponents.title/2`.
+  defp output_label(label, []), do: label
+
+  defp output_label(label, delivered) do
+    fn artifact, version ->
+      cond do
+        artifact.type in delivered ->
+          gettext("%{type} v%{number}",
+            type: StageComponents.type_words(artifact.type),
+            number: ApiaryWeb.Format.number(version.number)
+          )
+
+        label ->
+          label.(artifact, version)
+
+        true ->
+          ArtifactComponents.title(artifact, version)
+      end
+    end
+  end
 
   # Every run the page read, of any take in, for which stages have a tab.
   defp every_run(explore) do

@@ -325,17 +325,16 @@ defmodule Apiary.Artifacts do
   @spec member_types() :: [String.t()]
   def member_types, do: @member_types
 
-  # submit_types/1 is the names of the types that the harness sets in the process of
+  # harness_types/1 is the names of the types that the harness sets in the process of
   # `workspace` (`artifact_types` of the harness record, `Processes.harness_template/1`):
   # the types it marks `deliver` (`Processes.delivered_entries/1`) and the structured
   # types it defines with a JSON Schema (`Processes.schema_entries/1`), in its current
   # version and in each version in use (`switch_type/4`). A run's version of such a type
   # is checked against the schema in the record of the run's process version
   # (`checked_type/3`), so no one edits or deletes such a type here.
-  # shortcut: name kept because the screens call it; rename with the screen work.
   @doc false
-  @spec submit_types(Workspace.t()) :: [String.t()]
-  def submit_types(%Workspace{id: workspace_id}) do
+  @spec harness_types(Workspace.t()) :: [String.t()]
+  def harness_types(%Workspace{id: workspace_id}) do
     current =
       from v in ProcessVersion, where: v.workspace_id == ^workspace_id and v.status == :current
 
@@ -453,7 +452,7 @@ defmodule Apiary.Artifacts do
   # update_type/3 changes a custom type's size limit, most files and JSON Schema. It and
   # delete_type/2 hold the scope's places, the workspace `FOR NO KEY UPDATE` and the type's
   # row, in that order, so a process save that marks the type `deliver`
-  # (`submit_types/1`) takes turns with them.
+  # (`harness_types/1`) takes turns with them.
   @doc false
   @spec update_type(Scope.t(), Type.t(), map) ::
           {:ok, Type.t()}
@@ -647,9 +646,9 @@ defmodule Apiary.Artifacts do
     )
   end
 
-  # `{:error, :set_by_harness}` for a type that `submit_types/1` lists.
+  # `{:error, :set_by_harness}` for a type that `harness_types/1` lists.
   defp not_set_by_harness(%Type{name: name, workspace_id: workspace_id}) do
-    if name in submit_types(%Workspace{id: workspace_id}),
+    if name in harness_types(%Workspace{id: workspace_id}),
       do: {:error, :set_by_harness},
       else: :ok
   end

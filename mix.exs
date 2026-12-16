@@ -207,7 +207,12 @@ defmodule Apiary.MixProject do
         "Apiary.Features.of/2",
         "Apiary.Features.on?/2",
         # A function with hidden docs, which `ApiaryWeb.TargetLive.FurtherRepositories` mentions.
-        "Apiary.Targets.set_further_repositories/3"
+        "Apiary.Targets.set_further_repositories/3",
+        # Functions with hidden docs, which `Apiary.Outputs` and
+        # `ApiaryWeb.PreparationComponents` mention.
+        "Apiary.Processes.delivered_entries/1",
+        "Apiary.Artifacts.ChangeEntry.refers_to/2",
+        "Apiary.OutputVersions.for_run/4"
       ],
       extras: [
         "guides/quickstart.md",

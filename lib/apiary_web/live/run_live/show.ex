@@ -52,11 +52,11 @@ defmodule ApiaryWeb.RunLive.Show do
   alias Apiary.Kinds.Runtimes
   alias Apiary.Lingo.Domain
   alias Apiary.Nodes
+  alias Apiary.OutputVersions
   alias Apiary.Policy
   alias Apiary.Policy.RequiredHosts
   alias Apiary.Runs
   alias Apiary.Runs.{Cancel, Preparation, Record, Run, TargetWrite}
-  alias Apiary.Submissions
   alias Apiary.Targets
   alias Apiary.Runs.Record.{Overview, Timeline}
   alias Apiary.Stages.StopCause
@@ -729,7 +729,7 @@ defmodule ApiaryWeb.RunLive.Show do
         qory_paused={@run.qory_paused}
         cancelling={cancelling?(@run)}
         wall={is_binary(@run.wall)}
-        submissions={@submissions}
+        output_lists={@output_lists}
         session_open={@focused && focused_session(@preparation, focused_row(@index, @focused))}
         run_started_at={run_started_at(@run, @overview)}
         run_exited_at={run_exited_at(@run, @overview)}
@@ -1772,8 +1772,8 @@ defmodule ApiaryWeb.RunLive.Show do
        opened_for: {nil, nil},
        preparation: nil,
        preparation_settled: false,
-       submissions: nil,
-       submission_reads: %{},
+       output_lists: [],
+       output_reads: %{},
        outputs: [],
        overview: [],
        overview_cx: false,
@@ -4075,8 +4075,8 @@ defmodule ApiaryWeb.RunLive.Show do
     was = layout(socket.assigns)
     preparation = Preparation.read(scope, run)
 
-    {submissions, reads} =
-      Submissions.for_run(scope, run, preparation.outputs, socket.assigns.submission_reads)
+    {output_lists, reads} =
+      OutputVersions.for_run(scope, run, preparation.outputs, socket.assigns.output_reads)
 
     socket
     |> assign(
@@ -4085,8 +4085,8 @@ defmodule ApiaryWeb.RunLive.Show do
         PreparationComponents.settled?(preparation, alive?(run)) or
           socket.assigns.index.session_items > 0,
       machine_log: machine_log(scope, preparation, socket.assigns.machine_log),
-      submissions: submissions,
-      submission_reads: reads
+      output_lists: output_lists,
+      output_reads: reads
     )
     |> assign_clean_up()
     |> resend_window(was)

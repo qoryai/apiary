@@ -1115,14 +1115,35 @@ A run cannot withdraw a name of a delivered type that Qory Apiary sends (see
 Artifact types page while the current process version, or a version in use, marks it
 `deliver` or has its entry with a JSON Schema: the page shows it as Set by the harness.
 
-## The change requests the pages show
+## The delivered output the pages list
 
-The gate card and the Workflow tab of a work item whose process version has a `submit`
-step, saved before Qory Apiary dropped that step, show the change requests of the newest
-version of the type in `submit.type`. They read each entry of its `repositories`, at most
-20, with `system`, `path`, `commit` (40 or 64 lowercase hex characters) and `draft`:
-`{number, url, title}`, with `number` a positive integer and `url` an `https` address. They
-show no change request for any other form.
+The work item's pages list the versions of each delivered type: the frame of the type on
+the tab of a stage that outputs it, with the versions of every target, a run's output
+block, and the line of the gate card. Qory Apiary reads a version's JSON file, at most
+1 MiB, by the schema the version was checked against: the schema in the harness commit
+that the version's run uses, else the workspace's type. A version with no schema is not
+listed.
+
+A member of the schema is one row, labelled with its `title` and drawn by its primitive
+(`Apiary.Outputs`). A value that is not of the form of its primitive is shown as text, and a
+stored text is cut at the limit of its primitive. The members that qory fills after a push
+(`x-qory-fill`: `pushed-commits`, `pushed-head`, `pushed-base`, `pushed-commits-left-out`)
+and `steps` are one row, the commits. A page lists at most 100 commits of a version; the
+count has every one, with the commits left out. A commit is a `reference` whose path is the
+commit id, so a page shows it as text.
+
+A step is `deliverable:<id>`, the id of a row in the Id column of the build plan's
+Deliverables table, or `fix:<finding id>`. The Builds on line says "Builds on: the head of
+attempt <n>" where an earlier version for the same target, among the newest 50, ends at the
+base commit. Where a version that is not listed (older than those, or written by a run a
+member cancelled) may end at it, the line shows the commit alone. The text of a change
+comes from the Change column of the first 200 rows of the run's plan type that was newest
+when the version was stored. A plan over 256 KiB gives no change texts.
+
+The member `draft` has no row on a page. The Delivered row, the Applied table and the
+sentence for a version that was not sent come from the version's delivery fields, the
+adapter's reply and its run's newest verdict (`docs/ui.md`, The run page). The gate card
+line reads the version's `target`.
 
 ## POST verdict
 

@@ -24,11 +24,6 @@ msgstr[1] ""
 msgid "#%{number} %{title}"
 msgstr ""
 
-#: lib/apiary_web/components/submission_components.ex
-#, elixir-autogen, elixir-format
-msgid "#%{number} “%{title}”"
-msgstr ""
-
 #: lib/apiary/policy/resolution.ex
 #, elixir-autogen, elixir-format
 msgid "%{above} in %{name}'s policy is held to paths, and %{below} below it has a separate rule in %{name}'s policy."
@@ -1193,7 +1188,7 @@ msgid_plural "%{ids} are unchanged."
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/submission_components.ex
+#: lib/apiary_web/components/output_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{id} · %{change}"
 msgstr ""
@@ -2355,6 +2350,13 @@ msgid_plural "%{number} earlier events loaded."
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} earlier revision"
+msgid_plural "%{number} earlier revisions"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/live/policy_live/views.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} earlier version"
@@ -2756,7 +2758,7 @@ msgid_plural "%{number} results"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/submission_components.ex
+#: lib/apiary_web/components/output_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} revision"
 msgid_plural "%{number} revisions"
@@ -3943,7 +3945,8 @@ msgid "%{type} is not a standard type, so it needs a definition"
 msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex
-#: lib/apiary_web/components/submission_components.ex
+#: lib/apiary_web/components/output_components.ex
+#: lib/apiary_web/live/work_item_live/show.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
@@ -3958,6 +3961,16 @@ msgstr ""
 #: lib/apiary_web/components/harness_update_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{type}, required"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{type}: %{target}"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{type}: %{target} · not sent: %{member} has a value that the output type does not allow"
 msgstr ""
 
 #: lib/apiary_web/components/node_components.ex
@@ -4767,7 +4780,6 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #: lib/apiary_web/components/artifact_components.ex
-#: lib/apiary_web/components/submission_components.ex
 #, elixir-autogen, elixir-format
 msgid "A run"
 msgstr ""
@@ -6228,6 +6240,11 @@ msgstr ""
 msgid "An approver of %{stage} decides: %{approvers}."
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "An earlier attempt"
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "An email address"
@@ -6406,6 +6423,12 @@ msgstr ""
 msgid "Any time"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgctxt "plain"
+msgid "Applied"
+msgstr ""
+
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgctxt "plain"
@@ -6471,7 +6494,7 @@ msgstr ""
 msgid "Approve this stage?"
 msgstr ""
 
-#: lib/apiary_web/components/submission_components.ex
+#: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Approved"
@@ -6859,6 +6882,7 @@ msgstr ""
 msgid "At the third return, Qory Apiary escalates to a member."
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Attempt %{attempt}"
@@ -7053,19 +7077,14 @@ msgstr ""
 msgid "Base view: %{view}. The name and the base view cannot change."
 msgstr ""
 
-#: lib/apiary_web/components/submission_components.ex
-#, elixir-autogen, elixir-format
-msgid "Base: the result of Run %{run}"
-msgstr ""
-
-#: lib/apiary_web/components/submission_components.ex
-#, elixir-autogen, elixir-format
-msgid "Base: where the work starts"
-msgstr ""
-
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Bearer token"
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Before"
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -7119,6 +7138,16 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Builds asked for"
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Builds on: the head of attempt %{attempt}"
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Builds on: the starting point"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
@@ -7406,11 +7435,6 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/reading.ex
 #, elixir-autogen, elixir-format
 msgid "Change paths"
-msgstr ""
-
-#: lib/apiary_web/components/submission_components.ex
-#, elixir-autogen, elixir-format
-msgid "Change request"
 msgstr ""
 
 #: lib/apiary_web/components/change_request_components.ex
@@ -9310,6 +9334,7 @@ msgstr ""
 msgid "Create your account"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/components/settings_components.ex
 #: lib/apiary_web/live/organisation_live.ex
 #, elixir-autogen, elixir-format
@@ -9766,6 +9791,11 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
 msgid "Deletion"
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Delivered"
 msgstr ""
 
 #: lib/apiary_web/live/artifact_live/show.ex
@@ -11445,7 +11475,7 @@ msgstr ""
 msgid "Fit the recorded columns to the width"
 msgstr ""
 
-#: lib/apiary_web/components/submission_components.ex
+#: lib/apiary_web/components/output_components.ex
 #, elixir-autogen, elixir-format
 msgid "Fix of review finding %{finding}"
 msgstr ""
@@ -13088,6 +13118,11 @@ msgctxt "plain"
 msgid "It would overlap with %{names} where both apply: the same runtime, the same program, or a host in common."
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Item"
+msgstr ""
+
 #: lib/apiary_web/live/adapter_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Its %{items} go with it. Work items already taken in stay where they are."
@@ -13595,7 +13630,7 @@ msgstr ""
 msgid "Last used"
 msgstr ""
 
-#: lib/apiary_web/components/submission_components.ex
+#: lib/apiary_web/components/output_components.ex
 #, elixir-autogen, elixir-format
 msgid "Latest"
 msgstr ""
@@ -15111,7 +15146,7 @@ msgstr ""
 msgid "Newest"
 msgstr ""
 
-#: lib/apiary_web/components/submission_components.ex
+#: lib/apiary_web/components/output_components.ex
 #, elixir-autogen, elixir-format
 msgid "Newest first"
 msgstr ""
@@ -15140,6 +15175,7 @@ msgid_plural "Next, a member answers the questions."
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/live/node_live/gateways.ex
 #, elixir-autogen, elixir-format
 msgid "No"
@@ -16037,6 +16073,46 @@ msgstr ""
 msgid "Not deleted: %{reason}"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not delivered. Check that %{integration} can reach the destination, then run %{stage} again. The destination did not answer."
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not delivered. Run %{stage} again: %{member} does not meet the delivery rules. If it fails again, ask whoever manages the workspace's harness to fix the output type."
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not delivered. Run %{stage} again: %{member} does not meet the delivery rules. If it fails again, contact support."
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not delivered: %{target} no longer exists at the destination."
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not delivered: it is too long for the destination"
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not delivered: the destination refused it"
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not delivered: the destination was removed."
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not delivered: the integration may not write there. Give %{integration} write access to %{target}, then run %{stage} again."
+msgstr ""
+
 #: lib/apiary/sources/body.ex
 #, elixir-autogen, elixir-format
 msgctxt "ticket task"
@@ -16244,6 +16320,11 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Not seen for %{days}"
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not sent, because the review of this version did not pass."
 msgstr ""
 
 #: lib/apiary_web/components/model_tiers.ex
@@ -16480,6 +16561,7 @@ msgstr ""
 msgid "Notification"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/live/work_item_live/executions.ex
 #, elixir-autogen, elixir-format
 msgid "Now"
@@ -18828,11 +18910,6 @@ msgstr ""
 msgid "Recorded the image the run built"
 msgstr ""
 
-#: lib/apiary_web/components/submission_components.ex
-#, elixir-autogen, elixir-format
-msgid "Reference"
-msgstr ""
-
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Refused"
@@ -19580,11 +19657,6 @@ msgstr[1] ""
 msgid "Review"
 msgstr ""
 
-#: lib/apiary_web/components/submission_components.ex
-#, elixir-autogen, elixir-format
-msgid "Revisions"
-msgstr ""
-
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/member_live/index.ex
 #, elixir-autogen, elixir-format
@@ -19779,7 +19851,6 @@ msgstr ""
 #: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
-#: lib/apiary_web/components/submission_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/controllers/jump_controller.ex
 #: lib/apiary_web/live/run_live/show.ex
@@ -20820,6 +20891,11 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Sent the test link again"
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Sent, waiting for the destination"
 msgstr ""
 
 #: lib/apiary_web/live/integration_live/index.ex
@@ -21957,16 +22033,6 @@ msgstr ""
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Subjects"
-msgstr ""
-
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "Submission:"
-msgstr ""
-
-#: lib/apiary_web/components/submission_components.ex
-#, elixir-autogen, elixir-format
-msgid "Submissions"
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -24003,11 +24069,6 @@ msgid_plural "All %{count} runs on the runs list"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/submission_components.ex
-#, elixir-autogen, elixir-format
-msgid "The run opened no change request."
-msgstr ""
-
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run reached its time limit."
@@ -25222,8 +25283,8 @@ msgstr ""
 msgid "Today"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/components/run_components.ex
-#: lib/apiary_web/components/submission_components.ex
 #: lib/apiary_web/format.ex
 #, elixir-autogen, elixir-format
 msgid "Today, %{time}"
@@ -25711,6 +25772,7 @@ msgstr ""
 msgid "Update from the base"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/components/work_item_list_components.ex
 #: lib/apiary_web/live/backlog_live/index.ex
 #: lib/apiary_web/live/work_item_live/index.ex
@@ -27141,6 +27203,7 @@ msgstr ""
 msgid "Wrote a service definition"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/live/node_live/gateways.ex
 #, elixir-autogen, elixir-format
 msgid "Yes"
@@ -27210,8 +27273,8 @@ msgstr ""
 msgid "Yesterday"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/components/run_components.ex
-#: lib/apiary_web/components/submission_components.ex
 #: lib/apiary_web/format.ex
 #, elixir-autogen, elixir-format
 msgid "Yesterday, %{time}"
@@ -29509,11 +29572,6 @@ msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
-msgid "the %{noun} in %{repository}"
-msgstr ""
-
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
 msgid "the %{type}"
 msgstr ""
 
@@ -29652,6 +29710,11 @@ msgstr ""
 msgid "the host serves nothing public at that address"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "the integration"
+msgstr ""
+
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "the lists are too long to compare here."
@@ -29749,6 +29812,11 @@ msgstr ""
 msgid "the source is larger than 16 MiB, or a harness file is larger than 0.25 MiB"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "the stage"
+msgstr ""
+
 #: lib/apiary/artifacts/template_types.ex
 #, elixir-autogen, elixir-format
 msgid "the stage %{stage} uses %{type}, which artifact_types does not list"
@@ -29764,9 +29832,21 @@ msgstr ""
 msgid "the starter released it"
 msgstr ""
 
+#: lib/apiary_web/components/output_components.ex
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "the ticket's title"
+msgstr ""
+
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "the top"
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "the version"
 msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex

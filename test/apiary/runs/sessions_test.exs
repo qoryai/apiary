@@ -461,6 +461,46 @@ defmodule Apiary.Runs.SessionsTest do
              ]
     end
 
+    # Sets the reported number of each row of `shared_run!/2`, in their order: the newest
+    # first, as each number is unique in a run.
+    defp reported!(rows, numbers) do
+      for {row, number} <- Enum.reverse(Enum.zip(rows, numbers)),
+          do: row |> Ecto.Changeset.change(forager_session: number) |> Repo.update!()
+    end
+
+    defp project_sessions!(run, numbers) do
+      events_fixture(run, for(n <- numbers, event <- session_events(n, n / 100), do: event))
+      {:ok, _run} = Projector.project(run)
+      records(run)
+    end
+
+    test "a number with no report is an agent hook's session, of the workflow before it", %{
+      scope: scope
+    } do
+      {run, _queued, rows} = shared_run!(scope)
+      # Sessions 3 and 6 are agent hooks, which qory runs after a workflow session with no
+      # next-session request; session 8 is the sixth workflow's, not reported yet.
+      reported!(rows, [1, 2, 4, 5, 7, nil])
+
+      records = project_sessions!(run, 1..8)
+      assert Enum.map(records, & &1.session_number) == Enum.to_list(1..8)
+
+      assert Enum.map(records, & &1.workflow) ==
+               ~w(plan-the-build write-acceptance-checks write-acceptance-checks
+                  implement-changes review-changes review-changes implement-changes
+                  review-changes)
+    end
+
+    test "a hook's session after the last report is of the last reported workflow", %{
+      scope: scope
+    } do
+      {run, _queued, rows} = shared_run!(scope)
+      reported!(rows, [1, 2, 3, 4, 5, 6])
+
+      records = project_sessions!(run, 1..7)
+      assert List.last(records).workflow == "review-changes"
+    end
+
     # The records of a run of the queue that is handed over are refused, as a write that
     # fails for a reason that is over once the end of the run has committed.
     defp refuse_records_before_the_end! do

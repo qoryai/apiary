@@ -32,6 +32,32 @@ defmodule Apiary.WorkflowEndToEnd do
     end)
   end
 
+  ## The process
+
+  @doc """
+  Creates the workspace's type `pull-request`, and sets the template of the process
+  version `version` to deliver it after the gate, as the software factory's template has
+  it.
+  """
+  def delivers!(scope, version) do
+    {:ok, _type} =
+      Apiary.Artifacts.create_type(scope, scope.workspace, %{
+        "name" => "pull-request",
+        "base_view" => "structured",
+        "json_schema" => %{"type" => "object"}
+      })
+
+    delivered = %{
+      "name" => "pull-request",
+      "base_view" => "structured",
+      "deliver" => %{"send" => "after_gate"},
+      "json_schema" => %{"type" => "object"}
+    }
+
+    template = %{"commit" => String.duplicate("a", 40), "artifact_types" => [delivered]}
+    version |> Ecto.Changeset.change(template: template) |> Repo.update!()
+  end
+
   ## The gateway
 
   @doc """
@@ -153,6 +179,13 @@ defmodule Apiary.WorkflowEndToEnd do
     if String.ends_with?(filename, ".md"), do: "text/markdown", else: "application/json"
   end
 
+  @doc "qory's request after a session, or before the first one; returns the answer."
+  def next!(ctx, run, body), do: json_response(write!(ctx, run, "/next-session", body), 200)
+
+  @doc "The request after the session `session`, which succeeded, on a base that is current."
+  def ended(session),
+    do: %{"session" => session, "state" => "succeeded", "reason" => nil, "base" => "current"}
+
   @doc "The run stores the verdict `body`."
   def verdict!(ctx, run, body) do
     stored = json_response(write!(ctx, run, "/verdict", body), 201)
@@ -182,6 +215,12 @@ defmodule Apiary.WorkflowEndToEnd do
 
   @doc "The newest run of the work item's queue."
   def newest_run(work_item), do: work_item |> runs() |> List.last()
+
+  @doc "The newest run of the work item of the test's context, waiting."
+  def waiting(ctx) do
+    assert %DispatchRun{state: :waiting} = run = newest_run(ctx.work_item)
+    run
+  end
 
   @doc "The gate decisions of the work item at `stage_id`, oldest first."
   def decisions(work_item, stage_id),

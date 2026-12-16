@@ -3786,11 +3786,12 @@ defmodule Apiary.Stages do
   # (`next_session/2`). The lines of `next_session_failed`, `ticket_gone` and
   # `inputs_invalid` all read it. Nil for any other run, such as
   # one a claim ended, whose sessions an earlier claim that lapsed kept. The number is the
-  # run's, as the next-session request and the run page have it: the newest agent session
-  # the run's events started, else the newest session record once retention deleted the
-  # events, else Qory Apiary's `sequence` of the newest session whose end the run
-  # reported, for a run with neither. An agent hook's session takes a number with no
-  # request, so the numbers and `sequence` can differ. Nil too for a run that started,
+  # place of the run's last session in the list the run page numbers Start session 1 to
+  # n, the `sessions` of `Apiary.Runs.Preparation.read/3`, so the two agree; else the
+  # count of its session records once retention deleted the events, else Qory Apiary's
+  # `sequence` of the newest session whose end the run reported, for a run with neither.
+  # An agent hook's session, which qory runs with no next-session request, is in that
+  # list and has no `sequence`. Nil too for a run that started,
   # recorded and reported no session: it ended before its first session
   # (`awaited_first_session?/1`).
   @doc false
@@ -3811,8 +3812,8 @@ defmodule Apiary.Stages do
   def awaited_first_session?(%DispatchRun{} = run), do: last_session(run) == {:kept, nil}
 
   # Whether `run` ran and kept a session, and the number of the last session it ran:
-  # `{:kept, number}`, `number` nil for a run that neither started a session in its
-  # events, has a session record nor reported a session's end; `:none` for any other run.
+  # `{:kept, number}`, `number` nil for a run whose run page lists no session and that
+  # has no session record and reported no session's end; `:none` for any other run.
   defp last_session(%DispatchRun{id: id} = run) when is_binary(id) do
     ran? =
       Repo.exists?(
@@ -3822,7 +3823,7 @@ defmodule Apiary.Stages do
         Repo.exists?(from r in Run, where: r.dispatch_run_id == ^id and not is_nil(r.started_at))
 
     if ran? and newest_session(run) != nil,
-      do: {:kept, started_session(id) || recorded_session(id) || reported_sequence(id)},
+      do: {:kept, listed_sessions(run) || recorded_sessions(id) || reported_sequence(id)},
       else: :none
   end
 
@@ -3838,37 +3839,52 @@ defmodule Apiary.Stages do
           select: max(s.sequence)
       )
 
-  # The number of the newest agent session that the events of the run of the queue `id`
-  # started (`dev.qory.session.started` with no `bare: true`); nil for none.
-  defp started_session(id) do
-    from(e in Apiary.Runs.Event,
-      join: r in Run,
-      on: r.id == e.run_id,
-      where: r.dispatch_run_id == ^id and e.type == "dev.qory.session.started",
-      select: e.data
-    )
-    |> Repo.all()
-    |> Enum.reject(&(&1["bare"] == true))
-    |> Enum.map(& &1["session"])
-    |> Enum.filter(&(is_integer(&1) and &1 >= 1))
-    |> Enum.max(fn -> nil end)
+  # How many agent sessions the run page of `run`'s newest run record lists
+  # (`Apiary.Runs.Preparation.read/3`), read in the run's workspace as the instance; nil
+  # for none.
+  defp listed_sessions(%DispatchRun{id: id} = run) do
+    with %Run{} = recorded <-
+           Repo.one(
+             from r in Run,
+               where: r.dispatch_run_id == ^id,
+               order_by: [desc: r.inserted_at],
+               limit: 1
+           ),
+         scope =
+           Scope.for_instance(
+             Repo.get!(Organisation, run.organisation_id),
+             Repo.get!(Workspace, run.workspace_id)
+           ),
+         [_ | _] = sessions <- Apiary.Runs.Preparation.read(scope, recorded, log: false).sessions do
+      length(sessions)
+    else
+      _none -> nil
+    end
   end
 
-  # The newest session number of the records of the run of the queue `id`; nil for none.
-  defp recorded_session(id),
-    do:
-      Repo.one(
-        from r in SessionRecord, where: r.dispatch_run_id == ^id, select: max(r.session_number)
-      )
+  # How many sessions the records of the run of the queue `id` have; nil for none. A
+  # session has a record when its start is not bare (`Apiary.Runs.Sessions`), as a session
+  # the run page lists has, so the count is the place the page gave the last one.
+  defp recorded_sessions(id) do
+    case Repo.one(
+           from r in SessionRecord,
+             where: r.dispatch_run_id == ^id,
+             select: count(r.session_number, :distinct)
+         ) do
+      0 -> nil
+      count -> count
+    end
+  end
 
   # What a report of the session `number` does: a repeat of the newest session the run
   # reported returns that step's result; an older one is a mismatch; a newer one steps on
-  # the session the run is in (`open/1`). A run with no
-  # session recorded is one that no claim registered. The request before the first
-  # session, `number` 0, gets the answer it got before (`first`, `first_answer/1`); with
-  # none, it is a mismatch once the run reported a session, else it steps on the claim's
-  # session. The stored result of a session whose end stepped nothing is the end
-  # (`entry_ended/2`).
+  # the session the run is in (`open/1`). A newer one may be more than one above the
+  # newest: qory runs an agent hook as a session after a workflow session, with the next
+  # number and no report. A run with no session recorded is one that no claim registered.
+  # The request before the first session, `number` 0, gets the answer it got before
+  # (`first`, `first_answer/1`); with none, it is a mismatch once the run reported a
+  # session, else it steps on the claim's session. The stored result of a session whose
+  # end stepped nothing is the end (`entry_ended/2`).
   defp reported(sessions, number, first) do
     newest = newest_reported(sessions)
 

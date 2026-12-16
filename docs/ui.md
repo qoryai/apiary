@@ -2673,6 +2673,55 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        run's work back from the wall fails, "How it ended" reads "The run's work did not
        come back from the machine.", under the same rule; the copy step has no row.
 
+       Under the version list, each version of a delivered type (an entry of the run's
+       harness record with `deliver`) that the run stored has its output block, headed
+       "<Type> v<number>" ("Pull request v2") with the badge **Approved** where a gate
+       decision approved it. The block has one row for each member of the type's schema that
+       the version has, in the order of the schema's `required` list and then by name,
+       labelled with the member's `title` and drawn by its primitive: a title or a plain
+       value as text; a text as formatted Markdown; a reference as its address path, else
+       its collection, a link where that is an `https` address; an amount in the currency
+       format of the reader's language ("€0.85") or as the number and its unit; a boolean
+       as Yes or No; a list of objects as a table with one headed column for each member, an
+       amount column right-aligned. A member named `draft` has no row. The members that qory
+       fills after a push (the commits, the head, the base and the commits left out) and the
+       steps make one row, the commits: a fold with the count ("140 commits"), the first
+       line "Builds on: the head of attempt 4", "40 earlier commits" where some are left
+       out, one line for each commit shown with its step, and the badge **Head** on the
+       head. A commit is text, not a link, because its reference has no address of a page.
+
+       Where the version has a delivery, the row **Delivered** follows with its state alone:
+       the action of the adapter's reply, "Created" or "Updated" (the change request's link
+       and reference are in Details), or one sentence: "Sent, waiting for the destination",
+       "Not delivered: the destination refused it" or "Not delivered: it is too long for the
+       destination", each with the destination's reason on a second line where the adapter
+       gave one, "Not delivered. Check that <integration> can reach the destination, then
+       run <stage> again. The destination did not answer.", "Not delivered: <target> no
+       longer exists at the destination.", "Not delivered: the integration may not write
+       there. Give <integration> write access to <target>, then run <stage> again.", "Not
+       delivered: the destination was removed.", and for a version that Qory Apiary will not
+       send "Not delivered. Run <stage> again: <member> does not meet the delivery rules. If
+       it fails again, ask whoever manages the workspace's harness to fix the output type."
+       (on the Qory harness: "If it fails again, contact support."), where <member> is the
+       title of the member that fails, "the ticket's title" where the version has no title
+       member, or "the version" where no titled member fails. Where the adapter's reply
+       lists what it applied, the table **Applied** follows: one row for each thing, with
+       the columns the adapter's title for the type (`applied_titles`, else "Item"),
+       "Before" and "Now". A version whose delivery failed has no Applied table. A version
+       with no delivery whose run's newest verdict did not pass has the sentence "Not sent,
+       because the review of this version did not pass." under its rows.
+
+       On the work item's page, the same rows are the frame of each delivered type on the
+       tab of the stage that outputs it, in place of the frames of the type, headed with
+       the type's words: the versions of every target of the type, newest first. A gate
+       card has one line for the newest version of each delivered type, "<Type>: <target>"
+       ("Pull request: northwind/storefront"), as text; for a version that Qory Apiary will
+       not send it ends "· not sent: <member> has a value that the output type does not
+       allow", with "the version" in place of <member> where no titled member fails. The
+       first line of a row on the tab is "Attempt <n>", the attempt that stored the version,
+       a link to the run's page where the reader may read runs, or "An earlier attempt"
+       where no run wrote the version.
+
      A run of the step `prebuild` from before, a run of the queue that only built its
      target's environment image, built it in one session that `qory` started with no
      agent. That session is the step **Build the image**, between Start run and Stop the
@@ -2991,10 +3040,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   `outputs_invalid` or `run_api_failed` reads "next session failed", "an output does not
   match its type" or "lost contact" on its run page. The work item shows, after "The run
   stopped:" and with no fix, "after session 2, Qory Apiary refused or did not answer the
-  request to start session 3." (2 is the last session the run reported; a run with no
-  session number shows "it ended without a result."), for a run whose first session
-  never started, "Qory Apiary refused or did not answer the request to start session
-  1.", "before sending its work, because
+  request to start session 3." (2 is the number of the run's last session on its run
+  page; a run with no session number shows "it ended without a result."), for a run
+  whose first session never started, "Qory Apiary refused or did not answer the request
+  to start session 1.", "before sending its work, because
   the output walkthrough is missing or does not match its type." ("one of its outputs
   (walkthrough, decision-record)" for a stage with several outputs, "an output" when
   none is known), or "its machine lost its connection during the run. Nothing in

@@ -7672,7 +7672,7 @@ defmodule Apiary.Stages.SharedRunTest do
           do: {e.stage_id, e.work_item_process_id}
     end
 
-    test "a side process of two stages runs on its row to its gate, while Build asks apart",
+    test "another process of two stages runs on its row to its gate, while Build asks apart",
          %{scope: scope} do
       ctx = two_stages_started!(scope)
       %{work_item: work_item, side: side} = ctx
@@ -7700,7 +7700,7 @@ defmodule Apiary.Stages.SharedRunTest do
       assert open_escalations(work_item) == [{@build, taken_in}]
     end
 
-    test "Approve at a side process's gate moves only its row, and a question resolves alone",
+    test "Approve at another process's gate moves only its row, and a question resolves alone",
          %{scope: scope} do
       ctx = two_stages_started!(scope)
       %{work_item: work_item, side: side} = ctx
@@ -7755,7 +7755,7 @@ defmodule Apiary.Stages.SharedRunTest do
       assert open_escalations(work_item) == [{@build, taken_in}]
     end
 
-    test "the gate lists the changes of a side process's runs, at its stages too",
+    test "the gate lists the changes of another process's runs, at its stages too",
          %{scope: scope} do
       ctx = at_build_v2!(scope, [two_stages()])
       %{work_item: work_item, run: run} = ctx
@@ -7818,7 +7818,7 @@ defmodule Apiary.Stages.SharedRunTest do
                ApiaryWeb.WorkItemLive.GateChanges.since(changes, [], nil)
     end
 
-    test "a side process's run moves it to its next stage while Build goes on",
+    test "another process's run moves it to its next stage while Build goes on",
          %{scope: scope} do
       ctx = at_build_v2!(scope, [two_stages()])
       %{work_item: work_item, run: run} = ctx
@@ -8206,7 +8206,7 @@ defmodule Apiary.Stages.SharedRunTest do
       assert %DispatchRun{state: :waiting} = Repo.reload!(next)
     end
 
-    test "the card lists Build's question and a side process's, and each answer runs its row",
+    test "the card lists Build's question and another process's, and each answer runs its row",
          %{scope: scope} do
       event = %{"event" => "change.checks_failed"}
       ctx = at_build_v2!(scope, [side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", event)])

@@ -976,6 +976,27 @@ defmodule Apiary.Stages.StopCauseTest do
                "The run stopped: after session 2, Qory Apiary refused or did not answer the request to start session 3."
     end
 
+    test "next_session_failed: after a gap, the place of the last session the run page lists",
+         %{scope: scope} do
+      {run, work_item} = closed(scope, "next_session_failed")
+      ran_sessions!(run, [{1, 1}, {2, 2}, {3, 5}])
+      registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+
+      # Session 3 is bare, which the run page lists no row for; 4 is an agent hook's. The
+      # page lists four sessions.
+      Apiary.RunEventsFixtures.events_fixture(
+        registered,
+        for {{n, bare}, i} <-
+              Enum.with_index([{1, false}, {2, false}, {3, true}, {4, false}, {5, false}], 1) do
+          data = if bare, do: %{"session" => n, "bare" => true}, else: %{"session" => n}
+          {i, "session.started", Apiary.RunEventsFixtures.session_started_data(data)}
+        end
+      )
+
+      assert page_line(run, work_item) ==
+               "The run stopped: after session 4, Qory Apiary refused or did not answer the request to start session 5."
+    end
+
     test "next_session_failed: a run of a stage without shared_run, of a work item with a change request",
          %{scope: scope} do
       {run, work_item} = closed(scope, "next_session_failed")

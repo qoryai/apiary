@@ -14775,7 +14775,8 @@
     padding-top: 14px;
   }
   .q-wi-qa-q .q-xp-md,
-  .q-wi-qs .q-xp-md {
+  .q-wi-qs .q-xp-md,
+  .q-prep-facts .q-xp-md {
     font-size: inherit;
     line-height: inherit;
   }
@@ -15325,7 +15326,7 @@
   .q-xp-frame-fold[open] > summary .q-xp-chev {
     rotate: 90deg;
   }
-  /* The commits of a submission: a fold inside a row of the Submissions list. */
+  /* The commits of a delivered version: a fold inside a row of the output list. */
   .q-sub-fold > summary::-webkit-details-marker {
     display: none;
   }

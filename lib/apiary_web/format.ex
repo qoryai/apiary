@@ -141,6 +141,26 @@ defmodule ApiaryWeb.Format do
   end
 
   @doc """
+  An amount (`%{value:, currency:, unit:}`, the value a decimal string) in the reader's
+  language: with a currency, the currency format ("\u20ac0.85"); with a unit, the number
+  and the unit ("12.5 kg"). A currency code the language does not know is shown as the
+  number and the code.
+  """
+  @spec amount(%{value: String.t(), currency: String.t() | nil, unit: String.t() | nil}) ::
+          String.t()
+  def amount(%{value: value, currency: currency, unit: unit}) do
+    decimal = Decimal.new(value)
+
+    with currency when is_binary(currency) <- currency,
+         {:ok, text} <-
+           Backend.Number.to_string(decimal, currency: currency, locale: locale()) do
+      text
+    else
+      _unit_or_unknown -> number(decimal) <> " " <> (unit || currency)
+    end
+  end
+
+  @doc """
   A size in decimal units, 1 kB being 1,000 bytes: "812 B", "48.2 kB", "1.4 MB", "2.0 GB".
   A size that rounds up to a thousand of its unit is shown in the next one: 999,950 bytes
   is "1.0 MB".
