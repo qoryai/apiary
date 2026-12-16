@@ -332,9 +332,8 @@ Returns `200` with the work item snapshot:
   stage that the work item returned to passes again (an approval of that stage) or the
   work item leaves that stage by a move, after the return; a Request changes at its gate
   and a decision in another stage end nothing. A later return or Move back lists the newer
-  versions. No approval lists them, and `notes` does not. A Move back counts no return,
-  but it meets `{feedback: new}` in the stage it enters, as a return does, with or
-  without a note.
+  versions. No approval lists them, and `notes` does not. A Move back counts no return.
+  A return or a Move back with no note does not meet `{feedback: new}`.
 - `outputs` contains each output of the current stage with the version its gate shows
   and its check: `passed`, `missing` or `not_checked`. The version is the newest one
   made in the stage, or a higher-numbered version of that artifact that a person's
@@ -1048,7 +1047,7 @@ The body, at most 64 KiB:
   to the first entry of the stage, from any workflow of the loop and in any round. The run
   ends, a shared run too, and a new run starts at the first entry that runs; each loop
   starts at round 1; and the next run's `inputs` list the verdict with `"from": "return"`
-  ([GET work-item](#get-work-item)). The return meets `{feedback: new}`. The returns of each entry
+  ([GET work-item](#get-work-item)). The return does not meet `{feedback: new}`. The returns of each entry
   count against the `limit` of its `return`, 2 by default. At the limit the stage
   escalates with the count of returns, then the verdict's points; where the stage owns
   open findings, the verdict's `go_back` points follow the count, and then a point for

@@ -255,10 +255,10 @@ defmodule Apiary.Stages.Runner do
   none); and, for an entry of a stage that a person moved the work item into, `forced`,
   true: the condition on the stage then does not pass it over. For a stage with
   `{feedback: new}` (`feedback_stage?/1`): `feedback`, true while a member's note that is
-  feedback is open, or a run or a member's Move back on an escalation returned the work
-  item to the stage, and no run handled it:
+  feedback is open, and no run handled it (a return or a Move back with no note is no
+  feedback):
   no run of an entry with that condition, or of any entry for an answer given while no
-  escalation was open, was queued after the note or the return and ended with a verdict
+  escalation was open, was queued after the note and ended with a verdict
   `passed` or `changes-requested`, and no member accepted an escalation of the stage
   after it (`Apiary.Stages`); `feedback_noted`, the same for
   feedback other than such a plain answer; `feedback_comment`, the same for a comment or a
