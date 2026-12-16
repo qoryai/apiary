@@ -2481,15 +2481,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with its full rounds. Before, it asked for a note, as for a stop the work item can fix,
   and counted a round.
 - The dialog before an act that starts a run names the stage the run is in first: “Starts
-  Build on Qory Pool.” For
-  Approve and Confirm that is the stage they enter, or a later one where that stage passes
-  on; for Accept as it is, the same stage, or the next one where the stage passes on; for
-  Run another round, Request changes and Check again, the same stage, unless Request
-  changes returns the work item to an earlier stage, then the stage it returns to, or a
-  later one where that stage passes on; for Move back, the stage it goes to, or a later
-  one where that stage passes on; for Switch, the stage after the gate that recorded the
-  track, or a later one where that stage passes on. Before, it read “Starts a run of
-  plan-the-build on …”.
+  Build on Qory Pool.” For Approve and Confirm that is the stage they enter, or a later
+  one where that stage passes on; for Accept as it is, the same stage, or the next one
+  where the stage passes on; for Run another round, Request changes and Check again, the
+  same stage, unless Request changes returns the work item to an earlier stage, then the
+  stage it returns to, or a later one where that stage passes on; for Move back, the stage
+  it goes to, or a later one where that stage passes on; for Switch, the stage after the
+  gate that recorded the track, or a later one where that stage passes on. Before, it read
+  “Starts a run of plan-the-build on …”.
 <!-- /feature -->
 <!-- feature: factory -->
 - A run whose agent did not start says why on its work item and in Explore: “The run

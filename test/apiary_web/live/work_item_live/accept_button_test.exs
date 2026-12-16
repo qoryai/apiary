@@ -270,7 +270,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
                  "the 2 open findings, then pick Acceptance test run or Run another round."
              ]
 
-      # The dialog line has the stage and the workflow the run starts.
+      # The dialog line has the stage the run starts in.
       assert_dialog(view, "Acceptance test run", "Verify")
     end
 

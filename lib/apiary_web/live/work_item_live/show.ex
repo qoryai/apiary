@@ -1610,13 +1610,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp escalation_note,
     do: [hint: gettext("A note you add goes to the next run as work item data.")]
 
-  # The dialog of `event` where `act` starts a run, named by its stage and its workflow
+  # The dialog of `event` where `act` starts a run, named by the stage the run starts in
   # (`Apiary.Stages.starts_in/4`); else nil. With the note of the click (`params["note"]`)
   # or none, as the act stores it: a note is feedback where a stage has `{feedback: new}`,
-  # so the workflow can differ. A dialog with a note field has the line for each, and
-  # shows the one for the note typed (`SpendDialog.noted/2`). `read` in `opts` is what the
-  # act takes beside its note, such as the track Approve records. A dialog with boxes
-  # gets the hint for the stage the run starts in (`run_locked_from/2`).
+  # so whether the act starts a run can differ. A dialog with a note field has the line
+  # for each, and shows the one for the note typed (`SpendDialog.noted/2`). `read` in
+  # `opts` is what the act takes beside its note, such as the track Approve records. A
+  # dialog with boxes gets the hint for the stage the run starts in (`run_locked_from/2`).
   defp ask_if_run(event, params, socket, act, opts) do
     noted = note(params) != nil
     {read, opts} = Keyword.pop(opts, :read, [])
