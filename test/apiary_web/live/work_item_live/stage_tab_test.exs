@@ -5209,7 +5209,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       pick(view, "standard")
       view |> element("#work-item-step-go") |> render_click()
 
-      assert has_element?(view, "#spend-dialog-line", ~r/Starts Shape on .+: shape-a-ticket\./)
+      assert has_element?(view, "#spend-dialog-line", "Starts Shape on ")
       view |> form("#spend-dialog-form") |> render_submit()
 
       assert %{workflow: "shape-a-ticket", stage_id: @shape} = newest_run(work_item)
@@ -6785,7 +6785,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
   end
 
   describe "the spend's line with a note, in a stage with feedback" do
-    test "the line shows the workflow that the note starts, and Confirm starts it", %{
+    test "the line names the stage, and Confirm starts the workflow that the note starts", %{
       conn: conn,
       scope: scope
     } do
@@ -6808,17 +6808,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       |> form("#work-item-stage-escalation-form", %{"note" => ""})
       |> render_submit(%{"how" => "another_round"})
 
-      assert has_element?(view, "#spend-dialog-line", "shape-a-ticket")
+      assert has_element?(view, "#spend-dialog-line", "Starts Shape on ")
 
-      # A note is feedback: the line changes to build-it, and back with the note cleared.
+      # A note is feedback: the line stays on Shape, and Confirm starts build-it.
       view |> form("#spend-dialog-form") |> render_change(%{"note" => "Use the new format."})
-      assert has_element?(view, "#spend-dialog-line", "build-it")
-      refute has_element?(view, "#spend-dialog-line", "shape-a-ticket")
-
-      view |> form("#spend-dialog-form") |> render_change(%{"note" => "  "})
-      assert has_element?(view, "#spend-dialog-line", "shape-a-ticket")
-
-      view |> form("#spend-dialog-form") |> render_change(%{"note" => "Use the new format."})
+      assert has_element?(view, "#spend-dialog-line", "Starts Shape on ")
 
       view
       |> form("#spend-dialog-form", %{"note" => "Use the new format."})
@@ -6850,7 +6844,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       |> form("#work-item-stage-gate-changes", %{"note" => "Use the new format."})
       |> render_submit()
 
-      assert has_element?(view, "#spend-dialog-line", "build-it")
+      assert has_element?(view, "#spend-dialog-line", "Starts Shape on ")
 
       view |> form("#spend-dialog-form") |> render_change(%{"note" => ""})
       assert has_element?(view, "#spend-dialog")
@@ -6909,7 +6903,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       |> form("#work-item-stage-gate-approve")
       |> render_submit(%{"track" => "fast-track"})
 
-      assert has_element?(view, "#spend-dialog-line", ~r/Starts Build on .+: build-it\./)
+      assert has_element?(view, "#spend-dialog-line", "Starts Build on ")
       view |> form("#spend-dialog-form") |> render_submit()
 
       assert %{workflow: "build-it", stage_id: @build} = newest_run(work_item)
@@ -6943,7 +6937,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       |> put_submitter("#work-item-stage-escalation-move-#{@shape}")
       |> render_submit()
 
-      assert has_element?(view, "#spend-dialog-line", ~r/Starts Build on .+: build-it\./)
+      assert has_element?(view, "#spend-dialog-line", "Starts Build on ")
       view |> form("#spend-dialog-form", %{"note" => "Use the new format."}) |> render_submit()
 
       assert %{workflow: "build-it", stage_id: @build} = newest_run(work_item)

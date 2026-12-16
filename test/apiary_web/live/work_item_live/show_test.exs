@@ -1866,8 +1866,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
     # starts one run with what the click sent.
 
     # No pool serves the workspace: the line has no pool.
-    defp explore_line,
-      do: "Starts the next run of Explore on a machine. The run uses model tokens."
+    defp explore_line, do: "Starts the next run of Explore on a machine."
 
     defp dialog_line(view) do
       view

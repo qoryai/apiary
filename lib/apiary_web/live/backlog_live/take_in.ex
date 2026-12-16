@@ -85,13 +85,10 @@ defmodule ApiaryWeb.BacklogLive.TakeIn do
         do: Processes.trials(scope.workspace),
         else: []
 
-    # The workflow names, read once for every version's line.
-    names = Stages.workflow_names(scope.workspace)
-
     current = %{
       value: "",
       label: SpendDialog.current_label(),
-      line: line(scope, kind, ticket, names)
+      line: line(scope, kind, ticket)
     }
 
     [
@@ -100,18 +97,17 @@ defmodule ApiaryWeb.BacklogLive.TakeIn do
           %{
             value: Integer.to_string(trial.number),
             label: SpendDialog.trial_label(trial.number),
-            line: Stages.in_version(trial, fn -> line(scope, kind, ticket, names) end)
+            line: Stages.in_version(trial, fn -> line(scope, kind, ticket) end)
           }
         end
     ]
   end
 
-  defp line(scope, kind, ticket, names) do
+  defp line(scope, kind, ticket) do
     SpendDialog.take_in_line(
       BacklogComponents.take_in_action(kind),
       Stages.take_in_starts(scope.workspace, ticket.id),
-      scope.workspace,
-      names
+      scope.workspace
     )
   end
 

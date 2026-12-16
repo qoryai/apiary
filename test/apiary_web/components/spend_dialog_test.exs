@@ -22,7 +22,7 @@ defmodule ApiaryWeb.SpendDialogTest do
       SpendDialog.ask("explore_again", %{},
         title: "Run Explore again?",
         action: "Run Explore again",
-        line: "Starts the next run of Explore on a machine. The run uses model tokens."
+        line: "Starts the next run of Explore on a machine."
       )
 
     assigns = %{spend: spend}
@@ -41,7 +41,7 @@ defmodule ApiaryWeb.SpendDialogTest do
     SpendDialog.ask("stage_request_changes", params,
       title: "Request changes?",
       action: "Request changes",
-      line: "Starts Build on a machine: plan-the-build. The run uses model tokens.",
+      line: "Starts Build on a machine.",
       note: [optional: false],
       criteria: criteria
     )

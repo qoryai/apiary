@@ -1651,12 +1651,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The line of a run of `workflow` in the stage named `stage`.
   defp workflow_line(socket, {:run, workflow, stage}),
-    do:
-      SpendDialog.run_line(
-        {:workflow, workflow, stage},
-        scope(socket).workspace,
-        page_names(socket)
-      )
+    do: SpendDialog.run_line({:workflow, workflow, stage}, scope(socket).workspace)
 
   # The line of a run of `workflow`; nil where the act starts no run, so the dialog shows
   # no line for it.
@@ -1673,7 +1668,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         :none -> {:stage, stage_now(socket.assigns.flow)}
       end
 
-    SpendDialog.run_line(what, scope(socket).workspace, page_names(socket))
+    SpendDialog.run_line(what, scope(socket).workspace)
   end
 
   # The workflow names the page read with its flow (`Apiary.Stages.workflow_names/1`).

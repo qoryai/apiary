@@ -233,12 +233,12 @@ confirmation before an act that spends (below). Every other act happens on a pag
 place:
 
 - **An act that spends is confirmed in a dialog over the page** (`ApiaryWeb.SpendDialog`):
-  each act that starts a run, which uses a machine and model tokens, and a target's
+  each act that starts a run, which takes a machine, and a target's
   Rebuild, which makes the next run of the target on each machine architecture build its
   image again.
   Its title is the act's name as a question ("Run another round?"), then one line on what
-  starts, with the stage the run is in first, then the workflow's name ("Starts Explore on
-  a machine of build-eu: Analyze request. The run uses model tokens."): for Approve and
+  starts, with the stage the run is in first, then the pool by the name the pages show
+  ("Starts Explore on Qory Pool."): for Approve and
   Confirm the stage they enter, or a later one where that stage passes on; for Accept as
   it is the same stage, or the next one where the stage passes on; for Run another round,
   Request changes and Check again the same stage, unless Request changes returns the work

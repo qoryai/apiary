@@ -2362,6 +2362,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- The dialogs that start a run no longer say that the run uses model tokens, and name the
+  pool as the pages show it: “Starts Build on Qory Pool.”
+
 <!-- feature: workflow_model -->
 - A loop runs at most 2 rounds by default, where it ran 3: a new loop in the Workflows
   editor starts at 2, and a loop with no number of rounds stops after 2. A loop that
@@ -2478,7 +2481,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with its full rounds. Before, it asked for a note, as for a stop the work item can fix,
   and counted a round.
 - The dialog before an act that starts a run names the stage the run is in first: “Starts
-  Build: a run of plan-the-build on a machine of build-eu. The run uses model tokens.” For
+  Build on Qory Pool.” For
   Approve and Confirm that is the stage they enter, or a later one where that stage passes
   on; for Accept as it is, the same stage, or the next one where the stage passes on; for
   Run another round, Request changes and Check again, the same stage, unless Request
@@ -2917,10 +2920,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the stage then waits for, the escalation card's button reads Start and the name of that
   entry, in place of **Accept as it is**: "Start %{workflow}", such as **Start
   capture-demo**. Its dialog's title reads "Start %{workflow}?" in place of "Accept as it
-  is?", and its button "Start %{workflow}". The dialog's line names the stage and the
-  run's workflow: "Starts %{stage}: a run of %{workflow} on %{machine}. The run uses
-  model tokens.", such as "Starts Build: a run of capture-demo on a machine. The run uses
-  model tokens." The
+  is?", and its button "Start %{workflow}". The dialog's line names the stage: "Starts
+  %{stage} on %{machine}.", such as "Starts Build on Qory Pool." The
   entry's name is its `name` in the stage's `sequence` in the process version, else its
   workflow, read when the page is drawn and again at the click, after loops and
   `when`/`unless` conditions: for a loop, its first workflow; a later entry whose
@@ -3419,8 +3420,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   search and the Host filter find them by either host, and **Copy** copies the host shown.
 <!-- /feature -->
 - An action that starts a run, and a target's Rebuild, open a confirmation dialog over
-  the page first: the action's name as a question, what starts and whether the run uses
-  model tokens, or for Rebuild what the next run does, the action's note where it has
+  the page first: the action's name as a question, what starts, or for Rebuild what the
+  next run does, the action's note where it has
   one, and Cancel. Run Explore again, the
   stage card's Run another round and Rebuild open it on every click. Explore's **Run
   another round** opens it where it sends an answer, a comment or open comments; Run the
