@@ -2369,6 +2369,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 - The runs list's first column is Run, the run's number alone ("29"), before State.
 
+- The runs list's preview of a run shows the run's id, under Run id after Machine id.
+
 <!-- feature: workflow_model -->
 - Every screen shows a workflow by the name its harness gives it, in `name` of its
   entry in `qory-stack.yaml`, where it showed the workflow's id. A workflow the harness

@@ -448,6 +448,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       assert has_element?(view, "#{row(run)}[aria-current=true]")
       assert text(view, "#runs-preview .q-pv-m .q-tname") == "acme/shop"
       assert text(view, "#runs-preview-instance") == "i-42"
+      assert text(view, "#runs-preview-run-id") == run.public_id
 
       render_hook(view, "select", %{"id" => Integer.to_string(blank.number)})
       render_async(view)

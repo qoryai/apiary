@@ -2875,6 +2875,8 @@ defmodule ApiaryWeb.RunComponents do
           <dd :if={@preview.run.node_instance_id} id={"#{@id}-instance"} class="font-mono text-[12px]">
             <.external_text text={@preview.run.node_instance_id} />
           </dd>
+          <dt>{gettext("Run id")}</dt>
+          <dd id={"#{@id}-run-id"} class="font-mono text-[12px]">{@preview.run.public_id}</dd>
           <dt :if={@preview.run.cost_usd}>{gettext("Cost")}</dt>
           <dd :if={@preview.run.cost_usd} class="tabular-nums">
             {cost_words(@preview.run.cost_usd)}
