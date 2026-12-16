@@ -2445,7 +2445,10 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         )
 
       dispatch_run = Repo.get!(DispatchRun, dispatch_run.id)
-      work_item = Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id)
+
+      work_item =
+        Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id))
+
       file = %{filename: "proposal.md", content_type: "text/markdown", binary: "Plan\n"}
 
       {:ok, version} =

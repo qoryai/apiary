@@ -10,14 +10,17 @@ defmodule Apiary.Stages.Withdrawals do
   # approval counts again. A switch sets the track of the gate before the stage it lands
   # on, so a move withdraws it only when it lands before that stage. Both stages are placed
   # in the process version the move was written under, its `process_version_id`, so two
-  # versions that order stages differently are never compared. Where the move's version does not have either stage, the place is unknown,
-  # and the move withdraws the decision. A move with no `to_stage_id` withdraws nothing.
+  # versions that order stages differently are never compared. Stages are compared only
+  # within one process of a `qory.process/v2` file: a move in one process withdraws no
+  # decision of another. Where the move's version does not have either stage, the place
+  # is unknown, and the move withdraws the decision. A move with no `to_stage_id`
+  # withdraws nothing.
   #
   # A confirmation of Explore's proposal (`Apiary.WorkItems.Confirmation`) counts when no
   # move of its take in made after it lands on Explore's stage, the stage of the run it
   # confirms, or an earlier one. A run with no stage is Explore's
-  # (`Apiary.WorkItems.Explore.at_stage/2`), at the first stage, where a take in starts
-  # (`Apiary.Stages.take_in/3`). The run's stage is placed in the move's version too, and
+  # (`Apiary.WorkItems.Explore.at_stage/2`), at the first stage of the process that take in
+  # starts (`Apiary.Stages.take_in/3`). The run's stage is placed in the move's version too, and
   # an unknown place withdraws the confirmation, as it withdraws a decision.
   #
   # A withdrawn decision or confirmation stays in its table: nothing deletes or changes it.
@@ -27,12 +30,23 @@ defmodule Apiary.Stages.Withdrawals do
 
   alias Apiary.WorkItems.{Confirmation, WorkItem}
 
-  # The SQL of the place of the stage `stage` in the process version `version`, from 1;
-  # NULL for a stage the version does not have.
-  position = fn version, stage ->
-    "(SELECT s.o FROM process_versions AS pv, " <>
-      "jsonb_array_elements(pv.document -> 'stages') WITH ORDINALITY AS s(stage, o) " <>
+  # The SQL of the place of the stage `stage` in the process version `version`: a row of
+  # `p`, the place of its process in the file, and `o`, its place in that process, each
+  # from 1; no row for a stage the version does not have. A v1 document is one process.
+  placed = fn version, stage ->
+    "(SELECT pr.p, s.o FROM process_versions AS pv, " <>
+      "jsonb_array_elements(COALESCE(pv.document -> 'processes', " <>
+      "jsonb_build_array(pv.document))) WITH ORDINALITY AS pr(process, p), " <>
+      "jsonb_array_elements(pr.process -> 'stages') WITH ORDINALITY AS s(stage, o) " <>
       "WHERE pv.id = #{version} AND s.stage ->> 'id' = #{stage})"
+  end
+
+  # Whether the stage `to` is at or before the stage `stage`, less `less` places, both in
+  # the process version `version`: false for stages of two processes, NULL where either
+  # place is unknown.
+  at_or_before = fn version, to, stage, less ->
+    "(SELECT CASE WHEN x.p <> y.p THEN false ELSE x.o <= y.o - #{less} END " <>
+      "FROM #{placed.(version, to)} AS x, #{placed.(version, stage)} AS y)"
   end
 
   # Whether a move to the stage `to` under the process version `version` withdraws a
@@ -41,12 +55,22 @@ defmodule Apiary.Stages.Withdrawals do
   withdraws = fn version, to, escalation, stage, to_stage ->
     """
     COALESCE(
-      #{position.(version, to)} <=
-        CASE WHEN #{escalation} IS NULL THEN #{position.(version, stage)}
-          ELSE #{position.(version, to_stage)} - 1 END,
+      CASE WHEN #{escalation} IS NULL THEN #{at_or_before.(version, to, stage, 0)}
+        ELSE #{at_or_before.(version, to, to_stage, 1)} END,
       true
     )
     """
+  end
+
+  # The SQL of the id of the first stage of the process that take in starts, in the
+  # process version `version`: a v1 document's first stage.
+  first_stage = fn version ->
+    "(SELECT pr.process -> 'stages' -> 0 ->> 'id' FROM process_versions AS pv, " <>
+      "jsonb_array_elements(COALESCE(pv.document -> 'processes', " <>
+      "jsonb_build_array(pv.document || '{\"start\": {\"take_in\": true}}'))) " <>
+      "WITH ORDINALITY AS pr(process, p) " <>
+      "WHERE pv.id = #{version} AND pr.process -> 'start' ->> 'take_in' = 'true' " <>
+      "ORDER BY pr.p LIMIT 1)"
   end
 
   # Whether a move made after the decision withdraws it. The arguments are the decision's
@@ -61,15 +85,17 @@ defmodule Apiary.Stages.Withdrawals do
   )
   """
 
-  # Whether a move not written yet withdraws the decision. The arguments are the move's
-  # process version and stage, the decision's `escalation_id`, the version, the
-  # decision's `stage_id`, the version and the decision's `to_stage_id`.
+  # Whether a move not written yet withdraws the decision. The arguments are the decision's
+  # `escalation_id`; the move's process version and stage, the version and the decision's
+  # `stage_id`; and the move's process version and stage, the version and the decision's
+  # `to_stage_id`.
   @withdrawn_by """
   #{withdraws.("?", "?", "?", "?", "?")}
   """
 
   # Whether a move made after the confirmation withdraws it, with the confirmation's
-  # columns in place of the marks. A run with no stage is at place 1.
+  # columns in place of the marks. A run with no stage is at the first stage of the
+  # process that take in starts.
   confirmation = """
   EXISTS (
     SELECT 1 FROM dispatch_runs AS wr
@@ -78,9 +104,7 @@ defmodule Apiary.Stages.Withdrawals do
       AND wr.attempt = {attempt} AND wm.kind = 'move' AND wm.inserted_at > {confirmed_at}
       AND wm.to_stage_id IS NOT NULL
       AND COALESCE(
-        #{position.("wm.process_version_id", "wm.to_stage_id")} <=
-          CASE WHEN wr.stage_id IS NULL THEN 1
-            ELSE #{position.("wm.process_version_id", "wr.stage_id")} END,
+        #{at_or_before.("wm.process_version_id", "wm.to_stage_id", "COALESCE(wr.stage_id, #{first_stage.("wm.process_version_id")})", 0)},
         true
       )
   )
@@ -139,11 +163,13 @@ defmodule Apiary.Stages.Withdrawals do
         where:
           not fragment(
             @withdrawn_by,
-            type(^version_id, Ecto.UUID),
-            ^to,
             d.escalation_id,
             type(^version_id, Ecto.UUID),
+            ^to,
+            type(^version_id, Ecto.UUID),
             d.stage_id,
+            type(^version_id, Ecto.UUID),
+            ^to,
             type(^version_id, Ecto.UUID),
             d.to_stage_id
           )

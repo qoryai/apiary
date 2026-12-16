@@ -148,7 +148,8 @@ defmodule Apiary.Runs.RunNumberWorkspaceMigrationTest do
         set: [workspace_id: there.workspace.id]
       )
 
-    new = explore_run_fixture(Repo.get!(WorkItem, moved.id), settle: false).run.id
+    new =
+      explore_run_fixture(Apiary.Stages.at_row(Repo.get!(WorkItem, moved.id)), settle: false).run.id
 
     # The other work item in the fresh workspace raises nothing there: it has no runs.
     work_item_fixture(fresh)

@@ -9,9 +9,14 @@
 // id in the new order, after a card is dropped; "move", one place earlier or later, on
 // the up and down arrow keys, with the focus kept on the moved card; and "add_stage",
 // with the place, from a "+" before the first card, between two cards or after the last.
-// The cards lie in a column, top to bottom, on a dotted ground. A card or "+" that takes
-// the focus is scrolled into view, and so is the selected card; after a "+", the new stage
-// is selected, scrolled to, and its name field in the inspector takes the focus with its
+// With a `qory.process/v2` document, each process is a lane: a click or Enter on a lane
+// sends "select_process" with its id; a lane dropped by its grip sends
+// "reorder_processes", with every process id in the new order; the up and down arrow keys
+// on a lane send "move_process", with the focus kept on the moved lane; Add process sends
+// "add_process". The cards
+// lie in a column, top to bottom, on a dotted ground. A card or "+" that takes the focus
+// is scrolled into view, and so is the selected card; after a "+", the new stage is
+// selected, scrolled to, and its name field in the inspector takes the focus with its
 // text selected. The cards are drawn at zoom 1 from the first stage.
 //
 // In a box that fills the window (`.q-canvas-fill`, app.css) the wheel scrolls the
@@ -51,6 +56,9 @@ import {
   ZOOM,
   dropY,
   fitViewport,
+  LANE_SPACE,
+  isLane,
+  withColumn,
   isStage,
   keyMove,
   layout,
@@ -61,7 +69,7 @@ import {
   sameOrder,
 } from "./hooks/stages_canvas"
 import {singleKeys} from "./hooks/shortcuts"
-import {outsideCard, stageCard} from "./stage_card"
+import {laneCard, stageCard} from "./stage_card"
 
 // The class on <html> while a canvas has Focus (app.css).
 const FOCUS_CLASS = "q-canvas-focus"
@@ -71,7 +79,7 @@ const typing = target =>
   !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 
 // The page's push and words, and what a "+" does, for the nodes React Flow draws.
-const Page = createContext({push: () => {}, words: {}, add: () => {}})
+const Page = createContext({push: () => {}, words: {}, add: () => {}, moveLane: () => {}})
 
 // A stage's card (stage_card.js), with React Flow's handles at its top and bottom, which
 // draw nothing and take no connection.
@@ -106,10 +114,28 @@ const AddNode = memo(({data}) => {
   )
 })
 
-// The box of the standalone workflows, on a work item's Executions tab.
-const OutsideNode = memo(({data}) => outsideCard(h, {data}))
+// A process's lane: a click sends "select_process", the arrow keys move it.
+const LaneNode = memo(({data}) => {
+  const {push, moveLane} = useContext(Page)
+  return laneCard(h, {data, onSelect: id => push("select_process", {id}), onMove: moveLane})
+})
 
-const nodeTypes = {stage: StageCard, add: AddNode, outside: OutsideNode}
+// Add process, under the last lane.
+const AddProcessNode = memo(({data}) => {
+  const {push} = useContext(Page)
+  return h(
+    "button",
+    {
+      type: "button",
+      className: "btn btn-sm nodrag nopan pointer-events-auto bg-base-100",
+      onClick: () => push("add_process", {}),
+    },
+    h("span", {"aria-hidden": "true"}, "+"),
+    data.label,
+  )
+})
+
+const nodeTypes = {stage: StageCard, add: AddNode, lane: LaneNode, addProcess: AddProcessNode}
 
 const theme = () =>
   (document.documentElement.dataset.theme || "").includes("dark") ? "dark" : "light"
@@ -138,7 +164,8 @@ function Flow({initial, words, push, subscribe, el}) {
   const sizeRef = useRef(size)
   sizeRef.current = size
   const viewRef = useRef(initial)
-  // The card the arrow keys moved, to focus again once the page sends the new order.
+  // The card or lane the arrow keys moved, as a selector, to focus again once the page
+  // sends the new order.
   const focusId = useRef(null)
   // Set by a "+": the next view's selected stage is the new one.
   const added = useRef(false)
@@ -156,7 +183,13 @@ function Flow({initial, words, push, subscribe, el}) {
   lengthRef.current = length
   // The widest card React Flow measured: a card with lanes side by side is wider than
   // CARD_WIDTH, and the viewport keeps it in view.
-  const span = nodes.reduce((widest, node) => (isStage(node) ? Math.max(widest, node.measured?.width || 0) : widest), CARD_WIDTH)
+  const span = nodes.reduce(
+    (widest, node) =>
+      isStage(node) || isLane(node)
+        ? Math.max(widest, node.measured?.width || node.style?.width || 0)
+        : widest,
+    CARD_WIDTH,
+  )
   const spanRef = useRef(span)
   spanRef.current = span
 
@@ -186,23 +219,27 @@ function Flow({initial, words, push, subscribe, el}) {
     [size, length, span, viewport.zoom],
   )
 
-  // Once React Flow measures a card, or the box of standalone workflows, whose height
-  // differs from the one used, the nodes under it move to their places and the column's
-  // length follows: a box whose list of runs opens grows the column.
+  // Once React Flow measures a card or a lane whose height differs from the one used, the
+  // nodes under it move to their places and the column's length follows. The take-in
+  // process's lane takes the height of the cards it frames.
   useEffect(() => {
     const measured = {}
     for (const node of nodes) {
       const height = node.measured?.height
-      const sized = isStage(node) || node.type === "outside"
+      const sized = isStage(node) || (isLane(node) && !node.data?.column)
       if (sized && height && heights.current[node.id] !== height) measured[node.id] = height
     }
     if (Object.keys(measured).length === 0) return
     heights.current = {...heights.current, ...measured}
-    const places = new Map(layout(viewRef.current, heights.current).nodes.map(n => [n.id, n.position]))
+    const fresh = new Map(layout(viewRef.current, heights.current).nodes.map(n => [n.id, n]))
     setNodes(current =>
-      current.map(node =>
-        node.dragging || !places.has(node.id) ? node : {...node, position: places.get(node.id)},
-      ),
+      current.map(node => {
+        const next = fresh.get(node.id)
+        if (node.dragging || !next) return node
+        return isLane(node) && node.data?.column
+          ? {...node, position: next.position, style: next.style, data: next.data}
+          : {...node, position: next.position}
+      }),
     )
   }, [nodes])
 
@@ -271,6 +308,15 @@ function Flow({initial, words, push, subscribe, el}) {
     [push],
   )
 
+  // A lane moved by the arrow keys keeps the focus.
+  const moveLane = useCallback(
+    (id, by) => {
+      focusId.current = `button[data-process="${CSS.escape(id)}"]`
+      push("move_process", {id, by})
+    },
+    [push],
+  )
+
   // A card or "+" that takes the focus by Tab is scrolled into view.
   const onFocusCapture = useCallback(
     event => {
@@ -285,13 +331,13 @@ function Flow({initial, words, push, subscribe, el}) {
   // DOM blurs it, so the focus is set again on each of the next few frames, by node id,
   // unless the person has put it somewhere else.
   useEffect(() => {
-    const id = focusId.current
-    if (!id) return
+    const selector = focusId.current
+    if (!selector) return
     focusId.current = null
     let frames = 8
     let frame
     const step = () => {
-      const card = el.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"]`)
+      const card = el.querySelector(selector)
       const active = document.activeElement
       const free = !active || active === document.body || el.contains(active)
       if (card && free && active !== card) card.focus({preventScroll: true})
@@ -368,9 +414,27 @@ function Flow({initial, words, push, subscribe, el}) {
     [push],
   )
 
-  // The slot under the pointer when the card is dropped.
+  // The take-in process's lane takes its stage cards with it while it is dragged.
+  const onNodeDrag = useCallback((_event, node) => {
+    if (!isLane(node) || node.data?.column !== true) return
+    const base = layout(viewRef.current, heights.current).nodes
+    setNodes(current => withColumn(current, base, node))
+  }, [])
+
+  // The slot under the pointer when the card or the lane is dropped.
   const onNodeDragStop = useCallback(
     (event, node) => {
+      if (isLane(node)) {
+        const lanes = layout(viewRef.current, heights.current)
+          .nodes.filter(isLane)
+          .sort((a, b) => a.position.y - b.position.y)
+        const before = lanes.map(lane => lane.id)
+        const y = dropY(event, node, point => flow.screenToFlowPosition(point))
+        const order = orderByDrop(before, node.id, y, lanes.map(lane => lane.position.y), LANE_SPACE)
+        if (!sameOrder(order, before)) push("reorder_processes", {ids: order.map(id => id.slice("lane:".length))})
+        snapBack()
+        return
+      }
       if (!isStage(node)) return
       const before = (viewRef.current.stages || []).map(s => String(s.id))
       const tops = layout(viewRef.current, heights.current)
@@ -403,7 +467,7 @@ function Flow({initial, words, push, subscribe, el}) {
       event.stopPropagation()
       const by = keyMove(event.key)
       if (!by) return
-      focusId.current = id
+      focusId.current = `.react-flow__node[data-id="${CSS.escape(id)}"]`
       push("move", {id, by})
     },
     [push, select],
@@ -441,7 +505,7 @@ function Flow({initial, words, push, subscribe, el}) {
 
   return h(
     Page.Provider,
-    {value: {push, words, add}},
+    {value: {push, words, add, moveLane}},
     h(
       "div",
       {className: "relative h-full w-full", onKeyDownCapture, onFocusCapture},
@@ -452,6 +516,7 @@ function Flow({initial, words, push, subscribe, el}) {
           edges,
           nodeTypes,
           onNodesChange,
+          onNodeDrag,
           onNodeDragStop,
           onSelectionChange,
           onMoveEnd,

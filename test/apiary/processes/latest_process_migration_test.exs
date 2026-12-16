@@ -1,6 +1,7 @@
 defmodule Apiary.Processes.LatestProcessMigrationTest do
   # The migration that drops a work item's process version, run down and up again inside
-  # the test's transaction, which rolls it all back. It changes the table under every other
+  # the test's transaction, which rolls it all back, after the later migration that drops
+  # the place columns of `work_items` runs down. It changes the table under every other
   # test, so this is not async.
   use Apiary.DataCase, async: false
 
@@ -14,13 +15,19 @@ defmodule Apiary.Processes.LatestProcessMigrationTest do
   @version 20_261_211_120_000
   @migration Apiary.Repo.Migrations.DropAWorkItemSProcessVersion
   @options [log: false, migration_lock: false]
+  @drop_version 20_261_220_120_000
+  @drop Apiary.Repo.Migrations.DropThePlaceColumnsOfAWorkItem
 
   @explore "st_r79kph11eg"
 
   setup_all do
-    unless Code.ensure_loaded?(@migration) do
+    for {version, migration, name} <- [
+          {@version, @migration, "drop_a_work_item_s_process_version"},
+          {@drop_version, @drop, "drop_the_place_columns_of_a_work_item"}
+        ],
+        not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
-      |> Path.join("#{@version}_drop_a_work_item_s_process_version.exs")
+      |> Path.join("#{version}_#{name}.exs")
       |> Code.require_file()
     end
 
@@ -48,6 +55,7 @@ defmodule Apiary.Processes.LatestProcessMigrationTest do
       end)
 
     {:ok, version} = Apiary.Processes.save(scope, scope.workspace, document)
+    assert :ok = Ecto.Migrator.down(Repo, @drop_version, @drop, @options)
     %{work_items: work_items, version: version}
   end
 

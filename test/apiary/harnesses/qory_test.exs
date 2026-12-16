@@ -135,6 +135,31 @@ defmodule Apiary.Harnesses.QoryTest do
                ["capture-demos", "explore-a-ticket", "implement-changes"]
     end
 
+    test "has the name a stack declares for a workflow" do
+      assert Qory.workflow_names(Qory.current(), "software") ==
+               %{"explore-a-ticket" => "Analyze request"}
+
+      stack =
+        String.replace(
+          QoryHarnessFixture.files()["stacks/software/qory-stack.yaml"],
+          "  explore-a-ticket: {name: Analyze request, access: read}\n",
+          "  explore-a-ticket: {access: read, name: \" Explore a ticket \"}\n" <>
+            "  shape-a-ticket: {access: read, name: \"  \"}\n"
+        )
+
+      repository =
+        QoryHarnessFixture.serve!(
+          Map.put(QoryHarnessFixture.files(), "stacks/software/qory-stack.yaml", stack)
+        )
+
+      newer = PublicGitServer.commit!(repository.dir, %{"NOTES.md" => "named"})
+      assert Qory.read(newer) == {:ok, newer}
+
+      assert Qory.workflow_names(newer, "software") == %{"explore-a-ticket" => "Explore a ticket"}
+      assert Qory.workflow_names(newer, nil) == %{}
+      assert Qory.workflow_names(String.duplicate("a", 40), "software") == %{}
+    end
+
     test "a commit with no files kept has no template, stacks or workflows" do
       commit = String.duplicate("a", 40)
 

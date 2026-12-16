@@ -333,6 +333,55 @@ defmodule Apiary.Lingo.DomainTest do
       assert Domain.paths_label(%Workspace{domain: "example"}) == nil
     end
 
+    test "change_icon/2 gives the software domain's git icons, with each state's colour" do
+      expected = %{
+        open: {"lucide-git-pull-request-draft", "text-faint"},
+        handed_over: {"lucide-git-pull-request", "text-success"},
+        conflicts: {"lucide-git-merge-conflict", "text-caution"},
+        failing: {"hero-x-mark-micro", "text-error"},
+        behind: {"lucide-git-compare-arrows", "text-muted"},
+        accepted: {"lucide-git-merge", "text-accepted"},
+        closed: {"lucide-git-pull-request-closed", "text-error"}
+      }
+
+      for workspace <- [%Workspace{domain: "software"}, nil], {state, icon} <- expected do
+        assert Domain.change_icon(workspace, state) == icon, inspect({workspace, state})
+      end
+
+      assert Map.keys(Software.change_icons()) |> Enum.sort() ==
+               Map.keys(expected) |> Enum.sort()
+    end
+
+    test "change_icon/2 gives the general icons to a domain that names none, in the same colours" do
+      refute function_exported?(Code.ensure_loaded!(Example), :change_icons, 0)
+
+      expected = %{
+        open: {"hero-ellipsis-horizontal-circle-micro", "text-faint"},
+        handed_over: {"hero-paper-airplane-micro", "text-success"},
+        conflicts: {"hero-exclamation-triangle-micro", "text-caution"},
+        failing: {"hero-x-mark-micro", "text-error"},
+        behind: {"hero-backward-micro", "text-muted"},
+        accepted: {"hero-check-circle-micro", "text-accepted"},
+        closed: {"hero-x-circle-micro", "text-error"}
+      }
+
+      for {state, icon} <- expected do
+        assert Domain.change_icon(%Workspace{domain: "example"}, state) == icon, inspect(state)
+      end
+    end
+
+    test "change_icon/2 gives running checks no icon and the amber, in every domain" do
+      for workspace <- [%Workspace{domain: "software"}, %Workspace{domain: "example"}, nil] do
+        assert Domain.change_icon(workspace, :running) == {nil, "text-caution"}
+      end
+    end
+
+    test "change_icon/2 takes only a state there is" do
+      assert_raise FunctionClauseError, fn ->
+        Domain.change_icon(%Workspace{domain: "software"}, :merged)
+      end
+    end
+
     test "target_required?/1 and prebuilds?/1 ask the workspace's domain" do
       assert Domain.target_required?(%Workspace{domain: "software"})
       assert Domain.target_required?(nil)

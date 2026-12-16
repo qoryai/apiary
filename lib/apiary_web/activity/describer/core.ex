@@ -89,6 +89,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def label(:"work_item.explore_again"), do: gettext("Work item explored again")
   def label(:"work_item.comment"), do: gettext("Work item comment added")
   def label(:"work_item.comment_delete"), do: gettext("Work item comment deleted")
+  def label(:"work_item.link_change"), do: gettext("Change request link changed")
   def label(:"dispatch.handover"), do: gettext("Runs handed over")
   def label(:"dispatch.release"), do: gettext("Runs given back")
   def label(:"dispatch.prebuilt"), do: gettext("Images recorded")
@@ -170,6 +171,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
           :"work_item.explore_again",
           :"work_item.comment",
           :"work_item.comment_delete",
+          :"work_item.link_change",
           :"model_choice.write",
           :"time_limit.edit",
           :"collection.assign",
@@ -321,7 +323,8 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   end
 
   # A ticket taken in names the items of the work item's source (`Apiary.Audit.names/2`'s
-  # `item_nouns`), else tickets; a take in again is the work item's. A test work item,
+  # `item_nouns`), else tickets, and one from a change request names that
+  # (`source_change_nouns`); a take in again is the work item's. A test work item,
   # made from a typed line, has no ticket (`Apiary.WorkItems.take_in_test/2`).
   def sentence(:"work_item.take_in", %{details: %{"again" => true}}, _names),
     do: gettext("Took a work item in again")
@@ -329,9 +332,32 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def sentence(:"work_item.take_in", %{details: %{"test" => true}}, _names),
     do: gettext("Started a test run")
 
-  def sentence(:"work_item.take_in", entry, names) do
-    items = SourceComponents.items(names[:item_nouns][entry.subject_id])
-    gettext("Took in one of the Backlog's %{items} as a work item", items: items)
+  def sentence(:"work_item.take_in", %{subject_id: id}, names) do
+    case names[:source_change_nouns] do
+      %{^id => noun} ->
+        gettext("Took in a %{noun}", noun: SourceComponents.change_request(noun))
+
+      _ticket ->
+        items = SourceComponents.items(names[:item_nouns][id])
+        gettext("Took in one of the Backlog's %{items} as a work item", items: items)
+    end
+  end
+
+  # A change request's entry written again because its work item was handed over for
+  # review, or moved back before that (`Apiary.Artifacts.Handover`), by the instance; the
+  # entry is the work item's. The change request is said in the words of the work item's
+  # integration (`Apiary.Audit.names/2`'s `change_nouns`), else "change request".
+  def sentence(
+        :"change_request.hand_over",
+        %{details: %{"handed_over" => handed_over}} = entry,
+        names
+      )
+      when is_boolean(handed_over) do
+    noun = SourceComponents.change_request(names[:change_nouns][entry.subject_id])
+
+    if handed_over,
+      do: gettext("The %{noun} is handed over for review", noun: noun),
+      else: gettext("The %{noun} is no longer handed over for review", noun: noun)
   end
 
   # The refresh of the sign-in of a model key (`Apiary.ModelKeys.Login`): the entry is the
@@ -870,6 +896,12 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp said(:"work_item.comment_delete", _details, _actor),
     do: gettext("Deleted a comment on a work item")
 
+  defp said(:"work_item.link_change", %{"linked" => true}, _actor),
+    do: gettext("Linked a change request to a work item")
+
+  defp said(:"work_item.link_change", _details, _actor),
+    do: gettext("Removed a change request's link to a work item")
+
   defp said(:"dispatch.handover", _details, _actor),
     do: gettext("Handed a claimed run over to the machine that runs it")
 
@@ -902,15 +934,6 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # A decision at a stage of a work item (`Apiary.Stages`), by its change; the entry is the
   # work item's.
   defp said(:"gate.approve", %{"change" => change}, _actor), do: said_stage(change)
-
-  # A change request's entry written again because its work item was handed over for
-  # review, or moved back before that (`Apiary.Artifacts.Handover`), by the instance; the
-  # entry is the work item's.
-  defp said(:"change_request.hand_over", %{"handed_over" => true}, _actor),
-    do: gettext("The change request is handed over for review")
-
-  defp said(:"change_request.hand_over", %{"handed_over" => false}, _actor),
-    do: gettext("The change request is no longer handed over for review")
 
   # A change to the workspace's process (`Apiary.Processes`), by its change, with the
   # version's number; the entry of an assign is the work item's.

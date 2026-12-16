@@ -117,7 +117,7 @@ defmodule Apiary.LatestProcessTest do
       {:ok, _version} =
         Stages.Artifacts.push_json(
           {:run, run},
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "verdict",
           document,
           stage_id: run.stage_id
@@ -126,7 +126,7 @@ defmodule Apiary.LatestProcessTest do
   end
 
   defp current(ctx), do: Processes.current(ctx.workspace)
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp move(scope, work_item, stage_id),
     do: Stages.move(scope, work_item, stage_id, "Again.", expect_stage: work_item.stage_id)

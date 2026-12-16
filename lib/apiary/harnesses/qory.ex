@@ -35,8 +35,9 @@ defmodule Apiary.Harnesses.Qory do
   # repository: `head/1` is the commit a branch or tag was at when last read, `current/0`
   # that of `main`, and `workspace_commit/1` the commit of a workspace's harness settings.
   # `template/1`, `workflows/2`, `stacks/1` and `texts/1` read a commit's files, and are
-  # nil or empty for a commit with none stored. What they decode is kept in memory by
-  # commit (`Apiary.Harnesses.Qory.Memo`), as a commit's files never change.
+  # nil or empty for a commit with none stored. What they decode is
+  # kept in memory by commit (`Apiary.Harnesses.Qory.Memo`), as a commit's files never
+  # change.
   @moduledoc false
 
   use Gettext, backend: ApiaryWeb.Gettext

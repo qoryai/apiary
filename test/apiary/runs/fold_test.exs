@@ -1570,7 +1570,8 @@ defmodule Apiary.Runs.FoldTest do
       assert %{1 => %{kind: nil, state: "failed"}, 2 => %{kind: nil, state: "failed"}} = steps
       assert %{3 => %{state: "failed"}} = steps
 
-      for kind <- ~w(fetch compose image build setup join wall push machine copy build_join) do
+      for kind <-
+            ~w(fetch compose image build setup join wall push machine copy build_join merge commit) do
         assert %{1 => %{kind: ^kind}} =
                  Fold.fold(@run, [step_started(2, 1, %{"kind" => kind})]).steps
       end

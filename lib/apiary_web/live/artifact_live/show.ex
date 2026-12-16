@@ -432,7 +432,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
   defp verify_stages(work_item, version) do
     stages =
       for %{"id" => id, "outputs" => outputs} <-
-            Processes.version_for(work_item).document["stages"] || [],
+            Processes.stages(Processes.version_for(work_item)),
           Enum.any?(outputs, &(&1["type"] == "verification")),
           do: id
 

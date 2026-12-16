@@ -14,13 +14,13 @@ defmodule Apiary.Processes.ExportTest do
   alias Apiary.Harnesses.Reader
   alias Apiary.Kinds.Schema
   alias Apiary.Organisations.Workspace
-  alias Apiary.Processes.{TypeTemplate, TypeTemplates}
+  alias Apiary.Processes.{Export, TypeTemplate, TypeTemplates}
 
   @moduletag with_features: Apiary.Features.all()
 
   # Every standard type, in Core's order: a workspace with no template shows them all.
   @standard ~w(acceptance-criteria walkthrough decision-record mockup screenshot demo-video
-               proposal questions review-comments verdict verification)
+               proposal questions review-comments verdict verification change-description)
 
   @schema ["contract", "harness", "v1", "process.schema.json"]
 
@@ -210,6 +210,56 @@ defmodule Apiary.Processes.ExportTest do
       {:ok, _} = Artifacts.switch_type(scope, workspace, "mockup", false)
 
       refute "mockup" in Enum.map(exported(workspace).artifact_types, & &1["name"])
+    end
+
+    test "for a v2 document, which reads back as stored, a gate that lists people as all members",
+         %{scope: scope, workspace: workspace} do
+      v1 = current(workspace)
+      [first, second | _rest] = v1["stages"]
+      named = %{"kind" => "person", "approvers" => %{"members" => [scope.user.id]}}
+
+      fix = fn gate ->
+        %{
+          "id" => "pr_0000000002",
+          "name" => "Fix",
+          "start" => %{"event" => "change.checks_failed", "member" => true},
+          "round_limit" => 2,
+          "stages" => [
+            %{"id" => "st_00000000f1", "name" => "Fix", "sequence" => [], "gate" => gate}
+          ],
+          "then" => %{"passed" => %{"process" => "pr_0000000001", "stage" => first["id"]}}
+        }
+      end
+
+      v2 = fn gate ->
+        %{
+          "schema" => "qory.process/v2",
+          "chain_limit" => 3,
+          "processes" => [
+            %{
+              "id" => "pr_0000000001",
+              "name" => "Deliver",
+              "start" => %{"take_in" => true},
+              "start_stage" => %{
+                "picked_by" => "pr_0000000002",
+                "from" => [first["id"], second["id"]],
+                "default" => second["id"]
+              },
+              "stages" => v1["stages"]
+            },
+            fix.(gate)
+          ]
+        }
+        |> Map.merge(Map.take(v1, ["machine", "tracks"]))
+      end
+
+      version = saved!(scope, v2.(named))
+      assert Export.lists_people?(version)
+      assert exported(workspace).process == v2.(%{"kind" => "person", "approvers" => "members"})
+
+      version = saved!(scope, v2.(%{"kind" => "none"}))
+      refute Export.lists_people?(version)
+      assert exported(workspace).process == current(workspace)
     end
 
     test "writes a gate that lists people as all members, and changes nothing else", %{

@@ -17,6 +17,7 @@ defmodule Apiary.WorkItems.UndoCloseTest do
   alias Apiary.Adapters.{Collection, Feed}
   alias Apiary.Audit.Entry
   alias Apiary.Dispatches.{Dispatch, DispatchRun}
+  alias Apiary.Facts.MemberStart
   alias Apiary.Nodes.Node
   alias Apiary.WorkItems.{WorkItem, WorkItemEvent}
 
@@ -71,7 +72,7 @@ defmodule Apiary.WorkItems.UndoCloseTest do
   # and the statuses the adapter was told.
   defp written(work_item, ticket),
     do: {
-      Repo.get!(WorkItem, work_item.id),
+      Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)),
       kinds(work_item),
       runs(work_item),
       Repo.aggregate(from(e in Entry, where: e.subject_id == ^work_item.id), :count),
@@ -101,7 +102,10 @@ defmodule Apiary.WorkItems.UndoCloseTest do
         Apiary.DispatchedRunsFixtures.walked_claim(key, Dispatches.now())
 
       assert WorkItems.undo(ctx.scope, ctx.work_item) == {:error, :claimed}
-      assert %WorkItem{state: :exploring} = Repo.get!(WorkItem, ctx.work_item.id)
+
+      assert %WorkItem{state: :exploring} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+
       assert statuses(ctx.ticket) == ["taken_in"]
     end
 
@@ -130,7 +134,10 @@ defmodule Apiary.WorkItems.UndoCloseTest do
       end_runs!(ctx.work_item)
 
       assert WorkItems.undo(ctx.scope, ctx.work_item) == {:error, :claimed}
-      assert %WorkItem{state: :exploring} = Repo.get!(WorkItem, ctx.work_item.id)
+
+      assert %WorkItem{state: :exploring} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+
       assert statuses(ctx.ticket) == ["taken_in"]
     end
 
@@ -196,6 +203,22 @@ defmodule Apiary.WorkItems.UndoCloseTest do
       end
 
       assert written(ctx.work_item, ctx.ticket) == before
+    end
+  end
+
+  describe "a member's start of a process" do
+    test "closes with an undo, and with a close", ctx do
+      now = DateTime.utc_now()
+
+      :ok = MemberStart.open(ctx.work_item, "resolve-conflicts", ctx.scope.user.id, now)
+      assert {:ok, _undone} = WorkItems.undo(ctx.scope, ctx.work_item)
+      assert MemberStart.open_entries(ctx.work_item.id) == []
+
+      ticket = backlog_ticket_fixture(ctx.scope, connection: ctx.connection)
+      {:ok, other} = WorkItems.take_in(ctx.scope, ticket.public_id)
+      :ok = MemberStart.open(other, "resolve-conflicts", ctx.scope.user.id, now)
+      assert {:ok, _closed} = WorkItems.close(ctx.scope, other)
+      assert MemberStart.open_entries(other.id) == []
     end
   end
 

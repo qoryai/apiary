@@ -130,7 +130,7 @@ defmodule ApiaryWeb.Contract.CancelRunTest do
         run: fixture.run,
         key: fixture.secrets_key,
         dispatch_run: dispatch_run,
-        work_item: Repo.get!(WorkItem, dispatch_run.work_item_id)
+        work_item: Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
       }
     end
 

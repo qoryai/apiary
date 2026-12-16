@@ -297,6 +297,27 @@ defmodule Apiary.Runs.ProviderCredentialTest do
         })
 
       assert Run.session_provider_ids(run, 2) == [subscription.id]
+
+      # Session 1 of a run of a process that starts besides at take in waits for the
+      # providers of the key its settings name.
+      process_run =
+        Apiary.RunListFixtures.queue_run!(scope, Apiary.RunEventsFixtures.run_fixture(scope))
+
+      Repo.insert!(%Apiary.Stages.Session{
+        organisation_id: process_run.organisation_id,
+        workspace_id: process_run.workspace_id,
+        dispatch_run_id: process_run.id,
+        sequence: 1,
+        forager_session: 1,
+        source: :list,
+        list_entry_id: "fix-checks",
+        workflow: "fix-checks"
+      })
+
+      name = "#{subscription.public_id}-1"
+      kept = %{"list:fix-checks" => %{"model_provider_credential_name" => name}}
+      run = %{run | dispatch_run_id: process_run.id, session_settings: kept}
+      assert Run.session_provider_ids(run, 1) == [subscription.id]
     end
 
     @tag needs: [:factory, :secrets]

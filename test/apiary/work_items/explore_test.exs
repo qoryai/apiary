@@ -115,7 +115,8 @@ defmodule Apiary.WorkItems.ExploreTest do
   end
 
   describe "status/2" do
-    defp step(place, attempt), do: %{place: place, attempt: attempt, of: 3}
+    defp step(place, attempt),
+      do: %{dispatch_run: %DispatchRun{}, place: place, attempt: attempt, of: 3}
 
     test "the latest run's place, a proposal waiting for Confirm" do
       assert Explore.status([], false) == :queued

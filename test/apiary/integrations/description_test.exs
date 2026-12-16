@@ -35,7 +35,9 @@ defmodule Apiary.Integrations.DescriptionTest do
                   example-source-apply-methods.json
                   example-source-change-kinds.json example-source-change-nouns.json
                   example-source-comments.json
-                  example-source-events.json example-source-guide.json example-source-targets.json example-tracker.json github.json
+                  example-source-events.json example-source-guide.json
+                  example-source-keys-not-unique.json example-source-keys-unique.json
+                  example-source-targets.json example-tracker.json github.json
                   unknown-role.json)
 
       for name <- names, do: assert({:ok, %Description{}} = parse_fixture(name), name)
@@ -43,7 +45,7 @@ defmodule Apiary.Integrations.DescriptionTest do
 
     test "every refused fixture is refused, those a reader refuses included" do
       names = fixture_names("invalid/*.json") ++ fixture_names("refused-by-reader/*.json")
-      assert length(names) == 216
+      assert length(names) == 217
 
       for name <- names do
         assert {:error, {:description_invalid, _}} = parse_fixture(name), name
@@ -71,7 +73,7 @@ defmodule Apiary.Integrations.DescriptionTest do
 
     test "a source role is refused where the schema refuses its shape" do
       names = fixture_names("invalid/description-source-*.json")
-      assert length(names) == 94
+      assert length(names) == 95
 
       for {name, kind, location} <- [
             {"arabic-letter-mark", :pattern, "#/roles/source/access"},
@@ -252,6 +254,37 @@ defmodule Apiary.Integrations.DescriptionTest do
       end
     end
 
+    test "whether a source's keys are unique: true only for items with keys_unique: true" do
+      assert {:ok, unique} = parse_fixture("example-source-keys-unique.json")
+      assert Description.keys_unique?(unique)
+
+      # `keys_unique: false`, a source role with no `keys_unique`, and no source role.
+      for name <- ~w(example-source-keys-not-unique.json example-tracker.json
+                     acme-tracker.json unknown-role.json) do
+        assert {:ok, description} = parse_fixture(name)
+        refute Description.keys_unique?(description), name
+      end
+
+      # A source with `items: false` has no items: `keys_unique: true` there is read as false.
+      no_items =
+        "example-projects.json"
+        |> contract_description()
+        |> put_in(["roles", "source", "keys_unique"], true)
+
+      assert {:ok, description} = parse(no_items)
+      refute Description.items?(description)
+      refute Description.keys_unique?(description)
+
+      # The pointer is one that Qory Apiary reads.
+      listed =
+        "example-source-keys-unique.json"
+        |> contract_description()
+        |> Map.put("must_understand", ["/roles/source/keys_unique"])
+
+      assert {:ok, description} = parse(listed)
+      assert Description.keys_unique?(description)
+    end
+
     test "the applied titles of a source role: its map as sent, or nil where it has none" do
       assert {:ok, applying} = parse_fixture("example-source-change-kinds.json")
       assert Description.applied_titles(applying) == %{"reply" => "Case"}
@@ -282,7 +315,7 @@ defmodule Apiary.Integrations.DescriptionTest do
                %{"kind" => "change.conflicted"} | _rest
              ] = Description.event_kinds(sending)
 
-      assert length(Description.event_kinds(sending)) == 6
+      assert length(Description.event_kinds(sending)) == 11
 
       for name <- ~w(example-source-change-kinds.json acme-tracker.json unknown-role.json) do
         assert {:ok, description} = parse_fixture(name)
@@ -661,11 +694,8 @@ defmodule Apiary.Integrations.DescriptionTest do
     @not_read ~w(
       /links /links/# /links/#/system /links/#/template
       /roles/model_provider/key_lifetime_days /roles/model_provider/apis/#/oauth_refresh/scope
-      /roles/source/change_nouns /roles/source/change_nouns/* /roles/source/change_nouns/*/one
-      /roles/source/change_nouns/*/other
       /roles/source/connect /roles/source/credential_scope /roles/source/description
-      /roles/source/disconnect /roles/source/event_kinds /roles/source/event_kinds/#
-      /roles/source/event_kinds/#/kind /roles/source/event_kinds/#/label
+      /roles/source/disconnect
       /roles/source/program /roles/source/setup
       /roles/source/setup/command /roles/source/setup/help /roles/source/start
     )
@@ -731,6 +761,56 @@ defmodule Apiary.Integrations.DescriptionTest do
         listed = Map.update!(document, "must_understand", &(&1 ++ [pointer]))
         assert {:error, {:description_invalid, _}} = parse(listed), pointer
       end
+    end
+
+    test "is read when its must_understand lists change_nouns, and keeps the nouns" do
+      document =
+        "example-source-change-nouns.json"
+        |> contract_description()
+        |> Map.put("must_understand", [
+          "/roles/source/change_nouns",
+          "/roles/source/change_nouns/pull-request",
+          "/roles/source/change_nouns/pull-request/one",
+          "/roles/source/change_nouns/reply/other"
+        ])
+
+      assert {:ok, description} = parse(document)
+
+      assert Description.change_nouns(description) == %{
+               "pull-request" => %{"one" => "pull request", "other" => "pull requests"},
+               "reply" => %{"one" => "reply", "other" => "replies"}
+             }
+
+      # A pointer to a member the schema does not define, below a noun, is still refused.
+      listed =
+        Map.update!(document, "must_understand", &(&1 ++ ["/roles/source/change_nouns/reply/zz"]))
+
+      assert {:error, {:description_invalid, _}} = parse(listed)
+    end
+
+    test "is read when its must_understand lists event_kinds, and keeps the kinds" do
+      document =
+        "example-source-events.json"
+        |> contract_description()
+        |> Map.put("must_understand", [
+          "/roles/source/event_kinds",
+          "/roles/source/event_kinds/0",
+          "/roles/source/event_kinds/0/kind",
+          "/roles/source/event_kinds/1/label"
+        ])
+
+      assert {:ok, description} = parse(document)
+      assert length(Description.event_kinds(description)) == 11
+
+      # A pointer to a member the schema does not define, below an item, is still refused.
+      listed =
+        Map.update!(document, "must_understand", &(&1 ++ ["/roles/source/event_kinds/0/zz"]))
+
+      assert {:error, {:description_invalid, _}} = parse(listed)
+
+      # A malformed item is refused all the same.
+      broken = put_in(document, ["roles", "source", "event_kinds"], [%{"kind" => "case.replied"}])
+      assert {:error, {:description_invalid, _}} = parse(broken)
     end
 
     test "is refused when its must_understand lists a member Qory Apiary does not read" do

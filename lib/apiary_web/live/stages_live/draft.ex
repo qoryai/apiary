@@ -2,19 +2,96 @@ defmodule ApiaryWeb.StagesLive.Draft do
   # The process document as the Workflows page edits it before a save: pure functions over
   # the document's map, with string keys as the schema has them. Every change keeps the
   # fields it does not touch, unknown fields included (the spec's § The process
-  # document). A stage's id is made once, when the stage is added, and never changes.
+  # document). A stage's id is made once, when the stage is added, and never changes; so
+  # is a process's.
+  #
+  # The page edits a `qory.process/v2` document: a stored `qory.process/v1` document is read
+  # as one first (`as_v2/4`), and a save stores v2. The canvas's column of stage cards is
+  # the stages of the process that starts at take in (`stages/1`). The other processes are
+  # lanes, edited whole (`add_process/3`, `reorder_processes/2`, `move_process/3`,
+  # `apply_process_form/4`); their order is their rank.
   @moduledoc false
+
+  alias Apiary.Processes
+  alias Apiary.Stages.Runner
 
   @rounds 2
 
+  # A process's round limit where it sets none (the process schema's default).
+  @round_limit 2
+
+  # The value of the "Starts" choice for `feedback: new`, which no event kind can have.
+  @feedback "@feedback"
+
   @doc false
-  def stages(doc), do: doc["stages"]
+  def feedback, do: @feedback
+
+  @doc false
+  def round_limit, do: @round_limit
+
+  @doc false
+  # The stages of the canvas's column: the take-in process's (the moduledoc).
+  def stages(doc), do: (Processes.take_in_process(doc) || %{})["stages"] || []
+
+  # The place of the take-in process among `processes` (`Apiary.Processes.processes/1`),
+  # the first where none starts at take in.
+  defp column(processes), do: Enum.find_index(processes, &Processes.take_in?/1) || 0
+
+  defp put_stages(doc, stages) do
+    processes = Processes.processes(doc)
+
+    %{
+      doc
+      | "processes" =>
+          List.update_at(processes, column(processes), &Map.put(&1, "stages", stages))
+    }
+  end
+
+  @doc false
+  # as_v2/2 is `doc` as a `qory.process/v2` document; a v2 document is unchanged. A v1
+  # document of `owner`, the id of a workspace or of a workspace type's version, becomes
+  # one process named Deliver, with the id `Apiary.Processes.process_id(owner)` and its
+  # stages as they are, which starts at take in. Deliver may start at each stage but its
+  # first that has a workflow, the first of them offered first, as a v1 document may.
+  def as_v2(%{"schema" => "qory.process/v2"} = doc, _owner), do: doc
+
+  def as_v2(%{"stages" => stages} = doc, owner) when is_binary(owner) do
+    process =
+      put_start_stage(
+        %{
+          "id" => Processes.process_id(owner),
+          "name" => "Deliver",
+          "start" => %{"take_in" => true},
+          "stages" => stages
+        },
+        stages
+      )
+
+    %{"schema" => "qory.process/v2", "processes" => [process]}
+    |> put_some("machine", doc["machine"])
+    |> put_some("tracks", doc["tracks"])
+  end
+
+  defp put_start_stage(process, [_first | rest]) do
+    case for(stage <- rest, Runner.workflows(stage) != [], do: stage["id"]) do
+      [] ->
+        process
+
+      [default | _rest] = from ->
+        Map.put(process, "start_stage", %{"from" => from, "default" => default})
+    end
+  end
+
+  defp put_start_stage(process, []), do: process
+
+  defp put_some(map, _key, nil), do: map
+  defp put_some(map, key, value), do: Map.put(map, key, value)
 
   # A new stage named `name` at place `at` (0 is first), the end for nil or a place past it.
   @doc false
   def add_stage(doc, name, at \\ nil) do
     stage = %{
-      "id" => Apiary.Processes.new_stage_id(),
+      "id" => Processes.new_stage_id(),
       "name" => name,
       "inputs" => [],
       "sequence" => [],
@@ -22,19 +99,19 @@ defmodule ApiaryWeb.StagesLive.Draft do
       "gate" => %{"kind" => "person", "approvers" => "members"}
     }
 
-    stages = doc["stages"]
+    stages = stages(doc)
     at = if is_integer(at) and at >= 0, do: min(at, length(stages)), else: length(stages)
-    {%{doc | "stages" => List.insert_at(stages, at, stage)}, stage["id"]}
+    {put_stages(doc, List.insert_at(stages, at, stage)), stage["id"]}
   end
 
   @doc false
   def remove_stage(doc, id),
-    do: %{doc | "stages" => Enum.reject(doc["stages"], &(&1["id"] == id))}
+    do: put_stages(doc, Enum.reject(stages(doc), &(&1["id"] == id)))
 
   # Moves the stage `by` places, within the line.
   @doc false
   def move(doc, id, by) do
-    stages = doc["stages"]
+    stages = stages(doc)
 
     case Enum.find_index(stages, &(&1["id"] == id)) do
       nil ->
@@ -43,26 +120,204 @@ defmodule ApiaryWeb.StagesLive.Draft do
       from ->
         to = min(max(from + by, 0), length(stages) - 1)
         {stage, rest} = List.pop_at(stages, from)
-        %{doc | "stages" => List.insert_at(rest, to, stage)}
+        put_stages(doc, List.insert_at(rest, to, stage))
     end
   end
 
   # The stages in the order of `ids`, when `ids` is the same set of stages; else unchanged.
   @doc false
   def reorder(doc, ids) when is_list(ids) do
-    by_id = Map.new(doc["stages"], &{&1["id"], &1})
+    by_id = Map.new(stages(doc), &{&1["id"], &1})
 
     if Enum.sort(ids) == Enum.sort(Map.keys(by_id)) and length(ids) == map_size(by_id),
-      do: %{doc | "stages" => Enum.map(ids, &Map.fetch!(by_id, &1))},
+      do: put_stages(doc, Enum.map(ids, &Map.fetch!(by_id, &1))),
       else: doc
   end
 
   def reorder(doc, _ids), do: doc
 
   @doc false
+  # The stage `id` changed by `fun`, in whichever process has it.
   def update_stage(doc, id, fun) do
-    %{doc | "stages" => Enum.map(doc["stages"], &if(&1["id"] == id, do: fun.(&1), else: &1))}
+    change = fn stages -> Enum.map(stages, &if(&1["id"] == id, do: fun.(&1), else: &1)) end
+
+    %{
+      doc
+      | "processes" => Enum.map(Processes.processes(doc), &Map.update(&1, "stages", [], change))
+    }
   end
+
+  ## Processes, the lanes of a v2 document
+
+  @doc false
+  # The process `id`; nil for none.
+  def process(doc, id) when is_binary(id),
+    do: Enum.find(Processes.processes(doc), &(&1["id"] == id))
+
+  def process(_doc, _id), do: nil
+
+  @doc false
+  # add_process/3 is the document with a new process last, and its id: one stage, which
+  # runs `workflow` (none for nil) and has no gate, named `name`, and the process too. It
+  # starts only from the … menu until its start is changed.
+  def add_process(doc, workflow, name) do
+    process = %{
+      "id" => Processes.new_process_id(),
+      "name" => name,
+      "start" => %{"member" => true},
+      "stages" => [
+        %{
+          "id" => Processes.new_stage_id(),
+          "name" => name,
+          "inputs" => [],
+          "sequence" => if(workflow, do: [%{"workflow" => workflow}], else: []),
+          "outputs" => [],
+          "gate" => %{"kind" => "none"}
+        }
+      ]
+    }
+
+    {%{doc | "processes" => Processes.processes(doc) ++ [process]}, process["id"]}
+  end
+
+  @doc false
+  # The processes in the order of `ids`, their rank, when `ids` is the same set of
+  # processes; else unchanged.
+  def reorder_processes(doc, ids) when is_list(ids) do
+    by_id = Map.new(Processes.processes(doc), &{&1["id"], &1})
+
+    if Enum.sort(ids) == Enum.sort(Map.keys(by_id)) and length(ids) == map_size(by_id),
+      do: %{doc | "processes" => Enum.map(ids, &Map.fetch!(by_id, &1))},
+      else: doc
+  end
+
+  def reorder_processes(doc, _ids), do: doc
+
+  @doc false
+  # Moves the process `id` `by` places in the rank.
+  def move_process(doc, id, by) do
+    case Enum.find_index(Processes.processes(doc), &(&1["id"] == id)) do
+      from when is_integer(from) ->
+        processes = Processes.processes(doc)
+        to = min(max(from + by, 0), length(processes) - 1)
+        {process, rest} = List.pop_at(processes, from)
+        %{doc | "processes" => List.insert_at(rest, to, process)}
+
+      _none ->
+        doc
+    end
+  end
+
+  @doc false
+  # apply_process_form/4 is the v2 document with the process `id` changed by the panel's
+  # `params`: `"when"`, an event kind, `feedback/0` or "" for neither; `"member"`, "true"
+  # for the … menu; `"workflow"`, the workflow of its one step, "" for none, with `names`
+  # the name each workflow shows: a process named as its workflow was, and its stage, take
+  # the new workflow's name; `"round_limit"`, 1 to 10. `{:ok, doc}`, or `{:error,
+  # :round_limit}` for a round limit that is no number from 1 to 10, which leaves the
+  # other values out too. Values the params do not have stay.
+  def apply_process_form(doc, id, params, names) do
+    with %{} = process <- process(doc, id),
+         {:ok, limit} <- process_limit(params["round_limit"], process) do
+      changed =
+        process
+        |> put_start(params)
+        |> put_step(params["workflow"], names)
+        |> put_or_drop("round_limit", limit)
+
+      {:ok,
+       %{
+         doc
+         | "processes" =>
+             Enum.map(Processes.processes(doc), &if(&1["id"] == id, do: changed, else: &1))
+       }}
+    else
+      nil -> {:ok, doc}
+      :error -> {:error, :round_limit}
+    end
+  end
+
+  defp process_limit(nil, process), do: {:ok, process["round_limit"]}
+
+  # A limit equal to the process's, the default included, keeps the process as it is.
+  defp process_limit(text, process) when is_binary(text) do
+    case Integer.parse(String.trim(text)) do
+      {n, ""} when n in 1..10 ->
+        if n == (process["round_limit"] || @round_limit),
+          do: {:ok, process["round_limit"]},
+          else: {:ok, n}
+
+      _other ->
+        :error
+    end
+  end
+
+  defp process_limit(_value, _process), do: :error
+
+  # The process's start with the panel's "Starts" and "From the … menu"; `take_in` and
+  # `when` stay. A start with no key left goes.
+  defp put_start(process, params) do
+    start = process["start"] || %{}
+
+    start =
+      case params["when"] do
+        nil -> start
+        "" -> Map.drop(start, ["event", "feedback"])
+        @feedback -> start |> Map.delete("event") |> Map.put("feedback", "new")
+        kind when is_binary(kind) -> start |> Map.delete("feedback") |> Map.put("event", kind)
+      end
+
+    start =
+      case params["member"] do
+        nil -> start
+        "true" -> Map.put(start, "member", true)
+        _off -> Map.delete(start, "member")
+      end
+
+    if start == %{}, do: Map.delete(process, "start"), else: Map.put(process, "start", start)
+  end
+
+  # The workflow of a process's one step (`step_workflow/1`), "" for none; the step's
+  # other fields stay. A process named as its old workflow shows, and its stage of the
+  # same name, take the new workflow's name.
+  defp put_step(%{"stages" => [stage]} = process, workflow, names) when is_binary(workflow) do
+    with {:ok, old} <- step_workflow(process),
+         true <- workflow == "" or workflow_name?(workflow) do
+      new = if workflow != "", do: workflow
+      entry = List.first(stage["sequence"] || []) || %{}
+      stage = Map.put(stage, "sequence", if(new, do: [Map.put(entry, "workflow", new)], else: []))
+      name = process["name"]
+
+      if new && old && name == Apiary.Stages.workflow_name(names, old) do
+        new_name = Apiary.Stages.workflow_name(names, new)
+        stage = if stage["name"] == name, do: Map.put(stage, "name", new_name), else: stage
+        %{process | "stages" => [stage]} |> Map.put("name", new_name)
+      else
+        %{process | "stages" => [stage]}
+      end
+    else
+      _other -> process
+    end
+  end
+
+  defp put_step(process, _workflow, _names), do: process
+
+  @doc false
+  # The workflow of a process's one step, `{:ok, name}`, `{:ok, nil}` for a step with no
+  # workflow; `:error` for a process with more than one stage, or a stage that runs more
+  # than one workflow or a loop.
+  def step_workflow(%{"stages" => [stage]}) do
+    case stage["sequence"] || [] do
+      [] -> {:ok, nil}
+      [%{"workflow" => workflow}] when is_binary(workflow) -> {:ok, workflow}
+      _other -> :error
+    end
+  end
+
+  def step_workflow(_process), do: :error
+
+  defp put_or_drop(map, key, nil), do: Map.delete(map, key)
+  defp put_or_drop(map, key, value), do: Map.put(map, key, value)
 
   @doc false
   def put_machine(doc, machine) do
@@ -299,7 +554,7 @@ defmodule ApiaryWeb.StagesLive.Draft do
   defp put_limit(key, text) do
     cond do
       not rounds?(text) -> key
-      String.to_integer(text) == Apiary.Stages.Runner.returns_limit(key) -> key
+      String.to_integer(text) == Runner.returns_limit(key) -> key
       true -> Map.put(key, "limit", String.to_integer(text))
     end
   end
@@ -316,7 +571,7 @@ defmodule ApiaryWeb.StagesLive.Draft do
   # up to 63 lower-case letters, digits and hyphens.
   @doc false
   def invalid_machines(doc) do
-    for stage <- doc["stages"],
+    for stage <- Processes.stages(doc),
         entry <- stage["sequence"],
         %{"machine" => machine} <- entry_workflows(entry),
         not machine?(machine),
@@ -324,16 +579,43 @@ defmodule ApiaryWeb.StagesLive.Draft do
         do: machine
   end
 
-  # The sequence entry at a place such as `#/stages/1/sequence/0`, nil for another place.
+  # The sequence entry at a place such as `#/stages/1/sequence/0`, or
+  # `#/processes/0/stages/1/sequence/0` in a v2 document; nil for another place.
   @doc false
   def entry_at(doc, path) do
-    with [_all, stage, entry] <- Regex.run(~r{^#/stages/(\d+)/sequence/(\d+)}, path),
-         %{"sequence" => sequence} <- Enum.at(doc["stages"] || [], String.to_integer(stage)) do
+    with {%{"sequence" => sequence}, rest} <- stage_at(doc, path),
+         [_all, entry] <- Regex.run(~r{^/sequence/(\d+)}, rest) do
       Enum.at(sequence, String.to_integer(entry))
     else
       _other -> nil
     end
   end
+
+  @doc false
+  # stage_at/2 is the stage at a place such as `#/stages/1/name`, or
+  # `#/processes/0/stages/1/name` in a v2 document, with the rest of the place
+  # (`"/name"`); nil for another place, or a stage the document does not have.
+  def stage_at(doc, path) when is_binary(path) do
+    stages_of = fn
+      nil -> doc["stages"]
+      process -> (Enum.at(Processes.processes(doc), String.to_integer(process)) || %{})["stages"]
+    end
+
+    case Regex.run(~r{^#/(?:processes/(\d+)/)?stages/(\d+)(.*)$}, path) do
+      [_all, process, index, rest] ->
+        process = if process == "", do: nil, else: process
+
+        case Enum.at(List.wrap(stages_of.(process)), String.to_integer(index)) do
+          %{} = stage -> {stage, rest}
+          _none -> nil
+        end
+
+      nil ->
+        nil
+    end
+  end
+
+  def stage_at(_doc, _path), do: nil
 
   # Whether the entry is a loop with more workflows than the process schema takes
   # (`priv/schemas/process/v1.schema.json`, `loop_entry`).

@@ -306,7 +306,8 @@ for.
   core's.
 - **Documentation.** `mix docs` builds the edition's guides and modules with the core's.
 - **Third-party notices.** `mix apiary_pro.notices` writes `THIRD_PARTY_NOTICES` from the
-  lock and Qory Apiary's licence and notice.
+  lock, the licence files of the folders under `assets/vendor`, and Qory Apiary's licence
+  and notice.
 
 Two tests keep the boundary: `test/apiary/edition_boundary_test.exs` and
 `test/apiary/edition_words_test.exs`, which hold the core's files to naming no module of

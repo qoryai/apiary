@@ -255,6 +255,8 @@ defmodule Apiary.Sources.WireTest do
       assert Enum.sort(paths) ==
                ~w(changes-failed/not-permitted.json changes-failed/unreachable.json)
 
+      reasons = %{"not_permitted" => :not_permitted, "unreachable" => :unreachable}
+
       for path <- paths do
         body = json(path)
 
@@ -263,7 +265,7 @@ defmodule Apiary.Sources.WireTest do
            %{
              time: time(body["time"]),
              comment_id: body["comment_id"],
-             reason: String.to_existing_atom(body["reason"])
+             reason: Map.fetch!(reasons, body["reason"])
            }}
 
         assert Wire.failed(fixture(path)) == expected, path

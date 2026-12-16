@@ -118,13 +118,17 @@ defmodule Apiary.WorkItems.NoDeclinedStateMigrationTest do
     assert columns() == []
 
     assert %WorkItem{state: :closed, closed_at: @at, closed_by_id: ^user_id} =
-             Repo.get!(WorkItem, declined.id)
+             Apiary.Stages.at_row(Repo.get!(WorkItem, declined.id))
 
     assert %WorkItemEvent{actor_id: ^user_id, at: @at, data: %{"stage" => "confirm"}} =
              event!(declined, :closed)
 
-    assert %WorkItem{state: :exploring, closed_at: nil} = Repo.get!(WorkItem, live.id)
-    assert %WorkItem{state: :undone, closed_at: nil} = Repo.get!(WorkItem, undone.id)
+    assert %WorkItem{state: :exploring, closed_at: nil} =
+             Apiary.Stages.at_row(Repo.get!(WorkItem, live.id))
+
+    assert %WorkItem{state: :undone, closed_at: nil} =
+             Apiary.Stages.at_row(Repo.get!(WorkItem, undone.id))
+
     assert %Entry{action: "work_item.decline"} = Repo.get!(Entry, audit.id)
   end
 
@@ -152,7 +156,7 @@ defmodule Apiary.WorkItems.NoDeclinedStateMigrationTest do
     up!()
 
     assert {:ok, %WorkItem{state: :closed, closed_by_id: ^user_id}} =
-             WorkItems.undo(scope, Repo.get!(WorkItem, again.id))
+             WorkItems.undo(scope, Apiary.Stages.at_row(Repo.get!(WorkItem, again.id)))
   end
 
   test "an escalation resolved with decline reads close" do

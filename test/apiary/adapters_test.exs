@@ -25,7 +25,9 @@ defmodule Apiary.AdaptersTest do
   @adapter_key_actions [
     :"adapter.declare",
     :"source_item.post",
+    :"changes_seen.post",
     :"change_request.report",
+    :"work_item_event.report",
     :"work_item.read_changes",
     :"adapter.app_values_set",
     :"adapter.app_values_seal",

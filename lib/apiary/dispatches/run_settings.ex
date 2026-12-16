@@ -33,7 +33,10 @@ defmodule Apiary.Dispatches.RunSettings do
   #
   # `hold/1` reads the choices of the run's chain and their fallbacks without a lock, and
   # for a run of a stage with `shared_run: true` the choices for each workflow of the
-  # stage (`Apiary.Stages.shared_workflows/1`), the models of its later sessions. It locks
+  # stage (`Apiary.Stages.shared_workflows/1`), the models of its later sessions. For a
+  # run of a process that starts besides at take in, it reads that process once, as
+  # `list` (`Apiary.Stages.list_entries/1`), and the choice for its workflow; `build/2`
+  # keeps it where it can have its model and key in the run (`with_list/5`). It locks
   # the rows of the model providers they point at, as a provider or a fallback, and of the
   # other providers of each one's key group for the run's workspace
   # (`Apiary.ModelKeys.Group`), `FOR SHARE`, by id, then the rows of those providers'
@@ -101,7 +104,7 @@ defmodule Apiary.Dispatches.RunSettings do
   #
   # A run of a stage with `shared_run: true` also takes the keys of each provider its
   # later sessions run on, one provider per session (`with_sessions/3`). The run gets at
-  # most 6 keys across its providers (`merge/3`): the keys of the provider of the default
+  # most 6 keys across its providers (`merge/4`): the keys of the provider of the default
   # model provider credential, picked in the order of `Apiary.ModelKeys.Order`, the first
   # of that order being the default model provider credential, never one in cooldown; at
   # least one key of each other provider; then the rest. Each provider's keys are kept in
@@ -127,8 +130,9 @@ defmodule Apiary.Dispatches.RunSettings do
   # has no workflow. The documents have it as their top-level `time_limit_minutes`, the
   # limit of the run's first session (`Apiary.Dispatches.Handover`). `time_limits` has
   # the minutes of the run's workflow and, for a run of a stage with `shared_run: true`,
-  # of each workflow of that stage (`Apiary.Stages.shared_workflows/1`), which the claim
-  # keeps on the run (`Apiary.Stages.claim_sessions!/3`). The process document has no
+  # of each workflow of that stage (`Apiary.Stages.shared_workflows/1`), and of each
+  # workflow of `list`, which the claim keeps on the run
+  # (`Apiary.Stages.claim_sessions!/5`). The process document has no
   # time limit. The workflows and the limits are read without a lock. Beside it, the run
   # keeps the row id of the provider of the choice of the default model provider
   # credential's key group (`provider_connection_id`) and its keys (`run_model_keys`,
@@ -190,7 +194,7 @@ defmodule Apiary.Dispatches.RunSettings do
   @typedoc """
   What a claim writes: `wire`, the documents' `run_settings`; `stored`, the same as a
   map, for the run's column; `columns`, the run's provider column, empty where the run
-  has no key; `keys`, the run's key rows (`merge/3`); and `sessions`, each later
+  has no key; `keys`, the run's key rows (`merge/4`); and `sessions`, each later
   session's entry by its workflow (`with_sessions/3`).
   """
   @type built :: %{
@@ -235,10 +239,15 @@ defmodule Apiary.Dispatches.RunSettings do
     workflow = workflow(dispatch_run, workspace, target)
 
     shared = Apiary.Stages.shared_workflows(dispatch_run)
+    list = Apiary.Stages.list_entries(dispatch_run)
+    listed = Enum.uniq(Enum.map(list, & &1.workflow)) -- shared
 
     case lock(workspace, target, {workflow, shared}, [], @lock_rounds) do
       {:ok, input, sessions, provider_ids} ->
-        time_limits = time_limits(workspace, target, workflow, shared)
+        {list_sessions, list_ids, changed} = list_choices(workspace, target, listed, provider_ids)
+        sessions = Map.merge(list_sessions, sessions)
+        provider_ids = provider_ids ++ list_ids
+        time_limits = time_limits(workspace, target, workflow, shared ++ listed)
 
         %{
           organisation: organisation,
@@ -248,6 +257,8 @@ defmodule Apiary.Dispatches.RunSettings do
           sessions: sessions,
           provider_ids: provider_ids,
           shared: shared,
+          list: list,
+          list_changed: changed,
           keyed: ProviderCredential.applies?(),
           time_limit: workflow && Map.get(time_limits, workflow),
           time_limits: time_limits
@@ -429,6 +440,31 @@ defmodule Apiary.Dispatches.RunSettings do
     end
   end
 
+  # The choices for each workflow of `listed`, the workflows of the processes in `list`
+  # that are not the stage's, read once the run's providers are locked (`locked`):
+  # read, lock the providers that are new, read again, with no further round, so that a
+  # save of such a workflow's choice never makes a claim unstable. `{sessions, ids,
+  # changed}`: the second read's input by workflow, the providers locked for them, and
+  # the workflows whose choices pointed at other providers in the second read, which have
+  # no input: the run does not keep their entries (`with_list/5`, `choice_changed`).
+  defp list_choices(_workspace, _target, [], _locked), do: {%{}, [], []}
+
+  defp list_choices(workspace, target, listed, locked) do
+    read = fn ->
+      Map.new(listed, &{&1, with_fallbacks(ModelChoices.choices_for(workspace, target, &1))})
+    end
+
+    first = read.()
+    ids = with_members(workspace, all_provider_ids(%{choices: []}, first)) -- locked
+    if ids != [], do: lock_rows(Enum.sort(ids))
+    second = read.()
+
+    changed =
+      Enum.filter(listed, &(provider_ids(first[&1]) != provider_ids(second[&1])))
+
+    {Map.drop(second, changed), ids, changed}
+  end
+
   defp with_fallbacks(input), do: %{input | choices: Repo.preload(input.choices, :fallbacks)}
 
   # `ids`, then the other providers of each one's key group for the workspace, each once.
@@ -549,7 +585,7 @@ defmodule Apiary.Dispatches.RunSettings do
 
   # The model and the key of each later session of a shared run, by its workflow, as
   # `sessions` beside `built`, which the claim keeps on the run
-  # (`Apiary.Stages.claim_sessions!/3`), and the run's keys, as `keys`, with the default
+  # (`Apiary.Stages.claim_sessions!/5`), and the run's keys, as `keys`, with the default
   # model provider credential's provider as `columns` (`merged/4`). `default_group` is the
   # group of the run's default model provider credential (`keys/5`): its provider, the API
   # its sessions use, and its keys in their order; nil for a run with no key. The workflows
@@ -616,16 +652,17 @@ defmodule Apiary.Dispatches.RunSettings do
     end)
     |> case do
       {:ok, chosen, groups, cooling} ->
-        cond do
-          not fits?(default_group, groups) ->
-            {:end, :too_many_providers}
+        if fits?(default_group, groups) do
+          {chosen, list_groups, list} = with_list(chosen, groups, built, default_group, context)
 
-          cooling == [] ->
-            {:ok, merged(built, default_group, {chosen, groups}, context.now)}
+          merged =
+            built
+            |> merged(default_group, {chosen, groups, list_groups}, context.now)
+            |> Map.put(:list, list)
 
-          true ->
-            {:cooling, merged(built, default_group, {chosen, groups}, context.now),
-             Enum.uniq(cooling)}
+          if cooling == [], do: {:ok, merged}, else: {:cooling, merged, Enum.uniq(cooling)}
+        else
+          {:end, :too_many_providers}
         end
 
       other ->
@@ -634,6 +671,134 @@ defmodule Apiary.Dispatches.RunSettings do
   end
 
   defp with_sessions(other, _start, _context), do: other
+
+  # The processes that `hold/1` read (`held.list`), after the
+  # sessions `chosen` of the run's stage and their `groups`: `{chosen, list_groups,
+  # list}`, with each entry that the run keeps added as a session of its workflow,
+  # `list_groups` the groups of other providers that only kept entries start on, and
+  # `list` as `%{entries: kept, not_kept: %{id => code}}`, which the claim keeps on the
+  # run (`Apiary.Stages.claim_sessions!/5`). Such a process never ends a claim and never
+  # makes a run wait for a key or a sign-in: one that a workflow of the stage would end
+  # or delay the claim for is not kept, and the claim goes on as for the stage alone,
+  # with the keys the stage alone gets. The codes:
+  #
+  #   * `provider_gone` and `session_key_missing`, as for a later session of the stage
+  #     (`session_choice/4`, `same_api/3`);
+  #   * `too_many_providers`: the entry's provider would be the run's seventh;
+  #   * `no_key_slot`: the stage's sessions take every key the run may have
+  #     (`Apiary.ModelKeys.Order.max_keys/0`), so none is left for the entry's provider;
+  #   * `key_cooling`: every key of the entry's provider, or of its later steps, is in
+  #     cooldown;
+  #   * `provider_unchecked`: the settings check of its provider ran out of time or
+  #     crashed;
+  #   * `choice_changed`: its workflow's model choice pointed at other providers in the
+  #     second of the claim's two reads (`list_choices/4`);
+  #   * `sign_in_due`: its time limit is longer than every limit of the stage's
+  #     workflows, and a sign-in among its keys expires before a session of that limit
+  #     would end. The claim reads the sign-ins against the stage's limits alone
+  #     (`horizon/2`), so `held.list` makes no run wait for a sign-in.
+  #
+  # An entry whose workflow already has a session, the stage's or an earlier entry's, is
+  # kept with it; one whose workflow an earlier entry was not kept for has that code.
+  #
+  # Two things of `held.list` still happen inside every claim: `hold/1` locks the rows of
+  # the providers of its workflows' choices, and `build/2` runs the settings check of
+  # each of them, before this function. Neither ends a claim or leaves a run waiting.
+  defp with_list(chosen, groups, built, default_group, context) do
+    held = context.held
+    changed = Map.get(held, :list_changed, [])
+    free = if default_group, do: Order.max_keys() - taken_count(default_group, groups), else: 0
+    start = %{chosen: chosen, list_groups: [], kept: [], not_kept: %{}, codes: %{}, free: free}
+
+    acc =
+      held
+      |> Map.get(:list, [])
+      |> Enum.reduce(start, fn %{id: id, workflow: workflow} = entry, acc ->
+        cond do
+          List.keymember?(acc.chosen, workflow, 0) ->
+            %{acc | kept: acc.kept ++ [entry]}
+
+          code = acc.codes[workflow] || (workflow in changed && "choice_changed") ->
+            %{acc | not_kept: Map.put(acc.not_kept, id, code)}
+
+          true ->
+            case list_session(workflow, built, default_group, {groups, acc}, context) do
+              {:ok, choice, group, new?} ->
+                %{
+                  acc
+                  | chosen: acc.chosen ++ [{workflow, choice, group}],
+                    kept: acc.kept ++ [entry],
+                    list_groups: if(new?, do: acc.list_groups ++ [group], else: acc.list_groups),
+                    free: if(new?, do: acc.free - 1, else: acc.free)
+                }
+
+              code ->
+                %{
+                  acc
+                  | not_kept: Map.put(acc.not_kept, id, code),
+                    codes: Map.put(acc.codes, workflow, code)
+                }
+            end
+        end
+      end)
+
+    {acc.chosen, acc.list_groups, %{entries: acc.kept, not_kept: acc.not_kept}}
+  end
+
+  # The session of the workflow `workflow` of `held.list` in the run: `{:ok, choice,
+  # group, new?}`, `new?` where its group is of a provider that no earlier session of the
+  # run starts on, which takes one of the key slots the stage leaves free (`acc.free`); or
+  # the code of why the run does not keep it (`with_list/5`).
+  defp list_session(workflow, built, default_group, {groups, acc}, context) do
+    earlier = groups ++ acc.list_groups
+
+    with {:ok, choice, group} <-
+           session_choice(
+             Map.fetch!(context.held.sessions, workflow),
+             built,
+             default_group,
+             Map.put(context, :list?, true)
+           ),
+         {:ok, choice, group} <- same_api(choice, group, earlier),
+         new? = is_map(group) and group not in earlier,
+         {:fits, true} <- {:fits, not new? or fits?(default_group, earlier ++ [group])},
+         {:free, true} <-
+           {:free, is_nil(group) or Order.first_free(group.keys, context.now) != nil},
+         {:slot, true} <- {:slot, not new? or acc.free > 0},
+         {:due, false} <- {:due, sign_in_due?(workflow, group || default_group, context)} do
+      {:ok, choice, group, new?}
+    else
+      {:end, cause} -> Atom.to_string(cause)
+      {:cooling, _choice, _ids} -> "key_cooling"
+      {:unchecked, _provider} -> "provider_unchecked"
+      {:fits, false} -> "too_many_providers"
+      {:free, false} -> "key_cooling"
+      {:slot, false} -> "no_key_slot"
+      {:due, true} -> "sign_in_due"
+    end
+  end
+
+  # Whether a sign-in among the keys of `group` that the run gets expires before a session
+  # of the workflow `workflow` of `held.list` would end: false where its time limit is
+  # within the claim's horizon, which the keys were read against, and for a run with no
+  # key; else the group's keys are read again against the end of that limit.
+  defp sign_in_due?(_workflow, nil, _context), do: false
+
+  defp sign_in_due?(workflow, group, %{now: now, horizon: horizon} = context) do
+    minutes = Map.get(context.held.time_limits, workflow)
+    later = is_integer(minutes) && DateTime.add(now, minutes * 60)
+
+    if later && DateTime.compare(later, horizon) == :gt do
+      given = MapSet.new(group.keys, & &1.id)
+
+      group.members
+      |> Enum.map(&{&1, ModelKeys.claim_keys(&1, now, expires_before: later)})
+      |> Order.of_group()
+      |> Enum.any?(&(&1.blocked != nil and MapSet.member?(given, &1.id)))
+    else
+      false
+    end
+  end
 
   # A session's result with the providers the run waits for: none for a session with a
   # key; for a session that waits (`cooling_steps/4`), its choice with no group, and
@@ -645,7 +810,7 @@ defmodule Apiary.Dispatches.RunSettings do
 
   # Whether the run's providers, the default model provider credential's and those of its
   # later sessions' groups, are at most `Apiary.ModelKeys.Order.max_keys/0`, so each gets
-  # a key (`merge/3`). The claim's guard checks the stage's choices before `hold/1` reads
+  # a key (`merge/4`). The claim's guard checks the stage's choices before `hold/1` reads
   # them (`Apiary.Stages.shared_models/1`); a choice saved in between can add a provider,
   # and the claim then ends the run `too_many_providers`, as the guard would.
   defp fits?(default_group, groups) do
@@ -677,19 +842,19 @@ defmodule Apiary.Dispatches.RunSettings do
   defp same_api?(api, other),
     do: Map.take(api, ~w(format endpoint auth)) == Map.take(other, ~w(format endpoint auth))
 
-  # The run's keys, at most `Apiary.ModelKeys.Order.max_keys/0`, as `keys` (`merge/3`),
+  # The run's keys, at most `Apiary.ModelKeys.Order.max_keys/0`, as `keys` (`merge/4`),
   # `columns` with the default model provider credential's provider, and each session's
   # entry with the name of its group's default model provider credential as
   # `model_provider_credential_name`. A run whose first session starts on the machine's
   # local model provider credential (so the run has no default model provider credential)
   # keeps no key.
-  defp merged(built, nil, {chosen, _groups}, _now) do
+  defp merged(built, nil, {chosen, _groups, _list_groups}, _now) do
     sessions = Map.new(chosen, fn {workflow, choice, _group} -> {workflow, entry(choice)} end)
     built |> Map.put(:keys, []) |> Map.put(:sessions, sessions)
   end
 
-  defp merged(built, default_group, {chosen, groups}, now) do
-    {keys, credentials} = merge(default_group, groups, now)
+  defp merged(built, default_group, {chosen, groups, list_groups}, now) do
+    {keys, credentials} = merge(default_group, groups, now, list_groups)
 
     sessions =
       Map.new(chosen, fn {workflow, choice, group} ->
@@ -708,7 +873,7 @@ defmodule Apiary.Dispatches.RunSettings do
   defp entry(choice, name),
     do: %{"model_choice" => choice, "model_provider_credential_name" => name}
 
-  # merge/3 is the keys a run gets from the group of its default model provider
+  # merge/4 is the keys a run gets from the group of its default model provider
   # credential, `default_group`, and the groups of its later sessions' other providers,
   # `groups`, in session order, at `now`, each group's keys in their order
   # (`Apiary.ModelKeys.Order.order/2`): the default model provider credential's
@@ -723,23 +888,22 @@ defmodule Apiary.Dispatches.RunSettings do
   # (`Apiary.ModelKeys.Order.first_free/2`), else its first, by provider id. Each group is
   # a key group (`Apiary.ModelKeys.Group`), by its head, the provider of its choice.
   # The claim's guard keeps the providers of a run's stage at 6 or fewer
-  # (`Apiary.Stages.shared_models/1`), so every provider gets a key.
+  # (`Apiary.Stages.shared_models/1`), so every provider gets a key. After them,
+  # `list_groups`, the groups that only the processes of `list` start on, get their first
+  # key each from the slots those keys leave free: the stage's sessions get the keys they
+  # get with no such process.
   @doc false
-  @spec merge(map, [map], DateTime.t()) :: {[map], %{Ecto.UUID.t() => String.t()}}
-  def merge(default_group, groups, %DateTime{} = now) do
-    max = Order.max_keys()
-    others = Enum.take(groups, max - 1)
-    first = Enum.take(default_group.keys, max - length(others))
-    heads = Enum.map(others, &Enum.take(&1.keys, 1))
-    left = max - length(first) - Enum.sum(Enum.map(heads, &length/1))
+  @spec merge(map, [map], DateTime.t(), [map]) :: {[map], %{Ecto.UUID.t() => String.t()}}
+  def merge(default_group, groups, %DateTime{} = now, list_groups \\ []) do
+    [{_default_group, first} | _others] = stage = taken(default_group, groups)
+    free = Order.max_keys() - taken_count(stage)
 
-    {tails, _left} =
-      Enum.map_reduce(others, left, fn group, left ->
-        taken = group.keys |> Enum.drop(1) |> Enum.take(left)
-        {taken, left - length(taken)}
-      end)
+    # The groups that only the processes of `list` start on get the first key each, from
+    # the slots the stage's sessions leave free (`with_list/5`).
+    listed =
+      for group <- Enum.take(list_groups, max(free, 0)), do: {group, Enum.take(group.keys, 1)}
 
-    taken = [{default_group, first} | Enum.zip([others, heads, tails]) |> Enum.map(&taken/1)]
+    taken = stage ++ listed
     default_credential = Order.first_free(first, now)
 
     named = Enum.map(taken, fn {group, keys} -> {group, named(keys, now)} end)
@@ -766,7 +930,29 @@ defmodule Apiary.Dispatches.RunSettings do
     {keys, credentials}
   end
 
-  defp taken({group, head, tail}), do: {group, head ++ tail}
+  # The keys that the sessions of a run's stage take: `{group, keys}` for the default
+  # model provider credential's group, then for each of `groups` (`merge/4`).
+  defp taken(default_group, groups) do
+    max = Order.max_keys()
+    others = Enum.take(groups, max - 1)
+    first = Enum.take(default_group.keys, max - length(others))
+    heads = Enum.map(others, &Enum.take(&1.keys, 1))
+    left = max - length(first) - Enum.sum(Enum.map(heads, &length/1))
+
+    {tails, _left} =
+      Enum.map_reduce(others, left, fn group, left ->
+        taken = group.keys |> Enum.drop(1) |> Enum.take(left)
+        {taken, left - length(taken)}
+      end)
+
+    [
+      {default_group, first}
+      | Enum.zip_with([others, heads, tails], fn [g, h, t] -> {g, h ++ t} end)
+    ]
+  end
+
+  defp taken_count(default_group, groups), do: taken_count(taken(default_group, groups))
+  defp taken_count(taken), do: taken |> Enum.map(&length(elem(&1, 1))) |> Enum.sum()
 
   # A group's keys in the order the run configuration sends them
   # (`Apiary.ModelKeys.Order.sent/2`), each with its credential name, `<its provider's
@@ -813,7 +999,7 @@ defmodule Apiary.Dispatches.RunSettings do
   defp session_on(_input, resolution, runtime, built, nil, context) do
     provider = Map.fetch!(context.providers, resolution.connection_id)
 
-    with :ok <- intact(provider) do
+    with :ok <- intact(provider, Map.get(context, :list?, false)) do
       case session_form(resolution, provider, runtime, built, context) do
         {:ok, _formed} when context.held.keyed -> {:end, :session_key_missing}
         {:ok, _formed} -> {:ok, %{"runtime" => runtime.name}, nil}
@@ -827,7 +1013,7 @@ defmodule Apiary.Dispatches.RunSettings do
   defp session_on(input, resolution, runtime, built, default_group, context) do
     provider = Map.fetch!(context.providers, resolution.connection_id)
 
-    with :ok <- intact(provider) do
+    with :ok <- intact(provider, Map.get(context, :list?, false)) do
       case session_form(resolution, provider, runtime, built, context) do
         {:ok, formed} ->
           cond do
@@ -1036,11 +1222,13 @@ defmodule Apiary.Dispatches.RunSettings do
   defp member?(%{members: members}, id), do: Enum.any?(members, &(&1.id == id))
 
   # The time the claim reads the sign-ins' access tokens against: the end of the longest
-  # time limit a session of the run may have, from `now`. A run with no workflow has the
-  # default limit (`Apiary.TimeLimits.default_minutes/0`).
+  # time limit a session of the run's workflow or of its stage's workflows may have, from
+  # `now`. A run with no workflow has the default limit
+  # (`Apiary.TimeLimits.default_minutes/0`). The limits of the workflows of `held.list`
+  # do not count (`with_list/5`).
   defp horizon(held, now) do
     minutes =
-      [held.time_limit | Map.values(held.time_limits)]
+      [held.time_limit | Map.values(Map.take(held.time_limits, held.shared))]
       |> Enum.reject(&is_nil/1)
       |> Enum.max(fn -> TimeLimits.default_minutes() end)
 
@@ -1071,7 +1259,9 @@ defmodule Apiary.Dispatches.RunSettings do
           &{&1, time_limit(workspace, target, &1)}
         )
 
-      horizon(%{time_limit: workflow && Map.get(limits, workflow), time_limits: limits}, now)
+      shared = Apiary.Stages.shared_workflows(run)
+      held = %{time_limit: workflow && Map.get(limits, workflow), time_limits: limits}
+      horizon(Map.put(held, :shared, shared), now)
     end
   rescue
     exception ->
@@ -1133,7 +1323,7 @@ defmodule Apiary.Dispatches.RunSettings do
   # The settings `built` with the group of the run's default model provider credential,
   # the keys of the key group `members` at `now` in their order
   # (`Apiary.ModelKeys.Order.order/2`); or nil where every key of the group is in
-  # cooldown. `merge/3` takes the run's keys from the group.
+  # cooldown. `merge/4` takes the run's keys from the group.
   defp keyed(built, [%Connection{} | _others] = members, now, horizon) do
     group = group(members, built, now, horizon)
     if Order.first_free(group.keys, now), do: {:ok, built, group}
@@ -1299,12 +1489,16 @@ defmodule Apiary.Dispatches.RunSettings do
 
   # The provider's row as it was written, or the run ends `provider_gone`: the row's
   # endpoint setting and keys' secret id are read only from a row whose code verifies.
-  defp intact(%Connection{} = provider) do
+  # For a workflow of `held.list` (`list?`), the claim goes on and leaves the process out
+  # (`with_list/5`), and the log line says so.
+  defp intact(%Connection{} = provider, list? \\ false) do
     if Connections.intact?(provider) do
       :ok
     else
+      does = if list?, do: "leaves a list workflow out of its run", else: "ends its run"
+
       Logger.error(
-        "a claim ends its run: the model provider #{provider.public_id} fails its integrity code"
+        "a claim #{does}: the model provider #{provider.public_id} fails its integrity code"
       )
 
       {:end, :provider_gone}

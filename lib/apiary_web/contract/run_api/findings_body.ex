@@ -5,15 +5,16 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
   # `findings-post.schema.json` has it, read from the raw bytes the request was signed
   # over, at most `max_bytes/0` bytes, else `{:error, :too_large}`.
   #
-  # `{:ok, %{bases: [%{index, target, base}], events: [event]}}`, where `events` is empty
-  # only when `bases` is not. Each event has `index`, its place in `events`, and its
+  # `{:ok, %{bases: [%{index, target, name, base}], events: [event]}}`, where `events` is
+  # empty only when `bases` is not. Each event has `index`, its place in `events`, and its
   # members as atoms; a member the event does not have is nil, and `place` has only the
   # members the contract defines. `target` is the decoded `{collection, address?}` object.
+  # `name` of a base is its folder's name, "." for a base without one.
   #
   # A member the schema does not define is ignored, at any depth, unless `must_understand`
   # lists it: every pointer that `must_understand` may list is one this reader defines,
   # and any other is refused. Beside the schema, the contract's `FindingsPost.Check`
-  # refuses two bases of one target and two raises with one `ref`. A refusal is
+  # refuses two bases of one target and name and two raises with one `ref`. A refusal is
   # `{:error, :invalid_request, member}`, the path of the first member that failed, such
   # as `events[0].by`.
 
@@ -30,8 +31,9 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
 
   @ref ~r/\A[A-Za-z0-9._-]{1,64}\z/
   @id ~r/\Af[1-9][0-9]{0,8}\z/
-  @stage ~r/\A[a-z0-9]+(-[a-z0-9]+)*\z/
-  @version ~r/\A[A-Za-z0-9._\/-]{1,255}\z/
+  # A stage id, as Qory Apiary makes it (`Apiary.Processes.new_stage_id/0`).
+  @stage ~r/\Ast_[0-9a-hjkmnp-tv-z]{10}\z/
+  @name ~r/\A[a-z0-9][a-z0-9-]{0,63}\z/
   @system ~r/\A[a-z0-9.-]{1,253}\z/
   # The integration contract's prose line and the run contract's `point`: no control or
   # format character but U+200C and U+200D, and no line or paragraph separator.
@@ -46,6 +48,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
              "\\A(?:" <>
                Enum.join(
                  ["/bases", "/bases/#{@index}", "/bases/#{@index}/base"] ++
+                   ["/bases/#{@index}/name"] ++
                    Enum.map(@target_pointers, &"/bases/#{@index}/target#{&1}") ++
                    ["/events", "/events/#{@index}"] ++
                    Enum.map(@event_members, &"/events/#{@index}/#{&1}") ++
@@ -105,8 +108,10 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
     |> Enum.with_index()
     |> each(fn {base, index} -> base(base, index) end)
     |> then(fn
-      # One base per collection: the controller matches a target by its collection alone.
-      {:ok, read} -> unique(read, & &1.target["collection"], &"bases[#{&1.index}].target")
+      # One base per collection and name: the controller matches a target by its
+      # collection alone. A second base of the working folder is refused on its target,
+      # and one of another folder on its name.
+      {:ok, read} -> unique(read, &{&1.target["collection"], &1.name}, &second_base/1)
       error -> error
     end)
   end
@@ -117,12 +122,16 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
     member = &"bases[#{index}].#{&1}"
 
     with {:ok, target} <- required(base, "target", &target?/1, member),
+         {:ok, name} <- optional(base, "name", &form?(&1, @name), member),
          {:ok, version} <- required(base, "base", &version?/1, member) do
-      {:ok, %{index: index, target: target(target), base: version}}
+      {:ok, %{index: index, target: target(target), name: name || ".", base: version}}
     end
   end
 
   defp base(_base, index), do: invalid("bases[#{index}]")
+
+  defp second_base(%{index: index, name: "."}), do: "bases[#{index}].target"
+  defp second_base(%{index: index}), do: "bases[#{index}].name"
 
   ## Events
 
@@ -180,7 +189,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
     with :ok <- absent(event, ["id"], member),
          {:ok, ref} <- required(event, "ref", &form?(&1, @ref), member),
          {:ok, target} <- required(event, "target", &target?/1, member),
-         {:ok, stage} <- required(event, "stage", &form?(&1, @stage, 64), member),
+         {:ok, stage} <- required(event, "stage", &form?(&1, @stage), member),
          {:ok, source} <- required(event, "source", &source?/1, member),
          {:ok, severity} <- required(event, "severity", &(&1 in @severities), member),
          {:ok, place} <- place(event, member),
@@ -275,7 +284,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
 
   defp target?(_target), do: false
 
-  defp version?(value), do: form?(value, @version)
+  defp version?(value), do: Apiary.Runs.Target.version?(value)
 
   defp form?(value, pattern, max \\ nil),
     do:

@@ -10,7 +10,7 @@
           "path": "acme/shop"
         }
       },
-      "stage": "build",
+      "stage": "st_8w3k0q9t2v",
       "source": {
         "kind": "hook",
         "name": "hook-1"
@@ -31,7 +31,7 @@
         {
           "kind": "raised",
           "round": 1,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "hook-1"
@@ -40,7 +40,7 @@
         {
           "kind": "repeated",
           "round": 2,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "hook-1"
@@ -49,17 +49,17 @@
         {
           "kind": "replied_fixed",
           "round": 3,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
-            "name": "implement-changes"
+            "name": "implement-plan"
           },
           "reason": "Passed the Cart by pointer."
         },
         {
           "kind": "closed_fixed",
           "round": 3,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "hook-1"

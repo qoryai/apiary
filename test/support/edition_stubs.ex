@@ -56,6 +56,15 @@ defmodule Apiary.EditionStubs do
     def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
   end
 
+  defmodule NoLinkChange do
+    @moduledoc """
+    Nobody changes the links of a work item (`work_item.link_change`), as under an edition
+    with a role that reads the work items alone.
+    """
+    def check(_scope, :"work_item.link_change", _subject), do: {:error, :forbidden}
+    def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
+  end
+
   defmodule ConnectsLine do
     @moduledoc """
     An edition with its sentence on who connects a system, for each step

@@ -512,11 +512,17 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
 
   # The first workflow of the stage Shape in `document`, nil for none.
   defp shape_workflow(document) do
-    (document["stages"] || [])
+    document
+    |> Processes.stages()
     |> Enum.find(%{}, &(&1["name"] == "Shape"))
     |> Map.get("sequence", [])
     |> Enum.find_value(& &1["workflow"])
   end
+
+  # `document` with `fun` applied to each stage named `name`, in each process of a v2
+  # document.
+  defp update_stage(%{"processes" => processes} = document, name, fun),
+    do: %{document | "processes" => Enum.map(processes, &update_stage(&1, name, fun))}
 
   defp update_stage(document, name, fun) do
     Map.update!(document, "stages", fn stages ->
@@ -528,7 +534,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
   end
 
   defp stage_ids(document),
-    do: Map.new(document["stages"], &{&1["name"], &1["id"]})
+    do: Map.new(Processes.stages(document), &{&1["name"], &1["id"]})
 
   defp trial!(%Scope{workspace: workspace} = scope) do
     ok!(
@@ -1014,7 +1020,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
     )
   end
 
-  defp current_row(%WorkItem{id: id}), do: Repo.get!(WorkItem, id)
+  defp current_row(%WorkItem{id: id}), do: Stages.at_row(Repo.get!(WorkItem, id))
 
   # Stands in for the claim and handover, which need a gateway the preview does not have:
   # writes the handed-over run of the queue and its registered run straight to the

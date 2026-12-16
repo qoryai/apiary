@@ -360,8 +360,9 @@ defmodule Apiary.Runs.SecretsRequest do
 
   # The run's credentials, as its run configuration contains them: `{:ok, %{model:,
   # registry:, works:, names:}}`, the model key (nil for none), the run's registry
-  # credentials, `[]` for none (`Apiary.Registry.RunAccess.credentials/1`), its work entry, its push entry and
-  # its harness entries (`Apiary.Runs.RunCredentials.work/1`, `push/1` and `harness/1`;
+  # credentials, `[]` for none (`Apiary.Registry.RunAccess.credentials/1`), its work entry,
+  # its push entry, those of the other collections of its change requests and its harness
+  # entries (`Apiary.Runs.RunCredentials.work/1`, `push/1`, `others/1` and `harness/1`;
   # `[]` for none, the work entry first), and their names in the document's order.
   # `:credential_unavailable` for a run with none, and for a run whose model provider
   # cannot be read. `packages` is the run's package sources
@@ -372,7 +373,7 @@ defmodule Apiary.Runs.SecretsRequest do
 
       works =
         Enum.reject([RunCredentials.work(run), RunCredentials.push(run)], &is_nil/1) ++
-          RunCredentials.harness(run)
+          RunCredentials.others(run) ++ RunCredentials.harness(run)
 
       packages = RunPackageSources.entries(run)
 

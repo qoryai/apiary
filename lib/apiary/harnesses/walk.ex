@@ -182,7 +182,7 @@ defmodule Apiary.Harnesses.Walk do
   # The walk also records the level that the same stack file declares for each workflow
   # it lists, `workflow_levels`, by the same rule and unlowered by the recorded level. A
   # run of a stage whose workflows share one run takes the level of its other workflows
-  # from it (`Apiary.Stages.run_access/2`). A base that is not read records none.
+  # from it (`Apiary.Stages.run_access/3`). A base that is not read records none.
   #
   # ## The workflows that do not judge
   #
@@ -219,6 +219,8 @@ defmodule Apiary.Harnesses.Walk do
   #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
+
+  use Gettext, backend: ApiaryWeb.Gettext
 
   import Ecto.Query
 
@@ -817,11 +819,7 @@ defmodule Apiary.Harnesses.Walk do
     fail(
       :invalid,
       label(target),
-      message(
-        "give the base %{name} as a git source and an export: " <>
-          "extends: {git: <https address>, ref: <ref>, stack: %{name}}",
-        name: name
-      )
+      message(Document.rule_message(:base_export), name: name)
     )
   end
 
@@ -866,11 +864,7 @@ defmodule Apiary.Harnesses.Walk do
         fail(
           :invalid,
           shown,
-          message(
-            "write %{source} as https://, a host, an optional port and an optional path: " <>
-              "Qory Apiary fetches harness sources over https only",
-            source: shown
-          )
+          message(Document.rule_message(:address_form), source: shown)
         )
 
       not CallWire.version_ref?(source["ref"]) ->
@@ -1637,24 +1631,28 @@ defmodule Apiary.Harnesses.Walk do
   # in words without the value, for a hidden harness.
   @hidden_values [:name, :key, :place, :rule, :ref]
   @hidden_messages %{
-    ("give the base %{name} as a git source and an export: " <>
-       "extends: {git: <https address>, ref: <ref>, stack: %{name}}") =>
-      "give the base as a git source and an export: " <>
-        "extends: {git: <https address>, ref: <ref>, stack: <name>}",
-    ("may not contain %{key}: a harness document takes name, description, extends, " <>
-       "modules, bind, extensions and workflows") =>
-      "may not contain one of its keys: a harness document takes name, description, " <>
-        "extends, modules, bind, extensions and workflows",
-    "repeats the key %{key}" => "repeats a key",
-    ("write the ref %{ref} as HEAD, a branch or tag name, refs/heads/<name>, " <>
-       "refs/tags/<name> or a full commit id: people without write access can change " <>
-       "other refs, such as a pull request's") =>
-      "write the ref as HEAD, a branch or tag name, refs/heads/<name>, refs/tags/<name> " <>
-        "or a full commit id: people without write access can change other refs, such as " <>
-        "a pull request's"
+    Document.rule_message(:base_export) =>
+      dgettext_noop(
+        "errors",
+        "give the base as a git source and an export: " <>
+          "extends: {git: <https address>, ref: <ref>, stack: <name>}"
+      ),
+    Document.rule_message(:unknown_key) =>
+      dgettext_noop(
+        "errors",
+        "may not contain one of its keys: a harness document takes name, description, " <>
+          "extends, modules, bind, extensions and workflows"
+      ),
+    elem(Document.unreadable({:repeated_key, ""}), 0) => dgettext_noop("errors", "repeats a key"),
+    elem(Document.ref_error("refs/pull/1/head"), 0) =>
+      dgettext_noop(
+        "errors",
+        "write the ref as HEAD, a version name, refs/heads/<name>, refs/tags/<name> " <>
+          "or a full version id"
+      )
   }
   # The words of any other such message, the schema's among them.
-  @hidden_message "has a value the harness format does not take"
+  @hidden_message dgettext_noop("errors", "has a value the harness format does not take")
 
   defp hidden(message, values) do
     if get(:hidden) and Enum.any?(@hidden_values, &Keyword.has_key?(values, &1)),

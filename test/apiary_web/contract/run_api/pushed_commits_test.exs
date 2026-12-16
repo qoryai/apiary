@@ -10,7 +10,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
   import Apiary.OrganisationsFixtures
   import Apiary.SealedRunsFixtures
 
-  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Dispatches.{DispatchRun, WritePlace}
   alias Apiary.Repo
   alias Apiary.Runs.{PushedCommit, Run}
   alias ApiaryWeb.RunApiStubs
@@ -39,6 +39,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       Apiary.WorkItems.WorkItem
       |> Repo.get!(dispatch_run.work_item_id)
       |> Repo.preload(:workspace)
+      |> Apiary.Stages.at_row()
 
     # The fixture's run is a read run: it reads as write when the documents its claim
     # sent say so (`Apiary.Runs.Cancel.write_run?/2`).
@@ -81,8 +82,16 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
     )
   end
 
-  defp repo(commit, path \\ "acme/shop"),
-    do: %{"system" => "forge", "path" => path, "commit" => commit}
+  @place "qory/wi_8kx2mq4vt9a3b7c1"
+
+  defp repo(commit, path \\ "acme/shop", write_path \\ @place),
+    do: %{
+      "system" => "forge",
+      "path" => path,
+      "collection" => "R_1001",
+      "write_path" => write_path,
+      "commit" => commit
+    }
 
   defp report(repositories), do: %{"repositories" => repositories}
 
@@ -148,7 +157,16 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
              PushedCommit.record(
                ctx.work_item,
                run,
-               Enum.map(repositories, &%{system: "forge", path: &1.path, commit: &1.commit})
+               Enum.map(
+                 repositories,
+                 &%{
+                   system: "forge",
+                   path: &1.path,
+                   collection: "R_1001",
+                   write_path: @place,
+                   commit: &1.commit
+                 }
+               )
              )
   end
 
@@ -175,16 +193,35 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       assert org == ctx.run.organisation_id and ws == ctx.run.workspace_id
     end
 
-    test "stores the collection of the run's target with each commit", ctx do
-      collection = ctx.work_item.target_collection_external_ref
-      assert is_binary(collection)
-
-      assert write(ctx, report([repo(@a), repo(@b, "acme/docs")])).status == 204
+    test "stores the place the run sent with each commit", ctx do
+      assert write(ctx, report([repo(@a), repo(@b, "acme/shop", "fix-price")])).status == 204
 
       assert Repo.all(
-               from c in PushedCommit, where: c.run_id == ^ctx.run.id, select: c.collection
-             ) ==
-               [collection, collection]
+               from c in PushedCommit,
+                 where: c.run_id == ^ctx.run.id,
+                 order_by: c.sequence,
+                 select: {c.collection, c.write_path}
+             ) == [{"R_1001", @place}, {"R_1001", "fix-price"}]
+    end
+
+    test "keeps the last commit of each place the run holds as the place's head", ctx do
+      place = fn path ->
+        Repo.insert!(%WritePlace{
+          organisation_id: ctx.run.organisation_id,
+          collection: "R_1001",
+          path: path,
+          dispatch_run_id: ctx.dispatch_run.id
+        })
+      end
+
+      held = place.(@place)
+      other = Repo.update!(Ecto.Changeset.change(place.("fix-price"), dispatch_run_id: nil))
+
+      body = report([repo(@a), repo(@b), repo(@c, "acme/shop", "fix-price")])
+      assert write(ctx, body).status == 204
+
+      assert %WritePlace{pushed_head: @b, pushed_at: %DateTime{}} = Repo.reload!(held)
+      assert %WritePlace{pushed_head: nil} = Repo.reload!(other)
     end
 
     test "a run with no target is 409 not_writable, and nothing is stored", ctx do
@@ -210,21 +247,31 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       assert commits(ctx.run) == [@d]
     end
 
-    test "a repeat is 204 and stores nothing; a commit for another path is stored", ctx do
+    test "a repeat is 204 and stores nothing; a commit for another path or place is stored",
+         ctx do
       assert write(ctx, report([repo(@a), repo(@b)])).status == 204
       assert write(ctx, report([repo(@a), repo(@b)])).status == 204
       assert length(rows(ctx.run)) == 2
 
       # One new commit among old ones takes the next position; the same commit twice in
       # one body, and the same commit for another path: each is stored once.
-      assert write(ctx, report([repo(@b), repo(@c), repo(@c), repo(@b, "acme/docs")])).status ==
-               204
+      body =
+        report([
+          repo(@b),
+          repo(@c),
+          repo(@c),
+          repo(@b, "acme/docs"),
+          repo(@b, "acme/shop", "fix-price")
+        ])
+
+      assert write(ctx, body).status == 204
 
       assert [
                {1, _, "acme/shop", @a},
                {2, _, "acme/shop", @b},
                {3, _, "acme/shop", @c},
-               {4, _, "acme/docs", @b}
+               {4, _, "acme/docs", @b},
+               {5, _, "acme/shop", @b}
              ] = rows(ctx.run)
     end
 
@@ -321,6 +368,9 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
         {report(["x"]), "repositories[0]"},
         {report([repo(@a), Map.delete(repo(@b), "system")]), "repositories[1].system"},
         {report([Map.delete(repo(@b), "path")]), "repositories[0].path"},
+        {report([Map.delete(repo(@b), "collection")]), "repositories[0].collection"},
+        {report([Map.delete(repo(@b), "write_path")]), "repositories[0].write_path"},
+        {report([repo(@b, "acme/shop", "")]), "repositories[0].write_path"},
         {report([Map.delete(repo(@b), "commit")]), "repositories[0].commit"},
         {report([Map.put(repo(@b), "branch", "main")]), "repositories[0].branch"},
         {report([Map.put(repo(@b), "system", "")]), "repositories[0].system"},
@@ -341,7 +391,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
                  json_response(conn, 400)
 
         assert message ==
-                 "Send 1 to 64 repositories, each with system, path and a full commit id of 40 or 64 lowercase hex characters."
+                 "Send 1 to 64 repositories, each with system, path, collection, write_path and a full commit id of 40 or 64 lowercase hex characters."
       end
 
       assert rows(ctx.run) == []
@@ -365,7 +415,16 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
     end
 
     test "the check under the lock refuses a run whose run of the queue ended", ctx do
-      repositories = [%{system: "forge", path: "acme/shop", commit: @a}]
+      repositories = [
+        %{
+          system: "forge",
+          path: "acme/shop",
+          collection: "R_1001",
+          write_path: @place,
+          commit: @a
+        }
+      ]
+
       assert :ok = PushedCommit.record(ctx.work_item, ctx.run, repositories)
 
       {1, _rows} =
@@ -375,7 +434,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
 
       assert {:error, :run_ended} =
                PushedCommit.record(ctx.work_item, ctx.run, [
-                 %{system: "forge", path: "acme/shop", commit: @b}
+                 %{List.first(repositories) | commit: @b}
                ])
 
       assert commits(ctx.run) == [@a]
@@ -454,11 +513,10 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       conn = read(ctx, "/work-item")
       assert signed_answer?(conn)
 
-      collection = ctx.work_item.target_collection_external_ref
-
       assert [
                %{
-                 "collection" => ^collection,
+                 "collection" => "R_1001",
+                 "write_path" => @place,
                  "system" => "forge",
                  "path" => "acme/shop",
                  "commit" => @a,
@@ -480,11 +538,10 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
                List.keyfind(values, "pushed_commits", 0)
 
       assert Enum.map(members, &elem(&1, 0)) ==
-               ~w(collection system path commit run_id stage_id cancelled at)
+               ~w(collection write_path system path commit run_id stage_id cancelled at)
     end
 
-    test "the collection is the one recorded with the commit, not the target's now", ctx do
-      collection = ctx.work_item.target_collection_external_ref
+    test "the place is the one recorded with the commit, not the target's now", ctx do
       earlier = sibling(ctx)
       record!(ctx, earlier, [%{path: "acme/shop", commit: @a}])
 
@@ -494,8 +551,9 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
         )
 
       ctx = latest!(ctx)
-      assert [%{"collection" => ^collection, "commit" => @a}] = listed(read(ctx, "/work-item"))
-      refute collection == "R_2002"
+
+      assert [%{"collection" => "R_1001", "write_path" => @place, "commit" => @a}] =
+               listed(read(ctx, "/work-item"))
     end
 
     test "the mark is only a member's cancel: not a time limit, a release or a lost run", ctx do
@@ -602,7 +660,13 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
 
       assert :ok =
                PushedCommit.record(other_item, stranger, [
-                 %{system: "forge", path: "acme/shop", commit: @a}
+                 %{
+                   system: "forge",
+                   path: "acme/shop",
+                   collection: "R_1001",
+                   write_path: "qory/" <> other_item.public_id,
+                   commit: @a
+                 }
                ])
 
       ctx = latest!(ctx)

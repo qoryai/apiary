@@ -95,7 +95,10 @@ defmodule Apiary.Dispatches.Handover do
   #      ends `target_access_gone` (`Apiary.Runs.RunCredentials.form_work/4`, which picks
   #      that collection: one that can change the run's target). The
   #      same check ends a run with write access and no work item `write_without_work_item`,
-  #      as it has no branch to limit its push credential to. A run
+  #      as it has no branch to limit its push credential to. A run whose change request
+  #      it may not write to ends `change_request_unwritable`
+  #      (`Apiary.Dispatches.WritableChanges`,
+  #      `Apiary.Runs.RunCredentials.change_request_entries/6`). A run
   #      with a work credential entry also ends `secrets_not_allowed` when one of those
   #      keys was made without `allow_secrets`, whatever the features and its model
   #      choice, and so does a run whose workspace has a secret marked as a package
@@ -159,11 +162,17 @@ defmodule Apiary.Dispatches.Handover do
   # out of time or crashed, `register/2` returns `{:wait, provider_ids}` with the run's
   # `model_provider_ids` as they were, and the run waits again too. After `run_settings`,
   # its documents have the members about its first session (`session_members/3`):
-  # `time_limit_minutes`, its workflow's time limit, `shared_run` where true, and
-  # `type_settings`, the type settings of the workspace's domain, where the domain has
+  # `time_limit_minutes`, its workflow's time limit, `shared_run` and `base_held` where
+  # true, and `type_settings`, the type settings of the workspace's domain, where the domain has
   # type settings. For a run of a stage with `shared_run: true`, the claim keeps the settings
   # of each entry of the stage on the run it registers and writes the run's first session
-  # (`Apiary.Stages.claim_sessions!/3`), which each later session reads. Its input is
+  # (`Apiary.Stages.claim_sessions!/5`), which each later session reads; for a run of any
+  # other stage whose documents have `shared_run` true, as its work item has a change
+  # request, it keeps the same of the run's one entry. For a run of a process that starts
+  # besides at take in, it keeps them for the process's workflow where it can have its
+  # model and key in the run, whose keys and time the claim counts, and records it
+  # where it did not keep it (`RunSettings.build/2`, `list`).
+  # Its input is
   # formed with the name of the workspace's domain (`Apiary.Lingo.Domain.name/1`) and the
   # run's target, or none for an explore run whose work item has none, and takes what the
   # rest of the run's documents leave of their limit: it leaves out its oldest comments
@@ -259,7 +268,9 @@ defmodule Apiary.Dispatches.Handover do
     Queued,
     RunEnd,
     RunSettings,
-    Slots
+    Settle,
+    Slots,
+    WritableChanges
   }
 
   alias Apiary.Harnesses.{Qory, RunHarness}
@@ -294,7 +305,8 @@ defmodule Apiary.Dispatches.Handover do
                 :secrets_not_allowed,
                 :target_access_gone,
                 :write_without_work_item,
-                :shared_access_differs
+                :shared_access_differs,
+                :change_request_unwritable
               ]
   # What the log says when an action's transaction fails.
   @failed %{
@@ -482,17 +494,22 @@ defmodule Apiary.Dispatches.Handover do
 
           if formed.work, do: RunCredentials.insert!(formed.work, run)
           if formed.push, do: RunCredentials.insert!(formed.push, run)
-          for entry <- Map.get(formed, :harness, []), do: RunCredentials.insert!(entry, run)
+
+          for entry <- formed.others ++ Map.get(formed, :harness, []),
+              do: RunCredentials.insert!(entry, run)
+
           :ok = RunPackageSources.insert_all!(formed.packages, run)
 
           :ok =
             Apiary.Stages.claim_sessions!(
               locked.run,
               time_limits(locked),
-              session_models(formed)
+              session_models(formed),
+              first_session(formed),
+              list(formed)
             )
 
-          lifetime = keep_lifetime(locked)
+          lifetime = keep_lifetime(locked, kept_list(formed.settings))
 
           {:ok,
            %{
@@ -509,11 +526,14 @@ defmodule Apiary.Dispatches.Handover do
   # The lifetime of the claim's machine, from the time limits the claim read for the run,
   # with the time of the build for a run that builds (`RunEnd.lifetime_minutes/3`), kept
   # on its dispatch, which the claim answer gives.
-  defp keep_lifetime(%{run: %DispatchRun{step: step} = run, dispatch: %Dispatch{id: id}} = locked) do
+  defp keep_lifetime(
+         %{run: %DispatchRun{step: step} = run, dispatch: %Dispatch{id: id}} = locked,
+         list
+       ) do
     seconds =
       case locked.held do
         %{time_limit: limit, time_limits: limits} ->
-          Apiary.Stages.session_seconds(run, limit, limits)
+          Apiary.Stages.session_seconds(run, limit, limits, list)
 
         nil ->
           nil
@@ -549,9 +569,10 @@ defmodule Apiary.Dispatches.Handover do
 
   # The encoded run documents pass `DocumentsCheck.check/1`, or the claim is refused as
   # for documents over their limit (`within/2`). A process that lists a type twice fails
-  # the check of its types (`Apiary.Artifacts.TemplateTypes.check/2`), and the claim
-  # writes no `read_targets` and no `destinations`, so documents that fail are a defect
-  # of this writer.
+  # the check of its types (`Apiary.Artifacts.TemplateTypes.check/2`); the claim lists a
+  # change request once, and in `read_targets` its collection alone, which is not the
+  # target's (`Apiary.Dispatches.WritableChanges`); and it writes no `destinations`. So
+  # documents that fail are a defect of this writer.
   defp checked(documents) do
     case documents |> Jason.decode!() |> DocumentsCheck.check() do
       :ok ->
@@ -777,12 +798,15 @@ defmodule Apiary.Dispatches.Handover do
     end
   end
 
-  # The first `dispatched` of a claimed dispatch, within its lease, hands it over.
+  # The first `dispatched` of a claimed dispatch, within its lease, hands it over, and
+  # tells its work item too, whose page shows the run's process as Running.
   defp record_dispatched(locked, meta) do
     with :ok <- lease_held(locked) do
       set_dispatched(locked, meta)
       :ok = hand_over(locked.run, locked.dispatch, locked.now)
-      {:done, {:dispatched, locked.run.id}, [locked.dispatch.workspace_id]}
+
+      {:done, {:dispatched, locked.run.id},
+       [locked.dispatch.workspace_id | Settle.told(locked.run.work_item_id)]}
     end
   end
 
@@ -916,12 +940,19 @@ defmodule Apiary.Dispatches.Handover do
 
   # The run's work credential entry, formed from what the run is formed from, with the
   # access level its documents have (`Apiary.Runs.RunCredentials.work_from/5`): nil for
-  # none, or the cause its run of the queue ends for. A run with access `write` has a push
-  # entry beside it (`Apiary.Runs.RunCredentials.push_from/3`). An explore run's entry
+  # none, or the cause its run of the queue ends for. A run that pushes, one with access
+  # `write` other than a start run (`Apiary.Stages.start_run?/1`), which pushes nothing
+  # before a stage starts, has a push entry beside it, which may write the paths of the
+  # run's `write_place` (`Apiary.Runs.RunCredentials.push_from/3`), and the change requests
+  # it lists add to them (`change_request_entries/7`): their refs to push only for a run
+  # that pushes.
+  # An explore run's entry
   # comes from the collection the claim read once (`work_collection/3`), which
   # `with_collection/2` puts in the formed run.
   defp with_work({:ok, %{answer: answer, work_collection: collection} = formed}) do
     level = Map.get(answer, :access, :read)
+    place = answer.write_place
+    paths = place && Domain.write_paths(formed.workspace, place.ref)
 
     work =
       RunCredentials.work_from(
@@ -932,13 +963,21 @@ defmodule Apiary.Dispatches.Handover do
         level
       )
 
-    case work do
-      {:ok, work} ->
-        push = RunCredentials.push_from(work, level, answer.work_item)
-        {:ok, formed |> Map.put(:work, work) |> Map.put(:push, push)}
+    pushes? = level == :write and not Apiary.Stages.start_run?(answer.dispatch_run)
 
-      {:end, _cause} = ended ->
-        ended
+    with {:ok, work} <- work,
+         push = if(pushes?, do: RunCredentials.push_from(work, level, paths)),
+         {:ok, push, others} <-
+           RunCredentials.change_request_entries(
+             answer.dispatch_run,
+             formed.workspace,
+             place,
+             work,
+             push,
+             answer.change_requests,
+             pushes?
+           ) do
+      {:ok, Map.merge(formed, %{work: work, push: push, others: others})}
     end
   end
 
@@ -968,7 +1007,7 @@ defmodule Apiary.Dispatches.Handover do
   # limit that the rest of the documents leave. The input of a run of a stage other than
   # Explore's has the work item's track (`Apiary.Stages.input_track/2`).
   defp formed(%{run: %DispatchRun{} = dispatch_run, held: held} = locked, workspace) do
-    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
     target = WorkItem.target(work_item)
 
     with false <- is_nil(target) and not test?(work_item) and Domain.target_required?(workspace),
@@ -976,27 +1015,32 @@ defmodule Apiary.Dispatches.Handover do
          :ok <- shared_models(dispatch_run),
          {:ok, harness} <- harness(dispatch_run, target, locked.harness_read, locked.now),
          {:ok, entries} <- harness_entries(dispatch_run, locked),
-         level = RunCredentials.run_access(dispatch_run),
          collection = RunCredentials.work_collection(dispatch_run, work_item, target),
-         harness = with_level(harness, level),
          {:ok, build} <- build(dispatch_run, target),
-         {:ok, settings, cooling} <- cooling(RunSettings.build(held, locked.now)) do
+         {:ok, settings, cooling} <- cooling(RunSettings.build(held, locked.now)),
+         # The level reads what the run settings kept, so it comes after.
+         level = RunCredentials.run_access(dispatch_run, kept_list(settings)),
+         {:ok, changes} <- WritableChanges.form(dispatch_run, target, collection, level) do
+      harness = with_level(harness, level)
       session = session_members(dispatch_run, held, level)
+      members = run_members(dispatch_run, workspace, work_item, target)
 
       dispatch_run
       |> formed(workspace, target, work_item, {settings, session}, harness, fn domain ->
-        rest = %{
-          dispatch_run: dispatch_run,
-          documents_limit: locked.documents_limit,
-          domain: domain,
-          target: target,
-          work_item: work_item,
-          run_settings: settings && settings.wire,
-          session: session,
-          harness: harness,
-          deliver: delivered(dispatch_run),
-          build: build
-        }
+        rest =
+          Map.merge(members, %{
+            dispatch_run: dispatch_run,
+            documents_limit: locked.documents_limit,
+            domain: domain,
+            target: target,
+            work_item: work_item,
+            run_settings: settings && settings.wire,
+            session: session,
+            harness: harness,
+            deliver: delivered(dispatch_run),
+            build: build,
+            change_requests: changes
+          })
 
         run = %{
           domain: domain,
@@ -1007,6 +1051,8 @@ defmodule Apiary.Dispatches.Handover do
         Inputs.explore(work_item, dispatch_run, run, budget(rest))
       end)
       |> answer_level(level)
+      |> with_members(members)
+      |> with_change_requests(changes)
       |> with_build(build)
       |> with_cooling(cooling)
       |> with_collection(collection)
@@ -1020,6 +1066,60 @@ defmodule Apiary.Dispatches.Handover do
       {:unchecked, _provider} = unchecked -> unchecked
     end
   end
+
+  # The members of a run's documents about its process and its place
+  # (`ApiaryWeb.Contract.DispatchAnswer.documents/1`):
+  #
+  #   * `write_place`, the place that the run writes, for a run of a work item with a public
+  #     id and a target, at any access: the target's collection, and the kind and ref that
+  #     the workspace type makes from the work item's id (`Apiary.Lingo.Domain.write_place/3`);
+  #     nil for any other run;
+  #   * `process`, the process and the stage the run is for, for a run with a stage
+  #     (`Apiary.Stages.run_stage_id/2`): for a run of a process of a `qory.process/v2`
+  #     file that a start runs (`Apiary.Processes.start_entries/1`), that process and its
+  #     first stage; nil for any other run, as a start run, which has no stage.
+  defp run_members(dispatch_run, workspace, work_item, target) do
+    place =
+      if target && is_binary(work_item.public_id),
+        do: Domain.write_place(workspace, work_item.public_id, target.collection_external_ref)
+
+    stage_id = Apiary.Stages.run_stage_id(dispatch_run, work_item)
+    version = if is_binary(stage_id), do: run_version(dispatch_run, work_item)
+
+    process =
+      if is_binary(stage_id),
+        do:
+          started_process(version, dispatch_run) ||
+            %{id: Apiary.Processes.process_id(version, stage_id), stage: stage_id}
+
+    %{write_place: place, process: process}
+  end
+
+  # The version of `dispatch_run`, else the one of `work_item`.
+  defp run_version(%DispatchRun{process_version_id: id}, work_item),
+    do:
+      if(id, do: Apiary.Processes.get_version!(id), else: Apiary.Processes.version_for(work_item))
+
+  # The process of a start entry that the run of the list `dispatch_run` was queued for.
+  defp started_process(version, %DispatchRun{list_entry_id: id}) when is_binary(id) do
+    case Enum.find(Apiary.Processes.start_entries(version) || [], &(&1["id"] == id)) do
+      %{"stage" => stage} -> %{id: id, stage: stage}
+      nil -> nil
+    end
+  end
+
+  defp started_process(_version, _dispatch_run), do: nil
+
+  defp with_members({:ok, formed}, members),
+    do: {:ok, Map.update!(formed, :answer, &Map.merge(&1, members))}
+
+  defp with_members(not_formed, _members), do: not_formed
+
+  # The change requests that the run may write to, for its documents and its credentials.
+  defp with_change_requests({:ok, formed}, changes),
+    do: {:ok, put_in(formed, [:answer, :change_requests], changes)}
+
+  defp with_change_requests(not_formed, _changes), do: not_formed
 
   # A run of a stage whose workflows share one run, whose workflows would run with access
   # levels that one run cannot have, ends `shared_access_differs`
@@ -1046,8 +1146,8 @@ defmodule Apiary.Dispatches.Handover do
   # The members of an explore run's documents about its first session, after
   # `run_settings`: `time_limit_minutes`, the time limit of the run's workflow as
   # `RunSettings.hold/1` read it, where the run has a workflow and run settings; then
-  # `shared_run`, only where it is true, and `type_settings`, only where the workspace's
-  # domain has type settings, for the run's access level `level`
+  # `shared_run` and `base_held`, only where each is true, and `type_settings`, only where
+  # the workspace's domain has type settings, for the run's access level `level`
   # (`Apiary.Stages.session_flags/2`). `{name, value}` members, in order.
   defp session_members(dispatch_run, held, level) do
     flags = Apiary.Stages.session_flags(dispatch_run, level)
@@ -1055,6 +1155,7 @@ defmodule Apiary.Dispatches.Handover do
     [
       {"time_limit_minutes", held && held.time_limit},
       {"shared_run", flags.shared_run || nil},
+      {"base_held", flags.base_held || nil},
       {"type_settings", flags.type_settings}
     ]
     |> Enum.reject(fn {_name, value} -> is_nil(value) end)
@@ -1065,11 +1166,32 @@ defmodule Apiary.Dispatches.Handover do
   defp time_limits(%{held: %{time_limits: limits}}), do: limits
   defp time_limits(_locked), do: %{}
 
+  # What the documents the claim formed give the run's first session, where they have
+  # `shared_run` true (`session_members/3`): the `model_choice` of their `run_settings`,
+  # no member for documents with none; nil for documents with no `shared_run`.
+  defp first_session(%{answer: answer} = formed) do
+    if List.keymember?(Map.get(answer, :session, []), "shared_run", 0) do
+      case formed do
+        %{settings: %{stored: %{} = run_settings}} -> %{"model_choice" => run_settings}
+        _none -> %{}
+      end
+    end
+  end
+
   # The runtimes and models of the later sessions of a shared run as the claim formed
   # them (`RunSettings.build/2`): every shared run has them; none for a run with no run
   # settings.
   defp session_models(%{settings: %{sessions: sessions}}), do: sessions
   defp session_models(_formed), do: %{}
+
+  # The process that the run settings kept for a run of a process that starts besides at
+  # take in, and those they did not, with why (`RunSettings.build/2`, `list`); nil and
+  # none for a run with no run settings.
+  defp list(%{settings: %{list: list}}), do: list
+  defp list(_formed), do: nil
+
+  defp kept_list(%{list: %{entries: entries}}), do: entries
+  defp kept_list(_settings), do: []
 
   # The run settings, and the providers whose keys are all in cooldown, nil where the run
   # has keys: a run whose keys are all in cooldown is formed with the choice's settings,

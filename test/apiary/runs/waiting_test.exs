@@ -1,7 +1,7 @@
 defmodule Apiary.Runs.WaitingTest do
   # Why a queued run waits (`Apiary.Runs.Waiting.reason/2`), the first reason that applies: its
-  # harness walk, no pool ready, no pool for its machine type, another run of its work item
-  # claimed or handed over, its target's environment image, every pool at its limit, runs
+  # harness walk, no pool ready, no pool for its machine type, another run claimed or handed
+  # over that holds its place, its target's environment image, every pool at its limit, runs
   # queued before it, else the pool that has not taken it yet. And the waits on its model
   # keys that the rows of a list read for many runs at once (`starts_all/2`). Not async: a machine type
   # and the instance's pool are the instance's.
@@ -47,17 +47,20 @@ defmodule Apiary.Runs.WaitingTest do
   defp reason(%DispatchRun{id: id}), do: Waiting.reason(Repo.get!(DispatchRun, id))
 
   # A work item whose first take in has a run claimed under `key`, and whose second take in
-  # has a run waiting: `{active, waiting}`.
+  # has a run waiting, both of which write its place: `{active, waiting}`.
   defp active_run!(scope, key) do
     work_item = work_item_fixture(scope)
-    {:ok, active} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
-    :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+    active = writer!(work_item, 1)
     assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(key, Dispatches.now())
     assert id == active.id
+    {active, writer!(work_item, 2)}
+  end
 
-    {:ok, waiting} = Repo.transact(fn -> Dispatches.queue(work_item, 2) end)
-    :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
-    {active, waiting}
+  # A run of take in `take_in` of the work item whose walk resolved with access `write`.
+  defp writer!(work_item, take_in) do
+    {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item, take_in) end)
+    Apiary.DispatchedRunsFixtures.walk_resolved!(run, access_level: :write)
+    run
   end
 
   # A run queued on the type `large`, whose spec no offer of `pool` fits.
@@ -171,11 +174,11 @@ defmodule Apiary.Runs.WaitingTest do
     assert path == collection.target_path
   end
 
-  test "while another run of its work item is claimed, that run by its number; once it ends, not",
+  test "while another run that writes its place is claimed, that run by its number; once it ends, not",
        %{scope: scope} do
     {pool, key} = ready_pool!(scope)
     {active, waiting} = active_run!(scope, key)
-    assert reason(waiting) == {:work_item_run, registered(active)}
+    assert reason(waiting) == {:place_run, registered(active)}
 
     {1, _rows} =
       Repo.update_all(from(r in DispatchRun, where: r.id == ^active.id),
@@ -187,17 +190,24 @@ defmodule Apiary.Runs.WaitingTest do
 
   # The claimed run uses the pool's one machine: a free machine does not start the run
   # while that run is active, so that run comes before the pool's limit.
-  test "while another run of its work item is active, that run before every pool at its limit",
+  test "while another run that writes its place is active, that run before every pool at its limit",
        %{scope: scope} do
     {_pool, key} = ready_pool!(scope, %{instance_limit: 1})
     {active, waiting} = active_run!(scope, key)
-    assert reason(waiting) == {:work_item_run, registered(active)}
+    assert reason(waiting) == {:place_run, registered(active)}
+  end
+
+  test "a run that reads waits for no run that holds its place", %{scope: scope} do
+    {pool, key} = ready_pool!(scope)
+    {_active, waiting} = active_run!(scope, key)
+    Apiary.DispatchedRunsFixtures.walk_resolved!(waiting, access_level: :read)
+    assert reason(waiting) == {:pool, pool.name}
   end
 
   # The work item's claimed run builds its target's environment image: the waiting run of
-  # the work item waits for that run, not for the image.
+  # the work item, which writes its place, waits for that run, not for the image.
   @tag needs: [:factory, :registry]
-  test "while another run of its work item builds the image, that run before the image",
+  test "while another run that writes its place builds the image, that run before the image",
        %{scope: scope} do
     {_pool, key} = ready_pool!(scope)
     collection = collection_fixture(scope)
@@ -208,20 +218,18 @@ defmodule Apiary.Runs.WaitingTest do
         target_path: collection.target_path
       })
 
-    {:ok, active} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
-    :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+    active = writer!(work_item, 1)
     assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(key, Dispatches.now())
     assert id == active.id
     assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
 
-    {:ok, waiting} = Repo.transact(fn -> Dispatches.queue(work_item, 2) end)
-    :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
-    assert reason(waiting) == {:work_item_run, registered(active)}
+    waiting = writer!(work_item, 2)
+    assert reason(waiting) == {:place_run, registered(active)}
   end
 
-  # A run of another work item queued after a run that waits for its own work item's run:
-  # that run is not one the pool would take first, so it is not counted before it.
-  test "runs that wait for their work item's other run are not counted as queued before it",
+  # A run of another work item queued after a run that waits for the run that holds its
+  # place: that run is not one the pool would take first, so it is not counted before it.
+  test "runs that wait for a run that holds their place are not counted as queued before it",
        %{scope: scope} do
     {pool, key} = ready_pool!(scope)
     {_active, _waiting} = active_run!(scope, key)

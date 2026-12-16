@@ -139,7 +139,7 @@ defmodule Apiary.ArtifactsTest do
   end
 
   describe "types/1 and type/2" do
-    test "list the eleven standard types first, then the workspace's custom types by name", %{
+    test "list the twelve standard types first, then the workspace's custom types by name", %{
       scope: scope
     } do
       {:ok, _type} =
@@ -152,13 +152,14 @@ defmodule Apiary.ArtifactsTest do
 
       assert names ==
                ~w(acceptance-criteria walkthrough decision-record mockup screenshot demo-video
-                  proposal questions review-comments verdict verification demo-findings)
+                  proposal questions review-comments verdict verification change-description
+                  demo-findings)
     end
 
     test "have the base views and dedicated views of the workflow model", %{scope: scope} do
       types = Map.new(Artifacts.types(scope.workspace), &{&1.name, &1})
 
-      for name <- ~w(walkthrough decision-record proposal),
+      for name <- ~w(walkthrough decision-record proposal change-description),
           do: assert(types[name].base_view == :document)
 
       for name <- ~w(acceptance-criteria verification) do
@@ -238,7 +239,8 @@ defmodule Apiary.ArtifactsTest do
       show!(scope.workspace, ["mockup", "screenshot"])
 
       assert names(Artifacts.types(scope.workspace)) ==
-               ~w(mockup screenshot proposal questions review-comments verdict demo-findings)
+               ~w(mockup screenshot proposal questions review-comments verdict
+                  change-description demo-findings)
 
       assert %Type{name: "mockup"} = Artifacts.type(scope.workspace, "mockup")
       assert Artifacts.type(scope.workspace, "walkthrough") == nil
@@ -248,7 +250,7 @@ defmodule Apiary.ArtifactsTest do
       show!(scope.workspace, [])
 
       assert names(Artifacts.types(scope.workspace)) ==
-               ~w(proposal questions review-comments verdict demo-findings)
+               ~w(proposal questions review-comments verdict change-description demo-findings)
 
       for name <- Type.always_on() do
         assert %Type{name: ^name, standard: true} = Artifacts.type(scope.workspace, name)
@@ -266,7 +268,7 @@ defmodule Apiary.ArtifactsTest do
       assert names(types) == Type.standard_names() ++ ["demo-findings"]
 
       assert for(%Type{standard: true, shown: true, name: name} <- types, do: name) ==
-               ~w(mockup proposal questions review-comments verdict)
+               ~w(mockup proposal questions review-comments verdict change-description)
     end
 
     test "are read by the workspace's id, whatever the struct has", %{scope: scope} do
@@ -685,7 +687,7 @@ defmodule Apiary.ArtifactsTest do
       show!(ctx.scope.workspace, ~w(acceptance-criteria change))
 
       assert names(Artifacts.types(ctx.scope.workspace)) ==
-               ~w(acceptance-criteria proposal questions review-comments verdict)
+               ~w(acceptance-criteria proposal questions review-comments verdict change-description)
 
       assert Artifacts.type(ctx.scope.workspace, "change") == nil
 
@@ -761,6 +763,14 @@ defmodule Apiary.ArtifactsTest do
       end
 
       assert stored(ctx.scope) == nil
+    end
+
+    test "in a v2 file, fails for a type a stage of one of its processes has", ctx do
+      {:ok, _version} = Processes.save(ctx.scope, ctx.scope.workspace, with_type("walkthrough"))
+      Apiary.StagesFixtures.fix_process_fixture(ctx.scope.workspace)
+
+      assert {:error, :current_process} =
+               Artifacts.switch_type(ctx.scope, ctx.scope.workspace, "walkthrough", false)
     end
 
     test "checks the current process before the versions in use", ctx do
@@ -1242,7 +1252,7 @@ defmodule Apiary.ArtifactsTest do
       end
     end
 
-    test "takes a verification's criteria_version, an integer of at least 1",
+    test "takes a verification's criteria_version, an integer of at least 1, or none",
          %{run: run} = context do
       push = fn document ->
         Artifacts.push({:run, run}, context.work_item, "verification", [
@@ -1255,8 +1265,11 @@ defmodule Apiary.ArtifactsTest do
       assert {:ok, _version} = push.(verification)
       assert {:ok, _version} = push.(%{verification | "criteria_version" => 12})
 
+      # A work item with no acceptance criteria has no version of them.
+      none = %{Map.delete(verification, "criteria_version") | "matrix" => []}
+      assert {:ok, _version} = push.(none)
+
       for {document, path} <- [
-            {Map.delete(verification, "criteria_version"), "#"},
             {%{verification | "criteria_version" => "1"}, "#/criteria_version"},
             {%{verification | "criteria_version" => 1.5}, "#/criteria_version"},
             {%{verification | "criteria_version" => 0}, "#/criteria_version"}
@@ -2089,12 +2102,9 @@ defmodule Apiary.ArtifactsTest do
     end
 
     defp in_stage(work_item, stage_id) do
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_id: stage_id]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_id: stage_id)
 
-      Repo.get!(WorkItem, work_item.id)
+      Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
     end
 
     test "refuses a work item in another stage, with no row and no message",

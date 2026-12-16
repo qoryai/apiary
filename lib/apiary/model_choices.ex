@@ -33,7 +33,7 @@ defmodule Apiary.ModelChoices do
   # A workflow's choice in a workspace (level 4) is deleted with no action asked when the
   # workspace no longer keeps the workflow (`Apiary.Processes.kept_workflows/1`): by the
   # change that leaves it unused, a save of the process, the close of a work item or the
-  # end of a run (`delete_unkept/3`); or by the deletion of its provider
+  # end of a run (`delete_unkept/3`); or by the removal of its provider
   # (`delete_leftovers_using/2`). Its entry is `choice_removed`, as the scope of that
   # change, with `details.cause` `workflow_not_in_use`; such a delete takes the
   # workspace's row `FOR NO KEY UPDATE`, or the provider's row `FOR UPDATE`, then the
@@ -685,11 +685,12 @@ defmodule Apiary.ModelChoices do
 
   @doc false
   # delete_unkept/3 deletes the model choices of level 4 of `workspace` whose workflow is
-  # not in `kept`, the workflows the workspace keeps
-  # (`Apiary.Processes.kept_workflows/1`), each with a `choice_removed` entry as `scope`,
-  # with `details.cause` `workflow_not_in_use`. It asks no action: the change that leaves
-  # the workflow unused, a save of the process, the close of a work item or the end of a
-  # run, is the cause. The caller holds the workspace's row `FOR NO KEY UPDATE`, in its transaction.
+  # not in `kept`, the workflows the workspace keeps (`Apiary.Processes.kept_workflows/1`),
+  # as its caller gives them, each with a
+  # `choice_removed` entry as `scope`, with `details.cause` `workflow_not_in_use`. It asks
+  # no action: the change that leaves the workflow unused, a save of the process, the
+  # close of a work item or the end of a run, is the cause. The caller holds the
+  # workspace's row `FOR NO KEY UPDATE`, in its transaction.
   @spec delete_unkept(Scope.t(), Workspace.t(), MapSet.t(String.t())) :: :ok | {:error, term}
   def delete_unkept(%Scope{} = scope, %Workspace{} = workspace, %MapSet{} = kept) do
     organisation = Repo.get!(Organisation, workspace.organisation_id)
@@ -1706,7 +1707,9 @@ defmodule Apiary.ModelChoices do
   # `provider`, as their provider or as a fallback, and whose workspace no longer keeps
   # their workflow (`Apiary.Processes.kept_workflows/1`), each with a `choice_removed`
   # entry as `scope`, with `details.cause` `workflow_not_in_use`. A deletion of the
-  # provider calls it, under the provider's row `FOR UPDATE`, in its transaction.
+  # provider calls it, under the provider's row `FOR UPDATE`, in its transaction: a choice
+  # of a provider that is gone cannot run. So does the removal of the provider's last key,
+  # before `move_from/3` moves the choices of the workflows the workspace keeps.
   @spec delete_leftovers_using(Scope.t(), Connection.t()) :: :ok | {:error, term}
   def delete_leftovers_using(%Scope{} = scope, %Connection{} = provider),
     do: delete_leftovers_of(scope, using(provider))

@@ -66,7 +66,7 @@ defmodule Apiary.Stages.StoppedByTest do
       |> Ecto.Changeset.change(state: :ended, end_cause: end_cause)
       |> Repo.update!()
 
-    {run, dispatch_run, Repo.get!(WorkItem, dispatch_run.work_item_id)}
+    {run, dispatch_run, Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))}
   end
 
   defp no_session, do: %{state: "failed", exit_state: "failed", exit_reason: "no_session"}
@@ -107,6 +107,21 @@ defmodule Apiary.Stages.StoppedByTest do
                  {"The agent did not start on the run's machine. " <>
                     "Nothing in #{work_item.target_path} needs to change.", nil}
       end
+    end
+
+    test "a failed merge before the session is the host's: the failed start of the agent reads",
+         ctx do
+      {_run, dispatch_run, work_item} =
+        stopped!(
+          ctx,
+          :instance,
+          [{"merge", "merge main into work/3", "failed"}, {"join", "join 1", "failed"}],
+          no_session()
+        )
+
+      assert StopCause.parts(dispatch_run, work_item) ==
+               {"The agent did not start on the run's machine. " <>
+                  "Nothing in #{work_item.target_path} needs to change.", nil}
     end
 
     test "an image code reads as the pull of the images, with no failed image step", ctx do

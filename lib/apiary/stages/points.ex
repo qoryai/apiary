@@ -26,10 +26,16 @@ defmodule Apiary.Stages.Points do
   # in place of Accept as it is (`start_fix/2`). The page reads
   # `ApiaryWeb.WorkItemLive.Workflow.accept?/2` when it shows the point, not when the
   # stage escalates: a process version made current while it is escalated can change which
-  # outputs are required. The page also reads the entry's name when it shows the point, so a stored
-  # point contains no workflow name. The point of a return limit is the count of returns
-  # alone, with `return_stage`, the name of the stage the return goes to, which Move back
-  # offers first.
+  # outputs are required. The page also reads the entry's name when it shows the point, so
+  # a stored round limit's point contains no workflow name. A point of a question that a
+  # run of a process that starts besides at take in asks names that process's workflow
+  # as the workspace named it when
+  # the stage escalated (`list_question/4`), as a stopped run's lines do. The point of a
+  # return limit is the count of returns alone, with `return_stage`, the name of the stage
+  # the return goes to, which Move back offers first. A point of a question that such a
+  # run asks (`side_workflow/2`) has `side_workflow`, the id of the process it
+  # is about, or true where it is about none: the page offers no
+  # Accept as it is, switch or Move back where every point of the escalation has it.
   @moduledoc false
 
   use Gettext, backend: ApiaryWeb.Gettext
@@ -230,6 +236,88 @@ defmodule Apiary.Stages.Points do
       _other -> cause
     end
   end
+
+  # list_question/4 is the points of the question that the answer order of a run asks
+  # (`Apiary.Stages.Order`), one for each of `facts`, the open facts it asks about:
+  # the process `entry` reached its round limit after `count`
+  # sessions in a row, or no entry can run for the run's conflict with the base (`entry`
+  # nil). The entry's workflow is its name in `names` (`Apiary.Stages.workflow_name/2`).
+  # Each has the fix Run another round.
+  @doc false
+  @spec list_question(
+          map | nil,
+          [map],
+          non_neg_integer,
+          %{String.t() => String.t()}
+        ) :: [t]
+  def list_question(entry, facts, count, names) do
+    fix = default(fn -> gettext("Run another round.") end)
+
+    for fact <- facts do
+      default(fn -> list_text(entry, fact, count, names) end)
+      |> run_again()
+      |> Map.put("fix", fix)
+    end
+    |> side_workflow(entry && entry["id"])
+  end
+
+  defp list_text(nil, _conflict, _count, _names),
+    do: gettext("Resolve the conflicts with the base.")
+
+  defp list_text(%{"workflow" => workflow}, %{summary: summary}, count, names)
+       when is_binary(summary),
+       do:
+         ngettext(
+           "%{summary} This is still so after %{count} round of %{workflow}.",
+           "%{summary} This is still so after %{count} rounds of %{workflow}.",
+           count,
+           summary: summary,
+           workflow: Apiary.Stages.workflow_name(names, workflow)
+         )
+
+  # The run's conflict with the base, which no record keeps.
+  defp list_text(%{"workflow" => workflow}, _conflict, count, names),
+    do:
+      ngettext(
+        "Merging the base still conflicts after %{count} round of %{workflow}.",
+        "Merging the base still conflicts after %{count} rounds of %{workflow}.",
+        count,
+        workflow: Apiary.Stages.workflow_name(names, workflow)
+      )
+
+  # chain_limit/4 is the point of the question at a file's chain limit: the process
+  # `process`, by its name, started `count` runs in a row by its results, and the next
+  # start, of the process `id` by `started_by`, waits for a person. The point is a
+  # question about that process (`side_workflow/2`), with `chain`, the run and
+  # process the start keeps; its answer is Continue.
+  @doc false
+  @spec chain_limit(String.t(), pos_integer, String.t(), map) :: t
+  def chain_limit(process, count, id, started_by) do
+    default(fn ->
+      ngettext(
+        "%{process} started 1 run in a row.",
+        "%{process} started %{count} runs in a row.",
+        count,
+        process: process
+      )
+    end)
+    |> run_again()
+    |> Map.merge(%{"side_workflow" => id, "chain" => started_by})
+  end
+
+  # side_workflow/2 is `points` as points of a question that a run of a process that
+  # starts besides at take in asks: each with the id of the process, or true for none, in
+  # `side_workflow`.
+  @doc false
+  @spec side_workflow([t], String.t() | nil) :: [t]
+  def side_workflow(points, entry_id),
+    do: Enum.map(points, &Map.put(&1, "side_workflow", entry_id || true))
+
+  # side_workflow?/1 is whether `points` are those of a question that a run of a process
+  # that starts besides at take in asks alone: there is one, and each has `side_workflow`.
+  @doc false
+  @spec side_workflow?([t]) :: boolean
+  def side_workflow?(points), do: points != [] and Enum.all?(points, & &1["side_workflow"])
 
   defp run_again(text), do: %{"text" => text, "action" => "run_again"}
 

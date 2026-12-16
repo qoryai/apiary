@@ -65,7 +65,8 @@ defmodule Apiary.Processes.TypeTemplates do
     {"questions", :structured},
     {"review-comments", :structured},
     {"verdict", :structured},
-    {"verification", :structured}
+    {"verification", :structured},
+    {"change-description", :document}
   ]
 
   @texts [:name, :summary, :description]
@@ -351,18 +352,27 @@ defmodule Apiary.Processes.TypeTemplates do
   @spec validate(term) :: :ok | {:error, [Processes.error()]}
   def validate(document) do
     with :ok <- Processes.validate(document) do
-      case named_approvers(document["stages"]) do
+      case named_approvers(document) do
         [] -> :ok
         errors -> {:error, errors}
       end
     end
   end
 
-  defp named_approvers(stages) do
-    for {stage, index} <- Enum.with_index(stages),
+  # Each gate that lists people, at its place, under `#/processes/<index>` in v2.
+  defp named_approvers(document) do
+    for {process, p} <- Enum.with_index(Processes.processes(document)),
+        {stage, index} <- Enum.with_index(process["stages"]),
         is_map(get_in(stage, ["gate", "approvers"])),
-        do: %{path: "#/stages/#{index}/gate/approvers", error: :named_approvers, detail: nil}
+        do: %{
+          path: in_process(document, p) <> "/stages/#{index}/gate/approvers",
+          error: :named_approvers,
+          detail: nil
+        }
   end
+
+  defp in_process(%{"processes" => _processes}, index), do: "#/processes/#{index}"
+  defp in_process(_document, _index), do: "#"
 
   defp based_on(%TypeTemplate{number: number}), do: number
   defp based_on(number) when is_integer(number) or is_nil(number), do: number

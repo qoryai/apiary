@@ -22,6 +22,14 @@ defmodule ApiaryWeb.StagesLive.Index do
   # Owners and admins also get Export process.yaml under the tabs' row, a link to
   # `ApiaryWeb.ProcessExportController`.
   #
+  # A `qory.process/v2` document is drawn as one lane per process in rank order
+  # (`ApiaryWeb.StagesLive.Canvas`): the take-in process's lane frames its stages, and
+  # each other lane has its step. Owners and admins add a process (Add process under the
+  # last lane), drag a lane or move it with the arrow keys to change the rank, and open a
+  # lane beside the canvas (`ApiaryWeb.StagesLive.Inspector.process_panel/1`); every
+  # change is part of the draft, and Save keeps the whole file, its starts and the rank
+  # with it (`Apiary.Processes.save/4`). For members the lanes are read only.
+  #
   # A stage's workflow is a dropdown of `Apiary.Processes.declared_workflows/1`, with the
   # entry's workflow last when the list does not have it. Once the page is connected, for
   # whoever may save the harness (`harness.save`), it reads the workspace's harness as
@@ -57,9 +65,14 @@ defmodule ApiaryWeb.StagesLive.Index do
   alias Apiary.{Organisations, Processes, TimeLimits}
   alias Apiary.Stacks.Sources
   alias ApiaryWeb.{MachineTypeWords, People, SettingsComponents}
-  alias ApiaryWeb.StagesLive.{Canvas, Editor, Inspector, ModelPart, Words}
+  alias ApiaryWeb.StagesLive.{Canvas, Draft, Editor, Inspector, ModelPart, Words}
 
   @edits Editor.events()
+  @process_edits Editor.process_events()
+
+  # The findings of a workflow the harness does not declare, which the check lists only
+  # after the first read of the harness.
+  @missing [:missing_workflow]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -93,6 +106,7 @@ defmodule ApiaryWeb.StagesLive.Index do
         harness_source: nil,
         declared_error: nil,
         types: Apiary.Artifacts.types(workspace),
+        labels: Processes.kind_labels(workspace),
         members: members,
         people: Map.new(members, &{&1.user.id, People.short(People.email(&1.user))}),
         save_errors: [],
@@ -186,9 +200,11 @@ defmodule ApiaryWeb.StagesLive.Index do
     assign(socket, declared_error: words)
   end
 
-  # The editor on `version`: its document as the draft, its first stage selected.
+  # The editor on `version`: its document as the draft, read as v2 (`Draft.as_v2/2`), its
+  # first stage selected.
   defp load(socket, version) do
     workspace = socket.assigns.current_scope.workspace
+    version = %{version | document: Draft.as_v2(version.document, workspace.id)}
 
     socket
     |> assign(
@@ -197,6 +213,9 @@ defmodule ApiaryWeb.StagesLive.Index do
       base: version,
       draft: version.document,
       selected: Editor.first_id(version.document),
+      process: nil,
+      process_limit_refused: false,
+      process_limit_resets: 0,
       time_limit_workflows: MapSet.new(saved_workflows(workspace)),
       machine_types: Apiary.MachineTypes.list(),
       stage_errors: %{},
@@ -221,12 +240,11 @@ defmodule ApiaryWeb.StagesLive.Index do
   # The check and the canvas follow every change of the draft.
   defp refresh(socket) do
     %{draft: draft, declared: declared, types: types, snapshot: snapshot} = socket.assigns
-    # Before the first read of the harness no stage waits for a workflow, so none is listed
-    # as missing.
+    # Before the first read of the harness no workflow is listed as missing.
     problems =
       draft
       |> Processes.placement_check(declared, types)
-      |> Enum.reject(&(is_nil(snapshot) and match?({:missing_workflow, _id, _name}, &1)))
+      |> Enum.reject(&(is_nil(snapshot) and elem(&1, 0) in @missing))
 
     socket = assign(socket, problems: problems)
     push_event(socket, "stages:view", view(socket.assigns))
@@ -252,18 +270,29 @@ defmodule ApiaryWeb.StagesLive.Index do
   # What the canvas draws (`ApiaryWeb.StagesLive.Canvas.view/3`).
   defp view(assigns) do
     Canvas.view(assigns.draft, mode(assigns),
-      selected: assigns.selected,
+      selected: canvas_selected(assigns),
       people: assigns.people,
       alerts: canvas_alerts(assigns),
       marks: marks(assigns),
+      lanes: lanes(assigns),
+      process: assigns.process,
+      labels: assigns.labels,
       names: assigns.workflow_names
     )
   end
 
+  # What the lanes send: owners and admins edit them; for members they are read only.
+  defp lanes(%{may: true}), do: :edit
+  defp lanes(_assigns), do: :read
+
+  # No stage is selected on the canvas while a lane is.
+  defp canvas_selected(%{process: nil, selected: selected}), do: selected
+  defp canvas_selected(_assigns), do: nil
+
   # Each stage's alert lines on its card: a workflow the harness does not declare, then a
   # refused name.
   defp canvas_alerts(assigns) do
-    Map.new(assigns.draft["stages"], fn stage ->
+    Map.new(Draft.stages(assigns.draft), fn stage ->
       {stage["id"],
        Inspector.stage_alerts(assigns.problems, stage, assigns.cross, assigns.may) ++
          Map.get(assigns.stage_errors, stage["id"], [])}
@@ -277,7 +306,9 @@ defmodule ApiaryWeb.StagesLive.Index do
     if Processes.stage(socket.assigns.draft, id),
       do:
         {:noreply,
-         socket |> assign(selected: id, rounds_errors: %{}, workflow_errors: %{}) |> refresh()},
+         socket
+         |> assign(selected: id, process: nil, rounds_errors: %{}, workflow_errors: %{})
+         |> refresh()},
       else: {:noreply, socket}
   end
 
@@ -363,13 +394,35 @@ defmodule ApiaryWeb.StagesLive.Index do
     end
   end
 
+  # A lane selected on the canvas opens beside it, for whoever may edit the process.
+  def handle_event("select_process", %{"id" => id}, %{assigns: %{may: true}} = socket)
+      when is_binary(id) do
+    case Draft.process(socket.assigns.draft, id) do
+      %{} = process ->
+        if Processes.take_in?(process),
+          do: {:noreply, socket},
+          else:
+            {:noreply,
+             socket
+             |> assign(process: id, process_limit_refused: false)
+             |> refresh()}
+
+      nil ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event(_event, _params, %{assigns: %{may: false}} = socket) do
     {:noreply, put_flash(socket, :error, Words.refusal(:forbidden, nil))}
   end
 
   # A change of the draft from the canvas or the inspector (`ApiaryWeb.StagesLive.Editor`).
   def handle_event(event, params, socket) when event in @edits,
-    do: {:noreply, Editor.edit_event(event, params, socket, &refresh/1)}
+    do: {:noreply, Editor.edit_event(event, params, assign(socket, process: nil), &refresh/1)}
+
+  # A change of the lanes, or of the selected lane's panel.
+  def handle_event(event, params, socket) when event in @process_edits,
+    do: {:noreply, Editor.process_event(event, params, fresh(socket), &refresh/1)}
 
   def handle_event("discard", _params, socket),
     do: {:noreply, socket |> fresh() |> load(socket.assigns.base)}
@@ -444,8 +497,9 @@ defmodule ApiaryWeb.StagesLive.Index do
 
   # The workspace's time limits by workflow, the limits of its targets left out; nil
   # where time limits are not shown (`Apiary.TimeLimits.list_limits/1`). Only the limits
-  # the workspace keeps (`Apiary.Processes.kept_workflows/1`): a leftover's workflow that
-  # a draft adds again starts with none, as the save deletes the leftover.
+  # the workspace keeps stored, the ones a run of the workflow uses
+  # (`Apiary.Processes.kept_workflows/1`): a leftover's workflow that a draft adds again
+  # starts with none, as the save deletes the leftover.
   defp saved_limits(scope) do
     case TimeLimits.list_limits(scope) do
       {:ok, limits} ->
@@ -488,7 +542,7 @@ defmodule ApiaryWeb.StagesLive.Index do
     workspace
     |> Processes.current()
     |> Map.fetch!(:document)
-    |> Map.get("stages", [])
+    |> Processes.stages()
     |> Enum.filter(&is_map/1)
     |> Enum.flat_map(&Processes.workflows/1)
   end
@@ -625,6 +679,13 @@ defmodule ApiaryWeb.StagesLive.Index do
         save_note: nil
       )
 
+  # A draft equal to the version it started from, as the page read it, saves nothing: a v1
+  # file read as v2 is no change of it.
+  defp save(scope, draft, _trial?, %{document: draft}) do
+    with :ok <- Apiary.Access.check(scope, :"process.edit", scope.workspace),
+         do: {:error, [%{path: "#", error: :unchanged, detail: nil}]}
+  end
+
   # One trial at a time (the canvas edits one): a trial save while the workspace has a
   # trial, made on this page or elsewhere, is refused here, as Apiary.Processes allows several.
   defp save(scope, draft, true, base) do
@@ -676,6 +737,7 @@ defmodule ApiaryWeb.StagesLive.Index do
     assigns =
       assign(assigns,
         stage: Processes.stage(assigns.draft, assigns.selected),
+        lane: Draft.process(assigns.draft, assigns.process),
         dirty: assigns.draft != assigns.base.document,
         trial: trial(assigns.versions),
         workspace: assigns.current_scope.workspace.name,
@@ -803,19 +865,31 @@ defmodule ApiaryWeb.StagesLive.Index do
               id="stages-canvas"
               document={@draft}
               mode={mode(assigns)}
-              selected={@selected}
+              selected={canvas_selected(assigns)}
               people={@people}
               alerts={canvas_alerts(assigns)}
               marks={marks(assigns)}
+              lanes={lanes(assigns)}
+              process={@process}
+              labels={@labels}
             />
             <div class="q-canvas-side">
+              <Inspector.process_panel
+                :if={@lane}
+                process={@lane}
+                declared={@declared}
+                names={@workflow_names}
+                labels={@labels}
+                limit_refused={@process_limit_refused}
+                limit_resets={@process_limit_resets}
+              />
               <Inspector.stage_panel
-                :if={@stage}
+                :if={@stage && !@lane}
                 stage={@stage}
                 doc={@draft}
                 may={@may}
-                last={length(@draft["stages"]) == 1}
-                stages={@draft["stages"]}
+                last={length(Draft.stages(@draft)) == 1}
+                stages={Draft.stages(@draft)}
                 declared={@declared}
                 declared_access={@declared_access}
                 names={@workflow_names}

@@ -29,7 +29,7 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
     %{scope: scope}
   end
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   # The review comments of the newest version, nil for none.
   defp review_comments(work_item) do

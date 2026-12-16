@@ -358,7 +358,9 @@ that breaks the contract's bounds (Members a reader does not define). A claim an
 claim reads: the attach window of 25 minutes (the run code's 15 minutes from the claim,
 then the run key's 600 seconds from the redemption), then for each session 30 minutes of
 setup, its time limit and a margin of 90 minutes, over the most sessions the run's stage
-can run, at most the most the contract allows. A failed output check starts another round
+can run, and one session more for the process that the run is of, where it starts
+besides at take in and the claim kept it, at most the most the contract allows. A failed output
+check starts another round
 of the last loop that conditions do not pass over, and a later loop whose condition a
 session meets starts at round 1, so the count takes each loop in turn as the loop that
 restarts: the entries before it once, an earlier loop's body once per round, then, once per
@@ -405,7 +407,10 @@ run's target, else the one set at its workspace (`Apiary.TimeLimits`), else 180 
 A run with no workflow, queued before such runs ended at the queue, has no
 `time_limit_minutes`: Qory Apiary sets no time limit for session 1. After
 `time_limit_minutes` come `shared_run`, `true` for a run of a stage with `shared_run: true`
-and absent where it would be `false`, and `type_settings`, the type settings of the
+and absent where it would be `false`, `base_held`, `true` for such a run that continues one
+that paused in a session of its stage, and for a run of a work item in no stage yet, and
+absent for any other, with `/base_held` in
+`must_understand`, and `type_settings`, the type settings of the
 workspace's domain (`Apiary.Lingo.Domain.type_settings/2`). A software factory's run of a
 stage entry of its process has `type_settings` with `full_suite`, `true` for a run with
 `write` access of an entry in a loop or with `first_attempt: true`, else `false`. A run of
@@ -444,6 +449,16 @@ its workspace, the pool's included, and another gateway that may serve its works
 workspace, and a gateway that may not serve the run's workspace, are refused
 `run_id_used`, and open no run under that id.
 
+Qory Apiary sets `shared_run` true in the documents of every run of a work item with an
+open change request, at any stage but Explore, and also for every run of a stage with
+`shared_run: true`, with or without a change request, and for every run with access
+`write` at a stage. It answers a next-session request with `session` 0 with `session` 1,
+the claim's session, or with the end, and stores that answer for a repeat. At a stage
+without `shared_run: true` the answer after the run's session is the end. It stores
+`draft_version`, `base` and `base_version` and acts on a `base` of `conflicted` alone, and
+it refuses with `400` `invalid_request` a `base_version` outside the form of a stored
+findings base.
+
 The claim registers the run, in the claim's transaction, with the run of the queue and
 its dispatch held, through the gateway the pool's choice resolves to: the run's `run_id`
 is the one the run of the queue was given, and so is its instance id; its labels and its
@@ -457,15 +472,9 @@ a setup inside the agent's container receives only the agent's variables, and
 `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach both, unprefixed (the description of
 `variables` in the contract's `run-configuration.schema.json`, at Forager's commit
 `42f0a413`); and what it is about from the step and the work item, never from the
-request. The claim
-encodes the run's documents once (the run contract's `documents.schema.json`: `step`,
-`domain`, `access` (`read`, `write-no-push` or `write`) and `target` together or neither,
-`subject`, the run's work item, `trigger`, set to `take_in` on the run that a take in
-starts and on its requeues after a missing image or a pause, `run_settings`, `workflow` and
-`harness_hidden` together or none, `build` with `must_understand` for a run that builds its
-environment image (below), and `inputs`) and keeps the bytes on the registered
-run (`runs.run_documents`); every
-redemption of the run code answers them as they are. The 201 of that redemption takes at
+request. The claim encodes the run's documents once (the run contract's
+`documents.schema.json`) and keeps the bytes on the registered run (`runs.run_documents`);
+every redemption of the run code answers them as they are. The 201 of that redemption takes at
 most 1 MiB, what the gateway's relay passes back: the claim measures the rest of the 201
 with a run key of the run's grant and the server's keys, keeps 1,024 bytes free for a
 second server key, and gives the documents the rest; the input of a run of the step
@@ -601,7 +610,7 @@ largest prebuilt image in Instance settings › Configuration, `build` also has
 `largest_prebuilt_image_bytes`, that number of GB at the claim times 1,000,000,000; with
 none saved the member is absent. With `build`, the documents have `must_understand`
 listing `/build`, so a machine that cannot build refuses the run instead of starting it
-without its image. No other run has either member. The run's target is made in its
+without its image. No other run has `build`. The run's target is made in its
 workspace where the workspace has no row of it, as the target image's name is made from
 the target's public id. The instance's registry name, the `<instance>` part, is made at
 the first claim that gives a build where it is not made yet; a claim where it cannot be
@@ -1731,15 +1740,30 @@ What the projection reads:
   the machine, and counts the step's `duration_ms` from it. The run's first step may start
   before the run's `dev.qory.run.started`.
 - `name` is cut to 1024 bytes on a character boundary. `kind` is `fetch`, `compose`,
-  `image`, `build`, `setup`, `join`, `wall`, `push`, `machine`, `copy` or `build_join`,
-  and any other value is absent (`Apiary.Runs.Step.kinds/0`). `machine` is outside the
-  contract's list: it is the start of the run's machine, which `qory run` sends after it
-  redeems the run's code, one log line per part of the start. Its test fixture
-  (`Apiary.RunEventsFixtures.machine_step_events/4`) is local until Forager's contract
-  has one. `copy` is the copy of the run's work back from the wall after its last agent
-  session. `build_join` is the build of the run's environment image, which Forager writes
-  before the run's first agent session, at most one in a run; it is no session, so it
-  writes no `session.started` and the agent's session is session 1.
+  `image`, `build`, `setup`, `join`, `wall`, `push`, `machine`, `copy`, `build_join`,
+  `merge` or `commit`, and any other value is absent (`Apiary.Runs.Step.kinds/0`).
+  `machine` is the start of the run's machine, which `qory run` sends after it redeems
+  the run's code, one log line per part of the start; Forager's contract has a fixture
+  of it (`link-batch-machine-step.json`), which no test here reads, and the tests use a
+  local one (`Apiary.RunEventsFixtures.machine_step_events/4`). `copy` is the copy of
+  the run's work back from the wall after its last agent session. `build_join` is the
+  build of the run's environment image, which Forager writes before the run's first
+  agent session, at most one in a run; it is no session, so it writes no
+  `session.started` and the agent's session is session 1.
+  `merge` brings the run's work up to date with its base: `qory run` may send one before
+  the first agent session, followed by a `push` of qory's merge commit, and one after
+  each. A merge that stops on a conflict ends with exit code 0 and leaves it for the next
+  session, its output naming the files. A `commit` step that fails with a merge left open
+  also undoes that merge; qory aborts any other open merge with no step, so no step of
+  the run page is an abort. `commit` records what an agent session left and checks it;
+  after each agent session the order is commit, merge, push. When the commit step fails,
+  no merge or push step follows it, and the run ends with qory's code in
+  `dev.qory.run.exited`'s `reason`, such as `push_scope_refused`, with no reason text:
+  the run page and the work item read the code (`ApiaryWeb.RunComponents`,
+  `Apiary.Stages.StopCause`). qory names a commit step as its push and a merge step by
+  its branches, so the run page shows neither name
+  (`Apiary.Runs.Preparation.step_detail/1`). Like `push` and `copy`, neither is a step of
+  the preparation: a failed one fails no preparation (`Apiary.Runs.Preparation`).
 - The exit's `state` is `succeeded`, `failed` or `cancelled`; any other value, or none, is
   `failed`, as for a run's exit. `exit_code` outside -2147483647 to 2147483647 and a
   negative `duration_ms` are absent.
@@ -2093,14 +2117,170 @@ recorded contract version as it is. The Forager version never decides the answer
 
 No header value makes the endpoint answer `500`.
 
+## An adapter's work item events
+
+An adapter reports that something changed, or ended, at a system it works with, with the
+signed `POST /v1/work-item-events` of the integrations contract
+(`work-item-events.schema.json`), of the feature `factory`. The body is at most 1 MiB.
+Qory Apiary answers in this order:
+
+1. `400` `invalid_request` for a body that breaks the schema, a member twice included.
+2. `401`, unsigned, for a `time` more than 300 seconds from the clock, either way, and for
+   a request whose signature was accepted before.
+3. `403` `forbidden` for a key that may not report an event (`work_item_event.report`).
+4. For a `collection_ref` alone, `409` `connection_ended`, then `connection_suspended`,
+   then `collection_not_linked`, decided as for `POST /v1/source-items`. No other subject
+   gets a `409`. A `cleared` event gets no `collection_not_linked` where the adapter's
+   collection with that ref has a record of the event's kind and key.
+5. `400` `invalid_request` for a kind that no item of `event_kinds` in the adapter's
+   description has. The kinds are those of the adapter's latest start.
+6. A signed `204` with no body.
+
+Qory Apiary keeps one record for each subject, kind and key. The subject is:
+
+- for `change_request_id` with `target`, the change request of the version with that id
+  that Qory Apiary sent to the adapter and to `target.collection`, where the change
+  request is of that adapter and collection too. Every version of one change request is
+  the same subject;
+- for `change_ref`, the change request of the adapter with that `collection` and with
+  that `ref` as the ref it holds, one that a run opened or one that no run opened and
+  Qory Apiary keeps. Refs are compared as given;
+- for `work_item_id`, the work item with that id that was taken in from the adapter;
+- for `collection_ref`, the adapter's linked collection with that ref.
+
+A `cleared` event of a subject that has a record of its kind and key clears it, whether
+or not the collection is still linked or has an open item.
+
+The `204` changes nothing for:
+
+- a `change_request_id` and `target.collection` of no version that Qory Apiary sent to the
+  adapter, and a version with no change request;
+- a `change_ref` with no change request, and one of a change request that a run opened
+  whose `collection` no workspace of its organisation links: no live collection of the
+  organisation and the adapter with that ref, or with that ref as its target, is assigned
+  to a workspace;
+- a `change_ref` of a change request that no run opened, while no workspace has its
+  collection: the live collection with that ref is linked to no workspace, and no
+  workspace has a target with the adapter and that ref;
+- a `work_item_id` of no work item, of a work item taken in from another adapter, and of
+  one whose take in was undone;
+- a change request or a work item of an organisation whose connection to the adapter
+  ended, or that is out of use. No `409` says so;
+- an `open` event of a `collection_ref` of a linked collection that has no open item;
+- a `cleared` event with no record of its subject, kind and key;
+- an event whose state is the record's state, and an event whose `time` is not later
+  than the record's `time`.
+
+Three kinds change the change request as well as the record:
+
+- `change.accepted` sets its state to `accepted` and clears every other open record of
+  it. Accepted is final: a later `change.closed` is kept as a record and changes no state.
+- `change.closed` with `open` sets an open change request to `closed` and clears every
+  other open record of it. With `cleared`, it sets a closed change request to `open`,
+  once no `change.closed` record of it is open, whichever key each has.
+  The records that the close cleared stay cleared, and the adapter sends again those that
+  still apply. If the work item's `handed_over` then differs from the value in the last
+  entry, Qory Apiary writes the entry of the newest version again.
+- `change.handed_over` sets what the adapter reported for the change request: handed over
+  while any `change.handed_over` record of it is open, whichever key each has. A close or
+  an accept clears those records, so it is then not handed over until the adapter reports
+  it again. It changes no `handed_over` of an entry and writes no entry.
+
+A `ticket.change_linked` event has `url`, the https address of a change request, and
+`work_item_id` as its subject. The schema refuses the kind without `url`, with another
+subject, or with a `key` that is not 64 lower-case hexadecimal characters, and refuses
+`url` for every other kind: each is `400` `invalid_request` (answer 1). Qory Apiary does
+not check that `key` is the SHA-256 of `url`. It keeps `url` on the record of the event,
+replaced by a later event that changes the record. Each event of a work item matches the
+change requests with its `url` again, one that changes no record included (How Qory Apiary
+links a change request to a work item).
+
+An event of a change request that a run opened starts a run where a process of the
+workspace's `qory.process/v2` file starts on its kind
+([run-api.md](contract/run-api.md), What comes next). So does a `change.base_failed`
+event that clears, for each work item with an open change request in its collection. No
+other event starts one. Qory
+Apiary logs no body, summary or comment.
+
+Where Qory Apiary reads more into a member of the run contract than its schema says:
+
+- `name` of a folder, in a base of the findings and in `change_requests` of a
+  next-session request: the schema says the control plane reads no meaning into it beyond
+  telling the folders apart, and gives no rule for it. Qory Apiary computes the name of
+  the folder of each change request that the run's documents list by qory's rule
+  (`Apiary.Runs.RunCredentials.folder_name/1`), takes a base in a findings post only with
+  one of those names, and finds by it the target of the base that a merge replaces
+  (run-api.md, POST findings and POST next-session).
+
+## The change requests an adapter reports
+
+An adapter reports the change requests of a collection with the signed
+`POST /v1/changes-seen` of the integrations contract (`changes-seen.schema.json`), of the
+feature `factory`. The body is at most 1 MiB. Qory Apiary answers in this order:
+
+1. `413` `payload_too_large`, unsigned, for a body over 1 MiB.
+2. `400` `invalid_request` for a body that breaks the schema, a member twice included.
+3. `401`, unsigned, for a `time` more than 300 seconds from the clock, either way, and for
+   a request whose signature was accepted before.
+4. `403` `forbidden` for a key that may not post change requests (`changes_seen.post`).
+5. `409` `connection_ended`, then `connection_suspended`, then `collection_not_linked`.
+   The last is for a collection that no workspace has: no live collection with that ref
+   is linked to a workspace, and no workspace has a target with the adapter and that ref.
+6. `400` `invalid_request` for a part of a listing that disagrees with the parts before it:
+   another `started_at`, a second last part, or a part after the last.
+7. A signed `204` with no body, or `503` `unavailable` when the report cannot be stored.
+
+For each change, Qory Apiary finds the change request of the adapter with that collection
+and `ref`:
+
+- With none, it keeps a new one, open, that no run opened.
+- One that it holds takes the `title`, `change_kind`, `links`, `urls`, `texts`,
+  `write_path`, `base_ref`, `author_name`, `created_at`, `body` and `body_format`, and the
+  `url` where no run opened it. A run's change request keeps the `url` of the adapter's
+  reply. An absent optional member removes the one it held, and an empty `body` counts as
+  absent. A `time` older than the one it holds for that `ref` changes nothing.
+- One that another organisation holds, from when the collection was that organisation's,
+  is not changed, and the answer is still the `204`.
+
+A `created_at` on a day that no month has, such as 30 February, breaks the schema (answer
+2). Qory Apiary looks for no key and no address in a `body`, and logs none.
+
+A report changes no change request's state, and a listing, complete or not, closes and
+removes none. The bookkeeping of a listing goes a day after its first part. Of two changes
+with one `ref` in a body, the last is kept. Qory Apiary then links each change request that
+the report changed to work items again (How Qory Apiary links a change request to a work
+item).
+
+## How Qory Apiary links a change request to a work item
+
+Qory Apiary applies the rules of the integrations contract (its README, How the control
+plane links a change request to a work item), and its tests run every case of
+`fixtures/key-match/key-match-cases.json`. Where the rules leave a choice:
+
+- An open work item is a live one, and a closed one is finished. An undone one is linked
+  by nothing until it is taken in again.
+- A workspace uses a collection as a target while it has a target with the adapter and the
+  collection's ref.
+- The ticket of the run that opened a change request counts among the tickets with its
+  key, so a key that another open ticket has too matches neither. The run's work item gets
+  no link of this kind, as the run links it.
+- Each open ticket with a key counts, whatever its source declares. The one ticket of a
+  key is linked only where its source declares `keys_unique`.
+- The links of a change request that was accepted or closed are only added to.
+- An undo that leaves a work item undone removes its links. A link that a member removed
+  stays removed after a later take in.
+- The end of a work item, and a change of a ticket's `key` or `url`, of a collection's
+  workspace or of `keys_unique`, change no link until the next report, event or take in.
+
 ## Members a reader does not define
 
 These readers of Qory Apiary ignore a member that their schema does not define, at any
 depth: a node pool's requests (A run of the queue), the next-session request
 ([run-api.md](contract/run-api.md)), an adapter's declaration, listing of collections,
 sources disconnect, grant report, grant end and secrets upload, the plaintext of its
-sealed secrets, its connect return token, its answer to `resolve` and its reply to a
-change request, and a source's items, comments and failure reports. A sender that needs a member acted on lists the
+sealed secrets, its connect return token, its answer to `resolve`, its reply to a
+change request, its work item events and its reports of change requests, and a source's
+items, comments and failure reports. A sender that needs a member acted on lists the
 member's JSON Pointer in the document's `must_understand`, above all a member that
 narrows something, such as an expiry, a limit or a restriction, since a reader that
 ignored it would allow more than the sender meant. The reader refuses a document whose

@@ -9,7 +9,10 @@ defmodule ApiaryWeb.Contract.DocumentsCheck do
   #   1. no two entries of `deliver` have the same `type`;
   #   2. no two entries of `read_targets` have the same `collection`, and none has the
   #      `collection` of `target`;
-  #   3. no two entries of the `destinations` of `inputs` have the same `id`.
+  #   3. no two entries of `change_requests` with a `ref` have the same `collection` and
+  #      `ref`, and no entry without a `ref` has the `collection` and `write_path` of an
+  #      earlier entry without one or of any entry with one;
+  #   4. no two entries of the `destinations` of `inputs` have the same `id`.
   #
   # Call it after the schema has accepted the documents: it reads only the members that the
   # schema defines, and a document the schema refuses has no defined answer here.
@@ -24,7 +27,8 @@ defmodule ApiaryWeb.Contract.DocumentsCheck do
   @spec check(map) :: :ok | {:error, String.t()}
   def check(documents) when is_map(documents) do
     with :ok <- deliver_types(documents["deliver"]),
-         :ok <- read_targets(documents["target"], documents["read_targets"]) do
+         :ok <- read_targets(documents["target"], documents["read_targets"]),
+         :ok <- change_requests(documents["change_requests"]) do
       destination_ids(documents["inputs"])
     end
   end
@@ -67,6 +71,54 @@ defmodule ApiaryWeb.Contract.DocumentsCheck do
         true ->
           {:cont, MapSet.put(seen, collection)}
       end
+    end)
+    |> case do
+      {:error, _message} = error -> error
+      _seen -> :ok
+    end
+  end
+
+  # The entries with a `ref` first, keyed by `collection` and `ref`, then those without
+  # one, places that have no change request yet, keyed by `collection` and `write_path`
+  # against every entry before them in that order, as Go reads them.
+  defp change_requests(entries) do
+    {with_ref, places} =
+      entries |> List.wrap() |> Enum.split_with(&(member(&1, "ref") != ""))
+
+    with :ok <- refs_once(with_ref) do
+      places_once(with_ref, places)
+    end
+  end
+
+  defp refs_once(entries) do
+    entries
+    |> Enum.map(&{member(&1, "collection"), member(&1, "ref")})
+    |> first_repeat()
+    |> case do
+      :none ->
+        :ok
+
+      {:repeat, {collection, ref}} ->
+        {:error,
+         "List each change request once: collection #{quote_string(collection)} and ref " <>
+           "#{quote_string(ref)} appear twice."}
+    end
+  end
+
+  defp places_once(with_ref, places) do
+    place = &{member(&1, "collection"), member(&1, "write_path")}
+    seen = MapSet.new(with_ref, place)
+
+    Enum.reduce_while(places, seen, fn entry, seen ->
+      {collection, path} = key = place.(entry)
+
+      if key in seen,
+        do:
+          {:halt,
+           {:error,
+            "List each place of change_requests once: collection " <>
+              "#{quote_string(collection)} and write_path #{quote_string(path)} appear twice."}},
+        else: {:cont, MapSet.put(seen, key)}
     end)
     |> case do
       {:error, _message} = error -> error

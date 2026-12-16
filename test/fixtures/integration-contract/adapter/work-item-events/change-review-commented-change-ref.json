@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.review_commented",
+  "key": "C_4821",
+  "state": "open",
+  "summary": "Dana Example commented on the change request.",
+  "change_ref": {
+    "collection": "R_1001",
+    "ref": "34"
+  },
+  "comment": {
+    "author_name": "Dana Example",
+    "text": "Please keep the old name for the price field.\n\nIt is still read by the export.",
+    "url": "https://code.example.com/acme/shop/pull/34#comment-4821"
+  }
+}

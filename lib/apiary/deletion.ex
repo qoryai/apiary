@@ -686,23 +686,30 @@ defmodule Apiary.Deletion do
   # in the table (`ctid`), which every table has whatever its key, an edition's among
   # them, and which Postgres reads straight to.
   defp delete_rows(tables, organisation_id, workspace_id) do
+    # Most change requests go with their work items, by their key, before the walk is at
+    # them, and count too.
+    change_requests =
+      Repo.aggregate(rows_of("change_requests", organisation_id, workspace_id), :count)
+
     for table <- tables, into: %{} do
       {table, delete_table(table, organisation_id, workspace_id, 0)}
     end
+    |> Map.put("change_requests", change_requests)
+  end
+
+  defp rows_of(table, organisation_id, workspace_id) do
+    rows = from r in table, where: r.organisation_id == type(^organisation_id, :binary_id)
+
+    if workspace_id,
+      do: where(rows, [r], r.workspace_id == type(^workspace_id, :binary_id)),
+      else: rows
   end
 
   defp delete_table(table, organisation_id, workspace_id, deleted) do
     rows =
-      from(r in table,
-        where: r.organisation_id == type(^organisation_id, :binary_id),
+      from rows_of(table, organisation_id, workspace_id),
         select: fragment("ctid"),
         limit: @batch
-      )
-
-    rows =
-      if workspace_id,
-        do: where(rows, [r], r.workspace_id == type(^workspace_id, :binary_id)),
-        else: rows
 
     {count, _} = Repo.delete_all(from(r in table, where: fragment("ctid") in subquery(rows)))
 

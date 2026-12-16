@@ -324,7 +324,7 @@ defmodule Apiary.WorkItems.TakeInTest do
                WorkItems.take_in(ctx.scope, ticket.public_id)
 
       assert %WorkItem{target_collection_external_ref: nil, target_system: nil, target_path: nil} =
-               Repo.reload!(work_item)
+               Apiary.Stages.at_row(Repo.reload!(work_item))
 
       assert [%DispatchRun{state: :waiting}] = runs(work_item)
     end

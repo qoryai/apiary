@@ -100,14 +100,22 @@ defmodule Apiary.Deletion.TablesCase do
     List.flatten(rows)
   end
 
-  @doc "Every foreign key of the public schema, as `{table with the key, table it names}`."
+  @doc """
+  Every foreign key of the public schema, as `{table with the key, table it names}`, but a
+  key that is ON DELETE CASCADE where the table it names has a key back that is not:
+  deleting that table's rows first deletes these.
+  """
   @spec foreign_keys() :: [{String.t(), String.t()}]
   def foreign_keys do
     %{rows: rows} =
       Repo.query!("""
       SELECT conrelid::regclass::text, confrelid::regclass::text
-      FROM pg_constraint
+      FROM pg_constraint c
       WHERE contype = 'f' AND connamespace = 'public'::regnamespace
+        AND NOT (confdeltype = 'c' AND EXISTS (
+          SELECT 1 FROM pg_constraint back
+          WHERE back.contype = 'f' AND back.conrelid = c.confrelid
+            AND back.confrelid = c.conrelid AND back.confdeltype <> 'c'))
       """)
 
     Enum.map(rows, fn [child, parent] -> {child, parent} end)

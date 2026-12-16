@@ -148,9 +148,9 @@ defmodule Apiary.Integrations.Description do
   # refer to; not the top level's `type`, `required` or any rule across settings. The
   # pointers the schema allows and Qory Apiary does not read: `/links` and below it,
   # `/roles/model_provider/key_lifetime_days`,
-  # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role
-  # `change_nouns` and below it, `connect`, `credential_scope`, `description`,
-  # `disconnect`, `event_kinds` and below it, `program`, `setup` and below it, and `start`.
+  # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role `connect`,
+  # `credential_scope`, `description`, `disconnect`, `program`,
+  # `setup` and below it, and `start`.
   @schema_file Path.expand("../../../priv/contract/integration/description.schema.json", __DIR__)
   @external_resource @schema_file
   @pointer @schema_file
@@ -188,8 +188,12 @@ defmodule Apiary.Integrations.Description do
     /roles/source/apply/#/methods /roles/source/apply/#/methods/#
     /roles/source/apply/#/paths /roles/source/apply/#/paths/# /roles/source/apply/#/scheme
     /roles/source/apply/#/username /roles/source/change_kinds /roles/source/change_kinds/#
+    /roles/source/change_nouns /roles/source/change_nouns/* /roles/source/change_nouns/*/one
+    /roles/source/change_nouns/*/other
     /roles/source/collection_noun /roles/source/collection_noun/one
-    /roles/source/collection_noun/other /roles/source/comments /roles/source/guide
+    /roles/source/collection_noun/other /roles/source/comments /roles/source/event_kinds
+    /roles/source/event_kinds/# /roles/source/event_kinds/#/kind
+    /roles/source/event_kinds/#/label /roles/source/guide /roles/source/keys_unique
     /roles/source/guide/connect /roles/source/guide/connect/after
     /roles/source/guide/connect/before /roles/source/guide/connect/steps
     /roles/source/guide/connect/steps/# /roles/source/guide/setup
@@ -548,6 +552,16 @@ defmodule Apiary.Integrations.Description do
     do: get_in(document, ["roles", "source", "comments"]) == true
 
   @doc false
+  # keys_unique?/1 says whether the key of an item of the adapter's source is unique among
+  # all the source's collections, such as SHOP-12: true when its source role says
+  # `keys_unique: true` and the source reports items (`items?/1`). It is false when the
+  # source role says false or nothing, for a source with `items: false`, which has no
+  # items, and for a description with no source role.
+  @spec keys_unique?(t) :: boolean
+  def keys_unique?(%__MODULE__{items: items, document: document}),
+    do: items and get_in(document, ["roles", "source", "keys_unique"]) == true
+
+  @doc false
   # change_kinds/1 is the source role's `change_kinds`, the kinds of change request that
   # the adapter applies at its system, as the description lists them, or nil for a
   # description with none and for one with no source role. A run's stored change gets a
@@ -571,6 +585,15 @@ defmodule Apiary.Integrations.Description do
   @spec applied_titles(t) :: %{String.t() => String.t()} | nil
   def applied_titles(%__MODULE__{document: document}),
     do: get_in(document, ["roles", "source", "applied_titles"])
+
+  @doc false
+  # change_nouns/1 is the source role's `change_nouns`, a map from a kind of change request
+  # to the integration's words for one change request of that kind and for many,
+  # `%{"one" => one, "other" => other}`, as the description has it, or nil for a
+  # description with none and for one with no source role.
+  @spec change_nouns(t) :: %{String.t() => %{String.t() => String.t()}} | nil
+  def change_nouns(%__MODULE__{document: document}),
+    do: get_in(document, ["roles", "source", "change_nouns"])
 
   @doc false
   # source_apply/1 is the source role's `apply` items, the templates of the run's work

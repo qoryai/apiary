@@ -42,7 +42,18 @@ defmodule Apiary.WorkItems.FinishedTest do
   defp reopen_ticket(ctx, seconds),
     do: {:ok, :accepted} = post(ctx, [item("R", updated_at: later(seconds))])
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+
+  defp taken_in_row(work_item),
+    do: Repo.get!(WorkItem, work_item.id).taken_in_work_item_process_id
+
+  # The work item's process rows that ended, or the live ones.
+  defp rows(work_item, ended?) do
+    Repo.all(
+      from p in Apiary.WorkItems.WorkItemProcess,
+        where: p.work_item_id == ^work_item.id and is_nil(p.ended_at) != ^ended?
+    )
+  end
 
   defp closed_event(work_item),
     do:
@@ -185,6 +196,23 @@ defmodule Apiary.WorkItems.FinishedTest do
     end
   end
 
+  test "a work item in a second process is one ticket in the Backlog", ctx do
+    work_item = finished_fixture(ctx.scope, ctx.ticket)
+
+    Repo.insert!(%Apiary.WorkItems.WorkItemProcess{
+      organisation_id: work_item.organisation_id,
+      workspace_id: work_item.workspace_id,
+      work_item_id: work_item.id,
+      process_id: "pr_0000000002",
+      stage_id: "st_00000000f1",
+      stage_state: :running
+    })
+
+    page = Backlog.list_tickets(ctx.scope, %{view: :taken})
+    assert Enum.map(page.rows, & &1.id) == [ctx.ticket.public_id]
+    assert %{total: 1, taken: 1} = page.counts
+  end
+
   describe "a work item a person closed" do
     test "is no finished work item, whatever its stage", ctx do
       one_stage_process_fixture(ctx.scope)
@@ -195,6 +223,36 @@ defmodule Apiary.WorkItems.FinishedTest do
 
       assert {:ok, %WorkItem{state: :exploring}} =
                WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id)
+    end
+
+    test "ends its live rows; a take in again makes a new one, and its undo puts it back",
+         ctx do
+      one_stage_process_fixture(ctx.scope)
+      {:ok, taken} = WorkItems.take_in(ctx.scope, ctx.ticket.public_id)
+
+      Repo.insert!(%Apiary.WorkItems.WorkItemProcess{
+        organisation_id: taken.organisation_id,
+        workspace_id: taken.workspace_id,
+        work_item_id: taken.id,
+        process_id: "pr_0000000002",
+        stage_id: "st_00000000f1",
+        stage_state: :running
+      })
+
+      {:ok, closed} = WorkItems.close(ctx.scope, taken)
+      closed_at = Repo.get!(WorkItem, closed.id).closed_at
+      assert rows(closed, false) == []
+      assert [_, _] = ended = rows(closed, true)
+      assert Enum.all?(ended, &(&1.ended_at == closed_at))
+      [taken_in] = Enum.filter(ended, &(&1.id == taken_in_row(closed)))
+
+      {:ok, again} = WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id)
+      assert [live] = rows(again, false)
+      assert taken_in_row(again) == live.id
+
+      {:ok, _undone} = WorkItems.undo(ctx.scope, reload(again))
+      assert rows(again, false) == []
+      assert taken_in_row(again) == taken_in.id
     end
   end
 
@@ -238,6 +296,12 @@ defmodule Apiary.WorkItems.FinishedTest do
                reload(again)
 
       assert [^first_run, %DispatchRun{take_in: 2, attempt: 1, of: 3}] = runs(again)
+
+      # Its process ended at the last stage: the take in starts it in a new row.
+      [ended] = rows(ctx.work_item, true)
+      assert [live] = rows(ctx.work_item, false)
+      assert Repo.get!(WorkItem, again.id).taken_in_work_item_process_id == live.id
+      assert ended.process_id == live.process_id
 
       assert Repo.aggregate(
                from(w in WorkItem, where: w.external_ref == ^again.external_ref),
@@ -369,6 +433,11 @@ defmodule Apiary.WorkItems.FinishedTest do
 
       assert %WorkItem{stage_state: :done} = ctx.undone
       assert Map.take(ctx.undone, place) == Map.take(ctx.work_item, place)
+
+      # The row of its ended process is its row again, and the take in's row is gone.
+      assert [ended] = rows(ctx.work_item, true)
+      assert rows(ctx.work_item, false) == []
+      assert Repo.get!(WorkItem, ctx.work_item.id).taken_in_work_item_process_id == ended.id
     end
 
     test "leaves the ticket in Open with Take in again, as it stays reopened", ctx do

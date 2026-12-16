@@ -794,7 +794,8 @@ defmodule Apiary.Stacks.SourcesTest do
       assert Enum.map(templates, & &1.module) == Enum.take(names, 20)
 
       assert read_paths() ==
-               ["harness.yaml", "qory.yaml"] ++ Enum.map(Enum.take(names, 20), &module_path/1)
+               ["harness.yaml", "qory.yaml"] ++
+                 Enum.map(Enum.take(names, 20), &module_path/1)
     end
 
     test "a module without the file is in neither list", ctx do
@@ -1189,7 +1190,12 @@ defmodule Apiary.Stacks.SourcesTest do
       assert {:ok, %{templates: [%{module: "a"}], not_readable: [%{module: "b"}]}} =
                Sources.templates(ctx.scope, source)
 
-      assert read_paths() == ["harness.yaml", "qory.yaml", module_path("a"), module_path("b")]
+      assert read_paths() == [
+               "harness.yaml",
+               "qory.yaml",
+               module_path("a"),
+               module_path("b")
+             ]
     end
 
     test "reads a module listed with a path from that path", ctx do

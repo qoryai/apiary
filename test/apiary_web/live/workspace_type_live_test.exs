@@ -196,6 +196,71 @@ defmodule ApiaryWeb.WorkspaceTypeLiveTest do
     assert has_element?(view, "#breadcrumb [aria-current=page]", "Software factory")
   end
 
+  test "a qory.process/v2 template shows its lanes read only, the take-in process's stages in the first",
+       %{conn: conn, user: user, path: path} do
+    conn = log_in_user(conn, user)
+    {:ok, view, _html} = live(conn, path)
+    refute Map.has_key?(canvas_view(view), "processes")
+
+    files = Apiary.QoryHarnessFixture.files()
+
+    [head, rest] =
+      String.split(files["modules/software-factory/process.yaml"], "\nprocess:\n", parts: 2)
+
+    [_v1, types] = String.split(rest, "\nartifact_types:\n", parts: 2)
+    v1 = Apiary.Processes.default_document("software")
+
+    v2 = %{
+      "schema" => "qory.process/v2",
+      "machine" => v1["machine"],
+      "processes" => [
+        %{
+          "id" => "pr_7whv0xsbsg",
+          "name" => "Deliver",
+          "start" => %{"take_in" => true},
+          "stages" => v1["stages"]
+        },
+        %{
+          "id" => "pr_mk63qn1fdz",
+          "name" => "Update from base",
+          "start" => %{"event" => "change.out_of_date"},
+          "stages" => [
+            %{
+              "id" => "st_2p9202s6j9",
+              "name" => "Update from base",
+              "sequence" => [],
+              "gate" => %{"kind" => "none"}
+            }
+          ]
+        }
+      ]
+    }
+
+    files
+    |> Map.put(
+      "modules/software-factory/process.yaml",
+      head <> "\nprocess: " <> Jason.encode!(v2) <> "\nartifact_types:\n" <> types
+    )
+    |> Apiary.QoryHarnessFixture.serve!()
+
+    {:ok, _commit} = Apiary.Harnesses.Qory.read("main")
+    {:ok, view, _html} = live(conn, path)
+
+    data = canvas_view(view)
+    assert Enum.map(data["stages"], & &1["name"]) == ~w(Explore Shape Build Verify Release)
+    assert data["process_mode"] == "read"
+    refute Map.has_key?(data, "add_process")
+
+    assert [
+             %{"number" => 1, "name" => "Deliver", "column" => true},
+             %{"number" => 2, "name" => "Update from base", "column" => false} = update
+           ] = data["processes"]
+
+    assert update["starts"] == [%{"text" => "change.out_of_date", "code" => true}]
+    assert update["steps"] == ["No workflow"]
+    refute render(view) =~ "Standalone workflows"
+  end
+
   test "a stage's description shows on its card; a stage without one shows none", %{
     conn: conn,
     user: user,

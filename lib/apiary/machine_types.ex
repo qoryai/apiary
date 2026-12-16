@@ -245,10 +245,11 @@ defmodule Apiary.MachineTypes do
   ## What uses a type
 
   @doc """
-  uses/1 is what uses the type of the key `key`, in each workspace's current or trial process
+  uses/1 is what uses the type of the key `key`, in each workspace's current or trial process,
   and in the newest version of each workspace type's process: each workflow entry that
-  runs on the type (`used_by/0`), and each document whose default is the type while every
-  entry picks a type, as the document alone.
+  runs on the type (`used_by/0`), and each document, or process of a `qory.process/v2`
+  document, whose default is the type while every entry picks a type, as the document
+  alone.
   """
   @spec uses(String.t()) :: [use]
   def uses(key) when is_binary(key) do
@@ -310,7 +311,24 @@ defmodule Apiary.MachineTypes do
 
   # The uses of one document, `default` the key of the instance's default type, nil for
   # none: each entry with the type it runs on, and the document alone with the type it
-  # picks as its default when no entry runs on that type.
+  # picks as its default when no entry runs on that type. Each process of a
+  # `qory.process/v2` document counts as a document, with its `machine`, else the
+  # document's.
+  defp uses_in(place, %{"processes" => processes} = document, default)
+       when is_list(processes) do
+    for process <- processes,
+        use <-
+          uses_in(
+            place,
+            %{
+              "machine" => process["machine"] || document["machine"],
+              "stages" => process["stages"]
+            },
+            default
+          ),
+        do: use
+  end
+
   defp uses_in(place, %{} = document, default) do
     document_type = picked(document["machine"])
     inherited = document_type || default
@@ -336,19 +354,30 @@ defmodule Apiary.MachineTypes do
 
   @doc """
   uses_key?/2 is whether the process document `document` has the key `key` as its
-  `machine` or as a workflow entry's.
+  `machine`, a process's or a workflow entry's.
   """
   @spec uses_key?(term, String.t()) :: boolean
   def uses_key?(%{} = document, key) when is_binary(key),
-    do: document["machine"] == key or Enum.any?(entries(document), &(&1["machine"] == key))
+    do:
+      Enum.any?(
+        [document | Processes.processes(document)] ++ entries(document),
+        &(&1["machine"] == key)
+      )
 
   def uses_key?(_document, _key), do: false
 
   @doc """
   rekey/3 is the process document `document` with the key `to` in each place that has the
-  key `from`: its `machine` and each workflow entry's, a loop's body included.
+  key `from`: its `machine`, each process's and each workflow entry's, a loop's body
+  included.
   """
   @spec rekey(map, String.t(), String.t()) :: map
+  def rekey(%{"processes" => processes} = document, from, to) when is_list(processes),
+    do: %{
+      key_replaced(document, from, to)
+      | "processes" => Enum.map(processes, &rekey(&1, from, to))
+    }
+
   def rekey(%{} = document, from, to) do
     case key_replaced(document, from, to) do
       %{"stages" => stages} = document when is_list(stages) ->
@@ -428,7 +457,8 @@ defmodule Apiary.MachineTypes do
           do:
             key
             |> Processes.machine_type_versions()
-            |> Enum.uniq_by(& &1.workspace_id)
+            |> Enum.map(& &1.workspace_id)
+            |> Enum.uniq()
             |> length(),
           else: 0
         ),
@@ -520,15 +550,13 @@ defmodule Apiary.MachineTypes do
   order.
   """
   @spec entries(map) :: [map]
-  def entries(%{"stages" => stages}) when is_list(stages) do
-    for %{} = stage <- stages,
+  def entries(%{} = document) do
+    for stage <- Processes.stages(document),
         entry <- List.wrap(stage["sequence"]),
         entry <- body(entry),
         is_map(entry),
         do: entry
   end
-
-  def entries(_document), do: []
 
   defp body(%{"loop" => %{"body" => body}}) when is_list(body), do: body
   defp body(entry), do: [entry]

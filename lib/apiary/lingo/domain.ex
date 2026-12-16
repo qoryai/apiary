@@ -22,6 +22,10 @@ defmodule Apiary.Lingo.Domain do
   (`c:type_settings/1`, `type_settings/2`), and lists every value they can have
   (`c:type_settings_values/0`).
 
+  A domain may name the icons of a change request's states (`c:change_icons/0`), as the
+  software domain names git icons; `change_icon/2` gives a state's icon and colour in a
+  workspace, from the general set where its domain names none.
+
   A domain is a workspace type, with a definition (`c:definition/0`,
   `Apiary.Lingo.Domain.Definition`). A workspace stores the key of its type's definition
   in `workspaces.type`, set when it is created, beside its domain.
@@ -45,6 +49,31 @@ defmodule Apiary.Lingo.Domain do
   # against yet.
   @compile {:no_warn_undefined, Map.values(@domains)}
 
+  # A change request's state: its icon where the domain names none (`c:change_icons/0`),
+  # and its colour in every domain, with the colour of the dot while its checks run. Each
+  # class is written whole, so Tailwind finds it here (`assets/css/app.css` reads
+  # `lib/apiary/lingo`). Conflicts and running checks are amber in `caution`: `warning`
+  # is under 3:1 on the light theme's page.
+  @change_icons %{
+    open: "hero-ellipsis-horizontal-circle-micro",
+    handed_over: "hero-paper-airplane-micro",
+    conflicts: "hero-exclamation-triangle-micro",
+    failing: "hero-x-mark-micro",
+    behind: "hero-backward-micro",
+    accepted: "hero-check-circle-micro",
+    closed: "hero-x-circle-micro"
+  }
+  @change_colours %{
+    open: "text-faint",
+    handed_over: "text-success",
+    conflicts: "text-caution",
+    failing: "text-error",
+    behind: "text-muted",
+    accepted: "text-accepted",
+    closed: "text-error",
+    running: "text-caution"
+  }
+
   @typedoc "An address as a run's labels name it: its system and its path in that system."
   @type address :: %{system: String.t(), path: String.t()}
 
@@ -58,6 +87,15 @@ defmodule Apiary.Lingo.Domain do
           system: String.t() | nil,
           path: String.t() | nil
         }
+
+  @typedoc """
+  A state of a change request, as its icon shows it: `open`, not handed over for review
+  yet; `handed_over`, open and handed over for review; `conflicts`, it has conflicts with
+  its base; `failing`, its checks fail; `behind`, it is behind its base; `accepted`; or
+  `closed` without being accepted.
+  """
+  @type change_state ::
+          :open | :handed_over | :conflicts | :failing | :behind | :accepted | :closed
 
   @typedoc "Run variables: each variable's name, with its value."
   @type variables :: %{required(String.t()) => String.t()}
@@ -97,7 +135,14 @@ defmodule Apiary.Lingo.Domain do
   # are those its target's runs also read (`Apiary.Targets.further_repositories/1`).
   @callback paths_label() :: String.t()
 
-  @optional_callbacks paths_label: 0
+  @doc """
+  The icon of each state of a change request (`t:change_state/0`), every state named: a
+  name `<.icon>` draws, such as `lucide-git-merge`. A domain without it shows the general
+  set (`change_icon/2`).
+  """
+  @callback change_icons() :: %{change_state => String.t()}
+
+  @optional_callbacks paths_label: 0, change_icons: 0
 
   @doc """
   The domain's name: what a workspace of the domain stores, and the GNU `@modifier` of its
@@ -178,6 +223,33 @@ defmodule Apiary.Lingo.Domain do
   repository's run does: the line of a cancel of such a run lists what it pushed.
   """
   @callback pushes?() :: boolean
+
+  @doc """
+  The place that a run of the subject whose public id is `subject_id` writes, in a
+  collection: `kind`, what sort of place it is, and `ref`, the place inside the
+  collection, which Qory Apiary passes on and never reads. The run documents have it as
+  `write_place`.
+  """
+  @callback write_place(subject_id :: String.t()) :: %{kind: String.t(), ref: String.t()}
+
+  @doc """
+  The paths that a run may write to write the place `ref`: what the run's push credential
+  allows. The paths a run may write come from here alone.
+  """
+  @callback write_paths(ref :: String.t()) :: [String.t()]
+
+  @doc """
+  The place that a run whose `write_place` has the ref `ref` writes for a change request
+  of its list with the folder name `name`, where it does not write the change request's
+  write path: a place that `c:write_paths/1` gives the paths of.
+  """
+  @callback fallback_place(ref :: String.t(), name :: String.t()) :: String.t()
+
+  @doc """
+  The start of every place that `c:write_place/1` gives. A change request whose write path
+  starts with it is never pushed: a run's place is not a change request's.
+  """
+  @callback write_place_prefix() :: String.t()
 
   @doc """
   The word for a target in the English texts that a stage stores about why a run stopped:
@@ -298,6 +370,27 @@ defmodule Apiary.Lingo.Domain do
       do: domain.paths_label()
   end
 
+  @doc """
+  The icon and the colour class of a change request's state in the workspace: the icon
+  that `c:change_icons/0` of its domain names, or the general set's for a domain without
+  it, with the state's colour, which is the same in every domain. `:running`, while its
+  checks run, has no icon: the page draws a dot in its colour, in every domain.
+  """
+  @spec change_icon(%Workspace{} | nil, change_state | :running) ::
+          {String.t() | nil, String.t()}
+  def change_icon(_workspace, :running), do: {nil, @change_colours.running}
+
+  def change_icon(workspace, state) when is_map_key(@change_icons, state) do
+    domain = for_workspace(workspace)
+
+    icons =
+      if Code.ensure_loaded?(domain) and function_exported?(domain, :change_icons, 0),
+        do: domain.change_icons(),
+        else: @change_icons
+
+    {Map.fetch!(icons, state), Map.fetch!(@change_colours, state)}
+  end
+
   @doc "Whether a work item of the workspace needs a target: `c:target_required?/0` of its domain."
   @spec target_required?(%Workspace{} | nil) :: boolean
   def target_required?(workspace), do: for_workspace(workspace).target_required?()
@@ -346,6 +439,33 @@ defmodule Apiary.Lingo.Domain do
   @doc "Whether a run of the workspace that writes pushes: `c:pushes?/0` of its domain."
   @spec pushes?(%Workspace{} | nil) :: boolean
   def pushes?(workspace), do: for_workspace(workspace).pushes?()
+
+  @doc """
+  The place that a run of the subject `subject_id` in the workspace writes in the
+  collection `collection`: `c:write_place/1` of its domain, with the collection.
+  """
+  @spec write_place(%Workspace{} | nil, String.t(), String.t()) ::
+          %{collection: String.t(), kind: String.t(), ref: String.t()}
+  def write_place(workspace, subject_id, collection)
+      when is_binary(subject_id) and is_binary(collection),
+      do: Map.put(for_workspace(workspace).write_place(subject_id), :collection, collection)
+
+  @doc "The paths a run of the workspace may write for the place `ref`: `c:write_paths/1`."
+  @spec write_paths(%Workspace{} | nil, String.t()) :: [String.t()]
+  def write_paths(workspace, ref) when is_binary(ref),
+    do: for_workspace(workspace).write_paths(ref)
+
+  @doc """
+  The place for a change request `name` of a run whose place has the ref `ref` in the
+  workspace: `c:fallback_place/2` of its domain.
+  """
+  @spec fallback_place(%Workspace{} | nil, String.t(), String.t()) :: String.t()
+  def fallback_place(workspace, ref, name) when is_binary(ref) and is_binary(name),
+    do: for_workspace(workspace).fallback_place(ref, name)
+
+  @doc "The start of every run's place in the workspace: `c:write_place_prefix/0`."
+  @spec write_place_prefix(%Workspace{} | nil) :: String.t()
+  def write_place_prefix(workspace), do: for_workspace(workspace).write_place_prefix()
 
   @doc "The word for a target in the workspace: `c:target_noun/0` of its domain."
   @spec target_noun(%Workspace{} | nil) :: String.t()

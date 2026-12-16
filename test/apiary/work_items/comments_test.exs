@@ -60,7 +60,7 @@ defmodule Apiary.WorkItems.CommentsTest do
       assert %Comment{body: "Two items at €12.45\nare enough."} =
                Repo.get_by!(Comment, public_id: comment.public_id)
 
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
       assert DateTime.compare(work_item.updated_at, ctx.work_item.updated_at) == :gt
     end
 
@@ -261,7 +261,7 @@ defmodule Apiary.WorkItems.CommentsTest do
 
     test "its entry names the comment and its author, never the text, and the work item stays as it was",
          ctx do
-      updated_at = Repo.get!(WorkItem, ctx.work_item.id).updated_at
+      updated_at = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)).updated_at
       subscribe!(ctx.scope)
       {:ok, _deleted} = WorkItems.delete_comment(ctx.scope, ctx.comment.public_id)
 
@@ -274,7 +274,7 @@ defmodule Apiary.WorkItems.CommentsTest do
              }
 
       refute inspect(Map.from_struct(entry)) =~ "Wrong work item"
-      assert Repo.get!(WorkItem, ctx.work_item.id).updated_at == updated_at
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)).updated_at == updated_at
 
       public_id = ctx.work_item.public_id
       assert_receive {:work_items_changed, [^public_id]}

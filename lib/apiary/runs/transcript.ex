@@ -376,8 +376,10 @@ defmodule Apiary.Runs.Transcript do
   resumes nothing, because a runtime cannot resume another runtime's transcript: the
   continuation, such as one that takes a fallback on another runtime, starts a new
   session and continues from the commits the paused run pushed (`POST pushed-commits`,
-  docs/contract/run-api.md). A paused run with no `paused_session`, whose sessions sent
-  no paused `dev.qory.session.exited`, resumes its last chunk of any session.
+  docs/contract/run-api.md). So does the continuation of a run that paused in a session of
+  a run of a process that starts besides at take in (`source: :list`). A paused run with
+  no `paused_session`, whose sessions sent no paused `dev.qory.session.exited`, resumes
+  its last chunk of any session.
   """
   @spec resume_at_claim(map, String.t() | nil) :: map | nil
   def resume_at_claim(%DispatchRun{continues_id: paused_id} = continuation, runtime)
@@ -387,6 +389,7 @@ defmodule Apiary.Runs.Transcript do
          # (`Apiary.Runs.Fold`). That is the session that paused, because Forager pauses
          # only the last session of a run.
          true <- is_binary(paused.runtime) and paused.runtime == runtime,
+         false <- Apiary.Stages.list_session?(paused, paused.paused_session),
          %{session_id: session_id, path: path} <- last(paused.id, paused.paused_session),
          true <- resumable_path?(path, session_id),
          {:ok, _file} <- check(paused.id, path) do

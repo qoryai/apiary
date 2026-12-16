@@ -96,8 +96,9 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
 
     Repo.query!(
       "INSERT INTO run_pushed_commits (id, organisation_id, workspace_id, run_id, sequence, " <>
-        "system, path, commit, at, collection) " <>
-        "VALUES (gen_random_uuid(), $1, $2, $3, 1, 'code.example.com', 'acme/app', $4, now(), 'R_1')",
+        "system, path, commit, at, collection, write_path) " <>
+        "VALUES (gen_random_uuid(), $1, $2, $3, 1, 'code.example.com', 'acme/app', $4, now(), " <>
+        "'R_1', 'qory/wi_8kx2mq4vt9a3b7c1')",
       Enum.map([scope.organisation.id, scope.workspace.id, run.id], &Ecto.UUID.dump!/1) ++
         [String.duplicate("a", 40)]
     )
@@ -174,7 +175,7 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
              Repo.get!(Item, item.id)
 
     assert %WorkItem{target_system: nil, target_path: nil, target_collection_external_ref: nil} =
-             Repo.get!(WorkItem, work_item.id)
+             Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
     assert %Grant{state: :ended, ended_reason: :adapter_reported, ended_at: %DateTime{}} =
              Repo.get!(Grant, older.id)

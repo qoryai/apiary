@@ -608,6 +608,10 @@ defmodule Apiary.Audit do
           organisations: %{Ecto.UUID.t() => String.t()},
           collections: %{Ecto.UUID.t() => String.t()},
           item_nouns: %{Ecto.UUID.t() => %{one: String.t(), other: String.t()}},
+          change_nouns: %{Ecto.UUID.t() => %{one: String.t(), other: String.t()}},
+          source_change_nouns: %{
+            Ecto.UUID.t() => %{one: String.t(), other: String.t()} | nil
+          },
           collection_nouns: %{Ecto.UUID.t() => %{one: String.t(), other: String.t()}},
           connection_collection_nouns: %{String.t() => %{one: String.t(), other: String.t()}}
         }
@@ -633,7 +637,12 @@ defmodule Apiary.Audit do
   # that turned a Backlog on or off (`collection.set_backlog`), what its sources call its
   # items, where they name it (Apiary.Adapters.target_item_nouns/2); for the work item of
   # each take in (`work_item.take_in`), what its source calls its items, where it names
-  # them (Apiary.WorkItems.item_nouns/2); for the collection of each entry about a
+  # them (Apiary.WorkItems.item_nouns/2), and, for one taken in from a change request,
+  # what it calls that (Apiary.WorkItems.source_change_nouns/2, `source_change_nouns`,
+  # nil where it has no word for one); for the work item of each change request handed
+  # over for review or no longer (`change_request.hand_over`), what its integration calls
+  # its change request, where it has a word for it (Apiary.WorkItems.change_nouns/2,
+  # `change_nouns`); for the collection of each entry about a
   # collection, what the source behind the connection its `details` name by public id
   # (`connection_id`) calls its items and its collections, where it names them
   # (`collection_nouns`), even once the collection is gone; and for each entry that
@@ -688,6 +697,15 @@ defmodule Apiary.Audit do
       ids.(
         &[
           if(&1.subject_kind == "work_item" and &1.action == "work_item.take_in",
+            do: &1.subject_id
+          )
+        ]
+      )
+
+    handed_over =
+      ids.(
+        &[
+          if(&1.subject_kind == "work_item" and &1.action == "change_request.hand_over",
             do: &1.subject_id
           )
         ]
@@ -798,6 +816,8 @@ defmodule Apiary.Audit do
         Apiary.Adapters.target_item_nouns(organisation_id, backlog_targets)
         |> Map.merge(Apiary.WorkItems.item_nouns(organisation_id, taken_in))
         |> Map.merge(source_nouns(sources, nouns, :item)),
+      change_nouns: Apiary.WorkItems.change_nouns(organisation_id, handed_over),
+      source_change_nouns: Apiary.WorkItems.source_change_nouns(organisation_id, taken_in),
       collection_nouns: source_nouns(sources, nouns, :collection),
       connection_collection_nouns: source_nouns(Map.new(assigning, &{&1, &1}), nouns, :collection)
     }

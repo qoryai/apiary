@@ -30,11 +30,14 @@
       ],
       "workflows": {
         "hello": {
+          "name": "Hello",
           "access": "write",
           "plan": "build-plan",
           "tier": "thinking"
         },
-        "review": {}
+        "review": {
+          "name": "Review"
+        }
       }
     }
   },

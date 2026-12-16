@@ -22,23 +22,22 @@
 # - its fixtures/ folder, to test/fixtures/integration-contract/: the description
 #   fixtures, accepted, refused under invalid/, refused by a reader under
 #   refused-by-reader/, and the documents that only a closed copy of a schema refuses
-#   under closed/; and under adapter/ the fixtures of each request, answer and report
-#   of the adapter contract.
+#   under closed/; under adapter/ the fixtures of each request, answer and report
+#   of the adapter contract; and under key-match/ the shared table of key match cases.
 #
 # description.schema.json, definitions.schema.json, changes.schema.json (which
 # Apiary.Adapters.ChangeRequest checks an entry against), changes-submitted.schema.json
 # and changes-failed.schema.json (which Apiary.Adapters.ChangeReport checks a report
-# against) and work-item-events.schema.json (the body of an adapter's work item events)
-# are copied to priv/contract/integration/ too, and the data descriptions of
-# model providers, descriptions/*.json at the repository's root, to
-# priv/contract/integration/descriptions/.
+# against), work-item-events.schema.json (the body of an adapter's work item events) and
+# changes-seen.schema.json (the body of POST /v1/changes-seen) are copied to
+# priv/contract/integration/ too, and the data descriptions of model providers,
+# descriptions/*.json at the repository's root, to priv/contract/integration/descriptions/.
 #
 # priv/contract/integration/ has no `.contract-ref`: this file covers it. The run
 # contract and the run contract's documents.schema.json in lib/apiary/stacks/ are copied
-# from this commit too. The provisioner contract is copied from f00e38ad, whose files are
-# the same as at this commit. The explore and diagnostics contracts are copied from other
-# integrations commits. See `.contract-ref` in test/fixtures/contract/<contract>/v1/ and
-# lib/apiary/stacks/.
+# from this commit too, and so are the provisioner and diagnostics contracts. The explore
+# contract is copied from another integrations commit. See `.contract-ref` in
+# test/fixtures/contract/<contract>/v1/ and lib/apiary/stacks/.
 #
 # Qory Apiary checks the bounds of a description: the 256 KiB of a fetched
 # description.json when it is fetched, and every bound, those 256 KiB included, in
@@ -46,4 +45,4 @@
 # description's value from the body of the start-up. The schema checks the shape of each
 # `links` entry. Qory Apiary does not check that each system is listed once or that the
 # host of a template is its system, which integrations' `contracts.CheckLinks` checks.
-25f0a6aed2fa6c9766c1d0c28555bc2ae7e2ab52
+850c9b80e45d084e75cb8a9bb822b8236554e143

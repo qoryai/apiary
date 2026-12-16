@@ -1,0 +1,58 @@
+{
+  "session": 2,
+  "state": "succeeded",
+  "reason": null,
+  "change_requests": [
+    {
+      "name": "folder-1"
+    },
+    {
+      "name": "folder-2"
+    },
+    {
+      "name": "folder-3"
+    },
+    {
+      "name": "folder-4"
+    },
+    {
+      "name": "folder-5"
+    },
+    {
+      "name": "folder-6"
+    },
+    {
+      "name": "folder-7"
+    },
+    {
+      "name": "folder-8"
+    },
+    {
+      "name": "folder-9"
+    },
+    {
+      "name": "folder-10"
+    },
+    {
+      "name": "folder-11"
+    },
+    {
+      "name": "folder-12"
+    },
+    {
+      "name": "folder-13"
+    },
+    {
+      "name": "folder-14"
+    },
+    {
+      "name": "folder-15"
+    },
+    {
+      "name": "folder-16"
+    },
+    {
+      "name": "folder-17"
+    }
+  ]
+}

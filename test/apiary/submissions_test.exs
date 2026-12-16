@@ -485,22 +485,19 @@ defmodule Apiary.SubmissionsTest do
           ]
         )
 
-      {1, _rows} =
-        Repo.update_all(from(w in Apiary.WorkItems.WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [
-            stage_id: @build,
-            stage_state: :running,
-            stage_entry: 0,
-            stage_round: 1
-          ]
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+        stage_id: @build,
+        stage_state: :running,
+        stage_entry: 0,
+        stage_round: 1
+      )
 
       {1, _rows} =
         Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^id),
           set: [workflow: "plan-the-build", plan_type: "release-plan"]
         )
 
-      ctx = %{ctx | work_item: Repo.reload!(ctx.work_item)}
+      ctx = %{ctx | work_item: Apiary.Stages.at_row(Repo.reload!(ctx.work_item))}
       run = Repo.get!(DispatchRun, id)
       {:ok, :ok} = Repo.transact(fn -> {:ok, Apiary.Stages.claim_sessions!(run, %{})} end)
 

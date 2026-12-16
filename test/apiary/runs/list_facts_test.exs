@@ -202,6 +202,16 @@ defmodule Apiary.Runs.ListFactsTest do
     end
 
     @tag needs: [:observability, :factory, :workflow_model]
+    test "in a v2 file, the start of the first stage of the taken-in process is the take in's",
+         %{scope: scope, user: user} do
+      work_item = Apiary.StagesFixtures.taken_in_fixture(scope)
+      Apiary.StagesFixtures.fix_process_fixture(scope.workspace)
+      [queued] = queued_of(work_item)
+
+      assert facts(scope, run_of!(scope, queued)).started_by == {:taken_in, user.id}
+    end
+
+    @tag needs: [:observability, :factory, :workflow_model]
     test "a later stage's first run, attempt 1 where the first stage queued none, is the process's",
          %{scope: scope} do
       # The first stage's one entry runs only on a member's new feedback, and the stage

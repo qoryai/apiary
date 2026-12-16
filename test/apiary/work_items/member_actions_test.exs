@@ -82,7 +82,7 @@ defmodule Apiary.WorkItems.MemberActionsTest do
   # its questions and the confirmations kept.
   defp written(work_item),
     do: {
-      Repo.get!(WorkItem, work_item.id),
+      Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)),
       kinds(work_item),
       runs(work_item),
       Repo.aggregate(from(e in Entry, where: e.subject_id == ^work_item.id), :count),
@@ -92,7 +92,7 @@ defmodule Apiary.WorkItems.MemberActionsTest do
 
   # The questions of the newest version of the work item's questions, nil for none.
   defp questions(work_item) do
-    case Questions.newest(Repo.get!(WorkItem, work_item.id)) do
+    case Questions.newest(Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))) do
       {_version, document} -> document["questions"]
       nil -> nil
     end
@@ -215,7 +215,9 @@ defmodule Apiary.WorkItems.MemberActionsTest do
       answers = %{"1" => %{"option" => "", "custom" => "Neither: the saved one."}}
       assert {:ok, _} = WorkItems.answer(ctx.scope, ctx.work_item, 1, answers)
 
-      {version, _document} = Questions.newest(Repo.get!(WorkItem, ctx.work_item.id))
+      {version, _document} =
+        Questions.newest(Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)))
+
       [file] = version.files
 
       bytes =
@@ -308,7 +310,9 @@ defmodule Apiary.WorkItems.MemberActionsTest do
                [{1, 1, :ended}, {1, 2, :ended}, {1, 3, :ended}, {1, 4, :waiting}]
 
       assert %DispatchRun{of: 4} = Repo.one!(from r in DispatchRun, where: r.attempt == 4)
-      assert %WorkItem{state: :exploring} = Repo.get!(WorkItem, ctx.work_item.id)
+
+      assert %WorkItem{state: :exploring} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
     end
 
     test "the next run reads the answers from the questions, not from its input", ctx do
@@ -316,7 +320,7 @@ defmodule Apiary.WorkItems.MemberActionsTest do
       {:ok, _} = WorkItems.answer(ctx.scope, ctx.work_item, 1, %{"1" => "The small one."})
       second = Repo.one!(from r in DispatchRun, where: r.attempt == 2)
 
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
       {:ok, inputs} = Inputs.explore(work_item, second, run(work_item))
       inputs = inputs |> Jason.encode!() |> Jason.decode!()
 
@@ -512,7 +516,9 @@ defmodule Apiary.WorkItems.MemberActionsTest do
 
     test "a question that is no longer open is refused by its id", ctx do
       asked_with_options!(ctx.work_item)
-      {_version, document} = Questions.newest(Repo.get!(WorkItem, ctx.work_item.id))
+
+      {_version, document} =
+        Questions.newest(Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)))
 
       {:ok, document} =
         Questions.answer(document, [{"q2", nil, "Earlier."}], "Someone", DateTime.utc_now())
@@ -750,17 +756,26 @@ defmodule Apiary.WorkItems.MemberActionsTest do
       {:ok, work_item} = WorkItems.take_in(ctx.scope, ticket.public_id)
 
       work_item =
-        WorkItem |> Repo.get!(work_item.id) |> Apiary.StagesFixtures.end_run!(understood_result())
+        WorkItem
+        |> Repo.get!(work_item.id)
+        |> Apiary.Stages.at_row()
+        |> Apiary.StagesFixtures.end_run!(understood_result())
 
       decide!(%{ctx | work_item: work_item})
-      {:ok, closed} = WorkItems.close(ctx.scope, Repo.get!(WorkItem, work_item.id))
+
+      {:ok, closed} =
+        WorkItems.close(ctx.scope, Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)))
 
       {:ok, _again} =
         WorkItems.take_in_again(ctx.scope, ticket.public_id, %{owner_id: ctx.scope.user.id})
 
       # Take in 2's first run gives a proposal; q1 is take in 1's decision.
-      Apiary.StagesFixtures.end_run!(Repo.get!(WorkItem, closed.id), understood_result())
-      work_item = Repo.get!(WorkItem, closed.id)
+      Apiary.StagesFixtures.end_run!(
+        Apiary.Stages.at_row(Repo.get!(WorkItem, closed.id)),
+        understood_result()
+      )
+
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, closed.id))
       assert %{take_in: 2, status: :confirm} = WorkItems.explore(ctx.scope, work_item)
       before = written(work_item)
 

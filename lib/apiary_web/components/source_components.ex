@@ -73,6 +73,23 @@ defmodule ApiaryWeb.SourceComponents do
     do: pgettext("source collection, when its adapter names none", "collections")
 
   @doc false
+  # change_request/1 is the word for one change request of a work item, from `noun`, the
+  # words its destination's integration declares (`Apiary.Adapters.change_noun/2`,
+  # `%{one:, other:}`), or change request where it declares none (nil). It is lower case,
+  # and a sentence binds it as data, `%{noun}`, with no "a" or "an" before it.
+  @spec change_request(%{one: String.t(), other: String.t()} | nil) :: String.t()
+  def change_request(%{one: one}) when is_binary(one), do: one
+
+  def change_request(nil),
+    do: pgettext("change request, when its integration names none", "change request")
+
+  @doc false
+  # change_request_label/1 is `change_request/1` with its first letter in upper case: the
+  # link of a change request that has no ref.
+  @spec change_request_label(%{one: String.t(), other: String.t()} | nil) :: String.t()
+  def change_request_label(noun), do: noun |> change_request() |> upcase_first()
+
+  @doc false
   # collection/2 is the words for one collection of any of the sources whose words for
   # their collections are `nouns`, a list of what `collection_noun/1` gives, collection
   # for an empty one: each source's word once, in the list's order, joined with "or"

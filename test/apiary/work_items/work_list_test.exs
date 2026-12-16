@@ -6,6 +6,7 @@ defmodule Apiary.WorkItems.WorkListTest do
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
+  import Apiary.DeliveryFixtures, only: [seen_change_request_fixture: 2]
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
 
@@ -46,8 +47,8 @@ defmodule Apiary.WorkItems.WorkListTest do
   defp item!(scope, attrs \\ %{}), do: work_item_fixture(scope, attrs)
 
   defp set!(work_item, fields) do
-    {1, _} = Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: fields)
-    Repo.get!(WorkItem, work_item.id)
+    :ok = Apiary.StagesFixtures.update_work_item!(work_item.id, fields)
+    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   defp ids(page), do: Enum.map(page.rows, & &1.id)
@@ -61,7 +62,7 @@ defmodule Apiary.WorkItems.WorkListTest do
       closed = item!(scope) |> set!(state: :closed, closed_at: now, closed_by_id: nil)
       undone = item!(scope)
       {:ok, _undone} = WorkItems.undo(scope, undone)
-      %{open: open, closed: closed, undone: Repo.get!(WorkItem, undone.id)}
+      %{open: open, closed: closed, undone: Apiary.Stages.at_row(Repo.get!(WorkItem, undone.id))}
     end
 
     test "hold the live, and the closed and undone work items, with every count", ctx do
@@ -98,6 +99,7 @@ defmodule Apiary.WorkItems.WorkListTest do
                number: ctx.open.number,
                title: ctx.open.title,
                key: "#12",
+               change_request: nil,
                repository: "acme/shop",
                integration: adapter.name,
                test: false,
@@ -106,6 +108,7 @@ defmodule Apiary.WorkItems.WorkListTest do
                status: :queued,
                attempt: nil,
                of: nil,
+               start_run: nil,
                stage_id: ctx.open.stage_id,
                owner_id: ctx.scope.user.id,
                taken_in_at: ctx.open.taken_in_at,
@@ -140,6 +143,29 @@ defmodule Apiary.WorkItems.WorkListTest do
       assert ids(list(ctx.scope, search: "##{ctx.price.number}")) == [ctx.price.public_id]
       assert ids(list(ctx.scope, search: "key-b")) == [ctx.price.public_id]
       assert length(list(ctx.scope, search: "KEY-").rows) == 2
+    end
+
+    test "finds one taken in from a change request by its ref", %{scope: scope} do
+      connection = ticket_connection_fixture(scope)
+      source_collection_fixture(scope, connection, %{external_ref: "R_shop"})
+
+      source =
+        source_work_item_fixture(
+          scope,
+          seen_change_request_fixture(scope.organisation.id,
+            adapter_id: connection.adapter_id,
+            collection: "R_shop",
+            external_ref: "!xyz"
+          )
+        )
+
+      for search <- ["!XYZ", "#{source.number}"],
+          do: assert(ids(list(scope, search: search)) == [source.public_id])
+
+      assert [%{key: "!xyz", change_request: %{ref: "!xyz", state: :open}}] =
+               list(scope, search: "!xyz").rows
+
+      assert [%{key: "KEY-A", change_request: nil}] = list(scope, search: "KEY-A").rows
     end
 
     test "takes %, _ and \\ as they are", ctx do
@@ -443,7 +469,7 @@ defmodule Apiary.WorkItems.WorkListTest do
       })
     end
 
-    Repo.get!(WorkItem, work_item.id)
+    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   defp statuses(page), do: Map.new(page.rows, &{&1.id, &1.status})

@@ -39,7 +39,9 @@ defmodule Apiary.Dispatches.SettleTest do
 
   defp queue_run!(%{dispatch_run: %DispatchRun{id: id}}), do: Repo.get!(DispatchRun, id)
   defp run!(%{run: %Run{id: id}}), do: Repo.get!(Run, id)
-  defp work_item!(%{dispatch_run: %DispatchRun{work_item_id: id}}), do: Repo.get!(WorkItem, id)
+
+  defp work_item!(%{dispatch_run: %DispatchRun{work_item_id: id}}),
+    do: Apiary.Stages.at_row(Repo.get!(WorkItem, id))
 
   # What the row holds: the outcome, and `result`, which no writer writes.
   defp stored(handed) do
@@ -660,8 +662,8 @@ defmodule Apiary.Dispatches.SettleTest do
       unreadable!(handed)
       id = handed.dispatch_run.id
 
-      Repo.update_all(from(w in WorkItem, where: w.id == ^handed.dispatch_run.work_item_id),
-        set: [stage_state: :waiting_answers]
+      Apiary.StagesFixtures.place_row!(handed.dispatch_run.work_item_id,
+        stage_state: :waiting_answers
       )
 
       log =

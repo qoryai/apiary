@@ -9,7 +9,8 @@ defmodule ApiaryWeb.WorkspaceTypeLive do
   **The Qory template**, `qory.software`: with the feature `workflow_model`, the stages a
   new workspace starts with, the newest version of its default process
   (`Apiary.Processes.TypeTemplates.newest/1`), fill the window on the view-only canvas
-  (`StagesLive.Canvas.canvas/1`, in a `.q-canvas-fill` box), whose cards open nothing.
+  (`StagesLive.Canvas.canvas/1`, in a `.q-canvas-fill` box), whose cards open nothing,
+  and with a `qory.process/v2` process, one lane per process, read only.
   Beside it, a side panel has the template's name, its summary, "How it works" with its
   description (`Apiary.Processes.type_texts/1`, a blank line between paragraphs),
   "Stages" with one line on where they change after, with the feature `factory` the
@@ -26,7 +27,8 @@ defmodule ApiaryWeb.WorkspaceTypeLive do
   **A template of a harness repository**, with the key `<prefix>.<module>`, split at its
   first dot, as a module's name may have dots: the page reads the repository outside its
   process and shows "Reading harnesses…" meanwhile. It then shows the same page from the
-  template's `process`, its name, summary and description, with the harness line,
+  template's `process`, its name,
+  summary and description, with the harness line,
   "Harness: <repository>, stack <stack>", where the Qory page has it. For a shared harness
   that runs hide, the line is "Harness: shared harness, stack <stack>". A read that fails
   shows its reason and a link to New workspace; a module that gave no template opens New

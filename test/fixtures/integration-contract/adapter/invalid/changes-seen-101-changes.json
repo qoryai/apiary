@@ -1,0 +1,1724 @@
+{
+  "version": 1,
+  "time": "2026-12-08T09:00:00Z",
+  "collection_ref": "R_1001",
+  "changes": [
+    {
+      "ref": "1",
+      "url": "https://code.example.com/acme/shop/pull/1",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "2",
+      "url": "https://code.example.com/acme/shop/pull/2",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "3",
+      "url": "https://code.example.com/acme/shop/pull/3",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "4",
+      "url": "https://code.example.com/acme/shop/pull/4",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "5",
+      "url": "https://code.example.com/acme/shop/pull/5",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "6",
+      "url": "https://code.example.com/acme/shop/pull/6",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "7",
+      "url": "https://code.example.com/acme/shop/pull/7",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "8",
+      "url": "https://code.example.com/acme/shop/pull/8",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "9",
+      "url": "https://code.example.com/acme/shop/pull/9",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "10",
+      "url": "https://code.example.com/acme/shop/pull/10",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "11",
+      "url": "https://code.example.com/acme/shop/pull/11",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "12",
+      "url": "https://code.example.com/acme/shop/pull/12",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "13",
+      "url": "https://code.example.com/acme/shop/pull/13",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "14",
+      "url": "https://code.example.com/acme/shop/pull/14",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "15",
+      "url": "https://code.example.com/acme/shop/pull/15",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "16",
+      "url": "https://code.example.com/acme/shop/pull/16",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "17",
+      "url": "https://code.example.com/acme/shop/pull/17",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "18",
+      "url": "https://code.example.com/acme/shop/pull/18",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "19",
+      "url": "https://code.example.com/acme/shop/pull/19",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "20",
+      "url": "https://code.example.com/acme/shop/pull/20",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "21",
+      "url": "https://code.example.com/acme/shop/pull/21",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "22",
+      "url": "https://code.example.com/acme/shop/pull/22",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "23",
+      "url": "https://code.example.com/acme/shop/pull/23",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "24",
+      "url": "https://code.example.com/acme/shop/pull/24",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "25",
+      "url": "https://code.example.com/acme/shop/pull/25",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "26",
+      "url": "https://code.example.com/acme/shop/pull/26",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "27",
+      "url": "https://code.example.com/acme/shop/pull/27",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "28",
+      "url": "https://code.example.com/acme/shop/pull/28",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "29",
+      "url": "https://code.example.com/acme/shop/pull/29",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "30",
+      "url": "https://code.example.com/acme/shop/pull/30",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "31",
+      "url": "https://code.example.com/acme/shop/pull/31",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "32",
+      "url": "https://code.example.com/acme/shop/pull/32",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "33",
+      "url": "https://code.example.com/acme/shop/pull/33",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "#34",
+      "url": "https://code.example.com/acme/shop/pull/34",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "#35",
+      "url": "https://code.example.com/acme/shop/pull/35",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "#36",
+      "url": "https://code.example.com/acme/shop/pull/36",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "37",
+      "url": "https://code.example.com/acme/shop/pull/37",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "38",
+      "url": "https://code.example.com/acme/shop/pull/38",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "39",
+      "url": "https://code.example.com/acme/shop/pull/39",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "40",
+      "url": "https://code.example.com/acme/shop/pull/40",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "41",
+      "url": "https://code.example.com/acme/shop/pull/41",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "42",
+      "url": "https://code.example.com/acme/shop/pull/42",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "43",
+      "url": "https://code.example.com/acme/shop/pull/43",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "44",
+      "url": "https://code.example.com/acme/shop/pull/44",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "45",
+      "url": "https://code.example.com/acme/shop/pull/45",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "46",
+      "url": "https://code.example.com/acme/shop/pull/46",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "47",
+      "url": "https://code.example.com/acme/shop/pull/47",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "48",
+      "url": "https://code.example.com/acme/shop/pull/48",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "49",
+      "url": "https://code.example.com/acme/shop/pull/49",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "50",
+      "url": "https://code.example.com/acme/shop/pull/50",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "51",
+      "url": "https://code.example.com/acme/shop/pull/51",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "52",
+      "url": "https://code.example.com/acme/shop/pull/52",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "53",
+      "url": "https://code.example.com/acme/shop/pull/53",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "54",
+      "url": "https://code.example.com/acme/shop/pull/54",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "55",
+      "url": "https://code.example.com/acme/shop/pull/55",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "56",
+      "url": "https://code.example.com/acme/shop/pull/56",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "57",
+      "url": "https://code.example.com/acme/shop/pull/57",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "58",
+      "url": "https://code.example.com/acme/shop/pull/58",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "59",
+      "url": "https://code.example.com/acme/shop/pull/59",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "60",
+      "url": "https://code.example.com/acme/shop/pull/60",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "61",
+      "url": "https://code.example.com/acme/shop/pull/61",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "62",
+      "url": "https://code.example.com/acme/shop/pull/62",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "63",
+      "url": "https://code.example.com/acme/shop/pull/63",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "64",
+      "url": "https://code.example.com/acme/shop/pull/64",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "65",
+      "url": "https://code.example.com/acme/shop/pull/65",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "66",
+      "url": "https://code.example.com/acme/shop/pull/66",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "67",
+      "url": "https://code.example.com/acme/shop/pull/67",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "68",
+      "url": "https://code.example.com/acme/shop/pull/68",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "69",
+      "url": "https://code.example.com/acme/shop/pull/69",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "70",
+      "url": "https://code.example.com/acme/shop/pull/70",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "71",
+      "url": "https://code.example.com/acme/shop/pull/71",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "72",
+      "url": "https://code.example.com/acme/shop/pull/72",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "73",
+      "url": "https://code.example.com/acme/shop/pull/73",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "74",
+      "url": "https://code.example.com/acme/shop/pull/74",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "75",
+      "url": "https://code.example.com/acme/shop/pull/75",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "76",
+      "url": "https://code.example.com/acme/shop/pull/76",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "77",
+      "url": "https://code.example.com/acme/shop/pull/77",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "78",
+      "url": "https://code.example.com/acme/shop/pull/78",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "79",
+      "url": "https://code.example.com/acme/shop/pull/79",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "80",
+      "url": "https://code.example.com/acme/shop/pull/80",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "81",
+      "url": "https://code.example.com/acme/shop/pull/81",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "82",
+      "url": "https://code.example.com/acme/shop/pull/82",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "83",
+      "url": "https://code.example.com/acme/shop/pull/83",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "84",
+      "url": "https://code.example.com/acme/shop/pull/84",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "85",
+      "url": "https://code.example.com/acme/shop/pull/85",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "86",
+      "url": "https://code.example.com/acme/shop/pull/86",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "87",
+      "url": "https://code.example.com/acme/shop/pull/87",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "88",
+      "url": "https://code.example.com/acme/shop/pull/88",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "89",
+      "url": "https://code.example.com/acme/shop/pull/89",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "90",
+      "url": "https://code.example.com/acme/shop/pull/90",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "91",
+      "url": "https://code.example.com/acme/shop/pull/91",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "92",
+      "url": "https://code.example.com/acme/shop/pull/92",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "93",
+      "url": "https://code.example.com/acme/shop/pull/93",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "94",
+      "url": "https://code.example.com/acme/shop/pull/94",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "95",
+      "url": "https://code.example.com/acme/shop/pull/95",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "96",
+      "url": "https://code.example.com/acme/shop/pull/96",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "97",
+      "url": "https://code.example.com/acme/shop/pull/97",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "98",
+      "url": "https://code.example.com/acme/shop/pull/98",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "99",
+      "url": "https://code.example.com/acme/shop/pull/99",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "100",
+      "url": "https://code.example.com/acme/shop/pull/100",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    },
+    {
+      "ref": "101",
+      "url": "https://code.example.com/acme/shop/pull/101",
+      "change_kind": "pull-request",
+      "title": "Delivery date on the order page",
+      "links": [
+        "https://code.example.com/acme/shop/issues/12"
+      ],
+      "urls": [
+        "https://tracker.example.com/browse/SHOP-12"
+      ],
+      "texts": [
+        "shop-12-delivery-date",
+        "Show the delivery date on the order page",
+        "Add a test for the delivery date"
+      ]
+    }
+  ]
+}

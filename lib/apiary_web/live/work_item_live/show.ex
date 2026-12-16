@@ -95,6 +95,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Accept as it is, Move back and Check again open it only where the stage runner finds
   # that they start a run (`Apiary.Stages.starts_in/4`), and act at once otherwise.
   #
+  # **Change requests** are in Details, where a member links one by its address and removes
+  # a link (`ApiaryWeb.WorkItemLive.ChangeLinks`).
+  #
   # **People's comments** (`ApiaryWeb.WorkItemLive.Comments`) are in the Thread, in the
   # order they were written among its events, with the composer under it for a reader
   # who may comment; their count (`Apiary.WorkItems.count_comments/2`) is beside the
@@ -132,14 +135,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   import ApiaryWeb.WorkItemComponents
 
-  alias Apiary.{Access, AccessKeys, Artifacts, Edition, Findings, Gateways, Processes, Runs}
+  alias Apiary.{Access, AccessKeys, Artifacts, ChangeRequests, Edition, Findings, Gateways}
+  alias Apiary.{Processes, Runs}
   alias Apiary.{Stages, Submissions, WorkItems, WorkspaceSetup}
+  alias Apiary.ChangeRequests.Links
   alias Apiary.Runs.Run
   alias Apiary.Stages.NoteCriteria
-  alias Apiary.WorkItems.{ExploreView, Proposal}
+  alias Apiary.WorkItems.{ExploreView, Group, Proposal}
 
   alias ApiaryWeb.{
     ArtifactComponents,
+    ChangeRequestComponents,
     HarnessComponents,
     RunPaths,
     SettingsComponents,
@@ -148,11 +154,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   }
 
   alias ApiaryWeb.UserAuth
+  alias ApiaryWeb.WorkItemLive.ChangeLinks
   alias ApiaryWeb.WorkItemLive.{Comments, Executions, GateChanges, StageComponents, StageTab}
   alias ApiaryWeb.WorkItemLive.VerifyTab
   alias ApiaryWeb.WorkItemLive.{View, Workflow}
 
   @comment_events Comments.events() -- ["cancel_question"]
+  @link_events ChangeLinks.events()
   # As on the run's page (`ApiaryWeb.RunLive.Show`).
   @quiet_tick_ms 5_000
 
@@ -168,7 +176,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     {:at_gate, :confirm}
   ]
 
-  @actions ~w(undo ask_close close explore_again answer_draft answer confirm reply page_draft open_fold open_frame)
+  @actions ~w(undo ask_close close explore_again answer_draft answer confirm reply page_draft open_fold open_frame comment_round named_round side_start)
   # The statuses where no run runs, so the page shows Reply and its form page
   # (`can_review?/3`).
   # The statuses of a run that gave no result: Run Explore again follows.
@@ -239,16 +247,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             }
             can_close={@can.close}
             can_act={@can.act}
-            stage_status={head_status(@flow, @item, @no_pool, @no_fit)}
+            starts={@side_starts}
+            processes={@processes}
+            seen={@flow && @flow.stage && @flow.stage.id}
+            stage_status={
+              if @start,
+                do: start_status(@item, @no_pool),
+                else: head_status(@flow, @item, @no_pool, @no_fit)
+            }
           >
-            <:track :if={@flow}>
-              <StageComponents.process_track id="work-item-head-stages" page={@flow} />
+            <:track :if={@flow || @start}>
+              <StageComponents.process_track id="work-item-head-stages" page={@flow || @start} />
             </:track>
           </.work_item_header>
           <.uninstalled_notice
             :if={@source.uninstalled}
             integration={@source.integration}
             at={@source.uninstalled_at}
+            ticket={!@item.from_change_request}
             item_noun={@source.item_noun}
             now={@now}
           />
@@ -289,8 +305,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             pick={@stage_pick}
             note_draft={@note_draft}
           />
+          <StageComponents.start_card
+            :if={@start}
+            start={@start}
+            run={@start.run}
+            status={status(@item)}
+            error={@start_error}
+          />
           <.step_card
-            :if={step_card?(@flow, @item)}
+            :if={!@start && step_card?(@flow, @item)}
             work_item={@item}
             plain={confirming?(assigns)}
             integration={@source.integration}
@@ -324,13 +347,29 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           <.work_item_details
             work_item={@item}
             ticket={@source.ticket}
+            change_request={@source.change_request}
             integration={@source.integration}
             uninstalled={@source.uninstalled}
             item_noun={@source.item_noun}
             collection_noun={@source.collection_noun}
+            change_requests={@change_requests}
+            change_noun={@source.change_noun}
+            change_links={
+              %{
+                may_act: @can.link_change,
+                linkable: @change_linkable,
+                open: @change_link,
+                unlinked: @change_unlinked,
+                focus: @change_focus
+              }
+            }
+            workspace={@current_scope.workspace}
             queued={queued_run(@flow, @item)}
             fold={@view.review_comments != []}
             now={@now}
+            group={@group}
+            members={@members}
+            add_path={@add_member_path}
           />
           <.review_comments
             :if={@view.review_comments != []}
@@ -390,14 +429,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             current={@tab}
             ticket_path={tab_path(@current_scope, @number, :ticket)}
             explore_path={tab_path(@current_scope, @number, :explore)}
-            stages={stage_tabs(@current_scope, @number, @flow)}
-            executions_path={@flow && tab_path(@current_scope, @number, :executions)}
+            stages={if @start, do: [], else: stage_tabs(@current_scope, @number, @flow)}
+            executions_path={(@flow || @start) && tab_path(@current_scope, @number, :executions)}
             questions_path={asked?(@questions) && tab_path(@current_scope, @number, :questions)}
             open_questions={Enum.count(@questions, &(&1.state == :open))}
             thread_path={tab_path(@current_scope, @number, :thread)}
             comment_count={@comment_count}
             item_noun={@source.item_noun}
             ticket={!@item.test}
+          />
+          <.source_tab
+            :if={@tab == :ticket and @source.change_request != nil}
+            work_item={@item}
+            change_request={@source.change_request}
+            text={@source_text}
+            integration={@source.integration}
+            workspace={@current_scope.workspace}
+            item_noun={@source.item_noun}
+            now={@now}
           />
           <.ticket_tab
             :if={@tab == :ticket and @source.ticket != nil}
@@ -611,7 +660,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           </.stage_tab>
           <Executions.executions_tab
             :if={@tab == :executions and @executions != nil}
-            flow={@flow}
+            flow={@flow || @start}
             view={@executions}
           />
           <.questions_tab
@@ -648,10 +697,26 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 deleting={@deleting_comment}
                 now={@now}
               />
+              <Comments.outside_line
+                :if={event.kind == :outside_comment}
+                entry={event}
+                person={&View.person(@people, &1)}
+                offer={@comment_offer}
+                named_offers={@named_offers}
+                scope={@current_scope}
+                integration={@source.integration}
+                seen={stage_id_now(@flow)}
+                number={@number}
+                run_path={&run_page(@current_scope, &1)}
+                workflow_names={@comment_workflows}
+                now={@now}
+              />
               <.thread_event
-                :if={event.kind != :comment}
+                :if={event.kind not in [:comment, :outside_comment]}
                 id={"work-item-thread-ev-#{i}"}
                 integration={@source.integration}
+                change_request={@source.change_request}
+                workspace={@current_scope.workspace}
                 now={@now}
                 {event}
               />
@@ -736,6 +801,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         {:ok,
          socket
          |> Comments.mount()
+         |> ChangeLinks.mount()
          |> assign(
            row: row,
            work_item: row,
@@ -745,6 +811,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            asking: nil,
            all_comments: false,
            comment_count: 0,
+           comment_offer: nil,
+           named_offers: %{},
+           comment_workflows: %{},
+           side_starts: [],
+           processes: [],
            answers: %{},
            comment: "",
            track: nil,
@@ -764,6 +835,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            can_review: false,
            cancel: nil,
            flow: nil,
+           start: nil,
+           start_error: nil,
            executions: nil,
            gate_recorded: [],
            gate_note: [],
@@ -852,14 +925,21 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
+  # A work item in no stage at the start of its take in has no Explore.
+  defp addressed(%{assigns: %{live_action: :explore, start: %{}}} = socket, _params),
+    do: push_patch(socket, to: tab_path(scope(socket), socket.assigns.number, :open))
+
   defp addressed(%{assigns: %{live_action: :questions, questions: questions}} = socket, _params) do
     if asked?(questions),
       do: socket,
       else: push_patch(socket, to: tab_path(scope(socket), socket.assigns.number, :open))
   end
 
-  defp addressed(%{assigns: %{live_action: :executions, flow: nil}} = socket, _params),
-    do: push_patch(socket, to: tab_path(scope(socket), socket.assigns.number, :open))
+  defp addressed(
+         %{assigns: %{live_action: :executions, flow: nil, start: nil}} = socket,
+         _params
+       ),
+       do: push_patch(socket, to: tab_path(scope(socket), socket.assigns.number, :open))
 
   defp addressed(%{assigns: %{live_action: :stage, flow: flow, tab: tab}} = socket, _params) do
     if flow && StageTab.tab(flow, tab),
@@ -994,6 +1074,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp home(%{test: true}, _status, nil), do: :explore
   defp home(%{test: true}, _status, flow), do: StageTab.current(flow) || :thread
 
+  # A work item taken in from a change request with no stage is not at Explore.
+  defp home(%{source_change_request_id: id}, _status, nil) when is_binary(id), do: :ticket
+
   defp home(_row, status, %{} = flow) do
     if status in [:closed, :undone], do: :ticket, else: StageTab.current(flow) || :ticket
   end
@@ -1005,6 +1088,25 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   ## What a reader does
 
   @impl true
+  # Start at, on a work item whose start run ended with no stage picked
+  # (`Apiary.Stages.start_at/3`). A refusal writes nothing, and says why
+  # (`ApiaryWeb.WorkItemComponents.send_error/1`): under the card's Start at, or, where
+  # the page read again has no such card, as the page's error. The store out of reach
+  # keeps the page as it is; a work item that changed is read again; changed access reads
+  # the scope again.
+  def handle_event("start_at", %{"start" => %{"stage" => stage_id}}, socket)
+      when is_binary(stage_id) do
+    case Apiary.Stages.start_at(scope(socket), socket.assigns.row, stage_id) do
+      {:ok, _work_item} ->
+        {:noreply, socket |> assign(:start_error, nil) |> load()}
+
+      {:error, reason} ->
+        {:noreply, start_refused(socket, reason)}
+    end
+  end
+
+  def handle_event("start_at", _params, socket), do: {:noreply, socket}
+
   # Cancel of a question: of Request changes' form, a comment's delete, or Close work
   # item…. The hint under the page's boxes is read again for the form closed: none at the
   # gate, the escalation card's while escalated (`note_locked_from/5`).
@@ -1027,12 +1129,27 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     {:noreply, socket} = Comments.handle_event(event, params, socket)
 
     if socket.assigns.deleting_comment,
-      do: {:noreply, socket |> assign(:asking, nil) |> keep_running()},
+      do: {:noreply, socket |> assign(asking: nil, change_link: nil) |> keep_running()},
       else: {:noreply, socket}
   end
 
   def handle_event(event, params, socket) when event in @comment_events,
     do: Comments.handle_event(event, params, socket)
+
+  # Link a change request's form and Remove link's confirmation, once open, close the
+  # page's other questions, as a comment's delete question does.
+  def handle_event(event, params, socket) when event in @link_events do
+    case ChangeLinks.handle_event(event, params, socket) do
+      {:open, socket} ->
+        {:noreply, socket |> assign(asking: nil, deleting_comment: nil) |> keep_running()}
+
+      {:ok, socket} ->
+        {:noreply, socket}
+
+      {:read, socket} ->
+        {:noreply, refresh(socket)}
+    end
+  end
 
   def handle_event(event, %{"number" => _number} = params, socket) when event in @actions,
     do: action(event, params, socket, :ask)
@@ -1146,7 +1263,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         {:noreply,
          socket
          |> update(:cancel, &%{&1 | confirm: id, write: write})
-         |> assign(asking: nil, deleting_comment: nil)}
+         |> assign(asking: nil, deleting_comment: nil, change_link: nil)}
 
       nil ->
         {:noreply, load(socket)}
@@ -1378,7 +1495,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The dialog a click of `event` opens before it acts, or nil where the click starts no
   # run. Run Explore again and the stage card's Run another round start one on every
-  # click, and Explore's Run another round where it sends something (`round_sends?/3`).
+  # click, and Explore's Run another round where it sends something (`round_sends?/3`),
+  # but for a question of a process that starts besides at take in whose answer starts
+  # none (`no_run?/3`).
   # Confirm, Approve, Request changes, Accept as it is, Move back and Check again start
   # one where the stage they enter or run again starts a run, as the stage runner finds
   # it at the click (`Apiary.Stages.starts_in/4`): a stage with no workflow starts none. A
@@ -1393,7 +1512,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp spend("answer", params, socket) do
-    if round_sends?(socket, drafted(params), comment_of(params)) do
+    noted = comment_of(params) != nil
+
+    if round_sends?(socket, drafted(params), comment_of(params)) and
+         not no_run?(socket, :next_run, noted) do
       # The questions form names the stage that waits, on its button and in its dialog.
       {title, action} =
         if questions_form?(socket) do
@@ -1408,7 +1530,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       SpendDialog.ask("answer", params,
         title: title,
         action: action,
-        line: run_line(socket, :next_run, comment_of(params) != nil),
+        line: run_line(socket, :next_run, noted),
         return_to: round_button(socket)
       )
     end
@@ -1422,6 +1544,69 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         action: gettext("Confirm"),
         return_to: approve_button(socket.assigns)
       )
+    end
+  end
+
+  # Run another round on a comment from outside, where it starts a run
+  # (`Apiary.Stages.comment_starts/1`): the escalation card's dialog, with the comment as
+  # its note, so it has no note field. A click on a stage the work item has left opens
+  # none, as at the stage card: the act shows the notice.
+  defp spend("comment_round", %{"fact" => fact} = params, socket) when is_binary(fact) do
+    seen = text(params["seen"])
+
+    with true <- seen == current_stage(socket) and Stages.at_stage?(socket.assigns.row, seen),
+         {:run, _workflow, _stage} = run <- Stages.comment_starts(socket.assigns.row) do
+      SpendDialog.ask("comment_round", params,
+        title: gettext("Run another round?"),
+        action: gettext("Run another round"),
+        line: workflow_line(socket, run),
+        return_to: "work-item-thread-oc-#{fact}-round"
+      )
+    else
+      _none -> nil
+    end
+  end
+
+  # A start of a process from the header's More, where it queues a run
+  # (`Apiary.Stages.member_start_queues?/1`); while a run of the work item goes on, the
+  # click opens none, and the start joins its process's run or gets its own. A click on a
+  # stage the work item has left, or on an entry the page does not offer, opens none: the
+  # act refreshes the page.
+  defp spend("side_start", %{"entry" => entry} = params, socket) when is_binary(entry) do
+    with true <- text(params["seen"]) == current_stage(socket),
+         %{name: name, open: nil} <- Enum.find(socket.assigns.side_starts, &(&1.id == entry)),
+         true <- Stages.member_start_queues?(socket.assigns.row) do
+      SpendDialog.ask("side_start", params,
+        title: gettext("Run %{process}?", process: name),
+        action: gettext("Run %{process}", process: name),
+        line: nil,
+        return_to: "work-item-head-more-button"
+      )
+    else
+      _none -> nil
+    end
+  end
+
+  # Start a run on a comment of a change request linked to the work item, where the page
+  # offers it (`named_offers/3`): the run of its entry, as the line of a process that
+  # starts besides at take in. A click on a stage the work item has left opens none: the
+  # act shows the notice.
+  defp spend("named_round", %{"fact" => fact} = params, socket) when is_binary(fact) do
+    seen = text(params["seen"])
+
+    with true <- seen == current_stage(socket) and Stages.at_stage?(socket.assigns.row, seen),
+         {:ok, workflow} <- socket.assigns.named_offers[fact],
+         %{comment: %{change: %{line: line, noun: noun}}} <- outside_entry(socket, fact) do
+      ref = ChangeRequestComponents.ref(line.ref, noun)
+
+      SpendDialog.ask("named_round", params,
+        title: gettext("Start a run on %{ref}?", ref: ref),
+        action: gettext("Start a run on %{ref}", ref: ref),
+        line: workflow_line(socket, {:run, workflow, nil}),
+        return_to: "work-item-thread-oc-#{fact}-start"
+      )
+    else
+      _none -> nil
     end
   end
 
@@ -1528,16 +1713,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           locked_from: run_locked_from(socket.assigns.flow, run)
         ]
 
-    SpendDialog.ask(
-      "stage_resolve",
-      params,
-      [
-        title: gettext("Run another round?"),
-        action: gettext("Run another round"),
-        line: run_line(socket, :another_round),
-        return_to: "work-item-stage-escalation-another"
-      ] ++ noted
-    )
+    if not no_run?(socket, :another_round, note(params) != nil) do
+      SpendDialog.ask(
+        "stage_resolve",
+        params,
+        [
+          title: gettext("Run another round?"),
+          action: gettext("Run another round"),
+          line: run_line(socket, :another_round),
+          return_to: "work-item-stage-escalation-another"
+        ] ++ noted
+      )
+    end
   end
 
   defp stage_spend("stage_resolve", %{"switch" => track} = params, socket)
@@ -1649,9 +1836,20 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # The line of a run of `workflow` in the stage named `stage`.
+  # The line of a run of `workflow` in the stage named `stage`, nil for a run of a process
+  # that starts besides at take in, at a gate.
+  defp workflow_line(socket, {:run, workflow, nil}),
+    do: SpendDialog.process_line(workflow, page_names(socket))
+
   defp workflow_line(socket, {:run, workflow, stage}),
     do: SpendDialog.run_line({:workflow, workflow, stage}, scope(socket).workspace)
+
+  # Whether `act`, with a note or a comment for `noted`, answers a question of a run of a
+  # process that starts besides at take in and starts no run.
+  defp no_run?(socket, act, noted) do
+    row = socket.assigns.row
+    Stages.starts_in(row, act, noted) == :none and Stages.list_question?(row)
+  end
 
   # The line of a run of `workflow`; nil where the act starts no run, so the dialog shows
   # no line for it.
@@ -1740,7 +1938,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Close's question closes a comment's delete question and Cancel run's confirm: one red
   # confirmation at a time.
   defp act("ask_close", _params, socket),
-    do: {:noreply, socket |> assign(asking: :close, deleting_comment: nil) |> keep_running()}
+    do:
+      {:noreply,
+       socket
+       |> assign(asking: :close, deleting_comment: nil, change_link: nil)
+       |> keep_running()}
 
   defp act("undo", _params, socket),
     do: done(socket, WorkItems.undo(scope(socket), socket.assigns.row))
@@ -1814,6 +2016,73 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       _other ->
         {:noreply, socket}
     end
+  end
+
+  # Run another round on a comment from outside, for the stage the page showed (`seen`).
+  # A refusal reads the page again, whose box under the comment then says why, or shows
+  # where the comment went.
+  defp act("comment_round", %{"fact" => id} = params, socket) when is_binary(id) do
+    fresh(socket, params, fn socket, {_flow, stage_id} = seen ->
+      case WorkItems.round_on_comment(scope(socket), socket.assigns.row, id,
+             expect_stage: stage_id
+           ) do
+        {:ok, _work_item} ->
+          {:noreply, load(socket)}
+
+        {:error, :stage_changed} ->
+          socket = refresh(socket)
+
+          if socket.redirected,
+            do: {:noreply, socket},
+            else: {:noreply, assign(socket, :stage_notice, moved(seen, socket.assigns.flow))}
+
+        {:error, _refused} ->
+          {:noreply, refresh(socket)}
+      end
+    end)
+  end
+
+  # A start of a process from the header's More, for the stage the page showed
+  # (`seen`). A refusal reads the page again, whose menu then shows the entry's state.
+  defp act("side_start", %{"entry" => entry} = params, socket) when is_binary(entry) do
+    fresh(socket, params, fn socket, {_flow, stage_id} = seen ->
+      case Stages.member_start(scope(socket), socket.assigns.row, entry, expect_stage: stage_id) do
+        {:ok, _work_item} ->
+          {:noreply, load(socket)}
+
+        {:error, :stage_changed} ->
+          socket = refresh(socket)
+
+          if socket.redirected,
+            do: {:noreply, socket},
+            else: {:noreply, assign(socket, :stage_notice, moved(seen, socket.assigns.flow))}
+
+        {:error, _refused} ->
+          {:noreply, refresh(socket)}
+      end
+    end)
+  end
+
+  # Start a run on a comment of a change request linked to the work item, for the stage
+  # the page showed (`seen`). A refusal reads the page again, whose box under the comment
+  # then says why, or shows the click.
+  defp act("named_round", %{"fact" => id} = params, socket) when is_binary(id) do
+    fresh(socket, params, fn socket, {_flow, stage_id} = seen ->
+      case WorkItems.named_round(scope(socket), socket.assigns.row, id, expect_stage: stage_id) do
+        {:ok, _work_item} ->
+          {:noreply, load(socket)}
+
+        {:error, :stage_changed} ->
+          socket = refresh(socket)
+
+          if socket.redirected,
+            do: {:noreply, socket},
+            else: {:noreply, assign(socket, :stage_notice, moved(seen, socket.assigns.flow))}
+
+        {:error, _refused} ->
+          {:noreply, refresh(socket)}
+      end
+    end)
   end
 
   # A fold opened whose proposal the page has not read: an earlier run's in the fold of
@@ -2101,6 +2370,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           do: {:noreply, socket},
           else: {:noreply, assign(socket, :stage_notice, moved(seen, socket.assigns.flow))}
 
+      # A run goes on: the gate card read again says so, with the typed note kept.
+      {:error, {:run_active, _run}} ->
+        {:noreply, refresh(socket)}
+
       # A work item that ended has no stage card, so the page read again is the answer.
       {:error, reason} when reason in [:forbidden, :confirm_gate, :invalid, :not_live] ->
         {:noreply, socket |> assign(stage_asking: nil, stage_error: nil) |> refresh()}
@@ -2359,9 +2632,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp locked_from(_flow, _start), do: nil
 
   # `locked_from/2` for the run an act starts, as `Apiary.Stages.starts_in/4` reads it:
-  # by the name of the stage the run is in, which is one stage of the version.
+  # by the name of the stage the run is in, a stage of the process of the work item's
+  # stage (`Processes.process_of/2`), else of any process of the version.
   defp run_locked_from(flow, {:run, _workflow, name}) do
-    case Enum.find(flow.document["stages"] || [], &(&1["name"] == name)) do
+    stages =
+      (Processes.process_of(flow.document, flow.stage.id) || %{})["stages"] ||
+        Processes.stages(flow.document)
+
+    case Enum.find(stages, &(&1["name"] == name)) do
       %{"id" => id} -> locked_from(flow, id)
       nil -> nil
     end
@@ -2431,10 +2709,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The attempt of the run the page shows, which Confirm confirms (`confirm/2`); nil for
-  # none.
+  # none. A member's move names the latest run of the taken-in process, which a run of
+  # another process after it leaves as it is (`answer_attempt`).
   defp run_attempt(socket) do
-    case socket.assigns.item.run do
-      %{attempt: attempt} when is_integer(attempt) -> attempt
+    case socket.assigns.item do
+      %{answer_attempt: attempt} when is_integer(attempt) -> attempt
+      %{run: %{attempt: attempt}} when is_integer(attempt) -> attempt
       _none -> nil
     end
   end
@@ -2442,6 +2722,23 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # After an action: no question showing, and the work item read again; after a refusal,
   # with the scope read again first.
   # The track draft ends with the action, as the comment's does.
+  # Why Start at was refused (`handle_event/3`, "start_at").
+  defp start_refused(socket, :store_unavailable),
+    do: assign(socket, :start_error, send_error(:store_unavailable))
+
+  defp start_refused(socket, reason) do
+    {socket, words} =
+      if reason in [:forbidden, :not_found, :not_live],
+        do: {UserAuth.reload_scope(socket), send_error(reason)},
+        else: {socket, send_error(:stale)}
+
+    socket = load(socket)
+
+    if socket.assigns[:start],
+      do: assign(socket, :start_error, words),
+      else: put_flash(socket, :error, words)
+  end
+
   defp done(socket, {:error, _refused}),
     do: {:noreply, socket |> assign(asking: nil, track: nil) |> refresh()}
 
@@ -2900,7 +3197,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # and attempt of the latest run.
   defp form_of(%{assigns: assigns}) do
     {assigns[:questions_version], assigns[:row] && assigns.row.take_in,
-     get_in(assigns, [:item, :run, :attempt])}
+     get_in(assigns, [:item, :answer_attempt]) || get_in(assigns, [:item, :run, :attempt])}
   end
 
   ## Reads
@@ -2935,9 +3232,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
          row = with_version(row, scope),
          %{} = read <- WorkItems.explore(scope, row, now),
          explore = ExploreView.with_proposals(read, socket.assigns.texts),
-         %{} = source <- WorkItems.ticket(scope, row, comments) do
+         harness = harness(socket.assigns.harness, row.process_version),
+         %{} = source <- WorkItems.ticket(scope, row, comments, elem(harness, 1)) do
       names = Map.get(WorkItems.ticket_names(scope, [row]), row.id, %{})
       thread = if socket.assigns.tab == :thread, do: thread_entries(scope, row, now), else: []
+      seen = seen_mark(socket, scope, row)
       # Explore runs as before the workflow model: while the work item is at Explore,
       # the step card has Undo, the answers and Confirm, beside the stage card, or as the
       # stage's one card in the states of `@one_card`. Its Confirm approves Explore's gate
@@ -2946,7 +3245,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       # on), so the Confirm gate and the step card are Explore's.
       flow =
         if Workflow.on?(scope),
-          do: Workflow.page(scope, row, proposal: explore.status == :confirm)
+          do: Workflow.page(scope, row, proposal: explore.status == :confirm, seen: seen)
 
       {flow, reads} = with_drafts(flow, socket.assigns.stored_reads)
       {flow, reads} = with_criteria(flow, reads)
@@ -2956,12 +3255,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           %{
             flow
             | confirm_gate: flow.at_explore and explore.status == :confirm,
+              change_noun: source.change_noun,
               explore: flow.at_explore and explore.status in @explore_statuses,
               ended: explore.status in [:closed, :undone],
               tabs: StageTab.tabs(flow, every_run(explore))
           }
 
       page = View.page(scope, row, explore, thread, names)
+      offer = comment_offer(row, flow, thread)
+      named_offers = named_offers(row, flow, thread)
       confirmers = confirmers(scope, row, flow)
 
       waits_at_confirm =
@@ -3006,14 +3308,32 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       {live_criteria, reads} = live_criteria(flow, artifacts, reads)
       note_criteria = note_criteria(flow, live_criteria, socket.assigns.stage_pick)
       {gate_note, reads} = gate_note(row, flow, questions, artifacts, scope, reads)
+      can = can(scope, row, explore.status, flow)
+      change_requests = ChangeRequests.for_details(row)
+      group = Group.group_of(row)
 
-      assign(socket,
+      socket
+      |> ChangeLinks.still_open(change_requests, can.link_change)
+      |> assign(
         row: row,
-        harness: harness(socket.assigns.harness, row.process_version),
+        harness: harness,
         home: home(row, explore.status, flow, page.questions),
         now: now,
         page_title: gettext("Work item #%{number}", number: row.number),
         source: words(row, source),
+        change_requests: change_requests,
+        group: group && Map.put(group, :path, tab_path(scope, group.number, :open)),
+        members:
+          for(
+            member <- Group.members(row),
+            do: Map.put(member, :path, tab_path(scope, member.number, :open))
+          ),
+        add_member_path:
+          if(can.group and is_nil(group),
+            do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{row.number}/add-work-item"
+          ),
+        change_linkable:
+          can.link_change and change_requests == [] and Links.linkable?(row.workspace_id),
         backlog_off: backlog_off,
         again_path:
           if (explore.status in [:closed, :undone] and names[:ticket_id]) &&
@@ -3041,12 +3361,20 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         thread: page.thread |> thread_lines(waits_at_confirm, confirmers) |> staged(flow),
         people: page.people,
         comment_count: WorkItems.count_comments(scope, row),
+        comment_offer: offer,
+        named_offers: named_offers,
+        comment_workflows: comment_workflows(scope, offer, thread),
+        side_starts: side_starts(row, flow),
+        processes: processes(scope, row),
         can_comment: Comments.can_comment?(scope, row),
         deleting_comment: Comments.still_asking(socket.assigns.deleting_comment, thread),
-        can: can(scope, row, explore.status, flow),
+        can: can,
         cancel: cancel(scope, socket.assigns.cancel),
         flow: flow,
+        # A work item in no stage at the start of its take in (`Workflow.start/2`).
+        start: start(scope, flow, row, page.work_item),
         gate_recorded: gate_recorded(row, flow),
+        gate_seen: gate_seen(socket, scope, row, flow, seen),
         gate_note: gate_note,
         stored_reads: reads,
         live_criteria: live_criteria,
@@ -3073,6 +3401,25 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       _gone -> gone(socket)
     end
   end
+
+  # When the reader last saw the gate asking (`Apiary.Stages.gate_mark/2`), which the
+  # gate card lists the changes since: read when the gate starts asking and kept while it
+  # asks (`gate_seen/5`), so a refresh keeps them.
+  defp seen_mark(%{assigns: %{gate_seen: {mark}}}, _scope, _row), do: mark
+  defp seen_mark(_socket, _scope, %{stage_state: state}) when state != :at_gate, do: nil
+  defp seen_mark(_socket, scope, row), do: Stages.gate_mark(row, scope.user.id)
+
+  # `{mark}` while the gate asks on the stage card, nil while it does not, and at
+  # Explore's Confirm gate, whose card shows no changes. As it starts asking, the connected
+  # page marks that the reader sees it now (`Apiary.Stages.mark_gate/2`).
+  defp gate_seen(socket, scope, row, %{state: :at_gate, hold: nil, confirm_gate: false}, mark) do
+    with nil <- socket.assigns[:gate_seen] do
+      if connected?(socket), do: Stages.mark_gate(row, scope.user.id)
+      {mark}
+    end
+  end
+
+  defp gate_seen(_socket, _scope, _row, _flow, _mark), do: nil
 
   # The harness record of the version the work item is in, `{version_id, record}`
   # (`Processes.harness_template/1`): read once for each version, as a version that a
@@ -3126,15 +3473,51 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         view.stage != nil and StageTab.gate_passed?(assigns.flow, view.stage, assigns.row)
       )
 
-    socket |> assign(:view, view) |> framed() |> marked()
+    socket |> assign(:view, view) |> source_text() |> framed() |> marked()
+  end
+
+  # The text of the change request that the work item was taken in from, read only while
+  # its tab shows, as it can be long.
+  defp source_text(%{assigns: %{tab: :ticket, row: row}} = socket),
+    do: assign(socket, :source_text, WorkItems.source_text(scope(socket), row))
+
+  defp source_text(socket), do: assign(socket, :source_text, nil)
+
+  # A work item in no stage at the start of its take in (`Workflow.start/2`), with its
+  # start run as the page shows it, linked where the reader may read runs.
+  defp start(scope, nil, row, item) do
+    with true <- Workflow.on?(scope),
+         %{} = start <- Workflow.start(scope, row) do
+      Map.put(start, :run, start_run(scope, item[:run]))
+    else
+      _none -> nil
+    end
+  end
+
+  defp start(_scope, _flow, _row, _item), do: nil
+
+  defp start_run(_scope, nil), do: nil
+
+  defp start_run(scope, run) do
+    ctx = %{scope: scope, readable: RunPaths.readable(scope, [run.workspace_id])}
+    Map.put(run, :path, RunPaths.run_path(ctx, run))
   end
 
   # The Executions tab's canvas (`Executions.view/4`), read on each read of the page while
   # the tab shows; nil on any other tab. The canvas follows the view in its `data-view`,
   # which the page sends again only when the view changed, also after a reconnect. The
   # names of the members the gates list are read once, and again only when the gates
-  # list other members (`Executions.people_key/1`).
-  defp executions(%{assigns: %{tab: :executions, flow: %{} = flow} = assigns} = socket) do
+  # list other members (`Executions.people_key/1`). A work item at the start of its take
+  # in draws the stages of its process version, none reached yet (`Workflow.start/2`).
+  defp executions(%{assigns: %{tab: :executions, flow: nil, start: %{} = start}} = socket),
+    do: executions(socket, start)
+
+  defp executions(%{assigns: %{tab: :executions, flow: %{} = flow}} = socket),
+    do: executions(socket, flow)
+
+  defp executions(socket), do: assign(socket, :executions, nil)
+
+  defp executions(%{assigns: assigns} = socket, flow) do
     key = Executions.people_key(flow.document)
 
     people =
@@ -3147,8 +3530,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     |> assign(:executions_people, {key, people})
     |> assign(:executions, Executions.view(scope(socket), assigns.row, flow, people))
   end
-
-  defp executions(socket), do: assign(socket, :executions, nil)
 
   # The frames, each whose version is a change no person's approval lists yet
   # (`flow.changes`, `Workflow.page/2`) with `changed`, its mark for the reader
@@ -3882,11 +4263,96 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     }
   end
 
+  # Those of one taken in from a change request call it what its integration does.
+  defp words(%{source_change_request_id: id}, source) when is_binary(id),
+    do: %{source | item_noun: %{one: SourceComponents.change_request(source.source_noun)}}
+
   defp words(_row, source), do: source
 
-  # The Thread: what happened at Explore and people's comments, the one place the page
-  # reads them.
+  # The Thread: what happened at Explore, people's comments and the comments from outside,
+  # the one place the page reads them.
   defp thread_entries(scope, row, now), do: WorkItems.thread(scope, row, now)
+
+  # What Run another round on a comment from outside does now, for a reader who may decide
+  # at the stage (`Apiary.Stages.comment_offer/1`), read only where the Thread has a comment
+  # that a member may still act on; nil otherwise.
+  defp comment_offer(row, %{can_decide: true}, thread) do
+    if Enum.any?(
+         thread,
+         &match?(%{kind: :outside_comment, comment: %{open: true, went: nil, change: nil}}, &1)
+       ),
+       do: Apiary.Stages.comment_offer(row)
+  end
+
+  defp comment_offer(_row, _flow, _thread), do: nil
+
+  # What Start a run does now on each comment of a change request linked to the work item
+  # that a member may still click, by the comment's id, for a reader who may decide at the
+  # stage (`Apiary.Stages.named_offer/2`, read once for each change request); none for a
+  # change request that another work item's runs start for.
+  defp named_offers(row, %{can_decide: true}, thread) do
+    comments =
+      for %{kind: :outside_comment, comment: %{change: %{other: false} = change} = comment} <-
+            thread,
+          comment.open and is_nil(comment.named),
+          do: {comment.id, change.row}
+
+    offers =
+      comments
+      |> Enum.uniq_by(fn {_id, change_request} -> change_request.id end)
+      |> Map.new(fn {_id, change_request} ->
+        {change_request.id, Apiary.Stages.named_offer(row, change_request)}
+      end)
+
+    Map.new(comments, fn {id, change_request} -> {id, offers[change_request.id]} end)
+  end
+
+  defp named_offers(_row, _flow, _thread), do: %{}
+
+  # The Thread's entry of the comment from outside `id`, nil for none.
+  defp outside_entry(socket, id),
+    do:
+      Enum.find(
+        socket.assigns.thread,
+        &match?(%{kind: :outside_comment, comment: %{id: ^id}}, &1)
+      )
+
+  # The processes that a reader who may decide at the stage may start from the header's
+  # More (`Apiary.Stages.member_starts/1`), each `%{id:, name:, open:}`.
+  defp side_starts(row, %{can_decide: true}), do: Stages.member_starts(row)
+  defp side_starts(_row, _flow), do: []
+
+  # The work item's other processes that run, a line each in the header, under the
+  # workflow model (`Workflow.row_processes/2`).
+  defp processes(scope, row) do
+    if Workflow.on?(scope),
+      do: Map.get(Workflow.row_processes(scope, [row.public_id]), row.public_id, []),
+      else: []
+  end
+
+  # The name a person reads for each workflow that the boxes under the comments from
+  # outside name, read once for the page (`Apiary.Stages.workflow_name/2`).
+  defp comment_workflows(scope, offer, thread) do
+    offered = with {:ok, workflow} <- offer, do: workflow, else: (_none -> nil)
+
+    went =
+      for %{kind: :outside_comment, comment: %{went: {_kind, _run, workflow}}} <- thread,
+          do: workflow
+
+    names = Stages.workflow_names(scope.workspace)
+
+    for workflow <- Enum.uniq([offered | went]),
+        is_binary(workflow),
+        into: %{},
+        do: {workflow, Stages.workflow_name(names, workflow)}
+  end
+
+  # The page of the run `number` of the workspace, where the reader may read its runs
+  # (`ApiaryWeb.RunPaths`); nil otherwise.
+  defp run_page(scope, number) do
+    if Access.can?(scope, :"run.read", scope.workspace),
+      do: ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{number}"
+  end
 
   # What the reader may do here: undo, close, and act at the step it stands at. While the
   # stage runner holds an escalation, its card offers Run another round in place of the
@@ -3914,6 +4380,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp head_status(flow, item, nil, nil),
     do: flow |> StageComponents.head_status() |> head_run_link(flow, item[:run])
 
+  # A work item at the start of its take in has no Explore (`Workflow.start/2`).
+  defp start_status(_item, %{}), do: no_pool_status()
+  defp start_status(item, nil), do: StageComponents.start_status(status(item))
+
   # While the stage runs, the header's status links the run it is about, where that run
   # has a path: only Explore's runs do, at Explore (`Workflow.page/2`). The Work items list
   # uses the same words with no link, because its whole row is a link. Where that run is
@@ -3932,6 +4402,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp can(scope, row, status, flow) do
     live? = status not in [:closed, :undone]
+    links? = live? and Access.can?(scope, :"work_item.link_change", row)
 
     action =
       case status do
@@ -3945,6 +4416,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     %{
       undo: live? and Access.can?(scope, :"work_item.undo", row),
       close: live? and Access.can?(scope, :"work_item.close", row),
+      link_change: links? and not row.test,
+      group: links?,
       send:
         live? and (status in [:questions, :confirm] or later_gate?(flow)) and
           Access.can?(scope, :"work_item.review_comment", row),
@@ -4506,12 +4979,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # Whether a red confirmation is open on the page: Close work item's, Delete comment's on
-  # the Thread tab, or Cancel run's on the line of a run, which Explore's tab and a stage's
-  # tab show. Its red button is then the page's one filled button: every other button that
-  # would be filled is plain, and the fills come back when it closes.
+  # the Thread tab, Cancel run's on the line of a run, which Explore's tab and a stage's
+  # tab show, or Remove link's in Details; or the form of Link a change request there. Its
+  # red button, or the form's Link, is then the page's one filled button: every other
+  # button that would be filled is plain, and the fills come back when it closes.
   defp confirming?(%{asking: asking, can: can, tab: tab, deleting_comment: deleting} = assigns),
     do:
-      (asking == :close and can.close) or (tab == :thread and not is_nil(deleting)) or
+      (asking == :close and can.close) or assigns.change_link != nil or
+        (tab == :thread and not is_nil(deleting)) or
         ((tab == :explore or is_binary(tab)) and
            match?(%{confirm: id} when is_binary(id), assigns[:cancel]))
 

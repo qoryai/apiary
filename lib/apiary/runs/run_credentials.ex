@@ -42,11 +42,38 @@ defmodule Apiary.Runs.RunCredentials do
   #
   # `push_from/3` forms the run's push entry, `push-1`, from its work entry: the same
   # connection, adapter, resource and filled apply items, with purpose `:push` and access
-  # `:write`, and `"push_refs"` on each apply item, a list of one ref: `refs/heads/qory/`
-  # and the work item's public id (`wi_`...), the one branch Forager's push proxy lets the
-  # run push. Only a run whose access level is `write` has one: a `read` run and a
+  # `:write`, and `"push_refs"` on each apply item: the paths that the workspace type gives
+  # for the run's `write_place` (`Apiary.Lingo.Domain.write_paths/2`), in software the
+  # branch `refs/heads/qory/<the work item's public id>`, the one branch Forager's push
+  # proxy lets the run push. Only a run whose access level is `write` has one: a `read` run and a
   # `write-no-push` run have the work entry alone. Only Forager's push proxy gets the push
   # entry's value; the run's sessions get the work entry's.
+  #
+  # ## The entries of the change requests
+  #
+  # `change_request_entries/7` is what the change requests of a run
+  # (`Apiary.Dispatches.WritableChanges`) add to its entries, for that run alone. Where
+  # the run may push to them, each change request has the paths that the workspace type
+  # gives for two places: its `write_path`, and the place that qory pushes the work to when
+  # a push to `write_path` fails, which the type gives from the run's `write_place` ref and
+  # qory's name for the change request (`folder_name/1`,
+  # `Apiary.Lingo.Domain.fallback_place/3`): in software the ref, `-` and the name, and
+  # `refs/heads/` before each path. A grouped work item's place that starts as every run's
+  # place does has no fallback place: qory pushes there alone. Where it may not,
+  # they add no ref, and only the work entries that let the run check them out.
+  #
+  #   * A change request of the run's target has its refs on `push-1`, after the branch of
+  #     the work item: there is one push entry for a place, since the gateway refuses two.
+  #   * One of another collection gives the run that collection's work entry and push
+  #     entry, `work-2` and `push-2`, formed as `work-1` and `push-1` are, through that
+  #     collection's connection, the push entry with the refs of its change requests alone;
+  #     the work entry alone where the run may not push. A third collection would have
+  #     `work-3` and `push-3`.
+  #
+  # The run ends `change_request_unwritable` where a ref is one Forager does not take
+  # (`Apiary.Secrets.Sealing.push_refs?/1`), where the templates refuse the collection's
+  # path, or where the items of two work entries claim one host in a way the gateway
+  # refuses (`overlap?/1`).
   #
   # ## The harness entries
   #
@@ -71,8 +98,9 @@ defmodule Apiary.Runs.RunCredentials do
   # paths (`:overlap`), which the gateway refuses (`run-configuration.schema.json`). So,
   # without the adapters' paths, a run has one link per forge host.
   #
-  # The claim writes the entries with their run (`insert!/2`), once. `work/1`, `push/1` and
-  # `harness/1` read them back for the run's documents and its secrets request.
+  # The claim writes the entries with their run (`insert!/2`), once. `work/1`, `push/1`,
+  # `others/1` and `harness/1` read them back for the run's documents and its secrets
+  # request.
   #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
@@ -80,12 +108,13 @@ defmodule Apiary.Runs.RunCredentials do
   import Ecto.Query, only: [from: 2]
 
   alias Apiary.Adapters.{Collection, Connection}
-  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Dispatches.{DispatchRun, WritableChanges}
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Integrations.ApplyTemplates
   alias Apiary.Nodes.Node
   alias Apiary.Repo
   alias Apiary.Runs.{Run, RunCredential}
+  alias Apiary.Secrets.Sealing
   alias Apiary.Sources.Item
   alias Apiary.WorkItems.WorkItem
 
@@ -94,7 +123,6 @@ defmodule Apiary.Runs.RunCredentials do
   # The most paths of an item (`run-configuration.schema.json`, `credential_paths`).
   @max_paths 32
   @push_name "push-1"
-  @branch_prefix "refs/heads/qory/"
 
   @doc false
   # form_work/4 is the work entry of the run of the queue `dispatch_run`, whose work item
@@ -163,7 +191,8 @@ defmodule Apiary.Runs.RunCredentials do
       {collection, connection, adapter} ->
         with :ok <- branch(level, work_item),
              {:ok, apply} <- fill(adapter, path) do
-          {:ok, entry(dispatch_run, collection, connection, adapter, path, apply)}
+          place = {collection, connection, adapter}
+          {:ok, entry(dispatch_run, @work_name, place, path, apply)}
         end
     end
   end
@@ -277,13 +306,13 @@ defmodule Apiary.Runs.RunCredentials do
   defp order_by_age(query),
     do: from([c] in query, order_by: [asc: c.inserted_at, asc: c.id], limit: 1)
 
-  defp entry(dispatch_run, collection, connection, adapter, path, apply) do
+  defp entry(dispatch_run, name, {collection, connection, adapter}, path, apply) do
     %RunCredential{
       organisation_id: dispatch_run.organisation_id,
       workspace_id: dispatch_run.workspace_id,
       connection_id: connection.id,
       adapter_id: adapter.id,
-      name: @work_name,
+      name: name,
       purpose: :work,
       access: :read,
       resources: [
@@ -300,26 +329,176 @@ defmodule Apiary.Runs.RunCredentials do
 
   @doc false
   # push_from/3 is the push entry of a run whose work entry is `work` (`form_work/4`), whose
-  # access level is `level` and whose work item is `work_item`: `work`'s entry with the
-  # name `push-1`, purpose `:push`, access `:write` and, on each apply item, `"push_refs"`:
-  # the list of `refs/heads/qory/<the work item's public id>` alone. The adapter's call has
-  # no branch: Forager's push proxy refuses (403) a push to any other ref. Nil for every
-  # level but `:write`, for no work entry, and for a work item with no public id, which
-  # `form_work/4` ends `write_without_work_item` before.
-  @spec push_from(RunCredential.t() | nil, atom | nil, WorkItem.t() | nil) ::
+  # access level is `level` and which may write the paths `paths`, those of its
+  # `write_place` (`Apiary.Lingo.Domain.write_paths/2`): `work`'s entry with the name
+  # `push-1`, purpose `:push`, access `:write` and, on each apply item, `"push_refs"`:
+  # `paths`. The adapter's call has no branch: Forager's push proxy refuses (403) a push to
+  # any other ref. Nil for every level but `:write`, for no work entry, and for no paths, as
+  # for a run with no work item, which `form_work/4` ends `write_without_work_item` before.
+  @spec push_from(RunCredential.t() | nil, atom | nil, [String.t()] | nil) ::
           RunCredential.t() | nil
-  def push_from(%RunCredential{} = work, :write, %WorkItem{public_id: public_id})
-      when is_binary(public_id) do
+  def push_from(%RunCredential{} = work, :write, [_ | _] = paths),
+    do: push_entry(work, @push_name, paths)
+
+  def push_from(_work, _level, _paths), do: nil
+
+  # The push entry `name` of the work entry `work`, whose run may push the refs `refs`.
+  defp push_entry(%RunCredential{} = work, name, refs) do
     %RunCredential{
       work
-      | name: @push_name,
+      | name: name,
         purpose: :push,
         access: :write,
-        apply: Enum.map(work.apply, &Map.put(&1, "push_refs", [@branch_prefix <> public_id]))
+        apply: Enum.map(work.apply, &Map.put(&1, "push_refs", refs))
     }
   end
 
-  def push_from(_work, _level, _work_item), do: nil
+  @doc false
+  # change_request_entries/7 is the push entry of the run of the queue `dispatch_run`, its
+  # `push-1` (`push_from/3`, nil for none) with the refs of the change requests
+  # `changes` that are of the run's target, and the entries of those of other collections,
+  # `work-2` and `push-2` on (the moduledoc): `{:ok, push, others}`, not yet stored, or
+  # `{:end, :change_request_unwritable}`. `work` is the run's work entry. `push?` is
+  # whether the run may push to the change requests: false adds no ref and no push entry.
+  # `workspace` gives the paths of a place, and `place` is the run's `write_place`.
+  # A collection whose adapter declared no apply items has no entries, as a run's target
+  # then has none.
+  @spec change_request_entries(
+          DispatchRun.t(),
+          %Apiary.Organisations.Workspace{},
+          %{ref: String.t()} | nil,
+          RunCredential.t() | nil,
+          RunCredential.t() | nil,
+          [WritableChanges.change()],
+          boolean
+        ) ::
+          {:ok, RunCredential.t() | nil, [RunCredential.t()]}
+          | {:end, :change_request_unwritable}
+  def change_request_entries(%DispatchRun{}, _workspace, _place, _work, push, [], _push?),
+    do: {:ok, push, []}
+
+  def change_request_entries(dispatch_run, workspace, place, work, push, changes, push?) do
+    paths = &refs(&1, workspace, place)
+    {here, elsewhere} = Enum.split_with(changes, &(&1.place == :target))
+
+    push =
+      if push && push?,
+        do: push_entry(push, push.name, Enum.uniq(push_refs(push) ++ paths.(here))),
+        else: push
+
+    with {:ok, others} <- other_entries(dispatch_run, paths, elsewhere, push?),
+         true <- Enum.all?(List.wrap(push) ++ others, &pushable?/1),
+         works = for(%{purpose: :work} = entry <- List.wrap(work) ++ others, do: entry.apply),
+         false <- overlap?(works) do
+      {:ok, push, others}
+    else
+      _refused -> {:end, :change_request_unwritable}
+    end
+  end
+
+  # The entries of the change requests `changes`, one work entry for each collection, and
+  # one push entry where `push?`.
+  defp other_entries(dispatch_run, paths, changes, push?) do
+    changes
+    |> Enum.group_by(fn %{place: {collection, _connection, _adapter}} -> collection.id end)
+    |> Map.values()
+    |> Enum.with_index(2)
+    |> Enum.reduce_while({:ok, []}, fn {[%{place: place} | _] = changes, n}, {:ok, done} ->
+      {%Collection{target_path: path}, _connection, adapter} = place
+
+      case adapter.source_apply && ApplyTemplates.fill(adapter.source_apply, path) do
+        nil ->
+          {:cont, {:ok, done}}
+
+        {:ok, apply} ->
+          work = entry(dispatch_run, "work-#{n}", place, path, apply)
+
+          push =
+            if push?, do: [push_entry(work, "push-#{n}", Enum.uniq(paths.(changes)))]
+
+          {:cont, {:ok, done ++ [work | List.wrap(push)]}}
+
+        {:error, :path_refused} ->
+          {:halt, :path_refused}
+      end
+    end)
+  end
+
+  # The paths that a run whose `write_place` is `place` may write for the change requests
+  # `changes`, as the workspace type gives them (`Apiary.Lingo.Domain.write_paths/2`).
+  defp refs(changes, workspace, place) do
+    prefix = Apiary.Lingo.Domain.write_place_prefix(workspace)
+
+    Enum.flat_map(changes, fn change ->
+      fallback =
+        if place && not qory_place?(change, prefix),
+          do: [Apiary.Lingo.Domain.fallback_place(workspace, place.ref, folder_name(change))],
+          else: []
+
+      Enum.flat_map(
+        [change.write_path | fallback],
+        &Apiary.Lingo.Domain.write_paths(workspace, &1)
+      )
+    end)
+  end
+
+  # Whether `change` is a grouped work item's place that runs alone write: qory pushes
+  # nothing to a fallback for it.
+  defp qory_place?(%{why: :grouped, write_path: path}, prefix),
+    do: String.starts_with?(path, prefix)
+
+  defp qory_place?(_change, _prefix), do: false
+
+  # The refs of the push entry `push`, one list on each of its apply items.
+  defp push_refs(%RunCredential{apply: [%{"push_refs" => refs} | _items]}), do: refs
+
+  defp pushable?(%RunCredential{purpose: :push} = push), do: Sealing.push_refs?(push_refs(push))
+  defp pushable?(%RunCredential{}), do: true
+
+  # The longest name before its digits, as qory cuts it.
+  @name_slug 40
+
+  @doc false
+  # folder_name/1 is qory's name of the change request `change`, a map with its
+  # `collection` and its `ref`: the folder where the run works on it, and the end of the
+  # branch that qory pushes when a push to `write_path` fails. It is the two joined with
+  # `-`, in lower case, each run of other characters than a to z and 0 to 9 one `-`, none
+  # at the start, cut to 40 characters, none at the end; then `-` and the first 8
+  # hexadecimal digits of the SHA-256 of the two with a NUL between them; the digits alone
+  # where nothing is left of the two. Lower case is Go's `strings.ToLower`, one character
+  # for one (`ascii_lower/1`). A grouped work item's place with no ref has its
+  # `write_path` in the ref's stead, as qory names it.
+  @spec folder_name(%{
+          required(:collection) => String.t(),
+          required(:ref) => String.t() | nil,
+          optional(any) => any
+        }) :: String.t()
+  def folder_name(%{collection: collection, ref: nil, write_path: path}),
+    do: folder_name(%{collection: collection, ref: path})
+
+  def folder_name(%{collection: collection, ref: ref}) do
+    slug =
+      (collection <> "-" <> ref)
+      |> String.to_charlist()
+      |> Enum.map(&ascii_lower/1)
+      |> List.to_string()
+      |> String.replace(~r/[^a-z0-9]+/, "-")
+      |> String.trim_leading("-")
+      |> String.slice(0, @name_slug)
+      |> String.trim_trailing("-")
+
+    <<digits::binary-size(4), _rest::binary>> = :crypto.hash(:sha256, [collection, 0, ref])
+    digits = Base.encode16(digits, case: :lower)
+    if slug == "", do: digits, else: slug <> "-" <> digits
+  end
+
+  # A character in lower case as Go's simple case mapping has it, where that gives a to z:
+  # A to Z, the capital I with a dot above and the Kelvin sign. Any other character stays
+  # as it is, and the name keeps none of them.
+  defp ascii_lower(char) when char in ?A..?Z, do: char + 32
+  defp ascii_lower(0x0130), do: ?i
+  defp ascii_lower(0x212A), do: ?k
+  defp ascii_lower(char), do: char
 
   @doc false
   # form_harness/2 is the harness entries of the run of the queue `dispatch_run`, whose
@@ -604,15 +783,18 @@ defmodule Apiary.Runs.RunCredentials do
   # run_access/1 is the access level of the run of the queue `dispatch_run`: its harness
   # walk's. With the workflow model, the lower of the walk's and the stage entry's, and
   # for a run of a stage that shares one run, the highest level of the stage's entries,
-  # each no higher than its workflow resolves (`Apiary.Stages.run_access/2`). A harness
+  # each no higher than its workflow resolves (`Apiary.Stages.run_access/3`). A harness
   # that reads for every workflow keeps the run at `:read`, whatever its stage: a run with
   # no walk, and a run whose walk is the built-in harness of a test
   # work item (`Apiary.Harnesses.Builtin`), which reads only. The claim computes the level
   # once, for the run's documents and its work entry (`Apiary.Dispatches.Handover`), and
   # Cancel run reads it for a run the claim recorded no level for (`Apiary.Runs.Cancel`).
-  @spec run_access(DispatchRun.t()) :: :read | :write_no_push | :write
+  # `list` is the process that the claim kept for a run of a process that starts besides
+  # at take in, which has the walk's level; nil reads it now, for a caller that is no
+  # claim.
+  @spec run_access(DispatchRun.t(), [map] | nil) :: :read | :write_no_push | :write
 
-  def run_access(%DispatchRun{id: id} = dispatch_run) do
+  def run_access(%DispatchRun{id: id} = dispatch_run, list \\ nil) do
     walk =
       Repo.one(
         from h in RunHarness,
@@ -623,7 +805,7 @@ defmodule Apiary.Runs.RunCredentials do
     case walk do
       nil -> :read
       %{origin: :builtin} -> :read
-      %{level: level} -> Apiary.Stages.run_access(level, dispatch_run)
+      %{level: level} -> Apiary.Stages.run_access(level, dispatch_run, list)
     end
   end
 
@@ -633,7 +815,8 @@ defmodule Apiary.Runs.RunCredentials do
   # of the Forager contract (`name`, `purpose` `work`, `apply`, and `placeholders` where it
   # has some), the hosts of its apply items, each once, in their order, and the stored row
   # (`Apiary.Runs.RunCredential`), which the secrets request issues the entry's value
-  # from (`Apiary.Runs.WorkCredential`). Nil for none.
+  # from (`Apiary.Runs.WorkCredential`). Nil for none. The entries of the collections of
+  # its change requests are `others/1`'s.
   @spec work(map | nil) ::
           %{
             name: String.t(),
@@ -642,7 +825,7 @@ defmodule Apiary.Runs.RunCredentials do
             row: RunCredential.t()
           }
           | nil
-  def work(run), do: listed(run, :work)
+  def work(run), do: listed(run, @work_name)
 
   @doc false
   # push/1 is the push entry of `run`, as `work/1` is the work entry, with `purpose`
@@ -655,10 +838,34 @@ defmodule Apiary.Runs.RunCredentials do
             row: RunCredential.t()
           }
           | nil
-  def push(run), do: listed(run, :push)
+  def push(run), do: listed(run, @push_name)
 
-  defp listed(%{id: run_id}, purpose) when is_binary(run_id) do
-    query = from c in RunCredential, where: c.run_id == ^run_id and c.purpose == ^purpose
+  @doc false
+  # others/1 is the entries of `run` for the collections of its change requests that are
+  # not its target, as `work/1` is the work entry: the work entry and the push entry of
+  # each collection, `work-2`, `push-2`, in the order of their numbers; `[]` for none.
+  @spec others(map | nil) :: [
+          %{
+            name: String.t(),
+            entry: Jason.OrderedObject.t(),
+            hosts: [String.t()],
+            row: RunCredential.t()
+          }
+        ]
+  def others(%{id: run_id}) when is_binary(run_id) do
+    from(c in RunCredential,
+      where: c.run_id == ^run_id and c.purpose in [:work, :push],
+      where: c.name not in [@work_name, @push_name],
+      order_by: [asc: fragment("right(?, 1)", c.name), desc: c.name]
+    )
+    |> Repo.all()
+    |> Enum.map(&listed_row/1)
+  end
+
+  def others(_run), do: []
+
+  defp listed(%{id: run_id}, name) when is_binary(run_id) do
+    query = from c in RunCredential, where: c.run_id == ^run_id and c.name == ^name
 
     case Repo.one(query) do
       nil ->
@@ -669,7 +876,7 @@ defmodule Apiary.Runs.RunCredentials do
     end
   end
 
-  defp listed(_run, _purpose), do: nil
+  defp listed(_run, _name), do: nil
 
   defp listed_row(%RunCredential{} = row) do
     %{

@@ -70,7 +70,8 @@ defmodule Apiary.Dispatches.DispatchRun do
   # it before a run of the queue was refused one, and a stale dispatch with its run;
   # `lost`, a handed-over run the liveness check ended, or, from before, a waiting
   # prebuild of a deleted node pool; `collection_ended`, from before, a prebuild whose
-  # collection ended before its handover; `superseded`, from before, a prebuild that
+  # collection ended before its handover; `superseded`, a waiting run of a stage that its
+  # work item left (`Apiary.Dispatches.end_waiting/2`), or, from before, a prebuild that
   # another prebuild of its collection, pool and `environment_ref` replaced, or that was
   # still live when runs came to build their environment themselves
   # (`20261205100000_build_the_environment_in_the_run_that_needs_it`);
@@ -114,7 +115,9 @@ defmodule Apiary.Dispatches.DispatchRun do
   # claimed run of such a stage where a workflow's session would have no key in the run:
   # its provider has no model key, or its runtime uses another API of a provider that an
   # earlier workflow uses (`Apiary.Stages.shared_models/1`,
-  # `Apiary.Dispatches.RunSettings`), with the outcome `error`.
+  # `Apiary.Dispatches.RunSettings`), with the outcome `error`;
+  # `change_request_unwritable`, a claimed run that names a change request it may not
+  # write to (`Apiary.Dispatches.WritableChanges`), with the outcome `error`.
   @end_causes [
     :released,
     :closed,
@@ -140,7 +143,8 @@ defmodule Apiary.Dispatches.DispatchRun do
     :shared_access_differs,
     :model_choice_missing,
     :too_many_providers,
-    :session_key_missing
+    :session_key_missing,
+    :change_request_unwritable
   ]
 
   # What a run of Explore gave once it ended (`Apiary.Explore.Outcome`); `:error` and
@@ -204,6 +208,26 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :stage_entry, :integer
     field :loop_entry, :integer
     field :workflow, :string
+    # The id of the process that starts besides at take in that the run was started for:
+    # such a run runs that process's sessions alone, at its work item's stage, and has no
+    # `stage_entry`; with no `stage_id` either, it is the run that starts a
+    # work item in no stage (`Apiary.Stages.start_run/3`). Nil for every other run. No
+    # changeset casts it.
+    field :list_entry_id, :string
+    # What started the run's process, as the run's documents have them
+    # (`ApiaryWeb.Contract.DispatchAnswer`): `trigger`, and `started_by`, `%{"event" =>
+    # kind}` for an event and `%{"run" => run_id, "process" => id}` for another process's
+    # result; nil for a run that nothing recorded a trigger for. No changeset casts them.
+    field :trigger, Ecto.Enum, values: [:take_in, :event, :feedback, :process, :member]
+    field :started_by, :map
+    # The row of a process other than the work item's taken-in one that the run steps
+    # (`Apiary.WorkItems.WorkItemProcess`, `Apiary.Stages`); nil for a run of the taken-in
+    # process. No changeset casts it.
+    field :work_item_process_id, :binary_id
+    # Whether the run passed over an `event` record of its work item because the base was
+    # red (`Apiary.Facts.Base`): such a run did not try that record
+    # (`Apiary.Facts.Starter`). No changeset casts it.
+    field :held_by_base, :boolean, default: false
     # The stage the run returned its work item to, at the end of a run of an entry with a
     # return key that asked for changes, or, in a loop, asked to go back
     # (`Apiary.Stages.Runner`); nil for every other run.
@@ -240,6 +264,11 @@ defmodule Apiary.Dispatches.DispatchRun do
     # of those cooldowns, nil for every other run. No changeset casts them.
     belongs_to :continues, __MODULE__
     field :paused_until, :utc_datetime_usec
+    # The change request that a member named for the run, which its documents list and it
+    # may write to (`Apiary.Dispatches.WritableChanges`), nil for none. A run that
+    # continues a paused run has the paused run's; any other new run has none. No
+    # changeset casts it.
+    belongs_to :named_change_request, Apiary.ChangeRequests.ChangeRequest
     # On a run that continues a run whose exit paused it with `model_key_switch`, the end
     # of the window after that exit in which Qory Apiary still records the paused run's
     # model keys report (`Apiary.ModelKeys.Report.after_exit_seconds/0`): a claim takes the

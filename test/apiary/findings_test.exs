@@ -18,6 +18,7 @@ defmodule Apiary.FindingsTest do
   @build "st_6ns22c4pav"
   @verify "st_m1mqbeywdg"
   @base String.duplicate("a", 40)
+  @folder "r-1001-34-5d41402a"
 
   setup do
     %{scope: scope} = sign_up_fixture()
@@ -73,6 +74,14 @@ defmodule Apiary.FindingsTest do
 
   defp post(ctx, events, bases \\ []),
     do: Findings.post(ctx.work_item, ctx.run, %{bases: bases, events: events})
+
+  defp base(ctx, name, base), do: %{target_id: ctx.target_id, name: name, base: base}
+
+  # The working folder and the folder `@folder`, both on the work item's target.
+  defp places(ctx), do: %{"." => ctx.target_id, @folder => ctx.target_id}
+
+  defp stored_bases(ctx),
+    do: Enum.map(Findings.bases(ctx.work_item, places(ctx)), &{&1.name, &1.base})
 
   defp finding(ctx, number),
     do:
@@ -189,7 +198,7 @@ defmodule Apiary.FindingsTest do
 
     test "a repeat of a finding a person closed adds an event and leaves it closed", ctx do
       {:ok, _} = post(ctx, [raise_event(ctx, "r1")])
-      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
 
       :ok = Findings.accept_open(work_item, @build, ctx.scope.user.id)
 
@@ -219,47 +228,71 @@ defmodule Apiary.FindingsTest do
     end
 
     test "a base is written once per take in and target; another base is refused", ctx do
-      assert {:ok, _} =
-               post(ctx, [raise_event(ctx, "r1")], [%{target_id: ctx.target_id, base: @base}])
+      assert {:ok, _} = post(ctx, [raise_event(ctx, "r1")], [base(ctx, ".", @base)])
+      assert {:ok, _} = post(ctx, [event(ctx, "repeat", 1)], [base(ctx, ".", @base)])
 
-      assert {:ok, _} =
-               post(ctx, [event(ctx, "repeat", 1)], [%{target_id: ctx.target_id, base: @base}])
+      assert post(ctx, [event(ctx, "repeat", 1)], [base(ctx, ".", String.duplicate("b", 40))]) ==
+               {:error, :base_changed}
 
-      assert post(ctx, [event(ctx, "repeat", 1)], [
-               %{target_id: ctx.target_id, base: String.duplicate("b", 40)}
-             ]) == {:error, :base_changed}
-
-      assert [%Base{base: @base}] = Findings.bases(ctx.work_item, ctx.target_id)
+      assert [%Base{base: @base}] = Findings.bases(ctx.work_item, places(ctx))
       # The refused batch wrote no event.
       assert kinds(ctx, 1) == ~w(raised repeated)
     end
 
-    test "a merged base replaces the stored base; with none stored, it becomes the base",
-         ctx do
-      merged = String.duplicate("c", 40)
+    test "a target has a base for each name, each written once", ctx do
+      other = String.duplicate("b", 40)
+      assert {:ok, _} = post(ctx, [], [base(ctx, ".", @base), base(ctx, @folder, other)])
 
-      # With none stored.
-      assert Findings.replace_base(ctx.work_item, ctx.target_id, @base) == :ok
-      assert [%Base{base: @base}] = Findings.bases(ctx.work_item, ctx.target_id)
+      assert [%Base{name: ".", base: @base}, %Base{name: @folder, base: ^other}] =
+               Findings.bases(ctx.work_item, places(ctx))
 
-      assert {:ok, _} =
-               post(ctx, [raise_event(ctx, "r1")], [%{target_id: ctx.target_id, base: @base}])
+      # The same named base again writes nothing; another is refused, and nothing is written.
+      assert {:ok, _} = post(ctx, [], [base(ctx, @folder, other)])
 
-      # The run merged the base: the merged version is the base, and the old one changed.
-      assert Findings.replace_base(ctx.work_item, ctx.target_id, merged) == :ok
-      assert [%Base{base: ^merged}] = Findings.bases(ctx.work_item, ctx.target_id)
-
-      assert {:ok, _} =
-               post(ctx, [event(ctx, "repeat", 1)], [%{target_id: ctx.target_id, base: merged}])
-
-      assert post(ctx, [event(ctx, "repeat", 1)], [%{target_id: ctx.target_id, base: @base}]) ==
+      assert post(ctx, [], [base(ctx, ".", @base), base(ctx, @folder, @base)]) ==
                {:error, :base_changed}
 
-      # No target: nothing is stored.
-      assert Findings.replace_base(ctx.work_item, nil, @base) == :ok
+      assert [%Base{base: @base}, %Base{base: ^other}] =
+               Findings.bases(ctx.work_item, places(ctx))
     end
 
-    test "the database keeps one base per work item, take in and target", ctx do
+    test "a merge replaces the stored base of its name, or stores it where none is", ctx do
+      [one, two, three] = for c <- ~w(b c d), do: String.duplicate(c, 40)
+      assert {:ok, _} = post(ctx, [], [base(ctx, ".", @base), base(ctx, @folder, @base)])
+
+      assert :ok = Findings.replace_bases(ctx.work_item, places(ctx), %{@folder => one})
+      assert stored_bases(ctx) == [{".", @base}, {@folder, one}]
+
+      # The same base again writes nothing.
+      assert :ok = Findings.replace_bases(ctx.work_item, places(ctx), %{@folder => one})
+      assert stored_bases(ctx) == [{".", @base}, {@folder, one}]
+
+      # A name with no stored base gets the merged base as its base.
+      places = Map.put(places(ctx), "r-other", ctx.target_id)
+      assert :ok = Findings.replace_bases(ctx.work_item, places, %{"r-other" => two})
+      assert :ok = Findings.replace_bases(ctx.work_item, places(ctx), %{"." => three})
+      assert stored_bases(ctx) == [{".", three}, {@folder, one}]
+
+      assert [%Base{name: "."}, %Base{name: @folder}, %Base{name: "r-other", base: ^two}] =
+               Findings.bases(ctx.work_item, places)
+
+      # A folder that the places do not have, as of a change request the run does not
+      # list, is neither replaced nor listed.
+      assert :ok =
+               Findings.replace_bases(ctx.work_item, %{"." => ctx.target_id}, %{@folder => two})
+
+      assert [%Base{name: ".", base: ^three}] =
+               Findings.bases(ctx.work_item, %{"." => ctx.target_id})
+
+      assert stored_bases(ctx) == [{".", three}, {@folder, one}]
+
+      # A run with no folder, as one without a target, lists and replaces nothing.
+      assert :ok = Findings.replace_bases(ctx.work_item, %{}, %{"." => @base})
+      assert Findings.bases(ctx.work_item, %{}) == []
+      assert stored_bases(ctx) == [{".", three}, {@folder, one}]
+    end
+
+    test "the database keeps one base per work item, take in, target and name", ctx do
       row = %Base{
         organisation_id: ctx.work_item.organisation_id,
         work_item_id: ctx.work_item.id,
@@ -273,6 +306,17 @@ defmodule Apiary.FindingsTest do
 
       assert_raise Ecto.ConstraintError, fn ->
         Repo.insert!(%{row | id: nil, base: String.duplicate("c", 40)})
+      end
+
+      Repo.insert!(%{row | id: nil, name: @folder})
+
+      assert_raise Ecto.ConstraintError, fn ->
+        Repo.insert!(%{row | id: nil, name: @folder, base: String.duplicate("c", 40)})
+      end
+
+      # A name is "." or the contract's pattern of a folder's name.
+      assert_raise Ecto.ConstraintError, ~r/finding_bases_name_check/, fn ->
+        Repo.insert!(%{row | id: nil, name: "R-1"})
       end
     end
 
@@ -328,7 +372,7 @@ defmodule Apiary.FindingsTest do
   describe "texts/2" do
     test "each open finding's id and point, and with fixes its fix after the point", ctx do
       {:ok, _} = post(ctx, [raise_event(ctx, "r1")])
-      open = Findings.open(Repo.get!(WorkItem, ctx.work_item.id), @build)
+      open = Findings.open(Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)), @build)
       id = Finding.id(1)
 
       assert Findings.texts(open) == ["#{id}: The discount is applied after the tax."]
@@ -364,7 +408,7 @@ defmodule Apiary.FindingsTest do
       {:ok, _} =
         post(ctx, [raise_event(ctx, "r1"), raise_event(ctx, "r2", %{severity: "non-blocking"})])
 
-      %{work_item: Repo.get!(WorkItem, ctx.work_item.id)}
+      %{work_item: Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))}
     end
 
     test "accept_open/3 accepts every open finding of the stage, blocking or not", ctx do
@@ -431,7 +475,7 @@ defmodule Apiary.FindingsTest do
           raise_event(ctx, "r4", Map.put(approval, :stage_id, @verify))
         ])
 
-      %{work_item: Repo.get!(WorkItem, ctx.work_item.id)}
+      %{work_item: Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))}
     end
 
     test "open_approval/2 lists the stage's open ones, with the file where the place has one",
@@ -568,13 +612,13 @@ defmodule Apiary.FindingsTest do
     assert names |> Map.values() |> Enum.uniq() |> length() == 3
   end
 
-  test "verdict_message/3 writes the run contract's two lines, singular for one finding" do
-    assert Findings.verdict_message("build", 2, ["f1", "f2"]) ==
-             "Send changes-requested in place of passed: build has 2 open blocking findings.\n" <>
-               "  The open blocking findings are f1, f2."
+  test "verdict_message/4 writes the run contract's two lines, singular for one finding" do
+    assert Findings.verdict_message("st_8w3k0q9t2v", "Build", 2, ["f1", "f2"]) ==
+             "Send changes-requested in place of passed: st_8w3k0q9t2v (Build) has 2 open " <>
+               "blocking findings.\n  The open blocking findings are f1, f2."
 
-    assert Findings.verdict_message("build", 1, ["f1"]) ==
-             "Send changes-requested in place of passed: build has 1 open blocking finding.\n" <>
-               "  The open blocking finding is f1."
+    assert Findings.verdict_message("st_8w3k0q9t2v", "Build", 1, ["f1"]) ==
+             "Send changes-requested in place of passed: st_8w3k0q9t2v (Build) has 1 open " <>
+               "blocking finding.\n  The open blocking finding is f1."
   end
 end

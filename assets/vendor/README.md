@@ -1,7 +1,9 @@
 # Vendored browser libraries
 
 Files here are copied from released packages, unmodified, and bundled by esbuild. Nothing is
-loaded from a CDN at run time.
+loaded from a CDN at run time. `mix apiary_pro.notices` copies every licence file here
+(`LICENSE`, `LICENSE-<library>`) into the image's `THIRD_PARTY_NOTICES`, so a new library
+needs its licence file in its folder.
 
 ## xterm.js (`xterm/`)
 
@@ -123,6 +125,38 @@ of React and the package entry files that choose between them are not vendored.
 To update: download the four tarballs with `curl`, check each against `dist.integrity`
 in the registry's metadata, copy the files over these, and replace the versions and
 checksums above.
+
+## Lucide (`lucide/`)
+
+Six git icons of [Lucide](https://lucide.dev), which a domain names for the states of a change
+request (`Apiary.Lingo.Domain.change_icon/2`). They come from Lucide's repository, not from a
+package, and esbuild does not bundle them: the Tailwind plugin `lucide.js` inlines each one as
+the class `lucide-<name>`, which `<.icon>` draws as `heroicons.js` draws `hero-<name>`.
+`lucide.js` is this repository's file, not a copy.
+
+Source: `lucide-icons/lucide`, tag `1.89.0` (commit
+`e284334dbe0a2d4ec1d6656f829b9c86355b9d8a`). Each icon is `icons/<name>.svg` there,
+unmodified.
+
+| File | From the repository | sha256 of the file |
+|---|---|---|
+| `lucide/icons/git-pull-request.svg` | `icons/git-pull-request.svg` | `6dbc18c42d08f225e3fc0a34fe5bf62d8b2abae83ada8163f3bbb649f2b8d25f` |
+| `lucide/icons/git-pull-request-draft.svg` | `icons/git-pull-request-draft.svg` | `8451a55443bc5560d1654a6c389984a2077775a9ffa372d75ad1dc865491dc9f` |
+| `lucide/icons/git-pull-request-closed.svg` | `icons/git-pull-request-closed.svg` | `e9c7d54aebb4207baab682e71806edb9433d66f99bb440e4ad7eb9fed061adb7` |
+| `lucide/icons/git-merge.svg` | `icons/git-merge.svg` | `1199a8738328e9faa9d1e18b4053e6849a473aa9456117006c92681f6d547477` |
+| `lucide/icons/git-compare-arrows.svg` | `icons/git-compare-arrows.svg` | `312a5913462dd0bd33bb3dae8e136ee2a4396e0906b917be4a2c1dd3c2d2a2a2` |
+| `lucide/icons/git-merge-conflict.svg` | `icons/git-merge-conflict.svg` | `365531f9082201834764ec4984a59688a9b8575a063ca6d1a95ab54e95524a91` |
+| `lucide/LICENSE` | `LICENSE` | `b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57` |
+
+Licence: ISC, in `lucide/LICENSE`, the repository's whole licence file. The same file lists
+the icons derived from Feather, under MIT; none of the six is on that list.
+
+`test/apiary_web/lucide_icons_test.exs` checks each file against its sum in this table.
+
+To update: at the new tag, download `icons/<name>.svg` for each of the six and `LICENSE` from
+`https://raw.githubusercontent.com/lucide-icons/lucide/<tag>/`, copy them over these, and
+replace the tag, the commit and the checksums above. An icon that a domain adds to its set
+needs its file here, with its line in the table.
 
 ## Others
 

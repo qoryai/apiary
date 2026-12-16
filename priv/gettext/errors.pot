@@ -253,7 +253,7 @@ msgstr ""
 
 #: lib/apiary/stacks/document.ex
 #, elixir-autogen, elixir-format
-msgid "Set access: write on workflow %{workflow}, or remove its plan: only a workflow with access: write takes a plan."
+msgid "Set access: write on workflow %{workflow}, or remove its plan."
 msgstr ""
 
 #: lib/apiary/kinds/endpoint.ex
@@ -337,6 +337,11 @@ msgstr ""
 msgid "Write the user name."
 msgstr ""
 
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "add extends or at least one module"
+msgstr ""
+
 #: lib/apiary/policy/rule.ex
 #, elixir-autogen, elixir-format
 msgid "already has a rule here"
@@ -387,9 +392,24 @@ msgstr ""
 msgid "cannot sign up here without an invitation: ask an owner or an admin of your organisation to invite you"
 msgstr ""
 
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "contains a control character"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "contains more than one YAML document"
+msgstr ""
+
 #: lib/apiary/accounts/user.ex
 #, elixir-autogen, elixir-format
 msgid "did not change"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "does not follow the harness format at %{place}: %{rule}"
 msgstr ""
 
 ## From Ecto.Changeset.validate_confirmation/3
@@ -409,6 +429,31 @@ msgstr ""
 #: lib/apiary/mail.ex
 #, elixir-autogen, elixir-format
 msgid "enter it again: the saved one cannot be read"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "give the base %{name} as a git source and an export: extends: {git: <https address>, ref: <ref>, stack: %{name}}"
+msgstr ""
+
+#: lib/apiary/harnesses/walk.ex
+#, elixir-autogen, elixir-format
+msgid "give the base as a git source and an export: extends: {git: <https address>, ref: <ref>, stack: <name>}"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "has a key that is not text"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "has a number that is infinite or not a number"
+msgstr ""
+
+#: lib/apiary/harnesses/walk.ex
+#, elixir-autogen, elixir-format
+msgid "has a value the harness format does not take"
 msgstr ""
 
 #: lib/apiary/organisations/invitation.ex
@@ -524,6 +569,11 @@ msgstr ""
 msgid "is kept by Qory Apiary"
 msgstr ""
 
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "is larger than %{limit} bytes"
+msgstr ""
+
 #: lib/apiary/variables.ex
 #, elixir-autogen, elixir-format
 msgid "is locked above, so it cannot be set here"
@@ -532,6 +582,11 @@ msgstr ""
 #: lib/apiary/nodes.ex
 #, elixir-autogen, elixir-format
 msgid "is not a gateway this machine may use"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "is not a harness section: write its keys, such as extends, at the top level"
 msgstr ""
 
 #: lib/apiary/accounts/user.ex
@@ -561,6 +616,11 @@ msgstr ""
 msgid "is not the slug"
 msgstr ""
 
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "is not valid YAML"
+msgstr ""
+
 #: lib/apiary_web/live/user_live/settings.ex
 #, elixir-autogen, elixir-format
 msgid "is not your email"
@@ -576,6 +636,11 @@ msgstr ""
 msgid "is read from the description at an address"
 msgstr ""
 
+#: lib/apiary/stacks.ex
+#, elixir-autogen, elixir-format
+msgid "is recorded only at a place with a workflow"
+msgstr ""
+
 ## From Ecto.Changeset.validate_exclusion/3
 msgid "is reserved"
 msgstr ""
@@ -587,6 +652,11 @@ msgstr ""
 #: lib/apiary/secrets.ex
 #, elixir-autogen, elixir-format
 msgid "is the value ID the first value takes"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "is too complex: write long lists with one - item per line"
 msgstr ""
 
 #: lib/apiary/secrets/secret.ex
@@ -602,6 +672,16 @@ msgstr ""
 #: lib/apiary/organisations/slug.ex
 #, elixir-autogen, elixir-format
 msgid "may hold lowercase letters, digits and hyphens, and starts and ends with a letter or a digit"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "may not contain %{key}: a harness document takes name, description, extends, modules, bind, extensions and workflows"
+msgstr ""
+
+#: lib/apiary/harnesses/walk.ex
+#, elixir-autogen, elixir-format
+msgid "may not contain one of its keys: a harness document takes name, description, extends, modules, bind, extensions and workflows"
 msgstr ""
 
 #: lib/apiary/mail/settings.ex
@@ -770,6 +850,31 @@ msgstr ""
 msgid "needs a name after AGENT_"
 msgstr ""
 
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "nests more than %{limit} mappings and lists"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "remove the user name and password from %{source}"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "remove workflows or extends"
+msgstr ""
+
+#: lib/apiary/harnesses/walk.ex
+#, elixir-autogen, elixir-format
+msgid "repeats a key"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "repeats the key %{key}"
+msgstr ""
+
 msgid "should be %{count} byte(s)"
 msgid_plural "should be %{count} byte(s)"
 msgstr[0] ""
@@ -826,6 +931,16 @@ msgstr ""
 msgid "too many pending invitations"
 msgstr ""
 
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "uses a YAML anchor or alias"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "uses a YAML type such as !!binary: write each value as text, a number, true, false or null"
+msgstr ""
+
 #: lib/apiary/organisations.ex
 #, elixir-autogen, elixir-format
 msgid "was invited, but the invitation is no longer valid"
@@ -839,4 +954,34 @@ msgstr ""
 #: lib/apiary/variables.ex
 #, elixir-autogen, elixir-format
 msgid "would raise a target's variables above 64 KiB"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "write %{source} as an https address"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "write %{source} as an https address with no space or control character"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "write %{source} as https://, a host, an optional port and an optional path"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "write %{source} with no query (?) and no fragment (#)"
+msgstr ""
+
+#: lib/apiary/stacks/document.ex
+#, elixir-autogen, elixir-format
+msgid "write the ref %{ref} as HEAD, a version name, refs/heads/<name>, refs/tags/<name> or a full version id"
+msgstr ""
+
+#: lib/apiary/harnesses/walk.ex
+#, elixir-autogen, elixir-format
+msgid "write the ref as HEAD, a version name, refs/heads/<name>, refs/tags/<name> or a full version id"
 msgstr ""

@@ -1,0 +1,17 @@
+{
+  "session": 2,
+  "state": "succeeded",
+  "reason": null,
+  "draft_version": "0123456789abcdef0123456789abcdef01234567",
+  "change_requests": [
+    {
+      "name": "r-1001-34-5d41402a",
+      "draft_version": "fedcba9876543210fedcba9876543210fedcba98"
+    },
+    {
+      "name": "r-1001-35-7c6a180b",
+      "draft_version": "0123456789abcdef0123456789abcdef01234567"
+    }
+  ],
+  "must_understand": ["/change_requests"]
+}

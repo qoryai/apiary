@@ -126,7 +126,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     version
   end
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp page(scope, number, rest \\ ""),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{number}" <> rest
@@ -180,7 +180,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         "verdict",
         %{"verdict" => "passed"},
         stage_id: run.stage_id
@@ -408,7 +408,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         "verdict",
         %{"verdict" => verdict},
         stage_id: run.stage_id
@@ -422,7 +422,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         "verdict",
         %{"verdict" => "escalate", "points" => [%{"text" => "Ask.", "action" => "run_again"}]},
         stage_id: run.stage_id
@@ -437,7 +437,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
   # qory closes the shared run after its end: its exit now, settled as the projection
   # settles it.
-  defp exited!(run, registered) do
+  defp exited!(run, registered, changes \\ %{}) do
     now = DateTime.utc_now()
 
     registered
@@ -450,6 +450,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       outcome_received_at: now,
       outcome_digest: :crypto.strong_rand_bytes(32)
     )
+    |> Ecto.Changeset.change(changes)
     |> Repo.update!()
 
     run
@@ -561,10 +562,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       # The work item waits for answers at Build, which runs no workflow in the default
       # process, so has no tab.
-      {1, _} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_id: @build]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_id: @build)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
@@ -928,7 +926,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
           {:ok, _version} =
             Stages.Artifacts.push_json(
               {:run, run},
-              Repo.get!(WorkItem, run.work_item_id),
+              Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
               "verdict",
               %{
                 "verdict" => "escalate",
@@ -993,7 +991,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
           {:ok, _version} =
             Stages.Artifacts.push_json(
               {:run, run},
-              Repo.get!(WorkItem, run.work_item_id),
+              Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
               "verdict",
               %{
                 "verdict" => "escalate",
@@ -3672,6 +3670,23 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "You approved Fast track at Explore&#39;s gate on 14 Nov 2025. Fast track skips Shape."
     end
 
+    test "the tab of a stage before the one where the take in started says it was skipped",
+         %{conn: conn, scope: scope} do
+      tracked!(scope)
+      work_item = taken_in_fixture(scope)
+      version = Processes.current(scope.workspace)
+
+      {:ok, _started} =
+        Repo.transact(fn ->
+          :ok = Apiary.MachineTypes.hold()
+          Stages.start_at(work_item.id, work_item.take_in, version, @build)
+        end)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @shape))
+      assert has_element?(view, "#work-item-tab-passed-over-h", "Shape did not run")
+      assert shown(view) == "Skipped"
+    end
+
     # The Executions tab shows the workflows of each stage; on a track, a stage's tab lists
     # no entry the runner passed over outside a run.
     test "on a track, the record of a stage lists no entry the track passed over", %{
@@ -3897,10 +3912,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "express")
       assert %WorkItem{stage_id: @build} = reload(work_item)
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_state: :escalated]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_state: :escalated)
 
       Repo.insert!(%Apiary.Stages.Escalation{
         organisation_id: work_item.organisation_id,
@@ -4988,7 +5000,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         {:ok, _version} =
           Stages.Artifacts.push_json(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             %{"verdict" => "passed", "track" => proposal},
             stage_id: run.stage_id

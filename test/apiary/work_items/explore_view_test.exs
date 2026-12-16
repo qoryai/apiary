@@ -1345,7 +1345,8 @@ defmodule Apiary.WorkItems.ExploreViewTest do
     end
   end
 
-  defp reload(work_item), do: Repo.get!(Apiary.WorkItems.WorkItem, work_item.id)
+  defp reload(work_item),
+    do: Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, work_item.id))
 
   # A run map's questions, each with the answer given at the run.
   defp frame(run), do: Enum.map(run.questions, &{&1.text, &1.answer})
@@ -1418,7 +1419,7 @@ defmodule Apiary.WorkItems.ExploreViewTest do
         WorkItems.close_locked([locked], {:instance, reason}, DateTime.utc_now())
       end)
 
-    Repo.get!(Apiary.WorkItems.WorkItem, work_item.id)
+    Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, work_item.id))
   end
 
   describe "a run's decisions in the Thread" do

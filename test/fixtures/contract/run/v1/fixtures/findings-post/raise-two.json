@@ -33,7 +33,7 @@
           "path": "acme/shop"
         }
       },
-      "stage": "build",
+      "stage": "st_8w3k0q9t2v",
       "source": {
         "kind": "reviewer",
         "name": "code-reviewer"
@@ -61,7 +61,7 @@
           "path": "accounts/1234"
         }
       },
-      "stage": "build",
+      "stage": "st_8w3k0q9t2v",
       "source": {
         "kind": "reviewer",
         "name": "copy-reviewer"

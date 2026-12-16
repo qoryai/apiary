@@ -14,12 +14,13 @@ defmodule ApiaryWeb.WorkItemLive.IndexTest do
   import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import Apiary.OrganisationsFixtures
+  import Apiary.StagesFixtures, only: [fix_process_fixture: 1, taken_in_fixture: 1]
   import Apiary.WorkItemsFixtures
 
   alias Apiary.{Edition, EditionStubs, Repo, WorkItems}
   alias Apiary.Accounts.User
-  alias Apiary.Dispatches.Settle
-  alias Apiary.WorkItems.{Confirmation, WorkItem, WorkList}
+  alias Apiary.Dispatches.{DispatchRun, Settle}
+  alias Apiary.WorkItems.{Confirmation, WorkItem, WorkItemProcess, WorkList}
 
   @moduletag needs: :factory
 
@@ -31,7 +32,7 @@ defmodule ApiaryWeb.WorkItemLive.IndexTest do
 
   defp set!(work_item, fields) do
     {1, _} = Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: fields)
-    Repo.get!(WorkItem, work_item.id)
+    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   # A live work item of the scope's workspace at `status`, its runs written as their
@@ -39,7 +40,7 @@ defmodule ApiaryWeb.WorkItemLive.IndexTest do
   defp at!(scope, status, attrs \\ %{}) do
     work_item = item!(scope, attrs)
     run!(work_item, status)
-    Repo.get!(WorkItem, work_item.id)
+    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   defp run!(work_item, status) do
@@ -269,6 +270,101 @@ defmodule ApiaryWeb.WorkItemLive.IndexTest do
                ~s(#work-items-explore-all[href="#{page(scope, "?stage=explore")}"]),
                "Show all #{WorkList.band_size() + 4} in Explore"
              )
+    end
+  end
+
+  describe "a work item's other processes under the board" do
+    @describetag needs: [:factory, :workflow_model]
+
+    test "a v2 file's board has its taken-in process's stages, and a process that runs is a line under the row",
+         %{
+           conn: conn,
+           scope: scope
+         } do
+      work_item = taken_in_fixture(scope)
+      {:ok, view, _html} = live(conn, page(scope))
+      columns = texts(view, "#work-items-board .q-wl-st-name")
+      counts = texts(view, "#work-items-board .q-wl-st-n")
+      group = "#work-items-group-0"
+      assert has_element?(view, "#{group} #{row(work_item)}")
+      refute has_element?(view, "#{row(work_item)} .q-wl-proc")
+
+      fix = fix_process_fixture(scope.workspace)
+
+      process =
+        Repo.insert!(%WorkItemProcess{
+          organisation_id: work_item.organisation_id,
+          workspace_id: work_item.workspace_id,
+          work_item_id: work_item.id,
+          process_id: fix["id"],
+          stage_id: "st_7h2xn4c9pd",
+          stage_state: :running,
+          stage_round: 1
+        })
+
+      {:ok, view, _html} = live(conn, page(scope))
+      assert texts(view, "#work-items-board .q-wl-st-name") == columns
+
+      assert texts(view, "#{group} #{row(work_item)} .q-wl-proc") == [
+               "Fix failed checks · Queued"
+             ]
+
+      %{dispatch_run: dispatch_run} = explore_run_fixture(work_item, state: :handed_over)
+
+      {1, _} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^dispatch_run.id),
+          set: [work_item_process_id: process.id]
+        )
+
+      {:ok, view, _html} = live(conn, page(scope))
+
+      assert texts(view, "#{group} #{row(work_item)} .q-wl-proc") == [
+               "Fix failed checks · Running"
+             ]
+
+      assert has_element?(view, "#{row(work_item)} .q-wl-proc .q-sdot-running")
+      assert texts(view, "#work-items-board .q-wl-st-n") == counts
+      assert words(view, "#{group} .q-band-n") == "1"
+
+      process |> Ecto.Changeset.change(ended_at: DateTime.utc_now()) |> Repo.update!()
+      {:ok, view, _html} = live(conn, page(scope))
+      refute has_element?(view, "#{row(work_item)} .q-wl-proc")
+    end
+
+    test "a process's line turns Running when its run is handed over, with no reload", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = taken_in_fixture(scope)
+      fix = fix_process_fixture(scope.workspace)
+
+      process =
+        Repo.insert!(%WorkItemProcess{
+          organisation_id: work_item.organisation_id,
+          workspace_id: work_item.workspace_id,
+          work_item_id: work_item.id,
+          process_id: fix["id"],
+          stage_id: "st_7h2xn4c9pd",
+          stage_state: :running,
+          stage_round: 1
+        })
+
+      # The work item's queued run, as a run of the process.
+      {1, _} =
+        Repo.update_all(
+          from(d in DispatchRun, where: d.work_item_id == ^work_item.id and d.state == :waiting),
+          set: [work_item_process_id: process.id]
+        )
+
+      place = Apiary.DispatchedRunsFixtures.handover_place_fixture(scope)
+      {:ok, view, _html} = live(conn, page(scope))
+      assert texts(view, "#{row(work_item)} .q-wl-proc") == ["Fix failed checks · Queued"]
+
+      %{run: %DispatchRun{work_item_id: id}} =
+        Apiary.DispatchedRunsFixtures.dispatched!(place.key)
+
+      assert id == work_item.id
+      assert texts(view, "#{row(work_item)} .q-wl-proc") == ["Fix failed checks · Running"]
     end
   end
 

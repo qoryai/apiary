@@ -2359,17 +2359,15 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       assert has_element?(lv, "#set-up-harness-refusal[data-reason=invalid]")
 
       assert words(lv, "#set-up-harness-refusal") ==
-               "Correct the version: give a branch or tag name, refs/heads/<name>, " <>
-                 "refs/tags/<name> or a full commit id. People without write access can " <>
-                 "change other refs, such as a pull request's."
+               "Give a branch or tag name, refs/heads/<name>, refs/tags/<name> or a full commit id."
 
       # A ref that is no version a read takes.
       lv |> form("#set-up-harness-form", harness: %{fixed: "v 9"}) |> render_submit()
       render_async(lv, 2_000)
 
       assert words(lv, "#set-up-harness-refusal") ==
-               "Correct the version: a branch, tag or commit name has 1 to 255 letters, " <>
-                 "digits, dots, underscores, slashes and hyphens, and no spaces."
+               "A branch, tag or commit name has 1 to 255 letters, digits, dots, " <>
+                 "underscores, slashes and hyphens, and no spaces."
 
       # The read finds no tag v9, and no branch no-such.
       serve_harness(adapter, @one_export,
@@ -2553,6 +2551,22 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
         assert words.(failure.(:invalid, chosen, rule)) == line
       end
 
+      # The walk and a base's address check say two of those rules in the save rules'
+      # words (`Apiary.Stacks.Document.rule_message/1`), so the page reads them the same.
+      for {key, line} <- [
+            credential: "Correct the address: remove the user name and password from it.",
+            address_form:
+              "Correct the address: write it as https://, a host, an optional port and an " <>
+                "optional path."
+          ] do
+        rule = %{
+          "message" => Apiary.Stacks.Document.rule_message(key),
+          "values" => %{"source" => chosen}
+        }
+
+        assert words.(failure.(:invalid, chosen, rule)) == line
+      end
+
       assert words.(failure.(:scp_form, chosen, nil)) ==
                "Correct the address: write it as https://, a host and a path, not as " <>
                  "user@host:path."
@@ -2605,8 +2619,8 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
                  "path with no empty, . or .. part, at most 1,024 characters long."
 
       assert reads.({:unreadable, :version, "v 9"}) ==
-               "Correct the version: a branch, tag or commit name has 1 to 255 letters, digits, " <>
-                 "dots, underscores, slashes and hyphens, and no spaces."
+               "A branch, tag or commit name has 1 to 255 letters, digits, dots, " <>
+                 "underscores, slashes and hyphens, and no spaces."
 
       assert read_words(
                {:unreadable, :version, "v 9"},
@@ -2628,15 +2642,11 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
 
       assert words.(
                failure.(:invalid, "http://code.example.com/acme/x", %{
-                 "message" =>
-                   "write %{source} as an https address: Qory Apiary fetches harness sources " <>
-                     "over https only",
+                 "message" => "write %{source} as an https address",
                  "values" => %{"source" => "http://code.example.com/acme/x"}
                })
              ) ==
-               harness <>
-                 "write http://code.example.com/acme/x as an https address: Qory Apiary " <>
-                 "fetches harness sources over https only."
+               harness <> "write http://code.example.com/acme/x as an https address."
 
       assert words.(failure.(:scp_form, "code.example.com:acme/x", nil)) ==
                harness <> "it lists a module at an SSH address: give the module's https address."
@@ -2645,19 +2655,24 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
                harness <>
                  "it lists a module address with a credential in it: remove the credential."
 
-      assert words.(
-               failure.(:invalid, "https://code.example.com/acme/x", %{
-                 "message" =>
-                   "write the ref %{ref} as HEAD, a branch or tag name, refs/heads/<name>, " <>
-                     "refs/tags/<name> or a full commit id: people without write access can " <>
-                     "change other refs, such as a pull request's",
-                 "values" => %{"ref" => "refs/pull/1/head"}
-               })
-             ) ==
+      ref_failure =
+        failure.(:invalid, "https://code.example.com/acme/x", %{
+          "message" =>
+            "write the ref %{ref} as HEAD, a version name, refs/heads/<name>, " <>
+              "refs/tags/<name> or a full version id",
+          "values" => %{"ref" => "refs/pull/1/head"}
+        })
+
+      # A software workspace reads its words; a workspace of no domain, the engine's.
+      assert words.(ref_failure) ==
                harness <>
                  "write the ref refs/pull/1/head as HEAD, a branch or tag name, " <>
-                 "refs/heads/<name>, refs/tags/<name> or a full commit id: people without " <>
-                 "write access can change other refs, such as a pull request's."
+                 "refs/heads/<name>, refs/tags/<name> or a full commit id."
+
+      assert Gettext.with_locale(ApiaryWeb.Gettext, "en", fn -> words.(ref_failure) end) ==
+               harness <>
+                 "write the ref refs/pull/1/head as HEAD, a version name, " <>
+                 "refs/heads/<name>, refs/tags/<name> or a full version id."
 
       # A module's local path in the chosen source, which leaves it.
       assert words.(
@@ -3412,9 +3427,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       render_async(lv, 2_000)
 
       assert words(lv, "#harness-target-refusal") ==
-               "Correct the version: give a branch or tag name, refs/heads/<name>, " <>
-                 "refs/tags/<name> or a full commit id. People without write access can " <>
-                 "change other refs, such as a pull request's."
+               "Give a branch or tag name, refs/heads/<name>, refs/tags/<name> or a full commit id."
 
       assert has_element?(lv, "#harness-target-form")
       assert Apiary.Stacks.target_choice(ctx.scope.workspace, target_of(destination)) == nil

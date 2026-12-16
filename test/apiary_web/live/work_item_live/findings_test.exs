@@ -92,7 +92,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
 
       {:ok, _answer} =
         Findings.post(
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           %{run_id: registered.id, dispatch_run_id: run.id},
           %{bases: [], events: events}
         )
@@ -104,7 +104,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
       {:ok, _version} =
         Stages.Artifacts.push_json(
           {:run, run},
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "verdict",
           %{"verdict" => verdict},
           stage_id: run.stage_id
@@ -143,7 +143,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
                "Build passes only when none is open."
 
     assert has_element?(view, "#work-item-stage-gate-ask-changes", "Request changes")
-    assert Repo.reload!(work_item).stage_id == @build
+    assert Apiary.Stages.at_row(Repo.reload!(work_item)).stage_id == @build
   end
 
   test "Approve at a gate none: click Run another round, then the rule", ctx do
@@ -154,7 +154,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
         {:ok, _version} =
           Artifacts.push(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "acceptance-criteria",
             [json_file("acceptance-criteria", criteria_document())],
             stage_id: run.stage_id
@@ -174,7 +174,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
              "Click Run another round. 1 blocking finding is open. " <>
                "Build passes only when none is open."
 
-    assert Repo.reload!(work_item).stage_id == @build
+    assert Apiary.Stages.at_row(Repo.reload!(work_item)).stage_id == @build
   end
 
   test "Approve at Explore's Confirm: click Run another round, then the rule", ctx do
@@ -200,7 +200,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
     _ = :sys.get_state(view.pid)
     assert has_element?(view, "#work-item-step-error")
     assert has_element?(view, "#work-item-explore-gate button", "Run another round")
-    assert Repo.reload!(work_item).stage_id == @explore
+    assert Apiary.Stages.at_row(Repo.reload!(work_item)).stage_id == @explore
 
     # On the Ticket tab, which has no gate, the step card shows the line too; another tab
     # clears it.
@@ -240,8 +240,8 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
       view |> element("#work-item-stage-gate-approve") |> render_submit()
 
       refute has_element?(view, "#work-item-stage-notice")
-      assert Repo.reload!(work_item).stage_id == "st_k9kpv17xmy"
-      assert Findings.open_approval(Repo.reload!(work_item), @build) == []
+      assert Apiary.Stages.at_row(Repo.reload!(work_item)).stage_id == "st_k9kpv17xmy"
+      assert Findings.open_approval(Apiary.Stages.at_row(Repo.reload!(work_item)), @build) == []
     end
 
     test "one finding reads in the singular", ctx do

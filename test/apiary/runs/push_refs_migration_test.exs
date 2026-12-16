@@ -14,7 +14,6 @@ defmodule Apiary.Runs.PushRefsMigrationTest do
   import Apiary.OrganisationsFixtures
 
   alias Apiary.Runs.{RunCredential, RunCredentialIssue, RunCredentials, WorkCredential}
-  alias Apiary.WorkItems.WorkItem
 
   @version 20_261_210_090_000
   @migration Apiary.Repo.Migrations.ListTheRefsOfAPushCredentialEntry
@@ -59,8 +58,7 @@ defmodule Apiary.Runs.PushRefsMigrationTest do
     %{scope: scope} = sign_up_fixture()
     ctx = Apiary.SealedRunsFixtures.sealed_run_fixture(scope, work: @apply)
     work = Repo.get_by!(RunCredential, run_id: ctx.run.id, purpose: :work)
-    item = %WorkItem{public_id: "wi_0123456789abcdef"}
-    push = RunCredentials.push_from(work, :write, item)
+    push = RunCredentials.push_from(work, :write, ["refs/heads/qory/wi_0123456789abcdef"])
     %{run: ctx.run, work: work, push: %{Ecto.put_meta(push, state: :built) | id: nil}}
   end
 

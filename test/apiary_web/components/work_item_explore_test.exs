@@ -744,6 +744,25 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
+    test "of a change request: with its word, and after the uninstall with no label" do
+      for {extra, words} <- [
+            {[previous: :closed],
+             "You took this in again just now. Until a run starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the pull request."},
+            {[previous: :undone],
+             "You took this in just now. Until a run starts, you can undo the take in."},
+            {[previous: :closed, uninstalled: true],
+             "You took this in just now. Until a run starts, you can undo the take in."}
+          ] do
+        html =
+          %{status: :queued, taken_in_by: @dana, taken_in_at: ago(5), from_change_request: true}
+          |> Map.put(:run, %{attempt: 1, of: 3})
+          |> work_item()
+          |> card(extra ++ [can_undo: true, item_noun: %{one: "pull request"}])
+
+        assert text(html, "#work-item-step-undo-line") == words
+      end
+    end
+
     test "after the uninstall, a take in again reads the built uninstall line" do
       html = again(@dana, previous: :closed, uninstalled: true)
 
@@ -3265,6 +3284,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
         assert texts(html, "#work-item-explore-none p") == [heading, fix], "#{cause} #{session}"
+
+        # A work item taken in from a change request has no words for it.
+        r = Map.put(r, :from_change_request, true)
+        html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+        assert texts(html, "#work-item-explore-none p") == [heading], "#{cause} #{session}"
       end
     end
 
@@ -3440,7 +3464,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {:target_access_gone,
              "Check the integration that brings in this repository on the organisation's Integrations page, then run Explore again. The run had no access to its repository: the integration no longer reaches it, or the repository's path has a character that access rules do not allow."},
             {:write_without_work_item,
-             "Contact support: a run that writes needs a branch, which comes from its work item."}
+             "Contact support: a run that writes needs a branch, which comes from its work item."},
+            # No integration's word for it: the change request is gone.
+            {:change_request_unwritable, "Qory can't change this change request."}
           ] do
         r =
           run(%{
@@ -3859,9 +3885,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {%{code: "not_allowed"},
              "Ask the owner of #{setting} to assign it to this organisation, then run Explore again. That harness source belongs to another owner, who has not assigned it here."},
             {%{code: "scp_form", source: "code.example.com:acme/harness"},
-             "Write code.example.com:acme/harness as an https address, then run Explore again. Qory Apiary fetches harness sources over https only, and code.example.com:acme/harness has the form user@host:path."},
+             "Write code.example.com:acme/harness as an https address, then run Explore again."},
             {%{code: "credential_in_address", source: harness},
-             "Remove the user name and password from #{harness}, then run Explore again. A harness source address may not contain a credential."},
+             "Remove the user name and password from #{harness}, then run Explore again."},
             {%{code: "too_many"},
              "Take the private harness sources from at most 5 accounts and assigned repositories, then run Explore again."},
             {%{

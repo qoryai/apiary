@@ -216,7 +216,9 @@ defmodule Apiary.AdaptersWithoutFactoryTest do
     for action <- [
           :"adapter.declare",
           :"source_item.post",
+          :"changes_seen.post",
           :"change_request.report",
+          :"work_item_event.report",
           :"work_item.read_changes",
           :"adapter.disconnect",
           :"adapter.report_grant",

@@ -53,13 +53,13 @@ defmodule Apiary.Stages.NoteCriteriaTest do
     %{scope: scope}
   end
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp push!(run, type, document) do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         type,
         document,
         stage_id: run.stage_id
@@ -519,6 +519,54 @@ defmodule Apiary.Stages.NoteCriteriaTest do
 
       assert NoteCriteria.locked_from(%{"stages" => [stage("st_1", "Build", [])]}, "st_1") ==
                nil
+    end
+
+    test "in a v2 file, reads the stages of its processes" do
+      document = %{
+        "schema" => "qory.process/v2",
+        "processes" => [
+          %{
+            "id" => "pr_1",
+            "start" => %{"take_in" => true},
+            "stages" => [
+              stage("st_1", "Shape", ["acceptance-criteria"]),
+              stage("st_2", "Build", [])
+            ]
+          }
+        ]
+      }
+
+      assert NoteCriteria.locked?(document, "st_2")
+      refute NoteCriteria.locked?(document, "st_1")
+      assert NoteCriteria.locked_from(document, "st_1") == "Build"
+    end
+
+    test "in a v2 file, reads only the stages of the stage's process" do
+      fix = %{
+        "id" => "pr_2",
+        "start" => %{"member" => true},
+        "stages" => [stage("st_3", "Fix", []), stage("st_4", "Review", [])]
+      }
+
+      document = %{
+        "schema" => "qory.process/v2",
+        "processes" => [
+          %{
+            "id" => "pr_1",
+            "start" => %{"take_in" => true},
+            "stages" => [
+              stage("st_1", "Shape", ["acceptance-criteria"]),
+              stage("st_2", "Build", [])
+            ]
+          },
+          fix
+        ]
+      }
+
+      refute NoteCriteria.locked?(document, "st_3")
+      refute NoteCriteria.locked?(document, "st_4")
+      assert NoteCriteria.locked_from(document, "st_3") == nil
+      assert NoteCriteria.locked?(document, "st_2")
     end
 
     test "locks no stage where no stage lists the criteria" do

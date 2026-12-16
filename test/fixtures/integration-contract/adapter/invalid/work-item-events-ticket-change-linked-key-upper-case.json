@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "time": "2026-12-08T09:30:00Z",
+  "kind": "ticket.change_linked",
+  "key": "6B6D7B6300089250240D9E6A0186BFC522937F7F765B8E2F699F0B99F32D4FCF",
+  "state": "open",
+  "summary": "The ticket links to a pull request.",
+  "work_item_id": "wi_8Kq2mZ4vX1",
+  "url": "https://code.example.com/acme/shop/pull/34"
+}

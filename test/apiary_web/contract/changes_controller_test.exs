@@ -96,8 +96,9 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
       # takes (its test expects the error for each entry).
       refute Map.has_key?(fixture("invalid/changes-without-revision.json"), "revision")
 
-      # Every refused answer under invalid/ but that one, and but the failure reports and
-      # replies, which are no answer; and six answers that the contract's open schema
+      # Every refused answer under invalid/ but that one, and but the failure reports,
+      # the replies and the bodies of `POST /v1/changes-seen`, which are no answer; and
+      # six answers that the contract's open schema
       # accepts, `changes/unknown-kind.json` and the five under closed/, whose entries
       # `append/2` raises on.
       # 36 of these 55 fixtures have change_request entries: the 32 under invalid/ fail
@@ -108,8 +109,10 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
           fixtures("{closed,invalid}/changes-*.json") ++ ["changes/unknown-kind.json"],
           &(String.starts_with?(&1, [
               "closed/changes-failed-",
+              "closed/changes-seen-",
               "closed/changes-submitted-",
               "invalid/changes-failed-",
+              "invalid/changes-seen-",
               "invalid/changes-submitted-"
             ]) or &1 == "invalid/changes-without-revision.json")
         )

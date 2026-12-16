@@ -36,6 +36,7 @@ defmodule Apiary.Runs.Cancel do
   alias Apiary.{Access, Audit, Repo}
   alias Apiary.Accounts.Scope
   alias Apiary.Dispatches.{DispatchRun, RunEnd}
+  alias Apiary.Facts.MemberStart
   alias Apiary.Lingo.Domain
   alias Apiary.Organisations.Workspace
   alias Apiary.Runs.Run
@@ -79,7 +80,7 @@ defmodule Apiary.Runs.Cancel do
       is_nil(held) -> {:error, :not_found}
       Run.cancel_requested?(held) -> {:ok, {held, false}}
       not running?(held, dispatch_run) -> {:error, :not_running}
-      true -> mark(scope, held)
+      true -> mark(scope, held, dispatch_run)
     end
   end
 
@@ -167,7 +168,7 @@ defmodule Apiary.Runs.Cancel do
   (`runs.run_documents`); else, for a run with neither, the level the claim computes
   (`Apiary.Runs.RunCredentials.run_access/1`): the level of its harness walk
   (`Apiary.Harnesses.RunHarness`) lowered by its stage entry, or for a run of a stage that
-  shares one run the highest of its entries' levels (`Apiary.Stages.run_access/2`), and
+  shares one run the highest of its entries' levels (`Apiary.Stages.run_access/3`), and
   `read` for a run with no walk or with the built-in harness. False for a run with no
   dispatch run.
   """
@@ -196,15 +197,17 @@ defmodule Apiary.Runs.Cancel do
     cond do
       :write in accesses -> "write"
       accesses != [] -> "read"
-      true -> sent_access(run_id)
+      true -> sent_access(id: run_id)
     end
   end
 
-  # Decoded here: Postgres raises an error on a JSON text with the escape of a NUL,
+  # sent_access/1 is the access in the documents that the claim sent the registered run
+  # with the fields `fields`; nil for none. Decoded here: Postgres raises an error on a JSON text with the escape of a NUL,
   # `\u0000`, in both `json` and `jsonb`, and a text of the documents may have one.
-  defp sent_access(run_id) do
-    documents =
-      Repo.one(from r in Run, where: r.id == ^run_id, select: r.run_documents)
+  @doc false
+  @spec sent_access(keyword) :: String.t() | nil
+  def sent_access(fields) do
+    documents = Repo.one(from r in Run, where: ^fields, select: r.run_documents)
 
     with documents when is_binary(documents) <- documents,
          {:ok, %{"access" => access}} when is_binary(access) <- Jason.decode(documents) do
@@ -221,8 +224,13 @@ defmodule Apiary.Runs.Cancel do
     end
   end
 
-  defp mark(scope, held) do
+  # A member's start of a process on the run's work item that is open ends with the
+  # cancel (`Apiary.Facts.MemberStart.close/2`).
+  defp mark(scope, held, dispatch_run) do
     now = DateTime.utc_now()
+
+    if is_binary(dispatch_run && dispatch_run.work_item_id),
+      do: :ok = MemberStart.close([dispatch_run.work_item_id], now)
 
     marked =
       held

@@ -432,8 +432,8 @@ defmodule Apiary.Runs.Sessions do
 
   # The row of the shared run's sessions that Forager's session `number` is: the row whose
   # report has that number; else, for a session no report ended yet (the one open when a run
-  # paused), the newest row with none, when `number` is beyond every reported one; else
-  # the row of that sequence. Nil for a run that is not a shared run.
+  # paused), the row with none, when `number` is beyond every reported one; else the row
+  # of that sequence. Nil for a run that is not a shared run.
   defp shared_session([], _number), do: nil
 
   defp shared_session(sessions, number) do
@@ -444,7 +444,8 @@ defmodule Apiary.Runs.Sessions do
         row
 
       number > Enum.max(reported, fn -> 0 end) ->
-        sessions |> Enum.reverse() |> Enum.find(&is_nil(&1.forager_session))
+        open = Enum.filter(sessions, &is_nil(&1.forager_session))
+        Enum.find(open, &(&1.source == :list)) || List.last(open)
 
       true ->
         Enum.find(sessions, &(&1.sequence == number))

@@ -407,6 +407,154 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       refute render(view) =~ "A note you add goes to the next run as work item data."
     end
 
+    test "another process's question: Run another round, with its note, and Close in the header",
+         %{conn: conn, scope: scope} do
+      work_item = case_one!(scope)
+      # The same work item with a stage's question has the card's other buttons.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, @card)
+      assert has_element?(view, "#work-item-stage-escalation-move")
+
+      entry = %{"id" => "resolve-conflicts", "workflow" => "resolve-conflicts"}
+
+      fact = %{kind: "change.state", summary: "The change needs work."}
+      names = %{"resolve-conflicts" => "Resolve conflicts"}
+      points = Stages.Points.list_question(entry, [fact], 3, names)
+      escalated = escalation(work_item)
+
+      escalated
+      |> Ecto.Changeset.change(cause: :round_limit, round: 1, points: points)
+      |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-needs-points li") == [
+               "The change needs work. This is still so after 3 rounds of Resolve conflicts. " <>
+                 "Run another round."
+             ]
+
+      assert filled(view) == ["work-item-stage-escalation-another"]
+      assert has_element?(view, "#work-item-needs #work-item-stage-escalation-note")
+      # The card's form, which the block's buttons submit through, shows nothing.
+      assert has_element?(view, "#work-item-stage-escalation-form.hidden")
+      refute has_element?(view, "#work-item-stage-escalation-close")
+      assert has_element?(view, "#work-item-head-close")
+      refute has_element?(view, @card)
+      refute has_element?(view, "#work-item-stage-escalation-move")
+      refute has_element?(view, "[id^='work-item-stage-escalation-switch']")
+      refute render(view) =~ @accept
+
+      for {event, params} <- [
+            {"stage_resolve", %{"how" => "accept"}},
+            {"stage_move", %{"stage" => @shape}}
+          ] do
+        render_hook(view, event, Map.merge(params, %{"seen" => @build, "note" => ""}))
+      end
+
+      assert %Escalation{resolution: nil} = escalation(work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+    end
+
+    test "a question at the process file's chain limit offers Continue", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = case_one!(scope)
+      started_by = %{"run" => Ecto.UUID.generate(), "process" => "pr_1s52kpm3y1"}
+      point = Stages.Points.chain_limit("Fix failed checks", 5, "pr_8htn51amwd", started_by)
+
+      work_item
+      |> escalation()
+      |> Ecto.Changeset.change(cause: :round_limit, round: 1, points: [point])
+      |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-needs-points li") == [
+               "Fix failed checks started 5 runs in a row."
+             ]
+
+      assert filled(view) == ["work-item-stage-escalation-another"]
+      assert texts(view, "#work-item-stage-escalation-another") == ["Continue"]
+    end
+
+    test "another process's question at the gate, with no entry to run: no dialog, and no run",
+         %{conn: conn, scope: scope} do
+      work_item = case_last_loop!(scope, true)
+
+      {:ok, _at_gate} =
+        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build)
+
+      # The same work item where a conflict with the base at its gate asks.
+      escalation(work_item)
+      |> Ecto.Changeset.change(
+        resolution: nil,
+        resolved_at: nil,
+        resolved_by_id: nil,
+        points: Stages.Points.list_question(nil, [%{kind: "change.conflicted"}], 0, %{})
+      )
+      |> Repo.update!()
+
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_state: :escalated)
+      before = runs(work_item)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-needs-points li") == [
+               "Resolve the conflicts with the base. Run another round."
+             ]
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "another_round"})
+
+      refute has_element?(view, "#spend-dialog")
+      assert %WorkItem{stage_state: :at_gate} = reload(work_item)
+      assert runs(work_item) == before
+    end
+
+    test "a run of another process alone at the gate: the card's Approve stays the filled button, off until the run ends",
+         %{conn: conn, scope: scope} do
+      work_item = case_last_loop!(scope, true)
+
+      {:ok, _at_gate} =
+        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build)
+
+      work_item = reload(work_item)
+      assert %WorkItem{stage_state: :at_gate} = work_item
+
+      {:ok, run} =
+        Repo.transact(fn ->
+          Apiary.Dispatches.queue_stage(work_item.id, work_item.take_in, %{
+            rounds_left: 0,
+            stage: %{
+              process_version_id: Processes.version_for(work_item).id,
+              stage_id: @build,
+              round: 1,
+              list_entry_id: "resolve-conflicts",
+              workflow: "resolve-conflicts",
+              machine_type: newest_run(work_item).machine_type
+            }
+          })
+        end)
+
+      %{number: number} = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+
+      for ended? <- [false, true] do
+        if ended?, do: end_run!(work_item, nil)
+
+        {:ok, view, _html} = live(conn, page(scope, work_item.number))
+        assert filled(view) == ["work-item-stage-gate-approve-go"]
+        assert has_element?(view, "#work-item-stage-gate-approve-go[disabled]") != ended?
+        {:ok, _view, html} = live(conn, page(scope, work_item.number) <> "/executions")
+
+        view = executions_view(html)
+        assert Enum.find(view["stages"], &(&1["name"] == "Build"))["run"]["word"] == "Now"
+
+        assert {:ok, _view, _html} =
+                 live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{number}")
+      end
+    end
+
     test "a point with its fix line: the card's next step stays the filled button",
          %{conn: conn, scope: scope} do
       work_item = case_three!(scope)
@@ -621,7 +769,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
         {:ok, _version} =
           Stages.Artifacts.push_json(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             %{
               "verdict" => "passed",
@@ -750,7 +898,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
     {:ok, version} =
       Artifacts.push(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         type,
         [%{filename: "#{type}.md", content_type: "text/markdown", binary: text}],
         name: "main",
@@ -771,7 +919,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       {:ok, _version} =
         Stages.Artifacts.push_json(
           {:run, run},
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "verdict",
           document,
           stage_id: run.stage_id
@@ -781,7 +929,21 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
   defp again(text), do: %{"text" => text, "action" => "run_again"}
 
-  defp reload(%WorkItem{id: id}), do: Repo.get!(WorkItem, id)
+  defp reload(%WorkItem{id: id}), do: Apiary.Stages.at_row(Repo.get!(WorkItem, id))
+
+  # The Executions tab's canvas view, its `data-view`.
+  defp executions_view(html) do
+    [element] =
+      html
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#work-item-executions-canvas")
+      |> Enum.to_list()
+
+    element
+    |> LazyHTML.attribute("data-view")
+    |> List.first()
+    |> Jason.decode!()
+  end
 
   defp escalation(work_item),
     do:

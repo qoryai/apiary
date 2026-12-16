@@ -1374,7 +1374,8 @@ defmodule Apiary.Dispatches.HandoverTest do
       :ok = Apiary.Stages.subscribe(work_item)
       assert claim(ctx) == {:ok, :none}
 
-      assert %WorkItem{stage_state: :escalated} = Repo.get!(WorkItem, work_item.id)
+      assert %WorkItem{stage_state: :escalated} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
       assert %Apiary.Stages.Escalation{
                cause: :run_stopped,
@@ -1484,9 +1485,51 @@ defmodule Apiary.Dispatches.HandoverTest do
                path: nil
              }
 
+      # The workspace type sets the place the run writes, in the target's collection.
+      assert claimed.documents.write_place == %{
+               collection: "Q_support",
+               kind: "draft_reply",
+               ref: "drafts/" <> work_item.public_id
+             }
+
       # The documents and the input write the target without an address member.
       documents = claimed.documents |> DispatchAnswer.documents() |> Jason.encode!()
       assert Jason.decode!(documents)["target"] == %{"collection" => "Q_support"}
+
+      assert Jason.decode!(documents)["write_place"] == %{
+               "collection" => "Q_support",
+               "kind" => "draft_reply",
+               "ref" => "drafts/" <> work_item.public_id
+             }
+
+      assert "/write_place" in Jason.decode!(documents)["must_understand"]
+
+      # A run has the trigger its queue recorded, and no take_in: a member's has no
+      # started_by, an event's has its kind, and another process's result's its run.
+      started = fn trigger, started_by ->
+        run = %{claimed.documents.dispatch_run | explore: false}
+
+        documents =
+          DispatchAnswer.documents(%{
+            claimed.documents
+            | dispatch_run: %{run | trigger: trigger, started_by: started_by}
+          })
+
+        {documents["trigger"], documents["started_by"]}
+      end
+
+      assert started.(:member, nil) == {"member", nil}
+      assert started.(nil, nil) == {nil, nil}
+
+      assert started.(:event, %{"event" => "change.checks_failed"}) ==
+               {"event", Jason.OrderedObject.new([{"event", "change.checks_failed"}])}
+
+      run_id = Ecto.UUID.generate()
+
+      assert started.(:process, %{"run" => run_id, "process" => "pr_7whv0xsbsg"}) ==
+               {"process",
+                Jason.OrderedObject.new([{"run", run_id}, {"process", "pr_7whv0xsbsg"}])}
+
       assert inputs(claimed)["target"] == %{"collection" => "Q_support"}
 
       assert queue_run!(queued).state == :claimed
@@ -1505,6 +1548,7 @@ defmodule Apiary.Dispatches.HandoverTest do
       inputs = inputs(claimed)
       assert inputs["domain"] == "example"
       refute Map.has_key?(inputs, "target")
+      assert claimed.documents.write_place == nil
 
       run = Repo.get!(Run, claimed.registered.id)
       assert {run.registration_labels, run.registration_variables} == {%{}, nil}
@@ -1676,7 +1720,8 @@ defmodule Apiary.Dispatches.HandoverTest do
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: [item_id: nil])
 
-      assert Inputs.explore(Repo.reload!(work_item), queued, run) == {:error, :ticket_gone}
+      assert Inputs.explore(Apiary.Stages.at_row(Repo.reload!(work_item)), queued, run) ==
+               {:error, :ticket_gone}
     end
 
     test "takes an instruction with a carriage return, and none with a tag character", ctx do
@@ -1689,7 +1734,7 @@ defmodule Apiary.Dispatches.HandoverTest do
             set: [first_instruction: text]
           )
 
-        Repo.reload!(work_item)
+        Apiary.Stages.at_row(Repo.reload!(work_item))
       end
 
       assert {:ok, _inputs} = Inputs.explore(instruction!.("Look\r\nhere."), queued, run)
@@ -1706,7 +1751,10 @@ defmodule Apiary.Dispatches.HandoverTest do
           set: [email: "ann\u{E0067}@example.com"]
         )
 
-      assert Inputs.explore(Repo.reload!(work_item), queued, %{domain: "example", target: nil}) ==
+      assert Inputs.explore(Apiary.Stages.at_row(Repo.reload!(work_item)), queued, %{
+               domain: "example",
+               target: nil
+             }) ==
                {:error, :inputs_invalid}
     end
   end

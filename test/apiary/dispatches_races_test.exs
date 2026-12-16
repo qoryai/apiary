@@ -677,7 +677,7 @@ defmodule Apiary.DispatchesRacesTest do
     for _round <- 1..4 do
       [run] = queued!(ctx, 1)
       %Apiary.Runs.Run{id: record_id, number: number} = record!(run)
-      work_item = Repo.get!(WorkItem, run.work_item_id)
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id))
 
       [closed, claimed] =
         together([
@@ -1284,6 +1284,8 @@ defmodule Apiary.DispatchesRacesTest do
         Repo.update_all(from(e in Record, where: e.source_collection_id == ^collection.id),
           set: [
             image: registry_image(ctx.scope.organisation.id, String.duplicate("4c", 32)),
+            size: 1_048_576,
+            commit: "4b7d0a3f",
             built_at: now,
             reported_ref: collection.environment_ref,
             built_ref: collection.environment_ref,
@@ -2178,7 +2180,7 @@ defmodule Apiary.DispatchesRacesTest do
 
       for n <- 1..4 do
         round = build_claimed!(ctx, key, "acme/close-#{n}")
-        work_item = Repo.get!(WorkItem, round.run.work_item_id)
+        work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, round.run.work_item_id))
 
         [closed, claimed] =
           together([

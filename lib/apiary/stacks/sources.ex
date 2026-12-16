@@ -81,7 +81,7 @@ defmodule Apiary.Stacks.Sources do
   # stay a few. A read of a source makes one resolve per adapter and at most 3 reads to
   # find its stacks, then, for `read/2`, reads the first 20 stacks it has, in the order
   # its harness file exports them, or, for `templates/2` of a source with no narrowing,
-  # the file of each of the first 20 modules it lists; its calls, and its requests to a
+  # the files of each of the first 20 modules it lists; its calls, and its requests to a
   # public repository's host, take at most 30 seconds together, and one past that makes
   # the source not read. A file read from the cache makes no request, so `templates/2` also
   # checks the time before each module, and a source past it fails as a late read fails.
@@ -628,15 +628,13 @@ defmodule Apiary.Stacks.Sources do
         {"can't be blank", []}
 
       Document.user_information?(git) ->
-        {"remove the user name and password from %{source}: " <>
-           "a harness source address may not contain a credential", source: Document.shown(git)}
+        {Document.rule_message(:credential), source: Document.shown(git)}
 
       error = Document.source_error(%{"git" => git, "ref" => @head}, :base) ->
         error
 
       not CallWire.address?(git) ->
-        {"write %{source} as https://, a host, an optional port and an optional path: " <>
-           "Qory Apiary fetches harness sources over https only", source: Document.shown(git)}
+        {Document.rule_message(:address_form), source: Document.shown(git)}
 
       true ->
         nil

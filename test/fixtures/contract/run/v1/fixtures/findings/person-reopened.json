@@ -21,7 +21,7 @@
           "path": "acme/shop"
         }
       },
-      "stage": "verify",
+      "stage": "st_4r6x0m2k7p",
       "source": {
         "kind": "scenario",
         "name": "empty-cart"
@@ -40,7 +40,7 @@
         {
           "kind": "raised",
           "round": 1,
-          "stage": "verify",
+          "stage": "st_4r6x0m2k7p",
           "actor": {
             "kind": "qory",
             "name": "demo-evidence"
@@ -49,17 +49,17 @@
         {
           "kind": "replied_fixed",
           "round": 2,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
-            "name": "implement-changes"
+            "name": "implement-plan"
           },
           "reason": "Added the empty cart message."
         },
         {
           "kind": "closed_fixed",
           "round": 2,
-          "stage": "verify",
+          "stage": "st_4r6x0m2k7p",
           "actor": {
             "kind": "qory",
             "name": "demo-evidence"
@@ -69,7 +69,7 @@
         {
           "kind": "reopened",
           "round": 2,
-          "stage": "verify",
+          "stage": "st_4r6x0m2k7p",
           "actor": {
             "kind": "person"
           }
@@ -85,7 +85,7 @@
           "path": "acme/shop"
         }
       },
-      "stage": "build",
+      "stage": "st_8w3k0q9t2v",
       "source": {
         "kind": "reviewer",
         "name": "code-reviewer"
@@ -106,7 +106,7 @@
         {
           "kind": "raised",
           "round": 1,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "code-reviewer"
@@ -115,17 +115,17 @@
         {
           "kind": "replied_disputed",
           "round": 2,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
-            "name": "implement-changes"
+            "name": "implement-plan"
           },
           "reason": "The admin view labels the field coupon."
         },
         {
           "kind": "closed_dismissed",
           "round": 2,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "code-reviewer"

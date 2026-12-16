@@ -345,6 +345,26 @@ defmodule Apiary.Runs.PreparationTest do
                "Push work to git.example.com/acme/web-shop failed with exit code 1."
     end
 
+    test "a commit and a merge leave `steps` for `after_session`, in the same shape", ctx do
+      for kind <- ["commit", "merge"] do
+        preparation = Preparation.read(ctx.scope, after_session!(ctx, kind, "succeeded", 0))
+
+        assert [%{number: 1, kind: "fetch"}, %{number: 2, kind: "build"}] = preparation.steps
+        assert [%{number: 3, kind: ^kind, state: "succeeded"}] = preparation.after_session
+        assert preparation.stopped == nil
+      end
+    end
+
+    test "a failed commit is no stop; the header has its label, with no name after it", ctx do
+      run = after_session!(ctx, "commit", "failed", 1)
+      preparation = Preparation.read(ctx.scope, run)
+
+      assert [%{number: 3, kind: "commit", state: "failed"}] = preparation.after_session
+      assert preparation.stopped == nil
+      assert Preparation.stopped_step(preparation) == nil
+      assert Preparation.push_line(preparation) == "Commit the changes failed with exit code 1."
+    end
+
     test "a stop at a step has its first sentence alone for the header, on every pool" do
       stopped = %{step: 3, what: "Start the wall failed with exit code 125.", text: "x"}
 
@@ -2159,7 +2179,10 @@ defmodule Apiary.Runs.PreparationTest do
     test "outputs are the versions the run pushed, not a member's review comments", ctx do
       %{run: run, dispatch_run: dispatch_run} = handed_over_fixture(ctx.scope, ctx.key)
       dispatch_run = Repo.get!(Apiary.Dispatches.DispatchRun, dispatch_run.id)
-      work_item = fn -> Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id) end
+
+      work_item = fn ->
+        Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id))
+      end
 
       file = fn text ->
         %{filename: "proposal.md", content_type: "text/markdown", binary: text}
@@ -2197,7 +2220,7 @@ defmodule Apiary.Runs.PreparationTest do
       %{run: run} = handed_over_fixture(ctx.scope, ctx.key)
       %{dispatch_run: other} = handed_over_fixture(ctx.scope, ctx.key)
       other = Repo.get!(Apiary.Dispatches.DispatchRun, other.id)
-      work_item = Repo.get!(Apiary.WorkItems.WorkItem, other.work_item_id)
+      work_item = Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, other.work_item_id))
       file = %{filename: "proposal.md", content_type: "text/markdown", binary: "other\n"}
 
       {:ok, _version} =
@@ -2209,7 +2232,10 @@ defmodule Apiary.Runs.PreparationTest do
     test "outputs read through another workspace of the organisation are none", ctx do
       %{run: run, dispatch_run: dispatch_run} = handed_over_fixture(ctx.scope, ctx.key)
       dispatch_run = Repo.get!(Apiary.Dispatches.DispatchRun, dispatch_run.id)
-      work_item = Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id)
+
+      work_item =
+        Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id))
+
       file = %{filename: "proposal.md", content_type: "text/markdown", binary: "plan\n"}
 
       {:ok, _version} =

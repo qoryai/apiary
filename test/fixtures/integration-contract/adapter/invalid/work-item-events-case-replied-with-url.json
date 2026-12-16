@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "case.replied",
+  "key": "MSG-20481",
+  "state": "open",
+  "summary": "The customer replied to case CASE-1042.",
+  "work_item_id": "wi_8Kq2mZ4vX1",
+  "url": "https://code.example.com/acme/shop/pull/34"
+}

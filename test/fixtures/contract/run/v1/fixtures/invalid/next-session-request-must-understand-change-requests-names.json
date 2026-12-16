@@ -1,0 +1,11 @@
+{
+  "session": 2,
+  "state": "succeeded",
+  "reason": null,
+  "change_requests": [
+    {
+      "name": "r-1001-34-5d41402a"
+    }
+  ],
+  "must_understand": ["/change_requests/0/names"]
+}

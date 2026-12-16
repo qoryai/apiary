@@ -64,6 +64,8 @@ defmodule Apiary.Stacks do
   # `harness`. A read for a run takes no lock.
   @moduledoc false
 
+  use Gettext, backend: ApiaryWeb.Gettext
+
   import Ecto.Changeset
   import Ecto.Query, warn: false
 
@@ -76,7 +78,7 @@ defmodule Apiary.Stacks do
   alias Apiary.Stacks.{Document, Resolution, Stack}
 
   @workflow ~r/\A[a-z][a-z0-9-]{0,54}\z/
-  @access_without_workflow "is recorded only at a place with a workflow"
+  @access_without_workflow dgettext_noop("errors", "is recorded only at a place with a workflow")
 
   @typedoc """
   A place a stack is set at: the organisation's default, the workspace, or a target,

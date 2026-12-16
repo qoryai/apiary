@@ -313,6 +313,47 @@ defmodule Apiary.DeletionTest do
     end
 
     @tag needs: :factory
+    test "a workspace's leaves a change request that no run opened and its record, which go with the organisation",
+         ctx do
+      %{scope: scope} = ctx
+      id = scope.organisation.id
+      workspace = workspace_fixture(scope.organisation)
+      seen = Apiary.DeliveryFixtures.seen_change_request_fixture(id)
+
+      Repo.insert!(%Apiary.Facts.Fact{
+        organisation_id: id,
+        change_request_id: seen.id,
+        kind: "change.conflicted",
+        key: "1",
+        state: :open,
+        summary: "Conflicts with main",
+        reported_at: ~U[2026-11-21 10:00:00.000000Z]
+      })
+
+      held = fn ->
+        Map.take(counts(organisation_id: id), ["change_requests", "work_item_facts"])
+      end
+
+      assert held.() == %{"change_requests" => 1, "work_item_facts" => 1}
+
+      {:ok, _} = Deletion.delete_workspace(scope, workspace.id, workspace.slug)
+      overdue!(Workspace, workspace.id)
+
+      assert {:ok, :purged} =
+               Deletion.purge_workspace(Scope.for_instance(scope.organisation, workspace))
+
+      assert held.() == %{"change_requests" => 1, "work_item_facts" => 1}
+
+      {:ok, _marked} = Deletion.delete_organisation(scope, scope.organisation.slug)
+      overdue!(Organisation, id)
+
+      assert :ok =
+               perform_job(PurgeOrganisationJob, %{"organisation_id" => id, "workspace_id" => nil})
+
+      assert held.() == %{"change_requests" => 0, "work_item_facts" => 0}
+    end
+
+    @tag needs: :factory
     test "a workspace's leaves the organisation's collections in place, linked to none", ctx do
       %{scope: scope} = ctx
       workspace = workspace_fixture(scope.organisation)

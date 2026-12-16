@@ -333,6 +333,28 @@ defmodule Apiary.Artifacts.TemplateTypesTest do
       assert :ok = TemplateTypes.check(%{artifact_types: [], process: nil})
     end
 
+    test "reads the stages of each process of a v2 file" do
+      processes = [
+        1,
+        %{"stages" => "Answer"},
+        %{"stages" => [%{"name" => "Answer", "inputs" => [%{"type" => "mockup"}]}]},
+        %{
+          "stages" => [
+            %{"name" => "Reply", "outputs" => [%{"type" => "proposal"}, %{"type" => "proposal"}]}
+          ]
+        }
+      ]
+
+      template = %{
+        artifact_types: [%{"name" => "proposal"}],
+        process: %{"schema" => "qory.process/v2", "processes" => processes}
+      }
+
+      assert TemplateTypes.check(template) ==
+               {:error,
+                [{:not_listed, "Answer", "mockup"}, {:repeated_output, "Reply", "proposal"}]}
+    end
+
     test "reads a stage's type beside odd entries" do
       inputs = [1, %{"type" => "mockup"}]
 
@@ -541,7 +563,7 @@ defmodule Apiary.Artifacts.TemplateTypesTest do
 
       assert shown_list(workspace) == nil
       assert audit_entries(workspace) == []
-      assert length(Artifacts.types(workspace)) == 11
+      assert length(Artifacts.types(workspace)) == 12
     end
 
     test "leaves types/1 with what the template listed and the always-on types", ctx do
@@ -550,7 +572,8 @@ defmodule Apiary.Artifacts.TemplateTypesTest do
       assert {:ok, workspace} = applied(ctx.workspace, template(listed), ctx.scope)
 
       assert Enum.map(Artifacts.types(workspace), & &1.name) ==
-               ~w(screenshot proposal questions review-comments verdict customer-facts reply-draft)
+               ~w(screenshot proposal questions review-comments verdict change-description
+                  customer-facts reply-draft)
     end
 
     @tag needs: :workflow_model

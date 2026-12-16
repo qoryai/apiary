@@ -123,7 +123,7 @@ defmodule Apiary.FindingsConcurrencyTest do
         {:ok, _version} =
           Stages.Artifacts.push_json(
             {:run, newest_run(ctx.work_item)},
-            Repo.get!(WorkItem, ctx.work_item.id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)),
             "verdict",
             %{"verdict" => "changes-requested"},
             stage_id: @build
@@ -192,7 +192,7 @@ defmodule Apiary.FindingsConcurrencyTest do
         {:ok, _version} =
           Stages.Artifacts.push_json(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             %{"verdict" => "passed"},
             stage_id: @verify
@@ -219,6 +219,8 @@ defmodule Apiary.FindingsConcurrencyTest do
       end)
 
     assert_receive {:held, {:ok, %{created: [{"r1", "f3"}]}}}, 10_000
+    # The gate waits for a run that goes on.
+    end_runs!(work_item)
 
     approve =
       Task.async(fn -> Stages.approve(ctx.scope, work_item, nil, expect_stage: @verify) end)
@@ -232,7 +234,7 @@ defmodule Apiary.FindingsConcurrencyTest do
              Task.await(approve, 10_000)
 
     assert %WorkItem{stage_id: @verify, stage_state: :at_gate} =
-             Repo.get!(WorkItem, work_item.id)
+             Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   # The pool logs each connection that the dead processes held.
@@ -243,20 +245,26 @@ defmodule Apiary.FindingsConcurrencyTest do
     assert [{1, "open", []}, {2, "open", []}] = before
 
     # The write after which the accept dies: each event and state of the two findings, the
-    # escalation's resolution, the stage's approval, its change and the trail's entry.
+    # escalation's resolution, the stage's place as done, its approval, the move to the next
+    # stage and the trail's entry.
     for {source, command, count} <- [
           {"finding_events", "INSERT", 1},
           {"finding_events", "INSERT", 2},
           {"findings", "UPDATE", 2},
           {"escalations", "UPDATE", 1},
+          {"work_item_processes", "UPDATE", 1},
           {"gate_decisions", "INSERT", 1},
-          {"work_items", "UPDATE", 1},
+          {"work_item_processes", "UPDATE", 2},
           {"audit_entries", "INSERT", 1}
         ] do
       dies_after(source, command, count, fn -> accept(ctx, work_item) end)
 
       # The lock waits until the database rolled the dead transaction back.
-      held = Repo.one!(from w in WorkItem, where: w.id == ^work_item.id, lock: "FOR UPDATE")
+      held =
+        Apiary.Stages.at_row(
+          Repo.one!(from w in WorkItem, where: w.id == ^work_item.id, lock: "FOR UPDATE")
+        )
+
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = held
       assert findings(work_item) == before, "after #{command} #{source} #{count}"
       assert Repo.get_by!(Escalation, work_item_id: work_item.id).resolved_at == nil
@@ -325,7 +333,10 @@ defmodule Apiary.FindingsConcurrencyTest do
     assert {:ok, %{created: [{"r1", "f1"}]}} = Task.await(holder)
     assert {:ok, %{created: [{"r1", "f2"}]}} = Task.await(second)
 
-    assert Findings.open_blocking(Repo.get!(WorkItem, ctx.work_item.id), @build) ==
+    assert Findings.open_blocking(
+             Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)),
+             @build
+           ) ==
              [1, 2]
   end
 end

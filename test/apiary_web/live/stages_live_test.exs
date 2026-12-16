@@ -24,7 +24,6 @@ defmodule ApiaryWeb.StagesLiveTest do
   alias Apiary.Processes
   alias Apiary.Repo
   alias Apiary.TimeLimits
-  alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.StagesLive.{Draft, Editor, Inspector, Words}
 
   @moduletag with_features: Apiary.Features.all()
@@ -303,8 +302,9 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert hd(names(view)) == "Discover"
       view |> element("#stages-save") |> render_click()
 
-      assert %{document: %{"machine" => "large", "stages" => [%{"name" => "Discover"} | _]}} =
-               Processes.current(scope.workspace)
+      saved = Processes.current(scope.workspace)
+      assert saved.document["machine"] == "large"
+      assert [%{"name" => "Discover"} | _rest] = Processes.stages(saved)
     end
 
     test "adds a stage with a new id at a +, renames, moves and removes it", %{
@@ -489,7 +489,7 @@ defmodule ApiaryWeb.StagesLiveTest do
          %{conn: conn, path: path, scope: scope} do
       # A version saved with capture-demo, which the Qory harness does not list.
       document =
-        Draft.update_stage(
+        Apiary.StagesFixtures.update_stage(
           Processes.default_document("software"),
           id_of("Build"),
           &Draft.add_entry(&1, "capture-demo", nil)
@@ -620,7 +620,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       scope: scope
     } do
       document =
-        Draft.update_stage(
+        Apiary.StagesFixtures.update_stage(
           Processes.default_document("software"),
           id_of("Build"),
           &Draft.add_artifact(&1, "inputs", "brief")
@@ -639,7 +639,7 @@ defmodule ApiaryWeb.StagesLiveTest do
     test "a hidden standard type is not offered, and a stage that has it is a missing type",
          %{conn: conn, path: path, scope: scope} do
       document =
-        Draft.update_stage(
+        Apiary.StagesFixtures.update_stage(
           Processes.default_document("software"),
           id_of("Explore"),
           &Draft.add_artifact(&1, "outputs", "walkthrough")
@@ -674,6 +674,19 @@ defmodule ApiaryWeb.StagesLiveTest do
       refute has_element?(view, ~s(#stage-outputs-0-type option[value="screenshot"]))
     end
 
+    test "a type that Qory Apiary alone writes is offered as an input only", %{
+      conn: conn,
+      path: path
+    } do
+      {:ok, view, _html} = live(conn, path)
+      view |> element("#stage-add-inputs") |> render_click()
+      view |> element("#stage-add-outputs") |> render_click()
+
+      option = ~s(option[value="change-description"])
+      assert has_element?(view, "#stage-inputs-0-type #{option}")
+      refute has_element?(view, "#stage-outputs #{option}")
+    end
+
     test "a custom type of the workspace is a type the process may name", %{
       conn: conn,
       path: path,
@@ -686,7 +699,7 @@ defmodule ApiaryWeb.StagesLiveTest do
         })
 
       document =
-        Draft.update_stage(
+        Apiary.StagesFixtures.update_stage(
           Processes.default_document("software"),
           id_of("Build"),
           &Draft.add_artifact(&1, "inputs", "brief")
@@ -944,11 +957,20 @@ defmodule ApiaryWeb.StagesLiveTest do
       scope: scope
     } do
       v1 = Processes.current(scope.workspace)
-      {added, _id} = Draft.add_stage(v1.document, "Discover")
+
+      {added, _id} =
+        Apiary.StagesFixtures.on_stages(v1.document, &Draft.add_stage(&1, "Discover"))
+
       {:ok, v2} = Processes.save(scope, scope.workspace, added, trial: true)
       {:ok, _v2} = Processes.drop_trial(scope, v2)
 
-      renamed = Draft.update_stage(v1.document, id_of("Shape"), &Map.put(&1, "name", "Plan"))
+      renamed =
+        Apiary.StagesFixtures.update_stage(
+          v1.document,
+          id_of("Shape"),
+          &Map.put(&1, "name", "Plan")
+        )
+
       {:ok, _v3} = Processes.save(scope, scope.workspace, renamed, based_on: v1)
 
       {:ok, view, _html} = live(conn, path <> "?tab=details")
@@ -963,7 +985,12 @@ defmodule ApiaryWeb.StagesLiveTest do
       path: path,
       scope: scope
     } do
-      {renamed, _id} = Draft.add_stage(Processes.current(scope.workspace).document, "Discover")
+      {renamed, _id} =
+        Apiary.StagesFixtures.on_stages(
+          Processes.current(scope.workspace).document,
+          &Draft.add_stage(&1, "Discover")
+        )
+
       {:ok, trial} = Processes.save(scope, scope.workspace, renamed, trial: true)
       {:ok, view, _html} = live(conn, path <> "?tab=details")
       assert has_element?(view, "#stages-trial")
@@ -988,7 +1015,13 @@ defmodule ApiaryWeb.StagesLiveTest do
       scope: scope
     } do
       {:ok, view, _html} = live(conn, path)
-      {added, _id} = Draft.add_stage(Processes.current(scope.workspace).document, "Discover")
+
+      {added, _id} =
+        Apiary.StagesFixtures.on_stages(
+          Processes.current(scope.workspace).document,
+          &Draft.add_stage(&1, "Discover")
+        )
+
       {:ok, _trial} = Processes.save(scope, scope.workspace, added, trial: true)
 
       view |> form("#stage-form", stage: %{name: "Plan"}) |> render_change()
@@ -1006,10 +1039,16 @@ defmodule ApiaryWeb.StagesLiveTest do
       path: path,
       scope: scope
     } do
-      _item = work_item_fixture(scope, %{title: "Web shop checkout"})
-      {added, discover} = Draft.add_stage(Processes.current(scope.workspace).document, "Discover")
+      item = work_item_fixture(scope, %{title: "Web shop checkout"})
+
+      {added, discover} =
+        Apiary.StagesFixtures.on_stages(
+          Processes.current(scope.workspace).document,
+          &Draft.add_stage(&1, "Discover")
+        )
+
       {:ok, _trial} = Processes.save(scope, scope.workspace, added, trial: true)
-      Repo.update_all(WorkItem, set: [stage_id: discover])
+      Apiary.StagesFixtures.place_row!(item.id, stage_id: discover)
 
       {:ok, view, _html} = live(conn, path <> "?tab=details")
       view |> element("#stages-drop-trial") |> render_click()
@@ -1033,13 +1072,17 @@ defmodule ApiaryWeb.StagesLiveTest do
     test "survives an edit of the entry and of the output, a rename of its workflow included",
          %{conn: conn, path: path, scope: scope} do
       document =
-        Draft.update_stage(Processes.default_document("software"), id_of("Build"), fn stage ->
-          stage
-          |> Map.put("sequence", [%{"workflow" => "capture-demos", "when" => @when_proposal}])
-          |> Map.put("outputs", [
-            %{"type" => "demo-video", "required" => true, "when" => @when_proposal}
-          ])
-        end)
+        Apiary.StagesFixtures.update_stage(
+          Processes.default_document("software"),
+          id_of("Build"),
+          fn stage ->
+            stage
+            |> Map.put("sequence", [%{"workflow" => "capture-demos", "when" => @when_proposal}])
+            |> Map.put("outputs", [
+              %{"type" => "demo-video", "required" => true, "when" => @when_proposal}
+            ])
+          end
+        )
 
       {:ok, _version} = Processes.save(scope, scope.workspace, document)
       {:ok, view, _html} = live(conn, path)
@@ -1055,7 +1098,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       build =
         Enum.find(
-          Processes.current(scope.workspace).document["stages"],
+          Processes.stages(Processes.current(scope.workspace)),
           &(&1["id"] == id_of("Build"))
         )
 
@@ -1074,14 +1117,20 @@ defmodule ApiaryWeb.StagesLiveTest do
       on = %{"input" => "demo-scenarios"}
 
       document =
-        Draft.update_stage(Processes.default_document("software"), id_of("Build"), fn stage ->
-          stage
-          |> Map.put("sequence", [
-            %{"workflow" => "capture-demos", "when" => on},
-            %{"loop" => %{"rounds" => 2, "body" => [%{"workflow" => "fix-demos", "when" => on}]}}
-          ])
-          |> Map.put("outputs", [%{"type" => "demo-video", "required" => true, "when" => on}])
-        end)
+        Apiary.StagesFixtures.update_stage(
+          Processes.default_document("software"),
+          id_of("Build"),
+          fn stage ->
+            stage
+            |> Map.put("sequence", [
+              %{"workflow" => "capture-demos", "when" => on},
+              %{
+                "loop" => %{"rounds" => 2, "body" => [%{"workflow" => "fix-demos", "when" => on}]}
+              }
+            ])
+            |> Map.put("outputs", [%{"type" => "demo-video", "required" => true, "when" => on}])
+          end
+        )
 
       assert {:error, errors} = Processes.validate(document)
 
@@ -1099,18 +1148,22 @@ defmodule ApiaryWeb.StagesLiveTest do
     test "survives an edit of the entries, in a loop's body too, a rename included",
          %{conn: conn, path: path, scope: scope} do
       document =
-        Draft.update_stage(Processes.default_document("software"), id_of("Build"), fn stage ->
-          Map.put(stage, "sequence", [
-            %{"workflow" => "capture-demos", "when" => @changed},
-            %{"workflow" => "plan-it", "unless" => @changed},
-            %{
-              "loop" => %{
-                "rounds" => 2,
-                "body" => [%{"workflow" => "fix-demos", "when" => @changed}]
+        Apiary.StagesFixtures.update_stage(
+          Processes.default_document("software"),
+          id_of("Build"),
+          fn stage ->
+            Map.put(stage, "sequence", [
+              %{"workflow" => "capture-demos", "when" => @changed},
+              %{"workflow" => "plan-it", "unless" => @changed},
+              %{
+                "loop" => %{
+                  "rounds" => 2,
+                  "body" => [%{"workflow" => "fix-demos", "when" => @changed}]
+                }
               }
-            }
-          ])
-        end)
+            ])
+          end
+        )
 
       {:ok, _version} = Processes.save(scope, scope.workspace, document)
       {:ok, view, _html} = live(conn, path)
@@ -1129,7 +1182,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       build =
         Enum.find(
-          Processes.current(scope.workspace).document["stages"],
+          Processes.stages(Processes.current(scope.workspace)),
           &(&1["id"] == id_of("Build"))
         )
 
@@ -1147,9 +1200,13 @@ defmodule ApiaryWeb.StagesLiveTest do
 
     test "a save with changed: true off a workflow entry says to move it", %{scope: scope} do
       document =
-        Draft.update_stage(Processes.default_document("software"), id_of("Build"), fn stage ->
-          Map.put(stage, "when", @changed)
-        end)
+        Apiary.StagesFixtures.update_stage(
+          Processes.default_document("software"),
+          id_of("Build"),
+          fn stage ->
+            Map.put(stage, "when", @changed)
+          end
+        )
 
       assert {:error, errors} = Processes.validate(document)
 
@@ -1163,9 +1220,13 @@ defmodule ApiaryWeb.StagesLiveTest do
 
     test "a save with feedback: new off a workflow entry says to move it", %{scope: scope} do
       document =
-        Draft.update_stage(Processes.default_document("software"), id_of("Build"), fn stage ->
-          Map.put(stage, "unless", %{"feedback" => "new"})
-        end)
+        Apiary.StagesFixtures.update_stage(
+          Processes.default_document("software"),
+          id_of("Build"),
+          fn stage ->
+            Map.put(stage, "unless", %{"feedback" => "new"})
+          end
+        )
 
       assert {:error, errors} = Processes.validate(document)
 
@@ -1181,9 +1242,13 @@ defmodule ApiaryWeb.StagesLiveTest do
       on = %{"input" => "demo-scenarios", "changed" => true}
 
       document =
-        Draft.update_stage(Processes.default_document("software"), id_of("Build"), fn stage ->
-          Map.put(stage, "sequence", [%{"workflow" => "capture-demos", "unless" => on}])
-        end)
+        Apiary.StagesFixtures.update_stage(
+          Processes.default_document("software"),
+          id_of("Build"),
+          fn stage ->
+            Map.put(stage, "sequence", [%{"workflow" => "capture-demos", "unless" => on}])
+          end
+        )
 
       assert {:error, errors} = Processes.validate(document)
 
@@ -1203,10 +1268,10 @@ defmodule ApiaryWeb.StagesLiveTest do
         %{"id" => "standard", "name" => "Standard", "description" => "Every stage runs."},
         %{"id" => "fast-track", "name" => "Fast track"}
       ])
-      |> Draft.update_stage(id_of("Explore"), fn stage ->
+      |> Apiary.StagesFixtures.update_stage(id_of("Explore"), fn stage ->
         %{stage | "gate" => Map.put(stage["gate"], "tracks", ["standard", "fast-track"])}
       end)
-      |> Draft.update_stage(id_of("Build"), fn stage ->
+      |> Apiary.StagesFixtures.update_stage(id_of("Build"), fn stage ->
         stage
         |> Map.put("when", @fast)
         |> Map.put("inputs", [
@@ -1249,7 +1314,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       saved = Processes.current(scope.workspace).document
       assert saved["tracks"] == document["tracks"]
 
-      [explore, _shape, build | _rest] = saved["stages"]
+      [explore, _shape, build | _rest] = Processes.stages(saved)
       assert explore["gate"]["tracks"] == ["standard", "fast-track"]
       assert build["name"] == "Build it"
       assert build["when"] == @fast
@@ -1274,7 +1339,7 @@ defmodule ApiaryWeb.StagesLiveTest do
     test "Remove loop moves the loop's condition onto each workflow",
          %{conn: conn, path: path, scope: scope} do
       document =
-        Draft.update_stage(tracked_document(), id_of("Build"), fn stage ->
+        Apiary.StagesFixtures.update_stage(tracked_document(), id_of("Build"), fn stage ->
           %{
             stage
             | "sequence" => [
@@ -1301,7 +1366,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, "#stages-notice", "Saved as version 3.")
 
       build =
-        Enum.find(Processes.current(scope.workspace).document["stages"], &(&1["name"] == "Build"))
+        Enum.find(Processes.stages(Processes.current(scope.workspace)), &(&1["name"] == "Build"))
 
       assert build["sequence"] == [
                %{"workflow" => "capture-demos", "unless" => @fast},
@@ -1336,7 +1401,7 @@ defmodule ApiaryWeb.StagesLiveTest do
         Map.put(tracked_document(), "stages", Processes.default_document("software")["stages"])
 
       document =
-        Draft.update_stage(document, id_of("Explore"), fn stage ->
+        Apiary.StagesFixtures.update_stage(document, id_of("Explore"), fn stage ->
           %{stage | "gate" => Map.put(stage["gate"], "tracks", ["standard"])}
         end)
 
@@ -1347,7 +1412,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       change_stage(view, %{"gate" => %{"kind" => "none"}})
       view |> element("#stages-save") |> render_click()
 
-      [explore | _rest] = Processes.current(scope.workspace).document["stages"]
+      [explore | _rest] = Processes.stages(Processes.current(scope.workspace))
       assert explore["gate"] == %{"kind" => "none"}
       assert Processes.current(scope.workspace).document["tracks"] == tracked_document()["tracks"]
     end
@@ -1365,13 +1430,13 @@ defmodule ApiaryWeb.StagesLiveTest do
         %{"id" => "standard", "name" => "Standard", "description" => "Every stage runs."},
         %{"id" => "fast-track", "name" => "Fast track", "description" => "Skips Shape."}
       ])
-      |> Draft.update_stage(id_of("Explore"), fn stage ->
+      |> Apiary.StagesFixtures.update_stage(id_of("Explore"), fn stage ->
         %{stage | "gate" => Map.put(stage["gate"], "tracks", ["standard", "fast-track"])}
       end)
-      |> Draft.update_stage(id_of("Shape"), fn stage ->
+      |> Apiary.StagesFixtures.update_stage(id_of("Shape"), fn stage ->
         stage |> Map.put("unless", @on_fast) |> Map.put("description", "Plan it.")
       end)
-      |> Draft.update_stage(id_of("Build"), fn stage ->
+      |> Apiary.StagesFixtures.update_stage(id_of("Build"), fn stage ->
         Map.put(stage, "sequence", [
           %{"workflow" => "make-a-small-change", "name" => "Quick change", "when" => @on_fast},
           %{"workflow" => "plan-the-build", "unless" => @on_fast},
@@ -1515,7 +1580,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       document =
         shown_document()
         |> Map.update!("tracks", &(&1 ++ [%{"id" => "slow", "name" => "Slow"}]))
-        |> Draft.update_stage(id_of("Explore"), fn stage ->
+        |> Apiary.StagesFixtures.update_stage(id_of("Explore"), fn stage ->
           %{
             stage
             | "gate" => Map.put(stage["gate"], "tracks", ["standard", "fast-track", "slow"])
@@ -1535,7 +1600,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       urgent =
         document
         |> Map.update!("tracks", &(&1 ++ [%{"id" => "urgent", "name" => "Urgent"}]))
-        |> Draft.update_stage(id_of("Explore"), fn stage ->
+        |> Apiary.StagesFixtures.update_stage(id_of("Explore"), fn stage ->
           %{
             stage
             | "gate" =>
@@ -1618,7 +1683,11 @@ defmodule ApiaryWeb.StagesLiveTest do
            scope: scope
          } do
       document =
-        Draft.update_stage(shown_document(), id_of("Build"), &Map.put(&1, "when", @on_fast))
+        Apiary.StagesFixtures.update_stage(
+          shown_document(),
+          id_of("Build"),
+          &Map.put(&1, "when", @on_fast)
+        )
 
       {:ok, _version} = Processes.save(scope, scope.workspace, document)
       {:ok, view, _html} = live(conn, path)
@@ -1643,7 +1712,11 @@ defmodule ApiaryWeb.StagesLiveTest do
       {:ok, _version} = Processes.save(scope, scope.workspace, shown_document())
 
       changed =
-        Draft.update_stage(shown_document(), id_of("Build"), &Map.put(&1, "when", @on_fast))
+        Apiary.StagesFixtures.update_stage(
+          shown_document(),
+          id_of("Build"),
+          &Map.put(&1, "when", @on_fast)
+        )
 
       {:ok, _version} = Processes.save(scope, scope.workspace, changed)
 
@@ -1677,7 +1750,9 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       {:ok, _version} = Processes.save(scope, scope.workspace, renamed)
 
-      loosened = Draft.update_stage(renamed, id_of("Shape"), &Map.delete(&1, "unless"))
+      loosened =
+        Apiary.StagesFixtures.update_stage(renamed, id_of("Shape"), &Map.delete(&1, "unless"))
+
       {:ok, _version} = Processes.save(scope, scope.workspace, loosened)
 
       {:ok, view, _html} = live(conn, path)
@@ -1711,10 +1786,10 @@ defmodule ApiaryWeb.StagesLiveTest do
       document =
         doc
         |> Map.put("tracks", [%{"id" => "fast-track", "name" => "Fast track"}])
-        |> Draft.update_stage(id_of("Explore"), fn stage ->
+        |> Apiary.StagesFixtures.update_stage(id_of("Explore"), fn stage ->
           Map.put(stage, "when", on)
         end)
-        |> Draft.update_stage(id_of("Build"), fn stage ->
+        |> Apiary.StagesFixtures.update_stage(id_of("Build"), fn stage ->
           stage
           |> Map.put("unless", %{"input" => "demo-scenarios"})
           |> Map.put("inputs", [
@@ -1747,10 +1822,10 @@ defmodule ApiaryWeb.StagesLiveTest do
         "software"
         |> Processes.default_document()
         |> Map.put("tracks", [%{"id" => "standard", "name" => "Standard"}])
-        |> Draft.update_stage(id_of("Explore"), fn stage ->
+        |> Apiary.StagesFixtures.update_stage(id_of("Explore"), fn stage ->
           %{stage | "gate" => Map.put(stage["gate"], "tracks", ["standard"])}
         end)
-        |> Draft.update_stage(id_of("Build"), fn stage ->
+        |> Apiary.StagesFixtures.update_stage(id_of("Build"), fn stage ->
           stage
           |> Map.merge(both)
           |> Map.put("inputs", [Map.merge(%{"type" => "proposal", "required" => true}, both)])
@@ -1785,7 +1860,7 @@ defmodule ApiaryWeb.StagesLiveTest do
              ]
 
       undeclared =
-        Draft.update_stage(doc, id_of("Explore"), fn stage ->
+        Apiary.StagesFixtures.update_stage(doc, id_of("Explore"), fn stage ->
           %{stage | "gate" => Map.put(stage["gate"], "tracks", ["express"])}
         end)
 
@@ -1796,7 +1871,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       none =
         doc
         |> Map.put("tracks", [%{"id" => "standard", "name" => "Standard"}])
-        |> Draft.update_stage(id_of("Explore"), fn stage ->
+        |> Apiary.StagesFixtures.update_stage(id_of("Explore"), fn stage ->
           %{stage | "gate" => %{"kind" => "none", "tracks" => ["standard"]}}
         end)
 
@@ -1826,14 +1901,14 @@ defmodule ApiaryWeb.StagesLiveTest do
       declared = Map.put(doc, "tracks", [%{"id" => "standard", "name" => "Standard"}])
 
       twice =
-        Draft.update_stage(declared, id_of("Explore"), fn stage ->
+        Apiary.StagesFixtures.update_stage(declared, id_of("Explore"), fn stage ->
           %{stage | "gate" => Map.put(stage["gate"], "tracks", ["standard", "standard"])}
         end)
 
       assert "List each track once in the gate of Explore." in refusals(twice)
 
       many =
-        Draft.update_stage(declared, id_of("Explore"), fn stage ->
+        Apiary.StagesFixtures.update_stage(declared, id_of("Explore"), fn stage ->
           ids = for n <- 1..11, do: "track-#{n}"
           %{stage | "gate" => Map.put(stage["gate"], "tracks", ids)}
         end)
@@ -1851,7 +1926,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert text in refusals(track)
 
       gate =
-        Draft.update_stage(doc, id_of("Explore"), fn stage ->
+        Apiary.StagesFixtures.update_stage(doc, id_of("Explore"), fn stage ->
           %{stage | "gate" => Map.put(stage["gate"], "tracks", ["Small Change"])}
         end)
 
@@ -2723,7 +2798,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       view |> element("#stages-save") |> render_click()
 
       build =
-        Enum.find(Processes.current(scope.workspace).document["stages"], &(&1["name"] == "Build"))
+        Enum.find(Processes.stages(Processes.current(scope.workspace)), &(&1["name"] == "Build"))
 
       assert build["sequence"] == [
                %{"workflow" => "plan-the-build", "access" => "read", "machine" => "standard"},
@@ -2977,7 +3052,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, "#stages-notice", "Saved as version 2.")
 
       saved = Processes.current(scope.workspace).document
-      stage = Enum.find(saved["stages"], &(&1["name"] == "Make"))
+      stage = Enum.find(Processes.stages(saved), &(&1["name"] == "Make"))
 
       assert stage["sequence"] == [
                %{"workflow" => "explore-a-ticket", "machine" => "small"},
@@ -3998,8 +4073,8 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       document =
         Processes.default_document("software")
-        |> Draft.update_stage(id_of("Explore"), &Map.put(&1, "sequence", twice))
-        |> Draft.update_stage(
+        |> Apiary.StagesFixtures.update_stage(id_of("Explore"), &Map.put(&1, "sequence", twice))
+        |> Apiary.StagesFixtures.update_stage(
           id_of("Shape"),
           &Map.put(&1, "sequence", [%{"workflow" => "explore-a-ticket"}])
         )
@@ -4631,7 +4706,12 @@ defmodule ApiaryWeb.StagesLiveTest do
       path: path,
       scope: scope
     } do
-      {added, _id} = Draft.add_stage(Processes.current(scope.workspace).document, "Discover")
+      {added, _id} =
+        Apiary.StagesFixtures.on_stages(
+          Processes.current(scope.workspace).document,
+          &Draft.add_stage(&1, "Discover")
+        )
+
       {:ok, _trial} = Processes.save(scope, scope.workspace, added, trial: true)
       {:ok, view, _html} = live(conn, path)
 
@@ -5338,12 +5418,16 @@ defmodule ApiaryWeb.StagesLiveTest do
     setup %{scope: scope} do
       # Build runs explore-a-ticket, then a loop of it, then capture-demo.
       document =
-        Draft.update_stage(Processes.default_document("software"), id_of("Build"), fn stage ->
-          stage
-          |> Draft.add_entry("explore-a-ticket", nil)
-          |> Draft.add_loop("explore-a-ticket")
-          |> Draft.add_entry("capture-demo", nil)
-        end)
+        Apiary.StagesFixtures.update_stage(
+          Processes.default_document("software"),
+          id_of("Build"),
+          fn stage ->
+            stage
+            |> Draft.add_entry("explore-a-ticket", nil)
+            |> Draft.add_loop("explore-a-ticket")
+            |> Draft.add_entry("capture-demo", nil)
+          end
+        )
 
       {:ok, _version} = Processes.save(scope, scope.workspace, document)
       :ok
@@ -5568,7 +5652,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       explore = id_of("Explore")
 
       offering_none =
-        Draft.update_stage(offering, explore, fn stage ->
+        Apiary.StagesFixtures.update_stage(offering, explore, fn stage ->
           Map.update!(stage, "gate", &Map.delete(&1, "tracks"))
         end)
 
@@ -5586,16 +5670,97 @@ defmodule ApiaryWeb.StagesLiveTest do
                ]
     end
 
+    # A v2 document of the default's stages as Deliver, then Fix and Resolve, one step each.
+    defp two_processes do
+      step = fn id, name ->
+        %{"id" => id, "name" => name, "sequence" => [], "gate" => %{"kind" => "none"}}
+      end
+
+      %{
+        "schema" => "qory.process/v2",
+        "processes" => [
+          %{
+            "id" => "pr_0000000001",
+            "name" => "Deliver",
+            "start" => %{"take_in" => true},
+            "stages" => Processes.default_document("software")["stages"]
+          },
+          %{
+            "id" => "pr_0000000002",
+            "name" => "Fix",
+            "start" => %{"member" => true},
+            "stages" => [step.("st_00000000f1", "Fix")]
+          },
+          %{
+            "id" => "pr_0000000003",
+            "name" => "Resolve",
+            "start" => %{"event" => "change.conflicted"},
+            "stages" => [step.("st_00000000r1", "Resolve")]
+          }
+        ]
+      }
+    end
+
+    defp lines(old, new),
+      do: for(change <- Processes.diff(old, new), do: Words.change(change, old, new))
+
+    test "a process added reads as its name, added" do
+      old = %{two_processes() | "processes" => Enum.take(two_processes()["processes"], 2)}
+      assert lines(old, two_processes()) == ["Resolve added.", "Added the stage Resolve."]
+    end
+
+    test "a process removed reads as its name, removed" do
+      new = %{two_processes() | "processes" => Enum.take(two_processes()["processes"], 2)}
+      assert lines(two_processes(), new) == ["Resolve removed.", "Removed the stage Resolve."]
+    end
+
+    test "a change of the rank alone reads as one line, with no stage moved" do
+      [deliver, fix, resolve] = two_processes()["processes"]
+      new = %{two_processes() | "processes" => [resolve, deliver, fix]}
+      assert lines(two_processes(), new) == ["Process order changed."]
+    end
+
+    test "a change of a process's start or round limit reads as its name, start or limits changed" do
+      [deliver, fix, resolve] = two_processes()["processes"]
+
+      started = %{
+        two_processes()
+        | "processes" => [deliver, Map.put(fix, "start", %{"feedback" => "new"}), resolve]
+      }
+
+      assert lines(two_processes(), started) == ["Fix: start or limits changed."]
+
+      limited = %{
+        two_processes()
+        | "processes" => [deliver, fix, Map.put(resolve, "round_limit", 4)]
+      }
+
+      assert lines(two_processes(), limited) == ["Resolve: start or limits changed."]
+      # The default round limit, written out, is no change.
+      same = %{
+        two_processes()
+        | "processes" => [deliver, fix, Map.put(resolve, "round_limit", 2)]
+      }
+
+      assert lines(two_processes(), same) == []
+    end
+
     test "each change of a version reads in plain words" do
       old = Processes.default_document("software")
 
       new =
         old
         |> Map.put("machine", "large")
-        |> Draft.update_stage(id_of("Shape"), &Map.put(&1, "name", "Plan"))
-        |> Draft.move(id_of("Release"), -1)
-        |> Draft.update_stage(id_of("Build"), &Draft.add_entry(&1, "explore-a-ticket", nil))
-        |> Draft.update_stage(id_of("Verify"), &Map.put(&1, "description", "Check it."))
+        |> Apiary.StagesFixtures.update_stage(id_of("Shape"), &Map.put(&1, "name", "Plan"))
+        |> Apiary.StagesFixtures.on_stages(&Draft.move(&1, id_of("Release"), -1))
+        |> Apiary.StagesFixtures.update_stage(
+          id_of("Build"),
+          &Draft.add_entry(&1, "explore-a-ticket", nil)
+        )
+        |> Apiary.StagesFixtures.update_stage(
+          id_of("Verify"),
+          &Map.put(&1, "description", "Check it.")
+        )
 
       lines = for change <- Processes.diff(old, new), do: Words.change(change, old, new)
 
@@ -5670,6 +5835,372 @@ defmodule ApiaryWeb.StagesLiveTest do
                  doc
                ) == "Explore: keep at most 20 entries in each list."
       end
+    end
+  end
+
+  describe "a qory.process/v1 file" do
+    # The workspace's v1 file with a workflow at Build.
+    setup %{scope: scope} do
+      %{document: document} = Processes.current(scope.workspace)
+      build = id_of("Build")
+
+      document =
+        Apiary.StagesFixtures.update_stage(
+          document,
+          build,
+          &Map.put(&1, "sequence", [%{"workflow" => "build-it"}])
+        )
+
+      {:ok, v1} = Processes.save(scope, scope.workspace, document)
+      %{v1: v1, build: build}
+    end
+
+    defp page_draft(view), do: :sys.get_state(view.pid).socket.assigns.draft
+
+    test "reads as v2: Deliver with its stages, and no other process",
+         %{conn: conn, path: path, scope: scope, v1: v1, build: build} do
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+
+      deliver_id = Processes.process_id(scope.workspace.id)
+      from = Apiary.Stages.start_stages(v1)
+      assert build in from
+
+      assert %{"schema" => "qory.process/v2", "processes" => [deliver]} = draft = page_draft(view)
+      assert draft["machine"] == v1.document["machine"]
+
+      assert deliver == %{
+               "id" => deliver_id,
+               "name" => "Deliver",
+               "start" => %{"take_in" => true},
+               "start_stage" => %{"from" => from, "default" => hd(from)},
+               "stages" => v1.document["stages"]
+             }
+
+      {:ok, again, _html} = live(conn, path)
+      render_async(again)
+      assert page_draft(again) == draft
+
+      # The lane of the take-in process; nothing is changed until an edit.
+      data = canvas_view(view)
+      assert [%{"id" => ^deliver_id, "name" => "Deliver", "column" => true}] = data["processes"]
+      refute has_element?(view, "#stages-dirty")
+
+      # Until a save, the workspace keeps its v1 file, and a take in runs on it.
+      assert Processes.current(scope.workspace).id == v1.id
+      work_item = Apiary.StagesFixtures.taken_in_fixture(scope)
+      assert work_item.stage_id == hd(v1.document["stages"])["id"]
+
+      assert [%{process_version_id: version_id}] =
+               Repo.all(
+                 from r in Apiary.Dispatches.DispatchRun, where: r.work_item_id == ^work_item.id
+               )
+
+      assert version_id == v1.id
+      assert Apiary.Stages.newest_entries(scope.workspace) == []
+    end
+
+    test "a Save of an edit stores v2", %{conn: conn, path: path, scope: scope} do
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+      select(view, "Shape")
+      view |> form("#stage-form", stage: %{name: "Plan"}) |> render_change()
+      draft = page_draft(view)
+      view |> element("#stages-save") |> render_click()
+      assert has_element?(view, "#stages-notice", "Saved as version 3.")
+
+      saved = Processes.current(scope.workspace).document
+      assert saved == draft
+      assert Processes.v2?(saved)
+
+      assert Enum.map(Apiary.Processes.take_in_process(saved)["stages"], & &1["name"]) ==
+               ~w(Explore Plan Build Verify Release)
+
+      # Read again, the page has the saved file as it is.
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+      assert page_draft(view) == saved
+    end
+  end
+
+  describe "a qory.process/v2 file" do
+    @deliver "pr_7whv0xsbsg"
+    @resolve "pr_8htn51amwd"
+    @fix "pr_1s52kpm3y1"
+
+    # The workspace's process saved as a v2 file: its stages as Deliver, which starts at
+    # take in, then Resolve conflicts and Fix failed checks, one step each.
+    setup %{scope: scope} do
+      v1 = Processes.current(scope.workspace).document
+
+      step = fn id, name, workflow ->
+        %{
+          "id" => id,
+          "name" => name,
+          "inputs" => [],
+          "sequence" => [%{"workflow" => workflow}],
+          "outputs" => [],
+          "gate" => %{"kind" => "none"}
+        }
+      end
+
+      document = %{
+        "schema" => "qory.process/v2",
+        "machine" => v1["machine"],
+        "processes" => [
+          %{
+            "id" => @deliver,
+            "name" => "Deliver",
+            "start" => %{"take_in" => true},
+            "stages" => v1["stages"]
+          },
+          %{
+            "id" => @resolve,
+            "name" => "Resolve conflicts",
+            "start" => %{"event" => "change.conflicted", "member" => true},
+            "stages" => [step.("st_7j81k6kkdz", "Resolve conflicts", "explore-a-ticket")]
+          },
+          %{
+            "id" => @fix,
+            "name" => "Fix failed checks",
+            "start" => %{"feedback" => "new"},
+            "round_limit" => 3,
+            "stages" => [step.("st_dv07zvw92x", "Fix failed checks", "explore-a-ticket")]
+          }
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+      %{document: document}
+    end
+
+    defp lanes(view), do: canvas_view(view)["processes"]
+    defp lane_names(view), do: Enum.map(lanes(view), & &1["name"])
+
+    defp saved(scope), do: Processes.current(scope.workspace).document
+
+    # Sends the process form with `params` merged into its values, unchecked, as any request
+    # may send them.
+    defp change_process(view, params),
+      do: view |> form("#process-form") |> render_change(%{"process" => params})
+
+    # The page's draft, which no element shows whole.
+    defp draft(view), do: :sys.get_state(view.pid).socket.assigns.draft
+
+    test "the canvas has one lane per process in rank order, the take-in process framing the stages",
+         %{conn: conn, path: path} do
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+
+      data = canvas_view(view)
+      assert names(view) == ~w(Explore Shape Build Verify Release)
+      assert data["process_mode"] == "edit"
+      assert data["add_process"] == "Add process"
+
+      assert [
+               %{"number" => 1, "column" => true, "steps" => []} = deliver,
+               %{"number" => 2, "column" => false} = resolve,
+               %{"number" => 3, "column" => false} = fix
+             ] = data["processes"]
+
+      assert deliver["starts"] == [%{"text" => "When taken in", "code" => false}]
+
+      assert resolve["starts"] == [
+               %{"text" => "change.conflicted", "code" => true},
+               %{"text" => "From the … menu", "code" => false}
+             ]
+
+      assert fix["starts"] == [%{"text" => "When a member gives feedback", "code" => false}]
+      assert fix["steps"] == ["explore-a-ticket"]
+
+      # The stages of the take-in process are edited as before.
+      assert has_element?(view, "#stage-panel-title", "Edit Explore")
+      view |> form("#stage-form", stage: %{name: "Discover"}) |> render_change()
+      assert hd(names(view)) == "Discover"
+      refute render(view) =~ "Standalone workflows"
+      refute render(view) =~ "Approve the list"
+    end
+
+    test "a lane opens beside the canvas; each change goes into the draft, and Save keeps the one file",
+         %{conn: conn, path: path, scope: scope} do
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+
+      # The take-in process's lane opens nothing.
+      render_hook(view, "select_process", %{"id" => @deliver})
+      refute has_element?(view, "#process-panel")
+
+      render_hook(view, "select_process", %{"id" => @fix})
+      assert has_element?(view, "#process-panel-title", "Edit Fix failed checks")
+      refute has_element?(view, "#process-panel button", "Remove")
+      refute has_element?(view, "#stage-panel")
+      assert Enum.find(lanes(view), &(&1["id"] == @fix))["selected"]
+      assert canvas_view(view)["selected"] == nil
+      assert has_element?(view, ~s(#process-when option[value="@feedback"][selected]))
+      assert has_element?(view, "#process-workflow")
+      assert has_element?(view, ~s(input[name="process[round_limit]"][value="3"]))
+
+      # A round limit outside 1 to 10 changes nothing and says so.
+      change_process(view, %{"round_limit" => "12"})
+
+      assert render(view) =~ "Choose 1 to 10 rounds."
+      assert Draft.process(draft(view), @fix)["round_limit"] == 3
+
+      change_process(view, %{
+        "when" => "change.checks_failed",
+        "member" => "true",
+        "round_limit" => "2"
+      })
+
+      fix = Draft.process(draft(view), @fix)
+      assert fix["start"] == %{"event" => "change.checks_failed", "member" => true}
+      assert fix["round_limit"] == 2
+
+      view |> element("#stages-save") |> render_click()
+      assert has_element?(view, "#stages-notice", "Saved as version")
+
+      assert %{"schema" => "qory.process/v2", "processes" => processes} = saved(scope)
+      assert Enum.map(processes, & &1["id"]) == [@deliver, @resolve, @fix]
+
+      assert Enum.at(processes, 2)["start"] == %{
+               "event" => "change.checks_failed",
+               "member" => true
+             }
+    end
+
+    test "Add process adds a lane with a new id, and a drag or the arrow keys set the rank",
+         %{conn: conn, path: path, scope: scope} do
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+
+      render_hook(view, "add_process", %{})
+      assert [_, _, _, added] = lanes(view)
+      assert "pr_" <> _ = added["id"]
+      assert added["id"] =~ ~r/^pr_[0-9a-hjkmnp-tv-z]{10}$/
+      assert added["starts"] == [%{"text" => "From the … menu", "code" => false}]
+      assert added["selected"]
+      assert has_element?(view, "#process-panel")
+      # Its one step runs the first workflow offered, and the process takes its name.
+      assert {:ok, workflow} = Draft.step_workflow(Draft.process(draft(view), added["id"]))
+      assert added["steps"] == [workflow]
+      assert added["name"] == "Analyze request"
+
+      render_hook(view, "reorder_processes", %{"ids" => [@fix, @deliver, added["id"], @resolve]})
+
+      assert lane_names(view) == [
+               "Fix failed checks",
+               "Deliver",
+               added["name"],
+               "Resolve conflicts"
+             ]
+
+      assert Enum.map(lanes(view), & &1["number"]) == [1, 2, 3, 4]
+
+      # An order of another set of processes changes nothing.
+      render_hook(view, "reorder_processes", %{"ids" => [@fix, @deliver]})
+      assert length(lanes(view)) == 4
+
+      render_hook(view, "move_process", %{"id" => @resolve, "by" => "-1"})
+
+      assert lane_names(view) == [
+               "Fix failed checks",
+               "Deliver",
+               "Resolve conflicts",
+               added["name"]
+             ]
+
+      view |> element("#stages-save") |> render_click()
+
+      assert Enum.map(saved(scope)["processes"], & &1["id"]) ==
+               [@fix, @deliver, @resolve, added["id"]]
+    end
+
+    test "a Save after a change of the rank alone keeps the processes in the new order",
+         %{conn: conn, path: path, scope: scope} do
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+
+      render_hook(view, "reorder_processes", %{"ids" => [@fix, @resolve, @deliver]})
+      view |> element("#stages-save") |> render_click()
+      assert has_element?(view, "#stages-notice", "Saved as version")
+
+      assert Enum.map(saved(scope)["processes"], & &1["id"]) == [@fix, @resolve, @deliver]
+    end
+
+    test "a step's workflow: the process named as its workflow takes the new one's name",
+         %{conn: conn, path: path} do
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+
+      render_hook(view, "add_process", %{})
+      added = List.last(lanes(view))
+      {:ok, old} = Draft.step_workflow(Draft.process(draft(view), added["id"]))
+
+      change_process(view, %{"workflow" => "triage"})
+      process = Draft.process(draft(view), added["id"])
+      assert {:ok, "triage"} = Draft.step_workflow(process)
+      assert process["name"] == "triage"
+      assert hd(process["stages"])["name"] == "triage"
+      refute old == "triage"
+
+      # A process named otherwise keeps its name.
+      render_hook(view, "select_process", %{"id" => @resolve})
+      change_process(view, %{"workflow" => "triage"})
+      assert Draft.process(draft(view), @resolve)["name"] == "Resolve conflicts"
+
+      # No workflow: the step runs none.
+      change_process(view, %{"workflow" => ""})
+      assert {:ok, nil} = Draft.step_workflow(Draft.process(draft(view), @resolve))
+      assert Enum.find(lanes(view), &(&1["id"] == @resolve))["steps"] == ["No workflow"]
+    end
+
+    test "a member's lanes are read only: no lane opens, and an edit of the lanes is refused",
+         %{path: path, scope: scope} do
+      %{user: user} = member_fixture(scope)
+      {:ok, member, _html} = live(log_in_user(build_conn(), user), path)
+      render_async(member)
+
+      assert canvas_view(member)["process_mode"] == "read"
+      refute Map.has_key?(canvas_view(member), "add_process")
+
+      for {event, params} <- [
+            {"select_process", %{"id" => @fix}},
+            {"add_process", %{}},
+            {"reorder_processes", %{"ids" => [@fix, @resolve, @deliver]}},
+            {"move_process", %{"id" => @fix, "by" => "-1"}},
+            {"change_process", %{"process" => %{"id" => @fix, "member" => "true"}}}
+          ] do
+        render_hook(member, event, params)
+        assert render(member) =~ "Only owners and admins"
+        refute has_element?(member, "#process-panel")
+      end
+
+      assert lane_names(member) == ["Deliver", "Resolve conflicts", "Fix failed checks"]
+    end
+
+    test "a refused save names the stage of the take-in process", %{
+      conn: conn,
+      path: path,
+      scope: scope
+    } do
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+      select(view, "Shape")
+      view |> form("#stage-form", stage: %{name: "Explore"}) |> render_change()
+      select(view, "Explore")
+
+      # Refused as :duplicate_stage_name at #/processes/0/stages/1/name.
+      view |> element("#stages-save") |> render_click()
+
+      [explore, shape | _] = canvas_view(view)["stages"]
+      assert Enum.any?(shape["alerts"], &(&1 =~ "Two stages have the name Explore"))
+      assert explore["alerts"] == []
+      assert canvas_view(view)["selected"] == id_of("Shape")
+      assert has_element?(view, ~s(#stage-name[value="Explore"][aria-invalid="true"]))
+      assert has_element?(view, "#stage-form", "Two stages have the name Explore")
+
+      assert hd(saved(scope)["processes"])["stages"] |> Enum.map(& &1["name"]) |> Enum.at(1) ==
+               "Shape"
     end
   end
 end

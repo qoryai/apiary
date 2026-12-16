@@ -29,7 +29,16 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   use ApiaryWeb, :html
 
   alias Apiary.Findings
-  alias ApiaryWeb.{PauseWords, People, PreparationComponents, RichText, SettingsComponents}
+
+  alias ApiaryWeb.{
+    PauseWords,
+    People,
+    PreparationComponents,
+    RichText,
+    SettingsComponents,
+    SourceComponents
+  }
+
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.{GateChanges, VerifyTab, Workflow}
 
@@ -180,6 +189,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           run={live_run(@page)}
         />
       </div>
+      <p :if={started(@page)} id={"#{@id}-started"}>
+        {gettext("Started at %{stage}: %{why}", stage: @page.stage.name, why: started(@page))}
+      </p>
       <p :if={@page.rounds && !@page.at_explore} id={"#{@id}-round"}>
         {gettext("Round %{round} of %{rounds}",
           round: Format.number(@page.round || 1),
@@ -208,6 +220,78 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     </section>
     """
   end
+
+  # Why the take in started at the current stage, from the run that picked it; nil at any
+  # other stage, and where a member picked it.
+  defp started(%{start: %{stage_id: id, reason: why}, stage: %{id: id}}) when is_binary(why),
+    do: why
+
+  defp started(_page), do: nil
+
+  @doc """
+  The rail's card while the work item is in no stage at the start of its take in
+  (`ApiaryWeb.WorkItemLive.Workflow.start/2`): its start run, as any run reads, with its
+  state and a link to it. Once that run ended with no stage picked, why, and Start at: the
+  stages the work can start at, the last chosen.
+  """
+  attr :id, :string, default: "work-item-start"
+  attr :start, :map, required: true, doc: "`ApiaryWeb.WorkItemLive.Workflow.start/2`"
+  attr :run, :map, default: nil, doc: "the start run as the page shows it, nil for none"
+  attr :status, :atom, default: nil, doc: "the work item's status (`Apiary.WorkItems.Explore`)"
+  attr :error, :string, default: nil, doc: "why the last Start at was refused, nil for none"
+
+  def start_card(assigns) do
+    assigns =
+      assign(assigns,
+        state: if(assigns.status in [:queued, :running], do: assigns.status),
+        form: to_form(%{"stage" => assigns.start.picks |> List.last() |> pick_id()}, as: :start)
+      )
+
+    ~H"""
+    <section
+      id={@id}
+      class={["q-wi-step", @start.picks != [] && "q-wi-step-ask"]}
+      aria-labelledby={"#{@id}-h"}
+    >
+      <div class="q-wi-step-h">
+        <h2 id={"#{@id}-h"}>{@start.name}</h2>
+        <span :if={@state} id={"#{@id}-state"}>
+          <.state_badge state={@state} words={state_words(@state)} />
+        </span>
+        <WorkItemComponents.run_link id={"#{@id}-run-link"} run={@run} />
+      </div>
+      <ul :if={@start.points not in [nil, []]} id={"#{@id}-points"} class="q-wi-points">
+        <li :for={point <- @start.points}>{point["text"] || point[:text]}</li>
+      </ul>
+      <.form :if={@start.picks != []} for={@form} id={"#{@id}-form"} phx-submit="start_at" novalidate>
+        <.input
+          field={@form[:stage]}
+          type="radio"
+          label={gettext("Start at")}
+          options={Enum.map(@start.picks, &{&1.name, &1.id})}
+        />
+        <.button id={"#{@id}-submit"} type="submit" variant="primary" class="mt-3">
+          {gettext("Start at")}
+        </.button>
+      </.form>
+      <p :if={@error} id={"#{@id}-error"} role="alert" class="mt-2 text-sm text-error">
+        {@error}
+      </p>
+    </section>
+    """
+  end
+
+  defp pick_id(nil), do: nil
+  defp pick_id(%{id: id}), do: id
+
+  @doc false
+  # start_status/1 is the status of a work item in no stage at the start of its take in,
+  # by `status` (`Apiary.WorkItems.Explore`), in place of Explore's words: Queued or
+  # Running while its start run is, else it waits for a person to pick the stage.
+  @spec start_status(atom) :: %{words: String.t(), mark: atom}
+  def start_status(:queued), do: %{words: gettext("Queued"), mark: :todo}
+  def start_status(:running), do: %{words: gettext("Running"), mark: :run}
+  def start_status(_status), do: %{words: gettext("Waits for a person"), mark: :wait}
 
   @doc """
   The stage's state as the stage card shows it, as a badge: on the step card, where it is
@@ -504,6 +588,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         approval:
           if(assigns.page.confirm_gate, do: [], else: Map.get(assigns.page, :approval, [])),
         started_no_run: started_no_run?(assigns.page),
+        # A run goes on: Approve waits for its end, and Request changes where that run
+        # reads no note.
+        hold: assigns.page[:hold],
+        changes_held: match?(%{workflow: nil}, assigns.page[:hold]),
         # The list of outputs says nothing while no output has a version.
         no_outputs_yet:
           started_no_run?(assigns.page) and Enum.all?(assigns.page.outputs, &is_nil(&1.version))
@@ -516,7 +604,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <p :for={{draft, i} <- Enum.with_index(@drafts)} id={"#{@id}-draft-#{i}"}>
         {gettext("Submission:")}
         <.external_link href={draft.url}>
-          {gettext("the change request in %{repository}", repository: draft.path)}
+          {gettext("the %{noun} in %{repository}",
+            noun: SourceComponents.change_request(@page.change_noun),
+            repository: draft.path
+          )}
         </.external_link>
       </p>
       <div :if={@page.track && @page.offers == []} id={"#{@id}-track"} class="flex flex-col gap-1">
@@ -528,6 +619,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           {gettext("Read the inputs below, then approve.")}
         </p>
       </div>
+      <GateChanges.changed_since
+        :if={not @page.confirm_gate && @page[:changed_since]}
+        id={"#{@id}-since"}
+        since={@page.changed_since}
+        version_path={@version_path}
+      />
       <h3
         :if={not @no_outputs_yet and (@shown != [] or @page.outputs == [])}
         class="text-sm font-semibold"
@@ -638,6 +735,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       >
         {gettext("Only the members this stage lists can approve.")}
       </p>
+      <p :if={@hold && @controls != []} id={"#{@id}-hold"} class="opacity-70">
+        {hold_line(@hold)}
+      </p>
       <form
         :if={:form in @controls}
         novalidate
@@ -668,6 +768,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             id={"#{@id}-changes-go"}
             type="submit"
             variant={if @plain, do: "default", else: "primary"}
+            disabled={@changes_held}
           >
             {gettext("Request changes")}
           </.button>
@@ -689,6 +790,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           id={"#{@id}-approve-go"}
           type="submit"
           variant={if @plain, do: "default", else: "primary"}
+          disabled={@hold != nil}
         >
           <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
         </.button>
@@ -699,12 +801,25 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           type="button"
           phx-click="stage_ask_changes"
           phx-value-number={@number}
+          disabled={@changes_held}
         >
           {gettext("Request changes")}
         </.button>
       </div>
     </div>
     """
+  end
+
+  # Why the gate card's buttons are off while a run goes on (`Apiary.Stages.gate_hold/1`).
+  defp hold_line(%{run: run, workflow: nil}),
+    do: gettext("You can approve or request changes when Run %{run} ends.", run: run)
+
+  defp hold_line(%{run: run, workflow: workflow}) do
+    gettext(
+      "You can approve when Run %{run} ends. If you request changes now, %{workflow} reads your note in that run.",
+      run: run,
+      workflow: workflow
+    )
   end
 
   # The gate card's controls (`gate_controls/2`), the mark of each changed version on its
@@ -971,7 +1086,14 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         id={"#{@id}-form"}
         phx-submit="stage_resolve"
         phx-change="stage_escalation_change"
-        class="flex flex-col gap-2"
+        class={
+          [
+            "flex flex-col gap-2",
+            # A question of a process of one stage alone offers nothing here: the block's
+            # note and Run another round submit through the form, which shows nothing.
+            (@switch == [] and @back == [] and !@escalation.accept) && "hidden"
+          ]
+        }
       >
         <input type="hidden" name="number" value={@number} />
         <input type="hidden" name="seen" value={@page.stage.id} />
@@ -1060,8 +1182,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     """
   end
 
-  # another_round_first?/1 is whether an escalated stage offers only another round: the
-  # run's verdict escalated, the run stopped, or a check failed (cause `escalate`,
+  # another_round_first?/1 is whether an escalated stage offers only another round: a
+  # question of a run of a process that starts besides at take in (`side_workflow`),
+  # whose card has no button; or
+  # the run's verdict escalated, the run stopped, or a check failed (cause `escalate`,
   # `run_stopped` or `check_failed`), with no switch offered, not paused, and every point
   # is `run_again` with no fix line. Then Run another round in the block "What Qory
   # needs from you" is the page's one filled button, and the card's accept (Accept as it
@@ -1070,6 +1194,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # is the filled button.
   @doc false
   @spec another_round_first?(map) :: boolean
+  def another_round_first?(%{state: :escalated, escalation: %{side_workflow: true}}), do: true
+
   def another_round_first?(
         %{
           state: :escalated,
@@ -1358,7 +1484,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           form={@form_id}
           variant={if another_round_first?(@page) and not @plain, do: "primary", else: "default"}
         >
-          {gettext("Run another round")}
+          {if @page.escalation[:chain],
+            do: gettext("Continue"),
+            else: gettext("Run another round")}
         </.button>
       </div>
       <p
@@ -1613,6 +1741,14 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       </ol>
     </section>
     """
+  end
+
+  # A run that ran no session of its stage (`Apiary.Stages.runs/1`) has no workflow, and no
+  # verdict once it ended.
+  defp run_words(%{stage_session: :none} = run) do
+    parts = verdict_parts(%{run | workflow: nil}, "text-info-soft-content")
+    parts = if run.shows == :no_verdict, do: Enum.drop(parts, -1), else: parts
+    Enum.intersperse([WorkItemComponents.attempt_words(run) | parts], " · ")
   end
 
   defp run_words(run) do

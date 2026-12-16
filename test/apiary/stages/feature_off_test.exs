@@ -47,7 +47,7 @@ defmodule Apiary.Stages.FeatureOffTest do
   test "the take in's line and its run have the workflow of the same row", %{scope: scope} do
     first = Apiary.WorkItemsFixtures.backlog_ticket_fixture(scope)
     {:ok, taken} = WorkItems.take_in(scope, first.public_id)
-    taken = Repo.get!(WorkItem, taken.id)
+    taken = Apiary.Stages.at_row(Repo.get!(WorkItem, taken.id))
     collection = Repo.get!(Apiary.Adapters.Collection, first.collection_id)
 
     # The row of the work item's target, by its adapter and collection ref, made where
@@ -112,13 +112,13 @@ defmodule Apiary.Stages.FeatureOffTest do
 
     assert WorkItems.explore(scope, work_item).status == :confirm
 
-    {1, _rows} =
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [stage_id: "st_r79kph11eg", stage_state: :escalated]
-      )
+    Apiary.StagesFixtures.place_row!(work_item.id,
+      stage_id: "st_r79kph11eg",
+      stage_state: :escalated
+    )
 
     assert {:ok, %WorkItem{}} =
-             WorkItems.confirm(scope, Repo.get!(WorkItem, work_item.id), 1)
+             WorkItems.confirm(scope, Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)), 1)
 
     assert Repo.get_by(Confirmation, work_item_id: work_item.id)
   end
@@ -187,7 +187,7 @@ defmodule Apiary.Stages.FeatureOffTest do
     assert WorkItems.confirm(scope, work_item, 2) == {:error, :not_waiting}
 
     assert %WorkItem{state: :exploring, stage_id: nil, stage_state: nil} =
-             Repo.get!(WorkItem, work_item.id)
+             Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
     assert Artifacts.list(work_item) == []
     assert Repo.get_by(Confirmation, work_item_id: work_item.id) == nil

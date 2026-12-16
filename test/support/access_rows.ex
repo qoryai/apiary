@@ -204,6 +204,7 @@ defmodule Apiary.AccessRows do
       {:"work_item.confirm", yes: @owners ++ [:member, :admin]},
       {:"work_item.explore_again", yes: @owners ++ [:member, :admin]},
       {:"work_item.comment", yes: @owners ++ [:member, :admin]},
+      {:"work_item.link_change", yes: @owners ++ [:member, :admin]},
       # Asked of the workspace, as a page asks whether to show the button at all: the role
       # alone answers. A comment's author is asked of the comment (`test/apiary/access_test.exs`).
       {:"work_item.comment_delete", yes: @owners ++ [:admin]},
@@ -217,7 +218,9 @@ defmodule Apiary.AccessRows do
       {:"adapter.app_values_set", yes: [:adapter_key, :hidden], on: :adapter},
       {:"adapter.app_values_seal", yes: [:adapter_key, :hidden], on: :adapter},
       {:"source_item.post", yes: [:adapter_key, :hidden], on: :adapter},
+      {:"changes_seen.post", yes: [:adapter_key, :hidden], on: :adapter},
       {:"change_request.report", yes: [:adapter_key, :hidden], on: :adapter},
+      {:"work_item_event.report", yes: [:adapter_key, :hidden], on: :adapter},
       {:"work_item.read_changes", yes: [:adapter_key, :hidden], on: :adapter},
       {:"adapter.disconnect", yes: [:adapter_key, :hidden], on: :adapter},
       {:"adapter.report_grant", yes: [:adapter_key, :hidden], on: :adapter},

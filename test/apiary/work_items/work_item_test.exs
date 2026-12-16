@@ -426,7 +426,7 @@ defmodule Apiary.WorkItems.WorkItemTest do
       Repo.delete!(%Item{id: item.item_id})
 
       assert %WorkItem{item_id: nil, adapter_id: adapter_id, external_ref: ref} =
-               Repo.get!(WorkItem, item.id)
+               Apiary.Stages.at_row(Repo.get!(WorkItem, item.id))
 
       assert {adapter_id, ref} == {item.adapter_id, item.external_ref}
     end
@@ -443,7 +443,7 @@ defmodule Apiary.WorkItems.WorkItemTest do
 
       update!("source_items", ticket.id, "disconnected_at = now()")
 
-      assert %WorkItem{item_id: item_id} = Repo.get!(WorkItem, item.id)
+      assert %WorkItem{item_id: item_id} = Apiary.Stages.at_row(Repo.get!(WorkItem, item.id))
       assert item_id == ticket.id
     end
 
@@ -477,7 +477,7 @@ defmodule Apiary.WorkItems.WorkItemTest do
                  ]
                )
 
-      assert %WorkItem{connection_id: id} = Repo.get!(WorkItem, item.id)
+      assert %WorkItem{connection_id: id} = Apiary.Stages.at_row(Repo.get!(WorkItem, item.id))
       assert id == connection.id
 
       # A connection is never deleted alone; while a work item names it, nothing may, its
@@ -510,7 +510,7 @@ defmodule Apiary.WorkItems.WorkItemTest do
         Ecto.UUID.dump!(scope.organisation.id)
       ])
 
-      assert Repo.get(WorkItem, item.id) == nil
+      assert Apiary.Stages.at_row(Repo.get(WorkItem, item.id)) == nil
       assert Repo.get(Connection, connection.id) == nil
     end
   end

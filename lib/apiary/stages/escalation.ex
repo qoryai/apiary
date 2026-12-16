@@ -2,12 +2,18 @@ defmodule Apiary.Stages.Escalation do
   # A stage of a work item that waits for a person (`Apiary.Stages`): at `round`, for
   # `cause`, with the `points` a person reads, from the run of the queue `run_id` (nil for
   # the output checks). Each point is `%{"text", "action", "question"?, "fix"?,
-  # "missing_type"?, "without_accept"?, "open_findings"?, "return_stage"?}`
+  # "missing_type"?, "without_accept"?, "open_findings"?, "return_stage"?,
+  # "side_workflow"?}`
   # (`Apiary.Stages.Points`): the run's verdict writes them for `escalate`, and the stage
   # runner writes them for the causes it sets (`Apiary.Stages.Runner`); `return_limit`
   # has the runner's point, then the points of the verdict of the run that reached the
-  # limit.
-  # Open while `resolved_at` is nil, at most one per work item. A person resolves it with
+  # limit. The points of a question that a run of a process that starts besides at take
+  # in asks have `side_workflow`: it is an escalation `round_limit`, or `escalate` for a
+  # session of such a run that ended with that verdict, or its points join those of the
+  # escalation that is open (`Apiary.Stages`).
+  # `work_item_process_id` is the row of the process whose stage asks
+  # (`Apiary.WorkItems.WorkItemProcess`); nil counts for the taken-in row. Open while
+  # `resolved_at` is nil, at most one per row. A person resolves it with
   # `resolution`, with their `note` and the ids of the acceptance criteria the note changes,
   # `criteria` (`Apiary.Stages.NoteCriteria`), empty for none.
   #
@@ -37,6 +43,7 @@ defmodule Apiary.Stages.Escalation do
     field :criteria, {:array, :string}, default: []
     field :resolved_at, :utc_datetime_usec
     field :inserted_at, :utc_datetime_usec
+    field :work_item_process_id, :binary_id
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace

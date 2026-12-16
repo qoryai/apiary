@@ -4,8 +4,9 @@ defmodule Apiary.Runs.PushCredentialMigrationTest do
   # run, and keeps the apply items of its first credential; down refuses while a `push` row
   # exists, then takes the purpose and its index away. The later migration that replaces
   # the entry's check of `push_ref` with one of `push_refs` goes down before it and up
-  # after it (`Apiary.Runs.PushRefsMigrationTest` covers that one). Not async: it changes
-  # the schema under other tests.
+  # after it (`Apiary.Runs.PushRefsMigrationTest` covers that one). So does the one that
+  # drops the index of one push entry per run, which stays down. Not async: it changes the
+  # schema under other tests.
   use Apiary.DataCase, async: false
 
   # Running a migration down and up again while later ones are applied makes Ecto warn.
@@ -16,12 +17,13 @@ defmodule Apiary.Runs.PushCredentialMigrationTest do
   import Ecto.Query, only: [from: 2]
 
   alias Apiary.Runs.{RunCredential, RunCredentials}
-  alias Apiary.WorkItems.WorkItem
 
   @version 20_261_118_090_000
   @migration Apiary.Repo.Migrations.KeepAWriteRunSPushCredentialEntry
   @refs_version 20_261_210_090_000
   @refs_migration Apiary.Repo.Migrations.ListTheRefsOfAPushCredentialEntry
+  @named_version 20_261_216_090_000
+  @named_migration Apiary.Repo.Migrations.NameTheChangeRequestARunMayWriteTo
 
   @apply [
     %{"hosts" => ["git.example.com"], "scheme" => "bearer", "paths" => ["/{target.path}/*"]}
@@ -30,7 +32,8 @@ defmodule Apiary.Runs.PushCredentialMigrationTest do
   setup_all do
     for {module, file} <- [
           {@migration, "#{@version}_keep_a_write_run_s_push_credential_entry.exs"},
-          {@refs_migration, "#{@refs_version}_list_the_refs_of_a_push_credential_entry.exs"}
+          {@refs_migration, "#{@refs_version}_list_the_refs_of_a_push_credential_entry.exs"},
+          {@named_migration, "#{@named_version}_name_the_change_request_a_run_may_write_to.exs"}
         ],
         not Code.ensure_loaded?(module) do
       Application.app_dir(:apiary, "priv/repo/migrations")
@@ -43,14 +46,24 @@ defmodule Apiary.Runs.PushCredentialMigrationTest do
 
   @options [log: false, migration_lock: false]
 
-  # The later migration is already down when the earlier one's rollback failed before.
+  # Each later migration is already down when the earlier one's rollback failed before.
   defp down! do
+    one_push_entry!()
+
     assert Ecto.Migrator.down(Repo, @refs_version, @refs_migration, @options) in [
              :ok,
              :already_down
            ]
 
     assert :ok = Ecto.Migrator.down(Repo, @version, @migration, @options)
+  end
+
+  # The index of one push entry per run is back.
+  defp one_push_entry! do
+    assert Ecto.Migrator.down(Repo, @named_version, @named_migration, @options) in [
+             :ok,
+             :already_down
+           ]
   end
 
   defp up! do
@@ -78,8 +91,7 @@ defmodule Apiary.Runs.PushCredentialMigrationTest do
     %{scope: scope} = sign_up_fixture()
     ctx = Apiary.SealedRunsFixtures.sealed_run_fixture(scope, work: @apply)
     work = Repo.get_by!(RunCredential, run_id: ctx.run.id, purpose: :work)
-    item = %WorkItem{public_id: "wi_0123456789abcdef"}
-    push = RunCredentials.push_from(work, :write, item)
+    push = RunCredentials.push_from(work, :write, ["refs/heads/qory/wi_0123456789abcdef"])
     %{run: ctx.run, work: work, push: %{Ecto.put_meta(push, state: :built) | id: nil}}
   end
 
@@ -90,6 +102,7 @@ defmodule Apiary.Runs.PushCredentialMigrationTest do
       )
 
   test "up takes one push entry with access write per run, and its issued apply items", ctx do
+    one_push_entry!()
     Repo.insert!(ctx.push)
     assert entry_names(ctx.run) == ["push-1", "work-1"]
 

@@ -44,7 +44,7 @@ defmodule ApiaryWeb.RunLive.ShowSubmissionTest do
     %{run: run, dispatch_run: dispatch_run} =
       Apiary.DispatchedRunsFixtures.handed_over_fixture(ctx.scope, key)
 
-    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
     version = Apiary.Processes.version_for(work_item)
     template = %{"commit" => String.duplicate("a", 40)}
     template = if submit, do: Map.put(template, "submit", submit), else: template

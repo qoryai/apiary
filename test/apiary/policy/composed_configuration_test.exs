@@ -450,7 +450,9 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       {:ok, _mode} = Policy.set_mode(scope, mode)
       ctx = Apiary.SealedRunsFixtures.sealed_run_fixture(scope, fixture_opts)
       dispatch_run = Repo.get!(Apiary.Dispatches.DispatchRun, ctx.run.dispatch_run_id)
-      work_item = Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id)
+
+      work_item =
+        Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id))
 
       {1, _rows} =
         Repo.update_all(
@@ -470,8 +472,9 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
 
       RunCredentials.insert!(entry, ctx.run)
 
-      if push = RunCredentials.push_from(entry, level, work_item),
-        do: RunCredentials.insert!(push, ctx.run)
+      if push =
+           RunCredentials.push_from(entry, level, ["refs/heads/qory/" <> work_item.public_id]),
+         do: RunCredentials.insert!(push, ctx.run)
 
       ctx |> Map.merge(fetched(ctx)) |> Map.put(:work_item, work_item)
     end

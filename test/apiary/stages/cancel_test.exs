@@ -39,7 +39,7 @@ defmodule Apiary.Stages.CancelTest do
     %{scope: scope, name: hd(String.split(scope.user.email, "@"))}
   end
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp escalation(work_item),
     do:
@@ -95,7 +95,7 @@ defmodule Apiary.Stages.CancelTest do
       {:ok, _version} =
         Stages.Artifacts.push_json(
           {:run, run},
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "verdict",
           %{"verdict" => verdict},
           stage_id: run.stage_id

@@ -158,7 +158,7 @@ defmodule ApiaryWeb.SubmissionComponentsTest do
       assert texts(html, "dt") |> Enum.map(&String.trim/1) == [
                "Branch",
                "Commits",
-               "Pull request"
+               "Change request"
              ]
 
       assert text(html) =~ "qory/wi_qk5p97dt9vdq39a2 · aaaaaaa"
@@ -283,7 +283,7 @@ defmodule ApiaryWeb.SubmissionComponentsTest do
     end
   end
 
-  describe "the pull request" do
+  describe "the change request" do
     test "has its number beside its system's mark, with the title, as a link" do
       html = frame([row()])
 
@@ -318,28 +318,28 @@ defmodule ApiaryWeb.SubmissionComponentsTest do
       end
     end
 
-    test "a submission that opened none says so, and has no Pull request line" do
+    test "a submission that opened none says so, and has no Change request line" do
       html = frame([row(%{repositories: [repository(%{draft: :none})]})])
 
-      assert text(html) =~ "The run opened no pull request."
+      assert text(html) =~ "The run opened no change request."
       assert texts(html, "dt") |> Enum.map(&String.trim/1) == ["Branch", "Commits"]
       assert count(html, "#frame-av_one-r0-draft") == 0
     end
 
-    test "a submission that records neither has no Pull request line and no sentence" do
+    test "a submission that records neither has no Change request line and no sentence" do
       html = frame([row(%{repositories: [repository(%{draft: nil})]})])
 
       assert texts(html, "dt") |> Enum.map(&String.trim/1) == ["Branch", "Commits"]
-      refute text(html) =~ "opened no pull request"
+      refute text(html) =~ "opened no change request"
     end
   end
 
   describe "a submission with no list of commits" do
-    test "has the branch and the pull request and no Commits line" do
+    test "has the branch and the change request and no Commits line" do
       repository = repository(%{base: nil, commits: [], count: 0})
       html = frame([row(%{repositories: [repository]})])
 
-      assert texts(html, "dt") |> Enum.map(&String.trim/1) == ["Branch", "Pull request"]
+      assert texts(html, "dt") |> Enum.map(&String.trim/1) == ["Branch", "Change request"]
       assert count(html, "details details") == 0
       assert text(html) =~ "qory/wi_qk5p97dt9vdq39a2 · aaaaaaa"
     end
@@ -568,11 +568,11 @@ defmodule ApiaryWeb.SubmissionComponentsTest do
       assert text(html) =~ "Code change v2"
     end
 
-    test "a version not approved has no badge, and a run with no pull request says so" do
+    test "a version not approved has no badge, and a run with no change request says so" do
       html = block(row(%{approved: false, repositories: [repository(%{draft: :none})]}))
 
       refute text(html) =~ "Approved"
-      assert text(html) =~ "The run opened no pull request."
+      assert text(html) =~ "The run opened no change request."
     end
   end
 

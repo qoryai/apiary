@@ -13,6 +13,8 @@ defmodule Apiary.WorkItems.DocsTest do
     ApiaryWeb.AdapterLive.AccessKey,
     ApiaryWeb.BacklogLive.Index,
     ApiaryWeb.BacklogLive.Ticket,
+    ApiaryWeb.ChangeRequestLive.Index,
+    ApiaryWeb.ChangeRequestLive.TakeIn,
     ApiaryWeb.WorkItemLive.Index,
     ApiaryWeb.WorkItemLive.Show,
     ApiaryWeb.WorkItemLive.Comments,
@@ -52,12 +54,14 @@ defmodule Apiary.WorkItems.DocsTest do
                Apiary.WorkItems.Explore,
                Apiary.WorkItems.ExploreView,
                Apiary.WorkItems.Finished,
+               Apiary.WorkItems.Group,
                Apiary.WorkItems.Moves,
                Apiary.WorkItems.Number,
                Apiary.WorkItems.Proposal,
                Apiary.WorkItems.State,
                Apiary.WorkItems.WorkItem,
                Apiary.WorkItems.WorkItemEvent,
+               Apiary.WorkItems.WorkItemProcess,
                Apiary.WorkItems.WorkList
              ])
 

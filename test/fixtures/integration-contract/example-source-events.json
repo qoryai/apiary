@@ -42,6 +42,26 @@
         {
           "kind": "change.review_commented",
           "label": "When a person comments on the change request"
+        },
+        {
+          "kind": "change.accepted",
+          "label": "When a change request is taken in"
+        },
+        {
+          "kind": "change.closed",
+          "label": "When a change request is closed without being taken in"
+        },
+        {
+          "kind": "change.handed_over",
+          "label": "When a change request is ready for review"
+        },
+        {
+          "kind": "change.checks_running",
+          "label": "When checks run on a change request"
+        },
+        {
+          "kind": "ticket.change_linked",
+          "label": "When the ticket's system links a change request"
         }
       ]
     }

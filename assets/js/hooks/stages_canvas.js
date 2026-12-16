@@ -1,10 +1,14 @@
-// The Stages canvas (ApiaryWeb.StagesLive.Canvas), registered as the component's colocated
-// hook, on Workspace settings › Workflows, Instance settings › Workspace types and a
-// workspace type's page. The page owns the process document: this hook only draws the view the page
-// sends (data-view on mount, then "stages:view" events; on a work item's Executions tab,
-// which has data-follow, each new data-view, also after a reconnect) and sends back a selection
-// ("select"), an order of stages ("reorder"), a move by the arrow keys ("move") and a new
-// stage at a place ("add_stage"). The inspector beside the canvas edits the selected stage.
+// The Stages canvas (ApiaryWeb.StagesLive.Canvas), registered as the component's
+// colocated hook, on Workspace settings › Workflows, Instance settings › Workspace types
+// and a workspace type's page. The page owns the process document: this hook only draws
+// the view the page sends (data-view on mount, then "stages:view" events; on a work
+// item's Executions tab, which has data-follow, each new data-view, also after a
+// reconnect) and sends back a selection ("select"), an order of stages ("reorder"), a
+// move by the arrow keys ("move") and a new stage at a place ("add_stage"); on Workspace
+// settings › Workflows also a process's lane ("select_process"), an order of the lanes
+// ("reorder_processes"), a move of a lane by the arrow keys ("move_process") and Add
+// process ("add_process"). The inspector beside the canvas edits the selected stage, or
+// the selected process.
 //
 // React and React Flow are vendored (assets/vendor/flow) and built as their own bundle,
 // assets/js/canvas.js, fetched on the first mount of this hook and by no other page. If
@@ -101,7 +105,9 @@ export const estimateHeight = data => {
   const description = data?.description ? [descriptionLines(data.description) * DESCRIPTION_LINE] : []
   const condition = data?.condition ? [CONDITION_LINE] : []
   const handsOver = data?.hands_over ? [CONDITION_LINE] : []
+  const started = data?.run?.line ? [CONDITION_LINE] : []
   const rows = [
+    ...started,
     ...condition,
     ...handsOver,
     ...description,
@@ -237,12 +243,15 @@ const marks = value =>
       )
     : {}
 
-// On a work item's Executions tab: a stage's place ({place, word}), and each workflow's
+// On a work item's Executions tab: a stage's place ({place, word}, and `line`, why the work
+// started at it, where it did), and each workflow's
 // state by its place in the sequence ({state, word, current, runs}), each run with its
 // label, the path of its place on the run page ("" for none) and its state. None
 // elsewhere.
 const stageRun = value =>
-  value && typeof value === "object" ? {place: text(value.place), word: text(value.word)} : null
+  value && typeof value === "object"
+    ? {place: text(value.place), word: text(value.word), ...(value.line ? {line: text(value.line)} : {})}
+    : null
 
 const runs = value =>
   (Array.isArray(value) ? value : []).map(run => ({
@@ -264,37 +273,19 @@ const states = value =>
     ? Object.fromEntries(Object.entries(value).map(([name, item]) => [text(name), state(item)]))
     : null
 
-// The box of the standalone workflows, on a work item's Executions tab: under the last
-// card, the column's gap below it, with no arrow, centred on the column. Each workflow has
-// its state, as on a card, and how many times it ran.
-export const OUTSIDE_WIDTH = 248
-const OUTSIDE_FRAME = 26
-const OUTSIDE_TITLE = 20
-const OUTSIDE_ROW = 8 + 2 + 22 + 4 + 24
-
-// The estimated height of the box of `box` (its parsed data).
-export const estimateOutside = box => OUTSIDE_FRAME + OUTSIDE_TITLE + box.workflows.length * OUTSIDE_ROW
-
-const outside = value =>
-  Array.isArray(value?.workflows) && value.workflows.length > 0
-    ? {
-        title: text(value.title),
-        workflows: value.workflows.map(item => ({
-          workflow: text(item?.workflow),
-          ...(item?.name ? {name: text(item.name)} : {}),
-          count: text(item?.count),
-          ...state(item),
-        })),
-      }
-    : null
-
 // The nodes and edges React Flow draws for `view`, and the column's length: the stages in
 // a column, top to bottom, each joined to the next by an arrow; where the person may edit,
 // a "+" node before the first card, in each gap and after the last card, which adds a
-// stage at that place. `heights` maps a stage id to its card's measured height; a card
+// stage at that place. `heights` maps a stage id to the node's measured height; a node
 // with none has its estimated height. The nodes are in the column's order, a "+" between
-// the cards it sits between, so Tab reaches them in that order.
-export const layout = (view, heights = {}) => {
+// the cards it sits between, so Tab reaches them in that order. A view with `processes`
+// is drawn as lanes (`laneLayout`).
+export const layout = (view, heights = {}) =>
+  Array.isArray(view?.processes) && view.processes.length > 0
+    ? laneLayout(view, heights)
+    : columnLayout(view, heights)
+
+const columnLayout = (view, heights) => {
   const stages = Array.isArray(view?.stages) ? view.stages : []
   const editable = view?.editable === true
   const data = stages.map(stage => ({
@@ -310,13 +301,9 @@ export const layout = (view, heights = {}) => {
     run: stageRun(stage.run),
     states: states(stage.states),
   }))
-  const box = editable ? null : outside(view?.outside)
   const sizes = stages.map((stage, index) => heights[String(stage.id)] || estimateHeight(data[index]))
-  const {tops, length: cardsLength} = column(sizes, editable)
+  const {tops, length} = column(sizes, editable)
   const gap = gapOf(editable)
-  // The box sits under the last card, and the column is as long as both.
-  const boxTop = stages.length > 0 ? cardsLength + gap : 0
-  const length = box ? boxTop + (heights.outside || estimateOutside(box)) : cardsLength
   const cards = stages.map((stage, index) => ({
     id: String(stage.id),
     type: "stage",
@@ -348,7 +335,7 @@ export const layout = (view, heights = {}) => {
     type: "add",
     position: {
       x: (CARD_WIDTH - ADD_SIZE) / 2,
-      y: (at < cards.length ? tops[at] - gap / 2 : cardsLength - gap / 2) - ADD_SIZE / 2,
+      y: (at < cards.length ? tops[at] - gap / 2 : length - gap / 2) - ADD_SIZE / 2,
     },
     draggable: false,
     selectable: false,
@@ -356,28 +343,10 @@ export const layout = (view, heights = {}) => {
     style: {pointerEvents: "all"},
     data: {at, label: text(at === 0 ? view.first : stages[at - 1].add)},
   })
-  const group = box
-    ? [
-        {
-          id: "outside",
-          type: "outside",
-          // Centred on the column's middle, as a card is.
-          position: {x: CARD_WIDTH / 2, y: boxTop},
-          origin: [0.5, 0],
-          draggable: false,
-          selectable: false,
-          focusable: false,
-          ariaRole: "group",
-          ariaLabel: box.title,
-          style: {pointerEvents: "all"},
-          data: box,
-        },
-      ]
-    : []
   const nodes =
     editable && cards.length > 0
       ? [...cards.flatMap((card, index) => [add(index), card]), add(cards.length)]
-      : [...cards, ...group]
+      : cards
   const edges = cards.slice(1).map((card, index) => ({
     id: `${cards[index].id}->${card.id}`,
     source: cards[index].id,
@@ -391,6 +360,115 @@ export const layout = (view, heights = {}) => {
 
 // Whether a node is a stage card, not a "+".
 export const isStage = node => node?.type === "stage"
+
+// withColumn is `nodes` while the take-in process's lane `lane` is dragged: the column's
+// cards and their "+" (every node of `base`, the layout, but the lanes and Add process)
+// moved by the lane's offset from its place in `base`, so they go with their frame.
+// Any other lane leaves `nodes` as they are.
+export const withColumn = (nodes, base, lane) => {
+  const from = base.find(node => node.id === lane.id)
+  if (!from || lane.data?.column !== true) return nodes
+  const dx = lane.position.x - from.position.x
+  const dy = lane.position.y - from.position.y
+  const at = new Map(base.map(node => [node.id, node.position]))
+  return nodes.map(node =>
+    isLane(node) || node.type === "addProcess" || !at.has(node.id)
+      ? node
+      : {...node, position: {x: at.get(node.id).x + dx, y: at.get(node.id).y + dy}},
+  )
+}
+
+// Whether a node is a process's lane.
+export const isLane = node => node?.type === "lane"
+
+// The lanes of a `qory.process/v2` document, top to bottom in rank order, each centred
+// on the column's middle, LANE_SPACE apart. A lane's head: its padding, its name's line
+// and each start's line. A lane with `column` frames a column of stage cards
+// (`columnLayout`), drawn behind them: the take-in process's lane frames the view's
+// `stages`, and on the Executions tab each process the work item was in has such a lane,
+// with its own `stages`. Any other lane holds its steps, and until
+// React Flow measures it, its height is estimated. Add process sits under the last lane
+// where the view has its words. `process_mode`: "edit" lanes have a grip to drag them and
+// open on a click, "read" lanes do neither; the take-in process's lane never opens, its
+// cards do.
+export const LANE_WIDTH = CARD_WIDTH + 48
+export const LANE_SPACE = 32
+const LANE_PAD = 20
+const LANE_TITLE = 26
+const LANE_START = 24
+const LANE_STEP = 8 + 38
+const ADD_PROCESS = 32
+
+const laneHead = data => LANE_PAD + LANE_TITLE + data.starts.length * LANE_START + 8
+
+// The estimated height of a lane other than the take-in process's.
+export const estimateLane = data => laneHead(data) + data.steps.length * LANE_STEP + LANE_PAD
+
+const laneData = (item, mode, alone) => ({
+  id: text(item?.id),
+  number: text(item?.number),
+  name: text(item?.name),
+  starts: (Array.isArray(item?.starts) ? item.starts : []).map(start => ({
+    text: text(start?.text),
+    code: start?.code === true,
+  })),
+  steps: (Array.isArray(item?.steps) ? item.steps : []).map(text),
+  column: item?.column === true,
+  selected: item?.selected === true,
+  grip: mode === "edit" && !alone,
+  open: item?.column !== true && mode === "edit",
+})
+
+const laneLayout = (view, heights) => {
+  const mode = view?.process_mode
+  const nodes = []
+  const edges = []
+  let y = 0
+  for (const item of view.processes) {
+    const data = laneData(item, mode, view.processes.length === 1)
+    const id = `lane:${data.id}`
+    const base = {
+      id,
+      type: "lane",
+      position: {x: CARD_WIDTH / 2, y},
+      origin: [0.5, 0],
+      draggable: data.grip,
+      dragHandle: ".q-lane-grip",
+      selectable: false,
+      focusable: false,
+    }
+    if (data.column) {
+      const inner = columnLayout(Array.isArray(item.stages) ? {...view, stages: item.stages} : view, heights)
+      const head = laneHead(data)
+      const height = head + inner.length + LANE_PAD
+      for (const node of inner.nodes) nodes.push({...node, position: {...node.position, y: node.position.y + y + head}})
+      edges.push(...inner.edges)
+      // Behind the cards; the grip alone takes the pointer.
+      nodes.unshift({...base, zIndex: -1, style: {width: LANE_WIDTH, height, pointerEvents: "none"}, data: {...data, height}})
+      y += height + LANE_SPACE
+    } else {
+      nodes.push({...base, style: {width: LANE_WIDTH, pointerEvents: "all"}, data})
+      y += (heights[id] || estimateLane(data)) + LANE_SPACE
+    }
+  }
+  if (view.add_process) {
+    nodes.push({
+      id: "add-process",
+      type: "addProcess",
+      position: {x: CARD_WIDTH / 2, y},
+      origin: [0.5, 0],
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      style: {pointerEvents: "all"},
+      data: {label: text(view.add_process)},
+    })
+    y += ADD_PROCESS
+  } else {
+    y -= LANE_SPACE
+  }
+  return {nodes, edges, length: y}
+}
 
 // The stage ids after the card `id` is dropped with the pointer at `y`, in the canvas's
 // units, on a column whose cards start at `tops` (in the order `ids`) with `gap` between

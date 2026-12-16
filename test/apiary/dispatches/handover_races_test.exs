@@ -415,7 +415,10 @@ defmodule Apiary.Dispatches.HandoverRacesTest do
       commit(first)
 
       assert {:ok, _changed} = Task.await(second.task)
-      assert %WorkItem{state: :closed} = Repo.get!(WorkItem, claimed.work_item.id)
+
+      assert %WorkItem{state: :closed} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, claimed.work_item.id))
+
       handed_over!(ctx, claimed)
     end
   end

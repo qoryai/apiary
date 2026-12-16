@@ -62,7 +62,7 @@ defmodule Apiary.StagesTest do
 
   defp take_in!(scope), do: taken_in_fixture(scope)
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   # Turns the workflow model on or off for this test.
   defp workflow_model(on?) do
@@ -167,7 +167,7 @@ defmodule Apiary.StagesTest do
   defp push_walkthrough(run, name) do
     Stages.Artifacts.push(
       {:run, run},
-      Repo.get!(WorkItem, run.work_item_id),
+      Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
       "walkthrough",
       [%{filename: "walkthrough.md", content_type: "text/markdown", binary: "# A"}],
       name: name,
@@ -198,7 +198,7 @@ defmodule Apiary.StagesTest do
       {:ok, _version} =
         Stages.Artifacts.push_json(
           {:run, run},
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "verdict",
           document,
           stage_id: run.stage_id
@@ -532,7 +532,9 @@ defmodule Apiary.StagesTest do
 
       {:ok, run} = Repo.transact(fn -> Apiary.Dispatches.queue(work_item, 1, checked) end)
 
-      assert %WorkItem{stage_id: @explore} = work_item = Repo.get!(WorkItem, work_item.id)
+      assert %WorkItem{stage_id: @explore} =
+               work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+
       assert work_item.stage_workflow == "explore-a-ticket"
       assert %DispatchRun{stage_id: @explore, workflow: "explore-a-ticket"} = run
       assert run.process_version_id == checked.id
@@ -567,6 +569,29 @@ defmodule Apiary.StagesTest do
 
       assert {:ok, %WorkItem{stage_state: :waiting_inputs}} = Stages.resume(work_item)
       assert runs(work_item) == []
+    end
+
+    test "waits for no change description, and reads the newest of a work item with one", %{
+      scope: scope
+    } do
+      save!(scope, [
+        explore_stage(%{"inputs" => [%{"type" => "change-description", "required" => true}]})
+      ])
+
+      work_item = take_in!(scope)
+      assert work_item.stage_state == :running
+      assert [_run] = runs(work_item)
+
+      assert [%{type: "change-description", required: false, version: nil}] =
+               Stages.inputs(work_item)
+
+      for text <- ["# One", "# Two"] do
+        file = %{filename: "change-description.md", content_type: "text/markdown", binary: text}
+        {:ok, _version} = Artifacts.push(:apiary, work_item, "change-description", [file])
+      end
+
+      assert [%{required: true, version: %{number: 2, writer: :apiary}}] =
+               Stages.inputs(work_item)
     end
   end
 
@@ -787,7 +812,7 @@ defmodule Apiary.StagesTest do
              ] = Stages.runs(work_item)
 
       assert Map.keys(run) |> Enum.sort() ==
-               ~w(attempt continues dispatch_run_id end_cause ended_at exit_state id loop_entry of paused process_version_id proposal round stage_entry stage_id started_at status stopped stored_verdict take_in verdict waits workflow)a
+               ~w(attempt continues dispatch_run_id end_cause ended_at exit_state id loop_entry of paused process_version_id proposal round stage_entry stage_id stage_session started_at status stopped stored_verdict take_in verdict waits workflow)a
 
       public_id = work_item.public_id
       assert_receive {:stage_changed, ^public_id}
@@ -1081,7 +1106,7 @@ defmodule Apiary.StagesTest do
         {:ok, _version} =
           Artifacts.push(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             [
               %{
@@ -1110,10 +1135,7 @@ defmodule Apiary.StagesTest do
       work_item = end_run!(work_item, verdict("passed"))
       assert work_item.stage_state == :at_gate
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_state: :running, stage_entry: 0]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_state: :running, stage_entry: 0)
 
       [file] = hd(versions(work_item, "verdict")).files
       {:ok, path} = Artifacts.open_file(file)
@@ -1170,7 +1192,7 @@ defmodule Apiary.StagesTest do
         {:ok, _version} =
           Artifacts.push(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             [
               %{
@@ -1621,7 +1643,7 @@ defmodule Apiary.StagesTest do
           push_result!(run, registered, questions_result(["Which basket?"]))
           verdict("escalate", points).(run, registered)
 
-          work_item = Repo.get!(WorkItem, run.work_item_id)
+          work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id))
           {_version, document} = Apiary.Explore.Questions.newest(work_item)
 
           withdrawn =
@@ -1787,10 +1809,7 @@ defmodule Apiary.StagesTest do
       # The end again, as the stage runner reads it, with the verdict's file away.
       Repo.delete_all(from e in Escalation, where: e.work_item_id == ^work_item.id)
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_state: :running]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_state: :running)
 
       [file] = Stages.Artifacts.newest_of_run(run, "verdict", "main").files
       {:ok, path} = Artifacts.open_file(file)
@@ -1825,10 +1844,7 @@ defmodule Apiary.StagesTest do
       work_item = end_run!(work_item, questions_result([text]))
       assert work_item.stage_state == :waiting_answers
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_state: :running]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_state: :running)
 
       {version, _document} = Apiary.Explore.Questions.newest(work_item)
       [file] = version.files
@@ -1869,10 +1885,7 @@ defmodule Apiary.StagesTest do
           push_result!(run, registered, questions_result([text]))
         end)
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_state: :running]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_state: :running)
 
       Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
         set: [end_cause: :key_gone, result_outcome: :error]
@@ -2050,7 +2063,7 @@ defmodule Apiary.StagesTest do
 
       for run <- [first, second] do
         assert %Escalation{cause: :run_stopped} =
-                 escalation(Repo.get!(WorkItem, run.work_item_id))
+                 escalation(Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)))
       end
     end
 
@@ -2096,10 +2109,7 @@ defmodule Apiary.StagesTest do
       # A stage that is not running.
       {waiting, _run} = ended!.(end_cause: :key_gone, result_outcome: :error)
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^waiting.id),
-          set: [stage_state: :waiting_answers]
-        )
+      Apiary.StagesFixtures.place_row!(waiting.id, stage_state: :waiting_answers)
 
       skipped = Enum.map(ignored ++ [unsettled, {older, run}], &elem(&1, 0)) ++ [waiting]
       before = Enum.map(skipped, &reload/1)
@@ -2134,7 +2144,10 @@ defmodule Apiary.StagesTest do
         set: [state: :ended, end_cause: :key_gone, result_outcome: :error]
       )
 
-      running? = fn run -> Repo.get!(WorkItem, run.work_item_id).stage_state == :running end
+      running? = fn run ->
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)).stage_state == :running
+      end
+
       assert Stages.sweep(DateTime.utc_now(), nil, 1) == {[], nil}
       assert {running?.(first), running?.(second)} == {true, true}
 
@@ -2170,8 +2183,11 @@ defmodule Apiary.StagesTest do
       assert {:noreply, %{cursors: %{stage: nil}}} =
                Apiary.Runs.Liveness.handle_info(:tick, state)
 
-      assert %WorkItem{stage_state: :running} = Repo.get!(WorkItem, first.work_item_id)
-      assert %Escalation{} = escalation(Repo.get!(WorkItem, second.work_item_id))
+      assert %WorkItem{stage_state: :running} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, first.work_item_id))
+
+      assert %Escalation{} =
+               escalation(Apiary.Stages.at_row(Repo.get!(WorkItem, second.work_item_id)))
     end
 
     test "a run queued before its work item was placed counts for the stage it is in", %{
@@ -3021,7 +3037,7 @@ defmodule Apiary.StagesTest do
         take_in!(scope)
         |> end_run!(fn run, registered ->
           Apiary.WorkItemsFixtures.push_result!(run, registered, understood_result())
-          work_item = Repo.get!(WorkItem, run.work_item_id)
+          work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id))
 
           for name <- ["scenario-10", "scenario-2", "scenario-3"],
               do: {:ok, _version} = push_walkthrough(run, name)
@@ -3321,7 +3337,7 @@ defmodule Apiary.StagesTest do
       {:ok, _version} =
         Artifacts.push(
           {:run, run},
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "walkthrough",
           [
             %{filename: "walkthrough.md", content_type: "text/markdown", binary: "# What changed"}
@@ -3506,7 +3522,7 @@ defmodule Apiary.StagesTest do
         {:ok, _version} =
           Artifacts.push(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "demo-scenarios",
             scenarios(binary),
             name: "main",
@@ -3914,7 +3930,7 @@ defmodule Apiary.StagesTest do
       {:ok, _version} =
         Artifacts.push(
           {:run, run},
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "acceptance-criteria",
           criteria(),
           stage_id: run.stage_id
@@ -4119,7 +4135,7 @@ defmodule Apiary.StagesTest do
         {:ok, _version} =
           Artifacts.push(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "acceptance-criteria",
             criteria(),
             stage_id: run.stage_id
@@ -5008,7 +5024,7 @@ defmodule Apiary.StagesTest do
         {:ok, _version} =
           Stages.Artifacts.push_json(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             %{"verdict" => "passed", "track" => %{"id" => track, "reason" => "A small change."}},
             stage_id: run.stage_id
@@ -5023,7 +5039,7 @@ defmodule Apiary.StagesTest do
         {:ok, _version} =
           Stages.Artifacts.push_json(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             %{"verdict" => "passed", "track" => track_map},
             stage_id: run.stage_id
@@ -5440,7 +5456,7 @@ defmodule Apiary.StagesTest do
         {:ok, _version} =
           Stages.Artifacts.push_json(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verdict",
             document,
             stage_id: run.stage_id
@@ -6135,7 +6151,7 @@ defmodule Apiary.StagesTest do
           {:ok, _version} =
             Stages.Artifacts.push(
               {:run, run},
-              Repo.get!(WorkItem, run.work_item_id),
+              Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
               type,
               [
                 %{filename: "#{type}.md", content_type: "text/markdown", binary: "# #{type} #{n}"}
@@ -6350,9 +6366,7 @@ defmodule Apiary.StagesTest do
     setup %{scope: scope} do
       work_item = take_in!(scope)
 
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [stage_id: nil, stage_state: nil]
-      )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_id: nil, stage_state: nil)
 
       %{work_item: reload(work_item)}
     end
@@ -6594,6 +6608,7 @@ defmodule Apiary.StagesTest do
       assert marked(shape) == [{"walkthrough", 1}, {"acceptance-criteria", 1}]
 
       # Shape's gate passes, so Build is entered again; only its spec is made this time.
+      end_runs!(shape)
       {:ok, again} = Stages.approve(scope, shape, nil, expect_stage: @shape)
       assert %WorkItem{stage_id: @build} = again
       add!(again, "acceptance-criteria", "new.md")
@@ -6630,6 +6645,7 @@ defmodule Apiary.StagesTest do
       shape = move_to!(scope, work_item, @shape)
       assert marked(shape) == [{"walkthrough", 1}]
 
+      end_runs!(shape)
       {:ok, again} = Stages.approve(scope, shape, nil, expect_stage: @shape)
       {:ok, verifying} = Stages.approve(scope, again, nil, expect_stage: @build)
       assert %WorkItem{stage_id: @verify} = verifying
@@ -6644,6 +6660,7 @@ defmodule Apiary.StagesTest do
       add!(work_item, "walkthrough", "one.md")
       add!(work_item, "walkthrough", "two.md")
       shape = move_to!(scope, work_item, @shape)
+      end_runs!(shape)
       {:ok, build} = Stages.approve(scope, shape, nil, expect_stage: @shape)
       add!(build, "acceptance-criteria", "spec.md")
       shape = move_to!(scope, build, @shape)
@@ -6692,10 +6709,7 @@ defmodule Apiary.StagesTest do
       work_item = at_build!(scope)
       add!(work_item, "walkthrough", "one.md")
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_state: :escalated]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_state: :escalated)
 
       assert {:ok, %WorkItem{stage_id: @shape} = shape} =
                Stages.resolve_escalation(scope, work_item, {:move_back, @shape}, "Not built",
@@ -6741,6 +6755,7 @@ defmodule Apiary.StagesTest do
       assert marked(shape) == [{"walkthrough", 1}]
 
       # Past Build without passing its gate, then back again: the first departure is over.
+      end_runs!(shape)
       verifying = move_to!(scope, shape, @verify)
       assert marked(verifying) == []
       assert marked(move_to!(scope, verifying, @shape)) == []
@@ -6761,6 +6776,7 @@ defmodule Apiary.StagesTest do
       work_item = at_shape_with_proposal!(scope)
       build = move_to!(scope, work_item, @build)
       add!(build, "walkthrough", "one.md")
+      end_runs!(build)
       {:ok, verifying} = Stages.approve(scope, build, nil, expect_stage: @build)
 
       assert marked(verifying) == []
@@ -7002,6 +7018,8 @@ defmodule Apiary.StagesTest do
       end
 
       stage_version!(work_item, "spec", spec.("## The spec"), @shape)
+
+      end_runs!(work_item)
 
       {:ok, _} =
         Stages.request_changes(scope, work_item, "Split the plan in two", nil,
@@ -7301,10 +7319,7 @@ defmodule Apiary.StagesTest do
       stage_id = reload(work_item).stage_id
 
       # The work item's stage is one its process no longer has.
-      {1, _} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_id: "st_zzzzzzzzzz"]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_id: "st_zzzzzzzzzz")
 
       assert {:ok, %WorkItem{state: :closed}} = WorkItems.close(scope, reload(work_item))
 
@@ -7367,7 +7382,7 @@ defmodule Apiary.StagesTest do
       )
 
       Repo.delete_all(from e in Escalation, where: e.work_item_id == ^work_item.id)
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: fields)
+      Apiary.StagesFixtures.update_work_item!(work_item.id, fields)
       reload(work_item)
     end
 
@@ -8766,7 +8781,7 @@ defmodule Apiary.StagesTest do
           {:ok, _version} =
             Artifacts.push(
               {:run, run},
-              Repo.get!(WorkItem, run.work_item_id),
+              Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
               "verification",
               [checked(verification)],
               name: "main",
@@ -8792,9 +8807,9 @@ defmodule Apiary.StagesTest do
       work_item
     end
 
-    defp returned_by(work_item, verification) do
+    defp returned_by(work_item, verification, entry \\ 0) do
       work_item = end_run!(work_item, verifying("changes-requested", verification))
-      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 0} = work_item
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: ^entry} = work_item
       work_item
     end
 
@@ -9048,13 +9063,14 @@ defmodule Apiary.StagesTest do
       # Verify's second run returns the work item to Build before it makes a version.
       {1, _rows} =
         Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
-          set: [returned_to: @build, returned_at: DateTime.utc_now()]
+          set: [returned_to: @build, returned_entry: 0, returned_at: DateTime.utc_now()]
         )
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [stage_id: @build, stage_state: :running, stage_entry: 0]
-        )
+      Apiary.StagesFixtures.place_row!(work_item.id,
+        stage_id: @build,
+        stage_state: :running,
+        stage_entry: 0
+      )
 
       # Verify's first run made a verdict and a verification; the second run made none.
       assert [_first] = for(v <- versions(work_item, "verdict"), v.stage_id == @verify, do: v)
@@ -9158,7 +9174,7 @@ defmodule Apiary.StagesTest do
         {:ok, _version} =
           Artifacts.push(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "verification",
             [checked(verification)],
             name: "main",
@@ -9261,6 +9277,137 @@ defmodule Apiary.StagesTest do
                  %{type: "verification", version: %{id: id}} <- Stages.inputs(work_item),
                  do: id
                )
+    end
+
+    # Build: triage-review on feedback, then a loop whose write-acceptance-checks may go
+    # back to Build `limit` times. Verify returns to Build. The work item is in Build's loop
+    # after Verify's return, which is no feedback, with Verify's verdict and verification as
+    # `{type, id}`.
+    defp returned_to_go_back_loop!(scope, limit) do
+      go_back!(
+        scope,
+        %{"write-acceptance-checks" => %{"stage" => @build, "limit" => limit}},
+        %{"return" => %{"stage" => @build, "limit" => 5}}
+      )
+
+      work_item = take_in!(scope) |> end_run!(verdict("passed"))
+      assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+      work_item = returned_by(work_item, "# Criterion 2 fails", 1)
+
+      {work_item,
+       [
+         {"verdict", newest_id(work_item, "verdict")},
+         {"verification", newest_id(work_item, "verification")}
+       ]}
+    end
+
+    # plan-the-build goes round, write-acceptance-checks goes back. A return is no
+    # feedback, so triage-review is passed over.
+    defp go_back_in_build(work_item) do
+      assert %DispatchRun{workflow: "plan-the-build"} = newest_run(work_item)
+      work_item = changes!(work_item)
+      assert %DispatchRun{workflow: "write-acceptance-checks"} = newest_run(work_item)
+      changes!(work_item, @go_back)
+    end
+
+    test "a go-back in Build's loop after Verify's return lists its verdict first, and " <>
+           "Verify's verdict and verification stay",
+         %{scope: scope} do
+      {work_item, from_verify} = returned_to_go_back_loop!(scope, 2)
+      assert from_return(work_item) == from_verify
+
+      work_item = go_back_in_build(work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 1} = work_item
+      first = {"verdict", newest_id(work_item, "verdict")}
+      assert from_return(work_item) == [first | from_verify]
+
+      # A second go-back replaces the first, as both runs are Build's.
+      work_item = go_back_in_build(work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 1} = work_item
+      second = {"verdict", newest_id(work_item, "verdict")}
+      assert second != first
+      assert from_return(work_item) == [second | from_verify]
+
+      # Build's gate passes, and Verify returns again: only that return's versions.
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+      work_item = returned_by(work_item, "# Criterion 3 fails", 1)
+
+      assert from_return(work_item) == [
+               {"verdict", newest_id(work_item, "verdict")},
+               {"verification", newest_id(work_item, "verification")}
+             ]
+    end
+
+    test "a return to the entry's stage outside a loop, after Verify's return, lists its " <>
+           "verdict first, and Verify's verdict and verification stay",
+         %{scope: scope} do
+      save!(scope, [
+        passed_explore(),
+        stage(
+          @build,
+          "Build",
+          [
+            %{"workflow" => "triage-review", "when" => %{"feedback" => "new"}},
+            %{"workflow" => "plan-the-build"},
+            %{
+              "workflow" => "write-acceptance-checks",
+              "return" => %{"stage" => @build, "limit" => 2}
+            }
+          ],
+          %{"gate" => %{"kind" => "none"}}
+        ),
+        stage(@verify, "Verify", [
+          %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 5}}
+        ])
+      ])
+
+      work_item = take_in!(scope) |> end_run!(verdict("passed")) |> end_run!(verdict("passed"))
+      assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+      work_item = returned_by(work_item, "# Criterion 2 fails", 1)
+
+      from_verify = [
+        {"verdict", newest_id(work_item, "verdict")},
+        {"verification", newest_id(work_item, "verification")}
+      ]
+
+      # The return is no feedback: triage-review is passed over.
+      assert %DispatchRun{workflow: "plan-the-build"} = newest_run(work_item)
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %DispatchRun{workflow: "write-acceptance-checks"} = newest_run(work_item)
+
+      work_item = end_run!(work_item, verdict("changes-requested", @findings))
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 1} = work_item
+
+      assert from_return(work_item) ==
+               [{"verdict", newest_id(work_item, "verdict")} | from_verify]
+    end
+
+    test "a member's Move back to Build from Build's escalation, after Verify's return, " <>
+           "lists the escalated run's verdict first, and Verify's verdict and verification stay",
+         %{scope: scope} do
+      {work_item, from_verify} = returned_to_go_back_loop!(scope, 1)
+
+      work_item = go_back_in_build(work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 1} = work_item
+      go_back = {"verdict", newest_id(work_item, "verdict")}
+      assert from_return(work_item) == [go_back | from_verify]
+
+      # The entry's second go-back is at its limit: Build escalates.
+      work_item = go_back_in_build(work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :return_limit} = escalation(work_item)
+      escalated = {"verdict", newest_id(work_item, "verdict")}
+      assert escalated != go_back
+
+      assert {:ok, %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 1}} =
+               Stages.resolve_escalation(scope, work_item, {:move_back, @build}, nil,
+                 expect_stage: @build
+               )
+
+      # The Move back is a member's move from Build to Build: it ends nothing. The
+      # escalated run is Build's, so its verdict replaces the go-back's.
+      assert from_return(reload(work_item)) == [escalated | from_verify]
     end
   end
 
@@ -9372,7 +9519,7 @@ defmodule Apiary.StagesTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
-        Repo.get!(WorkItem, run.work_item_id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
         "verdict",
         document,
         stage_id: @build
@@ -9488,7 +9635,7 @@ defmodule Apiary.StagesTest do
         {:ok, _version} =
           Artifacts.push(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             type,
             [checked(type, "Checked")],
             name: "main",
@@ -10292,7 +10439,7 @@ defmodule Apiary.StagesTest do
         {:ok, _version} =
           Stages.Artifacts.push(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             type,
             [file_of(type, text)],
             Keyword.put(opts, :stage_id, run.stage_id)
@@ -10329,7 +10476,7 @@ defmodule Apiary.StagesTest do
           {:ok, _version} =
             Stages.Artifacts.push(
               {:run, run},
-              Repo.get!(WorkItem, run.work_item_id),
+              Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
               type,
               [file_of(type, "AC-1")],
               stage_id: run.stage_id
@@ -11041,6 +11188,39 @@ defmodule Apiary.StagesTest do
                Enum.filter(decisions(work_item), &(&1.kind == :approve and &1.stage_id == @build))
     end
 
+    test "in a v2 file, a member's Move back keeps the approvals of earlier stages",
+         %{scope: scope} do
+      work_item = in_verify_with_outputs!(scope)
+      fix_process_fixture(scope.workspace)
+
+      {:ok, work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @verify)
+
+      assert counted(work_item) == %{"acceptance-criteria" => [1], "walkthrough" => [0]}
+    end
+
+    test "in a v2 file, a Move back in one process keeps the approvals of another",
+         %{scope: scope} do
+      work_item = in_verify_with_outputs!(scope)
+      %{"stages" => [%{"id" => fix}]} = fix_process_fixture(scope.workspace)
+
+      Repo.insert!(%GateDecision{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        process_version_id: Processes.current(scope.workspace).id,
+        user_id: scope.user.id,
+        stage_id: fix,
+        kind: :approve,
+        take_in: work_item.take_in,
+        inserted_at: DateTime.utc_now()
+      })
+
+      {:ok, work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @verify)
+
+      assert counting(work_item, fix) == 1
+      assert counted(work_item) == %{"acceptance-criteria" => [1], "walkthrough" => [0]}
+    end
+
     test "an escalation's Move back withdraws the approvals of the stage it lands on",
          %{scope: scope} do
       work_item =
@@ -11735,7 +11915,7 @@ defmodule Apiary.StagesTest do
     # A process whose Explore delivers `pull-request` after its gate, with `gate` merged
     # into the stage; a work item taken in, whose adapter applies the kind and has the row
     # of the work item's target; and the content a run stores for that target.
-    defp delivered_after_gate!(scope, gate) do
+    defp delivered_after_gate!(scope, gate, later \\ []) do
       {:ok, _type} =
         Artifacts.create_type(scope, scope.workspace, %{
           "name" => "pull-request",
@@ -11750,7 +11930,7 @@ defmodule Apiary.StagesTest do
         ]
       }
 
-      version = save!(scope, [explore_stage(Map.merge(outputs, gate))])
+      version = save!(scope, [explore_stage(Map.merge(outputs, gate)) | later])
 
       delivered = %{
         "name" => "pull-request",
@@ -11793,7 +11973,7 @@ defmodule Apiary.StagesTest do
         {:ok, version} =
           Stages.Artifacts.push(
             {:run, run},
-            Repo.get!(WorkItem, run.work_item_id),
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
             "pull-request",
             [
               %{
@@ -11822,6 +12002,72 @@ defmodule Apiary.StagesTest do
       {:ok, path} = Artifacts.open_file(file)
       File.rename!(path, path <> ".away")
       on_exit(fn -> File.rename(path <> ".away", path) end)
+    end
+
+    # Explore requires a `pull-request` as an output, and Shape as an input.
+    defp requires_change!(scope, gate) do
+      outputs = for type <- ~w(proposal pull-request), do: %{"type" => type, "required" => true}
+
+      later =
+        stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}], %{
+          "inputs" => [%{"type" => "pull-request", "required" => true}]
+        })
+
+      {work_item, _adapter, _content} =
+        delivered_after_gate!(scope, Map.put(gate, "outputs", outputs), [later])
+
+      work_item
+    end
+
+    # The work item as one taken in from a change request, of any collection.
+    defp from_change_request!(work_item) do
+      row =
+        Apiary.DeliveryFixtures.seen_change_request_fixture(work_item.organisation_id,
+          adapter_id: work_item.adapter_id,
+          collection: "acme/other"
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [source_change_request_id: row.id, item_id: nil, external_ref: nil]
+        )
+
+      reload(work_item)
+    end
+
+    test "no stage of a work item taken in from a change request requires the type", %{
+      scope: scope
+    } do
+      work_item = scope |> requires_change!(%{}) |> from_change_request!()
+      work_item = end_run!(work_item, understood_result(), @write)
+
+      assert Stages.missing_outputs(work_item) == []
+
+      assert %{state: :at_gate, gate: %{approvable?: true}, outputs: outputs} =
+               Stages.status(work_item, scope)
+
+      assert [%{required: true}, %{type: "pull-request", required: false, version: nil}] = outputs
+
+      {:ok, work_item} =
+        Stages.approve(scope, work_item, nil, expect_stage: reload(work_item).stage_id)
+
+      assert %{stage_id: @shape, stage_state: :running} = reload(work_item)
+
+      assert [%{type: "pull-request", required: false, version: nil}] =
+               Stages.inputs(work_item)
+    end
+
+    test "an approval at a gate none needs the type only for a work item with a ticket", %{
+      scope: scope
+    } do
+      none = %{"gate" => %{"kind" => "none"}}
+      taken_in = scope |> requires_change!(none) |> from_change_request!()
+      assert %{stage_id: @shape} = end_run!(taken_in, understood_result(), @write)
+
+      with_ticket = taken_in_fixture(scope)
+      with_ticket = end_run!(with_ticket, understood_result(), @write)
+      assert with_ticket.stage_id == @explore
+      assert Stages.missing_outputs(with_ticket) == ["pull-request"]
     end
 
     test "an approval at the gate sends the version it covers to the adapter", %{scope: scope} do
@@ -11886,7 +12132,7 @@ defmodule Apiary.StagesTest do
             {:ok, _version} =
               Stages.Artifacts.push(
                 {:run, %{run | workflow: "verify-a-ticket"}},
-                Repo.get!(WorkItem, run.work_item_id),
+                Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
                 "pull-request",
                 [
                   %{
@@ -12149,7 +12395,7 @@ defmodule Apiary.StagesTest do
           {:ok, _version} =
             Stages.Artifacts.push(
               {:run, run},
-              Repo.get!(WorkItem, run.work_item_id),
+              Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
               "walkthrough",
               [%{filename: "walkthrough.md", content_type: "text/markdown", binary: "# A"}],
               stage_id: run.stage_id

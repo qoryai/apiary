@@ -45,9 +45,11 @@ defmodule Apiary.WorkItems do
   # `comment_id` (`cm_…`) of the scope's workspace, leaving a line in its place
   # (`Apiary.WorkItems.Comment`, `Apiary.WorkItems.Moves`). `list_comments/2` is the work
   # item's comments, deleted ones too, oldest first; `count_comments/2` how many are not
-  # deleted, the count beside the Thread's tab; and `thread/3` the Thread itself: what
-  # happened at Explore (`explore_thread/3`) and the comments, oldest first. Each read
-  # answers nothing to a person who may not read the work item.
+  # deleted, with the comments from outside, the count beside the Thread's tab; and
+  # `thread/3` the Thread itself: what happened at Explore (`explore_thread/3`), the
+  # comments, and the comments from outside on the work item's change requests
+  # (`Apiary.Facts.Comments.thread/1`), oldest first. Each read answers nothing to a person
+  # who may not read the work item.
   #
   # ## Reading Explore: `explore/2` and `explore_thread/2`
   #
@@ -85,7 +87,9 @@ defmodule Apiary.WorkItems do
   # (`%{"reason" => reason}`), and with the stage Explore was at, `"stage"`
   # (`Apiary.WorkItems.Explore.stage/1`). Its runs of the
   # queue not yet handed over end (`Apiary.Dispatches.cancel_for_close/2`); a run handed
-  # over goes on to its end. Its ticket, and anything at the ticket's source, is left as
+  # over goes on to its end. Each process it is in ends (`work_item_processes.ended_at`),
+  # and the open question of each process other than the taken-in one is resolved
+  # `close`. Its ticket, and anything at the ticket's source, is left as
   # it is. It answers the workspaces whose queue changed, for the caller to tell once its
   # transaction commits (`Apiary.Dispatches.broadcast/1`).
   #
@@ -122,17 +126,19 @@ defmodule Apiary.WorkItems do
   @moduledoc false
 
   import Ecto.Query, warn: false
-  import Apiary.WorkItems.Finished, only: [finished: 2]
+  import Apiary.WorkItems.Finished, only: [finished: 3]
 
-  alias Apiary.{Access, Dispatches, Repo}
+  alias Apiary.{Access, ChangeRequests, Dispatches, Repo}
   alias Apiary.Accounts.Scope
   alias Apiary.Adapters.{Collection, Connection}
+  alias Apiary.ChangeRequests.ChangeRequest
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
+  alias Apiary.Runs.Target
   alias Apiary.Sources.Comment, as: SourceComment
   alias Apiary.Sources.Item
   alias Apiary.WorkItems.{Comment, Explore, ExploreView, Moves, State, WorkItem}
-  alias Apiary.WorkItems.{WorkItemEvent, WorkList}
+  alias Apiary.WorkItems.{WorkItemEvent, WorkItemProcess, WorkList}
 
   # The largest number a work item has, the column's: a bigint.
   @max_number 9_223_372_036_854_775_807
@@ -188,6 +194,16 @@ defmodule Apiary.WorkItems do
     do: Moves.take_in_again(scope, item_id, Map.new(attrs))
 
   @doc false
+  # take_in_change_request/3 takes the change request `id` (`cr_…`) of the scope's
+  # workspace's Change requests page in as a work item, or brings back the ended work item
+  # taken in from it, and starts it (`Apiary.WorkItems.Moves`): `{:ok, work_item}`, or a
+  # refusal.
+  @spec take_in_change_request(Scope.t(), String.t(), Moves.change_request_attrs()) ::
+          {:ok, WorkItem.t()} | {:error, Moves.change_request_refusal()}
+  def take_in_change_request(%Scope{} = scope, id, attrs \\ %{}),
+    do: Moves.take_in_change_request(scope, id, Map.new(attrs))
+
+  @doc false
   # undo/2 undoes the latest take in of `work_item` while no claim holds its run
   # (`Apiary.WorkItems.Moves`).
   @spec undo(Scope.t(), WorkItem.t()) ::
@@ -202,13 +218,23 @@ defmodule Apiary.WorkItems do
   defdelegate close(scope, work_item), to: Moves
 
   @doc false
-  # answer/4 answers open questions at the latest run, `attempt`, of `work_item`'s take
+  # answer/5 answers open questions at the latest run, `attempt`, of `work_item`'s take
   # in, or writes a review comment on its proposal and sends it, and queues its next run
-  # (`Apiary.WorkItems.Moves`).
-  @spec answer(Scope.t(), WorkItem.t(), pos_integer, map | String.t() | [Moves.answer_by_id()]) ::
+  # (`Apiary.WorkItems.Moves`). With `expect_stage:`, the stage of a process other than
+  # the taken-in one whose row asks, the questions and the round are that row's
+  # (`Apiary.Stages.expected_row/2`).
+  @spec answer(
+          Scope.t(),
+          WorkItem.t(),
+          pos_integer,
+          map | String.t() | [Moves.answer_by_id()],
+          Apiary.Stages.expect()
+        ) ::
           {:ok, WorkItem.t()} | {:error, Moves.step_refusal()}
-  def answer(%Scope{} = scope, %WorkItem{} = work_item, attempt, answers),
-    do: member_round(scope, work_item, fn -> Moves.answer(scope, work_item, attempt, answers) end)
+  def answer(%Scope{} = scope, %WorkItem{} = work_item, attempt, answers, opts \\ []) do
+    work_item = at_expected_row(work_item, opts)
+    member_round(scope, work_item, fn -> Moves.answer(scope, work_item, attempt, answers) end)
+  end
 
   @doc false
   # review_comment/4 writes the scope's member's review comment on the newest proposal of
@@ -238,16 +264,42 @@ defmodule Apiary.WorkItems do
       end)
 
   @doc false
-  # another_round/4 queues the next run of `work_item`'s take in with the answers and the
+  # another_round/5 queues the next run of `work_item`'s take in with the answers and the
   # comment of `round`, and the open review comments, where the questions or the proposal
-  # of its latest run, `attempt`, wait (`Apiary.WorkItems.Moves`).
-  @spec another_round(Scope.t(), WorkItem.t(), pos_integer, Moves.round()) ::
+  # of its latest run, `attempt`, wait (`Apiary.WorkItems.Moves`); with `expect_stage:`,
+  # of the row at that stage, as for `answer/5`.
+  @spec another_round(Scope.t(), WorkItem.t(), pos_integer, Moves.round(), Apiary.Stages.expect()) ::
           {:ok, WorkItem.t()} | {:error, Moves.step_refusal()}
-  def another_round(%Scope{} = scope, %WorkItem{} = work_item, attempt, round),
-    do:
-      member_round(scope, work_item, fn ->
-        Moves.another_round(scope, work_item, attempt, round)
-      end)
+  def another_round(%Scope{} = scope, %WorkItem{} = work_item, attempt, round, opts \\ []) do
+    work_item = at_expected_row(work_item, opts)
+
+    member_round(scope, work_item, fn ->
+      Moves.another_round(scope, work_item, attempt, round)
+    end)
+  end
+
+  # With the workflow model, the work item at the row whose stage the page showed.
+  defp at_expected_row(work_item, opts) do
+    if Apiary.Stages.on?() and work_item.stage_id,
+      do: Apiary.Stages.expected_row(work_item, opts),
+      else: work_item
+  end
+
+  @doc false
+  # round_on_comment/4 is a member's Run another round on the comment from outside
+  # `fact_id`, on a change request of `work_item` (`Apiary.Stages.comment_round/4`).
+  @spec round_on_comment(Scope.t(), WorkItem.t(), term, Apiary.Stages.expect()) ::
+          {:ok, WorkItem.t()} | {:error, Apiary.Stages.refusal()}
+  defdelegate round_on_comment(scope, work_item, fact_id, opts),
+    to: Apiary.Stages,
+    as: :comment_round
+
+  @doc false
+  # named_round/4 is a member's Start a run on the comment from outside `fact_id`, on a
+  # change request linked to `work_item` (`Apiary.Stages.named_round/4`).
+  @spec named_round(Scope.t(), WorkItem.t(), term, Apiary.Stages.expect()) ::
+          {:ok, WorkItem.t()} | {:error, Apiary.Stages.refusal()}
+  defdelegate named_round(scope, work_item, fact_id, opts), to: Apiary.Stages
 
   # Hand-over: with the workflow model, a move that runs the stage's next round where it
   # resolves an escalation, or at the gate of a stage after Explore's, has the same check
@@ -298,7 +350,7 @@ defmodule Apiary.WorkItems do
                  confirmed,
                  [expect_stage: explore] ++ Keyword.take(opts, [:track])
                ),
-             do: {:ok, Repo.get!(WorkItem, confirmed.id)}
+             do: {:ok, Apiary.Stages.at_row(Repo.get!(WorkItem, confirmed.id))}
       end)
     else
       Moves.confirm(scope, work_item, attempt)
@@ -373,8 +425,10 @@ defmodule Apiary.WorkItems do
   end
 
   @doc false
-  # count_comments/2 is how many comments of `work_item` are not deleted, to a person who
-  # may read it in the scope's workspace; 0 otherwise.
+  # count_comments/2 is how many comments of `work_item` are not deleted, and, with the
+  # workflow model on, how many comments from outside its Thread shows
+  # (`Apiary.Facts.Comments.count/1`), to a person who may read it in the scope's
+  # workspace; 0 otherwise.
   @spec count_comments(Scope.t(), WorkItem.t()) :: non_neg_integer
   def count_comments(%Scope{} = scope, %WorkItem{} = work_item) do
     case readable(scope, work_item) do
@@ -385,7 +439,7 @@ defmodule Apiary.WorkItems do
               c.work_item_id == ^row.id and c.workspace_id == ^row.workspace_id and
                 is_nil(c.deleted_at),
             select: count()
-        )
+        ) + outside_count(row)
 
       :error ->
         0
@@ -395,9 +449,11 @@ defmodule Apiary.WorkItems do
   @doc false
   # thread/3 is the Thread of `work_item` at `now`, oldest first, to a person who may read
   # it in the scope's workspace; none otherwise: what happened at Explore, as
-  # `explore_thread/3` gives it, and each comment, deleted ones too, as
-  # `%{kind: :comment, at: inserted_at, comment: comment}`. An entry of Explore and a
-  # comment at the same moment keep Explore's first; each kind keeps its order.
+  # `explore_thread/3` gives it, each comment, deleted ones too, as
+  # `%{kind: :comment, at: inserted_at, comment: comment}`, and, with the workflow model
+  # on, each comment from outside as `%{kind: :outside_comment, at: at, comment: comment}`,
+  # a comment of `Apiary.Facts.Comments.thread/1`. An entry of Explore and a comment at the same moment
+  # keep Explore's first; each kind keeps its order.
   @spec thread(Scope.t(), WorkItem.t(), DateTime.t()) :: [map]
   def thread(%Scope{} = scope, %WorkItem{} = work_item, now \\ DateTime.utc_now()) do
     case readable(scope, work_item) do
@@ -407,7 +463,13 @@ defmodule Apiary.WorkItems do
         comments =
           Enum.map(comments(row), &{%{kind: :comment, at: &1.inserted_at, comment: &1}, 1})
 
-        (events ++ comments)
+        outside =
+          Enum.map(
+            outside_comments(row),
+            &{%{kind: :outside_comment, at: &1.at, comment: &1}, 2}
+          )
+
+        (events ++ comments ++ outside)
         |> Enum.with_index()
         |> Enum.sort_by(fn {{entry, kind}, index} ->
           {DateTime.to_unix(entry.at, :microsecond), kind, index}
@@ -418,6 +480,14 @@ defmodule Apiary.WorkItems do
         []
     end
   end
+
+  # The comments from outside, which only the workflow model reads (a member acts on them
+  # at a stage): none with it off.
+  defp outside_comments(row),
+    do: if(Apiary.Stages.on?(), do: Apiary.Facts.Comments.thread(row), else: [])
+
+  defp outside_count(row),
+    do: if(Apiary.Stages.on?(), do: Apiary.Facts.Comments.count(row), else: 0)
 
   defp comments(%WorkItem{id: id, workspace_id: workspace_id}) do
     Repo.all(
@@ -440,7 +510,8 @@ defmodule Apiary.WorkItems do
                where:
                  w.id == ^id and w.organisation_id == ^organisation_id and
                    w.workspace_id == ^workspace_id
-           ),
+           )
+           |> Apiary.Stages.at_row(),
          true <- Access.can?(scope, :"work_item.read", row) do
       {:ok, row}
     else
@@ -511,6 +582,7 @@ defmodule Apiary.WorkItems do
             w.organisation_id == ^organisation_id and w.workspace_id == ^workspace_id and
               w.number == ^number
       )
+      |> Apiary.Stages.at_row()
     else
       _none -> nil
     end
@@ -542,7 +614,8 @@ defmodule Apiary.WorkItems do
              from w in WorkItem,
                where: w.public_id == ^id and w.organisation_id == ^organisation_id,
                preload: :workspace
-           ),
+           )
+           |> Apiary.Stages.at_row(),
          true <-
            Access.can?(%{scope | workspace: work_item.workspace}, :"work_item.read", work_item) do
       work_item
@@ -585,7 +658,8 @@ defmodule Apiary.WorkItems do
            Repo.one(
              from w in WorkItem,
                where: w.public_id == ^id and w.workspace_id in ^workspace_ids
-           ),
+           )
+           |> Apiary.Stages.at_row(),
          %Scope{workspace: %Workspace{} = workspace} = there <- scopes[work_item.workspace_id],
          work_item = %{work_item | workspace: workspace},
          true <- Access.can?(there, :"work_item.read", work_item) do
@@ -623,7 +697,7 @@ defmodule Apiary.WorkItems do
       )
       |> case do
         nil -> nil
-        %WorkItem{} = work_item -> as_seen(scope, work_item)
+        %WorkItem{} = work_item -> as_seen(scope, Apiary.Stages.at_row(work_item))
       end
     else
       _none -> nil
@@ -643,7 +717,9 @@ defmodule Apiary.WorkItems do
         on: true,
         join: i in Item,
         on: i.id == t.item_id and i.organisation_id == w.organisation_id,
-        where: w.id == ^id and i.state == :open and not finished(w, i)
+        left_join: p in WorkItemProcess,
+        on: p.id == w.taken_in_work_item_process_id,
+        where: w.id == ^id and i.state == :open and not finished(w, p, i)
     )
   end
 
@@ -669,7 +745,8 @@ defmodule Apiary.WorkItems do
   @doc false
   # item_nouns/2 is what the sources of the work items `ids` of the organisation
   # `organisation_id` call their items, by work item, for those whose adapter names them
-  # (`Apiary.Adapters.item_noun/1`): how the Activity page names a ticket taken in.
+  # (`Apiary.Adapters.item_noun/1`): how the Activity page names a ticket taken in. One
+  # taken in from a change request is in `source_change_nouns/2` instead.
   @spec item_nouns(Ecto.UUID.t(), [Ecto.UUID.t()]) :: %{
           Ecto.UUID.t() => %{one: String.t(), other: String.t()}
         }
@@ -680,6 +757,7 @@ defmodule Apiary.WorkItems do
       join: n in Node,
       on: n.id == w.adapter_id,
       where: w.organisation_id == ^organisation_id and w.id in ^ids,
+      where: is_nil(w.source_change_request_id),
       select: {w.id, n}
     )
     |> Repo.all()
@@ -690,6 +768,68 @@ defmodule Apiary.WorkItems do
       end
     end)
     |> Map.new()
+  end
+
+  @doc false
+  # source_change_nouns/2 is what the source of each of the work items `ids` of the
+  # organisation `organisation_id` that was taken in from a change request calls it, by
+  # work item, nil where its adapter has no word for one: how the Activity page names a
+  # change request taken in. Any other work item has no key.
+  @spec source_change_nouns(Ecto.UUID.t(), [Ecto.UUID.t()]) :: %{
+          Ecto.UUID.t() => %{one: String.t(), other: String.t()} | nil
+        }
+  def source_change_nouns(_organisation_id, []), do: %{}
+
+  def source_change_nouns(organisation_id, ids) when is_binary(organisation_id) do
+    from(w in WorkItem,
+      join: n in Node,
+      on: n.id == w.adapter_id,
+      join: c in ChangeRequest,
+      on: c.id == w.source_change_request_id,
+      where: w.organisation_id == ^organisation_id and w.id in ^ids,
+      select: {w.id, n, c}
+    )
+    |> Repo.all()
+    |> Map.new(fn {id, adapter, row} -> {id, source_noun(adapter, row)} end)
+  end
+
+  defp source_noun(adapter, %ChangeRequest{change_kind: kind}),
+    do: Apiary.Adapters.change_noun(adapter, List.wrap(kind))
+
+  @doc false
+  # change_nouns/2 is what the integration of each of the work items `ids` of the
+  # organisation `organisation_id` calls the work item's change request, by work item, for
+  # those whose integration has a word for it (`change_noun/3` below, as `ticket/4` reads
+  # it): how the Activity page says a change request handed over for review. A test work
+  # item has no adapter, so it has none. The harness record is that of its workspace's
+  # current version, read once for each version.
+  @spec change_nouns(Ecto.UUID.t(), [Ecto.UUID.t()]) :: %{
+          Ecto.UUID.t() => %{one: String.t(), other: String.t()}
+        }
+  def change_nouns(_organisation_id, []), do: %{}
+
+  def change_nouns(organisation_id, ids) when is_binary(organisation_id) and is_list(ids) do
+    rows =
+      Repo.all(
+        from w in WorkItem,
+          join: n in Node,
+          on: n.id == w.adapter_id,
+          left_join: v in Apiary.Processes.Version,
+          on: v.workspace_id == w.workspace_id and v.status == :current,
+          where: w.organisation_id == ^organisation_id and w.id in ^ids,
+          select: {w, n, v.id}
+      )
+
+    templates =
+      rows
+      |> Enum.map(fn {_row, _adapter, version_id} -> version_id end)
+      |> Enum.uniq()
+      |> Map.new(&{&1, Apiary.Processes.harness_template(&1)})
+
+    for {row, adapter, version_id} <- rows,
+        noun = change_noun(row, adapter, templates[version_id]),
+        into: %{},
+        do: {row.id, noun}
   end
 
   @doc false
@@ -705,7 +845,9 @@ defmodule Apiary.WorkItems do
   # with its Backlog on or off. Where
   # several records share the ref, it is the live one (the record not disconnected, its
   # collection not ended, its connection connected), else the one that ended last. A work
-  # item with no such record has no key, and its collection title as it was taken in.
+  # item with no such record has no key, and its collection title as it was taken in. One
+  # taken in from a change request has the change request's ref as its key, while
+  # `source_query/0` gives it, and no ticket.
   #
   # Only work items of the scope's workspace are named, and only when the scope's person
   # may read its work items (`work_item.read`); any other gets no entry. One query names
@@ -726,13 +868,15 @@ defmodule Apiary.WorkItems do
           as: :work_item,
           left_lateral_join: t in subquery(ticket_query()),
           on: true,
+          left_lateral_join: s in subquery(source_query()),
+          on: true,
           where:
             w.id in ^ids and w.organisation_id == ^organisation_id and
               w.workspace_id == ^workspace_id,
           select:
             {w.id,
              %{
-               key: t.key,
+               key: coalesce(t.key, s.external_ref),
                collection_title: coalesce(t.title, w.collection_title),
                ticket_id: fragment("CASE WHEN ? THEN ? END", t.live, t.public_id)
              }}
@@ -786,7 +930,50 @@ defmodule Apiary.WorkItems do
   end
 
   @doc false
-  # ticket/3 is the ticket of `work_item`, as the work item page's Ticket tab draws it,
+  # source_query/0 is the change request that the work item named `:work_item` in the query
+  # around it was taken in from, for a lateral join: its id and ref, with whether the
+  # connection of its collection ended at the integration's uninstall, and when it ended,
+  # as `ticket_query/0` has them. The collection, live or ended, is one of the work item's
+  # workspace, or one that the workspace has a target of, as the Change requests page
+  # lists them: one that went to another workspace gives nothing without that target.
+  @spec source_query() :: Ecto.Query.t()
+  def source_query do
+    from r in ChangeRequest,
+      join: c in Collection,
+      as: :source_collection,
+      on:
+        c.organisation_id == r.organisation_id and c.adapter_id == r.adapter_id and
+          c.external_ref == r.collection,
+      join: k in Connection,
+      on: k.id == c.connection_id and k.organisation_id == c.organisation_id,
+      where: r.id == parent_as(:work_item).source_change_request_id,
+      where:
+        c.workspace_id == parent_as(:work_item).workspace_id or
+          exists(
+            from t in Target,
+              where: t.organisation_id == parent_as(:source_collection).organisation_id,
+              where: t.adapter_id == parent_as(:source_collection).adapter_id,
+              where: t.collection_external_ref == parent_as(:source_collection).external_ref,
+              where: t.workspace_id == parent_as(:work_item).workspace_id,
+              select: 1
+          ),
+      order_by: [
+        desc: is_nil(c.ended_at) and k.state == :connected and is_nil(k.ended_at),
+        desc_nulls_last: fragment("LEAST(?, ?)", c.ended_at, k.ended_at),
+        desc: c.inserted_at,
+        desc: c.id
+      ],
+      limit: 1,
+      select: %{
+        id: r.id,
+        external_ref: r.external_ref,
+        uninstalled: k.state == :ended and k.ended_reason == :adapter_reported,
+        connection_ended_at: k.ended_at
+      }
+  end
+
+  @doc false
+  # ticket/4 is the ticket of `work_item`, as the work item page's Ticket tab draws it,
   # to a person who may read the work item in the scope's workspace; nil otherwise. The
   # row is read again by its id, as for `explore/3`, and its ticket is the record
   # `ticket_query/0` names. It is a map of:
@@ -794,7 +981,10 @@ defmodule Apiary.WorkItems do
   #   * `integration` - the title of the adapter the ticket came through, nil for a test
   #     work item, which came through none, with
   #     `item_noun` and `collection_noun`, its words (`Apiary.Adapters.item_noun/1`,
-  #     `collection_noun/1`), and `adapter_removed`, whether the adapter was removed;
+  #     `collection_noun/1`), `change_noun`, its words for the work item's change request
+  #     (`change_noun/3` below) for the types that `template` delivers, the harness record
+  #     of the process version that the page shows (`Apiary.Processes.harness_template/1`,
+  #     nil for none), and `adapter_removed`, whether the adapter was removed;
   #   * `uninstalled` - whether the record's connection ended because the integration was
   #     uninstalled at the source, so the record is no longer kept current, and
   #     `uninstalled_at`, when it ended, nil otherwise;
@@ -807,13 +997,23 @@ defmodule Apiary.WorkItems do
   #     `format` and `url` (nil for a member's comment not posted at its source); for a
   #     member's comment (`Apiary.Sources.Comment`), `comment_id`, `post_state`,
   #     `post_failure` and `author_id`, each nil for a source's comment: the latest 3 for
-  #     `:latest`, every one for `:all`.
-  @spec ticket(Scope.t(), WorkItem.t(), :latest | :all) :: map | nil
-  def ticket(%Scope{} = scope, %WorkItem{} = work_item, comments \\ :latest)
+  #     `:latest`, every one for `:all`;
+  #   * `change_request` - nil for a work item with a ticket and for a test. For one taken
+  #     in from a change request, which has no `ticket` and no comments: its `line`, as
+  #     `t:Apiary.ChangeRequests.line/0` has it, the `noun` of its integration (nil for
+  #     none), and what the adapter reported of it, `author_name` and `created_at`, each
+  #     nil where it did not; its text is `source_text/2`. Nil once its collection went to
+  #     another workspace (`source_query/0`). `uninstalled` and `uninstalled_at` are then
+  #     of the connection of its collection;
+  #   * `source_noun` - for a work item taken in from a change request, whether or not it
+  #     is shown, what the integration calls it; nil where it has no word for one, and for
+  #     any other work item.
+  @spec ticket(Scope.t(), WorkItem.t(), :latest | :all, map | nil) :: map | nil
+  def ticket(%Scope{} = scope, %WorkItem{} = work_item, comments \\ :latest, template \\ nil)
       when comments in [:latest, :all] do
     case readable(scope, work_item) do
       {:ok, %WorkItem{test: true}} -> no_ticket()
-      {:ok, row} -> ticket_of(row, comments)
+      {:ok, row} -> ticket_of(row, comments, template)
       :error -> nil
     end
   end
@@ -823,41 +1023,119 @@ defmodule Apiary.WorkItems do
       integration: nil,
       item_noun: nil,
       collection_noun: nil,
+      change_noun: nil,
       adapter_removed: false,
       uninstalled: false,
       uninstalled_at: nil,
       ticket: nil,
-      comments: []
+      comments: [],
+      change_request: nil,
+      source_noun: nil
     }
   end
 
-  defp ticket_of(%WorkItem{} = row, comments) do
+  defp ticket_of(%WorkItem{} = row, comments, template) do
     adapter = Repo.get!(Node, row.adapter_id)
+    {source, shown} = source_of_row(row)
 
-    record =
-      Repo.one(
-        from w in WorkItem,
-          as: :work_item,
-          left_lateral_join: t in subquery(ticket_query()),
-          on: true,
-          left_join: i in Item,
-          on: i.id == t.item_id and i.organisation_id == w.organisation_id,
-          where: w.id == ^row.id,
-          select: {i, t.uninstalled, t.connection_ended_at}
-      )
-
-    {item, uninstalled, ended_at} = record || {nil, nil, nil}
+    {item, uninstalled, ended_at} =
+      shown || (is_nil(source) && ticket_of_row(row)) || {nil, nil, nil}
 
     %{
       integration: Apiary.Adapters.title(adapter),
       item_noun: Apiary.Adapters.item_noun(adapter),
       collection_noun: Apiary.Adapters.collection_noun(adapter),
+      change_noun: change_noun(row, adapter, template),
       adapter_removed: not is_nil(adapter.deleted_at),
       uninstalled: uninstalled == true,
       uninstalled_at: if(uninstalled == true, do: ended_at),
       ticket: item && ticket_record(item),
-      comments: if(item, do: ticket_comments(item, comments), else: [])
+      comments: if(item, do: ticket_comments(item, comments), else: []),
+      change_request: shown && source && source_record(source, adapter),
+      source_noun: source && source_noun(adapter, source)
     }
+  end
+
+  defp ticket_of_row(%WorkItem{id: id}) do
+    Repo.one(
+      from w in WorkItem,
+        as: :work_item,
+        left_lateral_join: t in subquery(ticket_query()),
+        on: true,
+        left_join: i in Item,
+        on: i.id == t.item_id and i.organisation_id == w.organisation_id,
+        where: w.id == ^id,
+        select: {i, t.uninstalled, t.connection_ended_at}
+    )
+  end
+
+  # The change request the work item was taken in from, or nil, and, while
+  # `source_query/0` gives it, the end of its collection's connection as `ticket_of_row/1`
+  # gives a ticket's, with no ticket. One query, so that no fold comes between.
+  defp source_of_row(%WorkItem{source_change_request_id: nil}), do: {nil, nil}
+
+  defp source_of_row(%WorkItem{id: id}) do
+    Repo.one(
+      from w in WorkItem,
+        as: :work_item,
+        join: c in ChangeRequest,
+        on: c.id == w.source_change_request_id,
+        left_lateral_join: s in subquery(source_query()),
+        on: true,
+        where: w.id == ^id,
+        select: {c, s.id, s.uninstalled, s.connection_ended_at}
+    )
+    |> case do
+      nil -> {nil, nil}
+      {source, nil, _uninstalled, _ended_at} -> {source, nil}
+      {source, _id, uninstalled, ended_at} -> {source, {nil, uninstalled, ended_at}}
+    end
+  end
+
+  defp source_record(%ChangeRequest{id: id} = source, adapter) do
+    %{^id => slots} = ChangeRequests.slots([source])
+
+    %{
+      line: Map.merge(slots, %{id: source.public_id, ref: source.external_ref, url: source.url}),
+      noun: source_noun(adapter, source),
+      author_name: source.author_name,
+      created_at: source.created_at
+    }
+  end
+
+  @doc false
+  # source_text/2 is the text of the change request that `work_item` was taken in from, as
+  # its adapter reported it, with the `format` it is written in; nil for a work item of any
+  # other source, one the scope may not read, a change request with no text, and one that
+  # `source_query/0` no longer gives.
+  @spec source_text(Scope.t(), WorkItem.t()) ::
+          %{body: String.t(), format: String.t() | nil} | nil
+  def source_text(%Scope{} = scope, %WorkItem{} = work_item) do
+    with {:ok, %WorkItem{id: id, source_change_request_id: source}} when is_binary(source) <-
+           readable(scope, work_item) do
+      Repo.one(
+        from w in WorkItem,
+          as: :work_item,
+          inner_lateral_join: s in subquery(source_query()),
+          on: true,
+          join: c in ChangeRequest,
+          on: c.id == s.id,
+          where: w.id == ^id and not is_nil(c.body),
+          select: %{body: c.body, format: c.body_format}
+      )
+    else
+      _none -> nil
+    end
+  end
+
+  # The adapter's words for the work item's change request (`Apiary.Adapters.change_noun/2`),
+  # for the types that `template` delivers, the harness record the page already holds; nil
+  # for a work item with no target and for a removed adapter, as no change goes to them.
+  defp change_noun(%WorkItem{} = row, %Node{} = adapter, template) do
+    if WorkItem.target(row) && is_nil(adapter.deleted_at) do
+      kinds = for %{"name" => name} <- Apiary.Processes.delivered_entries(template), do: name
+      Apiary.Adapters.change_noun(adapter, kinds)
+    end
   end
 
   defp ticket_record(%Item{} = item) do
@@ -1036,6 +1314,28 @@ defmodule Apiary.WorkItems do
       # Each one was read live under the caller's lock, so each one closes.
       unless count == length(ids),
         do: raise(ArgumentError, "close_locked/3 closes work items the caller holds")
+
+      # A member's start of a process on it ends with it, and so does each process
+      # it is in.
+      :ok = Apiary.Facts.MemberStart.close(ids, now)
+
+      Repo.update_all(
+        from(p in Apiary.WorkItems.WorkItemProcess,
+          where: p.work_item_id in ^ids and is_nil(p.ended_at)
+        ),
+        set: [ended_at: now, updated_at: now]
+      )
+
+      # So does each question of a process other than the taken-in one: nothing asks.
+      taken_in = for %{taken_in_work_item_process_id: id} when is_binary(id) <- work_items, do: id
+
+      Repo.update_all(
+        from(e in Apiary.Stages.Escalation,
+          where: e.work_item_id in ^ids and is_nil(e.resolved_at),
+          where: not is_nil(e.work_item_process_id) and e.work_item_process_id not in ^taken_in
+        ),
+        set: [resolution: :close, resolved_at: now]
+      )
 
       with :ok <- record_closes(work_items, actor_kind, actor_id, data, now),
            :ok <- delete_leftovers_later(work_items) do

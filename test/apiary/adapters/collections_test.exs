@@ -62,7 +62,8 @@ defmodule Apiary.Adapters.CollectionsTest do
             title: Keyword.get(opts, :title, "Title of " <> ref),
             grant_ref: Keyword.get_lazy(opts, :grant_ref, fn -> listing_grant(connection) end),
             target: (target = Keyword.get(opts, :target)) && Map.put(target, :collection, ref),
-            environment_ref: Keyword.get(opts, :environment_ref)
+            environment_ref: Keyword.get(opts, :environment_ref),
+            default_ref: Keyword.get(opts, :default_ref)
           }
         end,
       listing: %{
@@ -292,6 +293,33 @@ defmodule Apiary.Adapters.CollectionsTest do
       {:ok, :accepted} = post(ctx, ["APP"], id: "third", started_at: DateTime.add(@started, 2))
       assert %Collection{environment_ref: nil} = collection(ctx.connection, "APP")
       assert Repo.aggregate(Collection, :count) == 1
+    end
+
+    test "a collection's default_ref is the newest listing's, and none when it names none",
+         ctx do
+      {:ok, :accepted} = post(ctx, ["APP"], id: "first", default_ref: "main")
+      assert %Collection{default_ref: "main"} = collection(ctx.connection, "APP")
+
+      {:ok, :accepted} =
+        post(ctx, ["APP"],
+          id: "older",
+          complete: false,
+          default_ref: "old",
+          started_at: DateTime.add(@started, -60)
+        )
+
+      assert %Collection{default_ref: "main"} = collection(ctx.connection, "APP")
+
+      {:ok, :accepted} =
+        post(ctx, ["APP"],
+          id: "second",
+          default_ref: "trunk",
+          started_at: DateTime.add(@started, 1)
+        )
+
+      assert %Collection{default_ref: "trunk"} = collection(ctx.connection, "APP")
+      {:ok, :accepted} = post(ctx, ["APP"], id: "third", started_at: DateTime.add(@started, 2))
+      assert %Collection{default_ref: nil} = collection(ctx.connection, "APP")
     end
 
     test "a listing that is not complete and leaves a collection out changes neither it nor its environment_ref",

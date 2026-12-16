@@ -12,6 +12,7 @@ defmodule Apiary.Stages.StopCause do
   import Ecto.Query
 
   alias Apiary.Adapters.Collection
+  alias Apiary.ChangeRequests
   alias Apiary.Connections.Connection
   alias Apiary.Dispatches.{Dispatch, DispatchRun, RunEnd}
   alias Apiary.Gateways
@@ -35,9 +36,10 @@ defmodule Apiary.Stages.StopCause do
   # Forager's reasons for a run whose pull of an image failed (`Apiary.Runs.Outcome`).
   @image_reasons ~w(image_registry_unreachable image_access_denied image_rate_limited image_missing)
 
-  # The kinds of step after the last agent session: the push of the run's work, and its
-  # copy back from the wall (`Apiary.Runs.Preparation`).
-  @after_kinds ~w(push copy)
+  # The kinds of the host's steps around the agent sessions, no part of the preparation:
+  # the commit, the merge of the base, the push of the run's work, and its copy back from
+  # the wall (`Apiary.Runs.Preparation`).
+  @after_kinds ~w(commit merge push copy)
 
   # The end codes qory closes a run with whose cause the work item and Explore's tab say
   # (`end_code_words/3`).
@@ -1127,6 +1129,20 @@ defmodule Apiary.Stages.StopCause do
 
   defp lines(%DispatchRun{end_cause: :variables_invalid} = run, n, _ctx), do: variables(run, n)
 
+  # Neither cause can come from a change request, so a work item taken in from one has the
+  # bare line.
+  defp lines(
+         %DispatchRun{end_cause: cause} = run,
+         %{work_item: %{source_change_request_id: source}},
+         _ctx
+       )
+       when cause in [:ticket_gone, :inputs_invalid] and is_binary(source) do
+    case Apiary.Stages.ended_after_session(run) do
+      nil -> {:one, gettext("The run did not start.")}
+      session -> {:one, gettext("The run ended after session %{number}.", number: session)}
+    end
+  end
+
   # A run of a stage with `shared_run: true` also ends `ticket_gone` or `inputs_invalid`
   # after a session, when the input of its next session cannot be formed
   # (`Apiary.Stages.next_session/2`); `Apiary.Stages.ended_after_session/1` is then the
@@ -1211,6 +1227,21 @@ defmodule Apiary.Stages.StopCause do
     do:
       {"The run did not start, because it writes and has no work item to take its branch from.",
        "Contact support."}
+
+  # A run that may not write to the change request a member named for it, or that its
+  # work item was taken in from (`Apiary.Dispatches.WritableChanges.unwritable/1`): one
+  # line, with no fix, as the page says it (`ApiaryWeb.ChangeRequestListComponents`).
+  defp lines(%DispatchRun{end_cause: :change_request_unwritable} = run, _n, _ctx) do
+    in_default_locale(fn ->
+      noun =
+        run
+        |> Apiary.Dispatches.WritableChanges.unwritable()
+        |> ChangeRequests.noun()
+        |> ApiaryWeb.SourceComponents.change_request()
+
+      {:one, gettext("Qory can't change this %{noun}.", noun: noun)}
+    end)
+  end
 
   defp lines(%DispatchRun{end_cause: :shared_access_differs} = run, _n, _ctx) do
     {stage, detail} = shared_access(run)
@@ -1568,7 +1599,7 @@ defmodule Apiary.Stages.StopCause do
 
   defp harness_reason("scp_form", _walk, n),
     do:
-      {"its address has the form user@host:path, and Qory Apiary fetches harness sources over https only",
+      {"its address isn't https",
        "Owners and admins of #{n.workspace} write it as an https address on the set-up step Harness."}
 
   defp harness_reason("credential_in_address", _walk, n),

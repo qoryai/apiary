@@ -1,6 +1,6 @@
 {
   "error": "open_blocking_findings",
-  "message": "Send changes-requested in place of passed: build has 1 open blocking finding.\n  The open blocking finding is f1.",
+  "message": "Send changes-requested in place of passed: st_8w3k0q9t2v (build) has 1 open blocking finding.\n  The open blocking finding is f1.",
   "from": "apiary",
   "findings": [
     "f1"

@@ -1,0 +1,12 @@
+{
+  "session": 2,
+  "state": "succeeded",
+  "reason": null,
+  "change_requests": [
+    {
+      "draft_version": "fedcba9876543210fedcba9876543210fedcba98",
+      "base": "merged",
+      "base_version": "89abcdef0123456789abcdef0123456789abcdef"
+    }
+  ]
+}

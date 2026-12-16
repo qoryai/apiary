@@ -211,6 +211,7 @@ defmodule Apiary.WorkItems.ExploreView do
       take_in: take_in,
       previous: previous(taken, take_in),
       run: List.last(runs),
+      answer_attempt: answer_attempt(work_item, current),
       earlier_runs: Enum.drop(runs, -1),
       earlier_take_ins: earlier,
       answers_by_ids:
@@ -223,6 +224,18 @@ defmodule Apiary.WorkItems.ExploreView do
       questions_version: ctx.questions_version,
       review_comments: review_comments(ctx, take_in)
     }
+  end
+
+  # The attempt of the latest run of the taken-in row, which a member's move on the card
+  # names, as the move reads it (`Explore.current/2`), where a run of another process came
+  # after it; nil for none, or where it is the latest run (`run`).
+  defp answer_attempt(work_item, current) do
+    row_run? = Apiary.Stages.row_run?(work_item)
+
+    case current |> Enum.filter(&row_run?.(&1.dispatch_run)) |> List.last() do
+      nil -> nil
+      latest -> if latest != List.last(current), do: latest.attempt
+    end
   end
 
   # newest_outputs/3 is the newest version of each of `types` that a run of `work_item`'s
@@ -859,6 +872,11 @@ defmodule Apiary.WorkItems.ExploreView do
       # The session after which a run of a stage with `shared_run: true` ended, when the
       # input of its next session could not be formed (`Apiary.Stages.ended_after_session/1`).
       ended_after_session: ended_after_session(step.dispatch_run),
+      # Whether the work item was taken in from a change request, so it has no ticket.
+      from_change_request: is_binary(work_item.source_change_request_id),
+      # Whether it is the take in's start run (`Apiary.Stages.start_run?/1`), which is not
+      # Explore's: no limit of Explore's runs stops it.
+      start_run: Apiary.Stages.start_run?(step.dispatch_run),
       # For a run that ended before it started as its stage's workflows would run with
       # access levels that one run cannot have, the difference as the run's harness
       # resolves the levels (`Apiary.Stages.shared_access/1`), each workflow by its name;
@@ -872,6 +890,10 @@ defmodule Apiary.WorkItems.ExploreView do
       # `{:session_key_missing, :other_api, workflow, api, provider, earlier}`, each
       # workflow by its name; nil for none.
       shared_models: StopCause.named_detail(shared_models(step.dispatch_run), step.dispatch_run),
+      # For a run that ended as it may not write to the change request that a member named
+      # for it, what its integration calls the change request
+      # (`Apiary.ChangeRequests.noun/1`); nil for none.
+      change_noun: change_noun(step.dispatch_run),
       # Why a build of the target's environment stopped the run: for a run held on the
       # build, which failed, the run that built (`Apiary.Stages.StopCause.build_run/2`),
       # its number and exit, with no number where none is found; for the run that built,
@@ -949,6 +971,14 @@ defmodule Apiary.WorkItems.ExploreView do
   end
 
   defp shared_models(_dispatch_run), do: nil
+
+  defp change_noun(%DispatchRun{end_cause: :change_request_unwritable} = dispatch_run),
+    do:
+      dispatch_run
+      |> Apiary.Dispatches.WritableChanges.unwritable()
+      |> Apiary.ChangeRequests.noun()
+
+  defp change_noun(_dispatch_run), do: nil
 
   defp build(%DispatchRun{end_cause: :build_failed} = dispatch_run, _run, work_item),
     do: build_of(StopCause.build_run(dispatch_run, work_item), dispatch_run, work_item)

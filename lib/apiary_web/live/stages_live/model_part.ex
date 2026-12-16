@@ -45,8 +45,9 @@ defmodule ApiaryWeb.StagesLive.ModelPart do
          {:ok, providers} <- Connections.list_providers(scope) do
       at_workspace = for %ModelChoice{workspace_id: ^workspace_id} = c <- choices, do: c
 
-      # Only the overrides the workspace keeps (`Apiary.Processes.kept_workflows/1`): a
-      # workflow that comes back after its override was left over starts from the default.
+      # Only the overrides the workspace keeps stored, the ones a run of the workflow uses
+      # (`Apiary.Processes.kept_workflows/1`): a workflow that comes back after its
+      # override was deleted starts from the default.
       kept = Processes.kept_workflows(scope.workspace)
 
       overrides =

@@ -28,10 +28,12 @@ defmodule Apiary.Artifacts.Delivery do
   # fails the contract's check (`Apiary.Adapters.ChangeRequest.validate/1`), or whose
   # entry's members are longer as jsonb text than the feed's check takes
   # (`stored_size/1`), before any gate (`record_invalid/2`). A version whose stored content
-  # has no `target` gets no entry, and its `delivery` stays nil. A type whose `send` is
-  # `end_of_run` is sent then; one whose `send` is `after_gate` is sent when an approval at
-  # a gate covers the version (`approved/2`), built and checked again, while its
-  # `delivery` is nil.
+  # has no `target` gets no entry, and its `delivery` stays nil. Neither does a version for
+  # the collection of the change request that the work item was taken in from
+  # (`to_source?/2`): the run writes to that change request, and the version is the record
+  # of what it wrote. A type whose `send` is `end_of_run` is sent then; one whose `send`
+  # is `after_gate` is sent when an approval at a gate covers the version (`approved/2`),
+  # built and checked again, while its `delivery` is nil.
   #
   # To send, the adapter is that of the run's target. Then, in the caller's transaction:
   #
@@ -46,7 +48,13 @@ defmodule Apiary.Artifacts.Delivery do
   #   * else `delivery` `sent`, `delivery_adapter_id` the adapter, `delivery_collection_ref`
   #     the entry's `target.collection`, `delivery_at` the time, and the entry appended to
   #     the adapter's change feed (`Apiary.Adapters.Feed.append/2`), with the entry's number
-  #     as `delivery_seq` and its `handed_over` as `delivery_handed_over`.
+  #     as `delivery_seq` and its `handed_over` as `delivery_handed_over`. The version's
+  #     `change_request_id` is its row (`Apiary.ChangeRequests.for_version/2`): the open
+  #     row that the artifact's newest sent version has, or a new one.
+  #
+  # The entry's `previous` reads only versions of that row (`previous/2`). The first entry
+  # of a row has no `previous`, so the entry after an accepted or closed change request
+  # asks for a new one.
   #
   # The entry's `handed_over` is whether the work item is handed over for review when the
   # entry is built (`Apiary.Artifacts.Handover.handed_over?/1`). For a version an approval
@@ -67,6 +75,8 @@ defmodule Apiary.Artifacts.Delivery do
   # `sent`: the first one for the newest entry is kept. Both hold the version's work item
   # `FOR UPDATE` first, and then write the entry again where the work item's handover
   # changed while the entry waited for its reply (`Apiary.Artifacts.Handover.sync/1`).
+  # A reply with an address also sets the `url` and `external_ref` of the version's row
+  # (`Apiary.ChangeRequests.addressed/2`).
 
   import Ecto.Query, only: [dynamic: 2, from: 2]
 
@@ -74,6 +84,7 @@ defmodule Apiary.Artifacts.Delivery do
 
   alias Apiary.Adapters.{ChangeRequest, Collection, Connection, Feed}
   alias Apiary.Artifacts.{ChangeEntry, Handover, Version}
+  alias Apiary.ChangeRequests
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Nodes.Node
   alias Apiary.Processes
@@ -86,32 +97,49 @@ defmodule Apiary.Artifacts.Delivery do
   @line ~r/\A(?:[^\p{Cc}\p{Cf}\x{2028}\x{2029}]|[\x{200C}\x{200D}])*\z/u
 
   @doc """
-  previous_address/2 is the address of `version`'s previous delivery, the `address` of the
-  adapter's newest reply for the same target and type, for the entry's `previous.address`:
-  a map as the adapter sent it, or nil when no other version of the artifact has a reply,
-  or when the newest reply has no address (a reply for an entry that asked for no change).
+  previous_address/2 is the newest address that the adapter reported for the change
+  request of `version`, for the entry's `previous.address`: the `address` of the newest
+  reply to another version of the change request that has one, a map as the adapter sent
+  it, or nil when no such reply has an address. A reply stays on its version when a later
+  delivery of that version fails, so its address still counts.
+
+  The change request is the version's row, or, for a version not sent yet, the row it
+  follows (`Apiary.ChangeRequests.current/2`). A version with neither has no previous
+  address: its entry opens a change request.
 
   The newest reply is the one with the latest `delivery_at`, then the latest
   `inserted_at` of its version. A version with a reply and no `delivery_at` is older than
-  every version with one. The version itself is left out. It reads the versions of the
-  artifact by `artifact_id`, which the unique index on `artifact_id` and `number` serves.
+  every version with one. The version itself is left out.
 
   With `written_again: true`, for the entry of `version` written again
-  (`Apiary.Artifacts.Handover`), it is the newest address that the adapter reported for
-  the change request: the version's own reply counts, and the newest reply that has an
-  address gives it.
+  (`Apiary.Artifacts.Handover`), the version's own reply counts too.
   """
   @spec previous_address(Version.t(), keyword) :: map | nil
-  def previous_address(%Version{id: id, artifact_id: artifact_id}, opts \\ []) do
-    which =
-      if Keyword.get(opts, :written_again, false),
-        do: dynamic([v], fragment("jsonb_typeof(? -> 'address') = 'object'", v.delivery_reply)),
-        else: dynamic([v], v.id != ^id)
+  def previous_address(%Version{} = version, opts \\ []),
+    do: address(row_id(version), version, Keyword.get(opts, :written_again, false))
+
+  # The id of the row of `version`, or of the row it follows at `place`, where it is
+  # sent; nil for neither.
+  defp row_id(version, place \\ nil)
+  defp row_id(%Version{change_request_id: id}, _place) when is_binary(id), do: id
+
+  defp row_id(%Version{} = version, place) do
+    case ChangeRequests.current(version, place) do
+      %{id: id} -> id
+      nil -> nil
+    end
+  end
+
+  defp address(nil, _version, _written_again?), do: nil
+
+  defp address(row_id, %Version{id: id}, written_again?) do
+    which = if written_again?, do: true, else: dynamic([v], v.id != ^id)
 
     reply =
       Repo.one(
         from v in Version,
-          where: v.artifact_id == ^artifact_id and not is_nil(v.delivery_reply),
+          where: v.change_request_id == ^row_id,
+          where: fragment("jsonb_typeof(? -> 'address') = 'object'", v.delivery_reply),
           where: ^which,
           order_by: [desc_nulls_last: v.delivery_at, desc: v.inserted_at],
           limit: 1,
@@ -176,6 +204,9 @@ defmodule Apiary.Artifacts.Delivery do
     with %{"deliver" => %{"send" => "after_gate"}} = delivered <-
            delivered_entry(dispatch_run, type),
          true <- write_run?(dispatch_run),
+         # Before the file is read: one that cannot be read stops no approval that sends
+         # nothing.
+         false <- to_source?(work_item, Target.dispatched(dispatch_run.id)),
          version = Repo.preload(version, files: Apiary.Artifacts.files_query()),
          {:ok, %{} = content} <- Apiary.Stages.Artifacts.stored_json(version) do
       fact = Handover.handed_over_after_gate?(work_item.id)
@@ -203,9 +234,43 @@ defmodule Apiary.Artifacts.Delivery do
     run != nil and Cancel.write_access?(run)
   end
 
+  @doc """
+  to_source?/2 is whether `target` (`Apiary.Lingo.Domain.target/0`, its adapter and its
+  collection ref) is where the change request is that `work_item` was taken in from. Qory
+  Apiary sends no version of the work item there, whatever its type: the work item's runs
+  write to that change request. False for a work item with a ticket, and for no target.
+  """
+  @spec to_source?(WorkItem.t(), map | nil) :: boolean
+  def to_source?(%WorkItem{source_change_request_id: nil}, _target), do: false
+  def to_source?(%WorkItem{}, nil), do: false
+
+  def to_source?(%WorkItem{source_change_request_id: id}, %{} = target) do
+    source =
+      from c in ChangeRequests.ChangeRequest,
+        where: c.id == ^id,
+        select: {c.adapter_id, c.collection}
+
+    Repo.one(source) == {target.adapter_id, target.collection_external_ref}
+  end
+
+  @doc """
+  undelivered/2 is the names of the types that the process version `version` delivers,
+  where `work_item` was taken in from a change request; [] for any other work item. Its
+  runs write to that change request and may store no version of such a type, so no stage
+  of the work item requires one.
+  """
+  @spec undelivered(WorkItem.t(), Processes.Version.t()) :: [String.t()]
+  def undelivered(%WorkItem{source_change_request_id: nil}, _version), do: []
+
+  def undelivered(%WorkItem{}, version) do
+    entries = version |> Processes.harness_template() |> Processes.delivered_entries()
+    Enum.map(entries, & &1["name"])
+  end
+
   # The entry and where it goes: `{entry, adapter_id}`, `:no_target` for content with no
-  # `target`, `:other_target` for content whose `target.collection` is not the run's. Its
-  # `handed_over` is `fact`.
+  # `target`, `:to_source` for content whose `target.collection` is where the work item's
+  # source is (`to_source?/2`), `:other_target` for content whose `target.collection` is
+  # not the run's. Its `handed_over` is `fact`.
   defp built(version, delivered, content, work_item, dispatch_run_id, fact) do
     target = Target.dispatched(dispatch_run_id)
     schema = delivered["json_schema"] || %{}
@@ -213,6 +278,12 @@ defmodule Apiary.Artifacts.Delivery do
     cond do
       not match?(%{"target" => %{}}, content) ->
         :no_target
+
+      to_source?(work_item, %{
+        adapter_id: (target || work_item).adapter_id,
+        collection_external_ref: content["target"]["collection"]
+      }) ->
+        :to_source
 
       target && content["target"]["collection"] != target.collection_external_ref ->
         :other_target
@@ -226,7 +297,11 @@ defmodule Apiary.Artifacts.Delivery do
           work_item_title: work_item.title,
           target: target && document(version, target),
           ref: ref(work_item, adapter_id),
-          previous: previous(version, schema),
+          previous:
+            previous(version, schema, %{
+              adapter_id: adapter_id,
+              collection: content["target"]["collection"]
+            }),
           handed_over: fact
         }
 
@@ -243,7 +318,7 @@ defmodule Apiary.Artifacts.Delivery do
   end
 
   # The check of a built entry, then the send where `send?`.
-  defp checked(version, :no_target, _send?), do: {:ok, version}
+  defp checked(version, none, _send?) when none in [:no_target, :to_source], do: {:ok, version}
 
   defp checked(version, :other_target, _send?),
     do:
@@ -310,16 +385,29 @@ defmodule Apiary.Artifacts.Delivery do
         removed(version)
 
       target_row?(version, adapter_id, entry["target"]["collection"]) ->
+        place = %{
+          adapter_id: adapter_id,
+          collection: entry["target"]["collection"],
+          path: get_in(entry, ["target", "address", "path"])
+        }
+
         sent = [
           delivery: :sent,
-          delivery_adapter_id: adapter_id,
-          delivery_collection_ref: entry["target"]["collection"]
+          delivery_adapter_id: place.adapter_id,
+          delivery_collection_ref: place.collection
         ]
 
         case set_once(version, sent) do
           {:set, version} ->
+            # After `set_once`, so a version that already has a delivery makes no row.
+            row = ChangeRequests.for_version(version, place)
             {:ok, seq} = Feed.append(adapter, feed_entry(entry))
-            sent = [delivery_seq: seq, delivery_handed_over: entry["handed_over"]]
+
+            sent = [
+              delivery_seq: seq,
+              delivery_handed_over: entry["handed_over"],
+              change_request_id: row.id
+            ]
 
             {1, _rows} =
               Repo.update_all(from(v in Version, where: v.id == ^version.id), set: sent)
@@ -397,16 +485,24 @@ defmodule Apiary.Artifacts.Delivery do
 
   defp ref(_work_item, _adapter_id), do: nil
 
-  # The entry's `previous`: the title of the newest earlier version of the artifact that has
-  # an entry in the adapter's feed, from its stored content, and the address of the newest
-  # reply (`previous_address/2`); nil where neither is there. Where the store cannot read
+  # The entry's `previous`: the title of the newest earlier version of the version's change
+  # request (`row_id/2`) that has an entry in the adapter's feed, from its stored content,
+  # and the address of the newest reply (`previous_address/2`); nil where neither is
+  # there, and for a version that follows no row. Where the store cannot read
   # that version's file, the title is left out, with a warning in the log: an adapter keeps
   # the current title of a change request whose entry has none.
-  defp previous(version, schema) do
+  defp previous(version, schema, %{} = place) do
+    case row_id(version, place) do
+      nil -> nil
+      row_id -> previous_of(version, schema, row_id)
+    end
+  end
+
+  defp previous_of(version, schema, row_id) do
     sent =
       Repo.one(
         from(v in Version,
-          where: v.artifact_id == ^version.artifact_id and v.number < ^version.number,
+          where: v.change_request_id == ^row_id and v.number < ^version.number,
           # A failure leaves the entry in the feed: an adapter's failure report, or a
           # failed write again (`Apiary.Artifacts.Handover`). A version sent before
           # `delivery_seq` existed has none.
@@ -437,7 +533,7 @@ defmodule Apiary.Artifacts.Delivery do
     previous =
       %{}
       |> put_given("title", ChangeEntry.title(content, schema))
-      |> put_given("address", previous_address(version))
+      |> put_given("address", address(row_id, version, false))
 
     if previous == %{}, do: nil, else: previous
   end
@@ -534,7 +630,12 @@ defmodule Apiary.Artifacts.Delivery do
   `:delivered`, `delivery_reply` is the report's reply (its `action`, `address`, `data` and
   `applied`, those the adapter sent, as sent), and `delivery_at` the time. A reply with no
   `address` keeps the `address` of the reply stored before it, so the version keeps the
-  address of the newest reply that has one. Nothing shows `applied` yet. It writes only
+  address of the newest reply that has one. A reply with an `address` sets the `url` and
+  `external_ref` of the version's change request (`Apiary.ChangeRequests.addressed/2`),
+  and what follows a fold runs once the reply is stored (`Apiary.ChangeRequests.folded/1`).
+  With no fold, a change of the change request's `url`, `external_ref` or `state` is told
+  then (`Apiary.ChangeRequests.broadcast/1`).
+  Nothing shows `applied` yet. It writes only
   while the version is `:sent` (`find_sent/3`), under its work item's lock, so the first
   stored result for an entry wins; then it writes the entry again where the work item's
   handover changed meanwhile (`Apiary.Artifacts.Handover.sync/1`). `{:ok, :stored}`, or
@@ -543,13 +644,19 @@ defmodule Apiary.Artifacts.Delivery do
   """
   @spec delivered(Ecto.UUID.t(), map) :: {:ok, :stored | :ignored}
   def delivered(adapter_id, %{change_request_id: id, collection: collection, reply: reply}) do
-    store(adapter_id, id, collection, fn version ->
-      [
-        delivery: :delivered,
-        delivery_reply: kept_address(reply, version.delivery_reply),
-        delivery_at: DateTime.utc_now()
-      ]
-    end)
+    store(
+      adapter_id,
+      id,
+      collection,
+      fn version ->
+        [
+          delivery: :delivered,
+          delivery_reply: kept_address(reply, version.delivery_reply),
+          delivery_at: DateTime.utc_now()
+        ]
+      end,
+      address: reply["address"]
+    )
   end
 
   # The reply, with the stored reply's `address` where the reply has none.
@@ -589,8 +696,9 @@ defmodule Apiary.Artifacts.Delivery do
   # The version is found, its work item held `FOR UPDATE`, and the version read again
   # under that lock, so a reply and an entry written again for it never cross. With
   # `reported: true`, the sync is told the version whose failure report it just stored.
-  defp store(adapter_id, id, collection, set, opts \\ []) do
-    Repo.transact(fn ->
+  # With `address`, the address of the adapter's reply, the version's row gets it.
+  defp store(adapter_id, id, collection, set, opts) do
+    fn ->
       with %Version{} = found <- find_sent(adapter_id, id, collection),
            work_item_id when is_binary(work_item_id) <- hold_work_item(found),
            %Version{} = version <- find_sent(adapter_id, id, collection),
@@ -599,14 +707,37 @@ defmodule Apiary.Artifacts.Delivery do
                from(v in Version, where: v.id == ^version.id and v.delivery == :sent),
                set: set.(version)
              ) do
+        before = row(version)
+        addressed = ChangeRequests.addressed(version.change_request_id, opts[:address])
+        row = row(version)
         reported = if opts[:reported], do: [reported: version.id], else: []
         :ok = Handover.sync(work_item_id, reported)
-        {:ok, :stored}
+        {:ok, {:stored, addressed, if(shown(row) != shown(before), do: row)}}
       else
         _ignored -> {:ok, :ignored}
       end
-    end)
+    end
+    |> Repo.transact()
+    |> case do
+      {:ok, {:stored, {:folded, change_request_id}, _row}} ->
+        :ok = ChangeRequests.folded(change_request_id)
+        {:ok, :stored}
+
+      {:ok, {:stored, :ok, changed}} ->
+        if changed, do: ChangeRequests.broadcast(changed)
+        {:ok, :stored}
+
+      {:ok, :ignored} ->
+        {:ok, :ignored}
+    end
   end
+
+  # The change request of `version`, or nil.
+  defp row(%Version{change_request_id: nil}), do: nil
+  defp row(%Version{change_request_id: id}), do: Repo.get(ChangeRequests.ChangeRequest, id)
+
+  # What of a change request its adapter's reply can change.
+  defp shown(row), do: row && Map.take(row, [:url, :external_ref, :state])
 
   # The id of the work item of `version`'s artifact, held `FOR UPDATE`.
   defp hold_work_item(%Version{artifact_id: artifact_id}) do

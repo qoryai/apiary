@@ -64,7 +64,9 @@ defmodule Apiary.Adapters.Wire do
   # it, `target` when given (`target/1`), and
   # `items` when given, which is `false` (`items: true` when it is not given), and
   # `environment_ref` when given, 1 to 200 characters like a ref (nil when absent: the
-  # collection has no environment definition); and `listing`, with `id`, `part`,
+  # collection has no environment definition), and `default_ref` when given, with the rule
+  # of a `write_path` (`$defs/write_path`, nil when absent: none is known); and `listing`,
+  # with `id`, `part`,
   # `started_at` and `complete`. A ref named twice in one part is taken as the last time
   # it is named.
   #
@@ -149,7 +151,7 @@ defmodule Apiary.Adapters.Wire do
     listing:
       [["collections"], ["collections", :index]] ++
         Enum.map(
-          ~w(environment_ref grant_ref items ref title url),
+          ~w(default_ref environment_ref grant_ref items ref title url),
           &["collections", :index, &1]
         ) ++
         Enum.map(@target_reads, &["collections", :index | &1]) ++
@@ -172,6 +174,8 @@ defmodule Apiary.Adapters.Wire do
   # definitions.schema.json `$defs/address_path`: no control character, U+0000 to U+001F
   # or U+007F.
   @path_control ~r/[\x{0}-\x{1F}\x{7F}]/u
+  # definitions.schema.json `$defs/write_path`: the characters of a prose line.
+  @write_path ~r/\A(?:[^\p{Cc}\p{Cf}\x{2028}\x{2029}]|[\x{200C}\x{200D}])*\z/u
 
   @type declaration :: %{
           time: DateTime.t(),
@@ -198,7 +202,8 @@ defmodule Apiary.Adapters.Wire do
           grant_ref: String.t(),
           target: target | nil,
           items: boolean,
-          environment_ref: String.t() | nil
+          environment_ref: String.t() | nil,
+          default_ref: String.t() | nil
         }
 
   @type listing :: %{
@@ -579,6 +584,7 @@ defmodule Apiary.Adapters.Wire do
     with {:ok, target} <- target(item),
          {:ok, items} <- items(item),
          {:ok, environment_ref} <- environment_ref(item),
+         {:ok, default_ref} <- default_ref(item),
          true <- has?(item, @collection_keys),
          true <- text?(item["ref"], 1, @max_ref),
          true <- url?(item["url"]),
@@ -592,7 +598,8 @@ defmodule Apiary.Adapters.Wire do
          grant_ref: item["grant_ref"],
          target: target,
          items: items,
-         environment_ref: environment_ref
+         environment_ref: environment_ref,
+         default_ref: default_ref
        }}
     else
       _ -> :error
@@ -613,6 +620,14 @@ defmodule Apiary.Adapters.Wire do
     do: if(text?(ref, 1, @max_ref), do: {:ok, ref}, else: :error)
 
   defp environment_ref(%{}), do: {:ok, nil}
+
+  # A collection's `default_ref` (`$defs/write_path`): 1 to 255 code points with no control
+  # character, no U+2028 or U+2029, and no format character but U+200C and U+200D;
+  # `{:ok, ref}`, `{:ok, nil}` when none is known, or `:error`.
+  defp default_ref(%{"default_ref" => ref}),
+    do: if(text?(ref, 1, 255) and ref =~ @write_path, do: {:ok, ref}, else: :error)
+
+  defp default_ref(%{}), do: {:ok, nil}
 
   # The `target` of `item`, a collection or an item (`$defs/target`): `{:ok, target}`,
   # `{:ok, nil}` when `item` has none, or `:error`. A target has `collection`, a ref, and

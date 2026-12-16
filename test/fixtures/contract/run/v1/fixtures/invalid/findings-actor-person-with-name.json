@@ -31,7 +31,7 @@
           "path": "acme/shop"
         }
       },
-      "stage": "build",
+      "stage": "st_8w3k0q9t2v",
       "source": {
         "kind": "reviewer",
         "name": "code-reviewer"
@@ -53,7 +53,7 @@
         {
           "kind": "raised",
           "round": 1,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "code-reviewer"
@@ -63,10 +63,10 @@
         {
           "kind": "replied_disputed",
           "round": 2,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
-            "name": "implement-changes"
+            "name": "implement-plan"
           },
           "version": "89abcdef0123456789abcdef0123456789abcdef",
           "reason": "The shop's rule charges the tax on the full price."
@@ -74,7 +74,7 @@
         {
           "kind": "sent_back",
           "round": 2,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "person",
             "name": "member-1"
@@ -91,7 +91,7 @@
           "path": "acme/shop"
         }
       },
-      "stage": "build",
+      "stage": "st_8w3k0q9t2v",
       "source": {
         "kind": "check",
         "name": "suite"
@@ -112,7 +112,7 @@
         {
           "kind": "raised",
           "round": 1,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "suite"
@@ -121,10 +121,10 @@
         {
           "kind": "replied_fixed",
           "round": 2,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
-            "name": "implement-changes"
+            "name": "implement-plan"
           },
           "version": "89abcdef0123456789abcdef0123456789abcdef",
           "reason": "Subtracted the discount before the tax in total."
@@ -132,7 +132,7 @@
         {
           "kind": "closed_fixed",
           "round": 2,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "suite"
@@ -143,7 +143,7 @@
         {
           "kind": "reopened",
           "round": 3,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "suite"
@@ -162,7 +162,7 @@
           "path": "accounts/1234"
         }
       },
-      "stage": "build",
+      "stage": "st_8w3k0q9t2v",
       "source": {
         "kind": "reviewer",
         "name": "copy-reviewer"
@@ -181,7 +181,7 @@
         {
           "kind": "raised",
           "round": 1,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "copy-reviewer"
@@ -190,7 +190,7 @@
         {
           "kind": "dismissed_by_person",
           "round": 1,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "person"
           },
@@ -199,7 +199,7 @@
         {
           "kind": "repeated_after_person_close",
           "round": 2,
-          "stage": "build",
+          "stage": "st_8w3k0q9t2v",
           "actor": {
             "kind": "qory",
             "name": "copy-reviewer"
@@ -212,7 +212,7 @@
       "target": {
         "collection": "R_1003"
       },
-      "stage": "verify",
+      "stage": "st_4r6x0m2k7p",
       "source": {
         "kind": "criterion",
         "name": "checkout-total"
@@ -232,7 +232,7 @@
         {
           "kind": "raised",
           "round": 1,
-          "stage": "verify",
+          "stage": "st_4r6x0m2k7p",
           "actor": {
             "kind": "qory",
             "name": "locked-checks"
@@ -241,7 +241,7 @@
         {
           "kind": "accepted",
           "round": 1,
-          "stage": "verify",
+          "stage": "st_4r6x0m2k7p",
           "actor": {
             "kind": "person"
           }

@@ -268,7 +268,7 @@ defmodule Apiary.WorkItems.TakeInCommentTest do
                comment: String.duplicate("a", 65_001)
              }) == {:error, :comment_too_long}
 
-      assert Repo.get!(WorkItem, work_item.id).state == closed.state
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).state == closed.state
       assert comments(ctx.ticket) == []
 
       assert {:ok, _again} =

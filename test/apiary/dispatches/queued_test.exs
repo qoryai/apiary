@@ -216,7 +216,8 @@ defmodule Apiary.Dispatches.QueuedTest do
       assert registered.dispatch_run_id == claimed.id
       waiting = queue_next_waiting!(ctx, work_item)
 
-      {:ok, _closed} = Apiary.WorkItems.close(ctx.scope, Repo.get!(WorkItem, work_item.id))
+      {:ok, _closed} =
+        Apiary.WorkItems.close(ctx.scope, Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)))
 
       assert %Run{state: "cancelled", reason: "closed", number: 1, run_documents: nil} =
                record(claimed)
@@ -330,7 +331,10 @@ defmodule Apiary.Dispatches.QueuedTest do
 
       {:ok, :ok} =
         Repo.transact(fn ->
-          {:ok, Dispatches.cancel_for_undo(Repo.get!(WorkItem, ended.work_item_id))}
+          {:ok,
+           Dispatches.cancel_for_undo(
+             Apiary.Stages.at_row(Repo.get!(WorkItem, ended.work_item_id))
+           )}
         end)
 
       assert %Run{state: "cancelled"} = record(ended)

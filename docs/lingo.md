@@ -4,7 +4,7 @@ The engine behind Qory Apiary is generic: a work item enters, a run does it, and
 is a **change request** that is **applied** to a **target** in a **system**, in a
 **workspace** of an **organisation**. A **domain** (`Apiary.Lingo.Domain`) names the
 engine for one kind of work. There is one, the software domain, whose words are
-repository, forge, pull request and merge. Every page is written in a domain's words.
+repository, forge and merge. Every page is written in a domain's words.
 
 This is done with Gettext, not with a list of word swaps:
 
@@ -51,8 +51,9 @@ This is done with Gettext, not with a list of word swaps:
   word (`@engine_words` in `test/support/lingo_catalogue_case.ex`) and a domain's catalogue
   has no translation for it, and, for a language other than English, when a sentence has a
   translation neither in the domain's catalogue nor in the language's. It also fails when a
-  catalogue shows a word such as apiary, hive, bee, flower, nectar, honey or jar, and when
-  a source string uses a software word (Domains and their words, below).
+  catalogue shows a word such as apiary, hive, bee, flower, nectar, honey or jar, when
+  a source string uses a software word (Domains and their words, below), and when a source
+  string says "change request" outside the list of texts that can span systems.
 
 ## The words
 
@@ -61,7 +62,7 @@ This is done with Gettext, not with a list of word swaps:
 | target, targets | repository, repositories |
 | collection, collections | same, except "Turned on/off taking a repository's %{items}…" |
 | system, systems | forge, forges |
-| change request | pull request |
+| change request | change request; a line about one change request, the integration's word |
 | apply, applied | merge, merged |
 | organisation | organisation |
 | workspace, workspaces | workspace, workspaces |
@@ -73,10 +74,41 @@ adapter has no word for it, except in "Turned on taking a collection's %{items} 
 Backlog" and the same sentence with "Turned off": the software domain writes "a
 repository's" in both.
 
+A heading or a line that can span systems says "change request" in every domain, with no
+translation: "The run opened no change request." A line about one change request, such
+as a gate's "Submission: the %{noun} in %{repository}", calls it by its destination's
+word, in every domain. The destination is the work item's target, a collection of the
+work item's adapter. The adapter's description may declare a word for each kind of
+change request, `change_nouns` in its source role, such as "pull request".
+`Apiary.Adapters.change_noun/2` gives a work item's word: the word of the kinds that its
+process version delivers and that the adapter applies, when every one of those kinds has
+the same word. In every other case it is nil, and the page says "change request"
+(`ApiaryWeb.SourceComponents.change_request/1`). A sentence binds the word as data,
+`%{noun}`, with no "a" or "an" before it. At the start of a sentence or as a label, its
+first letter is in upper case, as `SourceComponents.collection_label/1` writes a
+collection's.
+
+The heading of a work item's change requests in Details can span systems, so it reads
+"Change requests" in every domain, and no heading is made from the integration's word. A
+line there is about one change request: the hints of its states are in the software
+domain's words ("Merged", "Has conflicts with its base branch"), and a change request
+with no ref shows the integration's word (`SourceComponents.change_request_label/1`).
+
+The Change requests page spans systems too: its name, its title and its count say
+"change requests" in every domain. Its filter by collection has the word of the
+workspace's sources for one of their collections.
+
+A domain also chooses the icons of a change request's states
+(`c:Apiary.Lingo.Domain.change_icons/0`, read with `Apiary.Lingo.Domain.change_icon/2`):
+the software domain has the Lucide git icons, and a domain without the callback has the
+general Heroicons. A state's colour is the same in every domain.
+
 Everything else (run, task, work item, gate, evidence, member, access key, policy) is the
 same word in the engine and in the software domain. Qory Apiary is the product's name and
 stays as it is. Organisation and workspace are the same word in the software domain, so
-their msgids need no translation there. No page says apiary, hive, bee, flower, nectar,
+their msgids need no translation there. Nor does "change request", though the engine names
+it: a text that can span systems goes in the catalogue test's list of such texts, and a
+line about one change request binds `%{noun}`. No page says apiary, hive, bee, flower, nectar,
 honey or jar. The `<.term>` hover component is for words that need a standard term on
 hover. It is not a way to show hive or apiary.
 

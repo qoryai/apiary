@@ -3,8 +3,21 @@ defmodule Apiary.Processes do
   A workspace's process: its stages in order, each with its name, an optional
   description (plain text, at most 500 characters), its inputs, its sequence of
   workflows, its outputs and its gate, as one document of
-  `priv/schemas/process/v1.schema.json` (`validate/1`). Each save is a new version
+  `priv/schemas/process/v1.schema.json`, or as a `qory.process/v2` document of
+  `priv/contract/harness/v1/process.schema.json` that holds several processes
+  (`validate/1`). Each save is a new version
   (`Apiary.Processes.Version`), numbered within the workspace.
+
+  ## Processes
+
+  A `qory.process/v2` document holds every process of the workspace, in `processes`. The
+  order of the list is the rank. Each process has its `id` (`pr_` and 10 Crockford
+  base32 characters), its name, its stages, and, where the file gives them, its `start`,
+  `start_stage`, `then`, `round_limit`, `access` and `machine`; the document has
+  `chain_limit`, `tracks` and `machine`. They are stored and exported as read. A
+  `qory.process/v1` document reads as one process that starts at take in
+  (`processes/1`). qory checks that no two stages of the file have one id, so a stage is
+  found by its id in any process (`stage/2`, `process_of/2`).
 
   ## Versions
 
@@ -52,9 +65,10 @@ defmodule Apiary.Processes do
   A workflow's overrides are its model choice in the workspace (level 4 of
   Apiary.ModelChoices) and its time limit in the workspace (Apiary.TimeLimits). They are
   kept while the workspace's current version or a trial has the workflow, or a run of the
-  workflow has not ended (Apiary.Processes.kept_workflows/1): a claim reads a queued run's
-  settings, again after a lease lapses. When none has it any more, they are deleted
-  (Apiary.Processes.delete_leftovers/2):
+  workflow has not ended (Apiary.Processes.kept_workflows/1): a claim reads a queued
+  run's settings, again after a lease lapses. The pages show the overrides of the kept
+  workflows, the ones a run uses. When none of these places keeps a workflow, its
+  overrides are deleted (Apiary.Processes.delete_leftovers/2):
 
     * in the transaction of a save, a make current and a drop of a trial,
       under the workspace's row these hold, after the change, so the kept workflows
@@ -143,7 +157,7 @@ defmodule Apiary.Processes do
 
   alias Apiary.{Access, Audit, Repo}
   alias Apiary.Accounts.Scope
-  alias Apiary.Artifacts.{CustomSchema, Format}
+  alias Apiary.Artifacts.{CustomSchema, Format, Type}
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.Qory
   alias Apiary.Kinds.{Bounds, Schema}
@@ -155,6 +169,8 @@ defmodule Apiary.Processes do
   alias Apiary.WorkItems.WorkItem
 
   @schema ["schemas", "process", "v1.schema.json"]
+  # qory's schema of a factory's process.yaml, which defines a v2 document.
+  @file_schema ["contract", "harness", "v1", "process.schema.json"]
   # Where the process dictionary keeps the version of the member's act that runs now
   # (`in_version/2`).
   @act_version {__MODULE__, :act_version}
@@ -178,7 +194,9 @@ defmodule Apiary.Processes do
   @typedoc """
   A refusal of a document by `validate/1`: where it is, as JSV writes a place (`#` for
   the document, `#/stages/1/name` for the name of the second stage), and why. `:too_large` for a document over the limits; `:schema` for one the
-  schema refuses, with the schema's keyword as `detail`; `:duplicate_stage_id` and
+  schema refuses, with the schema's keyword as `detail`; `:output_not_allowed` for an
+  output of a type that Qory Apiary alone writes (`Type.input_only/0`), with the type as
+  `detail`; `:duplicate_stage_id` and
   `:duplicate_stage_name` for the second stage with an id or a name another stage has
   (names compared trimmed and without case); `:return_not_earlier` for a workflow entry's
   `return` whose stage is neither one before the entry's stage nor the entry's stage;
@@ -224,9 +242,15 @@ defmodule Apiary.Processes do
            | :gate_changed
            | :condition_changed
            | :tracks_changed
-           | :machine_changed, String.t() | nil, map}
+           | :machine_changed
+           | :process_added
+           | :process_removed
+           | :process_order_changed
+           | :process_start_changed, String.t() | nil, map}
 
-  @typedoc "A finding of `placement_check/3`, with the stage's id."
+  @typedoc """
+  A finding of `placement_check/3`, with the stage's id.
+  """
   @type finding ::
           {:missing_workflow, String.t(), String.t()}
           | {:missing_type, String.t(), String.t()}
@@ -374,24 +398,53 @@ defmodule Apiary.Processes do
 
   @doc """
   validate/1 checks `document` against the schema (`priv/schemas/process/v1.schema.json`)
-  and the rules it cannot say: every stage id and every stage name once, the stage of each
-  workflow entry's `return` the entry's stage or one before it, and in a loop the entry's
-  stage, every track id once, each track a gate
-  offers declared, the input of each condition an output of an earlier stage, the track of each
-  condition one that an earlier gate offers, one condition on an item, `when` or
+  and the rules it cannot say, below. A `qory.process/v2` document is checked against
+  `process_v2` of qory's schema of a factory's `process.yaml`
+  (`priv/contract/harness/v1/process.schema.json`), then each of its processes as a v1
+  document with the document's `tracks` and its machine type, by the same schema and
+  rules; a refusal in a process's stages has its place under `#/processes/<index>`. The
+  rules: every stage id and every stage name once, the stage of each workflow entry's
+  `return` the entry's stage or one before it, and in a loop the entry's stage, no output
+  of a type that Qory Apiary alone writes, every track id once, each track a gate offers
+  declared, the input of each condition an output of an earlier stage, the track of each condition one that an earlier gate offers, one condition on an item, `when` or
   `unless`, and one machine type and access levels that one run can have
   (`shared_access/2`) in a stage with `shared_run: true`, with the access levels the
   workflows declare in the harness,
   `levels` (`declared_access/1`), none by default; and, with `models`, the model choices
   of the workspace (`workspace_models/2`, Apiary.ModelChoices.shared_models/3), the
   model providers of each such stage (`shared_models/3`); with no `models`, the default,
-  those are not checked. `:ok`, or
-  `{:error, errors}` (`t:error/0`). Fields the schema does not list are kept. A
+  those are not checked. `:ok`, or `{:error, errors}` (`t:error/0`). Fields the schema does not list are kept. A
   workflow the harness does not declare is no error here (`placement_check/3`).
   """
-  @spec validate(term, %{String.t() => :read | :write_no_push | :write}, map | nil) ::
-          :ok | {:error, [error]}
+  @spec validate(
+          term,
+          %{String.t() => :read | :write_no_push | :write},
+          map | nil
+        ) :: :ok | {:error, [error]}
   def validate(document, levels \\ %{}, models \\ nil)
+
+  def validate(%{"schema" => "qory.process/v2"} = document, levels, models) do
+    cond do
+      not Bounds.within?(document, @limits) ->
+        {:error, [%{path: "#", error: :too_large, detail: Map.new(@limits)}]}
+
+      true ->
+        case JSV.validate(document, v2_root(), cast: false) do
+          {:ok, _document} ->
+            errors =
+              for {process, index} <- Enum.with_index(document["processes"]),
+                  {:error, errors} <- [validate(as_v1(document, process), levels, models)],
+                  error <- errors,
+                  uniq: true,
+                  do: %{error | path: in_process(error.path, index)}
+
+            if errors == [], do: :ok, else: {:error, errors}
+
+          {:error, %JSV.ValidationError{errors: errors}} ->
+            {:error, Enum.map(errors, &schema_error/1)}
+        end
+    end
+  end
 
   def validate(document, levels, models) when is_map(document) do
     cond do
@@ -405,6 +458,7 @@ defmodule Apiary.Processes do
                    returns_not_earlier(document["stages"]) ++
                    returns_in_loop(document["stages"]) ++
                    track_errors(document) ++
+                   output_errors(document["stages"]) ++
                    condition_errors(document["stages"]) ++
                    shared_run_errors(document, levels) ++
                    shared_model_errors(document, models) do
@@ -423,6 +477,29 @@ defmodule Apiary.Processes do
 
   @doc false
   def root, do: Schema.file!(@schema)
+
+  defp v2_root, do: Schema.file!(@file_schema, &v2_schema/1)
+
+  # The schema of a v2 document in qory's file, `$defs/process_v2`, with the file's
+  # definitions.
+  defp v2_schema(schema) do
+    schema = Schema.code_point_lengths(schema)
+    Map.merge(schema["$defs"]["process_v2"], Map.take(schema, ["$schema", "$id", "$defs"]))
+  end
+
+  # `process`, a process of the v2 `document`, as a v1 document: its stages, the
+  # document's tracks, and its machine type, else the document's.
+  defp as_v1(document, process) do
+    %{"schema" => "qory.process/v1", "stages" => process["stages"]}
+    |> put_present("tracks", document["tracks"])
+    |> put_present("machine", process["machine"] || document["machine"])
+  end
+
+  defp put_present(map, _key, nil), do: map
+  defp put_present(map, key, value), do: Map.put(map, key, value)
+
+  defp in_process("#/stages" <> rest, index), do: "#/processes/#{index}/stages" <> rest
+  defp in_process(path, _index), do: path
 
   defp schema_error(%JSV.Validator.Error{kind: kind, data_path: path}),
     do: %{path: JSV.ErrorFormatter.format_data_path(path), error: :schema, detail: kind}
@@ -505,6 +582,18 @@ defmodule Apiary.Processes do
           do: %{path: "#/stages/#{index}/gate/tracks", error: :gate_none_tracks, detail: nil}
 
     duplicates ++ offered ++ none
+  end
+
+  # The outputs of a type that Qory Apiary alone writes (`Type.input_only/0`).
+  defp output_errors(stages) do
+    for {stage, index} <- Enum.with_index(stages),
+        {%{"type" => type}, k} <- Enum.with_index(stage["outputs"] || []),
+        type in Type.input_only(),
+        do: %{
+          path: "#/stages/#{index}/outputs/#{k}/type",
+          error: :output_not_allowed,
+          detail: type
+        }
   end
 
   # The entries of a stage with `shared_run: true` that one run cannot take, those in a
@@ -801,9 +890,9 @@ defmodule Apiary.Processes do
   without a lock.
   """
   @spec workspace_models(%Workspace{}, term) :: map | nil
-  def workspace_models(%Workspace{} = workspace, %{"stages" => [_ | _] = stages}) do
+  def workspace_models(%Workspace{} = workspace, %{} = document) do
     workflows =
-      for stage <- stages,
+      for stage <- stages(document),
           is_map(stage) and shared_run?(stage),
           entry <- shared_entries_of(stage),
           is_binary(entry["workflow"]),
@@ -1073,18 +1162,21 @@ defmodule Apiary.Processes do
   @doc """
   handed_over?/2 is whether a work item in the stage `stage_id` of `version`, a process
   version or its document, is handed over for review: true when the stage is the first
-  stage with `hands_over: true` (`hands_over?/1`) or comes after it in the document's
-  stages. False for a nil `stage_id`, a stage the document does not have, and a document
-  with no stage marked.
+  stage with `hands_over: true` (`hands_over?/1`) or comes after it in the stages of its
+  process (`process_of/2`). False for a nil `stage_id`, a stage the document does not
+  have, and a process with no stage marked.
   """
   @spec handed_over?(Version.t() | map, String.t() | nil) :: boolean
-  def handed_over?(%Version{document: document}, stage_id), do: handed_over?(document, stage_id)
+  def handed_over?(document, stage_id) when is_binary(stage_id) do
+    case process_of(document, stage_id) do
+      %{"stages" => stages} ->
+        at = Enum.find_index(stages, &match?(%{"id" => ^stage_id}, &1))
+        mark = Enum.find_index(stages, &hands_over?/1)
+        is_integer(mark) and at >= mark
 
-  def handed_over?(%{"stages" => stages}, stage_id)
-      when is_list(stages) and is_binary(stage_id) do
-    at = Enum.find_index(stages, &match?(%{"id" => ^stage_id}, &1))
-    mark = Enum.find_index(stages, &hands_over?/1)
-    is_integer(at) and is_integer(mark) and at >= mark
+      nil ->
+        false
+    end
   end
 
   def handed_over?(_document, _stage_id), do: false
@@ -1097,6 +1189,44 @@ defmodule Apiary.Processes do
   def new_stage_id do
     <<bits::50, _rest::6>> = :crypto.strong_rand_bytes(7)
     "st_" <> for(<<(chunk::5 <- <<bits::50>>)>>, into: "", do: <<Enum.at(@alphabet, chunk)>>)
+  end
+
+  @doc """
+  new_process_id/0 is a fresh process id: `pr_` and 10 random Crockford base32
+  characters, 50 random bits, for a process added on the Workflows canvas. A process keeps
+  its id for good.
+  """
+  @spec new_process_id() :: String.t()
+  def new_process_id do
+    <<bits::50, _rest::6>> = :crypto.strong_rand_bytes(7)
+    "pr_" <> for(<<(chunk::5 <- <<bits::50>>)>>, into: "", do: <<Enum.at(@alphabet, chunk)>>)
+  end
+
+  @doc """
+  process_id/2 is the id of the process of `version` that has the stage `stage_id`, as a
+  run's documents give it (`process.id`): the process's `id` in a `qory.process/v2`
+  document, nil where no process has the stage, and the workspace's process id
+  (`process_id/1`) in a `qory.process/v1` document, whose one process has none.
+  """
+  @spec process_id(Version.t(), String.t()) :: String.t() | nil
+  def process_id(%Version{document: %{"schema" => "qory.process/v2"}} = version, stage_id),
+    do: process_of(version, stage_id)["id"]
+
+  def process_id(%Version{} = version, _stage_id), do: process_id(version.workspace_id)
+
+  @doc """
+  process_id/1 is the id of the process of a `qory.process/v1` document of the workspace
+  `workspace_id`: `pr_` and 10 Crockford base32 characters, the first 50 bits of the
+  SHA-256 of the workspace's id, so every v1 version of the workspace's process has it.
+  """
+  # shortcut: a stored v1 document has no process id, so its one process gets this id;
+  # replace when stored v1 documents are given a process id.
+  @spec process_id(Ecto.UUID.t()) :: String.t()
+  def process_id(workspace_id) when is_binary(workspace_id), do: hashed_id("pr_", workspace_id)
+
+  defp hashed_id(prefix, data) do
+    <<bits::50, _rest::bitstring>> = :crypto.hash(:sha256, data)
+    prefix <> for(<<(chunk::5 <- <<bits::50>>)>>, into: "", do: <<Enum.at(@alphabet, chunk)>>)
   end
 
   @doc """
@@ -1145,6 +1275,10 @@ defmodule Apiary.Processes do
   YAML may write `\\r`.
   """
   @spec with_description_line_breaks(term) :: term
+  def with_description_line_breaks(%{"processes" => processes} = document)
+      when is_list(processes),
+      do: %{document | "processes" => Enum.map(processes, &with_description_line_breaks/1)}
+
   def with_description_line_breaks(%{"stages" => stages} = document) when is_list(stages) do
     stages =
       Enum.map(stages, fn
@@ -1166,16 +1300,151 @@ defmodule Apiary.Processes do
   defp with_line_breaks(text), do: String.replace(text, ~r/\r\n?/, "\n")
 
   @doc """
+  processes/1 is the processes of `document`, or of a version's document, in the order of
+  the file, which is their rank: the `processes` of a `qory.process/v2` document, and a
+  `qory.process/v1` document as one process that starts at take in, with its stages and
+  no id.
+  """
+  @spec processes(document | Version.t()) :: [map]
+  def processes(%Version{document: document}), do: processes(document)
+  def processes(%{"processes" => processes}), do: processes
+
+  def processes(%{"stages" => stages}),
+    do: [%{"start" => %{"take_in" => true}, "stages" => stages}]
+
+  def processes(_document), do: []
+
+  @doc """
+  v2?/1 says whether `document`, or a version's document, is a `qory.process/v2` document.
+  """
+  @spec v2?(document | Version.t()) :: boolean
+  def v2?(%Version{document: document}), do: v2?(document)
+  def v2?(%{"schema" => "qory.process/v2", "processes" => processes}), do: is_list(processes)
+  def v2?(_document), do: false
+
+  @doc """
+  take_in?/1 says whether `process`, a process of `processes/1`, starts at take in.
+  """
+  @spec take_in?(map) :: boolean
+  def take_in?(%{"start" => %{"take_in" => true}}), do: true
+  def take_in?(_process), do: false
+
+  @doc """
+  take_in_process/1 is the process of `document`, or of a version's document, that starts
+  at take in (`take_in?/1`), else its first process; nil for a document with none.
+  """
+  @spec take_in_process(document | Version.t() | nil) :: map | nil
+  def take_in_process(document) do
+    processes = processes(document)
+    Enum.find(processes, &take_in?/1) || List.first(processes)
+  end
+
+  @doc """
+  stages/1 is every stage of `document`, or of a version's document: the stages of each
+  process (`processes/1`), in the order of the file.
+  """
+  @spec stages(document | Version.t()) :: [map]
+  def stages(document) do
+    for %{"stages" => stages} <- processes(document), %{} = stage <- stages, do: stage
+  end
+
+  @doc """
+  process_of/2 is the process of `document`, or of a version's document, that has the
+  stage `stage_id` (`processes/1`), nil for none.
+  """
+  @spec process_of(document | Version.t(), String.t() | nil) :: map | nil
+  def process_of(document, stage_id) do
+    Enum.find(processes(document), fn process ->
+      Enum.any?(List.wrap(process["stages"]), &match?(%{"id" => ^stage_id}, &1))
+    end)
+  end
+
+  @doc false
+  # not_startable/0 is the event kinds of the integration contract that start no run: a
+  # review comment from outside (a member acts on it), a failed base, which holds runs, and
+  # a link from a ticket to a change request, which is evidence for linking the two.
+  @spec not_startable() :: [String.t()]
+  def not_startable, do: ~w(change.review_commented change.base_failed ticket.change_linked)
+
+  @doc false
+  # kind_labels/1 is the label of each event kind that an adapter of the workspace's
+  # collections declares (`event_kinds` of its description), by kind: the collections not
+  # ended, of a connection in use, oldest first. Where two adapters label a kind, the
+  # first one's label stands.
+  @spec kind_labels(%Workspace{}) :: %{String.t() => String.t()}
+  def kind_labels(%Workspace{id: id}) do
+    Repo.all(
+      from c in Apiary.Adapters.Collection,
+        join: k in Apiary.Adapters.Connection,
+        on: k.id == c.connection_id,
+        join: n in Apiary.Nodes.Node,
+        on: n.id == c.adapter_id,
+        where: c.workspace_id == ^id and is_nil(c.ended_at),
+        where: k.state == :connected and is_nil(k.ended_at),
+        where: is_nil(n.deleted_at),
+        order_by: [asc: c.inserted_at, asc: c.id],
+        select: n.event_kinds
+    )
+    |> Enum.concat()
+    |> Enum.reduce(%{}, fn
+      %{"kind" => kind, "label" => label}, labels when is_binary(label) ->
+        Map.put_new(labels, kind, label)
+
+      _item, labels ->
+        labels
+    end)
+  end
+
+  @doc """
+  start_entries/1 is the processes of a `qory.process/v2` document, or of a version's,
+  that start on a work item besides at take in, each as an entry whose start the stage
+  runner orders: `"id"`, the
+  process's id; `"name"`; `"when"`, its `event` start, else its `feedback` start, none
+  for neither; `"member"`, whether a member may start it from the "..." menu; `"stage"`,
+  the id of its first stage; `"workflow"`, the first workflow of that stage, which the
+  start's first session runs, none for a stage with no workflow; `"round_limit"`, 2 where
+  the process has none; and `"machine"`, `"start"` and `"then"` as the file has them.
+  From that session on, the stage runner runs the process's stages on its own row. Nil
+  for a `qory.process/v1` document, which starts at take in alone.
+  """
+  @spec start_entries(document | Version.t()) :: [map] | nil
+  def start_entries(%Version{document: document}), do: start_entries(document)
+
+  def start_entries(%{"schema" => "qory.process/v2"} = document) do
+    for %{"id" => id, "stages" => [stage | _rest]} = process <- processes(document),
+        not take_in?(process) do
+      start = process["start"] || %{}
+
+      %{
+        "id" => id,
+        "name" => process["name"],
+        "member" => start["member"] == true,
+        "round_limit" => process["round_limit"] || 2,
+        "start" => start,
+        "stage" => stage["id"]
+      }
+      |> put_some("workflow", List.first(workflows(stage)))
+      |> put_some("when", entry_when(start))
+      |> put_some("machine", process["machine"])
+      |> put_some("then", process["then"])
+    end
+  end
+
+  def start_entries(_document), do: nil
+
+  defp entry_when(%{"event" => kind}), do: %{"event" => kind}
+  defp entry_when(%{"feedback" => "new"}), do: %{"feedback" => "new"}
+  defp entry_when(_start), do: nil
+
+  defp put_some(map, _key, nil), do: map
+  defp put_some(map, key, value), do: Map.put(map, key, value)
+
+  @doc """
   stage/2 is the stage with the id `stage_id` of `document`, or of a version's document,
-  nil for none.
+  in any of its processes, nil for none.
   """
   @spec stage(document | Version.t(), String.t() | nil) :: map | nil
-  def stage(%Version{document: document}, stage_id), do: stage(document, stage_id)
-
-  def stage(%{"stages" => stages}, stage_id) when is_list(stages),
-    do: Enum.find(stages, &(is_map(&1) and &1["id"] == stage_id))
-
-  def stage(_document, _stage_id), do: nil
+  def stage(document, stage_id), do: Enum.find(stages(document), &(&1["id"] == stage_id))
 
   @doc """
   workflows/1 is the workflow names of a stage's sequence, in order, a loop's body
@@ -1196,9 +1465,10 @@ defmodule Apiary.Processes do
   @doc false
   # kept_workflows/1 is the workflows whose overrides the workspace `workspace` (a
   # workspace or its id) keeps (the moduledoc): those of its current version and its trials,
-  # and the workflow of each of its runs that has not ended, as a claim reads a queued run's
-  # settings (`Apiary.Dispatches.RunSettings.hold/1`), and reads them again after a
-  # lease lapses. The one answer to whether an override is kept; read without a lock.
+  # and the workflow of each of its runs that
+  # has not ended, as a claim reads a queued run's settings
+  # (`Apiary.Dispatches.RunSettings.hold/1`), and reads them again after a lease lapses.
+  # The one answer to whether an override is kept; read without a lock.
   @spec kept_workflows(%Workspace{} | Ecto.UUID.t()) :: MapSet.t(String.t())
   def kept_workflows(%Workspace{} = workspace) do
     running =
@@ -1214,7 +1484,7 @@ defmodule Apiary.Processes do
       )
 
     for version <- [current(workspace) | trials(workspace)],
-        %{} = stage <- List.wrap(version.document["stages"]),
+        stage <- stages(version),
         workflow <- workflows(stage),
         is_binary(workflow),
         into: MapSet.new(running),
@@ -1384,9 +1654,8 @@ defmodule Apiary.Processes do
   `commit`, whose files are kept (Apiary.Harnesses.Qory.read/1), with no author: the
   newest version of its type's default process, once a copy of the template at `commit`
   where no instance admin has saved one (Apiary.Processes.TypeTemplates.newest/2), and
-  the record of the template (the moduledoc). Called where the workspace is created, in
-  that transaction. `{:ok, version}`, or `{:error, errors}` for a schema of type settings
-  in the template that fails a value the workspace's runs can have
+  the record of the template (the moduledoc). Called where the workspace is created, in that transaction. `{:ok, version}`, or `{:error, errors}` for a schema of
+  type settings in the template that fails a value the workspace's runs can have
   (`check_type_settings/2`).
   """
   @spec copy_qory_template(%Workspace{}, String.t()) :: {:ok, Version.t()} | {:error, term}
@@ -1395,22 +1664,20 @@ defmodule Apiary.Processes do
     newest = TypeTemplates.newest(key, commit)
     template = Qory.template(commit)
 
+    record =
+      %{
+        "source" => "qory",
+        "git" => Qory.git(),
+        "commit" => commit,
+        "module" => Qory.template_module(),
+        "stack" => Workspace.qory_stack(workspace),
+        "type" => template.type,
+        "version" => newest.number
+      }
+      |> with_type_entries(template)
+
     with :ok <- check_type_settings(workspace, template.type_settings) do
-      insert_first(
-        workspace,
-        newest.document,
-        %{
-          "source" => "qory",
-          "git" => Qory.git(),
-          "commit" => commit,
-          "module" => Qory.template_module(),
-          "stack" => Workspace.qory_stack(workspace),
-          "type" => template.type,
-          "version" => newest.number
-        }
-        |> with_type_entries(template),
-        []
-      )
+      insert_first(workspace, newest.document, record, [])
     end
   end
 
@@ -1689,7 +1956,9 @@ defmodule Apiary.Processes do
   `process.edit`. The new version is current, and the version that was current is past;
   with `trial: true` it is a trial, and the current version stays. `based_on:`, a
   version of the workspace, is the version the save starts from, the current one by
-  default. A stage with no `id` is given a new one (`new_stage_id/0`).
+  default. A stage with no `id` is given a new one (`new_stage_id/0`). The order of a v2
+  document's processes is their rank, so one save keeps every process, its starts and the
+  rank.
 
   `{:ok, version}`; `{:error, errors}` (`t:error/0`) for a document `validate/1` refuses,
   for a schema of type settings, of the harness commit the version the save starts from
@@ -1709,7 +1978,11 @@ defmodule Apiary.Processes do
       with {:ok, scope, workspace} <- hold(scope, workspace),
            :ok <- Access.check(scope, :"process.edit", workspace),
            :ok <-
-             validate(document, declared_access(workspace), workspace_models(workspace, document)),
+             validate(
+               document,
+               declared_access(workspace),
+               workspace_models(workspace, document)
+             ),
            {:ok, base} <- base(workspace, Keyword.get(opts, :based_on)),
            :ok <- changed(base, document),
            :ok <- check_type_settings(workspace, type_settings_schema(harness_template(base))),
@@ -1774,7 +2047,11 @@ defmodule Apiary.Processes do
       with {:ok, scope, workspace} <- hold(scope, workspace),
            :ok <- harness_access(scope, workspace),
            :ok <-
-             validate(document, Keyword.get(opts, :levels, %{}), Keyword.get(opts, :models)),
+             validate(
+               document,
+               Keyword.get(opts, :levels, %{}),
+               Keyword.get(opts, :models)
+             ),
            :ok <- check_type_settings(workspace, type_settings_schema(template)),
            :ok <- Apiary.MachineTypes.hold(),
            {:ok, base} <- base(workspace, Keyword.fetch!(opts, :based_on)),
@@ -1916,7 +2193,11 @@ defmodule Apiary.Processes do
   end
 
   @doc false
-  # The document with a new id (`new_stage_id/0`) on each stage that has none.
+  # The document with a new id (`new_stage_id/0`) on each stage that has none, in each
+  # process of a v2 document.
+  def with_stage_ids(%{"processes" => processes} = document) when is_list(processes),
+    do: %{document | "processes" => Enum.map(processes, &with_stage_ids/1)}
+
   def with_stage_ids(%{"stages" => stages} = document) when is_list(stages) do
     stages =
       Enum.map(stages, fn
@@ -2062,10 +2343,13 @@ defmodule Apiary.Processes do
     end
   end
 
-  # The scope's places and the workspace of `subject` held, the workspace `FOR NO KEY
-  # UPDATE`, so the changes of one workspace's process take turns, and the scope read
-  # again: `{:ok, scope, workspace}`, or `{:error, :not_found}` for a subject of another
+  # hold/2 holds the scope's places and the workspace of `subject`, the workspace `FOR NO
+  # KEY UPDATE`, so the changes of one workspace's process take turns, and reads the scope
+  # again:
+  # `{:ok, scope, workspace}`, or `{:error, :not_found}` for a subject of another
   # workspace than the scope's.
+  @spec hold(Scope.t(), %Workspace{} | %{workspace_id: Ecto.UUID.t()}) ::
+          {:ok, Scope.t(), %Workspace{}} | {:error, :not_found}
   defp hold(%Scope{} = scope, subject) do
     :ok = Access.lock_places(scope)
     workspace_id = workspace_id(subject)
@@ -2126,7 +2410,8 @@ defmodule Apiary.Processes do
   run of the queue on the version that waits moves to its new version, which has the same
   stages; `Apiary.MachineTypes.update/3` then changes the key of those on the type
   of key `from`. Past versions keep their
-  documents. A new version keeps the `template` of a version
+  documents. A new version keeps
+  the `template` of a version
   saved from the harness at a commit (`save_harness/5`), so its trial made current
   copies the template's stack and turns Keep the process at the latest on, as the trial
   before it would have. Each new version has an entry `save` or `save_trial` in its
@@ -2199,10 +2484,16 @@ defmodule Apiary.Processes do
   @doc """
   diff/2 is what changed from `older` to `newer`, two versions or documents; `older` nil
   for none, as before version 1. First a change of the document's `machine`, then of its
-  `tracks`, then, for each stage of `newer` in its order, whether it was added, or renamed,
-  moved, or had its description, sequence, inputs, outputs, gate or condition changed, then
-  each stage `older` had and `newer` does not, in `older`'s order. A stage is moved when its
-  place among the stages both have changed, beyond what another stage's move explains.
+  `tracks`, then the processes (`processes/1`), matched by `id`: each process `newer`
+  adds (`:process_added`) and removes (`:process_removed`), with `%{id, name}`, a change of
+  the order of those both have (`:process_order_changed`, `%{}`), and each of those
+  whose `start` or `round_limit` changed (`:process_start_changed`, `%{id, name}`); a
+  process with no id, as of a v1 document, is none of these. Then, for each stage of
+  `newer` in its order, whether it was added, or renamed, moved, or had its description,
+  sequence, inputs, outputs, gate or condition changed, then each stage `older` had and
+  `newer` does not, in `older`'s order. A stage is moved when its place among the stages
+  both have changed, beyond what another stage's move explains, with `older`'s processes
+  in `newer`'s order: a change of the rank alone moves no stage.
 
   Each change is `{kind, stage_id, detail}`: `%{name, position}` for an added stage
   (position from 0), `%{name}` for a removed one, `%{from, to}` for the rest, the value
@@ -2220,11 +2511,14 @@ defmodule Apiary.Processes do
   def diff(nil, newer), do: diff(%{"stages" => []}, newer)
 
   def diff(%{} = older, %{} = newer) do
-    old_stages = Map.get(older, "stages", [])
-    new_stages = Map.get(newer, "stages", [])
+    old_stages = stages(older)
+    new_stages = stages(newer)
     old_by_id = Map.new(old_stages, &{&1["id"], &1})
     new_ids = MapSet.new(new_stages, & &1["id"])
-    moved = moved(Enum.map(old_stages, & &1["id"]), Enum.map(new_stages, & &1["id"]))
+    # The older stages in the newer rank of their processes, so that a change of the rank
+    # moves no stage.
+    in_rank = stages(%{"processes" => in_rank(processes(older), processes(newer))})
+    moved = moved(Enum.map(in_rank, & &1["id"]), Enum.map(new_stages, & &1["id"]))
 
     machine =
       if older != %{"stages" => []} and
@@ -2254,8 +2548,53 @@ defmodule Apiary.Processes do
         do: [{:tracks_changed, nil, %{from: older["tracks"], to: newer["tracks"]}}],
         else: []
 
-    machine ++ tracks ++ changed ++ removed
+    machine ++ tracks ++ process_changes(older, newer) ++ changed ++ removed
   end
+
+  # `older` processes in the order of the same processes (by `id`) in `newer`, then those
+  # `newer` does not have, in their order.
+  defp in_rank(older, newer) do
+    rank = newer |> Enum.map(& &1["id"]) |> Enum.with_index() |> Map.new()
+    {kept, gone} = Enum.split_with(older, &Map.has_key?(rank, &1["id"]))
+    Enum.sort_by(kept, &rank[&1["id"]]) ++ gone
+  end
+
+  # The changes of the processes, matched by `id`: each process `newer` adds, each process
+  # it removes, a change of the order of those both have, and each of those whose start or
+  # round limit changed. A process with no id, as of a v1 document, is none of these.
+  defp process_changes(older, newer) do
+    old = for %{"id" => id} = process <- processes(older), into: %{}, do: {id, process}
+    new = for %{"id" => _id} = process <- processes(newer), do: process
+    new_ids = MapSet.new(new, & &1["id"])
+    both = for %{"id" => id} <- new, Map.has_key?(old, id), do: id
+
+    old_order =
+      for %{"id" => id} <- processes(older), MapSet.member?(new_ids, id), do: id
+
+    added =
+      for process <- new,
+          not Map.has_key?(old, process["id"]),
+          do: {:process_added, nil, %{id: process["id"], name: process["name"]}}
+
+    removed =
+      for %{"id" => id} = process <- processes(older),
+          not MapSet.member?(new_ids, id),
+          do: {:process_removed, nil, %{id: id, name: process["name"]}}
+
+    order = if old_order != both, do: [{:process_order_changed, nil, %{}}], else: []
+
+    starts =
+      for process <- new,
+          old_process = old[process["id"]],
+          old_process != nil,
+          start_or_limits(old_process) != start_or_limits(process),
+          do: {:process_start_changed, nil, %{id: process["id"], name: process["name"]}}
+
+    added ++ removed ++ order ++ starts
+  end
+
+  defp start_or_limits(process),
+    do: {process["start"] || %{}, process["round_limit"] || 2}
 
   defp stage_changes(old, new, move) do
     id = new["id"]
@@ -2562,22 +2901,21 @@ defmodule Apiary.Processes do
 
   @doc """
   placement_check/3 lists what keeps `document`'s stages from running as placed, stage
-  by stage in order:
+  by stage in order, each process's in rank order:
 
     * `{:missing_workflow, stage_id, name}`: a workflow of the stage's sequence that
       `declared` does not have. That stage does not start until the name is declared
       again or replaced;
     * `{:missing_type, stage_id, type}`: an input's or an output's type that
       `artifact_types` does not have;
-    * `{:input_not_output, stage_id, type}`: an input that no earlier stage lists as an
-      output.
+    * `{:input_not_output, stage_id, type}`: an input that no earlier stage of its process
+      lists as an output, and that Qory Apiary does not write (`Type.input_only/0`).
 
   `declared` is the workflow names or their declarations (`workflow_declaration/2`);
   `artifact_types`, the type names, or maps with a `name`.
   """
-  @spec placement_check(document | Version.t(), [String.t() | declaration], [
-          String.t() | map
-        ]) :: [finding]
+  @spec placement_check(document | Version.t(), [String.t() | declaration], [String.t() | map]) ::
+          [finding]
   def placement_check(%Version{document: document}, declared, artifact_types),
     do: placement_check(document, declared, artifact_types)
 
@@ -2586,8 +2924,15 @@ defmodule Apiary.Processes do
     types = MapSet.new(artifact_types, &type_name/1)
 
     document
-    |> Map.get("stages", [])
-    |> Enum.reduce({[], MapSet.new()}, fn stage, {findings, earlier} ->
+    |> processes()
+    |> Enum.flat_map(&process_findings(&1["stages"], declared, types))
+  end
+
+  # The findings of the stages `stages` of one process, in order (`placement_check/3`).
+  defp process_findings(stages, declared, types) do
+    stages
+    |> Enum.filter(&is_map/1)
+    |> Enum.reduce({[], MapSet.new(Type.input_only())}, fn stage, {findings, earlier} ->
       id = stage["id"]
       inputs = Map.get(stage, "inputs", [])
       outputs = Map.get(stage, "outputs", [])

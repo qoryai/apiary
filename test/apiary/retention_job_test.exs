@@ -147,7 +147,8 @@ defmodule Apiary.RetentionJobTest do
           set: [state: :closed, closed_at: @now]
         )
 
-      assert Repo.get!(WorkItem, open_dispatch.work_item_id).state == :exploring
+      assert Apiary.Stages.at_row(Repo.get!(WorkItem, open_dispatch.work_item_id)).state ==
+               :exploring
 
       # With no log setting, every transcript stays.
       assert {:ok, _results} = Retention.prune_all(now: @now)

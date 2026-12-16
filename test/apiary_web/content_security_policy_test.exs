@@ -478,6 +478,7 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
   defp value_of("version_id", _path, p), do: p.version_id
   defp value_of("type_id", "/:org/:workspace/settings/artifact-types/" <> _, p), do: p.type_id
   defp value_of("number", _path, p), do: p.work_item_number
+  defp value_of("change_request_id", _path, p), do: p.change_request_id
   # The stage of the default process that runs Explore's workflow.
   defp value_of("stage_id", _path, _p), do: "st_r79kph11eg"
   defp value_of("n", _path, _p), do: 1
@@ -692,8 +693,9 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
 
   # The records of the `factory` feature: an adapter with a key and a waiting code, so its
   # Access key tab and the pages that revoke them are there, a work item whose proposal
-  # waits at Confirm, so its page draws every part and its edit page is there, and a
-  # connected adapter's grant, whose chooser opens; or
+  # waits at Confirm, so its page draws every part and its edit page is there, a
+  # connected adapter's grant, whose chooser opens, and a change request that can be
+  # taken in; or
   # placeholders where the instance has not got it, whose pages answer as paths that do
   # not exist.
   defp factory_params(scope) do
@@ -716,9 +718,24 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
       grant_ref = listing_grant(connection)
       grant = Apiary.Repo.get_by!(Apiary.Adapters.Grant, grant_ref: grant_ref)
 
+      tracker = Apiary.WorkItemsFixtures.ticket_connection_fixture(scope)
+
+      collection =
+        Apiary.WorkItemsFixtures.source_collection_fixture(scope, tracker, %{
+          external_ref: "R_shop"
+        })
+
+      change_request =
+        Apiary.DeliveryFixtures.seen_change_request_fixture(scope.organisation.id,
+          adapter_id: tracker.adapter_id,
+          collection: collection.external_ref,
+          write_path: "fix"
+        )
+
       provider = provider(scope)
 
       %{
+        change_request_id: change_request.public_id,
         grant_id: grant.public_id,
         provider_id: provider.provider_id,
         key_id: provider.key_id,
@@ -731,6 +748,7 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
       }
     else
       %{
+        change_request_id: "cr_0000000000000000",
         provider_id: "con_none",
         key_id: Ecto.UUID.generate(),
         adapter_id: "na_x",

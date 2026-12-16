@@ -26,7 +26,7 @@ defmodule ApiaryWeb.WorkItemListComponents do
   import ApiaryWeb.WorkItemComponents,
     only: [work_item_mark: 1, stage_name: 1]
 
-  alias ApiaryWeb.{BacklogComponents, SourceComponents}
+  alias ApiaryWeb.{BacklogComponents, ChangeRequestComponents, SourceComponents}
 
   @stages [:explore, :confirm, :shape]
 
@@ -517,10 +517,12 @@ defmodule ApiaryWeb.WorkItemListComponents do
   A work item's row: its mark, its number, its title (the only strong text; its number
   again where the title has nothing left to show, as a text from an external system is
   shown), the mark Test for a test work item (`:test`), its ticket's key with the
-  integration's mark (the mark alone without a key; neither for a test work item),
+  integration's mark (the mark alone without a key; neither for a test work item), or the
+  ref of the change request it was taken in from with that one's icons,
   its status in words (You confirm next the one strong status), its owner's
   mark, and when it last changed. The whole row is a link to
-  the work item (`navigate`). In a narrow list the number and the status go under the
+  the work item (`navigate`). Under the title, a line for each of `processes`: its mark,
+  name and state. In a narrow list the number and the status go under the
   title. Questions, and a take in that used its runs, wait for the reader with `can_act`.
   """
   attr :id, :string, required: true, doc: "the row's DOM id, with the work item's number"
@@ -533,6 +535,10 @@ defmodule ApiaryWeb.WorkItemListComponents do
   attr :integration, :string,
     required: true,
     doc: "the integration's name; nil for a test work item, which came through none"
+
+  attr :workspace, :any,
+    default: nil,
+    doc: "the workspace, whose domain chooses the icons of a change request's states"
 
   attr :navigate, :string, required: true, doc: "the work item's page"
 
@@ -551,6 +557,11 @@ defmodule ApiaryWeb.WorkItemListComponents do
     default: nil,
     doc:
       "the running run's `:alive` or `:quiet` (`ApiaryWeb.WorkItemLive.View.liveness_of/1`), for a running mark; nil draws it blue and still"
+
+  attr :processes, :list,
+    default: [],
+    doc:
+      "the work item's other processes that run, each `:name`, `:words` and `:mark`, a line each under the title (`ApiaryWeb.WorkItemLive.Workflow.row_processes/2`)"
 
   def work_item_row(assigns) do
     work_item = assigns.work_item
@@ -578,12 +589,23 @@ defmodule ApiaryWeb.WorkItemListComponents do
           </b>
           <.badge :if={@work_item[:test]} class="q-wl-test">{gettext("Test")}</.badge>
           <span class="q-wl-sub">#{@work_item.number} · {@words}</span>
+          <span :for={process <- @processes} class="q-wl-proc">
+            <.work_item_mark kind={process.mark} />{process.name} · {process.words}
+          </span>
         </span>
         <span class="q-wl-tk">
-          <BacklogComponents.integration_tile :if={@integration} name={@integration} />
-          <span :if={@work_item[:key]} title={Apiary.ExternalText.line(@work_item[:key])}>
-            <.external_text text={@work_item[:key]} />
-          </span>
+          <%= if @work_item[:change_request][:ref] do %>
+            <ChangeRequestComponents.change_request_ref
+              line={@work_item.change_request}
+              workspace={@workspace}
+              link={false}
+            />
+          <% else %>
+            <BacklogComponents.integration_tile :if={@integration} name={@integration} />
+            <span :if={@work_item[:key]} title={Apiary.ExternalText.line(@work_item[:key])}>
+              <.external_text text={@work_item[:key]} />
+            </span>
+          <% end %>
         </span>
         <span class="q-wl-nx">{@words}</span>
         <span

@@ -8,13 +8,14 @@ defmodule Apiary.Runs.RunCredential do
   # `20261118090000_keep_a_write_run_s_push_credential_entry`'s, and
   # `20261127150200_keep_a_run_s_harness_credential_entries`'s.
   #
-  #   * `name`: `work-1` for the run's work entry, `push-1` for its push entry and
-  #     `harness-1` to `harness-5` for its harness entries; the run
+  #   * `name`: `work-1` for the run's work entry, `push-1` for its push entry, `work-2`
+  #     and `push-2` on for the entries of another collection that has a change request
+  #     the run may write to, and `harness-1` to `harness-5` for its harness entries; the run
   #     configuration lists each entry under its name
   #     (`Apiary.Policy.ComposedConfiguration`). Names say nothing of the target.
-  #   * `purpose`: `:work`, the run's target, at most one per run, which the run's sessions
-  #     use; `:push`, at most one per run, which only Forager's push proxy uses; `:harness`,
-  #     read only.
+  #   * `purpose`: `:work`, the run's target or the other collection, one per place, which
+  #     the run's sessions use; `:push`, one per place, which only Forager's push proxy
+  #     uses; `:harness`, read only.
   #   * `access`: `:read` or `:write`, what the run may do on its target: `:write` for a
   #     `:push` entry alone, `:read` for a `:work` entry (a `:work` row written before the
   #     push entry existed may have `:write`).

@@ -25,7 +25,7 @@ defmodule Apiary.Kinds.Schema do
   @forager_contract "https://qory.dev/contracts/forager/v1/"
   @vendored ~w(api-format.schema.json auth.schema.json)
   @integration_contract "https://qory.dev/contracts/integration/v1/"
-  @integration_vendored ~w(definitions.schema.json description.schema.json)
+  @integration_vendored ~w(changes.schema.json definitions.schema.json description.schema.json)
 
   @doc """
   build/2 builds `schema`, a decoded JSON Schema: `{:ok, root}`, or `{:error, reason}` for
@@ -45,11 +45,12 @@ defmodule Apiary.Kinds.Schema do
 
   @doc """
   file!/2 is the root built from the JSON Schema file at `path` under the application's
-  `priv`, after `adjust`, a function of the decoded schema; built once and kept.
+  `priv`, after `adjust`, a function of the decoded schema; built once for each `path` and
+  `adjust`, and kept.
   """
   @spec file!([String.t()], (map -> map)) :: JSV.Root.t()
   def file!(path, adjust \\ & &1) when is_list(path) do
-    key = {__MODULE__, path}
+    key = {__MODULE__, path, adjust}
 
     case :persistent_term.get(key, nil) do
       nil ->

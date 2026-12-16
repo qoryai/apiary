@@ -131,7 +131,7 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
     assert WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id, %{}) ==
              {:error, {:no_workflow, "Triage"}}
 
-    assert %WorkItem{state: :closed} = Repo.get!(WorkItem, closed.id)
+    assert %WorkItem{state: :closed} = Apiary.Stages.at_row(Repo.get!(WorkItem, closed.id))
 
     assert Repo.aggregate(from(r in DispatchRun, where: r.work_item_id == ^closed.id), :count) ==
              runs
@@ -316,7 +316,8 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
       ctx.ticket |> Ecto.Changeset.change(state: :closed) |> Repo.update!()
       assert WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id) == {:error, :ticket_closed}
 
-      assert %WorkItem{state: :closed, take_in: 1} = Repo.get!(WorkItem, ctx.work_item.id)
+      assert %WorkItem{state: :closed, take_in: 1} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
     end
 
     test "for a first instruction a run's input refuses, which changes nothing", ctx do
@@ -328,7 +329,9 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
                })
 
       assert {"must not contain control characters", _} = changeset.errors[:first_instruction]
-      assert %WorkItem{state: :closed, take_in: 1} = Repo.get!(WorkItem, ctx.work_item.id)
+
+      assert %WorkItem{state: :closed, take_in: 1} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
     end
   end
 end

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.checks_running",
+  "key": "3e2d1c0b9a8f",
+  "state": "cleared",
+  "summary": "The checks on the change request ended.",
+  "change_request_id": "av_7k2m9q4v1x8z3c5d",
+  "target": {
+    "collection": "R_1001",
+    "address": {
+      "system": "code.example.com",
+      "path": "acme/shop"
+    }
+  }
+}

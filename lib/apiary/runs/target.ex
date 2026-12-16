@@ -55,6 +55,19 @@ defmodule Apiary.Runs.Target do
 
   def label(_label), do: nil
 
+  # 1 to 255 of the letters, digits, `.`, `_`, `/` and `-`.
+  @version ~r/\A[A-Za-z0-9._\/-]{1,255}\z/
+
+  @doc """
+  Whether `version` has the form of a version of a target, the grammar of
+  `target_version` in the run documents: 1 to 255 of the letters, digits, `.`, `_`, `/`
+  and `-`. The base of the findings and a version of a finding are stored in this form,
+  and the `base_version` of a next-session request of the run API must fit it.
+  """
+  @spec version?(term) :: boolean
+  def version?(version),
+    do: is_binary(version) and String.valid?(version) and Regex.match?(@version, version)
+
   @typedoc "A target the workspace's runs named."
   @type t :: %__MODULE__{}
 

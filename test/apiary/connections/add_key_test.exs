@@ -357,10 +357,12 @@ defmodule Apiary.Connections.AddKeyTest do
       assert {:ok, _} = update.(%{"label" => ""})
       assert label(provider, "key-1") == nil
 
-      assert [set, changed, cleared] = keys_entries(provider, "provider_keys_changed")
-      assert set.details["label"] == "Night runs"
-      assert changed.details["label"] == "Team subscription"
-      refute Map.has_key?(cleared.details, "label")
+      # The three entries share their transaction's time, so they are matched by label.
+      entries = keys_entries(provider, "provider_keys_changed")
+      assert length(entries) == 3
+      assert Enum.count(entries, &(&1.details["label"] == "Night runs")) == 1
+      assert Enum.count(entries, &(&1.details["label"] == "Team subscription")) == 1
+      assert [cleared] = Enum.reject(entries, &Map.has_key?(&1.details, "label"))
       assert cleared.details["identity"] == "Anthropic API key · …cdef"
     end
 

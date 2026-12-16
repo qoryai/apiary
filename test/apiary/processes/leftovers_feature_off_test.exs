@@ -92,7 +92,7 @@ defmodule Apiary.Processes.LeftoversFeatureOffTest do
         {:ok, Processes.delete_leftovers_after_runs([queued.id])}
       end)
 
-    {:ok, _closed} = WorkItems.close(scope, Repo.reload!(work_item))
+    {:ok, _closed} = WorkItems.close(scope, Apiary.Stages.at_row(Repo.reload!(work_item)))
 
     # The checks read this workspace's jobs alone: a test that races changes outside the
     # sandbox commits the jobs of its closes, which every test then sees (`Apiary.Races`).

@@ -6,7 +6,8 @@ defmodule Apiary.Artifacts.Version do
   # (`Apiary.PublicId`). `number` counts the versions of its artifact from 1, with no gap
   # (`Apiary.Artifacts.push/5`). `writer` is `:run` for a version a run of the queue made,
   # `run_id` (`Apiary.Dispatches.DispatchRun`), or `:person` for one a person made,
-  # `user_id`; each link is nil once its row is gone. `stage_id` is the stage it was made
+  # `user_id`; each link is nil once its row is gone. It is `:apiary` for one Qory Apiary
+  # wrote itself (`Apiary.Artifacts.ChangeDescription`), with neither. `stage_id` is the stage it was made
   # in, nil for none, and `note` what the writer added, nil for nothing, at most 4,000
   # characters. `withdrawn` is true for a withdrawal, a run's version with no files that
   # withdraws its artifact's name (`Apiary.Artifacts.withdraw/4`), false for every other.
@@ -19,11 +20,11 @@ defmodule Apiary.Artifacts.Version do
   # change records are not known. `workflow` is the workflow of the run's
   # session that sent the push (`Apiary.Artifacts.push/5`) or the withdrawal
   # (`Apiary.Artifacts.withdraw/4`), found by the option `:session`
-  # (`Apiary.Stages.session_workflow/2`); nil for a person's version, for a run with no
-  # workflow, and for a version stored before the column. `draft_version` is the version
-  # of the change request that a verdict was given on, as the request that reported the
-  # end of the session that pushed it had it (`Apiary.Stages.next_session/2`); nil for
-  # every other version.
+  # (`Apiary.Stages.request_session/2`), else of the run; nil for a person's version, for
+  # a run with no workflow, and for a version stored before the column. `draft_version` is
+  # the version of the change request that a verdict was given on, as the request that
+  # reported the end of the session that pushed it had it (`Apiary.Stages.next_session/2`);
+  # nil for every other version.
   #
   # `delivery`, `delivery_reply`, `delivery_failure` and `delivery_at` store where the
   # delivery of the version to an adapter stands (`Apiary.Artifacts.Delivery`): `delivery`
@@ -39,7 +40,8 @@ defmodule Apiary.Artifacts.Version do
   # `delivery_seq` is the number in the adapter's change feed of the newest entry written
   # for the version, nil until one is and for a version sent before the column;
   # `delivery_handed_over` is the `handed_over` that entry carries, false until one is
-  # written (`Apiary.Artifacts.Handover`).
+  # written (`Apiary.Artifacts.Handover`). `change_request_id` is the change request the
+  # version was sent for (`Apiary.ChangeRequests`), nil for a version that was never sent.
   #
   # Left out of the documentation at `/docs` (`@moduledoc false`), as the work items are.
   @moduledoc false
@@ -73,7 +75,7 @@ defmodule Apiary.Artifacts.Version do
   schema "artifact_versions" do
     field :public_id, :string
     field :number, :integer
-    field :writer, Ecto.Enum, values: [:run, :person]
+    field :writer, Ecto.Enum, values: [:run, :person, :apiary]
     field :stage_id, :string
     field :note, :string
     field :withdrawn, :boolean, default: false
@@ -97,6 +99,7 @@ defmodule Apiary.Artifacts.Version do
     belongs_to :run, Apiary.Dispatches.DispatchRun
     belongs_to :user, Apiary.Accounts.User
     belongs_to :delivery_adapter, Apiary.Nodes.Node
+    belongs_to :change_request, Apiary.ChangeRequests.ChangeRequest
     has_many :files, Apiary.Artifacts.ArtifactFile, foreign_key: :version_id
   end
 

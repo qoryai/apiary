@@ -39,6 +39,7 @@ defmodule ApiaryWeb.SpendDialog do
   use ApiaryWeb, :html
 
   alias Apiary.Organisations.Workspace
+  alias Apiary.Stages
   alias Apiary.WorkspaceSetup
   alias ApiaryWeb.NodeComponents
   alias ApiaryWeb.WorkItemLive.StageComponents
@@ -282,6 +283,15 @@ defmodule ApiaryWeb.SpendDialog do
     )
   end
 
+  # process_line/2 is what Request changes at a gate starts where a process that starts
+  # besides at take in reads the note: a run of `workflow`, by its name in `names`, the
+  # workspace's workflow names that the page read once (`Apiary.Stages.workflow_names/1`),
+  # else its id.
+  @doc false
+  @spec process_line(String.t(), %{String.t() => String.t()}) :: term
+  def process_line(workflow, names) when is_binary(workflow),
+    do: gettext("Runs %{workflow}.", workflow: Stages.workflow_name(names, workflow))
+
   # take_in_line/3 is what a take in starts, said with the action's name (`action`, the
   # confirm button's words), from what `Apiary.Stages.take_in_starts/2` reads: a run, on a
   # machine, in the words of `run_line/2`; nil where the take in starts no run, so the
@@ -321,7 +331,7 @@ defmodule ApiaryWeb.SpendDialog do
   defp machine(%Workspace{} = workspace) do
     case WorkspaceSetup.serving_pools(workspace) do
       [] -> gettext("a machine")
-      [pool] -> NodeComponents.in_text(pool)
+      [%{name: name} = pool] when is_binary(name) -> NodeComponents.in_text(pool)
       _more -> gettext("a machine of a pool in %{workspace}", workspace: workspace.name)
     end
   end

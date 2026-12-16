@@ -8,14 +8,15 @@ description: |-
 type: qory.software
 stack: software
 process:
-  schema: qory.process/v1
+  schema: qory.process/v2
   machine: default
+  chain_limit: 5
   tracks:
     - id: standard
       name: Standard
       description: >-
         Shape writes a spec and acceptance criteria. Build then plans, tests and reviews
-        the change in up to 3 rounds.
+        the change.
     - id: fast-track
       name: Fast track
       description: >-
@@ -23,169 +24,268 @@ process:
         borders, corner radius or shadows) that keeps what the product does. The work item
         skips Shape and Verify's run. One session makes the change, and one short review
         reads it.
-  stages:
-    - id: st_r79kph11eg
-      name: Explore
-      description: >-
-        Agents read the ticket and its comments, read the destinations that the ticket
-        concerns, and write questions for members about what the ticket leaves open. The
-        stage ends with a proposal: the general direction for solving the ticket and the
-        destinations it changes.
-      inputs: []
-      sequence:
-        - workflow: explore-a-ticket
-      outputs:
-        - type: proposal
-          required: true
-      gate: {kind: person, approvers: members, tracks: [standard, fast-track]}
-    - id: st_p9w5cvh311
-      name: Shape
-      description: >-
-        Agents turn the ticket and the proposal into a spec of the rules that change, and
-        into acceptance criteria: at most seven statements of when the work is done. Where
-        the change needs them, agents record technical decisions, draw mockups of changed
-        screens, and write demo scenarios for what a person sees. The stage ends with a spec
-        and acceptance criteria, plus any of those.
-      inputs:
-        - type: proposal
-          required: false
-      sequence:
-        - workflow: shape-a-ticket
-      outputs:
-        - type: spec
-          required: true
-        - type: acceptance-criteria
-          required: true
-        - type: decision-record
-          required: false
-        - type: mockup
-          required: false
-        - type: demo-scenarios
-          required: false
-      gate: {kind: person, approvers: members}
-      unless: {track: fast-track}
-    - id: st_6ns22c4pav
-      name: Build
-      description: >-
-        Agents plan the change and write acceptance checks that fail on the code as it is.
-        Then they change the code and review it, in at most 3 rounds. Before each review,
-        the full test suite runs. The stage ends with a draft at the destination you connect
-        and a build report. Qory Apiary then records the stage's approval with no member
-        after a clean review, or with the member who accepts an escalation. On the Fast
-        track, one session makes the change and one short review reads it, in at most 2
-        rounds.
-      shared_run: true
-      inputs:
-        - type: proposal
-          required: true
-        - type: spec
-          required: true
+  processes:
+    - id: pr_7whv0xsbsg
+      name: Deliver
+      start: {take_in: true}
+      start_stage:
+        picked_by: pr_sh3kxwa7kb
+        from: [st_p9w5cvh311, st_6ns22c4pav, st_m1mqbeywdg]
+        default: st_m1mqbeywdg
+      stages:
+        - id: st_r79kph11eg
+          name: Explore
+          description: >-
+            Agents read the ticket and its comments, read the destinations that the ticket
+            concerns, and write questions for members about what the ticket leaves open. The
+            stage ends with a proposal: the general direction for solving the ticket and the
+            destinations it changes.
+          inputs: []
+          sequence:
+            - loop:
+                rounds: 2
+                body:
+                  - workflow: analyze-request
+          outputs:
+            - type: proposal
+              required: true
+          gate: {kind: person, approvers: members, tracks: [standard, fast-track]}
+        - id: st_p9w5cvh311
+          name: Shape
+          description: >-
+            Agents turn the ticket and the proposal into a spec of the rules that change,
+            and into acceptance criteria: at most seven statements of when the work is done.
+            Where the change needs them, agents record technical decisions, draw mockups of
+            changed screens, and write demo scenarios for what a person sees. The stage ends
+            with a spec and acceptance criteria, plus any of those.
+          inputs:
+            - type: proposal
+              required: false
+          sequence:
+            - workflow: write-specification
+          outputs:
+            - type: spec
+              required: true
+            - type: acceptance-criteria
+              required: true
+            - type: decision-record
+              required: false
+            - type: mockup
+              required: false
+            - type: demo-scenarios
+              required: false
+          gate: {kind: person, approvers: members}
           unless: {track: fast-track}
-        - type: acceptance-criteria
-          required: true
-          unless: {track: fast-track}
-        - type: demo-scenarios
-          required: false
-      sequence:
-        - loop:
-            rounds: 1
-            body:
-              - workflow: triage-review
-                when: {feedback: new}
-          unless: {track: fast-track}
-        - workflow: plan-the-build
-          unless: {track: fast-track}
-        - workflow: write-acceptance-checks
-          unless: {track: fast-track}
-        - loop:
-            rounds: 3
-            body:
-              - workflow: implement-changes
-              - workflow: review-changes
-          unless: {track: fast-track}
-        - loop:
-            rounds: 2
-            body:
-              - workflow: make-a-small-change
-              - workflow: review-a-small-change
-          when: {track: fast-track}
-      outputs:
-        - type: pull-request
-          required: true
-        - type: questions
-          required: false
-        - type: build-report
-          required: true
-        - type: build-plan
-          required: false
-        - type: acceptance-lock
-          required: false
-        - type: build-ledger
-          required: false
-        - type: demo-script
-          required: false
-        - type: feedback
-          required: false
-      gate: {kind: none}
-    - id: st_m1mqbeywdg
-      name: Verify
-      description: >-
-        Agents record each demo scenario as a demo video or pictures on the approved commit.
-        They run the acceptance checks from Build, which only a member can change. Then they
-        mark each acceptance criterion Met or Not met. If a criterion is not met, or a demo
-        fails in the app's setup, the work item returns to Build, at most 2 times for each
-        reason. The stage changes no code. It ends with the verification and the recorded
-        demos. On the Fast track, no agent runs here: you check the draft and approve it.
-      shared_run: true
-      inputs:
-        - type: pull-request
-          required: true
-        - type: spec
-          required: true
-          unless: {track: fast-track}
-        - type: acceptance-criteria
-          required: true
-          unless: {track: fast-track}
-        - type: acceptance-lock
-          required: false
-        - type: build-ledger
-          required: false
-        - type: build-plan
-          required: false
-        - type: demo-scenarios
-          required: false
-        - type: demo-script
-          required: false
-      sequence:
-        - workflow: capture-demos
-          return: {stage: st_6ns22c4pav, limit: 2}
-          when: {input: demo-scenarios}
-        - workflow: verify-a-ticket
-          return: {stage: st_6ns22c4pav, limit: 2}
-          unless: {track: fast-track}
-      outputs:
-        - type: verification
-          required: true
-          unless: {track: fast-track}
-        - type: demo-evidence
-          required: false
-        - type: demo-video
-          required: false
-        - type: screenshot
-          required: false
-        - type: walkthrough
-          required: false
-      gate: {kind: person, approvers: members}
-    - id: st_k9kpv17xmy
-      name: Release
-      description: >-
-        Build sends the change to the destination you connect, as a draft in each
-        repository. A member reviews each draft there and merges it. The stage ends when
-        the destination has the change for each repository.
-      inputs: []
-      sequence: []
-      outputs: []
-      gate: {kind: person, approvers: members}
+        - id: st_6ns22c4pav
+          name: Build
+          description: >-
+            Agents plan, make and review the change. It is sent as work in progress.
+          shared_run: true
+          inputs:
+            - type: proposal
+              required: true
+            - type: spec
+              required: true
+              unless: {track: fast-track}
+            - type: acceptance-criteria
+              required: true
+              unless: {track: fast-track}
+            - type: demo-scenarios
+              required: false
+          sequence:
+            - loop:
+                rounds: 2
+                body:
+                  - workflow: plan-implementation
+              unless: {track: fast-track}
+            - loop:
+                rounds: 2
+                body:
+                  - workflow: write-acceptance-checks
+                    return: {stage: st_6ns22c4pav, limit: 2}
+              unless: {track: fast-track}
+            - loop:
+                rounds: 2
+                body:
+                  - workflow: implement-plan
+                  - workflow: review-implementation
+                    return: {stage: st_6ns22c4pav, limit: 2}
+              unless: {track: fast-track}
+            - loop:
+                rounds: 2
+                body:
+                  - workflow: implement-fast-track
+                  - workflow: review-fast-track
+              when: {track: fast-track}
+          outputs:
+            - type: pull-request
+              required: true
+            - type: questions
+              required: false
+            - type: build-report
+              required: true
+            - type: build-plan
+              required: false
+            - type: acceptance-lock
+              required: false
+            - type: build-ledger
+              required: false
+            - type: demo-script
+              required: false
+            - type: screenshot
+              required: false
+            - type: feedback
+              required: false
+          gate: {kind: none}
+        - id: st_m1mqbeywdg
+          name: Verify
+          description: >-
+            Agents record each demo scenario as a demo video or pictures on the approved
+            commit. They run the acceptance checks from Build. Then they mark each
+            acceptance criterion Met or Not met. If a criterion is not met, or a demo fails
+            in the app's setup, the work item returns to Build, at most 2 times for each
+            reason. The stage changes no code. It ends with the verification and the
+            recorded demos. On the Fast track, no agent runs here: you check and approve the
+            change.
+          shared_run: true
+          inputs:
+            - type: pull-request
+              required: true
+            - type: spec
+              required: true
+              unless: {track: fast-track}
+            - type: acceptance-criteria
+              required: true
+              unless: {track: fast-track}
+            - type: acceptance-lock
+              required: false
+            - type: build-ledger
+              required: false
+            - type: build-plan
+              required: false
+            - type: demo-scenarios
+              required: false
+            - type: demo-script
+              required: false
+          sequence:
+            - workflow: record-demos
+              return: {stage: st_6ns22c4pav, limit: 2}
+              when: {input: demo-scenarios}
+            - workflow: verify-implementation
+              unless: {track: fast-track}
+            - workflow: review-verification
+              return: {stage: st_6ns22c4pav, limit: 2}
+              unless: {track: fast-track}
+          outputs:
+            - type: verification
+              required: true
+              unless: {track: fast-track}
+            - type: demo-evidence
+              required: false
+            - type: demo-video
+              required: false
+            - type: screenshot
+              required: false
+            - type: walkthrough
+              required: false
+          gate: {kind: person, approvers: members}
+        - id: st_k9kpv17xmy
+          name: Release
+          description: >-
+            The change is handed over for review.
+          hands_over: true
+          inputs: []
+          sequence: []
+          outputs: []
+          gate: {kind: person, approvers: members}
+    - id: pr_8htn51amwd
+      name: Resolve conflicts
+      start: {event: change.conflicted, member: true}
+      round_limit: 2
+      stages:
+        - id: st_7j81k6kkdz
+          name: Resolve conflicts
+          shared_run: true
+          inputs:
+            - type: proposal
+              required: false
+            - type: acceptance-criteria
+              required: false
+            - type: build-plan
+              required: false
+            - type: acceptance-lock
+              required: false
+          sequence:
+            - workflow: resolve-conflicts
+          outputs:
+            - type: questions
+              required: false
+          gate: {kind: none}
+    - id: pr_sh3kxwa7kb
+      name: Analyze feedback
+      start:
+        feedback: new
+        member: true
+        when: {stage_reached: {process: pr_7whv0xsbsg, stage: st_6ns22c4pav}}
+      round_limit: 2
+      stages:
+        - id: st_zr4p98sye1
+          name: Analyze feedback
+          shared_run: true
+          inputs:
+            - type: proposal
+              required: false
+            - type: spec
+              required: false
+            - type: acceptance-criteria
+              required: false
+            - type: demo-scenarios
+              required: false
+          sequence:
+            - workflow: analyze-feedback
+          outputs:
+            - type: feedback
+              required: false
+            - type: questions
+              required: false
+            - type: build-ledger
+              required: false
+          gate: {kind: none}
+      then:
+        changes-requested: {process: pr_7whv0xsbsg, stage: st_6ns22c4pav}
+    - id: pr_1s52kpm3y1
+      name: Fix failed checks
+      start: {event: change.checks_failed, member: true}
+      round_limit: 2
+      stages:
+        - id: st_dv07zvw92x
+          name: Fix failed checks
+          shared_run: true
+          inputs:
+            - type: proposal
+              required: false
+            - type: acceptance-criteria
+              required: false
+            - type: build-plan
+              required: false
+            - type: acceptance-lock
+              required: false
+          sequence:
+            - workflow: fix-failed-checks
+          outputs:
+            - type: questions
+              required: false
+          gate: {kind: none}
+    - id: pr_mk63qn1fdz
+      name: Update from base
+      start: {event: change.out_of_date}
+      round_limit: 2
+      access: write
+      stages:
+        - id: st_2p9202s6j9
+          name: Update from base
+          sequence: []
+          gate: {kind: none}
 artifact_types:
   - name: acceptance-criteria
   - name: verification
@@ -225,8 +325,7 @@ artifact_types:
           "base",
           "branch",
           "base_branch",
-          "steps",
-          "draft"
+          "steps"
         ],
         "additionalProperties": false,
         "properties": {
@@ -317,14 +416,14 @@ artifact_types:
                   "$ref": "#/$defs/line",
                   "minLength": 1,
                   "maxLength": 128
+                },
+                "folder": {
+                  "description": "The name of the folder of the run whose checkout has the commit, a change request in qory.change_requests; left out for the working folder.",
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
                 }
               }
             }
-          },
-          "draft": {
-            "title": "Draft",
-            "type": "boolean",
-            "const": true
           }
         },
         "$defs": {
@@ -371,6 +470,7 @@ artifact_types:
     base_view: document
     size_limit: 1048576
     max_files: 1
+    audience: agents
   - name: build-report
     base_view: document
     size_limit: 1048576
@@ -379,6 +479,7 @@ artifact_types:
     base_view: structured
     size_limit: 1048576
     max_files: 1
+    audience: agents
     withdrawable: false
     # The same JSON Schema is in running-a-software-workflow/schemas/build-ledger.schema.json.
     json_schema:
@@ -395,14 +496,12 @@ artifact_types:
         "properties": {
           "steps": {
             "type": "array",
-            "maxItems": 100,
             "items": {
               "$ref": "#/$defs/step"
             }
           },
           "escalations": {
             "type": "array",
-            "maxItems": 20,
             "items": {
               "$ref": "#/$defs/escalation"
             }
@@ -469,6 +568,32 @@ artifact_types:
                   "failed"
                 ]
               },
+              "folder": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+              },
+              "folder_bases": {
+                "description": "A step of the fast track with no folder: each other folder of the run where it committed, with the commit where it began there.",
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "folder",
+                    "base"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "folder": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                    },
+                    "base": {
+                      "$ref": "#/$defs/commit"
+                    }
+                  }
+                }
+              },
               "base": {
                 "$ref": "#/$defs/commit"
               },
@@ -477,6 +602,16 @@ artifact_types:
               },
               "script_sha256": {
                 "$ref": "#/$defs/sha256"
+              },
+              "severity": {
+                "enum": [
+                  "blocking",
+                  "non-blocking"
+                ]
+              },
+              "last_point": {
+                "type": "string",
+                "pattern": "^p[1-9][0-9]{0,2}$"
               },
               "notes": {
                 "type": "array",
@@ -494,14 +629,12 @@ artifact_types:
               },
               "attempts": {
                 "type": "array",
-                "maxItems": 3,
                 "items": {
                   "$ref": "#/$defs/attempt"
                 }
               },
               "pushed": {
                 "type": "array",
-                "maxItems": 4,
                 "items": {
                   "$ref": "#/$defs/version"
                 }
@@ -509,6 +642,19 @@ artifact_types:
               "report": {
                 "type": "string",
                 "maxLength": 8192
+              },
+              "lock": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "already_met": {
+                "type": "array",
+                "maxItems": 512,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^ac-[1-9][0-9]*$"
+                }
               },
               "reply": {
                 "type": "object",
@@ -533,8 +679,7 @@ artifact_types:
               },
               "replays": {
                 "type": "integer",
-                "minimum": 0,
-                "maximum": 100
+                "minimum": 0
               },
               "started_at": {
                 "$ref": "#/$defs/time"
@@ -625,7 +770,6 @@ artifact_types:
                 "enum": [
                   "short-path",
                   "plan-limit",
-                  "ledger-full",
                   "check-judged-wrong",
                   "findings-open",
                   "preflight",
@@ -693,6 +837,7 @@ artifact_types:
     base_view: structured
     size_limit: 1048576
     max_files: 1
+    audience: agents
     withdrawable: false
     # The same JSON Schema is in running-a-software-workflow/schemas/acceptance-lock.schema.json.
     json_schema:
@@ -746,14 +891,34 @@ artifact_types:
               "$ref": "#/$defs/check"
             }
           },
-          "support": {
-            "type": "array",
-            "maxItems": 50,
-            "items": {
-              "$ref": "#/$defs/file"
+          "build_plan": {
+            "type": "object",
+            "required": [
+              "version",
+              "sha256"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "version": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              }
             }
+          },
+          "step_manifest": {
+            "$ref": "#/$defs/step_manifest"
           }
         },
+        "allOf": [
+          {
+            "required": [
+              "step_manifest"
+            ]
+          }
+        ],
         "$defs": {
           "check": {
             "type": "object",
@@ -762,7 +927,24 @@ artifact_types:
               "path",
               "sha256",
               "command",
-              "failed_with"
+              "format"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "failed_with"
+                ]
+              },
+              {
+                "required": [
+                  "not_run"
+                ]
+              },
+              {
+                "required": [
+                  "already_met"
+                ]
+              }
             ],
             "additionalProperties": false,
             "properties": {
@@ -792,34 +974,21 @@ artifact_types:
                 "minLength": 1,
                 "maxLength": 1000
               },
+              "format": {
+                "enum": [
+                  "junit"
+                ]
+              },
               "failed_with": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 255
-              }
-            }
-          },
-          "file": {
-            "type": "object",
-            "required": [
-              "path",
-              "sha256"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "repository": {
-                "type": "string",
-                "maxLength": 200,
-                "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
-                "not": {
-                  "pattern": "(^|/)\\.\\.?(/|$)"
-                }
               },
-              "path": {
-                "$ref": "#/$defs/path"
+              "not_run": {
+                "const": "branch-commits"
               },
-              "sha256": {
-                "$ref": "#/$defs/sha256"
+              "already_met": {
+                "const": true
               }
             }
           },
@@ -848,6 +1017,228 @@ artifact_types:
             "description": "One line of text: no control character, no U+2028 or U+2029, and no Cf character but U+200C and U+200D (emoji joiners).",
             "type": "string",
             "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\u00ad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f]*$"
+          },
+          "step_manifest": {
+            "title": "Step manifest, version 1",
+            "description": "The steps that qory runs in step containers before a workflow's session.",
+            "type": "object",
+            "required": [
+              "steps"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "steps": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/manifest_step"
+                }
+              },
+              "put_back": {
+                "$ref": "#/$defs/manifest_put_back"
+              },
+              "install": {
+                "description": "The commands that install what the steps need, at most one for each repository. Before each step, they run in that step's clone, in the order of the list.",
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "$ref": "#/$defs/manifest_install"
+                }
+              }
+            }
+          },
+          "manifest_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]{1,64}$"
+          },
+          "manifest_repository": {
+            "description": "A repository of the run: the name of a change request folder of the run, as qory.change_requests has it, or the path of a repository on the run's system. A value that is both stops the run.",
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
+            "not": {
+              "pattern": "(^|/)\\.\\.?(/|$)"
+            }
+          },
+          "manifest_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "pattern": "^[^/\\x00-\\x1f\\x7f\\\\][^\\x00-\\x1f\\x7f\\\\]*$",
+            "not": {
+              "anyOf": [
+                {
+                  "pattern": "(^|/)\\.\\.?(/|$)"
+                },
+                {
+                  "pattern": "/$"
+                }
+              ]
+            }
+          },
+          "manifest_commit": {
+            "type": "string",
+            "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          },
+          "manifest_place": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "repository": {
+                "$ref": "#/$defs/manifest_repository"
+              },
+              "path": {
+                "$ref": "#/$defs/manifest_path"
+              }
+            }
+          },
+          "manifest_folder": {
+            "type": "object",
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "repository": {
+                "$ref": "#/$defs/manifest_repository"
+              },
+              "path": {
+                "anyOf": [
+                  {
+                    "const": "."
+                  },
+                  {
+                    "$ref": "#/$defs/manifest_path"
+                  }
+                ]
+              }
+            }
+          },
+          "manifest_step": {
+            "type": "object",
+            "required": [
+              "id",
+              "command",
+              "result_file",
+              "minutes",
+              "read_only"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/manifest_id"
+              },
+              "repository": {
+                "description": "The repository that the command runs in, at its folder in the step's working folder; left out for the run's repository.",
+                "$ref": "#/$defs/manifest_repository"
+              },
+              "command": {
+                "description": "The command, which runs in the repository's folder.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "result_file": {
+                "description": "The file that the command writes its result to, relative to the repository's folder.",
+                "$ref": "#/$defs/manifest_path"
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "read_only": {
+                "type": "array",
+                "maxItems": 1000,
+                "items": {
+                  "$ref": "#/$defs/manifest_place"
+                }
+              }
+            }
+          },
+          "manifest_install": {
+            "description": "One install command, which runs before each step in that step's clone.",
+            "type": "object",
+            "required": [
+              "command",
+              "minutes"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "repository": {
+                "description": "The repository that the command runs in, at its folder in the step's working folder; left out for the run's repository.",
+                "$ref": "#/$defs/manifest_repository"
+              },
+              "command": {
+                "description": "The command, which runs in the repository's folder.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "minutes": {
+                "description": "The most minutes the command runs, from 1 to the run's time limit. This time limit is separate from the step's minutes.",
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "manifest_put_back": {
+            "type": "object",
+            "required": [
+              "base",
+              "folders",
+              "keep",
+              "steps"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "base": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "commit"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "repository": {
+                      "$ref": "#/$defs/manifest_repository"
+                    },
+                    "commit": {
+                      "$ref": "#/$defs/manifest_commit"
+                    }
+                  }
+                }
+              },
+              "folders": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "items": {
+                  "$ref": "#/$defs/manifest_folder"
+                }
+              },
+              "keep": {
+                "type": "array",
+                "maxItems": 1000,
+                "items": {
+                  "$ref": "#/$defs/manifest_place"
+                }
+              },
+              "steps": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/$defs/manifest_id"
+                }
+              }
+            }
           }
         }
       }
@@ -855,6 +1246,7 @@ artifact_types:
     base_view: structured
     size_limit: 1048576
     max_files: 1
+    audience: agents
     # The same JSON Schema is in running-a-software-workflow/schemas/demo-script.schema.json.
     json_schema:
       {
@@ -898,10 +1290,6 @@ artifact_types:
               "version": {
                 "type": "integer",
                 "minimum": 1
-              },
-              "sha256": {
-                "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
               }
             }
           },
@@ -1110,6 +1498,7 @@ artifact_types:
     base_view: structured
     size_limit: 1048576
     max_files: 1
+    audience: agents
     # The same JSON Schema is in running-a-software-workflow/schemas/demo-evidence.schema.json.
     json_schema:
       {
@@ -1427,7 +1816,8 @@ artifact_types:
                 "enum": [
                   "fix",
                   "criterion-change",
-                  "question"
+                  "question",
+                  "outside"
                 ]
               },
               "output": {
@@ -1439,6 +1829,13 @@ artifact_types:
               "item": {
                 "type": "string",
                 "pattern": "^(ac|scenario)-[1-9][0-9]{0,3}$"
+              },
+              "criterion": {
+                "description": "On a fix of the acceptance criteria from a person's comment: add when the point adds the criterion of its item, remove when it removes it. With none, the point changes its words.",
+                "enum": [
+                  "add",
+                  "remove"
+                ]
               },
               "change": {
                 "type": "string",

@@ -34,6 +34,8 @@ defmodule Apiary.Nodes.Node do
   use Gettext, backend: ApiaryWeb.Gettext
   import Ecto.Changeset
 
+  require Logger
+
   alias Apiary.Contract.GatewayUrl
   alias Apiary.Integrations.Description
 
@@ -143,12 +145,31 @@ defmodule Apiary.Nodes.Node do
     # change gets a `change_request` entry in its feed only when the change's kind is in
     # the list (`Apiary.Artifacts.Delivery`).
     field :change_kinds, {:array, :string}
+    # The kinds of work item event that an adapter sends, `event_kinds` in the source role
+    # of its latest start's description, each `%{"kind" => kind, "label" => label}` as the
+    # description has it; `[]` where the description lists none, and on every other node.
+    # Set at each start (`source_role_changeset/2`) and never cast. An adapter's event of
+    # a kind that no item has is refused (`Apiary.Facts.report/2`).
+    field :event_kinds, {:array, :map}, default: []
+    # Whether the key of an item of an adapter's source is unique among all the source's
+    # collections, `keys_unique` in the source role of its latest start's description
+    # (`Apiary.Integrations.Description.keys_unique?/1`); false where the description says
+    # false or nothing, and on every other node (`nodes_keys_unique_check`). Set at each
+    # start (`source_role_changeset/2`) and never cast. Nothing reads it yet.
+    field :keys_unique, :boolean, default: false
     # An adapter's alone (`nodes_applied_titles_check`): the titles of the things it changed
     # for a change request, one for each kind, `applied_titles` in the source role of its
     # latest start's description, as the description has it; nil where the description
     # lists none, and on every other node. Set at each start (`source_role_changeset/2`)
     # and never cast. Nothing shows it yet.
     field :applied_titles, :map
+    # An adapter's alone (`nodes_change_nouns_check`): its words for one change request of a
+    # kind and for many, `change_nouns` in the source role of its latest start's
+    # description, a map from a kind to `%{"one" => one, "other" => other}`, as the
+    # description has it; nil where the description lists none, and on every other node.
+    # Set at each start (`source_role_changeset/2`) and never cast. A page says them for a
+    # work item's change request (`Apiary.Adapters.change_noun/2`).
+    field :change_nouns, :map
     # An adapter's alone (`nodes_collection_noun_check`): its description's source role's
     # words for one collection and for many, both or neither (nil for the default,
     # "collection" and "collections"), beside `items` false too.
@@ -476,11 +497,16 @@ defmodule Apiary.Nodes.Node do
   # collections can have a target (`Apiary.Integrations.Description.targets?/1`), whether
   # its source takes members' comments (`Apiary.Integrations.Description.comments?/1`), the
   # kinds of change request it applies (`Apiary.Integrations.Description.change_kinds/1`,
-  # nil for none) and the titles of what it changed for each kind
-  # (`Apiary.Integrations.Description.applied_titles/1`, nil for none), its words for one
-  # collection and for many, or none, and its line on how to change, at the source,
-  # which collections it reaches, and the names of the
-  # secrets it stores in Qory Apiary
+  # nil for none), the kinds of work item event it sends
+  # (`Apiary.Integrations.Description.event_kinds/1`, `[]` for none), whether its items'
+  # keys are unique among its collections
+  # (`Apiary.Integrations.Description.keys_unique?/1`) and the titles of
+  # what it changed for each kind
+  # (`Apiary.Integrations.Description.applied_titles/1`, nil for none) and its words for
+  # a change request of each kind (`Apiary.Integrations.Description.change_nouns/1`, nil
+  # for none, and only its well-formed entries: `change_nouns/2` below), its words for one
+  # collection and for many, or none, and its line on how to change, at the source, which
+  # collections it reaches, and the names of the secrets it stores in Qory Apiary
   # (`Apiary.Integrations.Description.source_secrets/1`, nil for none), and the apply
   # items of its work credential with the description's exact `egress_hosts`
   # (`Apiary.Integrations.Description.source_apply/1` and `exact_egress_hosts/1`, nil for
@@ -488,13 +514,14 @@ defmodule Apiary.Nodes.Node do
   # and how far its credential reaches
   # (`Apiary.Integrations.Description.credential_scope/1`).
   # A description with no source role gives the defaults: no words, items, no targets, no
-  # comments, no change kinds, no titles, no line, no names, no apply items, no guide and
-  # the scope `:resource`. Database
+  # comments, no change kinds, no event kinds, no unique keys, no titles, no change nouns,
+  # no line, no names, no apply items, no guide and the scope `:resource`. Database
   # checks limit the words and items to the same (`nodes_items_check`,
   # `nodes_collection_noun_check`), and the targets, the comments, the change kinds, the
-  # titles, the line, the names, the apply items and the guide to adapters
-  # (`nodes_targets_check`, `nodes_comments_check`, `nodes_change_kinds_check`,
-  # `nodes_applied_titles_check`, `nodes_source_access_check`,
+  # unique keys (`nodes_keys_unique_check`), the
+  # titles, the change nouns, the line, the names, the apply items and the guide to
+  # adapters (`nodes_targets_check`, `nodes_comments_check`, `nodes_change_kinds_check`,
+  # `nodes_applied_titles_check`, `nodes_change_nouns_check`, `nodes_source_access_check`,
   # `nodes_secret_names_check`, `nodes_source_apply_check`, `nodes_source_guide_check`).
   # `Apiary.Adapters.declare/2` calls it at each start, on
   # the changeset of the declaration, so the latest start's description replaces what an
@@ -522,7 +549,10 @@ defmodule Apiary.Nodes.Node do
       targets: Description.targets?(description),
       comments: Description.comments?(description),
       change_kinds: Description.change_kinds(description),
+      event_kinds: Description.event_kinds(description) || [],
+      keys_unique: Description.keys_unique?(description),
       applied_titles: Description.applied_titles(description),
+      change_nouns: change_nouns(description, get_field(changeset, :name)),
       collection_noun_one: collection_noun && collection_noun.one,
       collection_noun_other: collection_noun && collection_noun.other,
       source_access: Description.access(description),
@@ -536,13 +566,84 @@ defmodule Apiary.Nodes.Node do
     |> check_constraint(:targets, name: :nodes_targets_check)
     |> check_constraint(:comments, name: :nodes_comments_check)
     |> check_constraint(:change_kinds, name: :nodes_change_kinds_check)
+    |> check_constraint(:keys_unique, name: :nodes_keys_unique_check)
     |> check_constraint(:applied_titles, name: :nodes_applied_titles_check)
+    |> check_constraint(:change_nouns, name: :nodes_change_nouns_check)
     |> check_constraint(:secret_names, name: :nodes_secret_names_check)
     |> check_constraint(:collection_noun_one, name: :nodes_collection_noun_check)
     |> check_constraint(:source_access, name: :nodes_source_access_check)
     |> check_constraint(:source_apply, name: :nodes_source_apply_check)
     |> check_constraint(:source_guide, name: :nodes_source_guide_check)
     |> check_constraint(:credential_scope, name: :nodes_credential_scope_check)
+  end
+
+  # The rules of `change_nouns` in the source role (description.schema.json at integrations
+  # 25f0a6aed2): 1 to 16 entries, each key a kind of change request, lower-case letters and
+  # digits in groups joined by single hyphens, 1 to 64 characters, that `change_kinds`
+  # lists, and each value an object with `one` and `other`, each a word of 1 to 32
+  # lower-case letters in words joined by single spaces or hyphens, never "work item" or
+  # "work items".
+  @change_kind ~r/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/
+  @change_noun ~r/\A[a-z]+(?:[ -][a-z]+)*\z/
+  @work_item_noun ~r/\Awork[ -]items?\z/
+  @max_change_nouns 16
+
+  # change_nouns/2 is the well-formed entries of the description's `change_nouns`, each
+  # `%{"one" => one, "other" => other}` and nothing else, by kind; nil for none. The
+  # description's schema and the reader's check of the keys
+  # (`Apiary.Integrations.Description.parse/1`) refuse a malformed `change_nouns` before a
+  # start reaches this guard. The guard stays as a defence for a description that was not
+  # parsed: it drops a malformed value or entry and logs it, and the start goes on.
+  defp change_nouns(description, adapter) do
+    kinds = List.wrap(Description.change_kinds(description))
+
+    case Description.change_nouns(description) do
+      nil ->
+        nil
+
+      %{} = nouns when map_size(nouns) in 1..@max_change_nouns ->
+        {kept, dropped} = Enum.split_with(nouns, &change_noun_entry?(&1, kinds))
+        if dropped != [], do: log_dropped(adapter, Enum.map(dropped, &elem(&1, 0)))
+        if kept == [], do: nil, else: Map.new(kept, &change_noun_entry/1)
+
+      _other ->
+        log_dropped(adapter, :all)
+        nil
+    end
+  end
+
+  defp change_noun_entry?({kind, %{"one" => one, "other" => other}}, kinds) do
+    String.length(kind) <= 64 and Regex.match?(@change_kind, kind) and kind in kinds and
+      change_noun?(one) and change_noun?(other)
+  end
+
+  defp change_noun_entry?(_entry, _kinds), do: false
+
+  defp change_noun?(word) when is_binary(word),
+    do:
+      String.length(word) <= 32 and Regex.match?(@change_noun, word) and
+        not Regex.match?(@work_item_noun, word)
+
+  defp change_noun?(_word), do: false
+
+  defp change_noun_entry({kind, %{"one" => one, "other" => other}}),
+    do: {kind, %{"one" => one, "other" => other}}
+
+  # A line for the instance's operator: what was not stored, as the description's words
+  # are the integration's to fix.
+  defp log_dropped(adapter, :all) do
+    Logger.warning(
+      "Stored no change_nouns for adapter #{inspect(adapter)}: the value is not an object " <>
+        "of 1 to 16 kinds, as the integration contract has it."
+    )
+  end
+
+  defp log_dropped(adapter, kinds) do
+    Logger.warning(
+      "Stored no change_nouns for the kinds #{inspect(kinds, limit: 16, printable_limit: 64)} " <>
+        "of adapter #{inspect(adapter)}: each needs a kind that change_kinds lists and the " <>
+        "words one and other in the integration contract's form."
+    )
   end
 
   @doc false

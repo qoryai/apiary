@@ -213,6 +213,41 @@ defmodule Apiary.Processes.TypeTemplatesTest do
       assert {:error, [%{path: "#/stages/0/gate/approvers", error: :named_approvers}]} =
                TypeTemplates.save(admin, @type_key, %{default() | "stages" => [named | rest]})
 
+      v2 = %{
+        "schema" => "qory.process/v2",
+        "processes" => [
+          %{
+            "id" => "pr_0000000002",
+            "name" => "Fix",
+            "start" => %{"member" => true},
+            "stages" => [
+              %{
+                "id" => "st_00000000f1",
+                "name" => "Fix",
+                "sequence" => [],
+                "gate" => %{"kind" => "none"}
+              }
+            ]
+          },
+          %{
+            "id" => "pr_0000000001",
+            "name" => "Deliver",
+            "start" => %{"take_in" => true},
+            "stages" => [named | rest]
+          }
+        ]
+      }
+
+      assert TypeTemplates.validate(v2) ==
+               {:error,
+                [
+                  %{
+                    path: "#/processes/1/stages/0/gate/approvers",
+                    error: :named_approvers,
+                    detail: nil
+                  }
+                ]}
+
       none = %{explore | "gate" => %{"kind" => "none"}}
 
       assert {:ok, %{number: 2}} =
@@ -223,7 +258,7 @@ defmodule Apiary.Processes.TypeTemplatesTest do
       admin = instance_admin()
 
       assert {:error, errors} =
-               TypeTemplates.save(admin, @type_key, %{default() | "schema" => "qory.process/v2"})
+               TypeTemplates.save(admin, @type_key, %{default() | "schema" => "qory.process/v3"})
 
       assert Enum.any?(errors, &(&1.path == "#/schema" and &1.error == :schema))
 
@@ -390,10 +425,10 @@ defmodule Apiary.Processes.TypeTemplatesTest do
   end
 
   describe "workflows/0 and artifact_types/0" do
-    test "are the Qory harness's workflows and the eleven standard types" do
+    test "are the Qory harness's workflows and the twelve standard types" do
       assert TypeTemplates.workflows() == ["explore-a-ticket"]
       assert TypeTemplates.workflows() == Qory.workflows(Qory.current(), "software")
-      assert length(TypeTemplates.artifact_types()) == 11
+      assert length(TypeTemplates.artifact_types()) == 12
       assert %{name: "review-comments", base_view: :structured} in TypeTemplates.artifact_types()
       assert %{name: "verification", base_view: :structured} in TypeTemplates.artifact_types()
       assert %{name: "proposal", base_view: :document} in TypeTemplates.artifact_types()

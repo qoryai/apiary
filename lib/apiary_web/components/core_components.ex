@@ -1985,8 +1985,9 @@ defmodule ApiaryWeb.CoreComponents do
     assigns =
       assign(
         assigns,
-        :cancel_js,
-        if(is_binary(assigns.cancel), do: JS.patch(assigns.cancel), else: assigns.cancel)
+        sub?: not blank_slot?(assigns.inner_block),
+        cancel_js:
+          if(is_binary(assigns.cancel), do: JS.patch(assigns.cancel), else: assigns.cancel)
       )
 
     ~H"""
@@ -1994,14 +1995,14 @@ defmodule ApiaryWeb.CoreComponents do
       id={@id}
       role="group"
       aria-labelledby={"#{@id}-question"}
-      aria-describedby={@inner_block != [] && "#{@id}-sub"}
+      aria-describedby={@sub? && "#{@id}-sub"}
       class={["q-confirm", @class]}
       phx-window-keydown={@cancel_js}
       phx-key="Escape"
     >
       <div class="q-confirm-what">
         <p id={"#{@id}-question"} class="q-confirm-q"><.rich text={@question} /></p>
-        <p :if={@inner_block != []} id={"#{@id}-sub"} class="q-confirm-sub">
+        <p :if={@sub?} id={"#{@id}-sub"} class="q-confirm-sub">
           {render_slot(@inner_block)}
         </p>
       </div>
@@ -2629,19 +2630,27 @@ defmodule ApiaryWeb.CoreComponents do
   ## Icons
 
   @doc """
-  Renders a [Heroicon](https://heroicons.com).
+  Renders a [Heroicon](https://heroicons.com), or one of the
+  [Lucide](https://lucide.dev) icons in `assets/vendor/lucide/icons/`.
 
   Heroicons come in three styles: outline, solid, and mini. By default the
   outline style is used; solid, mini and micro may be applied by the `-solid`,
-  `-mini` and `-micro` suffix.
+  `-mini` and `-micro` suffix. A Lucide icon is `lucide-<name>`, in one style.
 
       <.icon name="hero-x-mark" />
       <.icon name="hero-arrow-path" class="ml-1 size-3 motion-safe:animate-spin" />
+      <.icon name="lucide-git-merge" />
   """
   attr :name, :string, required: true
   attr :class, :any, default: "size-4"
 
   def icon(%{name: "hero-" <> _} = assigns) do
+    ~H"""
+    <span class={[@name, @class]} />
+    """
+  end
+
+  def icon(%{name: "lucide-" <> _} = assigns) do
     ~H"""
     <span class={[@name, @class]} />
     """

@@ -41,7 +41,7 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
       {:ok, _version} =
         Stages.Artifacts.push_json(
           {:run, run},
-          Repo.get!(WorkItem, run.work_item_id),
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
           "verdict",
           %{
             "verdict" => "escalate",
@@ -137,7 +137,10 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
     |> render_submit()
 
     if has_element?(view, @dialog), do: view |> form(@dialog) |> render_submit()
-    assert %WorkItem{stage_id: "st_aaaaaaaaaa"} = Repo.get!(WorkItem, work_item.id)
+
+    assert %WorkItem{stage_id: "st_aaaaaaaaaa"} =
+             Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+
     assert newest_run(work_item).stage_id == "st_aaaaaaaaaa"
   end
 
@@ -156,7 +159,7 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
     {:ok, taken} =
       Stages.in_version(trial, fn -> Apiary.WorkItems.take_in(ctx.scope, ticket.public_id) end)
 
-    work_item = end_run!(Repo.get!(WorkItem, taken.id), understood_result())
+    work_item = end_run!(Apiary.Stages.at_row(Repo.get!(WorkItem, taken.id)), understood_result())
     confirm = %{"number" => "#{work_item.number}"}
 
     {:ok, theirs, _html} =
@@ -168,12 +171,12 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
     assert render_click(theirs, "confirm", confirm) =~
              "This stage is only in a trial. Ask an owner or an admin."
 
-    assert Repo.get!(WorkItem, work_item.id).stage_id == "st_aaaaaaaaaa"
+    assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).stage_id == "st_aaaaaaaaaa"
 
     {:ok, view, _html} = live(ctx.conn, page(ctx.scope, work_item))
     render_click(view, "confirm", confirm)
     refute has_element?(view, @dialog)
-    assert Repo.get!(WorkItem, work_item.id).stage_id != "st_aaaaaaaaaa"
+    assert Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)).stage_id != "st_aaaaaaaaaa"
   end
 
   test "a trial dropped while its dialog is open starts nothing", ctx do

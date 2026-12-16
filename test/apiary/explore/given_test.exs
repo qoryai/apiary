@@ -12,7 +12,7 @@ defmodule Apiary.Explore.GivenTest do
   alias Apiary.Stages.Notes
   alias Apiary.WorkItems.{Explore, ExploreView, WorkItem}
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp document({_version, document}), do: document
 

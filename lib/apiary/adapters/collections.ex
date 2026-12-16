@@ -13,12 +13,13 @@ defmodule Apiary.Adapters.Collections do
   # bookkeeping (`source_collection_listings`), then makes each collection it names live
   # under the connection, or updates the one live: its `url`, `title`, target, `items`
   # (false when the part has `items: false`, true when it has no `items`),
-  # `environment_ref` and grant (`grant_id`, the live grant of the connection whose ref is
+  # `environment_ref`, `default_ref` and grant (`grant_id`, the live grant of the connection whose ref is
   # the collection's `grant_ref` in the part), and `last_listed_at`, the listing's
   # `started_at`, unless a newer listing had it already; a collection a part leaves out
   # keeps its `items`. A part with a `grant_ref` the connection has no live grant with is
   # refused and changes nothing (`Apiary.Adapters.Grants.live_refs/2`), after the
-  # connection's checks. A collection listed without `environment_ref` has none; one a
+  # connection's checks. A collection listed without `environment_ref` has none, and one
+  # listed without `default_ref` has none known; one a
   # listing leaves out keeps its record and its `environment_ref` as they are, and only a
   # complete listing ends it (below). A ref live under another connection of the adapter,
   # which no listing newer than the part named there, moves to the part's connection once
@@ -151,7 +152,8 @@ defmodule Apiary.Adapters.Collections do
   #      connection; a post of items (`Apiary.Sources.Ingest`) its connection
   #      `FOR NO KEY UPDATE`, so a foreign key check on it does not wait; an assign and a
   #      collection's switch (`set_collection_backlog/4`) their
-  #      connection `FOR SHARE`; a target's Backlog switch (`set_backlog/3`) and a
+  #      connection `FOR SHARE`; a report of change requests (`Apiary.ChangeRequests.Seen`)
+  #      none; a target's Backlog switch (`set_backlog/3`) and a
   #      workspace's unlink (`unlink_workspace/2`) the connections of the collections they
   #      change, `FOR SHARE`, by id;
   #   2. the workspaces, `FOR SHARE`, all in one statement, by id, as a marking
@@ -181,7 +183,8 @@ defmodule Apiary.Adapters.Collections do
   #      the feed's counter (`end_elsewhere/3`); then a transaction that holds what a
   #      part holds makes the new one. A disconnect (`disconnect/2`) holds one row too,
   #      by adapter, connection and ref, and no connection's row, then the feed's
-  #      counter;
+  #      counter. A report of change requests holds one, `FOR SHARE`, then its listing and
+  #      its change requests, and no work item;
   #   4. the targets an assign or a part makes, by workspace, then by adapter and
   #      collection ref, each existing row locked: a part makes them after every
   #      collection it writes, its ends included (`finish_part/3`);
@@ -224,6 +227,8 @@ defmodule Apiary.Adapters.Collections do
   #     `FOR SHARE` (`verdict/3`, from `Apiary.Sources.Ingest`; its look before that lock
   #     only refuses early, and is asked again under it), so an item taken in before the
   #     start's `unlinked` entry goes on, as one taken in before a Backlog is turned off;
+  #     a report of change requests does the same (`verdict_seen/3`, from
+  #     `Apiary.ChangeRequests.Seen`);
   #   * a listing's part does not read it so: the collections a part makes are new rows,
   #     which a start cannot hold, so the part holds the adapter `FOR SHARE` before its
   #     connection, and reads its `items` from that row;
@@ -234,7 +239,7 @@ defmodule Apiary.Adapters.Collections do
 
   import Ecto.Query, warn: false
 
-  alias Apiary.{Access, Adapters, Audit, PublicId, Repo}
+  alias Apiary.{Access, Adapters, Audit, ChangeRequests, PublicId, Repo}
   alias Apiary.Accounts.Scope
 
   alias Apiary.Adapters.{
@@ -669,6 +674,7 @@ defmodule Apiary.Adapters.Collections do
           # collection has items.
           items: Map.get(collection, :items, true),
           environment_ref: Map.get(collection, :environment_ref),
+          default_ref: Map.get(collection, :default_ref),
           grant_id: grant_id,
           last_listed_at: started_at,
           inserted_at: now,
@@ -698,6 +704,7 @@ defmodule Apiary.Adapters.Collections do
             target_path: fragment("EXCLUDED.target_path"),
             items: fragment("EXCLUDED.items"),
             environment_ref: fragment("EXCLUDED.environment_ref"),
+            default_ref: fragment("EXCLUDED.default_ref"),
             grant_id: fragment("EXCLUDED.grant_id"),
             last_listed_at: fragment("EXCLUDED.last_listed_at"),
             updated_at: fragment("EXCLUDED.updated_at")
@@ -1039,22 +1046,48 @@ defmodule Apiary.Adapters.Collections do
     end
   end
 
-  defp judge(_key_scope, nil, _action), do: {:error, :not_linked}
+  defp judge(key_scope, collection, action, reached? \\ &Collection.linked?/1)
 
-  defp judge(_key_scope, %Collection{ended_at: %DateTime{}} = collection, _action) do
+  defp judge(_key_scope, nil, _action, _reached?), do: {:error, :not_linked}
+
+  defp judge(_key_scope, %Collection{ended_at: %DateTime{}} = collection, _action, _reached?) do
     if collection.ended_reason == :connection_ended,
       do: {:error, :ended},
       else: {:error, :not_linked}
   end
 
-  defp judge(key_scope, %Collection{} = collection, action) do
+  defp judge(key_scope, %Collection{} = collection, action, reached?) do
     collection = Repo.preload(collection, [:adapter, connection: :organisation])
 
     with {:ok, scope} <- Connections.in_use(key_scope, collection.connection, action) do
-      if Collection.linked?(collection),
+      if reached?.(collection),
         do: {:ok, collection, scope},
         else: {:error, :not_linked}
     end
+  end
+
+  @doc false
+  # resolve_seen/3 is `resolve/3`, and verdict_seen/3 the `verdict/3` of the collection
+  # that it found, once held, for a report of change requests: in place of a linked
+  # collection, one that a workspace has, as it is linked to it or is the collection of
+  # one of its targets (`Apiary.ChangeRequests.workspaces_of/1`).
+  @spec resolve_seen(Scope.t() | nil, term, Access.action()) ::
+          {:ok, Collection.t(), Scope.t()} | {:error, refusal}
+  def resolve_seen(key_scope, collection_ref, action) do
+    with {:ok, adapter_id} <- Connections.key_rights(key_scope, action) do
+      judge(key_scope, lookup(adapter_id, collection_ref), action, &had?/1)
+    end
+  end
+
+  @doc false
+  @spec verdict_seen(Scope.t() | nil, Collection.t() | nil, Access.action()) ::
+          {:ok, Collection.t(), Scope.t()} | {:error, refusal}
+  def verdict_seen(key_scope, collection, action),
+    do: judge(key_scope, collection, action, &had?/1)
+
+  defp had?(%Collection{external_ref: ref} = collection) do
+    place = collection |> Map.take([:organisation_id, :adapter_id]) |> Map.put(:collection, ref)
+    ChangeRequests.workspaces_of(place) != []
   end
 
   @doc false

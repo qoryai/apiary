@@ -26,11 +26,16 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
 
   @moduletag needs: [:workflow_model, :factory, :secrets]
 
+  @plan "st_2qk8vcr5td"
   @build "st_6ns22c4pav"
   @verify "st_m1mqbeywdg"
   @vendored Path.expand("../../../fixtures/contract", __DIR__)
   @run_fixtures Path.join(@vendored, "run/v1/fixtures")
   @base "https://qory.dev/contracts/"
+  @folder "r-1001-34-5d41402a"
+  @old String.duplicate("a", 40)
+  @new String.duplicate("b", 40)
+  @newer String.duplicate("c", 40)
 
   setup {Apiary.DataCase, :without_registry}
 
@@ -120,11 +125,22 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
   # handed over and claimed as a claim keeps it (`Apiary.Stages.claim_sessions!/3`), with
   # the models of its later sessions and the run's keys as the claim forms them
   # (`Apiary.Dispatches.RunSettings.build/2`).
-  defp shared!(ctx, stages) do
+  #
+  # With `change_request?`, the work item has a change request and the run is no run of
+  # Explore, so its documents have `shared_run` true at a stage without `shared_run`, and
+  # the claim keeps its one entry with the model of the documents' `run_settings`.
+  defp shared!(ctx, stages, change_request? \\ false) do
     document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
     {:ok, _version} = Processes.save(ctx.scope, ctx.scope.workspace, document)
     work_item = taken_in_fixture(ctx.scope)
     run = Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item.id)
+
+    if change_request? do
+      Apiary.DeliveryFixtures.change_request_fixture(work_item)
+
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id), set: [explore: false])
+    end
 
     # The run record written when the run was queued, which a claim registers, gives way
     # to the gateway's run.
@@ -143,9 +159,11 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
     # The models of the later sessions, as a claim of the run forms them.
     {:ok, built} = run |> RunSettings.hold() |> RunSettings.build()
 
+    first = if change_request?, do: %{"model_choice" => built.stored}
+
     {:ok, :ok} =
       Repo.transact(fn ->
-        {:ok, Stages.claim_sessions!(run, %{}, Map.get(built, :sessions, %{}))}
+        {:ok, Stages.claim_sessions!(run, %{}, Map.get(built, :sessions, %{}), first)}
       end)
 
     # The run's key rows, as the claim stores them, in place of those of the gateway's run.
@@ -175,6 +193,92 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
     )
   end
 
+  # The run contract's fixtures of the pattern.
+  defp request_fixtures(pattern), do: @run_fixtures |> Path.join(pattern) |> Path.wildcard()
+
+  # The run as one that a member named a change request of `collection` for, by default
+  # its target's, with the base `base` stored for the working folder on the run's target
+  # and for the change request's folder, `folder`, on its collection's target, and the
+  # base `base` stored for the folder `@folder`, which the run does not list.
+  defp named_with_bases!(ctx, base, collection \\ nil) do
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+    target = WorkItem.target(work_item)
+    collection = collection || target.collection_external_ref
+
+    other =
+      if collection == target.collection_external_ref,
+        do: target,
+        else: %{target | collection_external_ref: collection, path: "acme/" <> collection}
+
+    seen =
+      Apiary.DeliveryFixtures.seen_change_request_fixture(work_item.organisation_id,
+        collection: collection,
+        adapter_id: work_item.adapter_id
+      )
+
+    {1, _rows} =
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^ctx.dispatch_run.id),
+        set: [named_change_request_id: seen.id]
+      )
+
+    # The run's documents, as its claim stored them, list it.
+    run = Repo.get_by!(Run, dispatch_run_id: ctx.dispatch_run.id)
+    listed = [%{"collection" => collection, "ref" => seen.external_ref, "why" => "named"}]
+
+    documents =
+      (run.run_documents || "{}") |> Jason.decode!() |> Map.put("change_requests", listed)
+
+    {1, _rows} =
+      Repo.update_all(from(r in Run, where: r.id == ^run.id),
+        set: [run_documents: Jason.encode!(documents)]
+      )
+
+    :ok =
+      Apiary.Runs.Target.insert_new(
+        work_item.organisation_id,
+        work_item.workspace_id,
+        [
+          target,
+          other
+        ]
+        |> Enum.uniq()
+      )
+
+    target_id = Apiary.Runs.Target.dispatched_id(work_item.workspace_id, ctx.dispatch_run.id)
+
+    other_id =
+      Repo.one!(from t in Apiary.Runs.Target.by_key(work_item.workspace_id, other), select: t.id)
+
+    folder =
+      Apiary.Runs.RunCredentials.folder_name(%{collection: collection, ref: seen.external_ref})
+
+    {:ok, _posted} =
+      Apiary.Findings.post(
+        work_item,
+        %{run_id: ctx.gateway_run.id, dispatch_run_id: ctx.dispatch_run.id},
+        %{
+          bases: [
+            %{target_id: target_id, name: ".", base: base},
+            %{target_id: other_id, name: folder, base: base},
+            %{target_id: target_id, name: @folder, base: base}
+          ],
+          events: []
+        }
+      )
+
+    Map.merge(ctx, %{folder: folder, target_id: target_id, other_id: other_id})
+  end
+
+  # The stored bases of the work item, `{target id, name}` by base.
+  defp stored_bases(ctx) do
+    Repo.all(
+      from b in Apiary.Findings.Base,
+        where: b.work_item_id == ^ctx.work_item.id,
+        select: {{b.target_id, b.name}, b.base}
+    )
+    |> Map.new()
+  end
+
   # The run's events start session 1, as those of a run that asks for the session after
   # it do. A request that ends the run stores no report of the session, so only this
   # event says that the session ran.
@@ -194,7 +298,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, ctx.dispatch_run},
-        Repo.get!(WorkItem, ctx.work_item.id),
+        Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)),
         "verdict",
         %{"verdict" => verdict},
         stage_id: ctx.dispatch_run.stage_id
@@ -212,7 +316,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
           select: {s.sequence, s.forager_session, s.workflow, s.response}
       )
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   defp comment!(work_item, n, body) do
     at = DateTime.add(DateTime.utc_now(:second), n, :second)
@@ -378,10 +482,11 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
 
     test "reads every member the request's schema defines, and no other" do
       schema = Path.join(@run_fixtures, "../next-session-request.schema.json")
+      defined = Apiary.MustUnderstandPointers.schema(schema)
 
       assert Apiary.MustUnderstandPointers.reads(
                ApiaryWeb.Contract.RunApi.Body.next_session_reads()
-             ) == Apiary.MustUnderstandPointers.schema(schema)
+             ) == defined
     end
 
     test "checks a run the stage runner did not queue before the body: 404 for a long body",
@@ -401,10 +506,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
          ctx do
       stored = sessions(ctx)
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [stage_state: :escalated]
-        )
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id, stage_state: :escalated)
 
       for body <- ["not json", ended(1, "paused"), ended(1)] do
         assert json_response(request(ctx, body), 409) == %{
@@ -649,12 +751,12 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
 
     test "the vendored request fixtures: each valid and closed one is read, each invalid one is 400",
          ctx do
-      valid = Path.wildcard(Path.join(@run_fixtures, "next-session-request/*.json"))
-      invalid = Path.wildcard(Path.join(@run_fixtures, "invalid/next-session-request-*.json"))
-      closed = Path.wildcard(Path.join(@run_fixtures, "closed/next-session-request-*.json"))
-      assert length(valid) == 13
-      assert length(invalid) == 20
-      assert length(closed) == 3
+      valid = request_fixtures("next-session-request/*.json")
+      invalid = request_fixtures("invalid/next-session-request-*.json")
+      closed = request_fixtures("closed/next-session-request-*.json")
+      assert length(valid) == 16
+      assert length(invalid) == 33
+      assert length(closed) == 4
 
       for file <- valid ++ closed do
         assert {:ok, _report} = ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(file)),
@@ -673,7 +775,10 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
         assert ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(file)) ==
                  ApiaryWeb.Contract.RunApi.Body.next_session(
                    Jason.encode!(
-                     Map.take(document, ~w(session state reason draft_version base base_version))
+                     Map.take(
+                       document,
+                       ~w(session state reason draft_version base base_version change_requests)
+                     )
                    )
                  ),
                file
@@ -685,6 +790,19 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
         "base-rebased" => "base",
         "base-version-empty" => "base_version",
         "cancelled-without-reason" => "reason",
+        "change-requests-17-entries" => "change_requests",
+        "change-requests-base-rebased" => "change_requests[0].base",
+        "change-requests-base-version-empty" => "change_requests[0].base_version",
+        "change-requests-draft-version-line-feed" => "change_requests[0].draft_version",
+        "change-requests-empty" => "change_requests",
+        "change-requests-entry-string" => "change_requests[0]",
+        "change-requests-entry-without-name" => "change_requests[0].name",
+        "change-requests-name-65-characters" => "change_requests[0].name",
+        "change-requests-name-empty" => "change_requests[0].name",
+        "change-requests-name-leading-hyphen" => "change_requests[0].name",
+        "change-requests-name-slash" => "change_requests[0].name",
+        "change-requests-name-upper-case" => "change_requests[0].name",
+        "must-understand-change-requests-names" => "must_understand",
         "draft-version-257-characters" => "draft_version",
         "draft-version-empty" => "draft_version",
         "draft-version-line-feed" => "draft_version",
@@ -705,7 +823,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       }
 
       read =
-        for path <- Path.wildcard(Path.join(@run_fixtures, "invalid/next-session-request-*.json")),
+        for path <- request_fixtures("invalid/next-session-request-*.json"),
             into: %{} do
           name =
             Path.basename(path, ".json") |> String.replace_prefix("next-session-request-", "")
@@ -731,7 +849,8 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                   reason: nil,
                   draft_version: nil,
                   base: nil,
-                  base_version: nil
+                  base_version: nil,
+                  change_requests: []
                 }}
 
       assert read.("next-session-request/before-first-session-merged.json") ==
@@ -742,7 +861,8 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                   reason: nil,
                   draft_version: nil,
                   base: "merged",
-                  base_version: "89abcdef0123456789abcdef0123456789abcdef"
+                  base_version: "89abcdef0123456789abcdef0123456789abcdef",
+                  change_requests: []
                 }}
 
       assert read.("next-session-request/succeeded-conflicted.json") ==
@@ -753,7 +873,8 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                   reason: nil,
                   draft_version: "0123456789abcdef0123456789abcdef01234567",
                   base: "conflicted",
-                  base_version: "89abcdef0123456789abcdef0123456789abcdef"
+                  base_version: "89abcdef0123456789abcdef0123456789abcdef",
+                  change_requests: []
                 }}
 
       # Present, each is checked: null is not absent. 256 characters is the most, counted
@@ -775,6 +896,112 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
           do: assert(match?({:ok, _}, read), member),
           else: assert(read == {:error, :invalid_request, member}, inspect({member, value}))
       end
+    end
+
+    test "the body reader reads the folders of change_requests, and refuses one name twice" do
+      read =
+        &ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(Path.join(@run_fixtures, &1)))
+
+      assert {:ok, %{base: "current", change_requests: [one, two]}} =
+               read.("next-session-request/change-requests-two-folders.json")
+
+      assert one == %{
+               name: "r-1001-34-5d41402a",
+               draft_version: "fedcba9876543210fedcba9876543210fedcba98",
+               base: "merged",
+               base_version: "89abcdef0123456789abcdef0123456789abcdef"
+             }
+
+      assert two == %{
+               name: "r-1001-35-7c6a180b",
+               draft_version: "0123456789abcdef0123456789abcdef01234567",
+               base: nil,
+               base_version: nil
+             }
+
+      twice = %{"name" => "r-1001-34-5d41402a"}
+      body = Map.put(ended(2), "change_requests", [twice, %{"name" => "r-2"}, twice])
+
+      assert ApiaryWeb.Contract.RunApi.Body.next_session(Jason.encode!(body)) ==
+               {:error, :invalid_request, "change_requests[2].name"}
+    end
+
+    test "a named run's change_requests are read with must_understand, and each merge replaces the base of its folder",
+         ctx do
+      ctx = named_with_bases!(ctx, @old, "R_web")
+      :ok = verdict!(ctx, "passed")
+
+      body =
+        Map.merge(ended(1), %{
+          "base" => "merged",
+          "base_version" => @new,
+          "change_requests" => [
+            %{"name" => ctx.folder, "base" => "merged", "base_version" => @newer},
+            %{"name" => @folder, "base" => "merged", "base_version" => @new},
+            %{"name" => "r-1001-35-7c6a180b", "base" => "merged", "base_version" => @new}
+          ],
+          "must_understand" => ["/change_requests", "/change_requests/0/name"]
+        })
+
+      assert %{"next" => "session", "session" => 2} = json_response(request(ctx, body), 200)
+
+      # The listed change request's base is replaced on its collection's target. A folder
+      # that the run does not list, stored or not, is not.
+      replaced = %{
+        {ctx.target_id, "."} => @new,
+        {ctx.other_id, ctx.folder} => @newer,
+        {ctx.target_id, @folder} => @old
+      }
+
+      assert stored_bases(ctx) == replaced
+
+      # A repeat gets the stored answer and replaces nothing.
+      repeat = put_in(body, ["change_requests", Access.at(0), "base_version"], @old)
+      assert %{"session" => 2} = json_response(request(ctx, repeat), 200)
+      assert stored_bases(ctx) == replaced
+    end
+
+    test "a folder whose base is conflicted, current or has no base_version replaces nothing",
+         ctx do
+      ctx = named_with_bases!(ctx, @old)
+      :ok = verdict!(ctx, "passed")
+
+      body =
+        Map.merge(ended(1), %{
+          "base" => "current",
+          "base_version" => @new,
+          "change_requests" => [
+            %{"name" => ctx.folder, "base" => "conflicted", "base_version" => @new},
+            %{"name" => @folder, "base" => "merged"}
+          ]
+        })
+
+      stored = stored_bases(ctx)
+      assert json_response(request(ctx, body), 200)
+      assert stored_bases(ctx) == stored
+      assert Map.values(stored) == [@old, @old, @old]
+    end
+
+    test "one name twice, or a base_version a base could not store, is 400 and writes nothing",
+         ctx do
+      ctx = named_with_bases!(ctx, @old)
+      stored = sessions(ctx)
+      bases = stored_bases(ctx)
+      merged = %{"name" => ctx.folder, "base" => "merged", "base_version" => @new}
+
+      for {folders, member} <- [
+            {[merged, merged], "change_requests[1].name"},
+            {[%{merged | "base_version" => "main branch"}], "change_requests[0].base_version"}
+          ] do
+        conn = request(ctx, Map.put(ended(1), "change_requests", folders))
+        assert refusal_valid?(conn)
+
+        assert %{"error" => "invalid_request", "names" => [^member]} =
+                 json_response(conn, 400)
+      end
+
+      assert sessions(ctx) == stored
+      assert stored_bases(ctx) == bases
     end
 
     test "a body over 4 KiB is 413 payload_too_large and writes nothing", ctx do
@@ -882,6 +1109,41 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
 
       # The repeat finds the run ended.
       assert %{"error" => "run_ended"} = json_response(request(ctx, ended(1)), 409)
+    end
+  end
+
+  describe "a run of a work item with a change request, at a stage without shared_run" do
+    setup ctx do
+      names = ~w(plan-the-build write-acceptance-checks)
+      shared!(ctx, [stage(@build, "Build", workflows(names))], true)
+    end
+
+    test "gets its documents' session before the first, the end after it, and its repeats",
+         ctx do
+      before =
+        File.read!(Path.join(@run_fixtures, "next-session-request/before-first-session.json"))
+
+      placed = reload(ctx.work_item)
+
+      conn = request(ctx, before)
+      assert signed_answer?(conn)
+      answer = json_response(conn, 200)
+      assert answer_valid?(answer)
+      assert %{"next" => "session", "session" => 1, "workflow" => "plan-the-build"} = answer
+      assert %{"runtime" => _runtime} = answer["model_choice"]
+
+      ended = request(ctx, ended(1))
+      assert signed_answer?(ended)
+      assert json_response(ended, 200) == %{"next" => "end"}
+      assert reload(ctx.work_item) == placed
+
+      # The run's last answer was the end: each answered request still gets its answer,
+      # and any other is refused.
+      assert request(ctx, ended(1)).resp_body == ended.resp_body
+      assert request(ctx, before).resp_body == conn.resp_body
+      assert %{"error" => "run_ended"} = json_response(request(ctx, ended(2)), 409)
+
+      assert [{0, 0, _, %{"next" => "session"}}, {1, 1, "plan-the-build", nil}] = sessions(ctx)
     end
   end
 
@@ -1266,6 +1528,150 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       :ok = verdict!(ctx, "changes-requested")
       assert %{"workflow" => "implement-changes"} = json_response(request(ctx, ended(2)), 200)
       assert %{"workflow" => "implement-changes", "round" => 2} = read.()
+    end
+  end
+
+  describe "a run of a work item in no stage" do
+    setup ctx do
+      stages = [
+        stage(@plan, "Plan", []),
+        stage(@build, "Build", workflows(["implement-changes"]))
+      ]
+
+      document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
+      {:ok, _version} = Processes.save(ctx.scope, ctx.scope.workspace, document)
+
+      # Triage review, a process that picks where the work item starts.
+      version =
+        Apiary.StagesFixtures.starts_fixture(
+          ctx.scope.workspace,
+          [
+            %{
+              "id" => "triage-review",
+              "workflow" => "triage-review",
+              "when" => %{"feedback" => "new"}
+            }
+          ],
+          "triage-review"
+        )
+
+      connection = Apiary.WorkItemsFixtures.ticket_connection_fixture(ctx.scope)
+
+      row =
+        Apiary.DeliveryFixtures.seen_change_request_fixture(ctx.scope.workspace.organisation_id,
+          adapter_id: connection.adapter_id,
+          collection: "R_shop"
+        )
+
+      work_item = Apiary.WorkItemsFixtures.source_work_item_fixture(ctx.scope, row)
+
+      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+        set: [
+          first_instruction: "Keep the price of the sale.",
+          source_comment: "The basket still shows the old price.",
+          source_comment_author: "Avery Example",
+          source_comment_at: ~U[2026-12-01 09:30:00.000000Z]
+        ]
+      )
+
+      {:ok, run} = Repo.transact(fn -> Stages.start_run(work_item.id, 1, version) end)
+      Repo.delete_all(from(r in Run, where: r.dispatch_run_id == ^run.id))
+
+      Repo.update_all(from(r in Run, where: r.id == ^ctx.gateway_run.id),
+        set: [dispatch_run_id: run.id, started_at: DateTime.utc_now()]
+      )
+
+      run = run |> Ecto.Changeset.change(state: :handed_over) |> Repo.update!()
+
+      {:ok, :ok} =
+        Repo.transact(fn ->
+          {:ok, Stages.claim_sessions!(run, %{}, %{}, %{}, %{entries: [], not_kept: %{}})}
+        end)
+
+      %{work_item: work_item, dispatch_run: run}
+    end
+
+    test "gets its one session, which holds the base, then the end", ctx do
+      first = request(ctx, ended(0, nil))
+      assert signed_answer?(first)
+      body = json_response(first, 200)
+      assert answer_valid?(body)
+
+      assert %{
+               "next" => "session",
+               "session" => 1,
+               "workflow" => "triage-review",
+               "base_held" => true,
+               "must_understand" => ["/base_held"]
+             } = body
+
+      assert json_response(request(ctx, ended(0, nil)), 200) == body
+      assert json_response(request(ctx, ended(1)), 200) == %{"next" => "end"}
+      assert refusal_valid?(request(ctx, ended(2)))
+
+      assert %WorkItem{stage_id: nil} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+    end
+
+    test "picks the stage where its work item starts, in a verdict that POST verdict checks",
+         ctx do
+      assert json_response(request(ctx, ended(0, nil)), 200)["session"] == 1
+
+      assert %{"names" => ["stage"], "message" => "Add stage to the verdict: " <> _fix} =
+               json_response(post_verdict(ctx, %{"verdict" => "passed"}), 422)
+
+      plan = %{"id" => @plan, "reason" => "The change is ready to build."}
+
+      assert %{
+               "names" => ["stage"],
+               "message" =>
+                 "Set stage.id to a stage where the work item can start (#{@build}). " <>
+                   "The stage #{@plan} is not one."
+             } ==
+               Map.take(
+                 json_response(post_verdict(ctx, %{"verdict" => "passed", "stage" => plan}), 422),
+                 ["names", "message"]
+               )
+
+      build = %{"id" => @build, "reason" => "The change is ready to build."}
+      assert json_response(post_verdict(ctx, %{"verdict" => "passed", "stage" => build}), 201)
+
+      assert %WorkItem{stage_id: nil} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+
+      assert json_response(request(ctx, ended(1)), 200) == %{"next" => "end"}
+
+      assert %WorkItem{stage_id: @build, start_reason: "The change is ready to build."} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+    end
+
+    defp post_verdict(ctx, verdict) do
+      {key, seed} = ctx.key
+      body = Jason.encode!(verdict)
+
+      build_conn()
+      |> Plug.Conn.assign(:raw_body, body)
+      |> signed_post(key.key_id, seed, body,
+        target: "/v1/runs/#{ctx.gateway_run.node_run_id}/verdict?session=1",
+        content_type: "application/json",
+        delivery: nil
+      )
+    end
+
+    test "reads its work item, with no stage, and what it was taken in with", ctx do
+      {key, seed} = ctx.key
+      target = "/v1/runs/#{ctx.gateway_run.node_run_id}/work-item"
+      body = json_response(signed_get(build_conn(), key.key_id, seed, target), 200)
+      refute Map.has_key?(body, "ticket")
+      assert %{"run" => %{"workflow" => "triage-review"}} = body
+
+      assert [
+               %{"kind" => "comment", "by" => %{"name" => "Avery Example"}},
+               %{"kind" => "take_in", "note" => "Keep the price of the sale."}
+             ] = body["notes"]
+
+      assert body["work_item"]["id"] == ctx.work_item.public_id
+      assert %{"stage" => %{"id" => nil, "state" => nil}, "inputs" => []} = body
     end
   end
 

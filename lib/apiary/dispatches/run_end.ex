@@ -294,7 +294,7 @@ defmodule Apiary.Dispatches.RunEnd do
   # lifetime_minutes/3 is the minutes the machine of a claim of a run of the queue of
   # `step` may live, the claim answer's `max_lifetime_minutes`, for `seconds`, the seconds
   # of the most sessions the run can run, each session's setup, limit and margin
-  # (`Apiary.Stages.session_seconds/3`): the attach window once, then those sessions, at
+  # (`Apiary.Stages.session_seconds/4`): the attach window once, then those sessions, at
   # most the contract's most
   # (`Apiary.Dispatches.DispatchRun.max_machine_lifetime_minutes/0`), and never below the
   # contract's least, 15, as one session takes more than 120. A run with no limits (nil)

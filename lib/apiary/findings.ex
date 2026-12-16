@@ -4,6 +4,13 @@ defmodule Apiary.Findings do
   # The findings of a work item: the problems that its reviews and checks raised about a
   # target, each with its history of events, and the base of each target.
   #
+  # **Bases.** A target has one base for each folder of the runs on it: the working folder
+  # ".", and the folder of each other change request, by its name as qory gives it. A run
+  # writes a base once, through `post/3`; a next-session request that reports a merge
+  # replaces it (`replace_bases/3`). A run reads and replaces the bases of its folders
+  # alone: its working folder's on its target, and those of the change requests that its
+  # documents list (`Apiary.Dispatches.WritableChanges.places/2`).
+  #
   # **Scope.** A finding belongs to one take in of the work item and one target. The
   # findings and the bases of an earlier take in are kept, but no read here lists them, and
   # they gate nothing. A finding's id is `f` and its number (`Apiary.Findings.Finding.id/1`):
@@ -38,9 +45,10 @@ defmodule Apiary.Findings do
 
   use Gettext, backend: ApiaryWeb.Gettext
 
-  import Ecto.Query, only: [from: 2]
+  import Ecto.Query, only: [dynamic: 1, dynamic: 2, from: 2]
 
   alias Apiary.Findings.{Base, Event, Finding}
+  alias Apiary.Processes
   alias Apiary.Repo
   alias Apiary.WorkItems.WorkItem
 
@@ -115,51 +123,64 @@ defmodule Apiary.Findings do
     |> Enum.group_by(& &1.finding_id)
   end
 
-  @doc "The bases of the current take in of `work_item` on the target `target_id`."
-  @spec bases(WorkItem.t(), Ecto.UUID.t() | nil) :: [Base.t()]
-  def bases(%WorkItem{}, nil), do: []
-
-  def bases(%WorkItem{id: id, take_in: take_in}, target_id) do
-    Repo.all(
-      from b in Base,
-        where: b.work_item_id == ^id and b.take_in == ^take_in and b.target_id == ^target_id,
-        preload: [:target]
-    )
+  @doc """
+  The bases of the current take in of `work_item` of the folders `places`, the target id
+  of each folder by its name, "." for the working folder: the base stored for that name
+  on that target. By name, the working folder's first. A base of another name or target
+  is not listed.
+  """
+  @spec bases(WorkItem.t(), %{String.t() => Ecto.UUID.t()}) :: [Base.t()]
+  def bases(%WorkItem{id: id, take_in: take_in}, places) do
+    if places == %{},
+      do: [],
+      else:
+        Repo.all(
+          from b in Base,
+            where: b.work_item_id == ^id and b.take_in == ^take_in,
+            where: ^in_places(places),
+            order_by: b.name,
+            preload: [:target]
+        )
   end
 
   @doc """
-  Replaces the base of the current take in of `work_item` on the target `target_id` with
-  `base`, the base version that a run reports after it merged the base into its work
-  branch (a next-session request with `base` `merged`), inside the caller's transaction,
-  which holds the work item. With no base stored, `base` becomes the base. `:ok`, also
-  for no target.
+  Replaces the stored bases of the current take in of `work_item` of the folders
+  `places`, the target id of each folder by its name, "." for the working folder:
+  `merged` has the new base of each folder by its name. A folder with no stored base gets
+  the new base as its base. A name that `places` does not have, and a folder with this
+  base stored, write nothing. The caller holds the work item's lock
+  (`Apiary.Stages.next_session/2`).
   """
-  @spec replace_base(WorkItem.t(), Ecto.UUID.t() | nil, String.t()) :: :ok
-  def replace_base(%WorkItem{}, nil, _base), do: :ok
-
-  def replace_base(%WorkItem{} = work_item, target_id, base) when is_binary(base) do
-    case Repo.update_all(
-           from(b in Base,
-             where: b.work_item_id == ^work_item.id and b.take_in == ^work_item.take_in,
-             where: b.target_id == ^target_id
-           ),
-           set: [base: base]
-         ) do
-      {0, _rows} ->
-        Repo.insert!(%Base{
+  @spec replace_bases(WorkItem.t(), %{String.t() => Ecto.UUID.t()}, %{
+          String.t() => String.t()
+        }) :: :ok
+  def replace_bases(%WorkItem{} = work_item, places, merged) do
+    for {name, base} <- merged, target_id = places[name], target_id != nil do
+      Repo.insert!(
+        %Base{
           organisation_id: work_item.organisation_id,
           work_item_id: work_item.id,
           take_in: work_item.take_in,
           target_id: target_id,
+          name: name,
           base: base,
           inserted_at: DateTime.utc_now()
-        })
-
-        :ok
-
-      {_count, _rows} ->
-        :ok
+        },
+        on_conflict: from(b in Base, where: b.base != ^base, update: [set: [base: ^base]]),
+        conflict_target: [:work_item_id, :take_in, :target_id, :name],
+        # The same base stored updates no row, which is no error here.
+        allow_stale: true
+      )
     end
+
+    :ok
+  end
+
+  # The bases of the folders `places`: each name on its target.
+  defp in_places(places) do
+    Enum.reduce(places, dynamic(false), fn {name, target_id}, places ->
+      dynamic([b], ^places or (b.name == ^name and b.target_id == ^target_id))
+    end)
   end
 
   @doc """
@@ -361,31 +382,37 @@ defmodule Apiary.Findings do
 
   @doc """
   The message of the run contract's refusal `open_blocking_findings` of a verdict
-  `passed` of the stage `stage` (its name in the contract), whose `count` open blocking
-  findings include `ids`: two lines, the second indented by two spaces.
+  `passed` of the stage `stage_id`, whose name in the process document is `name`, and
+  whose `count` open blocking findings include `ids`: two lines, the second indented by two
+  spaces.
   """
-  @spec verdict_message(String.t(), pos_integer, [String.t()]) :: String.t()
-  def verdict_message(stage, 1, ids),
+  @spec verdict_message(String.t(), String.t(), pos_integer, [String.t()]) :: String.t()
+  def verdict_message(stage_id, name, 1, ids),
     do:
-      "Send changes-requested in place of passed: #{stage} has 1 open blocking finding.\n" <>
-        "  The open blocking finding is #{Enum.join(ids, ", ")}."
+      "Send changes-requested in place of passed: #{stage_id} (#{name}) has 1 open " <>
+        "blocking finding.\n  The open blocking finding is #{Enum.join(ids, ", ")}."
 
-  def verdict_message(stage, count, ids),
+  def verdict_message(stage_id, name, count, ids),
     do:
-      "Send changes-requested in place of passed: #{stage} has #{count} open blocking findings.\n" <>
-        "  The open blocking findings are #{Enum.join(ids, ", ")}."
+      "Send changes-requested in place of passed: #{stage_id} (#{name}) has #{count} open " <>
+        "blocking findings.\n  The open blocking findings are #{Enum.join(ids, ", ")}."
 
   @doc """
-  The name of each stage of a process version's `document` in the run contract, by stage
-  id: the stage's name in lower case, each run of characters other than `a-z` and `0-9`
-  written as one hyphen, at most 64 characters, `Code review` as `code-review`. A stage
-  gets the characters of its id after `st_` in place of that name when its name has no
-  letter or digit, when that name is also another stage's, or when that name equals the
-  characters after `st_` of another stage's id.
+  The name of each stage of a process version's `document` (`Apiary.Processes.stages/1`)
+  as the run API's `stage.slug` has it, by stage id: the stage's name in lower case, each
+  run of characters other than `a-z` and `0-9` written as one hyphen, at most 64
+  characters, `Code review` as `code-review`. A stage gets the characters of its id after
+  `st_` in place of that name when its name has no letter or digit, when that name is also
+  another stage's, or when that name equals the characters after `st_` of another stage's
+  id.
   """
   @spec stage_names(map | nil) :: %{String.t() => String.t()}
-  def stage_names(%{"stages" => stages}) when is_list(stages) do
-    named = for %{"id" => id} = stage <- stages, is_binary(id), do: {id, slug(stage["name"])}
+  def stage_names(document) do
+    named =
+      for %{"id" => id} = stage <- Processes.stages(document),
+          is_binary(id),
+          do: {id, slug(stage["name"])}
+
     counts = Enum.frequencies(for {_id, name} <- named, name, do: name)
     id_names = Enum.frequencies(for {id, _name} <- named, do: id_name(id))
 
@@ -400,9 +427,7 @@ defmodule Apiary.Findings do
     end)
   end
 
-  def stage_names(_document), do: %{}
-
-  @doc "The name of the stage `stage_id` in the run contract, by `stage_names/1`."
+  @doc "The name of the stage `stage_id` as `stage.slug` has it, by `stage_names/1`."
   @spec stage_name(map | nil, String.t()) :: String.t()
   def stage_name(document, stage_id),
     do: Map.get(stage_names(document), stage_id) || id_name(stage_id)
@@ -428,7 +453,7 @@ defmodule Apiary.Findings do
   @doc """
   Writes a run's batch of findings events, under the work item's lock, in one
   transaction: first the bases, then the events in the order given. `run` has the run's
-  `run_id` and `dispatch_run_id`. `batch` has `bases`, `[%{target_id, base}]`, and
+  `run_id` and `dispatch_run_id`. `batch` has `bases`, `[%{target_id, name, base}]`, and
   `events`, each with `kind` (`raise`, `repeat`, `reply_fixed`, `reply_disputed`,
   `close_fixed` or `close_dismissed`), `by`, `version` and `reason`; a raise has `ref`,
   `target_id`, `stage_id`, `source_kind`, `source_name`, `severity`, `place`, `point`,
@@ -450,7 +475,9 @@ defmodule Apiary.Findings do
 
   A batch with a close checks the gate of the work item's stage again, in the same
   transaction (`Apiary.Stages.findings_closed/1`): a stage that waits at a gate `none`
-  and owns no open blocking finding and no open finding that needs approval passes it.
+  and owns no open blocking finding and no open finding that needs approval passes it. A
+  batch of a run of a process that starts besides at take in checks nothing: its closes
+  are recorded, and the stage's next run or a member acts on them.
   Where the store cannot read a file that the check reads or the pass sends,
   `Apiary.Stages.VerdictUnreadable`, `Apiary.Stages.QuestionsUnreadable` (the newest
   questions, whose change records say which versions the pass approves) or
@@ -476,7 +503,7 @@ defmodule Apiary.Findings do
          %{
            created: created,
            open_blocking: open_blocking_counts(held),
-           told: gate_again(held, batch.events)
+           told: gate_again(held, queued, batch.events)
          }}
       else
         {:error, _reason} = error -> error
@@ -494,30 +521,37 @@ defmodule Apiary.Findings do
   end
 
   # The work items to tell once the batch commits: those whose stage passed its gate after
-  # a close in the batch (`Apiary.Stages.findings_closed/1`).
-  defp gate_again(held, events) do
+  # a close in the batch (`Apiary.Stages.findings_closed/1`). A close from a run of a
+  # process that starts besides at take in, or from a run that names a change request,
+  # steps no stage: the stage's next run, or a member, acts on it.
+  defp gate_again(_held, %{list_entry_id: id}, _events) when is_binary(id), do: []
+  defp gate_again(_held, %{named_change_request_id: id}, _events) when is_binary(id), do: []
+
+  defp gate_again(held, _queued, events) do
     if Apiary.Stages.on?() and Enum.any?(events, &(&1.kind in ["close_fixed", "close_dismissed"])),
       do: Apiary.Stages.findings_closed(held.id),
       else: []
   end
 
   defp held(%WorkItem{id: id, workspace_id: workspace_id}) do
-    Repo.one(
-      from w in WorkItem,
-        where: w.id == ^id and w.workspace_id == ^workspace_id,
-        lock: "FOR UPDATE"
+    Apiary.Stages.at_row(
+      Repo.one(
+        from w in WorkItem,
+          where: w.id == ^id and w.workspace_id == ^workspace_id,
+          lock: "FOR UPDATE"
+      )
     )
   end
 
-  # A base is written once for each take in and target; the same base again writes
+  # A base is written once for each take in, target and name; the same base again writes
   # nothing, and another is refused.
   defp write_bases(work_item, bases) do
-    Enum.reduce_while(bases, :ok, fn %{target_id: target_id, base: base}, :ok ->
+    Enum.reduce_while(bases, :ok, fn %{target_id: target_id, name: name, base: base}, :ok ->
       stored =
         Repo.one(
           from b in Base,
             where: b.work_item_id == ^work_item.id and b.take_in == ^work_item.take_in,
-            where: b.target_id == ^target_id,
+            where: b.target_id == ^target_id and b.name == ^name,
             select: b.base
         )
 
@@ -534,6 +568,7 @@ defmodule Apiary.Findings do
             work_item_id: work_item.id,
             take_in: work_item.take_in,
             target_id: target_id,
+            name: name,
             base: base,
             inserted_at: DateTime.utc_now()
           })

@@ -117,12 +117,11 @@ defmodule Apiary.Dispatches.WireTest do
     "time" => "2026-10-15T12:02:00Z",
     "reason" => "The job could not start."
   }
-  # The vendored contracts are at four integrations commits. The explore contract is at
+  # The vendored contracts are at two integrations commits. The explore contract is at
   # 4ad23d9c, which gives a run of the step workflow a subject, in place of the work
-  # item, and a trigger. The provisioner contract is at f00e38ad. The run and
-  # integration contracts are at 25f0a6ae, and so is the run contract's
-  # documents.schema.json in lib/apiary/stacks/, which the harness save reads. The
-  # diagnostics contract is at be004786.
+  # item, and a trigger. The provisioner, run, integration and diagnostics contracts are
+  # at @integrations_ref, and so is the run contract's documents.schema.json in
+  # lib/apiary/stacks/, which the harness save reads.
   # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at f00e38ad
   # require `destinations`, which the claim does not write; copy the explore contract at
   # the run contract's commit when the claim writes the destinations of a run.
@@ -190,16 +189,83 @@ defmodule Apiary.Dispatches.WireTest do
   #   (work-item-events.schema.json), the source role's event_kinds, and handed_over on a
   #   change_request entry.
   # - The run documents and the next-session answer may have base_held, which holds the
-  #   merge of the base into the change request. Qory Apiary does not set it.
+  #   merge of the base into the change request. Qory Apiary sets it in the documents of
+  #   a run that continues a paused session of its stage.
   # - The source role of a description may have change_nouns, the integration's words for
   #   a change request of each of its change_kinds.
+  # At e97975d5 (#115 and #116), where the run contract's files are those at 25f0a6ae:
+  # - A work item event of an adapter may name its change request with change_ref, a
+  #   collection and the adapter's ref of the change there, in place of
+  #   change_request_id with target. The events have four more kinds: change.accepted,
+  #   change.closed, change.handed_over and change.checks_running. Qory Apiary has no
+  #   endpoint for work item events.
+  # - Text only, for a change_request entry: previous.address is the newest address the
+  #   adapter reported for the change request, and an entry with no previous starts a
+  #   new change request.
+  # At ca71b8a8 (#117 and #118):
+  # - A work item event may have the kind ticket.change_linked, with url, the address of a
+  #   change request that the ticket's system links to the work item. Apiary.Facts keeps
+  #   it, and Apiary.ChangeRequests.Matching links the change request by it.
+  # - The source role of a description may have keys_unique. A start stores it, and
+  #   Apiary.ChangeRequests.Matching reads it.
+  # - The integration contract has POST /v1/changes-seen (changes-seen.schema.json), with
+  #   write_path on a change, the rules that link a change request to a work item, and
+  #   the table of key match cases under fixtures/key-match/. Apiary.ChangeRequests.Seen
+  #   keeps the change requests, Apiary.ChangeRequests.Matching applies the rules, and
+  #   Apiary.ChangeRequests.KeyMatchTest runs the cases.
+  # - change.review_commented is also for a change request that no run opened. Apiary.Facts
+  #   keeps the event on the change request that an adapter reported.
+  # - The run documents may have change_requests, the change requests that a run may
+  #   write to, which shared_run and session 0 then also cover. Qory Apiary lists the
+  #   change request that a member named for a run, and the one its work item was taken in
+  #   from (Apiary.Dispatches.WritableChanges).
+  # At 4302104b (#120, #121, #122 and #124):
+  # - A change of changes-seen may have base_ref, the ref that the change request merges
+  #   into, and author_name, created_at, body and body_format, who opened it, when, and its
+  #   text. A change request of the run documents may have base_ref, which Qory Apiary
+  #   writes for a run that names a change request (Apiary.Dispatches.WritableChanges).
+  # - The next-session request may have change_requests, the change requests of the run in
+  #   other folders, and a base of the findings may have name, the change request that it is
+  #   the base of. Qory Apiary reads both: a merge that a next-session request reports
+  #   replaces the stored base of its folder (Apiary.Findings.replace_bases/3).
+  # At 0cf8ca0d (#125):
+  # - A run of a work item at the work stage of its process or a later one has shared_run
+  #   true.
+  # - A run that lists change requests checks them out at any access level, and writes to
+  #   them only with access write.
+  # At ff670b81 (#126):
+  # - A collection of source-collections may have default_ref, the ref that its changes
+  #   merge into by default. Apiary.Adapters.Collection keeps it, and a run never pushes
+  #   to it (Apiary.Dispatches.WritableChanges).
+  # At bebeebd9 (#127):
+  # - A workflow of the run's harness may have name.
+  # At 5a67880f and b7d3ab19, on integrations main (#128 and #129):
+  # - The run documents have process, the process and the stage the run is for, started_by
+  #   with trigger, and write_place, the place that a run of a work item writes. The
+  #   trigger may be event, feedback, process or member.
+  # - A run with access write has shared_run true, as has every run whose change_requests
+  #   lists one, an Explore run included.
+  # - A change request item may have why grouped, with no ref.
+  # - A finding's stage is the stage id, and the refusal open_blocking_findings names the
+  #   stage by its id and its name.
+  # At ac8e168e (#130):
+  # - The examples name the workflows verify-implementation, review-implementation and
+  #   implement-plan, and a finding's actor name is the agent or the workflow of the
+  #   session.
+  # At 4e69d3c9 (#131 and #132):
+  # - The machine log's truncated is also true where the machine adapter's log answer had
+  #   truncated true, and the diagnostics say so too.
+  # - shared_run is set for a run with access write at a stage.
+  # At @integrations_ref (#133):
+  # - Two workflows of the run's harness may have the same name.
+  @integrations_ref "850c9b80e45d084e75cb8a9bb822b8236554e143"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
-          {"provisioner/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
-          {"run/v1", "25f0a6aed2fa6c9766c1d0c28555bc2ae7e2ab52"},
+          {"provisioner/v1", @integrations_ref},
+          {"run/v1", @integrations_ref},
           {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
-          {"diagnostics/v1", "be004786a385edc588d1bb26dd99532eedef9fe1"},
-          {"integration/v1", "25f0a6aed2fa6c9766c1d0c28555bc2ae7e2ab52"}
+          {"diagnostics/v1", @integrations_ref},
+          {"integration/v1", @integrations_ref}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
     end
@@ -228,18 +294,18 @@ defmodule Apiary.Dispatches.WireTest do
     count = &(fixtures |> Path.join(&1) |> Path.wildcard() |> length())
 
     counts = %{
-      "documents" => 47,
-      "next-session-request" => 13,
-      "next-session-answer" => 10,
+      "documents" => 60,
+      "next-session-request" => 16,
+      "next-session-answer" => 11,
       "next-session-refusal" => 9,
       "outcome" => 29,
-      "findings" => 5,
-      "findings-post" => 12,
+      "findings" => 6,
+      "findings-post" => 13,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 260,
-      "closed" => 48,
-      "check" => 11
+      "invalid" => 340,
+      "closed" => 54,
+      "check" => 16
     }
 
     for {dir, n} <- counts, do: assert(count.("#{dir}/*.json") == n, dir)
@@ -265,15 +331,15 @@ defmodule Apiary.Dispatches.WireTest do
     end
   end
 
-  test "the run contract that saves a harness document is the copy at 25f0a6ae" do
+  test "the run contract that saves a harness document is the copy of its commit" do
     lib = Path.expand("../../../lib/apiary/stacks", __DIR__)
 
     assert File.read!(Path.join(lib, ".contract-ref")) ==
-             "25f0a6aed2fa6c9766c1d0c28555bc2ae7e2ab52\n"
+             @integrations_ref <> "\n"
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==
-             "b93cb528fe8ca2d00996121d7680d3d087a0942d965e0e86990b1093d8657ba4"
+             "3a9ffd68eaca7f5aabee654fd2d1b1dd5c8afb8d8ed17c0d4b91bf41d17229a7"
   end
 
   @tag :contract

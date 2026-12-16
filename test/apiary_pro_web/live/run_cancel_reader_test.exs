@@ -29,7 +29,7 @@ defmodule ApiaryProWeb.RunCancelReaderTest do
     %{access_key: key} = enrolled_key_fixture(owner, pool)
     %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(owner, key)
     run = Repo.get!(Run, run.id)
-    work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
     place = "/#{operated.organisation.slug}/#{operated.workspace.slug}"
 
     %{

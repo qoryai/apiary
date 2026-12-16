@@ -16,7 +16,8 @@ defmodule Apiary.Lingo.Domain.Software do
 
   Its workspace type is Qory's `qory.software` (`definition/0`). The type settings of a
   session of a stage's run have `full_suite`, whether the full test suite runs after the
-  session (`type_settings/1`).
+  session (`type_settings/1`). A change request's states show Lucide's git icons
+  (`change_icons/0`).
   """
   # Qory adds the `repositories` label to a run a claim registers, with the `factory` feature.
   @behaviour Apiary.Lingo.Domain
@@ -69,6 +70,19 @@ defmodule Apiary.Lingo.Domain.Software do
   def type_line,
     do: pgettext("workspace type", "For work on code. Each ticket needs a repository.")
 
+  # A pull request's icons; checks failing keeps the general set's x.
+  @impl true
+  def change_icons,
+    do: %{
+      open: "lucide-git-pull-request-draft",
+      handed_over: "lucide-git-pull-request",
+      conflicts: "lucide-git-merge-conflict",
+      failing: "hero-x-mark-micro",
+      behind: "lucide-git-compare-arrows",
+      accepted: "lucide-git-merge",
+      closed: "lucide-git-pull-request-closed"
+    }
+
   @impl true
   def target_required?, do: true
 
@@ -94,6 +108,22 @@ defmodule Apiary.Lingo.Domain.Software do
 
   @impl true
   def pushes?, do: true
+
+  # A run writes the branch `qory/` and the work item's public id, the branch qory wrote
+  # before Qory Apiary set the place, and pushes it as a branch of the repository.
+  @impl true
+  def write_place(subject_id), do: %{kind: "work_branch", ref: "qory/" <> subject_id}
+
+  @impl true
+  def write_paths(ref), do: ["refs/heads/" <> ref]
+
+  # A change request that a run may not push to gets the branch of the run's place, a
+  # dash and the change request's folder name.
+  @impl true
+  def fallback_place(ref, name), do: ref <> "-" <> name
+
+  @impl true
+  def write_place_prefix, do: "qory/"
 
   @impl true
   def target_noun, do: "repository"

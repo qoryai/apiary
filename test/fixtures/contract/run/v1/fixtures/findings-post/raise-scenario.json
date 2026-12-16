@@ -11,7 +11,7 @@
           "path": "acme/shop"
         }
       },
-      "stage": "verify",
+      "stage": "st_4r6x0m2k7p",
       "source": {
         "kind": "scenario",
         "name": "empty-cart"

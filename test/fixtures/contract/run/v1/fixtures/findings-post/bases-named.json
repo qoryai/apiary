@@ -1,0 +1,26 @@
+{
+  "bases": [
+    {
+      "target": {
+        "collection": "R_1001",
+        "address": {
+          "system": "code.example.com",
+          "path": "acme/shop"
+        }
+      },
+      "base": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "target": {
+        "collection": "R_1001",
+        "address": {
+          "system": "code.example.com",
+          "path": "acme/shop"
+        }
+      },
+      "name": "r-1001-34-5d41402a",
+      "base": "fedcba9876543210fedcba9876543210fedcba98"
+    }
+  ],
+  "events": []
+}

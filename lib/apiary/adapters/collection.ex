@@ -11,7 +11,10 @@ defmodule Apiary.Adapters.Collection do
   # `last_listed_at` is the `started_at` of the newest listing that named it.
   # `environment_ref` is the adapter's id of its environment definition, as that listing
   # gave it, compared and stored, never read; nil when that listing named it without one,
-  # so it has none. It is live until `ended_at`, for `ended_reason`, which is final:
+  # so it has none. `default_ref` is the ref that its change requests merge into when
+  # they name no base, such as a repository's default branch, as that listing gave it, nil
+  # when none is known: a run never pushes to a change request whose `write_path` is that
+  # ref (`Apiary.Dispatches.WritableChanges`). It is live until `ended_at`, for `ended_reason`, which is final:
   # `:disconnected`, `:not_listed` (a complete listing left it out) or
   # `:connection_ended`. One collection per adapter and ref is live at a time.
   # `grant_id` is the grant of its connection (`Apiary.Adapters.Grant`) that covers it, as
@@ -62,6 +65,7 @@ defmodule Apiary.Adapters.Collection do
     field :target_system, :string
     field :target_path, :string
     field :environment_ref, :string
+    field :default_ref, :string
     field :last_listed_at, :utc_datetime
     field :ended_at, :utc_datetime_usec
     field :backlog, :boolean, default: true

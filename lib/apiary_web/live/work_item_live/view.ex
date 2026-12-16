@@ -279,6 +279,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
       number: row.number,
       title: row.title,
       test: row.test,
+      from_change_request: is_binary(row.source_change_request_id),
       key: names[:key],
       url: row.url,
       repository: names[:collection_title] || row.collection_title,
@@ -294,6 +295,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
       first_instruction: first_instruction(row, row.first_instruction),
       runs: runs_summary(explore, ctx),
       run: latest,
+      answer_attempt: explore[:answer_attempt],
       confirmed_by: explore.confirmed_at && person(ctx.people, explore.confirmed_by_id),
       confirmed_at: explore.confirmed_at
     }
@@ -444,11 +446,11 @@ defmodule ApiaryWeb.WorkItemLive.View do
   ## The Thread
 
   # The Thread's events as `ApiaryWeb.WorkItemComponents.thread_event/1` takes them, each
-  # a map of its attributes. A comment stays as it is, for
-  # `ApiaryWeb.WorkItemLive.Comments.comment_line/1`.
+  # a map of its attributes. A comment and a comment from outside stay as they are, for
+  # `ApiaryWeb.WorkItemLive.Comments.comment_line/1` and `outside_line/1`.
   defp thread(entries, row, names, ctx) do
     Enum.map(entries, fn
-      %{kind: :comment} = comment -> comment
+      %{kind: kind} = comment when kind in [:comment, :outside_comment] -> comment
       entry -> event(entry, row, names, ctx)
     end)
   end

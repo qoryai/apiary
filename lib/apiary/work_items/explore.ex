@@ -157,7 +157,7 @@ defmodule Apiary.WorkItems.Explore do
   defp place(%DispatchRun{state: :ended, end_cause: :lost}, _run), do: {:lost, nil}
 
   defp place(%DispatchRun{state: :ended, end_cause: cause}, _run)
-       when cause in [:released, :closed, :undone],
+       when cause in [:released, :closed, :undone, :superseded],
        do: {:cancelled, nil}
 
   defp place(%DispatchRun{state: :ended, end_cause: :run_ended, result_outcome: outcome}, run) do
@@ -176,7 +176,8 @@ defmodule Apiary.WorkItems.Explore do
   ## A take in
 
   # status/2 is where Explore stands for a live work item whose current take in has
-  # `steps`, oldest first, confirmed or not (the moduledoc).
+  # `steps`, oldest first, confirmed or not (the moduledoc). A start run
+  # (`Apiary.Stages.start_run/3`) that gave nothing keeps its place: no limit stops it.
   @doc false
   @spec status([step], boolean) :: status
   def status(_steps, true), do: :shape
@@ -190,7 +191,9 @@ defmodule Apiary.WorkItems.Explore do
         :confirm
 
       place when place in [:no_result, :lost, :time_limit, :cancelled] ->
-        if latest.attempt >= latest.of, do: :used_up, else: place
+        if latest.attempt >= latest.of and not Apiary.Stages.start_run?(latest.dispatch_run),
+          do: :used_up,
+          else: place
 
       place ->
         place
@@ -255,12 +258,12 @@ defmodule Apiary.WorkItems.Explore do
       WHEN l.place IS NULL THEN 'queued'
       WHEN l.place = 'proposal' THEN 'confirm'
       WHEN l.place IN ('no_result', 'lost', 'time_limit', 'cancelled') AND l.attempt >= l.of
-        THEN 'used_up'
+        AND NOT l.start_run THEN 'used_up'
       ELSE l.place
     END AS status
     FROM (SELECT 1) AS one
     LEFT JOIN LATERAL (
-      SELECT d.attempt, d.of, CASE
+      SELECT d.attempt, d.of, (d.stage_id IS NULL AND d.list_entry_id IS NOT NULL) AS start_run, CASE
         WHEN d.state IN ('waiting', 'claimed') THEN 'queued'
         WHEN d.state = 'handed_over' THEN 'running'
         WHEN d.end_cause = 'lost' AND d.result_outcome = 'questions' THEN 'questions'
@@ -409,7 +412,8 @@ defmodule Apiary.WorkItems.Explore do
 
   # current/2 is where Explore stands for `work_item`'s current take in at `now`: its
   # `status`, its runs (`steps`, oldest first), its latest run (`step`, nil for none) and
-  # its confirmation, or nil.
+  # its confirmation, or nil. The runs are those of the process row whose place
+  # `work_item` carries (`Apiary.Stages.row_run?/1`).
   @doc false
   @spec current(WorkItem.t(), DateTime.t()) :: %{
           status: status,
@@ -417,8 +421,10 @@ defmodule Apiary.WorkItems.Explore do
           step: step | nil,
           confirmation: Confirmation.t() | nil
         }
-  def current(%WorkItem{id: id, take_in: take_in}, %DateTime{} = now) do
-    steps = steps(id, [take_in], now)
+  def current(%WorkItem{id: id, take_in: take_in} = work_item, %DateTime{} = now) do
+    row_run? = Apiary.Stages.row_run?(work_item)
+    steps = for step <- steps(id, [take_in], now), row_run?.(step.dispatch_run), do: step
+
     confirmation = confirmation(id, take_in)
 
     %{
@@ -509,13 +515,18 @@ defmodule Apiary.WorkItems.Explore do
 
   # at_stage/2 is the condition on a run of the queue, bound as `:dispatch`, that it ran at
   # the stage `stage_id`, or with no stage where `explore?`, as a run with no stage is
-  # Explore's. Every run counts for a nil `stage_id`.
+  # Explore's unless its record says that it is not (`Apiary.Dispatches.DispatchRun`).
+  # Every run counts for a nil `stage_id`.
   @doc false
   @spec at_stage(String.t() | nil, boolean) :: Ecto.Query.dynamic_expr()
   def at_stage(nil, _explore?), do: dynamic(true)
 
   def at_stage(stage_id, true),
-    do: dynamic([dispatch: d], d.stage_id == ^stage_id or is_nil(d.stage_id))
+    do:
+      dynamic(
+        [dispatch: d],
+        d.stage_id == ^stage_id or (is_nil(d.stage_id) and coalesce(d.explore, true))
+      )
 
   def at_stage(stage_id, false), do: dynamic([dispatch: d], d.stage_id == ^stage_id)
 
@@ -598,13 +609,13 @@ defmodule Apiary.WorkItems.Explore do
 
   # run_state/1 is the state of a step's run as the run pages name it: the registered
   # run's, nil for a run waiting for its claim, and for a run that ended before its handover,
-  # `:cancelled` when it was released, closed or undone and `:failed` otherwise.
+  # `:cancelled` when it was released, closed, undone or superseded and `:failed` otherwise.
   @doc false
   @spec run_state(step) :: atom | nil
   def run_state(%{run: %Run{state: state}}), do: Map.get(@run_states, state)
 
   def run_state(%{dispatch_run: %DispatchRun{state: :ended, end_cause: cause}})
-      when cause in [:released, :closed, :undone],
+      when cause in [:released, :closed, :undone, :superseded],
       do: :cancelled
 
   def run_state(%{dispatch_run: %DispatchRun{state: :ended}}), do: :failed

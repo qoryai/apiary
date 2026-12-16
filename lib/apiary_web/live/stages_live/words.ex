@@ -12,6 +12,47 @@ defmodule ApiaryWeb.StagesLive.Words do
   alias Apiary.Stages.Runner
   alias ApiaryWeb.StagesLive.Draft
 
+  # The stages of the process of `doc` that has the stage `stage_id`, in order; none for
+  # a stage no process has.
+  defp process_stages(doc, stage_id),
+    do: (Processes.process_of(doc, stage_id) || %{})["stages"] || []
+
+  @doc false
+  # process_starts/2 is the lines of what starts `process`, a process of a
+  # `qory.process/v2` document, in this order: take in, its event (by `labels`, the label
+  # of each kind; a kind none labels as itself, with `code`), new feedback, and the … menu.
+  # Each is `%{text: words, code: boolean}`.
+  def process_starts(process, labels) do
+    start = process["start"] || %{}
+
+    [
+      start["take_in"] == true && gettext("When taken in"),
+      is_binary(start["event"]) && event_words(start["event"], labels),
+      start["feedback"] == "new" && gettext("When a member gives feedback"),
+      start["member"] == true && gettext("From the … menu")
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.map(fn
+      {kind, :code} -> %{text: kind, code: true}
+      words -> %{text: words, code: false}
+    end)
+  end
+
+  defp event_words(kind, labels) do
+    case labels do
+      %{^kind => label} -> label
+      _none -> {kind, :code}
+    end
+  end
+
+  @doc false
+  # The words of the "Starts" choice for new feedback.
+  def feedback_start, do: gettext("When a member gives feedback")
+
+  @doc false
+  # The words of the "From the … menu" choice.
+  def member_start, do: gettext("From the … menu")
+
   # A stage's gate, with each named approver by name: `people` maps a person's user id,
   # as the document keeps it, to the name the page shows. The id is never shown.
   @doc false
@@ -187,8 +228,8 @@ defmodule ApiaryWeb.StagesLive.Words do
   # when the stage is before `stage` in the process document `doc`, or `{:this_stage,
   # limit}` when it is `stage`; nil for an entry with no key, with no document, and for a
   # key to a later or a removed stage, which the editor shows as an error.
-  defp earlier_return(%{"return" => %{"stage" => id} = key}, stage, %{"stages" => stages}) do
-    earlier = Enum.take_while(stages, &(&1["id"] != stage["id"]))
+  defp earlier_return(%{"return" => %{"stage" => id} = key}, stage, %{} = doc) do
+    earlier = Enum.take_while(process_stages(doc, stage["id"]), &(&1["id"] != stage["id"]))
 
     cond do
       id == stage["id"] -> {:this_stage, Runner.returns_limit(key)}
@@ -286,7 +327,8 @@ defmodule ApiaryWeb.StagesLive.Words do
   # the document's `tracks`.
   defp offered_before(doc, stage_id) do
     offered =
-      (doc["stages"] || [])
+      doc
+      |> process_stages(stage_id)
       |> Enum.take_while(&(&1["id"] != stage_id))
       |> Enum.flat_map(&((&1["gate"] || %{})["tracks"] || []))
 
@@ -591,6 +633,18 @@ defmodule ApiaryWeb.StagesLive.Words do
   def change({:tracks_changed, _id, _detail}, _older, _newer, _people),
     do: gettext("Tracks changed.")
 
+  def change({:process_added, _id, %{name: name}}, _older, _newer, _people),
+    do: gettext("%{process} added.", process: name)
+
+  def change({:process_removed, _id, %{name: name}}, _older, _newer, _people),
+    do: gettext("%{process} removed.", process: name)
+
+  def change({:process_order_changed, _id, _detail}, _older, _newer, _people),
+    do: gettext("Process order changed.")
+
+  def change({:process_start_changed, _id, %{name: name}}, _older, _newer, _people),
+    do: gettext("%{process}: start or limits changed.", process: name)
+
   def change({:condition_changed, id, _detail}, _older, newer, _people),
     do: gettext("%{stage}: condition changed.", stage: name(newer, id))
 
@@ -815,6 +869,16 @@ defmodule ApiaryWeb.StagesLive.Words do
           stage: stage
         )
     end
+  end
+
+  # An output of a type that Qory Apiary alone writes.
+  def refusal(%{error: :output_not_allowed, path: path, detail: type}, doc, _names) do
+    {stage, _field} = place(path, doc)
+
+    gettext("Remove the output %{type} from %{stage}: only Qory Apiary writes it.",
+      type: type,
+      stage: stage
+    )
   end
 
   def refusal(%{error: :duplicate_track_id, detail: track}, _doc, _names),
@@ -1193,14 +1257,14 @@ defmodule ApiaryWeb.StagesLive.Words do
     end
   end
 
-  # The stage's name and the field under it, of a place such as `#/stages/1/name`.
+  # The stage's name and the field under it, of a place such as `#/stages/1/name`, or
+  # `#/processes/0/stages/1/name` in a v2 document.
   defp place(path, doc) when is_binary(path) do
-    case Regex.run(~r{^#/stages/(\d+)(?:/([a-z_]+))?}, path) do
-      [_all, index | field] ->
-        stage = Enum.at(doc["stages"] || [], String.to_integer(index)) || %{}
+    case Draft.stage_at(doc, path) do
+      {stage, rest} ->
         name = stage["name"]
         name = if is_binary(name) and String.trim(name) != "", do: name, else: gettext("A stage")
-        {name, List.first(field)}
+        {name, List.first(Regex.run(~r{^/([a-z_]+)}, rest, capture: :all_but_first) || [])}
 
       nil ->
         {gettext("The process"), nil}

@@ -84,6 +84,13 @@ defmodule Apiary.Stages.StopCauseTest do
              "\nWhoever can edit the ticket where it comes from shortens or corrects it, then takes it in again."
   end
 
+  test "neither, of a work item taken in from a change request", %{work_item: work_item} do
+    work_item = %{work_item | source_change_request_id: Ecto.UUID.generate()}
+
+    for cause <- [:ticket_gone, :inputs_invalid],
+        do: assert(text(cause, work_item) == "The run did not start.")
+  end
+
   # A run lost before a claim registered it is the one case with no run that built found.
   test "a failed build with no run that built found is Qory's, in the domain's words",
        %{work_item: work_item} do
@@ -361,6 +368,11 @@ defmodule Apiary.Stages.StopCauseTest do
                "Contact support."
   end
 
+  test "a run that may not write to the change request named for it", %{work_item: work_item} do
+    assert text(:change_request_unwritable, work_item) ==
+             "Qory can't change this change request."
+  end
+
   test "a shared stage whose access no longer differs names no workflow, and runs the round again",
        %{work_item: work_item} do
     assert text(:shared_access_differs, work_item) ==
@@ -589,6 +601,17 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, _work_item} = walk_failed(scope, "invalid", "https://code.example.com/team/stacks")
       assert StopCause.set_up_step(run) == nil
       assert StopCause.set_up_step(%DispatchRun{end_cause: :provider_gone}) == nil
+    end
+
+    test "an address in the form user@host:path: it isn't https, and the fix is on the set-up step Harness" do
+      %{scope: scope} = sign_up_fixture()
+      ws = scope.workspace.name
+      source = "code.example.com:acme/harness"
+      {run, work_item} = walk_failed(scope, "scp_form", source)
+
+      assert StopCause.text(run, work_item) ==
+               "Qory Apiary could not read the harness #{source} (its address isn't https).\n" <>
+                 "Owners and admins of #{ws} write it as an https address on the set-up step Harness."
     end
 
     test "a built-in harness at a branch its repository does not have: contact support, and no set-up step" do
@@ -953,30 +976,53 @@ defmodule Apiary.Stages.StopCauseTest do
                "The run stopped: after session 2, Qory Apiary refused or did not answer the request to start session 3."
     end
 
-    test "next_session_failed: a run whose request before the first session failed",
+    test "next_session_failed: a run of a stage without shared_run, of a work item with a change request",
          %{scope: scope} do
-      {run, work_item} = closed(scope, "next_session_failed", [], %{"shared_run" => true})
+      {run, work_item} = closed(scope, "next_session_failed")
+      Apiary.DeliveryFixtures.change_request_fixture(work_item)
 
       {1, _rows} =
         Repo.update_all(from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^run.id),
           set: [explore: false]
         )
 
-      run = %{run | explore: false}
+      # The claim kept the run's one session, and the run reported its end.
+      ran_sessions!(run, [{1, 1}])
 
-      # The claim kept the first session; the run reported and started none.
-      ran_sessions!(run, [{1, nil}])
-      assert Apiary.Stages.ended_after_session(run) == nil
+      assert page_line(%{run | explore: false}, work_item) ==
+               "The run stopped: after session 1, Qory Apiary refused or did not answer the request to start session 2."
+    end
 
-      assert page_line(run, work_item) ==
-               "The run stopped: Qory Apiary refused or did not answer the request to start session 1."
+    for shared? <- [true, false] do
+      test "next_session_failed: a run whose request before the first session failed (shared_run #{shared?})",
+           %{scope: scope} do
+        extra = if unquote(shared?), do: %{"shared_run" => true}, else: %{}
+        {run, work_item} = closed(scope, "next_session_failed", [], extra)
 
-      # The same run, ended for its ticket or its input, did not start.
-      assert StopCause.text(%{run | end_cause: :ticket_gone}, work_item) =~
-               "The run did not start, because the work item's ticket is no longer in Qory Apiary."
+        # A stage without shared_run keeps a session for a work item with a change request.
+        unless unquote(shared?), do: Apiary.DeliveryFixtures.change_request_fixture(work_item)
 
-      assert StopCause.text(%{run | end_cause: :inputs_invalid}, work_item) =~
-               "The run did not start, because a value in the ticket or the work item breaks a rule"
+        {1, _rows} =
+          Repo.update_all(from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^run.id),
+            set: [explore: false]
+          )
+
+        run = %{run | explore: false}
+
+        # The claim kept the first session; the run reported and started none.
+        ran_sessions!(run, [{1, nil}])
+        assert Apiary.Stages.ended_after_session(run) == nil
+
+        assert page_line(run, work_item) ==
+                 "The run stopped: Qory Apiary refused or did not answer the request to start session 1."
+
+        # The same run, ended for its ticket or its input, did not start.
+        assert StopCause.text(%{run | end_cause: :ticket_gone}, work_item) =~
+                 "The run did not start, because the work item's ticket is no longer in Qory Apiary."
+
+        assert StopCause.text(%{run | end_cause: :inputs_invalid}, work_item) =~
+                 "The run did not start, because a value in the ticket or the work item breaks a rule"
+      end
     end
 
     test "next_session_failed: a run with no session has the line of a run with no result", %{

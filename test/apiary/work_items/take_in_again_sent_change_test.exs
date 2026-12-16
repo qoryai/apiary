@@ -3,7 +3,7 @@ defmodule Apiary.WorkItems.TakeInAgainSentChangeTest do
   # item whose change request was sent: its version keeps the adapter and the collection it
   # was sent to, and the adapter's reply or failure report still finds it, directly or
   # through `POST /v1/work-items/changes/submitted`, while the target's row stays in the
-  # first workspace.
+  # first workspace. Its change request moves with it, and its versions still point to it.
   use Apiary.DataCase, async: true
 
   import Phoenix.ConnTest, only: [build_conn: 0]
@@ -14,6 +14,7 @@ defmodule Apiary.WorkItems.TakeInAgainSentChangeTest do
 
   alias Apiary.{Repo, WorkItems}
   alias Apiary.Artifacts.{Delivery, Version}
+  alias Apiary.ChangeRequests.{ChangeRequest, Link}
   alias Apiary.Runs.Target
   alias Apiary.WorkItems.WorkItem
 
@@ -52,7 +53,9 @@ defmodule Apiary.WorkItems.TakeInAgainSentChangeTest do
 
   # Closes the work item, ends its ticket, and takes it in again in the second workspace.
   defp take_in_again!(ctx) do
-    {:ok, _closed} = WorkItems.close(ctx.scope, Repo.get!(WorkItem, ctx.work_item.id))
+    {:ok, _closed} =
+      WorkItems.close(ctx.scope, Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)))
+
     ctx.ticket |> Ecto.Changeset.change(disconnected_at: DateTime.utc_now()) |> Repo.update!()
 
     record =
@@ -97,6 +100,68 @@ defmodule Apiary.WorkItems.TakeInAgainSentChangeTest do
               ctx.target.collection_external_ref}
 
     assert Repo.get!(Target, ctx.target.id).workspace_id == ctx.work_item.workspace_id
+  end
+
+  test "moves a link to a change request with its work item" do
+    ctx = taken_in()
+    seen = seen_change_request_fixture(ctx.work_item.organisation_id)
+
+    link =
+      Repo.insert!(%Link{
+        organisation_id: ctx.work_item.organisation_id,
+        workspace_id: ctx.work_item.workspace_id,
+        work_item_id: ctx.work_item.id,
+        change_request_id: seen.id,
+        evidence: :member
+      })
+
+    again = take_in_again!(ctx)
+
+    assert %Link{workspace_id: workspace_id, work_item_id: work_item_id, evidence: :member} =
+             Repo.get!(Link, link.id)
+
+    assert {workspace_id, work_item_id} == {ctx.elsewhere.workspace.id, again.id}
+    assert %{workspace_id: nil, work_item_id: nil} = Repo.get!(ChangeRequest, seen.id)
+  end
+
+  test "moves the change request with its work item, and its versions still point to it" do
+    ctx = taken_in()
+
+    row =
+      change_request_fixture(ctx.work_item,
+        adapter_id: ctx.target.adapter_id,
+        collection: ctx.target.collection_external_ref
+      )
+
+    sent = sent_to(ctx.target, delivery: :sent, change_request_id: row.id)
+    first = version_fixture(ctx.artifact, 1, sent)
+    second = version_fixture(ctx.artifact, 2, sent)
+
+    again = take_in_again!(ctx)
+
+    assert %{workspace_id: workspace_id, work_item_id: work_item_id, state: :open} =
+             Repo.get!(ChangeRequest, row.id)
+
+    assert {workspace_id, work_item_id} == {ctx.elsewhere.workspace.id, again.id}
+
+    for version <- [first, second] do
+      assert %{change_request_id: row_id, workspace_id: ^workspace_id} =
+               Repo.get!(Version, version.id)
+
+      assert row_id == row.id
+    end
+
+    # The reply after the move still reaches the row.
+    address = %{"url" => "https://forge.example.com/p/1", "ref" => "#1"}
+
+    assert Delivery.delivered(ctx.target.adapter_id, %{
+             change_request_id: second.public_id,
+             collection: ctx.target.collection_external_ref,
+             reply: %{"action" => "created", "address" => address}
+           }) == {:ok, :stored}
+
+    assert %{url: "https://forge.example.com/p/1", external_ref: "#1"} =
+             Repo.get!(ChangeRequest, row.id)
   end
 
   test "stores the adapter's reply and failure report on versions sent before the move" do

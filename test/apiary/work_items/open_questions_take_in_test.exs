@@ -29,7 +29,7 @@ defmodule Apiary.WorkItems.OpenQuestionsTakeInTest do
     %{scope: scope}
   end
 
-  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp reload(work_item), do: Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
   # The questions of the newest version, by id: `{state, answer}`.
   defp states(work_item) do
@@ -206,7 +206,7 @@ defmodule Apiary.WorkItems.OpenQuestionsTakeInTest do
   # with the answered question `id` reopened by the run: its answer moved to the end of
   # its history.
   defp reopen!(%DispatchRun{} = run, %Run{} = registered, id) do
-    work_item = Repo.get!(WorkItem, run.work_item_id)
+    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id))
     {_version, document} = Questions.newest(work_item)
 
     questions =

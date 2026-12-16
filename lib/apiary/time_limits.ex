@@ -22,8 +22,7 @@ defmodule Apiary.TimeLimits do
   # the target's `target_id`, and `name`, the place's name; `before` and `after` have the
   # `minutes`. Reading asks no action. A limit at the workspace is deleted with no action
   # asked when the workspace no longer keeps its workflow
-  # (`Apiary.Processes.kept_workflows/1`), by the change that leaves it unused
-  # (`delete_unkept/3`): its entry is `time_limit_removed`, as the scope of that change,
+  # (`Apiary.Processes.kept_workflows/1`), by the change that leaves it unused (`delete_unkept/3`): its entry is `time_limit_removed`, as the scope of that change,
   # with `details.cause` `workflow_not_in_use`. Such a delete holds the workspace's row
   # `FOR NO KEY UPDATE`, then the limit's row `FOR UPDATE`.
   #
@@ -184,11 +183,11 @@ defmodule Apiary.TimeLimits do
 
   @doc false
   # delete_unkept/3 deletes the limits of `workspace`, at the workspace, whose workflow is
-  # not in `kept`, the workflows the workspace keeps
-  # (`Apiary.Processes.kept_workflows/1`), each with a `time_limit_removed` entry as
-  # `scope`, with `details.cause` `workflow_not_in_use`. It asks no action: the change that
-  # leaves the workflow unused is the cause. The caller holds the workspace's row
-  # `FOR NO KEY UPDATE`, in its transaction.
+  # not in `kept`, the workflows the workspace keeps (`Apiary.Processes.kept_workflows/1`),
+  # as its caller gives them, each with a
+  # `time_limit_removed` entry as `scope`, with `details.cause` `workflow_not_in_use`. It
+  # asks no action: the change that leaves the workflow unused is the cause. The caller
+  # holds the workspace's row `FOR NO KEY UPDATE`, in its transaction.
   @spec delete_unkept(Scope.t(), Workspace.t(), MapSet.t(String.t())) :: :ok | {:error, term}
   def delete_unkept(%Scope{} = scope, %Workspace{} = workspace, %MapSet{} = kept) do
     at = %{workspace: workspace, target: nil}

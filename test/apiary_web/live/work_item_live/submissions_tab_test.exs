@@ -156,7 +156,7 @@ defmodule ApiaryWeb.WorkItemLive.SubmissionsTabTest do
   defp at_shape!(scope) do
     work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
     {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
-    Repo.get!(WorkItem, work_item.id)
+    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
   defp stage_path(scope, work_item),

@@ -67,11 +67,15 @@ defmodule Apiary.AuditChanges do
     :"work_item.close",
     :"work_item.answer",
     :"work_item.confirm",
-    :"work_item.explore_again"
+    :"work_item.explore_again",
+    :"work_item.link_change"
   ]
 
   # The member's answer to the questions of a run, which no entry may keep.
   @answer "The one at checkout."
+
+  # The address of the change request that a member links.
+  @change_request_url "https://forge.example.com/example/shop/pull/8"
 
   # The other moves of a member that record `work_item.answer`, each made by `make/2` for
   # the context's `member_answer`: a review comment, a reply to one, a text given at the
@@ -1827,6 +1831,21 @@ defmodule Apiary.AuditChanges do
     work_item
   end
 
+  # A work item of a workspace that has the collection of a change request it has no link
+  # to.
+  defp prepare(:"work_item.link_change", %{scope: scope}) do
+    connection = Apiary.WorkItemsFixtures.ticket_connection_fixture(scope)
+    collection = Apiary.WorkItemsFixtures.source_collection_fixture(scope, connection)
+
+    Apiary.DeliveryFixtures.seen_change_request_fixture(scope.organisation.id,
+      adapter_id: connection.adapter_id,
+      collection: collection.external_ref,
+      url: @change_request_url
+    )
+
+    Apiary.WorkItemsFixtures.work_item_fixture(scope)
+  end
+
   # A comment by the owner, which a member may not delete.
   defp prepare(:"work_item.comment_delete", %{scope: scope}) do
     work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope)
@@ -2000,6 +2019,9 @@ defmodule Apiary.AuditChanges do
 
   defp attempt(:"work_item.explore_again", scope, work_item),
     do: Apiary.WorkItems.explore_again(scope, work_item, 1)
+
+  defp attempt(:"work_item.link_change", scope, work_item),
+    do: Apiary.ChangeRequests.Links.link_by_address(scope, work_item, @change_request_url)
 
   defp attempt(:"work_item.comment", scope, work_item),
     do: Apiary.WorkItems.comment(scope, work_item, "Seen on staging")
@@ -2247,12 +2269,8 @@ defmodule Apiary.AuditChanges do
     current = Apiary.Processes.current(scope.workspace)
     [%{"id" => first} | _rest] = current.document["stages"]
 
-    {1, _rows} =
-      Repo.update_all(from(w in Apiary.WorkItems.WorkItem, where: w.id == ^work_item.id),
-        set: [stage_id: first, stage_state: :at_gate]
-      )
-
-    work_item = Repo.get!(Apiary.WorkItems.WorkItem, work_item.id)
+    Apiary.StagesFixtures.place_row!(work_item.id, stage_id: first, stage_state: :at_gate)
+    work_item = Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, work_item.id))
     _collection = Apiary.WorkItemsFixtures.target_candidate!(work_item)
     target = Apiary.WorkItems.WorkItem.target(work_item)
 
@@ -2267,6 +2285,13 @@ defmodule Apiary.AuditChanges do
 
     artifact = Apiary.DeliveryFixtures.artifact_fixture(work_item, "pull-request", "main")
     version = Apiary.DeliveryFixtures.version_fixture(artifact, 1)
+
+    # The version's change request, which is open: the entry of one is written again.
+    row =
+      Apiary.DeliveryFixtures.change_request_fixture(work_item,
+        adapter_id: target.adapter_id,
+        collection: target.collection_external_ref
+      )
 
     {:ok, seq} =
       Repo.transaction(fn ->
@@ -2292,7 +2317,8 @@ defmodule Apiary.AuditChanges do
           delivery_adapter_id: target.adapter_id,
           delivery_collection_ref: target.collection_external_ref,
           delivery_seq: seq,
-          delivery_handed_over: false
+          delivery_handed_over: false,
+          change_request_id: row.id
         ]
       )
 

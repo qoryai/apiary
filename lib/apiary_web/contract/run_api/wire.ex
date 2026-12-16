@@ -13,24 +13,27 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   #   left out), then the stage with its name in the run contract (`slug`), its inputs,
   #   its outputs with each check result, the newest verdict with its points, the stage's
   #   gaps (why it waits for a workflow, or the failed checks that started its round), the
-  #   work item's notes and the commits its earlier runs pushed (`pushed_commits`).
+  #   work item's notes, then a note for each open event of its change requests
+  #   (`event_notes/1`), and the commits its earlier runs pushed (`pushed_commits`).
   # - `index/1`: every artifact of the work item with its versions, each version's files,
   #   writer, approvals (by a person, or `automatic` at a gate `none`), whether a run a
   #   member cancelled wrote it, whether it is a withdrawal, and the person's note that
   #   asked for it with the note's time (`Apiary.Stages.artifact_index/1`).
   # - `version/3`: a version as a push returns it.
-  # - `findings/3`: the findings of the run's work item on the run's target and the base
-  #   of that target (`Apiary.Findings.list/3`, `Apiary.Findings.bases/2`), as the run
-  #   contract's `findings.schema.json` has them, with each stage by its name in the
-  #   contract (`Apiary.Findings.stage_names/1`). The actor of a person's event has no
-  #   name.
-  # - `findings_posted/3`: the answer to a batch of findings events: the id of each raise by
+  # - `findings/2`: the findings of the run's work item on the run's target and the bases
+  #   of the run's folders (`Apiary.Findings.list/3`, `Apiary.Findings.bases/2`), as the run
+  #   contract's `findings.schema.json` has them, with each stage by its id. The actor of
+  #   a person's event has no
+  #   name. A base of a folder other than "." has its `name`, and `must_understand` lists
+  #   `/bases/N/name` for it.
+  # - `findings_posted/2`: the answer to a batch of findings events: the id of each raise by
   #   its ref, and the count of open blocking findings of each stage that owns a finding
   #   (`findings-post-answer.schema.json`).
   # - `next_session/1`: the result of a next-session request
   #   (`Apiary.Stages.next_session/2`): `next`, then, for a next session, `session`,
   #   `workflow`, `model_choice`, `model_provider_credential_name`, `time_limit_minutes`,
-  #   `type_settings` and `inputs`, each member that is nil left out.
+  #   `type_settings` and `inputs`, each member that is nil left out, and `base_held`, with
+  #   `must_understand` naming it, for an answer that has it.
   #
   # A person is written by name, as Explore's input writes a person
   # (`Apiary.Dispatches.Inputs.person_name/1`); a run by its run id.
@@ -39,9 +42,11 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
 
   alias Apiary.Repo
   alias Apiary.Dispatches.{DispatchRun, Inputs}
+  alias Apiary.Facts.MemberStart
   alias Apiary.Findings
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Lingo.Domain
+  alias Apiary.Processes
   alias ApiaryWeb.Contract.RunApi.Boundary
 
   @wire_version 1
@@ -106,18 +111,18 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
          ] ++
            Enum.filter(inputs.values, fn {key, _value} -> key in @from_explore end) ++
            [
-             {"notes", notes(Boundary.notes(work_item))},
+             {"notes",
+              notes(Boundary.notes(work_item, dispatch_run)) ++
+                event_notes(Boundary.open_facts(work_item, dispatch_run))},
              {"pushed_commits", pushed_commits(Boundary.pushed_commits(work_item, run))}
            ]
        )}
     end
   end
 
-  # The ids of the process document's stages, in its order; `[]` for no document.
-  defp stage_ids(%{"stages" => stages}) when is_list(stages),
-    do: for(%{"id" => id} <- stages, do: id)
-
-  defp stage_ids(_document), do: []
+  # The ids of the process document's stages, in its order (`Processes.stages/1`); `[]`
+  # for no document.
+  defp stage_ids(document), do: for(%{"id" => id} <- Processes.stages(document), do: id)
 
   # The commits the work item's earlier runs reported pushing, in the order of the run's
   # number and then the order the run reported them, each with the collection of the
@@ -126,6 +131,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     Enum.map(entries, fn entry ->
       object([
         {"collection", entry.collection},
+        {"write_path", entry.write_path},
         {"system", entry.system},
         {"path", entry.path},
         {"commit", entry.commit},
@@ -137,9 +143,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     end)
   end
 
-  # The name of the work item's stage in the run contract, the one POST findings takes
-  # (`Apiary.Findings.stage_name/2`) in the work item's process document; nil for a work
-  # item in no stage.
+  # The name of the work item's stage in the work item's process document, in lower case
+  # with hyphens (`Apiary.Findings.stage_name/2`); nil for a work item in no stage.
   defp slug(_document, nil), do: nil
   defp slug(document, stage_id), do: Findings.stage_name(document, stage_id)
 
@@ -269,7 +274,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
 
   # A version written by a run has the run's id, `run_id` of the answer to the redemption
   # of the run code (`Apiary.Contract.Enrolment.run_answer_body/1`), and the run's
-  # `target_version` where it has one; one written by a person has the person's name.
+  # `target_version` where it has one; one written by a person has the person's name, and
+  # one that Qory Apiary wrote itself has its kind alone.
   defp writer(version, context) do
     case text(get(version, :writer)) do
       "run" ->
@@ -285,6 +291,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
 
       "person" ->
         object([{"kind", "person"}, {"name", name(context, get(version, :user_id))}])
+
+      "apiary" ->
+        object([{"kind", "apiary"}])
 
       _other ->
         nil
@@ -314,14 +323,17 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     ])
   end
 
-  # notes/1 is the open notes of the work item (`Apiary.Stages.notes/1`), oldest first: a
+  # notes/1 is the open notes of the work item (`Apiary.Stages.run_notes/1`), oldest first: a
   # request for changes, an escalation resolved with a note or accepted (`resolution`
   # "accepted", with its note or null), a move, what a member gave
   # Explore (an answer, a review comment or a reply) and the gaps of failed checks that
   # started a round. `id` is the public id of the first three (`gd_…`, `es_…`), of an
   # answer to a question (`an_…`) and of the comment of Run another round that is not
   # an escalation's note (`rc_…`), which a run sends as `decision` in a push; null for the
-  # others. A request for changes, a move and an escalation have `criteria`, the ids of
+  # others. A work item taken in from a change request also has what the person who took it
+  # in wrote (`take_in`) and the comment it was taken in for (`comment`); a comment from
+  # outside that a member ran another round on is a `comment` too. A `comment`'s `by` is
+  # its author in the other system. A request for changes, a move and an escalation have `criteria`, the ids of
   # the acceptance criteria the note changes, in the order of the criteria, [] for none
   # and once the ticks are spent (`Apiary.Stages.notes/1`); the other kinds have no
   # `criteria`.
@@ -348,6 +360,33 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     end
   end
 
+  @event_kinds ~w(change.conflicted change.out_of_date change.checks_failed)
+
+  # event_notes/1 is one note of kind `event` for each of `facts`, the open records of the
+  # work item's change requests and of the one the run names (`Boundary.open_facts/2`),
+  # that is of one of the three kinds about the change or of a kind that a process that
+  # starts besides at take in names, once for a record that several processes name. A
+  # start (`Apiary.Facts.MemberStart`) is no event and has no note.
+  # No person wrote the note, so `id` and `by` are null. `note` is the adapter's line,
+  # `at` the event's time and `event.label` the label of the kind at the adapter, null
+  # where the adapter lists no such kind.
+  @spec event_notes([map]) :: [Jason.OrderedObject.t()]
+  def event_notes(facts) do
+    for fact <- Enum.uniq_by(facts, & &1.id),
+        fact.kind not in MemberStart.kinds(),
+        fact.kind in @event_kinds or fact.entry != nil do
+      object([
+        {"id", nil},
+        {"kind", "event"},
+        {"stage_id", nil},
+        {"by", nil},
+        {"note", fact.summary},
+        {"at", time(fact.reported_at)},
+        {"event", object([{"kind", fact.kind}, {"key", fact.key}, {"label", fact.label}])}
+      ])
+    end
+  end
+
   @criteria_kinds ~w(request_changes move escalation)
 
   # An escalation that a member accepted has `resolution` "accepted"; no other note has it.
@@ -364,11 +403,13 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
       else: []
   end
 
-  # A failed check has no person.
+  # A failed check has no person, and a comment's author is not a person of Qory Apiary.
   defp by(note, context) do
-    if text(get(note, :kind)) == "check",
-      do: nil,
-      else: object([{"name", name(context, get(note, :user_id))}])
+    case text(get(note, :kind)) do
+      "check" -> nil
+      "comment" -> object([{"name", get(note, :author)}])
+      _kind -> object([{"name", name(context, get(note, :user_id))}])
+    end
   end
 
   # The name of each person, read once per id (`Apiary.Dispatches.Inputs.person_name/1`).
@@ -414,7 +455,12 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
           (value = Map.fetch!(next, key)) != nil,
           do: {Atom.to_string(key), value}
 
-    Jason.OrderedObject.new([{"next", "session"} | members])
+    held =
+      if next[:base_held],
+        do: [{"base_held", true}, {"must_understand", ["/base_held"]}],
+        else: []
+
+    Jason.OrderedObject.new([{"next", "session"} | members ++ held])
   end
 
   @spec version(map, String.t(), String.t()) :: Jason.OrderedObject.t()
@@ -466,23 +512,38 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
 
   defp time(_value), do: nil
 
-  @spec findings([map], [map], %{String.t() => String.t()}) :: Jason.OrderedObject.t()
-  def findings(findings, bases, names) do
+  @spec findings([map], [map]) :: Jason.OrderedObject.t()
+  def findings(findings, bases) do
+    named = for {%{name: name}, index} <- Enum.with_index(bases), name != ".", do: index
+
+    object(
+      [
+        {"bases", Enum.map(bases, &base/1)},
+        {"findings", Enum.map(findings, &finding/1)}
+      ] ++
+        if(named == [],
+          do: [],
+          else: [{"must_understand", Enum.map(named, &"/bases/#{&1}/name")}]
+        )
+    )
+  end
+
+  defp base(%{name: "."} = base),
+    do: object([{"target", Apiary.Runs.Target.document(base.target)}, {"base", base.base}])
+
+  defp base(base) do
     object([
-      {"bases",
-       Enum.map(
-         bases,
-         &object([{"target", Apiary.Runs.Target.document(&1.target)}, {"base", &1.base}])
-       )},
-      {"findings", Enum.map(findings, &finding(&1, names))}
+      {"target", Apiary.Runs.Target.document(base.target)},
+      {"name", base.name},
+      {"base", base.base}
     ])
   end
 
-  defp finding(finding, names) do
+  defp finding(finding) do
     object([
       {"id", Apiary.Findings.Finding.id(finding)},
       {"target", Apiary.Runs.Target.document(finding.target)},
-      {"stage", stage_name(names, finding.stage_id)},
+      {"stage", finding.stage_id},
       {"source", object([{"kind", finding.source_kind}, {"name", finding.source_name}])},
       {"severity", finding.severity},
       {"place",
@@ -497,11 +558,11 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
       {"proof", finding.proof},
       {"state", finding.state},
       {"disputed", finding.disputed},
-      {"events", Enum.map(finding.events, &finding_event(&1, names))}
+      {"events", Enum.map(finding.events, &finding_event/1)}
     ])
   end
 
-  defp finding_event(event, names) do
+  defp finding_event(event) do
     actor =
       case event.actor_kind do
         "qory" -> object([{"kind", "qory"}, {"name", event.actor_name}])
@@ -512,7 +573,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
       [
         {"kind", event.kind},
         {"round", event.round},
-        {"stage", stage_name(names, event.stage_id)},
+        {"stage", event.stage_id},
         {"actor", actor}
       ] ++
         for(
@@ -525,21 +586,17 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
 
   @spec findings_posted(
           [{String.t(), String.t()}],
-          [{String.t(), non_neg_integer}],
-          %{String.t() => String.t()}
+          [{String.t(), non_neg_integer}]
         ) :: Jason.OrderedObject.t()
-  def findings_posted(created, open_blocking, names) do
+  def findings_posted(created, open_blocking) do
     object([
       {"created", Enum.map(created, fn {ref, id} -> object([{"ref", ref}, {"id", id}]) end)},
       {"open_blocking",
        Enum.map(open_blocking, fn {stage_id, count} ->
-         object([{"stage", stage_name(names, stage_id)}, {"count", count}])
+         object([{"stage", stage_id}, {"count", count}])
        end)}
     ])
   end
-
-  defp stage_name(names, "st_" <> rest = stage_id), do: Map.get(names, stage_id, rest)
-  defp stage_name(names, stage_id), do: Map.get(names, stage_id, stage_id)
 
   defp object(pairs), do: Jason.OrderedObject.new(pairs)
 end

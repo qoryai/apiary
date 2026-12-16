@@ -196,6 +196,7 @@ defmodule ApiaryPro.AccessRows do
       {:"work_item.confirm", yes: @owners},
       {:"work_item.explore_again", yes: @owners},
       {:"work_item.comment", yes: @owners},
+      {:"work_item.link_change", yes: @owners},
       {:"work_item.comment_delete", yes: @owners},
       {:"process.edit", yes: @owners},
       {:"gate.approve", yes: @owners},
@@ -211,7 +212,9 @@ defmodule ApiaryPro.AccessRows do
       {:"adapter.app_values_set", yes: []},
       {:"adapter.app_values_seal", yes: []},
       {:"source_item.post", yes: []},
+      {:"changes_seen.post", yes: []},
       {:"change_request.report", yes: []},
+      {:"work_item_event.report", yes: []},
       {:"work_item.read_changes", yes: []},
       {:"adapter.disconnect", yes: []},
       # A node pool's key alone, asked of the workspace, its queue: none of the edition's actors.

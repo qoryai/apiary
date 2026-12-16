@@ -593,7 +593,7 @@ defmodule Apiary.Dispatches.LoginClaimTest do
 
       Apiary.Stages.StopCause.text(
         Repo.get!(DispatchRun, dispatch_run.id),
-        Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id)
+        Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id))
       )
     end
 

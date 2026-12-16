@@ -100,34 +100,49 @@ defmodule Apiary.Stacks.Document do
   # (`Apiary.Harnesses.Reader`), `{message, values}`.
   @spec unreadable(term) :: error
   def unreadable(:control_character),
-    do: {"contains a control character, which a harness document may not", []}
+    do: {dgettext_noop("errors", "contains a control character"), []}
 
   def unreadable(:too_complex),
-    do:
-      {"takes more work to read than a harness document may: " <>
-         "write long lists as block lists, with one - item per line", []}
+    do: {dgettext_noop("errors", "is too complex: write long lists with one - item per line"), []}
 
   def unreadable(:unsupported_type),
     do:
-      {"uses a YAML type a harness document does not take, such as !!binary: " <>
-         "write each value as text, a number, true, false or null", []}
+      {dgettext_noop(
+         "errors",
+         "uses a YAML type such as !!binary: " <>
+           "write each value as text, a number, true, false or null"
+       ), []}
 
-  def unreadable(:too_large), do: {"is larger than %{limit} bytes", limit: Reader.max_bytes()}
+  def unreadable(:too_large),
+    do: {dgettext_noop("errors", "is larger than %{limit} bytes"), limit: Reader.max_bytes()}
 
   def unreadable(:too_deep),
-    do: {"nests more than %{limit} mappings and lists", limit: Reader.max_depth()}
+    do:
+      {dgettext_noop("errors", "nests more than %{limit} mappings and lists"),
+       limit: Reader.max_depth()}
 
   def unreadable(:alias),
-    do: {"uses a YAML anchor or alias, which a harness document may not", []}
+    do: {dgettext_noop("errors", "uses a YAML anchor or alias"), []}
 
-  def unreadable(:several_documents), do: {"contains more than one YAML document", []}
-  def unreadable(:key_not_text), do: {"has a key that is not text", []}
-  def unreadable({:repeated_key, key}), do: {"repeats the key %{key}", key: key}
-  def unreadable(:not_a_number), do: {"has a number that is infinite or not a number", []}
-  def unreadable(:invalid_yaml), do: {"is not valid YAML", []}
+  def unreadable(:several_documents),
+    do: {dgettext_noop("errors", "contains more than one YAML document"), []}
+
+  def unreadable(:key_not_text), do: {dgettext_noop("errors", "has a key that is not text"), []}
+
+  def unreadable({:repeated_key, key}),
+    do: {dgettext_noop("errors", "repeats the key %{key}"), key: key}
+
+  def unreadable(:not_a_number),
+    do: {dgettext_noop("errors", "has a number that is infinite or not a number"), []}
+
+  def unreadable(:invalid_yaml), do: {dgettext_noop("errors", "is not valid YAML"), []}
 
   def unreadable(_not_a_mapping),
-    do: {"is not a harness section: write its keys, such as extends, at the top level", []}
+    do:
+      {dgettext_noop(
+         "errors",
+         "is not a harness section: write its keys, such as extends, at the top level"
+       ), []}
 
   defp keys(section) do
     case Enum.find(Map.keys(section) |> Enum.sort(), &(&1 not in @keys)) do
@@ -135,19 +150,47 @@ defmodule Apiary.Stacks.Document do
         :ok
 
       key ->
-        refuse(
-          "may not contain %{key}: a harness document takes name, description, extends, " <>
-            "modules, bind, extensions and workflows",
-          key: key
-        )
+        refuse(rule_message(:unknown_key), key: key)
     end
   end
+
+  @doc false
+  # rule_message/1 is the save rules' message for `key`, which the checks of a harness's
+  # walk (`Apiary.Harnesses.Walk`) and of a base's address (`Apiary.Stacks.Sources`) say
+  # too, and which the pages match by its text (`ApiaryWeb.HarnessComponents`): one source
+  # for each. `:unknown_key` takes the value `key`, `:base_export` `name`, `:credential` and
+  # `:address_form` `source`.
+  @spec rule_message(:unknown_key | :base_export | :credential | :address_form) :: String.t()
+  def rule_message(:unknown_key),
+    do:
+      dgettext_noop(
+        "errors",
+        "may not contain %{key}: a harness document takes name, description, extends, " <>
+          "modules, bind, extensions and workflows"
+      )
+
+  def rule_message(:base_export),
+    do:
+      dgettext_noop(
+        "errors",
+        "give the base %{name} as a git source and an export: " <>
+          "extends: {git: <https address>, ref: <ref>, stack: %{name}}"
+      )
+
+  def rule_message(:credential),
+    do: dgettext_noop("errors", "remove the user name and password from %{source}")
+
+  def rule_message(:address_form),
+    do:
+      dgettext_noop(
+        "errors",
+        "write %{source} as https://, a host, an optional port and an optional path"
+      )
 
   defp kind(%{"extends" => _base, "workflows" => _workflows}),
     do:
       refuse(
-        "remove workflows or extends: " <>
-          "a harness document that extends a stack takes that stack's workflows",
+        dgettext_noop("errors", "remove workflows or extends"),
         []
       )
 
@@ -155,8 +198,7 @@ defmodule Apiary.Stacks.Document do
        when not is_map_key(section, "extends") and not is_map_key(section, "modules"),
        do:
          refuse(
-           "add extends or at least one module: " <>
-             "a harness document extends a stack, or defines one with at least one module",
+           dgettext_noop("errors", "add extends or at least one module"),
            []
          )
 
@@ -164,12 +206,7 @@ defmodule Apiary.Stacks.Document do
 
   defp base(%{"extends" => %{"stack" => name} = base})
        when is_binary(name) and not is_map_key(base, "git") and not is_map_key(base, "path"),
-       do:
-         refuse(
-           "give the base %{name} as a git source and an export: " <>
-             "extends: {git: <https address>, ref: <ref>, stack: %{name}}",
-           name: name
-         )
+       do: refuse(rule_message(:base_export), name: name)
 
   defp base(_section), do: :ok
 
@@ -231,9 +268,11 @@ defmodule Apiary.Stacks.Document do
         end
 
     unless allowed do
-      {"write the ref %{ref} as HEAD, a branch or tag name, refs/heads/<name>, " <>
-         "refs/tags/<name> or a full commit id: people without write access can change " <>
-         "other refs, such as a pull request's", ref: ref}
+      {dgettext_noop(
+         "errors",
+         "write the ref %{ref} as HEAD, a version name, refs/heads/<name>, " <>
+           "refs/tags/<name> or a full version id"
+       ), ref: ref}
     end
   end
 
@@ -342,38 +381,30 @@ defmodule Apiary.Stacks.Document do
     cond do
       Regex.match?(@space_or_control, git) ->
         refuse(
-          "write %{source} as an https address with no space or control character: " <>
-            "Qory Apiary fetches harness sources over https only",
+          dgettext_noop(
+            "errors",
+            "write %{source} as an https address with no space or control character"
+          ),
           source: shown(git)
         )
 
       Regex.match?(@user_information, git) ->
-        refuse(
-          "remove the user name and password from %{source}: " <>
-            "a harness source address may not contain a credential",
-          source: shown(git)
-        )
+        refuse(rule_message(:credential), source: shown(git))
 
       not String.starts_with?(git, "https://") ->
         refuse(
-          "write %{source} as an https address: " <>
-            "Qory Apiary fetches harness sources over https only",
+          dgettext_noop("errors", "write %{source} as an https address"),
           source: shown(git)
         )
 
       String.contains?(git, ["?", "#"]) ->
         refuse(
-          "write %{source} with no query (?) and no fragment (#): a harness source " <>
-            "address is https://, a host, an optional port and an optional path",
+          dgettext_noop("errors", "write %{source} with no query (?) and no fragment (#)"),
           source: shown(git)
         )
 
       String.length(git) > @max_address or not Regex.match?(@https_address, git) ->
-        refuse(
-          "write %{source} as https://, a host, an optional port and an optional path: " <>
-            "Qory Apiary fetches harness sources over https only",
-          source: shown(git)
-        )
+        refuse(rule_message(:address_form), source: shown(git))
 
       true ->
         :ok
@@ -479,7 +510,7 @@ defmodule Apiary.Stacks.Document do
         bind_refusal(section, pointer(place))
         workflow_refusal(section, pointer(place))
 
-        refuse("does not follow the harness format at %{place}: %{rule}",
+        refuse(dgettext_noop("errors", "does not follow the harness format at %{place}: %{rule}"),
           place: place,
           rule: rule
         )
@@ -539,11 +570,7 @@ defmodule Apiary.Stacks.Document do
 
   defp plan_refusal(name) do
     refuse(
-      dgettext_noop(
-        "errors",
-        "Set access: write on workflow %{workflow}, or remove its plan: " <>
-          "only a workflow with access: write takes a plan."
-      ),
+      dgettext_noop("errors", "Set access: write on workflow %{workflow}, or remove its plan."),
       workflow: name
     )
   end
