@@ -35,8 +35,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     People,
     PreparationComponents,
     RichText,
-    SettingsComponents,
-    SourceComponents
+    SettingsComponents
   }
 
   alias ApiaryWeb.WorkItemComponents
@@ -574,7 +573,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         # At a Confirm gate the proposal can exist with no artifact, so an output with no
         # version is not shown as missing.
         shown: shown,
-        drafts: Map.get(assigns.page, :drafts, []),
+        lines: Map.get(assigns.page, :lines, []),
         # The other versions the approval records, one line for each. The questions are
         # on the Questions tab.
         others:
@@ -601,14 +600,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
     ~H"""
     <div id={@id} class="flex flex-col gap-2">
-      <p :for={{draft, i} <- Enum.with_index(@drafts)} id={"#{@id}-draft-#{i}"}>
-        {gettext("Submission:")}
-        <.external_link href={draft.url}>
-          {gettext("the %{noun} in %{repository}",
-            noun: SourceComponents.change_request(@page.change_noun),
-            repository: draft.path
-          )}
-        </.external_link>
+      <p :for={{line, i} <- Enum.with_index(@lines)} id={"#{@id}-line-#{i}"}>
+        {line_words(line)}
       </p>
       <div :if={@page.track && @page.offers == []} id={"#{@id}-track"} class="flex flex-col gap-1">
         <p id={"#{@id}-path"} class="flex items-center gap-2">
@@ -1955,6 +1948,37 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # "acceptance criteria" for `acceptance-criteria` (`Apiary.Artifacts.Type.words/1`).
   def type_words(type) when is_binary(type), do: Apiary.Artifacts.Type.words(type)
   def type_words(type), do: to_string(type)
+
+  # The line of a version at the gate: "<type heading>: <target>", with the member whose value
+  # the output type does not allow, where the version failed as `invalid` on a member that has
+  # words, and "the version" where it has none.
+  defp line_words(%{type: type, target: target, delivery: delivery}) do
+    heading = WorkItemComponents.output_heading(type)
+    target = Apiary.ExternalText.line(target)
+
+    case delivery do
+      {:failed, :invalid, %{member: member}} when is_binary(member) ->
+        invalid_line(heading, target, member)
+
+      {:failed, :invalid, %{title_pointer: true}} ->
+        invalid_line(heading, target, gettext("the ticket's title"))
+
+      {:failed, :invalid, _failure} ->
+        invalid_line(heading, target, gettext("the version"))
+
+      _other ->
+        gettext("%{type}: %{target}", type: heading, target: target)
+    end
+  end
+
+  defp invalid_line(heading, target, member) do
+    gettext(
+      "%{type}: %{target} · not sent: %{member} has a value that the output type does not allow",
+      type: heading,
+      target: target,
+      member: member
+    )
+  end
 
   defp version_words(type, nil), do: type_words(type)
 

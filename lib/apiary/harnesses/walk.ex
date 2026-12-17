@@ -197,8 +197,8 @@ defmodule Apiary.Harnesses.Walk do
   #
   # `workflows.<workflow>.plan` of the same stack file, read beside the declared level
   # (`Apiary.Harnesses.Reader.workflow_plan/2`): the artifact type of the run's plan, nil
-  # for none, for an invalid value and for a section whose base is not read. The
-  # Submissions list takes the text of each change from the plan of that type.
+  # for none, for an invalid value and for a section whose base is not read. The output
+  # list (`Apiary.OutputVersions`) takes the text of each change from the plan of that type.
   #
   # ## Limits
   #

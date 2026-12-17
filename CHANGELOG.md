@@ -915,13 +915,29 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   changes until support fixes it." A process with no such schema saves.
 <!-- /feature -->
 <!-- feature: workflow_model -->
-- The gate card of a stage starts with the change request of the work item's newest
-  submission, the type in `submit.type` of a process version saved with a submit step, one
-  line per repository that has one: “Submission: the pull request in example/shop”, a link
-  that opens the change request in a new tab. The line uses the word that the work item's
-  integration declares for its change requests, and "change request" where it declares
-  none. A submission with no change request, a change request with no number or a link
-  that is not `https` shows no line.
+- The gate card of a stage starts with a line for the work item's newest version of each
+  delivered type: the type's name and the version's target, as text, such as "Pull
+  request: northwind/storefront". For a version that Qory Apiary will not send, the line
+  ends "· not sent: <member> has a value that the output type does not allow". A version
+  with no target shows no line.
+- On the tab of a stage that outputs a delivered type, one frame, headed with the type's
+  name and captioned "Newest first", replaces the type's frames. It has a row for each
+  version of every target: "Attempt 3" as a link to the run's page, the stage and the time
+  the run ended, the badge Approved where a gate approved the version, then one line for
+  each member of the type's schema, labelled with its `title` and drawn by its primitive.
+  The member `draft` has no line.
+- A run's page has the same lines under the version list of Save the outputs, one block
+  for each delivered version the run stored, headed "<Type> v<number>".
+- Commits: the members that qory fills after a push and the steps are one line, a fold
+  "<n> commits" with "Builds on: the head of attempt <n>", or, with no earlier version,
+  "Builds on: where the branch starts" ("the starting point" outside a software
+  workspace), "<n> earlier commits" where some are left out, then each commit with its
+  step, and Head on the head. A fold lists at most 100 commits: over 100, the newest 99
+  and the head.
+- The line Delivered follows: the reply's action ("Created", "Updated"), or a sentence for
+  a version sent, not delivered or not sent, such as "Not delivered: the destination was
+  removed.". Where the adapter's reply lists what it applied, the table Applied follows,
+  with the adapter's title for the things (else "Item"), Before and Now.
 - The tab of a stage with a `verification` output, such as Verify, shows the run's
   verification as a table of the acceptance criteria with the columns Criterion, State
   and Evidence and the states Met and Not met, another state as the run wrote it; the
@@ -2616,7 +2632,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - An adapter's reply to a change request may have `applied`, the things the adapter
   changed at the target, each with its value before and now. Qory Apiary stores it with
   the version as sent, beside `action`, `address` and `data`, and accepts a reply whose
-  `must_understand` lists a member of `applied`. No page shows it yet.
+  `must_understand` lists a member of `applied`.
 <!-- feature: workflow_model -->
 - Qory Apiary writes a version of a delivered type, pushed by a run whose access level is
   `write`, as a `change_request` entry to the change feed of the adapter of the work
@@ -2714,6 +2730,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Each entry of `pushed_commits` in `GET work-item` has `stage_id`, the stage of the run
   that reported the commit, or null for a run in no stage. `stages` has the stage ids of
   the run's process version, in order.
+<!-- /feature -->
+<!-- feature: factory -->
+- `Outputs` reads a delivered output by the JSON Schema of its type. It orders the members
+  of a schema (`required` first, then by name), and reads each value by its primitive
+  (`title`, `text`, `link`, `amount` or `reference`, referred to directly or through the
+  schema's `$defs`), as a boolean, as a table or as plain text. The members marked
+  `x-qory-fill` as pushed commits make one Commits entry of at most 100 commits: all of
+  them up to 100, else the newest 99 and the head. It also returns the title of the member
+  that a JSON pointer points into, the state of a version's delivery, and a version's
+  destination from its `target`.
 <!-- /feature -->
 
 ### Changed

@@ -546,6 +546,16 @@ defmodule Apiary.Artifacts.DeliveryTest do
                {:failed, :refused, detail, nil}
     end
 
+    test "failed/2 tells the work item's page of a version with no change request", ctx do
+      %{work_item: work_item, target: target} = ctx
+      id = work_item.public_id
+      Phoenix.PubSub.subscribe(Apiary.PubSub, WorkItems.topic(work_item.workspace_id))
+      version = version!(ctx.artifact, 2, sent_to(target))
+
+      assert Delivery.failed(target.adapter_id, refused(version)) == {:ok, :stored}
+      assert_received {:work_items_changed, [^id]}
+    end
+
     test "the first stored result wins, and a repeat leaves delivery_at as it is", ctx do
       adapter_id = ctx.target.adapter_id
       assert Delivery.delivered(adapter_id, submitted(ctx.sent)) == {:ok, :stored}

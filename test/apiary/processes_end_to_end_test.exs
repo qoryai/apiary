@@ -4,7 +4,7 @@ defmodule Apiary.ProcessesEndToEndTest do
   # and ends each run and signs every run API request, `next-session` included, as qory
   # sends them; people act through the stage runner (`Apiary.Stages`). The file is a
   # `qory.process/v2` document with the processes of the harness's
-  # `modules/software-factory/process.yaml` at commit 20833ca2, saved.
+  # `modules/software-factory/process.yaml` at commit fa823190, saved.
   #
   # Deliver, the taken-in process: Build, with no gate, then Verify and Release, each with
   # a person's gate. The processes that start on an event or a note, each of one stage
@@ -30,18 +30,28 @@ defmodule Apiary.ProcessesEndToEndTest do
   #      session. A clean merge handles the record. On a conflict, a run of Resolve
   #      conflicts goes first; then Update from base runs again, merges cleanly and
   #      handles the record.
+  #   5. The adapter lists the change kind `pull-request`, so each version of the change
+  #      is sent to its change feed, and the adapter replies to the entries. Build's
+  #      approval sends the first version with `handed_over` false. Release, the stage
+  #      with `hands_over`, writes the entry again with `handed_over` true. Then either:
+  #      a run of Resolve conflicts at Release makes a new version, which Release's
+  #      Approve sends with `handed_over` true, with no entry in between; or a note at
+  #      Release whose Analyze feedback asks for changes moves the work item to Build,
+  #      and the entry is written again with `handed_over` false. Every entry has
+  #      `must_understand` `["/handed_over"]`.
   #
   # The harness walk is not under test: each run's walk is written resolved, as its job
   # writes it after reading the target's harness file (`@walk`). The type `pull-request`
-  # is a workspace type that the process version's template delivers. The change request
-  # `#34` is a stored row, not the adapter's reply to a sent version
-  # (`/v1/work-items/changes/submitted`): sending one needs an adapter that lists change
-  # kinds and a version with a target, which the cases do not test.
+  # is a workspace type that the process version's template delivers. In cases 1 to 4 the
+  # change request `#34` is a stored row: the adapter lists no change kind, so no version
+  # is sent. In case 5 the send opens the row, and the adapter's reply
+  # (`/v1/work-items/changes/submitted`) gives it the ref `34`.
   #
   # Not async: the store's folder and the modules the stage runner and the run API call
   # are the application's settings.
   use ApiaryWeb.ConnCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import Apiary.ContractFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.WorkflowEndToEnd
@@ -50,13 +60,14 @@ defmodule Apiary.ProcessesEndToEndTest do
   alias Apiary.Artifacts.Version
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Facts.Fact
+  alias Apiary.Nodes.Node
   alias Apiary.Stages.{GateDecision, Session}
   alias Apiary.WorkItems.WorkItem
 
   @moduletag needs: [:workflow_model, :factory]
   @moduletag :tmp_dir
 
-  # The processes and stages of the software factory's file (harness 20833ca2).
+  # The processes and stages of the software factory's file (harness fa823190).
   @deliver "pr_7whv0xsbsg"
   @build "st_6ns22c4pav"
   @verify "st_m1mqbeywdg"
@@ -346,6 +357,96 @@ defmodule Apiary.ProcessesEndToEndTest do
     end
   end
 
+  describe "5. the change request entries say whether the change is handed over" do
+    test "from Release on, and a resolved conflict there keeps it so", ctx do
+      {ctx, cursor} = handed_over!(ctx)
+
+      # A run of Resolve conflicts at Release makes a new version of the change.
+      event!(ctx, "change.conflicted", "open")
+      run = claim!(ctx, @walk)
+
+      assert %{"session" => 1, "workflow" => "resolve-conflicts"} =
+               next!(ctx, run, merge("conflicted"))
+
+      second =
+        push_change!(ctx, run, "Gift cards, merged with the newer checkout")["version"]["id"]
+
+      verdict!(ctx, run, %{"verdict" => "passed"})
+
+      assert next!(ctx, run, %{
+               "session" => 1,
+               "state" => "succeeded",
+               "reason" => nil,
+               "draft_version" => @draft,
+               "base" => "merged",
+               "base_version" => @base
+             }) == %{"next" => "end"}
+
+      event!(ctx, "change.conflicted", "cleared")
+      end_run!(ctx, run)
+      assert_place(reload(ctx.work_item), @release, :at_gate, 1)
+
+      # Release's Approve sends the new version, handed over; no entry in between took
+      # the handover back.
+      {:ok, _work_item} =
+        Stages.approve(ctx.scope, reload(ctx.work_item), nil, expect_stage: @release)
+
+      assert {[%{"change_request_id" => ^second, "handed_over" => true} = kept], _cursor} =
+               changes!(ctx, cursor)
+
+      assert kept["must_understand"] == ["/handed_over"]
+    end
+
+    test "and a move back to Build takes the handover back", ctx do
+      {ctx, cursor} = handed_over!(ctx)
+
+      # A note at Release: Analyze feedback asks for changes, and the work item moves to
+      # Build.
+      {:ok, _work_item} = note!(ctx, @release, "Show both gift cards on the receipt.")
+      run = claim!(ctx, @walk)
+      assert %{"workflow" => "analyze-feedback"} = first_session!(ctx, run)
+      verdict!(ctx, run, %{"verdict" => "changes-requested"})
+      assert next!(ctx, run, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, run)
+      assert %WorkItem{stage_id: @build} = reload(ctx.work_item)
+
+      first = ctx.first_change.public_id
+
+      assert {[%{"change_request_id" => ^first, "handed_over" => false} = back], _cursor} =
+               changes!(ctx, cursor)
+
+      assert back["must_understand"] == ["/handed_over"]
+    end
+  end
+
+  # A work item whose change is sent and handed over: the adapter lists the change kind
+  # `pull-request`, Build's approval sends the first version with `handed_over` false,
+  # and Verify's approval moves the work item to Release, which writes the entry again
+  # with `handed_over` true. The adapter replies to each entry. Returns the context and
+  # the adapter's cursor after the entry written again.
+  defp handed_over!(ctx) do
+    ctx = ctx |> sends!() |> at_verify!()
+    first = ctx.first_change.public_id
+
+    {[%{"change_request_id" => ^first, "handed_over" => false} = sent], cursor} =
+      changes!(ctx, nil)
+
+    assert sent["must_understand"] == ["/handed_over"]
+
+    {:ok, _work_item} =
+      Stages.approve(ctx.scope, reload(ctx.work_item), nil, expect_stage: @verify)
+
+    assert_place(reload(ctx.work_item), @release, :at_gate, 1)
+
+    {[%{"change_request_id" => ^first, "handed_over" => true} = handed], cursor} =
+      changes!(ctx, cursor)
+
+    assert handed["must_understand"] == ["/handed_over"]
+    assert handed["previous"]["address"]["ref"] == @ref
+    reply!(ctx, ctx.first_change, "updated")
+    {ctx, cursor}
+  end
+
   # A work item at Release's gate, the adapter's `change.out_of_date` about `#34`, and the
   # run of Update from base that it starts, claimed.
   defp out_of_date!(ctx) do
@@ -369,7 +470,8 @@ defmodule Apiary.ProcessesEndToEndTest do
 
   # The file saved, and a work item taken in, whose runs of Build and Verify passed: the
   # work item is at Verify's gate. Build's run made the first version of the change and
-  # opened the change request `#34` before it ended.
+  # opened the change request `#34` before it ended. Where the context `sends` (case 5),
+  # Build's approval sends that version instead, and the adapter's reply opens `#34`.
   defp at_verify!(ctx) do
     %{scope: scope} = ctx
     {:ok, version} = Processes.save(scope, scope.workspace, document())
@@ -398,15 +500,18 @@ defmodule Apiary.ProcessesEndToEndTest do
     assert first_change.number == 1
 
     change_request =
-      Apiary.DeliveryFixtures.change_request_fixture(work_item,
-        adapter_id: ctx.adapter.id,
-        collection: @collection,
-        external_ref: @ref
-      )
+      unless ctx[:sends],
+        do:
+          Apiary.DeliveryFixtures.change_request_fixture(work_item,
+            adapter_id: ctx.adapter.id,
+            collection: @collection,
+            external_ref: @ref
+          )
 
     verdict!(ctx, run, %{"verdict" => "passed"})
     assert next!(ctx, run, ended(1)) == %{"next" => "end"}
     end_run!(ctx, run)
+    if ctx[:sends], do: reply!(ctx, first_change, "created")
     assert_place(reload(work_item), @verify, :running, 1)
     assert pass!(ctx)
     assert_place(reload(work_item), @verify, :at_gate, 1)
@@ -448,9 +553,9 @@ defmodule Apiary.ProcessesEndToEndTest do
     do:
       Stages.request_changes(ctx.scope, reload(ctx.work_item), note, nil, expect_stage: stage_id)
 
-  # The software factory's file (harness 20833ca2), with Deliver's stages cut to Build,
-  # Verify and Release and no `start_stage`, one workflow a stage, and no stage's inputs
-  # or outputs.
+  # The software factory's file (harness fa823190), with Deliver's stages cut to Build,
+  # Verify and Release and no `start_stage`, one workflow a stage, no stage's inputs, and
+  # of the outputs only Build's `pull-request`.
   defp document do
     person = %{"kind" => "person", "approvers" => "members"}
     none = %{"kind" => "none"}
@@ -460,7 +565,9 @@ defmodule Apiary.ProcessesEndToEndTest do
       "name" => "Deliver",
       "start" => %{"take_in" => true},
       "stages" => [
-        stage(@build, "Build", ["implement-plan"], none),
+        @build
+        |> stage("Build", ["implement-plan"], none)
+        |> Map.put("outputs", [%{"type" => "pull-request", "required" => true}]),
         stage(@verify, "Verify", ["verify-implementation"], person),
         @release |> stage("Release", [], person, false) |> Map.put("hands_over", true)
       ]
@@ -529,27 +636,6 @@ defmodule Apiary.ProcessesEndToEndTest do
     }
   end
 
-  # The workspace's type `pull-request`, which the process version's template delivers
-  # after the gate, as the software factory's template has it.
-  defp delivers!(scope, version) do
-    {:ok, _type} =
-      Apiary.Artifacts.create_type(scope, scope.workspace, %{
-        "name" => "pull-request",
-        "base_view" => "structured",
-        "json_schema" => %{"type" => "object"}
-      })
-
-    delivered = %{
-      "name" => "pull-request",
-      "base_view" => "structured",
-      "deliver" => %{"send" => "after_gate"},
-      "json_schema" => %{"type" => "object"}
-    }
-
-    template = %{"commit" => String.duplicate("a", 40), "artifact_types" => [delivered]}
-    version |> Ecto.Changeset.change(template: template) |> Repo.update!()
-  end
-
   ## The adapter
 
   # The adapter's event of `kind` in `state`, signed, each one second later than the one
@@ -591,6 +677,55 @@ defmodule Apiary.ProcessesEndToEndTest do
 
   defp fact(kind), do: Repo.get_by!(Fact, kind: kind)
 
+  # The adapter lists the change kind `pull-request`, so each version of the change with
+  # a target is sent to it.
+  defp sends!(ctx) do
+    {1, _rows} =
+      Repo.update_all(from(n in Node, where: n.id == ^ctx.adapter.id),
+        set: [change_kinds: ["pull-request"]]
+      )
+
+    Map.put(ctx, :sends, true)
+  end
+
+  # The `change_request` entries that the adapter reads from its change feed after
+  # `cursor`, from the start for nil (`GET /v1/work-items/changes`), in order, and the
+  # cursor the answer ends at.
+  defp changes!(ctx, cursor) do
+    {key, seed} = ctx.adapter_key
+    query = if cursor, do: "?after=" <> cursor, else: ""
+    conn = signed_get(build_conn(), key.key_id, seed, "/v1/work-items/changes" <> query)
+    assert signed_answer?(conn)
+    answer = json_response(conn, 200)
+
+    {for(%{"kind" => "change_request"} = entry <- answer["changes"], do: entry), answer["cursor"]}
+  end
+
+  # The adapter's reply to the newest entry of `version`, signed: `action`, with the
+  # address of the pull request `#34`.
+  defp reply!(ctx, version, action) do
+    {key, seed} = ctx.adapter_key
+
+    body = %{
+      "version" => 1,
+      "time" => DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601(),
+      "change_request_id" => version.public_id,
+      "target" => %{"collection" => @collection},
+      "action" => action,
+      "address" => %{"url" => "https://code.example.com/acme/shop/pull/34", "ref" => @ref}
+    }
+
+    conn =
+      signed_post(build_conn(), key.key_id, seed, Jason.encode!(body),
+        target: "/v1/work-items/changes/submitted",
+        content_type: "application/json",
+        delivery: nil
+      )
+
+    assert conn.status == 204, conn.resp_body
+    assert %Version{delivery: :delivered} = Repo.get!(Version, version.id)
+  end
+
   ## The gateway (`Apiary.WorkflowEndToEnd`)
 
   # A claim of the pool takes no run.
@@ -600,9 +735,6 @@ defmodule Apiary.ProcessesEndToEndTest do
   end
 
   ## The run API (`Apiary.WorkflowEndToEnd`)
-
-  # qory's request after a session, or before the first one, and the answer.
-  defp next!(ctx, run, body), do: json_response(write!(ctx, run, "/next-session", body), 200)
 
   # The request before the first session, on a base that is current.
   defp first_session!(ctx, run),
@@ -625,24 +757,23 @@ defmodule Apiary.ProcessesEndToEndTest do
       "base_version" => @base
     }
 
-  defp ended(session),
-    do: %{"session" => session, "state" => "succeeded", "reason" => nil, "base" => "current"}
-
-  # The run pushes a version of the change, the delivered type `pull-request`.
+  # The run pushes a version of the change, the delivered type `pull-request`, with its
+  # target where the context `sends`.
   defp push_change!(ctx, run, title) do
-    body = push_body("pull-request", "pull-request.json", %{"title" => title})
+    content = %{"title" => title}
+
+    content =
+      if ctx[:sends],
+        do: Map.put(content, "target", %{"collection" => @collection}),
+        else: content
+
+    body = push_body("pull-request", "pull-request.json", content)
     pushed = json_response(write!(ctx, run, "/artifacts", body), 201)
     assert %{"type" => "pull-request"} = pushed["artifact"]
     pushed["artifact"]
   end
 
   ## Reading
-
-  # The work item's newest run, waiting.
-  defp waiting(ctx) do
-    assert %DispatchRun{state: :waiting} = run = newest_run(ctx.work_item)
-    run
-  end
 
   # The ids of the runs of Deliver at `stage_id`.
   defp stage_runs(work_item, stage_id),

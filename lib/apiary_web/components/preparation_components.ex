@@ -104,7 +104,7 @@ defmodule ApiaryWeb.PreparationComponents do
 
   alias Apiary.ExternalText
   alias Apiary.Runs.Preparation
-  alias ApiaryWeb.{Format, MachineTypeWords, RunPageComponents, SubmissionComponents}
+  alias ApiaryWeb.{Format, MachineTypeWords, OutputComponents, RunPageComponents}
   alias Phoenix.LiveView.JS
 
   # The most of a machine log the list shows, in bytes.
@@ -416,10 +416,10 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :cancelling, :boolean, default: false
   attr :wall, :boolean, default: true
 
-  attr :submissions, :map,
-    default: nil,
+  attr :output_lists, :list,
+    default: [],
     doc:
-      "the submissions of the versions the run stored (`Apiary.Submissions.for_run/3`), for the Submission block under the version list of Save the outputs; nil for none"
+      "the delivered versions the run stored, one entry for each delivered type (`Apiary.OutputVersions.for_run/4`), for the output blocks under the version list of Save the outputs"
 
   attr :run_started_at, :any, default: nil
   attr :run_exited_at, :any, default: nil
@@ -541,7 +541,7 @@ defmodule ApiaryWeb.PreparationComponents do
                   alive={@alive}
                   session={@session}
                   events={@events}
-                  submissions={@submissions}
+                  output_lists={@output_lists}
                 />
               </li>
             </ol>
@@ -578,7 +578,7 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :alive, :boolean, required: true
   attr :session, :list, default: [], doc: "the `session` slot of `run_list/1`"
   attr :events, :list, default: [], doc: "the `events` slot of `run_list/1`"
-  attr :submissions, :map, default: nil, doc: "as `run_list/1`'s"
+  attr :output_lists, :list, default: [], doc: "as `run_list/1`'s"
 
   # A step inside a step, with no start or duration shown: a step of the run, with its
   # output, its events and its cause line; a step made of steps, as Prepare the session;
@@ -611,14 +611,16 @@ defmodule ApiaryWeb.PreparationComponents do
     ~H"""
     <.flow id={"#{@id}-#{@node.key}"} node={@node} alive={@alive} times={false}>
       <.events lines={@node.events} />
-      <%!-- The submissions the run stored, under the versions of Save the outputs. --%>
-      <SubmissionComponents.block
-        :for={version <- @node.versions}
-        :if={@submissions && @submissions.rows[version.public_id]}
-        id={"#{@id}-#{@node.key}-submission-#{version.number}"}
-        row={@submissions.rows[version.public_id]}
-        type={@submissions.type}
-        names={@submissions.names}
+      <%!-- The delivered versions the run stored, under the versions of Save the outputs. --%>
+      <OutputComponents.block
+        :for={{version, list} <- listed(@node.versions, @output_lists)}
+        id={"#{@id}-#{@node.key}-output-#{version.public_id}"}
+        row={list.rows[version.public_id]}
+        type={list.type}
+        names={list.names}
+        titles={list.titles}
+        stage_names={list.stage_names}
+        qory={list.qory}
       />
       <ol :if={@node.children != []} class="q-prep-steps">
         <li :for={child <- @node.children}>
@@ -628,7 +630,7 @@ defmodule ApiaryWeb.PreparationComponents do
             preparation={@preparation}
             alive={@alive}
             events={@events}
-            submissions={@submissions}
+            output_lists={@output_lists}
           />
         </li>
       </ol>
@@ -636,6 +638,14 @@ defmodule ApiaryWeb.PreparationComponents do
         do: render_slot(@session, @node.session.sequence)}
     </.flow>
     """
+  end
+
+  # Each of `versions` that a delivered type's entry of `lists` has a row for, with that
+  # entry.
+  defp listed(versions, lists) do
+    for version <- versions,
+        %{} = list <- [Enum.find(lists, &is_map_key(&1.rows, version.public_id))],
+        do: {version, list}
   end
 
   attr :id, :string, required: true

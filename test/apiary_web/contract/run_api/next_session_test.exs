@@ -6,10 +6,15 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
   use ApiaryWeb.ConnCase, async: false
 
   import Ecto.Query, only: [from: 2]
+  import Phoenix.LiveViewTest, only: [live: 2, element: 2, render: 1]
   import Apiary.ContractFixtures
   import Apiary.ModelChoicesFixtures, only: [every_tier: 2, fallback_attrs: 2]
   import Apiary.ModelKeysFixtures, only: [key_state!: 3, in_seconds: 1, stored_keys: 1]
   import Apiary.OrganisationsFixtures
+
+  import Apiary.RunEventsFixtures,
+    only: [events_fixture: 2, session_started_data: 1, started_data: 0]
+
   import Apiary.SealedRunsFixtures
   import Apiary.StagesFixtures
 
@@ -18,7 +23,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
   alias Apiary.Kinds.{Providers, Runtimes}
   alias Apiary.ModelChoices.ModelChoice
   alias Apiary.Dispatches.DispatchRun
-  alias Apiary.Runs.{ModelKey, Run}
+  alias Apiary.Runs.{ModelKey, Projector, Run}
   alias Apiary.Sources.Comment
   alias Apiary.Stages.{Escalation, Session}
   alias Apiary.WorkItems.WorkItem
@@ -1170,6 +1175,210 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       assert %{"next" => "session", "session" => 2, "workflow" => "review-changes"} = body
       refute Map.has_key?(body, "access")
       assert answer_valid?(body)
+    end
+  end
+
+  # qory runs an agent hook as a session after a workflow session, with the next session
+  # number and no next-session request, so the numbers the run reports can skip one.
+  describe "a gap in the session numbers" do
+    setup ctx do
+      shared!(ctx, [
+        build_stage(~w(plan-the-build write-acceptance-checks implement-changes review-changes))
+      ])
+    end
+
+    # The names of the session rows on the run page, once the run has `events`; with none,
+    # the events the run has.
+    defp page_names(ctx, events) do
+      if events != [] do
+        events_fixture(
+          ctx.gateway_run,
+          [{1, "run.started", started_data()}] ++
+            for({{type, data}, i} <- Enum.with_index(events, 2), do: {i, type, data})
+        )
+      end
+
+      {:ok, run} = Projector.project(ctx.gateway_run)
+
+      {:ok, lv, _html} =
+        live(
+          log_in_user(build_conn(), ctx.scope.user),
+          ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{run.number}"
+        )
+
+      lv
+      |> element("#prepare-machine")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(".q-prep-name")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+      |> Enum.filter(&String.starts_with?(&1, "Start session "))
+    end
+
+    defp report!(ctx, session) do
+      :ok = verdict!(ctx, "passed")
+      json_response(request(ctx, ended(session)), 200)
+    end
+
+    test "after a gap, session 4 steps on with the answers in sequence, and the page lists session 3",
+         ctx do
+      assert %{"session" => 2} = report!(ctx, 1)
+      assert %{"session" => 3, "workflow" => "implement-changes"} = report!(ctx, 2)
+      assert %{"session" => 4, "workflow" => "review-changes"} = report!(ctx, 4)
+
+      assert [
+               {1, 1, "plan-the-build", _},
+               {2, 2, "write-acceptance-checks", _},
+               {3, 4, "implement-changes", _},
+               {4, nil, "review-changes", nil}
+             ] = sessions(ctx)
+
+      # The run's events: session 3 is the agent hook's, which sent no next-session request.
+      events =
+        for n <- 1..4,
+            event <- [
+              {"session.started", session_started_data(%{"session" => n})},
+              {"session.exited", %{"session" => n, "state" => "succeeded", "exit_code" => 0}}
+            ],
+            do: event
+
+      names = page_names(ctx, events)
+      assert names == ["Start session 1", "Start session 2", "Start session 3", "Start session 4"]
+    end
+
+    test "the run page labels the sessions by their place, with no gap", ctx do
+      report!(ctx, 1)
+      report!(ctx, 2)
+      report!(ctx, 4)
+
+      events =
+        for n <- [1, 2, 4],
+            event <- [
+              {"session.started", session_started_data(%{"session" => n})},
+              {"session.exited", %{"session" => n, "state" => "succeeded", "exit_code" => 0}}
+            ],
+            do: event
+
+      assert page_names(ctx, events) == ["Start session 1", "Start session 2", "Start session 3"]
+    end
+
+    # Reports sessions 1 and 2, then the session `last` with the run's sessions started as
+    # `starts` (`{number, bare}`), after the work item's ticket is gone: the run ends.
+    # Returns the run of the queue.
+    defp ended_after_gap!(ctx, starts, last) do
+      report!(ctx, 1)
+      report!(ctx, 2)
+
+      events =
+        for {{n, bare}, i} <- Enum.with_index(starts, 2),
+            do:
+              {i, "session.started",
+               session_started_data(
+                 if bare, do: %{"session" => n, "bare" => true}, else: %{"session" => n}
+               )}
+
+      events_fixture(ctx.gateway_run, [{1, "run.started", started_data()} | events])
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [item_id: nil]
+        )
+
+      :ok = verdict!(ctx, "passed")
+      assert %{"error" => "run_ended"} = json_response(request(ctx, ended(last)), 409)
+
+      # The step rolled back, so the newest row is the one Qory Apiary numbered 3.
+      assert {3, nil, "implement-changes", nil} = List.last(sessions(ctx))
+
+      run = Repo.get!(DispatchRun, ctx.dispatch_run.id)
+      assert %DispatchRun{state: :ended, end_cause: :ticket_gone} = run
+      run
+    end
+
+    # The stop cause's line and the work item's line of the run that ended.
+    defp assert_ended_after!(ctx, run, n) do
+      assert Stages.ended_after_session(run) == n
+
+      assert [%Escalation{points: [point]}] =
+               Repo.all(from e in Escalation, where: e.work_item_id == ^ctx.work_item.id)
+
+      assert point["text"] ==
+               "The run stopped: the work item's ticket is no longer in Qory Apiary, so the run ended after session #{n}."
+
+      view = Apiary.WorkItems.ExploreView.explore(reload(ctx.work_item), DateTime.utc_now())
+      assert n in ended_after(view)
+    end
+
+    test "a run that ends after a gap ended after the place of its last session on the page",
+         ctx do
+      run = ended_after_gap!(ctx, for(n <- 1..4, do: {n, false}), 4)
+      assert_ended_after!(ctx, run, 4)
+    end
+
+    test "a session the page leaves out is not counted in the place it ended after", ctx do
+      # Session 3 is bare, which the page lists no row for; 4 is an agent hook's.
+      run = ended_after_gap!(ctx, [{1, false}, {2, false}, {3, true}, {4, false}, {5, false}], 5)
+      assert page_names(ctx, []) == for(n <- 1..4, do: "Start session #{n}")
+      assert_ended_after!(ctx, run, 4)
+    end
+
+    test "once retention deleted the events, the records count the places the page gave",
+         ctx do
+      # Session 3 is bare, which has no record; 4 is an agent hook's.
+      run = ended_after_gap!(ctx, [{1, false}, {2, false}, {3, true}, {4, false}, {5, false}], 5)
+      {:ok, _run} = Projector.project(ctx.gateway_run)
+
+      assert Repo.all(
+               from r in Apiary.Runs.SessionRecord,
+                 where: r.run_id == ^ctx.gateway_run.id,
+                 order_by: r.session_number,
+                 select: r.session_number
+             ) == [1, 2, 4, 5]
+
+      Repo.delete_all(from e in Apiary.Runs.Event, where: e.run_id == ^ctx.gateway_run.id)
+
+      assert Stages.ended_after_session(run) == 4
+      view = Apiary.WorkItems.ExploreView.explore(reload(ctx.work_item), DateTime.utc_now())
+      assert 4 in ended_after(view)
+    end
+
+    # Every `ended_after_session` in `term`, a view of the work item page.
+    defp ended_after(%{ended_after_session: n} = map) when is_integer(n),
+      do: [n | ended_after(Map.delete(map, :ended_after_session))]
+
+    defp ended_after(%_{} = struct), do: struct |> Map.from_struct() |> ended_after()
+    defp ended_after(%{} = map), do: Enum.flat_map(Map.values(map), &ended_after/1)
+    defp ended_after(list) when is_list(list), do: Enum.flat_map(list, &ended_after/1)
+    defp ended_after(_other), do: []
+
+    test "the newest session again is replayed and a lower one is refused, as before", ctx do
+      report!(ctx, 1)
+      :ok = verdict!(ctx, "passed")
+      second = request(ctx, ended(2))
+      assert second.status == 200
+      stored = sessions(ctx)
+
+      # Session 2 again: the same answer, and no new record.
+      assert request(ctx, ended(2)).resp_body == second.resp_body
+      assert sessions(ctx) == stored
+
+      conn = request(ctx, ended(1))
+      assert refusal_valid?(conn)
+
+      assert json_response(conn, 409) == %{
+               "error" => "session_mismatch",
+               "message" =>
+                 "Send the number of the session that ended last. A later session of this run ended already."
+             }
+
+      assert sessions(ctx) == stored
+
+      # After the gap, session 4 again is replayed too, and session 3 is lower.
+      :ok = verdict!(ctx, "passed")
+      fourth = request(ctx, ended(4))
+      assert fourth.status == 200
+      assert request(ctx, ended(4)).resp_body == fourth.resp_body
+      assert %{"error" => "session_mismatch"} = json_response(request(ctx, ended(3)), 409)
     end
   end
 

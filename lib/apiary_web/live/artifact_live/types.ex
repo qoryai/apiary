@@ -12,7 +12,7 @@ defmodule ApiaryWeb.ArtifactLive.Types do
   # a line under the standard types shows why.
   #
   # A type that the current process version, or a version in use, marks `deliver`, or
-  # defines as a structured type with a JSON Schema (`Apiary.Artifacts.submit_types/1`),
+  # defines as a structured type with a JSON Schema (`Apiary.Artifacts.harness_types/1`),
   # shows the mark Set by the harness and has no Edit and no Delete: a run's version of it
   # is checked against the schema in the harness record of the run's process version.
   # Where the table has such a type, one line under it says that the harness sets it, with
@@ -330,7 +330,7 @@ defmodule ApiaryWeb.ArtifactLive.Types do
       |> Artifacts.all_types()
       |> Enum.split_with(& &1.standard)
 
-    set_by_harness = Artifacts.submit_types(scope.workspace)
+    set_by_harness = Artifacts.harness_types(scope.workspace)
 
     assign(socket,
       standard: standard,

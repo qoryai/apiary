@@ -325,13 +325,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # (`gate_approver_line/6`); nil otherwise.
       gate_approver_line: gate_approver_line(scope, stage, state, gate_kind, can_decide, changes),
       index: for(artifact <- index, not Artifacts.withdrawn?(artifact), do: indexed(artifact)),
-      # The newest submission; the work item page fills `drafts` from its document
-      # (`Apiary.Submissions.repositories/1`), which it reads once per version.
-      submission: submission(version, index),
-      drafts: [],
-      # The words for the work item's change request; the work item page fills it from its
-      # ticket (`Apiary.WorkItems.ticket/4`, `change_noun`). nil says "change request".
-      change_noun: nil,
+      # The newest version of each delivered type; the work item page fills `lines` from
+      # their documents (`Apiary.OutputVersions.gate_line/3`), which it reads once per version.
+      delivered: delivered(version, index),
+      lines: [],
       earlier: earlier,
       # The tracks an escalation offers a switch to (`Apiary.Stages.switch_tracks/1`), each
       # with its `id`, `name`, `gate`, `first` and `later`; with any, the card shows no
@@ -810,16 +807,14 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     }
   end
 
-  # The work item's newest submission, of the type in `submit.type` of the process
-  # version's harness record (`Processes.harness_template/1`, which leaves `submit` out
-  # for a version based on the one that has it), as the artifact index has it (`id`, its
-  # public id; `files`); nil for none, as for a version with no submit step. A withdrawn
+  # The work item's newest version of each delivered type of the process version's harness
+  # record (`Processes.delivered_entries/1`), in any artifact of the type, as the artifact
+  # index has it (`id`, its public id; `files`), in the order of the record. A withdrawn
   # name and a version a cancelled run wrote count for none.
-  defp submission(version, index) do
-    case Processes.harness_template(version) do
-      %{"submit" => %{"type" => type}} when is_binary(type) -> newest_of(index, type)
-      _other -> nil
-    end
+  defp delivered(version, index) do
+    for %{"name" => type} <- Processes.delivered_entries(Processes.harness_template(version)),
+        %{} = newest <- [newest_of(index, type)],
+        do: newest
   end
 
   defp newest_of(index, type) do

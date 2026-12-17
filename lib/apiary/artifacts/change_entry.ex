@@ -94,15 +94,22 @@ defmodule Apiary.Artifacts.ChangeEntry do
     members
     |> Enum.sort_by(&elem(&1, 0))
     |> Enum.find_value(fn {member, member_schema} ->
-      with ^name <- refers_to(member_schema, schema, []),
+      with ^name <- refers_to(member_schema, schema),
            value when is_binary(value) <- content[member],
            do: value,
            else: (_other -> nil)
     end)
   end
 
-  # The primitive that `member_schema` refers to, following the `$ref`s to the schema's
-  # `$defs`, each once; nil for none.
+  @doc """
+  refers_to/2 is the name of the primitive of qory's primitives
+  (`Apiary.Artifacts.HarnessPrimitives`) that `member_schema`, a member of the JSON Schema
+  `schema`, refers to, following the `$ref`s to the `$defs` of `schema`, each once; nil
+  for none.
+  """
+  @spec refers_to(term, map) :: String.t() | nil
+  def refers_to(member_schema, schema), do: refers_to(member_schema, schema, [])
+
   defp refers_to(%{"$ref" => @primitives <> name}, _schema, _seen), do: name
 
   defp refers_to(%{"$ref" => "#/$defs/" <> local}, schema, seen) do

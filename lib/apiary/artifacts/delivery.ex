@@ -634,8 +634,9 @@ defmodule Apiary.Artifacts.Delivery do
   `external_ref` of the version's change request (`Apiary.ChangeRequests.addressed/2`),
   and what follows a fold runs once the reply is stored (`Apiary.ChangeRequests.folded/1`).
   With no fold, a change of the change request's `url`, `external_ref` or `state` is told
-  then (`Apiary.ChangeRequests.broadcast/1`).
-  Nothing shows `applied` yet. It writes only
+  then (`Apiary.ChangeRequests.broadcast/1`). Every stored reply is told on the work item's
+  topic (`Apiary.WorkItems.topic/1`) as `{:work_items_changed, [public_id]}`.
+  The output list shows `applied` (`Apiary.Outputs.delivery/3`). It writes only
   while the version is `:sent` (`find_sent/3`), under its work item's lock, so the first
   stored result for an entry wins; then it writes the entry again where the work item's
   handover changed meanwhile (`Apiary.Artifacts.Handover.sync/1`). `{:ok, :stored}`, or
@@ -696,11 +697,12 @@ defmodule Apiary.Artifacts.Delivery do
   # The version is found, its work item held `FOR UPDATE`, and the version read again
   # under that lock, so a reply and an entry written again for it never cross. With
   # `reported: true`, the sync is told the version whose failure report it just stored.
-  # With `address`, the address of the adapter's reply, the version's row gets it.
+  # With `address`, the address of the adapter's reply, the version's row gets it. Once a
+  # result is stored, the pages of the work item are told it changed (`told/1`).
   defp store(adapter_id, id, collection, set, opts) do
     fn ->
       with %Version{} = found <- find_sent(adapter_id, id, collection),
-           work_item_id when is_binary(work_item_id) <- hold_work_item(found),
+           %{id: work_item_id} = work_item <- hold_work_item(found),
            %Version{} = version <- find_sent(adapter_id, id, collection),
            {1, _rows} <-
              Repo.update_all(
@@ -712,20 +714,20 @@ defmodule Apiary.Artifacts.Delivery do
         row = row(version)
         reported = if opts[:reported], do: [reported: version.id], else: []
         :ok = Handover.sync(work_item_id, reported)
-        {:ok, {:stored, addressed, if(shown(row) != shown(before), do: row)}}
+        {:ok, {:stored, addressed, if(shown(row) != shown(before), do: row), work_item}}
       else
         _ignored -> {:ok, :ignored}
       end
     end
     |> Repo.transact()
     |> case do
-      {:ok, {:stored, {:folded, change_request_id}, _row}} ->
+      {:ok, {:stored, {:folded, change_request_id}, _row, work_item}} ->
         :ok = ChangeRequests.folded(change_request_id)
-        {:ok, :stored}
+        told(work_item)
 
-      {:ok, {:stored, :ok, changed}} ->
+      {:ok, {:stored, :ok, changed, work_item}} ->
         if changed, do: ChangeRequests.broadcast(changed)
-        {:ok, :stored}
+        told(work_item)
 
       {:ok, :ignored} ->
         {:ok, :ignored}
@@ -739,7 +741,20 @@ defmodule Apiary.Artifacts.Delivery do
   # What of a change request its adapter's reply can change.
   defp shown(row), do: row && Map.take(row, [:url, :external_ref, :state])
 
-  # The id of the work item of `version`'s artifact, held `FOR UPDATE`.
+  # Tells the pages of the work item that it changed, on its workspace's topic
+  # (`Apiary.WorkItems.topic/1`), as a stored result changes its output list.
+  defp told(%{workspace_id: workspace_id, public_id: public_id}) do
+    Phoenix.PubSub.broadcast(
+      Apiary.PubSub,
+      Apiary.WorkItems.topic(workspace_id),
+      {:work_items_changed, [public_id]}
+    )
+
+    {:ok, :stored}
+  end
+
+  # The work item of `version`'s artifact, held `FOR UPDATE`: its id, workspace id and
+  # public id.
   defp hold_work_item(%Version{artifact_id: artifact_id}) do
     Repo.one(
       from w in WorkItem,
@@ -747,7 +762,7 @@ defmodule Apiary.Artifacts.Delivery do
         on: a.work_item_id == w.id,
         where: a.id == ^artifact_id,
         lock: fragment("FOR UPDATE OF ?", w),
-        select: w.id
+        select: %{id: w.id, workspace_id: w.workspace_id, public_id: w.public_id}
     )
   end
 

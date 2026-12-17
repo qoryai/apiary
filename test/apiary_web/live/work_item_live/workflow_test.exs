@@ -2957,38 +2957,19 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       end
     end
 
-    # `work_item`, whose process version has the submit step of `submission` in its harness
-    # record, as a version saved before Qory Apiary dropped that step has it.
-    defp submitting!(work_item) do
-      submit = %{"type" => "submission", "send" => "after_gate"}
-      template = %{"commit" => String.duplicate("a", 40), "submit" => submit}
-
-      {1, _rows} =
-        Repo.update_all(
-          from(v in Processes.Version, where: v.id == ^Processes.version_for(work_item).id),
-          set: [template: template]
-        )
-
-      work_item
-    end
-
-    # `work_item`, whose integration calls a change request of the kind `pull-request` a pull
-    # request, and whose process version delivers that kind (`Apiary.WorkItems.ticket/3`).
-    defp naming!(work_item) do
-      nouns = %{"pull-request" => %{"one" => "pull request", "other" => "pull requests"}}
-
-      {1, _rows} =
-        Repo.update_all(from(n in Apiary.Nodes.Node, where: n.id == ^work_item.adapter_id),
-          set: [change_kinds: ["pull-request"], change_nouns: nouns]
-        )
-
-      version = Processes.version_for(work_item)
+    # `work_item`, whose process version's harness record delivers `pull-request`, a
+    # structured type of the workspace with a schema that takes any object.
+    defp delivering!(work_item, scope) do
+      pull_request_type!(scope)
 
       delivered = %{
         "name" => "pull-request",
         "base_view" => "structured",
-        "deliver" => %{"send" => "after_gate"}
+        "deliver" => %{"send" => "after_gate"},
+        "json_schema" => %{"type" => "object"}
       }
+
+      version = Processes.version_for(work_item)
 
       template =
         %{"commit" => String.duplicate("a", 40)}
@@ -3003,104 +2984,105 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item
     end
 
-    test "a submission shows no line where the process version has no submit step",
+    defp pull_request_type!(scope) do
+      {:ok, _type} =
+        Artifacts.create_type(scope, scope.workspace, %{
+          "name" => "pull-request",
+          "base_view" => "structured",
+          "json_schema" => %{"type" => "object"}
+        })
+    end
+
+    # A version of `pull-request` for `target`, named as qory names a delivered version.
+    defp deliver!(dispatch_run, work_item, value \\ target("example/shop")) do
+      {:ok, version} =
+        Artifacts.push({:run, dispatch_run}, work_item, "pull-request", [json("p.json", value)],
+          stage_id: @build,
+          name: "t-1f3a9c"
+        )
+
+      version
+    end
+
+    defp target(path),
+      do: %{
+        "target" => %{
+          "collection" => path,
+          "address" => %{"system" => "forge.example.com", "path" => path}
+        }
+      }
+
+    defp fail!(version, detail) do
+      {1, _rows} =
+        Repo.update_all(from(v in Artifacts.Version, where: v.id == ^version.id),
+          set: [delivery: :failed, delivery_failure: :invalid, delivery_detail: detail]
+        )
+    end
+
+    test "a version shows no line where the process version delivers no type",
          %{conn: conn, scope: scope} do
       work_item = at_build(scope, :at_gate)
-      push!({:run, build_run!(work_item)}, work_item, "submission", @build)
+      pull_request_type!(scope)
+      deliver!(build_run!(work_item), work_item)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(view, "#work-item-stage-gate-outputs")
-      refute has_element?(view, "#work-item-stage-gate-draft-0")
+      refute has_element?(view, "#work-item-stage-gate-line-0")
     end
 
-    test "the submission's pull request, linked, above the outputs", %{conn: conn, scope: scope} do
-      work_item = scope |> at_build(:at_gate) |> submitting!()
-      push!({:run, build_run!(work_item)}, work_item, "submission", @build)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      assert has_element?(view, "#work-item-stage-gate-draft-0", "Submission:")
-
-      assert has_element?(
-               view,
-               ~s|#work-item-stage-gate-draft-0 a[href="https://forge.example.com/example/shop/pull/4"][target="_blank"]|,
-               "the change request in example/shop"
-             )
-    end
-
-    test "the submission's change request in the words of the work item's integration",
+    test "the version's line, the type and its target, above the outputs",
          %{conn: conn, scope: scope} do
-      work_item = scope |> at_build(:at_gate) |> submitting!() |> naming!()
-      push!({:run, build_run!(work_item)}, work_item, "submission", @build)
+      work_item = scope |> at_build(:at_gate) |> delivering!(scope)
+      deliver!(build_run!(work_item), work_item)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-stage-gate-line-0", "Pull request: example/shop")
+      refute has_element?(view, "#work-item-stage-gate-line-0 a")
+    end
+
+    test "a version that will not be sent names the member the output type does not allow",
+         %{conn: conn, scope: scope} do
+      work_item = scope |> at_build(:at_gate) |> delivering!(scope)
+      work_item |> build_run!() |> deliver!(work_item) |> fail!("#/title")
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(
                view,
-               "#work-item-stage-gate-draft-0 a",
-               "the pull request in example/shop"
-             )
-
-      # A work item with no target sends its changes nowhere, so the default word.
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
-      )
-
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      assert has_element?(
-               view,
-               "#work-item-stage-gate-draft-0 a",
-               "the change request in example/shop"
+               "#work-item-stage-gate-line-0",
+               "Pull request: example/shop · not sent: the ticket's title has a value that the output type does not allow"
              )
     end
 
-    test "a submission with no draft shows no line", %{conn: conn, scope: scope} do
-      work_item = scope |> at_build(:at_gate) |> submitting!()
+    test "a version that will not be sent with no titled member says the version",
+         %{conn: conn, scope: scope} do
+      work_item = scope |> at_build(:at_gate) |> delivering!(scope)
+      work_item |> build_run!() |> deliver!(work_item) |> fail!("#")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      submission =
-        json("submission.json", %{
-          "ref" => "qory/wi_example",
-          "verdict" => "changes-requested",
-          "repositories" => [
-            %{
-              "system" => "forge.example.com",
-              "path" => "example/shop",
-              "commit" => String.duplicate("a", 40),
-              "draft" => %{"none" => "not-passed"}
-            }
-          ]
-        })
+      assert has_element?(
+               view,
+               "#work-item-stage-gate-line-0",
+               "Pull request: example/shop · not sent: the version has a value that the output type does not allow"
+             )
+    end
 
-      stage_version!(work_item, "submission", [submission], @build)
-
+    test "a version with no target shows no line", %{conn: conn, scope: scope} do
+      work_item = scope |> at_build(:at_gate) |> delivering!(scope)
+      deliver!(build_run!(work_item), work_item, %{})
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(view, "#work-item-stage-gate-outputs")
-      refute has_element?(view, "#work-item-stage-gate-draft-0")
-      refute render(view) =~ "Submission:"
+      refute has_element?(view, "#work-item-stage-gate-line-0")
     end
 
-    test "a withdrawn submission shows no line", %{conn: conn, scope: scope} do
-      work_item = scope |> at_build(:at_gate) |> submitting!()
-      run = build_run!(work_item)
-      push!({:run, run}, work_item, "submission", @build)
-
-      {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, run}, work_item, "submission", stage_id: @build)
-
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      refute has_element?(view, "#work-item-stage-gate-draft-0")
-      refute render(view) =~ "Submission:"
-    end
-
-    test "a submission of a run a member cancelled shows no line", %{conn: conn, scope: scope} do
-      work_item = scope |> at_build(:at_gate) |> submitting!()
+    test "a version of a run a member cancelled shows no line", %{conn: conn, scope: scope} do
+      work_item = scope |> at_build(:at_gate) |> delivering!(scope)
       dispatch_run = build_run!(work_item)
-      push!({:run, dispatch_run}, work_item, "submission", @build)
+      deliver!(dispatch_run, work_item)
       {run, _dispatch_run} = registered!(work_item, dispatch_run, :handed_over)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      assert has_element?(view, "#work-item-stage-gate-draft-0")
+      assert has_element?(view, "#work-item-stage-gate-line-0")
 
       {1, _rows} =
         Repo.update_all(from(r in Run, where: r.id == ^run.id),
@@ -3109,49 +3091,27 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      refute has_element?(view, "#work-item-stage-gate-draft-0")
-      refute render(view) =~ "Submission:"
+      refute has_element?(view, "#work-item-stage-gate-line-0")
     end
 
-    test "the submission is read once, not again on each refresh", %{conn: conn, scope: scope} do
-      work_item = scope |> at_build(:at_gate) |> submitting!()
-      submission = push!({:run, build_run!(work_item)}, work_item, "submission", @build)
+    test "the version is read once, not again on each refresh", %{conn: conn, scope: scope} do
+      work_item = scope |> at_build(:at_gate) |> delivering!(scope)
+      version = deliver!(build_run!(work_item), work_item)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert %{"repositories" => [_repository]} =
-               :sys.get_state(view.pid).socket.assigns.stored_reads[
-                 {:json, submission.public_id}
-               ]
+      assert %{"target" => _target} =
+               :sys.get_state(view.pid).socket.assigns.stored_reads[{:json, version.public_id}]
 
-      # The page draws the drafts from what it read, when it reads the work item again.
+      # The page draws the line from what it read, when it reads the work item again.
       :sys.replace_state(view.pid, fn state ->
         update_in(state.socket.assigns.stored_reads, fn reads ->
-          Map.put(reads, {:json, submission.public_id}, %{
-            "repositories" => [
-              %{
-                "system" => "forge.example.com",
-                "path" => "example/kept",
-                "commit" => String.duplicate("b", 40),
-                "draft" => %{
-                  "number" => 7,
-                  "url" => "https://forge.example.com/example/kept/pull/7",
-                  "title" => "Kept",
-                  "state" => "draft",
-                  "action" => "opened"
-                }
-              }
-            ]
-          })
+          Map.put(reads, {:json, version.public_id}, target("example/kept"))
         end)
       end)
 
-      send(view.pid, {:artifact_pushed, work_item.id, submission.public_id})
+      send(view.pid, {:artifact_pushed, work_item.id, version.public_id})
 
-      assert has_element?(
-               view,
-               "#work-item-stage-gate-draft-0",
-               "the change request in example/kept"
-             )
+      assert has_element?(view, "#work-item-stage-gate-line-0", "Pull request: example/kept")
     end
 
     test "each output with its version and its check", %{conn: conn, scope: scope} do

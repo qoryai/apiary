@@ -75,11 +75,11 @@ Backlog" and the same sentence with "Turned off": the software domain writes "a
 repository's" in both.
 
 A heading or a line that can span systems says "change request" in every domain, with no
-translation: "The run opened no change request." A line about one change request, such
-as a gate's "Submission: the %{noun} in %{repository}", calls it by its destination's
-word, in every domain. The destination is the work item's target, a collection of the
-work item's adapter. The adapter's description may declare a word for each kind of
-change request, `change_nouns` in its source role, such as "pull request".
+translation: "No open change requests". A line about one change request, such as "Qory
+can't change this %{noun}.", calls it by its destination's word, in every domain. The
+destination is the work item's target, a collection of the work item's adapter. The
+adapter's description may declare a word for each kind of change request, `change_nouns`
+in its source role, such as "pull request".
 `Apiary.Adapters.change_noun/2` gives a work item's word: the word of the kinds that its
 process version delivers and that the adapter applies, when every one of those kinds has
 the same word. In every other case it is nil, and the page says "change request"
