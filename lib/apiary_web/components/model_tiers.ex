@@ -332,9 +332,9 @@ defmodule ApiaryWeb.ModelTiers do
   What a save of `entry`, the entry of a provider of the organisation (not a catalogue
   provider's entry, `entry/3`), and `tiers` sends to `Apiary.ModelChoices.put_choice/4`:
   `provider` and `tiers`, each tier with a model, its effort where it has one;
-  and `model` and `effort`, those of the `thinking` tier, as the run's model and effort
-  are (`Apiary.ModelChoices.Resolution`), so a page that reads the choice's model shows
-  the run's.
+  and `model` and `effort`, those of the `thinking` tier, the model and effort of a
+  session whose workflow sets no tier (`Apiary.ModelChoices.Resolution`), so a page that
+  reads the choice's model shows that session's.
   """
   @spec attrs(map, map) :: map
   def attrs(entry, tiers) do

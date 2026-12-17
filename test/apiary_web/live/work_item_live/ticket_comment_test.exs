@@ -95,7 +95,8 @@ defmodule ApiaryWeb.WorkItemLive.TicketCommentTest do
     test "not posted: one reason for each failure, in the source's name, with Post again", ctx do
       for {failure, reason} <- [
             item_gone: "the ticket is no longer at #{ctx.source}.",
-            not_permitted: "the integration has no access to this ticket.",
+            not_permitted:
+              "#{ctx.source} has no access to this ticket. Ask an admin to give it access, then click Post comment again.",
             too_long: "the comment is longer than #{ctx.source} takes.",
             unreachable: "#{ctx.source} could not be reached.",
             deleted_at_source: "the comment was deleted at #{ctx.source}."
@@ -107,7 +108,7 @@ defmodule ApiaryWeb.WorkItemLive.TicketCommentTest do
                  "Not posted to #{ctx.source}: #{reason}",
                "#{failure}"
 
-        assert words(view, tab_comment(ctx) <> "-failed-again") == "Post again"
+        assert words(view, tab_comment(ctx) <> "-failed-again") == "Post comment again"
         refute has_element?(view, tab_comment(ctx) <> "-post")
       end
     end
@@ -194,7 +195,8 @@ defmodule ApiaryWeb.WorkItemLive.TicketCommentTest do
       {:ok, view, _html} = live(ctx.conn, panel(ctx))
 
       assert words(view, panel_comment(ctx) <> "-failed-why") ==
-               "Not posted to #{ctx.source}: the integration has no access to this ticket."
+               "Not posted to #{ctx.source}: #{ctx.source} has no access to this ticket. " <>
+                 "Ask an admin to give it access, then click Post comment again."
 
       refute has_element?(view, panel_comment(ctx) <> "-failed-again")
     end

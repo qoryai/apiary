@@ -1790,8 +1790,8 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, "#work-item-needs-points")
       refute has_element?(view, "#work-item-stage-escalation-note")
       refute has_element?(view, "#work-item-stage-escalation-criteria")
-      refute render(view) =~ "A note you add goes to the next run as work item data."
-      assert has_element?(view, "#work-item-stage-escalation-another", "Run another round")
+      refute render(view) =~ "The agent reads your note the next time it works on this work item."
+      assert has_element?(view, "#work-item-stage-escalation-another", "Run Build again")
 
       # A paused stage keeps Run another round plain, and its card has no next step.
       assert filled(view) == []
@@ -1802,13 +1802,13 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(view, "#work-item-head-stage-status", "Build · Paused")
       # The member has no point, so the card has no "Waits for you" line.
       refute has_element?(view, "#work-item-stage-waits")
-      assert has_element?(view, "#work-item-stage-escalation-run")
+      refute has_element?(view, "#work-item-stage-escalation-run")
       assert has_element?(view, "#work-item-stage-escalation-move")
       refute has_element?(view, "#work-item-stage-escalation-close")
 
       # The run's row in Build's runs, in lower case as the fold's other words.
       assert [row] = fold_rows(view)
-      assert row =~ "plan-the-build · round 1 · stopped"
+      assert row =~ "plan-the-build · review round 1 · stopped"
 
       # A note and ticks sent by hand go nowhere: the dialog has neither, and the round
       # carries no note.
@@ -1908,7 +1908,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(
                view,
                "#work-item-needs-points",
-               "The run stopped: a problem in the harness."
+               "The stage stopped: a problem in the harness."
              )
 
       refute has_element?(view, "#work-item-stage-waits")
@@ -1954,8 +1954,8 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       # did not pass.
       rows = fold_rows(view)
       assert length(rows) == 2
-      assert Enum.any?(rows, &(&1 =~ "plan-the-build · round 1 · did not pass"))
-      assert Enum.any?(rows, &(&1 =~ "plan-the-build · round 1 · stopped"))
+      assert Enum.any?(rows, &(&1 =~ "plan-the-build · review round 1 · did not pass"))
+      assert Enum.any?(rows, &(&1 =~ "plan-the-build · review round 1 · stopped"))
     end
 
     # Build loops plan-the-build for 2 rounds. Round 1 stops on the harness at `place`,
@@ -2156,7 +2156,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       refute view |> element("#work-item-record") |> render() =~ ~r/did not run/i
       assert [row] = fold_rows(view)
-      assert row =~ "plan-the-build · round 1 · stopped"
+      assert row =~ "plan-the-build · review round 1 · stopped"
     end
 
     # At Explore, the stage card and the block "What Qory needs from you" are the same
@@ -2172,12 +2172,12 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       refute has_element?(view, "#work-item-needs-points")
       refute has_element?(view, "#work-item-stage-escalation-note")
-      assert has_element?(view, "#work-item-stage-escalation-another", "Run another round")
+      assert has_element?(view, "#work-item-stage-escalation-another", "Run Explore again")
       assert has_element?(view, "#work-item-head-stage-status", "Explore · Paused")
 
       # Explore's run row reads stopped, as a later stage's.
       assert [row] = fold_rows(view)
-      assert row =~ "Analyze request · round 1 · stopped"
+      assert row =~ "Analyze request · review round 1 · stopped"
     end
   end
 

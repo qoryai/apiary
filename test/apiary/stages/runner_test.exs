@@ -34,15 +34,15 @@ defmodule Apiary.Stages.RunnerTest do
 
   # A point a run or Core writes, with the action run_again.
   # The point of a run outside a loop that ended with no verdict.
-  @no_verdict %{"text" => "The run stopped before its verdict.", "action" => "run_again"}
+  @no_verdict %{"text" => "The agent stopped before it finished.", "action" => "run_again"}
 
   defp again(text), do: %{"text" => text, "action" => "run_again"}
 
   # The point of a failed Exists check of the output type `type`, with the type's words
-  # (`Apiary.Stages.Points.check_failed/1`).
+  # (`Apiary.Stages.Points.check_failed/2`), in the stage Build.
   defp stored_no(type),
     do: %{
-      "text" => "The run stored no #{Apiary.Artifacts.Type.words(type)}.",
+      "text" => "Build wrote no #{Apiary.Artifacts.Type.words(type)}.",
       "action" => "run_again",
       "missing_type" => type
     }
@@ -877,11 +877,18 @@ defmodule Apiary.Stages.RunnerTest do
       outcome = Runner.step(build(), pos(1, 1, 3), {:run, {:verdict, :changes_requested, nil}})
 
       assert outcome.state == :escalated
-      assert outcome.actions == [{:escalate, :round_limit, [again("3 of 3 rounds ran.")]}]
+
+      assert outcome.actions == [
+               {:escalate, :round_limit, [again("The agent used 3 of 3 review rounds.")]}
+             ]
+
       assert outcome.position == pos(1, 1, 3)
 
       outcome = Runner.step(explore(), pos(0, 0, 3), {:run, {:verdict, nil, nil}})
-      assert outcome.actions == [{:escalate, :round_limit, [again("3 of 3 rounds ran.")]}]
+
+      assert outcome.actions == [
+               {:escalate, :round_limit, [again("The agent used 3 of 3 review rounds.")]}
+             ]
     end
 
     test "a loop of one round escalates at once" do
@@ -889,7 +896,10 @@ defmodule Apiary.Stages.RunnerTest do
 
       outcome = Runner.step(seq, pos(0, 0, 1), {:run, {:verdict, nil, nil}})
       assert outcome.state == :escalated
-      assert outcome.actions == [{:escalate, :round_limit, [again("1 of 1 round ran.")]}]
+
+      assert outcome.actions == [
+               {:escalate, :round_limit, [again("The agent used 1 of 1 review round.")]}
+             ]
     end
 
     test "questions wait; the answers run the same workflow as the next round" do
@@ -911,7 +921,10 @@ defmodule Apiary.Stages.RunnerTest do
       assert queued(outcome) == {"explore-a-ticket", 0, 0, 4}
 
       outcome = Runner.step(explore(), outcome.position, {:run, {:verdict, nil, nil}})
-      assert outcome.actions == [{:escalate, :round_limit, [again("4 rounds ran.")]}]
+
+      assert outcome.actions == [
+               {:escalate, :round_limit, [again("The agent used 4 review rounds.")]}
+             ]
     end
 
     test "escalate and a stopped run escalate inside a loop too" do
@@ -932,7 +945,7 @@ defmodule Apiary.Stages.RunnerTest do
           failed_checks: ["demo-video"]
         })
 
-      assert [{:checks_failed, 2, "No demo-video was stored in this stage."} | queue] =
+      assert [{:checks_failed, 2, "Build wrote no demo video."} | queue] =
                outcome.actions
 
       assert queued(%{outcome | actions: queue}) == {"capture-demo", 1, 0, 2}
@@ -946,7 +959,7 @@ defmodule Apiary.Stages.RunnerTest do
         })
 
       assert %{state: :waiting_workflow, position: %{round: 2}} = outcome
-      assert [{:checks_failed, 2, "No demo-video was stored in this stage."}] = outcome.actions
+      assert [{:checks_failed, 2, "Build wrote no demo video."}] = outcome.actions
     end
 
     test "a failure at the round limit escalates round_limit at the end" do
@@ -962,7 +975,7 @@ defmodule Apiary.Stages.RunnerTest do
       assert outcome.actions == [
                {:escalate, :round_limit,
                 [
-                  again("3 of 3 rounds ran."),
+                  again("The agent used 3 of 3 review rounds."),
                   stored_no("demo-video"),
                   stored_no("submission")
                 ]}
@@ -1299,7 +1312,7 @@ defmodule Apiary.Stages.RunnerTest do
         assert %{state: :escalated, actions: [{:escalate, :round_limit, [limit]}]} = outcome
 
         assert limit["text"] ==
-                 "3 of 3 rounds ran, and 2 review findings are still open. A test fails. " <>
+                 "The agent used 3 of 3 review rounds, and 2 review findings are still open. A test fails. " <>
                    "Plan again. Word criterion 2 again."
 
         assert limit["open_findings"] == 2
@@ -1319,14 +1332,14 @@ defmodule Apiary.Stages.RunnerTest do
                Runner.step(seq, pos(1, 2, 3), changes(points), facts)
 
       assert limit["text"] ==
-               "3 of 3 rounds ran, and 1 review finding is still open. f1: The total is wrong."
+               "The agent used 3 of 3 review rounds, and 1 review finding is still open. f1: The total is wrong."
     end
 
     test "a keyed entry's changes-requested with no go_back point reaches the round limit" do
       seq = ring_stage(%{2 => %{"stage" => @stage_id}})
 
       assert Runner.step(seq, pos(1, 2, 3), changes(), %{returns: 0}).actions ==
-               [{:escalate, :round_limit, [again("3 of 3 rounds ran.")]}]
+               [{:escalate, :round_limit, [again("The agent used 3 of 3 review rounds.")]}]
     end
 
     test "outside a loop an entry with the key returns whatever the points' actions" do
@@ -2209,7 +2222,10 @@ defmodule Apiary.Stages.RunnerTest do
 
       assert %{state: :escalated, position: %{entry: 2, round: 3}} = outcome
 
-      assert [{:escalate, :round_limit, [%{"text" => "3 of 3 rounds ran."}, _check]}] =
+      assert [
+               {:escalate, :round_limit,
+                [%{"text" => "The agent used 3 of 3 review rounds."}, _check]}
+             ] =
                outcome.actions
     end
 
@@ -2545,13 +2561,13 @@ defmodule Apiary.Stages.RunnerTest do
                 [
                   %{
                     "text" =>
-                      "3 of 3 rounds ran, and 2 review findings are still open. " <>
+                      "The agent used 3 of 3 review rounds, and 2 review findings are still open. " <>
                         "The export has no title. The list does not sort by date.",
                     "action" => "run_again",
                     "fix" =>
-                      "Read the 2 open findings, then pick Accept as it is or Run another round.",
+                      "Read the 2 open findings, then pick Accept as it is or Run Build again.",
                     "without_accept" => %{
-                      "fix" => "Read the 2 open findings, then pick Run another round."
+                      "fix" => "Read the 2 open findings, then pick Run Build again."
                     },
                     "open_findings" => 2
                   }
@@ -2571,7 +2587,7 @@ defmodule Apiary.Stages.RunnerTest do
                Runner.step(with_feedback(), pos(2, 1, 3), ended).actions
 
       assert point["text"] ==
-               "3 of 3 rounds ran, and 2 review findings are still open. " <>
+               "The agent used 3 of 3 review rounds, and 2 review findings are still open. " <>
                  "The plan and the code use two APIs. Move it back to Shape. " <>
                  "The export has no title. Is the title needed?"
     end
@@ -2588,7 +2604,7 @@ defmodule Apiary.Stages.RunnerTest do
                Runner.step(with_feedback(), pos(2, 1, 3), ended).actions
 
       assert point["text"] ==
-               "3 of 3 rounds ran, and 2 review findings are still open. " <>
+               "The agent used 3 of 3 review rounds, and 2 review findings are still open. " <>
                  "The plan and the code use two APIs. Move it back to Shape. " <>
                  "The export has no title."
 
@@ -2605,7 +2621,7 @@ defmodule Apiary.Stages.RunnerTest do
         assert [{:escalate, :round_limit, [point]}] = outcome.actions
 
         assert point["text"] ==
-                 "3 of 3 rounds ran, and 2 review findings are still open. " <>
+                 "The agent used 3 of 3 review rounds, and 2 review findings are still open. " <>
                    "f2: The total is wrong. f1: A name is too long."
       end
 
@@ -2632,7 +2648,7 @@ defmodule Apiary.Stages.RunnerTest do
                Runner.step(with_feedback(), pos(2, 1, 3), ended, facts).actions
 
       assert point["text"] ==
-               "3 of 3 rounds ran, and 1 review finding is still open. " <>
+               "The agent used 3 of 3 review rounds, and 1 review finding is still open. " <>
                  "f1: The total is wrong. Subtract the discount first."
 
       # After failed checks at the round limit too.
@@ -2667,12 +2683,15 @@ defmodule Apiary.Stages.RunnerTest do
 
       assert text ==
                Enum.join(
-                 ["3 of 3 rounds ran, and 20 review findings are still open." | texts],
+                 [
+                   "The agent used 3 of 3 review rounds, and 20 review findings are still open."
+                   | texts
+                 ],
                  " "
                )
 
-      assert String.length(text) == 57 + 20 * 501
-      assert fix == "Read the 20 open findings, then pick Accept as it is or Run another round."
+      assert String.length(text) == 75 + 20 * 501
+      assert fix == "Read the 20 open findings, then pick Accept as it is or Run Build again."
     end
 
     test "one open finding, and a loop of one round, use the singular words" do
@@ -2683,11 +2702,11 @@ defmodule Apiary.Stages.RunnerTest do
 
       assert point == %{
                "text" =>
-                 "1 of 1 round ran, and 1 review finding is still open. The export has no title.",
+                 "The agent used 1 of 1 review round, and 1 review finding is still open. The export has no title.",
                "action" => "run_again",
-               "fix" => "Read the open finding, then pick Accept as it is or Run another round.",
+               "fix" => "Read the open finding, then pick Accept as it is or Run Build again.",
                "without_accept" => %{
-                 "fix" => "Read the open finding, then pick Run another round."
+                 "fix" => "Read the open finding, then pick Run Build again."
                },
                "open_findings" => 1
              }
@@ -2721,7 +2740,10 @@ defmodule Apiary.Stages.RunnerTest do
             {:verdict, nil, nil}
           ] do
         outcome = Runner.step(with_feedback(), pos(2, 1, 3), {:run, result})
-        assert outcome.actions == [{:escalate, :round_limit, [again("3 of 3 rounds ran.")]}]
+
+        assert outcome.actions == [
+                 {:escalate, :round_limit, [again("The agent used 3 of 3 review rounds.")]}
+               ]
       end
     end
   end

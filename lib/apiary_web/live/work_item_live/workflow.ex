@@ -292,6 +292,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
             start: fn -> card_start(row, act) end,
             names: names,
             acts: acts,
+            # The stage's name, for the fix lines that name it (`Points.start_fix/3`).
+            stage: stage.name,
             can_decide: can_decide,
             approver_line: approver_line(scope, stage, get(status, :escalation), can_decide)
           }
@@ -522,9 +524,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     end
   end
 
-  # The round limit as the card counts it: Run another round at the limit runs one round
-  # more, which is then the last before the stage escalates again, so the count is never
-  # under the round.
+  # The round limit as the card counts it: Run <stage> again at the limit runs one
+  # round more, which is then the last before the stage escalates again, so the count is
+  # never under the round.
   defp shown_rounds(round, rounds) when is_integer(round) and is_integer(rounds),
     do: max(round, rounds)
 
@@ -871,12 +873,12 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     %{
       cause: cause,
       # A `run_stopped` whose run stopped on a fault in Qory: the card shows a pause line
-      # and Run another round, with no note (`Apiary.Stages.StopCause.paused?/1`).
+      # and Run <stage> again, with no note (`Apiary.Stages.StopCause.paused?/1`).
       paused: get(escalation, :paused) == true,
       # A question of a run of a process that starts besides at take in, alone, which
       # offers no accept.
       side_workflow: get(escalation, :side_workflow) == true,
-      # A question at a file's chain limit, whose Run another round reads Continue.
+      # A question at a file's chain limit, whose Run <stage> again reads Continue.
       chain: get(escalation, :chain) == true,
       accept: accept,
       start: start,
@@ -1013,7 +1015,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     Enum.any?(get(get(stage, :gate) || %{}, :tracks) || [], &(&1 in declared))
   end
 
-  # An escalation's points as the block "What Qory needs from you" shows them: each
+  # An escalation's points as the block "Your decision on <stage>" shows them: each
   # with its text, its action (`:answer` or `:run_again`) and, for `:answer`, the id of
   # its question; a `:run_again` point with its fix line, if any. A return limit's point
   # is its count (`worded/2`); where the card shows no Accept as it is, another point's
@@ -1055,10 +1057,22 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     decides = Map.get(controls, :can_decide, true)
 
     case get(point, :return_stage) do
-      to when is_binary(to) and decides -> return_count(point)
-      to when is_binary(to) -> undecided_return(point, controls.approver_line)
-      _other when decides -> without_accept(point, controls.accept, Map.get(controls, :start))
-      _other -> undecided(point, controls.approver_line)
+      to when is_binary(to) and decides ->
+        return_count(point)
+
+      to when is_binary(to) ->
+        undecided_return(point, controls.approver_line)
+
+      _other when decides ->
+        without_accept(
+          point,
+          controls.accept,
+          Map.get(controls, :start),
+          Map.get(controls, :stage)
+        )
+
+      _other ->
+        undecided(point, controls.approver_line)
     end
   end
 
@@ -1077,25 +1091,27 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     Map.merge(count, %{"text" => line, "fix" => get(count, :text)})
   end
 
-  defp without_accept(point, false, _start) do
+  defp without_accept(point, false, _start, _stage) do
     case get(point, :without_accept) do
       %{} = words -> Map.merge(point, Map.take(words, ["text", "fix"]))
       _none -> point
     end
   end
 
-  defp without_accept(point, _accept, start) when is_binary(start), do: with_start(point, start)
-  defp without_accept(point, _accept, _start), do: point
+  defp without_accept(point, _accept, start, stage) when is_binary(start),
+    do: with_start(point, start, stage)
+
+  defp without_accept(point, _accept, _start, _stage), do: point
 
   # A round limit's point where the card shows the name of the entry `start` in place of
-  # Accept as it is: its fix has that button's words (`Points.start_fix/2`), with the
-  # count of open findings (`open_findings`). A point stored with no count has its
-  # `without_accept` fields, which contain only Run another round. Another point keeps
-  # its words.
-  defp with_start(point, start) do
+  # Accept as it is: its fix has that button's words (`Points.start_fix/3`), with the
+  # count of open findings (`open_findings`) and the name of the stage (`stage`). A point
+  # stored with no count has its `without_accept` fields, which contain only Run <stage>
+  # again. Another point keeps its words.
+  defp with_start(point, start, stage) do
     case {get(point, :open_findings), get(point, :without_accept)} do
       {count, _words} when is_integer(count) ->
-        Map.put(point, "fix", Points.start_fix(count, start))
+        Map.put(point, "fix", Points.start_fix(count, start, stage))
 
       {_none, %{} = words} ->
         Map.merge(point, Map.take(words, ["text", "fix"]))

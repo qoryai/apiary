@@ -557,7 +557,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
 
       assert Enum.map(build["lanes"], & &1["tracks"]) == [nil]
       assert state(view, "Build", "plan-the-build") == "passed"
-      assert entry(view, "Build", "plan-the-build")["word"] == "Passed"
+      assert entry(view, "Build", "plan-the-build")["word"] == "Done"
 
       # Each workflow's state is keyed by its place in Build's sequence.
       assert Enum.sort(Map.keys(build["states"])) == ~w(0.0 1 2 3.0 3.1)
@@ -569,14 +569,14 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert %{"state" => "running", "word" => "Running", "current" => true} =
                entry(view, "Build", "implement-changes")
 
-      assert %{"state" => "not_reached", "word" => "Not reached yet", "current" => false} =
+      assert %{"state" => "not_reached", "word" => "Not started", "current" => false} =
                entry(view, "Build", "review-changes")
 
       refute entry(view, "Build", "plan-the-build")["current"]
 
       # Later stages: not reached yet.
-      assert card(view, "Verify")["run"] == %{"place" => "later", "word" => "Not reached yet"}
-      assert card(view, "Release")["run"] == %{"place" => "later", "word" => "Not reached yet"}
+      assert card(view, "Verify")["run"] == %{"place" => "later", "word" => "Not started"}
+      assert card(view, "Release")["run"] == %{"place" => "later", "word" => "Not started"}
 
       # The work item is in one process: no lanes.
       assert view["processes"] == nil
@@ -710,7 +710,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert second == path <> "#prepare-machine-session-2"
     end
 
-    test "a passed workflow stays Passed when a later session of its run fails", %{
+    test "a passed workflow stays Done when a later session of its run fails", %{
       conn: conn,
       scope: scope
     } do
@@ -791,7 +791,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
 
       view = executions(conn, scope, work_item.number)
 
-      assert %{"state" => "passed", "word" => "Passed"} = entry(view, "Shape", "shape-a-ticket")
+      assert %{"state" => "passed", "word" => "Done"} = entry(view, "Shape", "shape-a-ticket")
       refute Jason.encode!(view) =~ "Did not pass"
     end
 
@@ -1105,7 +1105,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       refute label =~ "returns to this stage"
     end
 
-    test "reads Not reached yet in a later stage once its condition is met", %{
+    test "reads Not started in a later stage once its condition is met", %{
       conn: conn,
       scope: scope
     } do
@@ -1250,7 +1250,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
         )
 
       # Queued, triage-review has not run yet. Feedback started a new pass: Build's
-      # workflows read Not reached yet, and plan-the-build's escalate, now closed, did not
+      # workflows read Not started, and plan-the-build's escalate, now closed, did not
       # pass.
       queued = newest_run(reload(work_item))
       assert queued.workflow == "triage-review"
@@ -1268,7 +1268,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       view = executions(conn, scope, work_item.number)
       assert "triage-review" in workflows(card(view, "Build"))
 
-      assert %{"state" => "passed", "word" => "Passed", "runs" => [%{"label" => label} = link]} =
+      assert %{"state" => "passed", "word" => "Done", "runs" => [%{"label" => label} = link]} =
                entry(view, "Build", "triage-review")
 
       assert label == "Run #{registered.number} · round 1"
@@ -1340,7 +1340,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
 
   describe "a new pass" do
     test "Request changes starts the stage again: from where the new pass starts, each " <>
-           "workflow reads Not reached yet until the pass reaches it",
+           "workflow reads Not started until the pass reaches it",
          %{conn: conn, scope: scope} do
       work_item = at_gate!(scope)
 
@@ -1381,7 +1381,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert claimed.number != registered.number
     end
 
-    test "Request changes with the first entry passed over: it reads Not reached yet, and " <>
+    test "Request changes with the first entry passed over: it reads Not started, and " <>
            "its list keeps the old pass's run",
          %{conn: conn, scope: scope} do
       process!(scope,
@@ -1718,7 +1718,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
   end
 
   describe "a move back" do
-    test "every workflow after Now reads Not reached yet, and its list keeps its runs", %{
+    test "every workflow after Now reads Not started, and its list keeps its runs", %{
       conn: conn,
       scope: scope
     } do
@@ -1755,7 +1755,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
   end
 
   describe "an entry a first attempt passed over" do
-    test "is hidden at the stage's gate, not Not reached yet", %{conn: conn, scope: scope} do
+    test "is hidden at the stage's gate, not Not started", %{conn: conn, scope: scope} do
       process!(scope, build_first: %{"workflow" => "build-it", "first_attempt" => true})
       {work_item, run, registered} = in_build!(scope)
       :ok = verdict!(run, "passed")
@@ -1901,7 +1901,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
 
       _claimed = claimed!(newest_run(reload(work_item)))
 
-      # Another round starts at the loop: build-it, before it, keeps Passed.
+      # Another round starts at the loop: build-it, before it, keeps Done.
       view = executions(conn, scope, work_item.number)
       assert "build-it" in workflows(card(view, "Build"))
       assert state(view, "Build", "plan-the-build") == "passed"
@@ -1961,7 +1961,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
     end
 
     test "an entry an old run passed over after where Request changes started the new " <>
-           "pass reads Not reached yet once the work item is closed",
+           "pass reads Not started once the work item is closed",
          %{conn: conn, scope: scope} do
       process!(scope,
         build_first: %{"workflow" => "build-it", "unless" => %{"feedback" => "new"}}
@@ -2024,7 +2024,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
     end
 
     test "an entry with unless feedback first is hidden while feedback waits, and reads " <>
-           "Not reached yet once triage-review handled it",
+           "Not started once triage-review handled it",
          %{conn: conn, scope: scope} do
       process!(scope,
         build_first: %{"workflow" => "build-it", "unless" => %{"feedback" => "new"}}
@@ -2052,7 +2052,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       :ok = verdict!(queued, "passed")
       {:session, %{workflow: "plan-the-build"}} = report!(queued, 1)
 
-      # The new pass passed build-it over: it reads Not reached yet, not the old pass's
+      # The new pass passed build-it over: it reads Not started, not the old pass's
       # escalate.
       view = executions(conn, scope, work_item.number)
       assert "build-it" in workflows(card(view, "Build"))
@@ -2061,7 +2061,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
     end
 
     test "an entry with unless feedback after triage-review is hidden while feedback waits, " <>
-           "and reads Not reached yet once triage-review handled it",
+           "and reads Not started once triage-review handled it",
          %{conn: conn, scope: scope} do
       # Build runs build-it, unless feedback waits, after triage-review: a new pass that
       # feedback starts begins with triage-review, before build-it.
@@ -2101,7 +2101,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       :ok = verdict!(queued, "passed")
       {:session, %{workflow: "plan-the-build"}} = report!(queued, 1)
 
-      # The runner passed build-it over in the new pass: it reads Not reached yet, not the
+      # The runner passed build-it over in the new pass: it reads Not started, not the
       # old pass's escalate.
       view = executions(conn, scope, work_item.number)
       assert "build-it" in workflows(card(view, "Build"))

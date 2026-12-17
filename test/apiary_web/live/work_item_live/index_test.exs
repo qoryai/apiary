@@ -222,7 +222,7 @@ defmodule ApiaryWeb.WorkItemLive.IndexTest do
             {ctx.queued, "Explore is queued"},
             {ctx.running, "Explore is running"},
             {ctx.questions, "Needs answers"},
-            {ctx.used_up, "Explore used its 3 runs"},
+            {ctx.used_up, "Explore used its 3 attempts"},
             {ctx.mine, "You approve next"},
             {ctx.theirs, "#{name(ctx.member)} approves next"},
             {ctx.shape, "Ready for Shape"}

@@ -29,7 +29,7 @@ defmodule Apiary.StagesTest do
   @build "st_6ns22c4pav"
   @verify "st_m1mqbeywdg"
   # The point of a run outside a loop that ended with no verdict (`Apiary.Stages.Points`).
-  @no_verdict %{"text" => "The run stopped before its verdict.", "action" => "run_again"}
+  @no_verdict %{"text" => "The agent stopped before it finished.", "action" => "run_again"}
 
   # The exits of a run that stopped, as `Apiary.StagesFixtures.end_run!/3` takes them: failed,
   # lost (its machine stopped responding), and cancelled with no member's mark.
@@ -51,7 +51,7 @@ defmodule Apiary.StagesTest do
     [
       %{
         "text" =>
-          "The run stopped: it was lost, because its machine stopped responding. " <>
+          "The stage stopped: it was lost, because its machine stopped responding. " <>
             "Nothing in #{target} needs to change.",
         "action" => "run_again"
       }
@@ -209,11 +209,11 @@ defmodule Apiary.StagesTest do
   # A point that asks a person to run another round, as a run or Core writes it.
   defp again(text), do: %{"text" => text, "action" => "run_again"}
 
-  # The point of a failed Exists check of the output type `type`, with the type's words
-  # (`Apiary.Stages.Points.check_failed/1`).
-  defp stored_no(type),
+  # The point of a failed Exists check of the output type `type` in the stage named `stage`,
+  # with the type's words (`Apiary.Stages.Points.check_failed/2`).
+  defp stored_no(type, stage),
     do: %{
-      "text" => "The run stored no #{Apiary.Artifacts.Type.words(type)}.",
+      "text" => "#{stage} wrote no #{Apiary.Artifacts.Type.words(type)}.",
       "action" => "run_again",
       "missing_type" => type
     }
@@ -369,8 +369,9 @@ defmodule Apiary.StagesTest do
                Stages.status(work_item)
 
       assert gaps ==
-               "Explore uses capture-demo, which #{scope.workspace.name}'s harness did not " <>
-                 "list at #{time}. Check again, or choose another workflow for Explore."
+               "Choose another workflow for Explore, or add capture-demo to the harness, then " <>
+                 "click Check the harness again. The harness of #{scope.workspace.name} did " <>
+                 "not list capture-demo at #{time}."
 
       read = fn names -> fn _scope, _workspace -> {:ok, names} end end
 
@@ -891,7 +892,7 @@ defmodule Apiary.StagesTest do
 
       assert work_item.stage_state == :escalated
 
-      points = [stored_no("proposal")]
+      points = [stored_no("proposal", "Explore")]
       assert %Escalation{cause: :check_failed, round: 1, points: ^points} = escalation(work_item)
 
       # A stored verdict that passed, from a run that ended normally.
@@ -905,7 +906,7 @@ defmodule Apiary.StagesTest do
 
       assert work_item.stage_state == :escalated
 
-      points = [stored_no("proposal")]
+      points = [stored_no("proposal", "Explore")]
       assert %Escalation{cause: :check_failed, round: 1, points: ^points} = escalation(work_item)
 
       assert %{verdict: :failed} = hd(Stages.runs(work_item))
@@ -1011,7 +1012,7 @@ defmodule Apiary.StagesTest do
     test "a run that passed and then stopped: its exit comes before the verdict", %{
       scope: scope
     } do
-      for exit <- @stopped_exits do
+      for {exit, n} <- Enum.with_index(@stopped_exits) do
         work_item = take_in!(scope) |> end_run!(verdict("passed"), exit)
 
         assert %WorkItem{stage_id: @explore, stage_state: :escalated} = work_item
@@ -1019,7 +1020,15 @@ defmodule Apiary.StagesTest do
         assert %Escalation{cause: :run_stopped, points: [%{"text" => text}]} =
                  escalation(work_item)
 
-        assert text =~ "The run stopped: "
+        # The cause of each exit of `@stopped_exits`, in its order.
+        causes = [
+          "The stage ended without a result.",
+          "The stage stopped: it was lost, because its machine stopped responding. " <>
+            "Nothing in #{work_item.target_path} needs to change.",
+          "The stage ended without a result."
+        ]
+
+        assert text == Enum.at(causes, n)
         assert %{verdict: nil, stopped: true} = hd(Stages.runs(work_item))
       end
     end
@@ -1310,7 +1319,9 @@ defmodule Apiary.StagesTest do
       assert %Escalation{
                cause: :round_limit,
                round: 3,
-               points: [%{"text" => "3 of 3 rounds ran.", "action" => "run_again"}]
+               points: [
+                 %{"text" => "The agent used 3 of 3 review rounds.", "action" => "run_again"}
+               ]
              } = escalation(work_item)
     end
 
@@ -1326,12 +1337,13 @@ defmodule Apiary.StagesTest do
       # One kept before the stage runner stored points, whose round passed the limit.
       escalation |> Ecto.Changeset.change(points: [], round: 4) |> Repo.update!()
 
-      assert [%{"text" => "4 rounds ran.", "action" => "run_again"}] =
+      assert [%{"text" => "The agent used 4 review rounds.", "action" => "run_again"}] =
                Stages.status(work_item).escalation.points
 
       escalation(work_item) |> Ecto.Changeset.change(round: 3) |> Repo.update!()
 
-      assert [%{"text" => "3 of 3 rounds ran."}] = Stages.status(work_item).escalation.points
+      assert [%{"text" => "The agent used 3 of 3 review rounds."}] =
+               Stages.status(work_item).escalation.points
     end
 
     test "in a loop, a run that pushed a proposal leaves the loop at round 1", %{scope: scope} do
@@ -1393,7 +1405,7 @@ defmodule Apiary.StagesTest do
                cause: :run_stopped,
                points: [
                  %{
-                   "text" => "The run stopped: it ended without a result.",
+                   "text" => "The stage ended without a result.",
                    "action" => "run_again"
                  }
                ]
@@ -1413,7 +1425,7 @@ defmodule Apiary.StagesTest do
                cause: :run_stopped,
                points: [
                  %{
-                   "text" => "The run stopped: it failed after it wrote proposal version 1.",
+                   "text" => "Explore failed after it wrote proposal version 1.",
                    "action" => "run_again"
                  }
                ]
@@ -1473,8 +1485,7 @@ defmodule Apiary.StagesTest do
                cause: :run_stopped,
                points: [
                  %{
-                   "text" =>
-                     "The run stopped: Qory Apiary got no report from it and marked it lost.",
+                   "text" => "The stage stopped reporting.",
                    "action" => "run_again"
                  }
                ]
@@ -1484,12 +1495,11 @@ defmodule Apiary.StagesTest do
 
     test "a run that writes and has no wall escalates run_stopped with its fix, for each kind of pool",
          %{scope: scope} do
-      cause =
-        "The run stopped: a run that writes to the checkout needs a wall, and this machine has none."
+      cause = "This stage writes, and the machine has no wall."
 
       for {pool, fix} <- [
             {Apiary.NodesFixtures.pool_fixture(scope),
-             "Set a wall in the machine's forager.yaml, then start the run again."},
+             "Ask the admin of your machines to set a wall in forager.yaml, then run Explore again."},
             {Apiary.NodesFixtures.instance_pool_fixture(installed_as: "pool"), "Contact support."}
           ] do
         work_item =
@@ -1537,8 +1547,7 @@ defmodule Apiary.StagesTest do
 
       assert point ==
                %{
-                 "text" =>
-                   "The run stopped: Attempt 2 reached its time limit, so Build has no result.",
+                 "text" => "Attempt 2 reached its time limit, so Build has no result.",
                  "action" => "run_again"
                }
     end
@@ -1790,8 +1799,7 @@ defmodule Apiary.StagesTest do
                cause: :run_stopped,
                points: [
                  %{
-                   "text" =>
-                     "The run stopped: Qory Apiary got no report from it and marked it lost.",
+                   "text" => "The stage stopped reporting.",
                    "action" => "run_again"
                  }
                ]
@@ -1983,7 +1991,7 @@ defmodule Apiary.StagesTest do
                  escalation(work_item)
 
         assert text ==
-                 "The run stopped: it did not start, because gateway #{gateway.name} is not allowed to receive the run's secrets."
+                 "The stage did not start, because gateway #{gateway.name} is not allowed to receive the secrets of this stage."
 
         assert fix ==
                  "Owners and admins of #{scope.workspace.name} add an access key for #{gateway.name} with stored secrets allowed, on Machines › #{gateway.name} › Access key."
@@ -2035,9 +2043,9 @@ defmodule Apiary.StagesTest do
                escalation(work_item)
 
       assert text ==
-               "The run stopped: it did not start, because the access key of gateway #{gateway.name} changed after the run was claimed."
+               "The stage did not start, because the access key of gateway #{gateway.name} changed after Explore started."
 
-      assert fix == "Run another round. It then uses the current access key of #{gateway.name}."
+      assert fix == "Run Explore again. It then uses the current access key of #{gateway.name}."
     end
 
     test "the stage sweep reads after where the sweep before stopped", %{scope: scope} do
@@ -2239,7 +2247,7 @@ defmodule Apiary.StagesTest do
       assert %DispatchRun{loop_entry: nil, of: 3} = newest_run(work_item)
       work_item = end_run!(work_item, understood_result())
 
-      points = [stored_no("mockup")]
+      points = [stored_no("mockup", "Explore")]
       assert %Escalation{cause: :check_failed, points: ^points} = escalation(work_item)
 
       assert [%{check: :passed}, %{check: :missing}, %{check: :not_checked}] =
@@ -2318,7 +2326,7 @@ defmodule Apiary.StagesTest do
         )
       ])
 
-      gaps = "No mockup was stored in this stage."
+      gaps = "Build wrote no mockup."
       work_item = take_in!(scope) |> end_run!(verdict("passed"))
 
       assert %WorkItem{stage_state: :running, stage_round: 2} = work_item
@@ -2333,8 +2341,8 @@ defmodule Apiary.StagesTest do
       # At the limit, the escalation has the point of the rounds that ran and one for each
       # failed check, and status shows the points instead of the gaps.
       points = [
-        %{"text" => "3 of 3 rounds ran.", "action" => "run_again"},
-        stored_no("mockup")
+        %{"text" => "The agent used 3 of 3 review rounds.", "action" => "run_again"},
+        stored_no("mockup", "Build")
       ]
 
       assert %Escalation{cause: :round_limit, points: ^points} = escalation(work_item)
@@ -2358,7 +2366,7 @@ defmodule Apiary.StagesTest do
                escalation(work_item)
 
       assert text ==
-               "1 of 1 round ran, and 1 review finding is still open. " <>
+               "The agent used 1 of 1 review round, and 1 review finding is still open. " <>
                  "The plan and the code use two APIs. " <> fix
     end
 
@@ -2563,7 +2571,7 @@ defmodule Apiary.StagesTest do
 
       lost = %{
         "text" =>
-          "The run stopped: it was lost, because its machine stopped responding. Nothing in #{target} needs to change.",
+          "The stage stopped: it was lost, because its machine stopped responding. Nothing in #{target} needs to change.",
         "action" => "run_again"
       }
 
@@ -2582,10 +2590,11 @@ defmodule Apiary.StagesTest do
 
       head_changed = %{
         "text" =>
-          "The run stopped: the branch of this work item in #{work_item.target_path} changed " <>
-            "or was deleted during the run, so nothing was pushed.",
+          "The branch of this work item in #{work_item.target_path} has commits that " <>
+            "Qory Apiary has no record of, so nothing was pushed.",
         "action" => "run_again",
-        "fix" => "Push nothing to branches named qory/… yourself, then run another round."
+        "fix" =>
+          "Set the branch back to the commit that the push step shows, then run Build again."
       }
 
       assert %Escalation{cause: :run_stopped, points: [^head_changed]} = escalation(work_item)
@@ -2595,6 +2604,34 @@ defmodule Apiary.StagesTest do
       work_item = take_in!(scope) |> end_run!(verdict("passed"), hd(@stopped_exits))
       assert %Escalation{cause: :run_stopped, points: [@no_verdict]} = escalation(work_item)
       assert %{escalation: %{points: [@no_verdict]}} = Stages.status(work_item)
+    end
+
+    test "a run that pushed escalate and then failed its push escalates with its points and why it stopped",
+         %{scope: scope} do
+      save!(scope, [passed_explore(), stage(@build, "Build", [%{"workflow" => "capture-demo"}])])
+      points = [%{"text" => "The demo needs a login.", "action" => "run_again"}]
+
+      pushed = %{
+        state: "failed",
+        exit_state: "failed",
+        exit_reason: "push_head_changed",
+        outcome_state: "failed"
+      }
+
+      work_item = take_in!(scope) |> end_run!(verdict("escalate", points), pushed)
+
+      head_changed = %{
+        "text" =>
+          "The branch of this work item in #{work_item.target_path} has commits that " <>
+            "Qory Apiary has no record of, so nothing was pushed.",
+        "action" => "run_again",
+        "fix" =>
+          "Set the branch back to the commit that the push step shows, then run Build again."
+      }
+
+      shown = points ++ [head_changed]
+      assert %Escalation{cause: :escalate, points: ^shown} = escalation(work_item)
+      assert %{escalation: %{points: ^shown}} = Stages.status(work_item)
     end
 
     test "an escalation with no stored points for a run that pushed a verdict and then stopped shows why it stopped",
@@ -2612,22 +2649,24 @@ defmodule Apiary.StagesTest do
 
       lost = %{
         "text" =>
-          "The run stopped: it was lost, because its machine stopped responding. Nothing in #{work_item.target_path} needs to change.",
+          "The stage stopped: it was lost, because its machine stopped responding. Nothing in #{work_item.target_path} needs to change.",
         "action" => "run_again"
       }
 
       assert %{escalation: %{points: [^lost], no_verdict: true}} = Stages.status(work_item)
     end
 
-    test "escalate counts from a run that stopped too, as Explore reads it", %{scope: scope} do
+    test "escalate counts from a run that stopped too, as Explore reads it, with why it stopped where there is a cause",
+         %{scope: scope} do
       save!(scope, [passed_explore(), stage(@build, "Build", [%{"workflow" => "capture-demo"}])])
       points = [%{"text" => "The demo needs a login.", "action" => "run_again"}]
 
       for exit <- @stopped_exits do
         work_item = take_in!(scope) |> end_run!(verdict("escalate", points), exit)
+        shown = points ++ (stopped_points(work_item, exit) -- [@no_verdict])
 
         assert work_item.stage_state == :escalated
-        assert %Escalation{cause: :escalate, points: ^points} = escalation(work_item)
+        assert %Escalation{cause: :escalate, points: ^shown} = escalation(work_item)
         # The work item's runs show it as did not pass.
         assert %{verdict: :failed} = hd(Stages.runs(work_item))
       end
@@ -2670,8 +2709,7 @@ defmodule Apiary.StagesTest do
                cause: :run_stopped,
                points: [
                  %{
-                   "text" =>
-                     "The run stopped: Qory Apiary got no report from it and marked it lost.",
+                   "text" => "The stage stopped reporting.",
                    "action" => "run_again"
                  }
                ]
@@ -3879,8 +3917,8 @@ defmodule Apiary.StagesTest do
         work_item |> end_run!(passed_with("# Scenario 3")) |> end_run!(verdict("passed"))
 
       points = [
-        %{"text" => "3 of 3 rounds ran.", "action" => "run_again"},
-        stored_no("mockup")
+        %{"text" => "The agent used 3 of 3 review rounds.", "action" => "run_again"},
+        stored_no("mockup", "Build")
       ]
 
       assert %WorkItem{stage_state: :escalated, stage_round: 3} = work_item
@@ -8013,7 +8051,10 @@ defmodule Apiary.StagesTest do
       work_item = rounds.(work_item)
       assert %WorkItem{stage_id: @build, stage_state: :escalated, stage_round: 3} = work_item
 
-      assert %Escalation{cause: :round_limit, points: [%{"text" => "3 of 3 rounds ran" <> _}]} =
+      assert %Escalation{
+               cause: :round_limit,
+               points: [%{"text" => "The agent used 3 of 3 review rounds" <> _}]
+             } =
                escalation(work_item)
 
       assert length(Repo.all(from e in Escalation, where: e.work_item_id == ^work_item.id)) == 2
@@ -8307,7 +8348,7 @@ defmodule Apiary.StagesTest do
       assert %Escalation{cause: :round_limit, points: [limit]} = escalation(work_item)
 
       assert limit["text"] ==
-               "3 of 3 rounds ran, and 2 review findings are still open. A test fails. " <>
+               "The agent used 3 of 3 review rounds, and 2 review findings are still open. A test fails. " <>
                  "Criterion 2 cannot be met as worded. Word criterion 2 again."
 
       assert limit["action"] == "run_again"

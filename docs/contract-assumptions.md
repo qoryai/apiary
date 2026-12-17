@@ -389,7 +389,9 @@ them, as the run contract requires (`documents.schema.json`).
 `runtime` and `model` come from the first model choice in this order
 (`Apiary.ModelChoices.Resolution`): a locked choice of the workspace, the workflow's choice
 at the run's target, the target's choice, the workflow's choice at the workspace, the
-workspace's (Workspace settings › Model), and the organisation's default. With no choice,
+workspace's (Workspace settings › Model), and the organisation's default. `model` and
+`effort` are those of the session's tier: the `tier` of the workflow's entry in the stack
+that the run's harness walk read, else `thinking`. With no choice,
 `run_settings` has `runtime` alone, the catalogue's default, and the run uses the machine's
 local model provider credential. Each later session of a run of a stage with
 `shared_run: true` gets its workflow's runtime and model in the next-session answer's
@@ -413,7 +415,8 @@ absent for any other, with `/base_held` in
 `must_understand`, and `type_settings`, the type settings of the
 workspace's domain (`Apiary.Lingo.Domain.type_settings/2`). A software factory's run of a
 stage entry of its process has `type_settings` with `full_suite`, `true` for a run with
-`write` access of an entry in a loop or with `first_attempt: true`, else `false`. A run of
+`write` access of an entry in a loop or with `first_attempt: true`, else `false`, and
+`false` for an entry with `full_suite: false`, in a loop's body too. A run of
 no stage entry, and a run of a domain without type settings, have no `type_settings`. The
 claim registers the run, and the run endpoint refuses, under any
 key, a registration whose `run_id` is that of such a run, waiting, claimed, handed over or
@@ -1741,7 +1744,10 @@ What the projection reads:
   before the run's `dev.qory.run.started`.
 - `name` is cut to 1024 bytes on a character boundary. `kind` is `fetch`, `compose`,
   `image`, `build`, `setup`, `join`, `wall`, `push`, `machine`, `copy`, `build_join`,
-  `merge` or `commit`, and any other value is absent (`Apiary.Runs.Step.kinds/0`).
+  `merge`, `commit` or `after`, and any other value is absent
+  (`Apiary.Runs.Step.kinds/0`). `after` is a session's After, the command that runs
+  once the agent's runtime exits, such as the full test suite; its step ends before the
+  session's `dev.qory.session.exited`, and a failed one is no failed preparation.
   `machine` is the start of the run's machine, which `qory run` sends after it redeems
   the run's code, one log line per part of the start; Forager's contract has a fixture
   of it (`link-batch-machine-step.json`), which no test here reads, and the tests use a
@@ -1995,7 +2001,8 @@ A run's starter may give its outcome (The run endpoint). It is stored on the run
 folded, and it sets the run's state and reason whenever it arrives, before the exit or
 after it: `succeeded` is Completed, `failed` Failed, `cancelled` Cancelled, and the run is
 not lost (`Apiary.Runs.Fold.outcome/1`). The exit's state and reason are kept beside it
-as `exit_state` and `exit_reason`, with its exit code and signal. A rebuild gives the same
+as `exit_state` and `exit_reason`, with its exit code and signal, and, for an exit with
+the reason `outputs_invalid`, its `outputs` as `exit_outputs`. A rebuild gives the same
 run, since the fold applies the outcome after every pass and a rebuild's reset starts from
 it. Where the outcome's state differs from the exit's, the run page says both: "Succeeded,
 as its starter said; the runtime exited 1". A run refused at its start (`refused_at`)

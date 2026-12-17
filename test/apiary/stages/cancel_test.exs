@@ -131,7 +131,7 @@ defmodule Apiary.Stages.CancelTest do
                  ]
                } = escalation(work_item)
 
-        assert text == "The run stopped: #{name} cancelled it."
+        assert text == "#{name} cancelled Build."
         assert %{verdict: nil} = hd(Stages.runs(work_item))
       end
     end
@@ -150,7 +150,7 @@ defmodule Apiary.Stages.CancelTest do
       assert %Escalation{
                cause: :run_stopped,
                points: [
-                 %{"text" => "The run stopped before its verdict.", "action" => "run_again"}
+                 %{"text" => "The agent stopped before it finished.", "action" => "run_again"}
                ]
              } = escalation(work_item)
 
@@ -197,7 +197,7 @@ defmodule Apiary.Stages.CancelTest do
       assert %Escalation{cause: :run_stopped, points: [%{"text" => text}]} =
                escalation(work_item)
 
-      assert text == "The run stopped: #{name} cancelled it."
+      assert text == "#{name} cancelled Build."
     end
   end
 
@@ -230,7 +230,7 @@ defmodule Apiary.Stages.CancelTest do
       assert %Escalation{cause: :run_stopped, points: [%{"text" => text}]} =
                escalation(work_item)
 
-      assert text == "The run stopped: #{name} cancelled it."
+      assert text == "#{name} cancelled Explore."
     end
 
     test "its proposal does not count for a later run of the take in", %{scope: scope} do
@@ -368,7 +368,7 @@ defmodule Apiary.Stages.CancelTest do
     assert %Escalation{cause: :run_stopped, points: [%{"text" => text}]} =
              escalation(reload(work_item))
 
-    assert text == "The run stopped: #{name} cancelled it."
+    assert text == "#{name} cancelled Explore."
   end
 
   defp take_in_fixture!(scope), do: taken_in_fixture(scope)

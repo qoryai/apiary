@@ -316,7 +316,7 @@ defmodule ApiaryWeb.WorkItemLive.LinkedCommentTest do
     view = open(conn, scope, work_item)
 
     assert line(view, "#{box(fact)}-line") ==
-             "You can run another round when the questions are answered."
+             "You can run Build again when the questions are answered."
 
     refute has_element?(view, "#{box(fact)}-start")
 

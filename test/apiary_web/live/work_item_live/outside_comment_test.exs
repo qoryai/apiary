@@ -134,7 +134,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     view = open(conn, scope, work_item)
 
     assert line(view, "#{box(fact)}-line") ==
-             "Nothing runs for this comment until a member clicks Run another round. " <>
+             "Nothing runs for this comment until a member clicks Run Shape again. " <>
                "Then triage-review reads the comment."
 
     click(view, fact)
@@ -144,7 +144,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     refute has_element?(view, "#{box(fact)}-round")
 
     assert line(view, "#{box(fact)}-line") ==
-             "You clicked Run another round. triage-review reads this comment in " <>
+             "You clicked Run Shape again. triage-review reads this comment in " <>
                "Run #{number(run)}."
 
     assert has_element?(
@@ -164,7 +164,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     view = open(conn, scope, work_item)
 
     view |> element("#{box(fact)}-round") |> render_click()
-    assert has_element?(view, "#spend-dialog", "Run another round?")
+    assert has_element?(view, "#spend-dialog", "Run Shape again?")
     view |> element("#spend-dialog-cancel") |> render_click()
     refute has_element?(view, "#spend-dialog")
     assert %{acted_at: nil} = Repo.reload!(fact)
@@ -185,6 +185,31 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     view |> element("#{box(fact)}-round") |> render_click(%{"seen" => "an-earlier-stage"})
     refute has_element?(view, "#spend-dialog")
     assert %{acted_at: nil} = Repo.reload!(fact)
+  end
+
+  test "after the work item moves on, the line names the stage of the click", %{
+    conn: conn,
+    scope: scope,
+    work_item: work_item,
+    change_request: change_request
+  } do
+    starts!(scope, [@triage, @conflicts])
+    fact = comment!(work_item, change_request)
+    click(open(conn, scope, work_item), fact)
+    run = newest_run(work_item)
+
+    document = Processes.version_for(reload(work_item)).document
+    %{"id" => build} = Enum.find(Processes.stages(document), &(&1["name"] == "Build"))
+    row = Repo.get!(WorkItem, work_item.id).taken_in_work_item_process_id
+
+    {1, _rows} =
+      Repo.update_all(from(p in Apiary.WorkItems.WorkItemProcess, where: p.id == ^row),
+        set: [stage_id: build]
+      )
+
+    assert line(open(conn, scope, work_item), "#{box(fact)}-line") ==
+             "You clicked Run Shape again. triage-review reads this comment in " <>
+               "Run #{number(run)}."
   end
 
   test "during a run that reads notes, the act asks nothing and the run reads it next",
@@ -209,7 +234,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     assert Repo.reload!(fact).acted_dispatch_run_id == run.id
 
     assert line(view, "#{box(fact)}-line") ==
-             "You clicked Run another round. triage-review reads this comment in " <>
+             "You clicked Run Shape again. triage-review reads this comment in " <>
                "Run #{number} after its current session."
   end
 
@@ -224,7 +249,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     view = open(conn, scope, work_item)
 
     assert line(view, "#{box(fact)}-line") ==
-             "Nothing runs for this comment until a member clicks Run another round. " <>
+             "Nothing runs for this comment until a member clicks Run Shape again. " <>
                "That works like Request changes, with this comment as the note."
 
     click(view, fact)
@@ -232,7 +257,28 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     assert %{acted_at: %DateTime{}, acted_dispatch_run_id: nil} = Repo.reload!(fact)
 
     assert line(view, "#{box(fact)}-line") ==
-             "You clicked Run another round. This comment went to the work item like a " <>
+             "You clicked Run Shape again. This comment went to the work item like a " <>
+               "Request changes note."
+  end
+
+  test "like Request changes: after the work item moves on, the line names the stage of the click",
+       %{conn: conn, scope: scope, work_item: work_item, change_request: change_request} do
+    starts!(scope, [@conflicts])
+    fact = comment!(work_item, change_request)
+    click(open(conn, scope, work_item), fact)
+    assert %{acted_dispatch_run_id: nil} = Repo.reload!(fact)
+
+    document = Processes.version_for(reload(work_item)).document
+    %{"id" => build} = Enum.find(Processes.stages(document), &(&1["name"] == "Build"))
+    row = Repo.get!(WorkItem, work_item.id).taken_in_work_item_process_id
+
+    {1, _rows} =
+      Repo.update_all(from(p in Apiary.WorkItems.WorkItemProcess, where: p.id == ^row),
+        set: [stage_id: build]
+      )
+
+    assert line(open(conn, scope, work_item), "#{box(fact)}-line") ==
+             "You clicked Run Shape again. This comment went to the work item like a " <>
                "Request changes note."
   end
 
@@ -248,7 +294,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     view = open(conn, scope, work_item)
 
     assert line(view, "#{box(fact)}-line") ==
-             "You can run another round when Run #{number} ends."
+             "You can run Shape again when Run #{number} ends."
 
     assert has_element?(view, "#{box(fact)}-round[disabled]")
     render_hook(view, "comment_round", hook(work_item, fact))
@@ -269,7 +315,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     view = open(conn, scope, work_item)
 
     assert line(view, "#{box(fact)}-line") ==
-             "You can run another round when the questions are answered."
+             "You can run Shape again when the questions are answered."
 
     assert has_element?(view, "#{box(fact)}-round[disabled]")
   end
@@ -326,7 +372,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     name = Apiary.Accounts.User.short_name(other.email)
 
     assert line(view, "#{box(fact)}-line") ==
-             "#{name} clicked Run another round. triage-review reads this comment in " <>
+             "#{name} clicked Run Shape again. triage-review reads this comment in " <>
                "Run #{number(newest_run(work_item))}."
   end
 
@@ -383,7 +429,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     assert later.list_entry_id == start_id("conflicts")
 
     assert line(open(conn, scope, work_item), "#{box(fact)}-line") ==
-             "You clicked Run another round. This comment went to the work item like a " <>
+             "You clicked Run Shape again. This comment went to the work item like a " <>
                "Request changes note."
   end
 
@@ -422,13 +468,13 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     view = open(conn, scope, work_item)
 
     assert line(view, "#{box(fact)}-line") ==
-             "Nothing runs for this comment until a member clicks Run another round. " <>
+             "Nothing runs for this comment until a member clicks Run Shape again. " <>
                "Then Triage the review reads the comment."
 
     click(view, fact)
 
     assert line(view, "#{box(fact)}-line") ==
-             "You clicked Run another round. Triage the review reads this comment in " <>
+             "You clicked Run Shape again. Triage the review reads this comment in " <>
                "Run #{number(newest_run(work_item))}."
   end
 

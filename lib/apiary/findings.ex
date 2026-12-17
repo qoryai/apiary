@@ -352,19 +352,20 @@ defmodule Apiary.Findings do
   @doc """
   The two lines a person reads when an approval or a move forward of the stage `stage` is
   refused for its `count` open blocking findings: the action, then the rule. The action is
-  the one the page offers there: `:request_changes`, or `:another_round` at Explore's
-  Confirm and at a gate `none`, which have no Request changes.
+  the one the page offers there: `:request_changes`, or `{:another_round, button}` at
+  Explore's Confirm and at a gate `none`, which have no Request changes, with `button`
+  the label of the button that runs the stage again there.
   """
-  @spec refusal_lines(pos_integer, String.t(), :request_changes | :another_round) ::
+  @spec refusal_lines(pos_integer, String.t(), :request_changes | {:another_round, String.t()}) ::
           [String.t()]
   def refusal_lines(count, stage, action) do
     [
-      refusal_action(action, count),
+      refusal_action(action, count, stage),
       gettext("%{stage} passes only when none is open.", stage: stage)
     ]
   end
 
-  defp refusal_action(:request_changes, count) do
+  defp refusal_action(:request_changes, count, _stage) do
     ngettext(
       "Click Request changes. 1 blocking finding is open.",
       "Click Request changes. %{count} blocking findings are open.",
@@ -372,11 +373,12 @@ defmodule Apiary.Findings do
     )
   end
 
-  defp refusal_action(:another_round, count) do
+  defp refusal_action({:another_round, button}, count, _stage) do
     ngettext(
-      "Click Run another round. 1 blocking finding is open.",
-      "Click Run another round. %{count} blocking findings are open.",
-      count
+      "Click %{button}. 1 blocking finding is open.",
+      "Click %{button}. %{count} blocking findings are open.",
+      count,
+      button: button
     )
   end
 

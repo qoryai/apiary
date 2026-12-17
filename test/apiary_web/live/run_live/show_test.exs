@@ -5963,7 +5963,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       {:ok, lv, _html} = run_page(conn, scope, run)
 
       words =
-        "The run's harness has no skill for the workflow explore-a-ticket. The harness comes from the harness file at the root of repository acme/shop."
+        "The harness has no skill for workflow explore-a-ticket. The harness comes from the harness file at the root of repository acme/shop."
 
       assert words_of(lv, "#run-meta #run-state + #run-reason") == words
       assert words_of(lv, "#run-facts #rail-reason") == words

@@ -1201,10 +1201,10 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
                )
 
       assert text ==
-               "The run stopped: it did not start, because the workflows of Build mix access levels that cannot share one run. implement-changes runs with write-no-push access, because its harness sets write-no-push."
+               "The stage did not start, because the workflows of Build mix access levels that cannot share one run. implement-changes runs with write-no-push access, because its harness sets write-no-push."
 
       assert fix ==
-               "Move implement-changes to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access, then run the round again."
+               "Move implement-changes to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access, then run Build again."
     end
 
     test "with shared_run starts at write-no-push where the harness sets write-no-push beside a read entry",

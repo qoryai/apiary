@@ -192,16 +192,16 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
     test "the wait block has one link: its heading, with the number; its sentence is plain" do
       for {status, run, words, line} <- [
-            {:running, running_run(3), "Explore is running (Run 43).",
-             "Attempt 3 reads the ticket, then writes a proposal and questions."},
+            {:running, running_run(3), "Explore is running.",
+             "The agent reads the ticket, then writes a proposal and questions."},
             {:running, Map.merge(running_run(3), %{sent: true, sent_by: nil}),
-             "Explore is running again, with the comments (Run 43).",
-             "Attempt 3 reads the ticket, the newest proposal and the comments, then writes the next proposal and questions."},
-            {:queued, pending_run(3), "Explore is queued (Run 43).",
-             "Attempt 3 starts when the workspace's pool takes it. It reads the ticket, then writes a proposal and questions."},
+             "Explore is running again, with the comments.",
+             "The agent reads the ticket, the newest proposal and the comments, then writes the next proposal and questions."},
+            {:queued, pending_run(3), "Explore is queued.",
+             "Explore starts when a machine is free. The agent reads the ticket, then writes a proposal and questions."},
             {:queued, Map.merge(pending_run(3), %{sent: true, sent_by: nil}),
-             "Explore is queued again, with the comments (Run 43).",
-             "Attempt 3 starts when the workspace's pool takes it. It reads the ticket, the newest proposal and the comments."}
+             "Explore is queued again, with the comments.",
+             "Explore starts when a machine is free. The agent reads the ticket, the newest proposal and the comments."}
           ] do
         html = tab(invoice_item(%{status: status, run: run}))
 
@@ -214,7 +214,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert text(html, "#work-item-explore-wait p + p") == line
 
         # The line above the block and Details stay.
-        assert links(html, "#work-item-explore-run") == [{"Attempt 3 (Run 43)", [@run_page]}]
+        assert links(html, "#work-item-explore-run") == [{"Explore", [@run_page]}]
       end
     end
 
@@ -223,10 +223,12 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = tab(w, test: true)
 
       assert links(html, "#work-item-explore-wait-h") ==
-               [{"Explore is running (Run 43).", [@run_page]}]
+               [{"Explore is running.", [@run_page]}]
 
       assert links(html, "#work-item-explore-wait p + p") == []
-      assert text(html, "#work-item-explore-wait p + p") =~ "In attempt 3, the agent writes"
+
+      assert text(html, "#work-item-explore-wait p + p") =~
+               "The agent writes a reply to the line."
     end
 
     test "a link to a running run has its dot's colour: blue while alive, amber once quiet" do
@@ -274,9 +276,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert text(queued, ".q-wi-step-h") == "Explore Queued Run 43"
       assert links(queued, ".q-wi-step-h") == [{"Run 43", [@run_page]}]
       assert links(queued, ".q-wi-icon-line") == []
-      assert text(queued, ".q-wi-icon-line") =~ "When the run starts, Explore reads"
+      assert text(queued, ".q-wi-icon-line") =~ "When Explore starts, it reads"
       assert links(queued, "#work-item-step-run") == []
-      assert text(queued, "#work-item-step-run") == "Attempt 3 is queued."
+      assert text(queued, "#work-item-step-run") == "Explore waits for a machine."
     end
 
     test "an older run's link has that run's number, not the newest's" do
@@ -286,10 +288,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html =
         tab(invoice_item(%{status: :running, run: running_run(2)}), earlier_runs: [older])
 
-      assert links(html, "#work-item-explore-run") == [{"Attempt 2 (Run 43)", [@run_page]}]
+      assert links(html, "#work-item-explore-run") == [{"Explore", [@run_page]}]
 
       assert links(html, "#work-item-record-40") ==
-               [{"Attempt 1 (Run 40)", ["/acme/main/runs/40"]}]
+               [{"Attempt 1", ["/acme/main/runs/40"]}]
     end
 
     test "with no path, a run's number and link are both left out" do
@@ -378,12 +380,12 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         html = tab(item.(liveness), earlier_runs: [earlier])
 
         # The link to the running run has the word's colours too.
-        assert texts(html, "#work-item-explore-run .#{word}") == ["Attempt 3 (Run 43)", "Running"]
-        assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Running"]
+        assert texts(html, "#work-item-explore-run .#{word}") == ["Explore", "Running"]
+        assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3", "Running"]
         assert count(html, "#work-item-record-40 .#{word}") == 0
 
         assert items(html, "work-item-explore-run") ==
-                 ["Attempt 3 (Run 43)", "Running", "started 2 minutes ago"]
+                 ["Explore", "Running", "started 2 minutes ago"]
       end
     end
 
@@ -396,11 +398,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = tab(item)
 
       assert texts(html, "#work-item-explore-run .#{word}") == [
-               "Attempt 3 (Run 43)",
+               "Explore",
                "Cancelling"
              ]
 
-      assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Cancelling"]
+      assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3", "Cancelling"]
       refute text(html, "#work-item-record-43") =~ "Running"
 
       # With its stage run, Cancelling is in place of running, after the workflow and round.
@@ -414,8 +416,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       }
 
       html = tab(item, verdicts: [stage_run])
-      assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Cancelling"]
-      assert text(html, "#work-item-record-43") =~ "capture-demo round 1 Cancelling"
+      assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3", "Cancelling"]
+      assert text(html, "#work-item-record-43") =~ "capture-demo review round 1 Cancelling"
       refute text(html, "#work-item-record-43") =~ "running"
 
       # A lost run that may still attach has the colour of a lost run, as its line.
@@ -440,8 +442,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
     test "before its run row exists, a queued run's texts are words, unchanged" do
       for {status, run, line} <- [
-            {:queued, @no_row, "Attempt 3 is queued."},
-            {:queued, %{@no_row | attempt: 2}, "Attempt 2 is queued."}
+            {:queued, @no_row, "Explore waits for a machine."},
+            {:queued, %{@no_row | attempt: 2}, "Explore waits for a machine."}
           ] do
         w = invoice_item(%{status: status, run: run})
 
@@ -461,7 +463,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = card(w, can_undo: true)
 
       assert count(html, "a[href*='/runs/']") == 0
-      assert text(html, ".q-wi-icon-line") =~ "When the run starts, Explore reads"
+      assert text(html, ".q-wi-icon-line") =~ "When Explore starts, it reads"
       assert count(html, "#work-item-step-undo") == 1
       assert count(html, "#work-item-step-run") == 0
     end
@@ -496,7 +498,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(html, "summary") > 1
 
       assert links(html, "#work-item-record-41 > summary") ==
-               [{"Attempt 1 (Run 41)", ["/acme/main/runs/41"]}]
+               [{"Attempt 1", ["/acme/main/runs/41"]}]
 
       assert attr(html, "#work-item-record-41 > summary a", "class") == ["text-accent"]
 
@@ -516,12 +518,12 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       linked = C.send_error({:running, running_run(3)})
 
       assert RichText.plain_text(linked) ==
-               "Send it again when attempt 3 ends. Attempt 3 (Run 43) started first, so nothing was sent."
+               "Send it again when attempt 3 ends. Attempt 3 started first, so nothing was sent."
 
       assert [{:link, @run_page, numbered, "text-info-soft-content"}] =
                Enum.filter(linked, &is_tuple/1)
 
-      assert RichText.plain_text(numbered) == "Attempt 3 (Run 43)"
+      assert RichText.plain_text(numbered) == "Attempt 3"
       assert C.comment_error({:running, running_run(3)}, :comment) == linked
 
       refute Enum.any?(C.send_error({:running, @no_row}), &is_tuple/1)
@@ -531,20 +533,18 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       ended = %{running_run(3) | started_at: ago(600), ended_at: ago(60)}
 
       for {status, overrides, line} <- [
-            {:lost, %{state: :lost}, "Attempt 3 (Run 43) was lost before it ended"},
+            {:lost, %{state: :lost}, "Attempt 3 stopped reporting before it ended"},
             {:time_limit, %{state: :cancelled},
-             "Attempt 3 (Run 43) reached its time limit, so Explore has no result"},
-            {:cancelled, %{state: :cancelled},
-             "Attempt 3 (Run 43) was cancelled before it ended"},
+             "Attempt 3 reached its time limit, so Explore has no result"},
+            {:cancelled, %{state: :cancelled}, "Attempt 3 was cancelled before it ended"},
             {:no_result, %{state: :completed, outcome: :none},
-             "Attempt 3 (Run 43) ended without a result."},
-            {:no_result, %{state: :failed, outcome: :error},
-             "Attempt 3 (Run 43) ended with an error"}
+             "Attempt 3 ended without a result."},
+            {:no_result, %{state: :failed, outcome: :error}, "Attempt 3 ended with an error"}
           ] do
         run = ended |> Map.merge(overrides) |> Map.put(:of, 5)
         html = card(invoice_item(%{status: status, run: run}))
 
-        assert links(html, "#work-item-step-line") == [{"Attempt 3 (Run 43)", [@run_page]}]
+        assert links(html, "#work-item-step-line") == [{"Attempt 3", [@run_page]}]
         assert text(html, "#work-item-step-line") =~ line
 
         assert attr(
@@ -559,7 +559,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = card(invoice_item(%{status: :no_result, run: failed}))
 
       assert links(html, "#work-item-step-line") ==
-               [{"The run failed after it wrote proposal version 2 (Run 43).", [@run_page]}]
+               [{"Explore failed after it wrote proposal version 2.", [@run_page]}]
     end
   end
 
@@ -571,11 +571,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       for {status, words, acts, reads} <- [
             {:questions, "Needs answers", "wait", "wait_other"},
-            {:used_up, "Explore used its 3 runs", "wait", "wait_other"},
+            {:used_up, "Explore used its 3 attempts", "wait", "wait_other"},
             {:no_result, "Explore ended without a result", "err", "err"},
-            {:lost, "Explore's run was lost", "err", "err"},
-            {:time_limit, "Explore's run reached its time limit", "err", "err"},
-            {:cancelled, "Explore's run was cancelled", "err", "err"}
+            {:lost, "Explore stopped reporting", "err", "err"},
+            {:time_limit, "Explore reached its time limit", "err", "err"},
+            {:cancelled, "Explore was cancelled", "err", "err"}
           ] do
         w = work_item(%{status: status, run: used})
 
@@ -591,7 +591,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "a failed run that wrote a proposal: Explore's run failed, at the header too" do
       failed = run(%{attempt: 2, state: :failed, outcome: :error, wrote: 2})
       w = work_item(%{status: :no_result, run: failed})
-      assert C.status_words(w) == "Explore's run failed"
+      assert C.status_words(w) == "Explore failed"
       assert C.mark(w) == :err
 
       html =
@@ -601,17 +601,17 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           link: "https://apiary.example.com/8wonders/main/work/88"
         )
 
-      assert text(html, ".q-wi-meta .q-wi-st") == "Explore's run failed"
+      assert text(html, ".q-wi-meta .q-wi-st") == "Explore failed"
 
       # A failed run that wrote nothing, and a run that wrote a proposal and was lost.
       assert C.status_words(%{w | run: %{failed | wrote: nil}}) ==
                "Explore ended without a result"
 
       assert C.status_words(%{w | status: :lost, run: %{failed | state: :lost}}) ==
-               "Explore's run was lost"
+               "Explore stopped reporting"
 
       # At the take in's last run, the run limit's words.
-      assert C.status_words(%{w | run: %{failed | attempt: 3}}) == "Explore used its 3 runs"
+      assert C.status_words(%{w | run: %{failed | attempt: 3}}) == "Explore used its 3 attempts"
     end
 
     test "a proposal that waits after its work item left Explore waits for no one" do
@@ -628,7 +628,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
     test "a run limit of one says run, not runs" do
       w = work_item(%{status: :used_up, run: run(%{attempt: 1, of: 1})})
-      assert C.status_words(w) == "Explore used its 1 run"
+      assert C.status_words(w) == "Explore used its 1 attempt"
     end
 
     test "the header's status follows the reader's right to act" do
@@ -690,13 +690,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "after a close: it goes back to how it ended, and nothing is sent" do
       for {previous, by, line} <- [
             {:closed, @dana,
-             "You took this in again just now. Until a run starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the ticket."},
+             "You took this in again just now. Until Explore starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the ticket."},
             {:closed, @priya,
-             "Priya took this in again just now. Until a run starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the ticket."}
+             "Priya took this in again just now. Until Explore starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the ticket."}
           ] do
         html = again(by, previous: previous)
         assert text(html, "#work-item-step-undo-line") == line
-        assert text(html, "#work-item-step-undo button") == "Undo"
+        assert text(html, "#work-item-step-undo button") == "Undo take in"
         assert attr(html, "#work-item-step-undo button", "phx-click") == ["undo"]
         assert attr(html, "#work-item-step-undo button", "phx-value-number") == ["94"]
       end
@@ -705,9 +705,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "after an undo: undoing again takes the label off, as a first undo does" do
       for {by, line} <- [
             {@dana,
-             "You took this in just now. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket."},
+             "You took this in just now. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the ticket."},
             {@priya,
-             "Priya took this in just now. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket."}
+             "Priya took this in just now. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the ticket."}
           ] do
         html = again(by, previous: :undone)
         assert text(html, "#work-item-step-undo-line") == line
@@ -727,7 +727,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         )
 
       assert text(html, "#work-item-ended-line") ==
-               "You undid the take in just now, before a run started."
+               "You undid the take in just now, before Explore started."
 
       assert text(html, ".q-wi-grow > p:last-child") ==
                "Qory Apiary removed its label from the ticket and left its comment. To bring the work item back, use Take in again."
@@ -747,11 +747,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "of a change request: with its word, and after the uninstall with no label" do
       for {extra, words} <- [
             {[previous: :closed],
-             "You took this in again just now. Until a run starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the pull request."},
+             "You took this in again just now. Until Explore starts, you can undo the take in: the work item goes back to closed, and Qory Apiary changes nothing on the pull request."},
             {[previous: :undone],
-             "You took this in just now. Until a run starts, you can undo the take in."},
+             "You took this in just now. Until Explore starts, you can undo the take in."},
             {[previous: :closed, uninstalled: true],
-             "You took this in just now. Until a run starts, you can undo the take in."}
+             "You took this in just now. Until Explore starts, you can undo the take in."}
           ] do
         html =
           %{status: :queued, taken_in_by: @dana, taken_in_at: ago(5), from_change_request: true}
@@ -767,7 +767,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = again(@dana, previous: :closed, uninstalled: true)
 
       assert text(html, "#work-item-step-undo-line") ==
-               "You took this in just now. Until a run starts, you can undo the take in. GitHub is no longer connected, so the label and the comment that Qory Apiary added stay on the ticket."
+               "You took this in just now. Until Explore starts, you can undo the take in. GitHub is no longer connected, so the label and the comment that Qory Apiary added stay on the ticket."
     end
   end
 
@@ -775,21 +775,21 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "queued with answers: whose answers it reads, which run, and no Undo" do
       for {people, line} <- [
             {[@dana],
-             "When the run starts, Explore reads the ticket and your answers, and writes a proposal."},
+             "When Explore starts, it reads the ticket and your answers, and writes a proposal."},
             {[@priya],
-             "When the run starts, Explore reads the ticket and the answers of Priya, and writes a proposal."},
+             "When Explore starts, it reads the ticket and the answers of Priya, and writes a proposal."},
             {[@dana, @priya],
-             "When the run starts, Explore reads the ticket and the answers of this take in, and writes a proposal."},
+             "When Explore starts, it reads the ticket and the answers of this take in, and writes a proposal."},
             {[@priya, %{@priya | name: "Priya"}],
-             "When the run starts, Explore reads the ticket and the answers of Priya, and writes a proposal."},
-            {[], "When the run starts, Explore reads the ticket and writes a proposal."}
+             "When Explore starts, it reads the ticket and the answers of Priya, and writes a proposal."},
+            {[], "When Explore starts, it reads the ticket and writes a proposal."}
           ] do
         w = work_item(%{status: :queued, run: %{attempt: 2, of: 3, answers_by: people}})
         html = card(w, can_undo: true)
 
         assert text(html, ".q-wi-badge") == "Queued"
         assert text(html, ".q-wi-icon-line") == line
-        assert text(html, "#work-item-step-run") == "Attempt 2 is queued."
+        assert text(html, "#work-item-step-run") == "Explore waits for a machine."
         assert count(html, "#work-item-step-undo") == 0
         assert count(html, "button") == 0
       end
@@ -845,7 +845,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert attr(html, ".q-wi-step-h .q-wi-mk", "class") == ["q-wi-mk q-wi-mk-wait"]
 
       assert text(html, "#work-item-step-line") ==
-               "Answer the 3 questions or add a comment, then run another round."
+               "Answer the 3 questions or add a comment, then click Send answers."
 
       assert count(html, ".q-wi-play") == 0
 
@@ -858,7 +858,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = asked(1, commenting: true)
 
       assert text(html, "#work-item-step-line") ==
-               "Answer the question or add a comment, then run another round."
+               "Answer the question or add a comment, then click Send answers."
 
       assert count(html, "#work-item-step-explore") == 0
 
@@ -868,10 +868,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
     test "where Explore's tab has no comment field, the line names only the answers" do
       assert text(asked(1), "#work-item-step-line") ==
-               "Answer the question, then run another round."
+               "Answer the question, then click Send answers."
 
       assert text(asked(3), "#work-item-step-line") ==
-               "Answer the 3 questions, then run another round."
+               "Answer the 3 questions, then click Send answers."
     end
 
     test "a reader who may not act: that a member answers next, no button" do
@@ -896,17 +896,16 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "no result, lost, cancelled: the badge, what happened, Run Explore again" do
       for {status, overrides, badge, line} <- [
             {:no_result, %{state: :failed, outcome: :error}, "No result",
-             "Attempt 1 (Run 16) ended with an error, so Explore has no result."},
-            {:no_result, %{outcome: :none}, "No result",
-             "Attempt 1 (Run 16) ended without a result."},
+             "Attempt 1 ended with an error, so Explore has no result."},
+            {:no_result, %{outcome: :none}, "No result", "Attempt 1 ended without a result."},
             {:no_result, %{outcome: :refused}, "No result",
-             "Attempt 1 (Run 16) returned a result that did not pass Qory Apiary's check, so Explore has no result."},
+             "Attempt 1 wrote a result that is too large or not in Explore's form, so Explore has no result."},
             {:lost, %{state: :lost, outcome: nil}, "Lost",
-             "Attempt 1 (Run 16) was lost before it ended, so Explore has no result."},
+             "Attempt 1 stopped reporting before it ended, so Explore has no result."},
             {:time_limit, %{state: :cancelled, outcome: nil}, "Time limit",
-             "Attempt 1 (Run 16) reached its time limit, so Explore has no result."},
+             "Attempt 1 reached its time limit, so Explore has no result."},
             {:cancelled, %{state: :cancelled, outcome: nil}, "Cancelled",
-             "Attempt 1 (Run 16) was cancelled before it ended, so Explore has no result."}
+             "Attempt 1 was cancelled before it ended, so Explore has no result."}
           ] do
         r =
           run(
@@ -949,9 +948,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                state: :failed,
                outcome: :none,
                stopped_by: by.({:agent_did_not_start, :image, :instance})
-             }, "Attempt 1 (Run 16) stopped before its agent started, so Explore has no result."},
+             }, "Attempt 1 stopped before its agent started, so Explore has no result."},
             {:lost, %{state: :lost, outcome: nil, stopped_by: by.(:machine_lost)},
-             "Attempt 1 (Run 16) was lost when its machine stopped responding, so Explore has no result."}
+             "Attempt 1 was lost when its machine stopped responding, so Explore has no result."}
           ] do
         r =
           run(
@@ -975,7 +974,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           )
 
         assert text(last, "#work-item-step-line") ==
-                 String.replace(line, "Attempt 1 (Run 16)", "Attempt 3 (Run 15)") <>
+                 String.replace(line, "Attempt 1", "Attempt 3") <>
                    " That was attempt 3 of 3, the last attempt of this take in."
       end
     end
@@ -1008,10 +1007,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(html, ".q-wi-step-ask") == 1
 
       assert text(html, "#work-item-step-line") ==
-               "1 question is still open after attempt 3 of 3 (Run 15), the last attempt of this take in."
+               "1 question is still open after attempt 3 of 3, the last attempt of this take in."
 
       assert text(html, "#work-item-step-ways") ==
-               "To explore again, close the work item and use Take in again in the Backlog: the run count starts again, without this take in's answers."
+               "To explore again, close the work item and use Take in again in the Backlog: the attempt count starts again, without this take in's answers."
 
       assert text(html, "#work-item-step-close") == "Close work item…"
       assert attr(html, "#work-item-step-close", "phx-click") == ["ask_close"]
@@ -1034,19 +1033,19 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       two = used(%{questions: Enum.take(questions(), 2)})
 
       assert text(two, "#work-item-step-line") ==
-               "2 questions are still open after attempt 3 of 3 (Run 15), the last attempt of this take in."
+               "2 questions are still open after attempt 3 of 3, the last attempt of this take in."
 
       none = used(%{state: :failed, outcome: :error})
 
       assert text(none, "#work-item-step-line") ==
-               "Attempt 3 (Run 15) ended without a result. That was attempt 3 of 3, the last attempt of this take in."
+               "Attempt 3 ended without a result. That was attempt 3 of 3, the last attempt of this take in."
     end
 
     test "the last run reached its time limit: the line says so, with its attempt" do
       limit = used(%{state: :cancelled, outcome: nil, place: :time_limit})
 
       assert text(limit, "#work-item-step-line") ==
-               "Attempt 3 (Run 15) reached its time limit, so Explore has no result. That was attempt 3 of 3, the last attempt of this take in."
+               "Attempt 3 reached its time limit, so Explore has no result. That was attempt 3 of 3, the last attempt of this take in."
     end
 
     test "Close only with the right to close; a reader who may not act reads why, and nothing to do" do
@@ -1065,7 +1064,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = card(work_item(%{}), explore_path: "/8wonders/main/work/88/explore")
 
       assert text(html, "#work-item-step-line") ==
-               "Approve the proposal, or add a comment and run another round."
+               "Approve the proposal, or add a comment and click Ask for a new proposal."
 
       assert count(html, ".q-wi-play") == 0
       assert text(html, "#work-item-step-explore") == "Read the proposal"
@@ -1119,23 +1118,23 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "Explore reads the ticket and the answers, and proposes what to do" do
       Gettext.with_locale(ApiaryWeb.Gettext, "en@example", fn ->
         for {people, line} <- [
-              {[], "When the run starts, Explore reads the ticket and writes a proposal."},
+              {[], "When Explore starts, it reads the ticket and writes a proposal."},
               {[@dana],
-               "When the run starts, Explore reads the ticket and your answers, and writes a proposal."},
+               "When Explore starts, it reads the ticket and your answers, and writes a proposal."},
               {[@priya],
-               "When the run starts, Explore reads the ticket and the answers of Priya, and writes a proposal."},
+               "When Explore starts, it reads the ticket and the answers of Priya, and writes a proposal."},
               {[@dana, @priya],
-               "When the run starts, Explore reads the ticket and the answers of this take in, and writes a proposal."}
+               "When Explore starts, it reads the ticket and the answers of this take in, and writes a proposal."}
             ] do
           w = work_item(%{status: :queued, run: %{attempt: 2, of: 3, answers_by: people}})
           assert text(card(w), ".q-wi-icon-line") == line
         end
 
         assert text(asked(3), "#work-item-step-line") ==
-                 "Answer the 3 questions, then run another round."
+                 "Answer the 3 questions, then click Send answers."
 
         assert text(card(work_item(%{})), "#work-item-step-line") ==
-                 "Approve the proposal, or add a comment and run another round."
+                 "Approve the proposal, or add a comment and click Ask for a new proposal."
       end)
     end
   end
@@ -1178,6 +1177,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         asked_run: 41,
         run: 41,
         run_path: "/acme/main/runs/41",
+        run_attempt: 2,
         stage_id: nil,
         answer: nil,
         history: [],
@@ -1296,11 +1296,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "queued, the first run: Attempt 1, Queued, and what the attempt reads" do
       html = tab(work_item(%{number: 341, status: :queued, run: %{attempt: 1, of: 3}}))
 
-      assert items(html, "work-item-explore-run") == ["Attempt 1", "Queued"]
+      assert items(html, "work-item-explore-run") == ["Explore", "Queued"]
       assert text(html, "#work-item-explore-wait-h") == "Explore is queued."
 
       assert text(html, "#work-item-explore-wait p:last-child") ==
-               "Attempt 1 starts when the workspace's pool takes it. It reads the ticket, then writes a proposal and questions."
+               "Explore starts when a machine is free. The agent reads the ticket, then writes a proposal and questions."
 
       assert attr(html, "#work-item-explore-wait .q-xp-wait-i", "class") |> hd() =~
                "hero-arrow-path"
@@ -1314,7 +1314,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       wait = "#work-item-explore-wait p:last-child"
 
       assert text(tab(queued, earlier_runs: [run1_answered(), run2_answered()]), wait) ==
-               "Attempt 3 starts when the workspace's pool takes it. It reads the ticket, the newest proposal and the comments."
+               "Explore starts when a machine is free. The agent reads the ticket, the newest proposal and the comments."
 
       for {sent_by, words} <- [
             {%{id: "u1", name: "Dana", email: "dana@example.com", you: true}, "your comments"},
@@ -1329,7 +1329,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           )
 
         assert text(html, wait) ==
-                 "Attempt 3 reads the ticket, the newest proposal and #{words}, then writes the next proposal and questions."
+                 "The agent reads the ticket, the newest proposal and #{words}, then writes the next proposal and questions."
       end
 
       # A run that answers started keeps the words of the answers.
@@ -1341,7 +1341,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         )
 
       assert text(html, wait) ==
-               "Attempt 3 reads the ticket, the newest proposal and the questions with their answers, then writes the next proposal and questions."
+               "The agent reads the ticket, the newest proposal and the questions with their answers, then writes the next proposal and questions."
     end
 
     test "a run that a send of review comments started, after answers in the take in: the heading of the review comments" do
@@ -1352,9 +1352,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       for {sent_by, queued, running} <- [
             {dana, "Explore is queued again, with your comments.",
-             "Explore is running again, with your comments (Run 43)."},
+             "Explore is running again, with your comments."},
             {lee, "Explore is queued again, with the comments.",
-             "Explore is running again, with the comments (Run 43)."}
+             "Explore is running again, with the comments."}
           ] do
         run = %{attempt: 3, of: 3, sent: true, sent_by: sent_by}
         html = tab(invoice_item(%{status: :queued, run: run}), earlier_runs: earlier)
@@ -1370,7 +1370,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {:queued, %{attempt: 3, of: 3, sent: false, sent_by: nil},
              "Explore is queued again, with the answers of this take in."},
             {:running, Map.merge(running_run(3), %{sent: false, sent_by: nil}),
-             "Explore is running again, with the answers of this take in (Run 43)."}
+             "Explore is running again, with the answers of this take in."}
           ] do
         html = tab(invoice_item(%{status: status, run: run}), earlier_runs: earlier)
         assert text(html, heading) == words
@@ -1380,7 +1380,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "a pending run reads Queued too" do
       r = run(%{state: :pending, attempt: 1, ended_at: nil})
       html = tab(work_item(%{status: :queued, run: r}))
-      assert items(html, "work-item-explore-run") == ["Attempt 1 (Run 12)", "Queued"]
+      assert items(html, "work-item-explore-run") == ["Explore", "Queued"]
     end
 
     test "running with open questions: the wait block, then the proposal, and no line" do
@@ -1398,13 +1398,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         )
 
       assert items(html, "work-item-explore-run") ==
-               ["Attempt 3 (Run 43)", "Running", "started 2 minutes ago"]
+               ["Explore", "Running", "started 2 minutes ago"]
 
       assert text(html, "#work-item-explore-wait-h") ==
-               "Explore is running again, with the answers of this take in (Run 43)."
+               "Explore is running again, with the answers of this take in."
 
       assert text(html, "#work-item-explore-wait p:last-child") ==
-               "Attempt 3 reads the ticket, the newest proposal and the questions with their answers, then writes the next proposal and questions."
+               "The agent reads the ticket, the newest proposal and the questions with their answers, then writes the next proposal and questions."
 
       assert attr(html, "#work-item-explore > *", "id") == [
                "work-item-explore-run",
@@ -1426,7 +1426,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(html, "[id$='-reply']") == 0
 
       assert text(html, "#work-item-explore-proposal-review-rc1-reading") ==
-               "Attempt 3 (Run 43) reads this comment."
+               "The agent is reading this comment."
 
       # On the Questions tab, the open questions are text, with their options, while a run
       # runs: no form, no caption.
@@ -1439,10 +1439,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       r = run(%{state: :running, started_at: ago(6 * 60), ended_at: nil})
       html = tab(work_item(%{status: :running, run: r}))
 
-      assert text(html, "#work-item-explore-wait-h") == "Explore is running (Run 12)."
+      assert text(html, "#work-item-explore-wait-h") == "Explore is running."
 
       assert text(html, "#work-item-explore-wait p:last-child") ==
-               "Attempt 1 reads the ticket, then writes a proposal and questions."
+               "The agent reads the ticket, then writes a proposal and questions."
 
       assert count(html, ".q-xp-frame") == 0
     end
@@ -1932,19 +1932,19 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                ["work-item-explore-proposal", "work-item-explore-gate"]
 
       assert text(html, "#{g} .q-xp-cap") ==
-               "Run another round starts the next run. That run reads your comment and updates the proposal."
+               "Ask for a new proposal runs Explore again. The agent reads your comment and writes the next proposal."
 
       assert text(html, "#{g} .q-xp-comment label") == "Comment on the whole proposal"
       assert attr(html, "#{g} .q-xp-comment label", "for") == ["work-item-explore-gate-comment"]
       assert attr(html, "#{g}-comment", "name") == ["comment"]
 
       assert attr(html, "#{g}-comment", "placeholder") == [
-               "Add anything the questions do not cover."
+               "Tell Explore what to change in the proposal."
              ]
 
       assert attr(html, g, "phx-submit") == ["answer"]
       assert attr(html, g, "phx-change") == ["answer_draft"]
-      assert texts(html, "#{g} button") == ["Run another round", "Approve"]
+      assert texts(html, "#{g} button") == ["Ask for a new proposal", "Approve"]
       assert attr(html, "#{g}-send", "type") == ["submit"]
       assert attr(html, "#{g}-send", "disabled") == [""]
       refute attr(html, "#{g}-send", "class") |> hd() =~ "btn-primary"
@@ -1982,7 +1982,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert attr(html, "#{g}-go", "type") == ["button"]
         assert attr(html, "#{g}-go", "aria-describedby") == ["work-item-explore-gate-unread"]
         assert text(html, "#{g}-unread") == words
-        assert texts(html, "#{g} button") == ["Run another round", "Approve"]
+        assert texts(html, "#{g} button") == ["Ask for a new proposal", "Approve"]
       end
     end
 
@@ -2000,7 +2000,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       # May send: the comment and Run another round stay.
       html = gate_tab([comment("rc1")], approve: false)
-      assert texts(html, "#{g} button") == ["Run another round"]
+      assert texts(html, "#{g} button") == ["Ask for a new proposal"]
       assert count(html, "#{g}-go, #{g}-hint, #{g}-unread") == 0
 
       # May only confirm: no gate.
@@ -2039,7 +2039,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       # May send (`work_item.review_comment`), may not confirm (`work_item.confirm`).
       html = gate_tab([comment("rc1")], can_act: false)
-      assert texts(html, "#{g} button") == ["Run another round"]
+      assert texts(html, "#{g} button") == ["Ask for a new proposal"]
       assert attr(html, "#{g}-send", "class") |> hd() =~ "btn-primary"
       assert count(html, "#{g} .q-xp-cap, #{g}-comment") == 2
       assert count(html, "#{g}-go, #{g}-unread") == 0
@@ -2102,7 +2102,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert attr(html, "#{open} .q-xp-frame-i", "class") |> hd() =~ "hero-question-mark-circle"
 
       assert text(html, "#{open}-cap") ==
-               "Run another round of Explore starts Explore's next run. That run reads your answers and updates Explore's proposal."
+               "Send answers runs Explore again. The agent reads your answers and writes the next proposal."
 
       # No heading inside the open frame: the frame's heading says Open questions.
       assert texts(html, "#{open} h3") == []
@@ -2134,10 +2134,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       # Under each question, the stage and the run that asked it, the run linked.
       assert texts(html, "#{q}-1 .q-xp-inner > p.q-xp-cm-m > .q-xp-by") ==
-               ["Asked in Explore, Run 41", "You answered 1 hour ago"]
+               ["Asked in Explore, attempt 2", "You answered 1 hour ago"]
 
       assert attr(html, "#{q}-1 .q-xp-inner a.q-link", "href") == ["/acme/main/runs/41"]
-      assert "Asked in Explore, Run 41" in texts(html, "#{q}-2 .q-xp-cm-m > .q-xp-by")
+      assert "Asked in Explore, attempt 2" in texts(html, "#{q}-2 .q-xp-cm-m > .q-xp-by")
 
       # Open: in the form, one Run another round for all.
       assert attr(html, "#{open}-form", "phx-change") == ["answer_draft"]
@@ -2155,9 +2155,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              ]
 
       assert count(html, "button") == 1
-      assert text(html, "#{open}-go") == "Run another round of Explore"
+      assert text(html, "#{open}-go") == "Send answers"
       assert attr(html, "#{open}-go .hero-play-micro", "class") != []
-      refute html =~ "Send answers"
       refute html =~ "Sending starts"
       refute html =~ "wrote this"
     end
@@ -2166,9 +2165,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = questions_tab(stage: "Verify", updates: :outputs, commenting: true)
 
       assert text(html, "#work-item-questions-open-cap") ==
-               "Run another round of Verify starts Verify's next run. That run reads your answers and your comment, and updates Verify's outputs."
+               "Send answers runs Verify again. The agent reads your answers and your comment, and writes the next outputs."
 
-      assert text(html, "#work-item-questions-open-go") == "Run another round of Verify"
+      assert text(html, "#work-item-questions-open-go") == "Send answers"
 
       assert text(html, "label[for='work-item-questions-open-comment']") ==
                "Comment on Verify's outputs"
@@ -2181,7 +2180,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       stale = questions_tab(stage: "Verify", form_error: :stale)
 
       assert text(stale, "#work-item-questions-open-error") ==
-               "Check the questions and your answers, then click Run another round of Verify again. The questions changed after the page showed them, so no answer was sent."
+               "Check the questions and your answers, then click Send answers. The questions changed after the page showed them, so no answer was sent."
     end
 
     test "answered questions: one list in the order asked, each with its stage's name" do
@@ -2211,7 +2210,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert texts(html, "#work-item-questions-answered-list summary > .text-muted") ==
                ["Verify", "Shape", "Shape"]
 
-      assert "Asked in Verify, Run 41" in texts(html, "#work-item-questions-question-1 .q-xp-by")
+      assert "Asked in Verify, attempt 2" in texts(
+               html,
+               "#work-item-questions-question-1 .q-xp-by"
+             )
     end
 
     test "a closed question's summary: the chevron, then the question, which wraps beside it" do
@@ -2932,15 +2934,15 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       r = "#work-item-record"
       assert attr(html, r, "aria-labelledby") == ["work-item-record-h"]
-      assert text(html, "h2#work-item-record-h.sr-only") == "Runs and artifacts"
+      assert text(html, "h2#work-item-record-h.sr-only") == "Attempts and outputs"
       assert attr(html, "#{r}-fold", "open") == []
       # The questions are on the Questions tab: the fold has no "questions v2".
-      assert text(html, "#{r}-fold > summary") == "2 runs proposal v2"
+      assert text(html, "#{r}-fold > summary") == "2 attempts proposal v2"
       refute html =~ "Earlier runs of this take in"
 
       assert texts(html, "#{r} .q-xp-runrow") == [
-               "Attempt 1 (Run 40) Wrote 3 questions 3 hours ago",
-               "Attempt 2 (Run 41) Wrote a proposal Wrote 1 question 1 hour ago"
+               "Attempt 1 Wrote 3 questions 3 hours ago",
+               "Attempt 2 Wrote a proposal Wrote 1 question 1 hour ago"
              ]
     end
 
@@ -2952,7 +2954,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           proposal: proposal_v(nil)
         )
 
-      assert texts(html, "#work-item-record-fold > summary .q-xp-it") == ["1 run"]
+      assert texts(html, "#work-item-record-fold > summary .q-xp-it") == ["1 attempt"]
     end
 
     test "an earlier run that wrote a proposal is a fold with it; a lost one shows what happened" do
@@ -2993,7 +2995,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = tab(invoice_item(%{run: last}), earlier_runs: [wrote, lost], proposal: proposal_v(2))
       r = "#work-item-record"
 
-      assert text(html, "#{r}-40 > summary") =~ "Attempt 1 (Run 40) Wrote a proposal 3 hours ago"
+      assert text(html, "#{r}-40 > summary") =~ "Attempt 1 Wrote a proposal 3 hours ago"
       assert text(html, "#{r}-40-proposal-h") == "Proposal"
       # One level below the tab's frames inside the fold, at the same size, under the
       # fold's hidden h2.
@@ -3001,7 +3003,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(html, "#{r} > h2#work-item-record-h.sr-only") == 1
       assert count(html, "h3#work-item-record-40-proposal-h.q-xp-frame-t") == 1
       assert text(html, "#{r}-40-proposal .q-xp-cap") == "Version 1"
-      assert text(html, "#{r}-41-none-h") == "The run was lost (Run 41)."
+      assert text(html, "#{r}-41-none-h") == "Explore stopped reporting."
       assert count(html, "#{r}-42[class=q-xp-runrow]") == 1
     end
 
@@ -3024,7 +3026,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         last = acme_run(%{attempt: 2, wrote: 1, asked: 0, ended_at: ago(60)})
         html = tab(invoice_item(%{run: last}), earlier_runs: [earlier], proposal: proposal_v(1))
 
-        assert text(html, "#work-item-record-40 > summary") =~ "Attempt 1 (Run 40) #{word}"
+        assert text(html, "#work-item-record-40 > summary") =~ "Attempt 1 #{word}"
       end
     end
 
@@ -3066,25 +3068,28 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       html = tab(work_item(%{number: 97, status: :no_result, run: r}))
 
-      assert text(html, "#work-item-explore-none-h") == "The run ended without a result (Run 12)."
+      assert text(html, "#work-item-explore-none-h") == "Explore ended without a result."
       Enum.at(texts(html, "#work-item-explore-none p"), 1)
     end
 
     test "a read-only run qory closed: the fix, then the cause" do
-      wall = "A read-only run needs a wall, and this machine has none."
-      inside = "A read-only run cannot run its setup inside the agent's container."
+      wall = "This stage only reads, and the machine has no wall."
+
+      inside =
+        "This stage only reads, and the machine runs its setup inside the agent's container."
 
       docker =
-        "Choose an image without nested Docker in the repository's environment, then start the run again. A read-only run cannot use an image with nested Docker."
+        "Ask the admin of your machines to choose an image without nested Docker in the repository\'s environment, then run Explore again. This stage only reads, and its environment image uses nested Docker."
 
       removed =
-        "Start the run again. The setup container was not removed, so a process in it could still write the files."
+        "Run Explore again. The machine did not remove the setup container, so a process in it could still write the files."
 
       assert read_needs_body("read_needs_wall", false) ==
-               "Set a wall in the machine's forager.yaml, then start the run again. " <> wall
+               "Ask the admin of your machines to set a wall in forager.yaml, then run Explore again. " <>
+                 wall
 
       assert read_needs_body("read_needs_setup_outside", false) ==
-               "Set wall.setup to outside in the machine's forager.yaml, or remove it, then start the run again. " <>
+               "Ask the admin of your machines to set wall.setup to outside in forager.yaml, or remove it, then run Explore again. " <>
                  inside
 
       assert read_needs_body("read_needs_wall", true) == "Contact support. " <> wall
@@ -3112,10 +3117,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
 
       # The tab reads in a software workspace's words: the copy is a checkout.
-      cause = "A run that writes to the checkout needs a wall, and this machine has none."
+      cause = "This stage writes, and the machine has no wall."
 
       assert body.(false) ==
-               "Set a wall in the machine's forager.yaml, then start the run again. " <> cause
+               "Ask the admin of your machines to set a wall in forager.yaml, then run Explore again. " <>
+                 cause
 
       assert body.(true) == "Contact support. " <> cause
     end
@@ -3138,8 +3144,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
 
         assert texts(html, "#work-item-explore-none p") == [
-                 "The run did not start.",
-                 "Contact support: a run that writes needs a work item."
+                 "Explore did not start.",
+                 "Contact support: a stage that writes needs a work item."
                ]
       end)
     end
@@ -3147,11 +3153,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "a run whose shared stage's workflows would run with different access names the workflow to move" do
       for {detail, body} <- [
             {{:access, "implement-changes", "read", "write"},
-             "Move implement-changes to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access, then run the round again. The harness sets one workflow to an access that cannot share one run with the others."},
+             "Move implement-changes to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access, then run Explore again. The harness sets one workflow to an access that cannot share one run with the others."},
             {:access,
-             "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run the round again."},
+             "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run Explore again."},
             {nil,
-             "Set one access level for the workflows of this stage in the harness, or read beside one other level, then run the round again."}
+             "Set one access level for the workflows of this stage in the harness, or read beside one other level, then run Explore again."}
           ] do
         r =
           run(%{
@@ -3168,7 +3174,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           })
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
-        assert texts(html, "#work-item-explore-none p") == ["The run did not start.", body]
+        assert texts(html, "#work-item-explore-none p") == ["Explore did not start.", body]
       end
     end
 
@@ -3179,14 +3185,14 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       too_many = {:too_many_providers, 7, for(n <- 1..7, do: "Northwind #{n}")}
 
       missing_again =
-        "Run the round again. A workflow of the stage had no model, and that workflow's runtime could not use the provider that the run would start on."
+        "Run Explore again. A workflow of the stage had no model, and that workflow's runtime could not use the provider that the stage would start on."
 
       too_many_again =
-        "Run the round again. The workflows of the stage used more than 6 model providers, and one run takes keys of at most 6."
+        "Run Explore again. The workflows of the stage used more than 6 model providers, and one stage takes keys of at most 6."
 
       for {cause, detail, body} <- [
             {:model_choice_missing, missing,
-             "Choose a model for write-acceptance-checks. Without one, it runs on Claude Code, and this stage's runs can start on Storefront keys, which Claude Code cannot use."},
+             "Choose a model for write-acceptance-checks. Without one, it runs on Claude Code, and this stage can start on Storefront keys, which Claude Code cannot use."},
             {:model_choice_missing, nil, missing_again},
             {:model_choice_missing, too_many, missing_again},
             {:too_many_providers, too_many,
@@ -3210,7 +3216,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
 
-        assert texts(html, "#work-item-explore-none p") == ["The run did not start.", body],
+        assert texts(html, "#work-item-explore-none p") == ["Explore did not start.", body],
                inspect({cause, detail})
       end
     end
@@ -3224,7 +3230,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
          "Northwind keys", "plan-the-build"}
 
       again =
-        "Run the round again. A workflow of the stage would run on a provider that has no key in the run, or on a second API of a provider that an earlier workflow uses."
+        "Run Explore again. A workflow of the stage would run on a provider that has no key for the stage, or on a second API of a provider that an earlier workflow uses."
 
       for {detail, body} <- [
             {machine,
@@ -3252,7 +3258,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
 
-        assert texts(html, "#work-item-explore-none p") == ["The run did not start.", body],
+        assert texts(html, "#work-item-explore-none p") == ["Explore did not start.", body],
                inspect(detail)
       end
     end
@@ -3265,8 +3271,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              "Shorten or correct the ticket, then run Explore again. A value in the ticket or the work item breaks a rule for the agent's input, such as the size limit."}
           ],
           {session, heading} <- [
-            {2, "The run ended after session 2."},
-            {nil, "The run did not start."}
+            {2, "Explore stopped partway."},
+            {nil, "Explore did not start."}
           ] do
         r =
           run(%{
@@ -3295,26 +3301,26 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "a read-only run's target is a repository only in a software workspace" do
       Gettext.with_locale(ApiaryWeb.Gettext, "en@example", fn ->
         assert read_needs_body("read_needs_no_nested_docker", false) ==
-                 "Choose an image without nested Docker in the target's environment, then start the run again. A read-only run cannot use an image with nested Docker."
+                 "Ask the admin of your machines to choose an image without nested Docker in the target\'s environment, then run Explore again. This stage only reads, and its environment image uses nested Docker."
       end)
     end
 
     test "what happened, and the run's page" do
       for {status, overrides, _run_state, heading, body} <- [
             {:no_result, %{state: :failed, outcome: :error, end_cause: :run_ended}, "Failed",
-             "The run ended with an error (Run 12).",
-             "The run's last result was an error. There is nothing to show or approve."},
-            {:no_result, %{outcome: :none}, "Completed",
-             "The run ended without a result (Run 12).", "There is nothing to show or approve."},
+             "Explore ended with an error.",
+             "Explore's last attempt ended with an error. There is nothing to show or approve."},
+            {:no_result, %{outcome: :none}, "Completed", "Explore ended without a result.",
+             "There is nothing to show or approve."},
             {:no_result, %{outcome: :refused}, "Completed",
-             "The run's result did not pass Qory Apiary's check (Run 12).",
+             "Explore's result is too large or not in Explore's form.",
              "Qory Apiary accepts a result only in Explore's format and up to 128 KiB. This result is outside those limits, so it is not shown."},
-            {:lost, %{state: :lost, outcome: nil}, "Lost", "The run was lost (Run 12).",
-             "Qory Apiary has no result from the run. There is nothing to show or approve."},
+            {:lost, %{state: :lost, outcome: nil}, "Lost", "Explore stopped reporting.",
+             "Explore has no new result. There is nothing to show or approve."},
             {:time_limit, %{state: :cancelled, outcome: nil, place: :time_limit}, "Cancelled",
-             "The run reached its time limit (Run 12).", "There is nothing to show or approve."},
+             "Explore reached its time limit.", "There is nothing to show or approve."},
             {:cancelled, %{state: :cancelled, outcome: nil}, "Cancelled",
-             "The run was cancelled (Run 12).", "There is nothing to show or approve."}
+             "Explore was cancelled.", "There is nothing to show or approve."}
           ] do
         r =
           run(Map.merge(%{proposal: nil, ended_at: ago(3600), duration: "4 minutes"}, overrides))
@@ -3327,7 +3333,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert texts(html, "#work-item-explore-none p") == [
                  heading,
                  body,
-                 "The page of attempt 1 (Run 12) shows what it did."
+                 "The page of attempt 1 shows what it did."
                ]
 
         # Its heading and the words "attempt 1" link the same run's page.
@@ -3347,24 +3353,24 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                state: :failed,
                outcome: :none,
                stopped_by: shared.({:agent_did_not_start, :image, :instance})
-             }, "The agent did not start (Run 12).",
+             }, "The agent did not start.",
              "The machine could not pull the run's image. Nothing in acme/shop needs to change."},
             {:no_result,
              %{
                state: :failed,
                outcome: :none,
                stopped_by: shared.({:agent_did_not_start, :agent, :instance})
-             }, "The agent did not start (Run 12).",
+             }, "The agent did not start.",
              "The machine could not start the agent. Nothing in acme/shop needs to change."},
             {:no_result,
              %{
                state: :failed,
                outcome: :none,
                stopped_by: shared.({:agent_did_not_start, :image, :workspace})
-             }, "The agent did not start (Run 12).",
+             }, "The agent did not start.",
              "The machine could not pull the run's image. An admin of Main can see the cause on the page of run #12."},
             {:lost, %{state: :lost, outcome: nil, stopped_by: shared.(:machine_lost)},
-             "The run was lost (Run 12).",
+             "Explore stopped reporting.",
              "Its machine stopped responding. Nothing in acme/shop needs to change."}
           ] do
         r =
@@ -3377,7 +3383,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         earlier = tab(work_item(%{number: 97, status: status, run: r}), proposal: proposal_v(1))
 
         assert Enum.at(texts(earlier, "#work-item-explore-none p"), 1) ==
-                 body <> " The proposal below is from an earlier round."
+                 body <> " The proposal below is from an earlier attempt."
       end
     end
 
@@ -3412,33 +3418,32 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           })
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
-        heading = "The run ended without a result (Run 12)."
+        heading = "Explore ended without a result."
         assert Enum.take(texts(html, "#work-item-explore-none p"), 2) == [heading, body]
 
         earlier =
           tab(work_item(%{number: 97, status: :no_result, run: r}), proposal: proposal_v(1))
 
         assert Enum.at(texts(earlier, "#work-item-explore-none p"), 1) ==
-                 body <> " The proposal below is from an earlier round."
+                 body <> " The proposal below is from an earlier attempt."
 
         # The step card keeps its line: it gives no cause for an end code.
         assert text(
                  card(work_item(%{number: 97, status: :no_result, run: r})),
                  "#work-item-step-line"
                ) ==
-                 "Attempt 1 (Run 12) ended without a result."
+                 "Attempt 1 ended without a result."
       end
     end
 
     test "above a proposal of an earlier round: the banner says so, and so does the proposal" do
-      earlier = "The proposal below is from an earlier round."
+      earlier = "The proposal below is from an earlier attempt."
 
       for {status, overrides, body} <- [
             {:no_result, %{state: :failed, outcome: :error, end_cause: :run_ended},
-             "The run's last result was an error. " <> earlier},
+             "Explore's last attempt ended with an error. " <> earlier},
             {:no_result, %{outcome: :none}, earlier},
-            {:lost, %{state: :lost, outcome: nil},
-             "Qory Apiary has no result from the run. " <> earlier},
+            {:lost, %{state: :lost, outcome: nil}, "Explore has no new result. " <> earlier},
             {:cancelled, %{state: :cancelled, outcome: nil}, earlier}
           ] do
         r = run(Map.merge(%{attempt: 2, proposal: nil, version: nil}, overrides))
@@ -3448,7 +3453,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         refute html =~ "There is nothing to show or approve."
 
         assert text(html, "#work-item-explore-proposal .q-xp-cap") ==
-                 "Version 1 · from an earlier round"
+                 "Version 1 · from an earlier attempt"
       end
     end
 
@@ -3462,9 +3467,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              "Shorten or correct the ticket, then run Explore again. A value in the ticket or the work item breaks a rule for the agent's input, such as the size limit."},
             # A software workspace's word for the target.
             {:target_access_gone,
-             "Check the integration that brings in this repository on the organisation's Integrations page, then run Explore again. The run had no access to its repository: the integration no longer reaches it, or the repository's path has a character that access rules do not allow."},
+             "Check the integration that brings in this repository on the organisation's Integrations page, then run Explore again. Explore had no access to its repository: the integration no longer reaches it, or the repository's path has a character that access rules do not allow."},
             {:write_without_work_item,
-             "Contact support: a run that writes needs a branch, which comes from its work item."},
+             "Contact support: a stage that writes needs a branch, which comes from its work item."},
             # No integration's word for it: the change request is gone.
             {:change_request_unwritable, "Qory can't change this change request."}
           ] do
@@ -3481,10 +3486,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             duration: nil
           })
 
-        words = ["The run did not start.", body]
+        words = ["Explore did not start.", body]
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
-        assert text(html, "#work-item-explore-none-h") == "The run did not start."
+        assert text(html, "#work-item-explore-none-h") == "Explore did not start."
         assert texts(html, "#work-item-explore-none p") == words
         assert count(html, "#work-item-explore-none a") == 0
 
@@ -3571,8 +3576,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           })
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
-        assert text(html, "#work-item-explore-none-h") == "The run did not start."
-        assert texts(html, "#work-item-explore-none p") == ["The run did not start.", body]
+        assert text(html, "#work-item-explore-none-h") == "Explore did not start."
+        assert texts(html, "#work-item-explore-none p") == ["Explore did not start.", body]
 
         if exit_reason in ~w(build_config_refused build_commands_failed prebuild_failed) do
           assert attr(html, "#work-item-explore-none a", "href") == ["/8wonders/main/runs/15"]
@@ -3636,7 +3641,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = tab(work_item(%{number: 97, status: :no_result, run: r}))
 
       # The run that built did start; a run with a run id has its place in the heading.
-      assert text(html, "#work-item-explore-none-h") == "The run ended without a result (Run 12)."
+      assert text(html, "#work-item-explore-none-h") == "Explore ended without a result."
 
       assert Enum.at(texts(html, "#work-item-explore-none p"), 1) ==
                "The environment for acme/shop could not be built. " <>
@@ -3666,7 +3671,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       html = tab(work_item(%{number: 97, status: :no_result, run: r}))
 
-      assert text(html, "#work-item-explore-none-h") == "The run ended without a result (Run 12)."
+      assert text(html, "#work-item-explore-none-h") == "Explore ended without a result."
 
       assert Enum.at(texts(html, "#work-item-explore-none p"), 1) ==
                "A build command in the development container configuration of acme/shop failed. " <>
@@ -3695,7 +3700,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = tab(work_item(%{number: 97, status: :no_result, run: r}))
 
       assert texts(html, "#work-item-explore-none p") == [
-               "The run did not start.",
+               "Explore did not start.",
                "Qory could not prepare the environment for repository acme/shop. " <>
                  "Nothing in acme/shop needs to change."
              ]
@@ -3704,21 +3709,21 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "a run that stopped at a call to an adapter says which, what for and what to do, beside its end words" do
       for {failure, line} <- [
             {%{cause: :timeout, call: "run-credential", code: nil},
-             "Contact support. The run did not start: the call to code-host for the run's credentials timed out."},
+             "Contact support. Explore did not start: the call to code-host for the stage's credentials timed out."},
             {%{cause: :unreachable, call: "resolve", code: nil},
-             "Contact support. The run did not start: the call to code-host for the harness sources did not reach it."},
+             "Contact support. Explore did not start: the call to code-host for the harness sources did not reach it."},
             {%{cause: :refused, call: "read", code: "grant_unknown"},
-             "Contact support. The run did not start: the call to code-host for the harness files returned the error grant_unknown."},
+             "Contact support. Explore did not start: the call to code-host for the harness files returned the error grant_unknown."},
             {%{cause: :refused, call: "read", code: nil},
-             "Contact support. The run did not start: the call to code-host for the harness files returned the error unauthorized."},
+             "Contact support. Explore did not start: the call to code-host for the harness files returned the error unauthorized."},
             {%{cause: :invalid_answer, call: "resolve", code: nil},
-             "Contact support. The run did not start: the response of code-host failed its signature check or format check, or was over 1 MiB."},
+             "Contact support. Explore did not start: the response of code-host failed its signature check or format check, or was over 1 MiB."},
             {%{cause: :no_address, call: "resolve", code: nil},
-             "Contact support. The run did not start: code-host has no call address."},
+             "Contact support. Explore did not start: code-host has no call address."},
             {%{cause: :not_allowed, call: "resolve", code: nil},
-             "Contact support. The run did not start: Qory Apiary does not call the call address of code-host."},
+             "Contact support. Explore did not start: Qory Apiary does not call the call address of code-host."},
             {%{cause: :too_large, call: "resolve", code: nil},
-             "Remove harness sources or files, then run Explore again. The run did not start: the call to code-host for the harness sources was over 256 KiB."}
+             "Remove harness sources or files, then run Explore again. Explore did not start: the call to code-host for the harness sources was over 256 KiB."}
           ] do
         r =
           run(%{
@@ -3735,7 +3740,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           })
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
-        assert text(html, "#work-item-explore-none-h") == "The run did not start."
+        assert text(html, "#work-item-explore-none-h") == "Explore did not start."
         assert text(html, "#work-item-explore-none-adapter") == line
         assert length(texts(html, "#work-item-explore-none p")) == 3
       end
@@ -3755,7 +3760,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       for {failure, line} <- [
             # A software workspace's word for the target.
             {%{code: "no_harness"},
-             "Add a harness file to the repository, or set a harness in the workspace's settings, then run Explore again. The run has neither."},
+             "Add a harness file to the repository, or set a harness in the workspace's settings, then run Explore again. Explore found neither."},
             {%{
                code: "invalid",
                source: harness,
@@ -3798,7 +3803,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {%{code: "invalid", rule: %{"rule" => "size", "values" => %{"n" => 65_536}}},
              "Correct #{setting}, then run Explore again. The source breaks the harness format: it is larger than 65536 bytes as JSON."},
             {%{code: "walk_error"},
-             "Run Explore again. If the run ends the same way, contact support. The harness walk stopped on an error in Qory Apiary."},
+             "Run Explore again. If it ends the same way, contact support. Reading the harness stopped on an error in Qory Apiary."},
             {%{
                code: "invalid",
                rule: %{
@@ -3927,7 +3932,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              },
              "Start the run again later. Reading the harness from #{harness} failed: the repository is larger than 16 MiB, or a harness file is larger than 0.25 MiB. If it fails again, contact support."},
             {%{code: "adapter_unavailable", adapter: "code-host"},
-             "Run Explore again. If the run ends the same way, contact support. Three calls to the adapter code-host failed."},
+             "Run Explore again. If it ends the same way, contact support. Three calls to code-host failed."},
             {%{code: "assigned_without_token", source: "https://code.example.com/acme/harness"},
              "Connect an account that can read https://code.example.com/acme/harness to this organisation, then run Explore again. https://code.example.com/acme/harness is a private harness source, and the access assigned to this organisation gives runs no read token for it."},
             {%{code: "assigned_gateway", source: nil},
@@ -4083,10 +4088,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           })
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
-        assert text(html, "#work-item-explore-none-h") == "The run did not start."
+        assert text(html, "#work-item-explore-none-h") == "Explore did not start."
 
         assert texts(html, "#work-item-explore-none p") == [
-                 "The run did not start.",
+                 "Explore did not start.",
                  line
                ]
       end
@@ -4114,7 +4119,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           })
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
-        assert text(html, "#work-item-explore-none-h") == "The run did not start."
+        assert text(html, "#work-item-explore-none-h") == "Explore did not start."
       end
 
       # A call that failed otherwise: the adapter's line alone says what happened.
@@ -4136,8 +4141,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = tab(work_item(%{number: 97, status: :no_result, run: r}))
 
       assert texts(html, "#work-item-explore-none p") == [
-               "The run did not start.",
-               "Contact support. The run did not start: the call to code-host for the harness sources returned the error bad."
+               "Explore did not start.",
+               "Contact support. Explore did not start: the call to code-host for the harness sources returned the error bad."
              ]
     end
 
@@ -4165,7 +4170,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
 
         assert texts(html, "#work-item-explore-none p") == [
-                 "The run did not start.",
+                 "Explore did not start.",
                  "Add extends: with the workspace's stack to #{file}: hooks run only in a harness file that extends a stack."
                ]
 
@@ -4177,10 +4182,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "a run whose harness has no skill for its workflow: the workflow and where the harness comes from" do
       for {source, line} <- [
             {{:target, "acme/web-shop"},
-             "The run's harness has no skill for the workflow explore-a-ticket. The harness comes from the harness file at the root of repository acme/web-shop."},
+             "The harness has no skill for workflow explore-a-ticket. The harness comes from the harness file at the root of repository acme/web-shop."},
             {:qory,
-             "The run's harness has no skill for the workflow explore-a-ticket. The harness is the Qory harness."},
-            {nil, "The run's harness has no skill for the workflow explore-a-ticket."}
+             "The harness has no skill for workflow explore-a-ticket. The harness is the Qory harness."},
+            {nil, "The harness has no skill for workflow explore-a-ticket."}
           ] do
         r =
           run(%{
@@ -4195,10 +4200,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           })
 
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
-        assert text(html, "#work-item-explore-none-h") == "The run did not start (Run 12)."
+        assert text(html, "#work-item-explore-none-h") == "Explore did not start."
 
         assert Enum.take(texts(html, "#work-item-explore-none p"), 2) ==
-                 ["The run did not start (Run 12).", line]
+                 ["Explore did not start.", line]
       end
     end
 
@@ -4213,8 +4218,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         })
 
       words = [
-        "The run ended with an error (Run 12).",
-        "The run's last result was an error. There is nothing to show or approve."
+        "Explore ended with an error.",
+        "Explore's last attempt ended with an error. There is nothing to show or approve."
       ]
 
       html = tab(work_item(%{number: 97, status: :no_result, run: r}))
@@ -4229,7 +4234,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              |> Enum.take(2) == words
 
       for html <- [html, earlier] do
-        refute html =~ "The run did not start."
+        refute html =~ "Explore did not start."
       end
     end
 
@@ -4237,13 +4242,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       lost = acme_run(%{state: :lost, outcome: nil, wrote: nil, asked: 0, ended_at: ago(21 * 60)})
       html = tab(work_item(%{status: :lost, run: lost}))
       assert count(html, "#work-item-explore-run") == 0
-      assert text(html, "#work-item-record-41") == "Attempt 1 (Run 41) Lost 21 minutes ago"
+      assert text(html, "#work-item-record-41") == "Attempt 1 Lost 21 minutes ago"
 
       cancelled =
         acme_run(%{state: :cancelled, outcome: nil, wrote: nil, asked: 0, ended_at: ago(30 * 60)})
 
       html = tab(work_item(%{status: :cancelled, run: cancelled}))
-      assert text(html, "#work-item-record-41") == "Attempt 1 (Run 41) Cancelled 30 minutes ago"
+      assert text(html, "#work-item-record-41") == "Attempt 1 Cancelled 30 minutes ago"
     end
   end
 
@@ -4269,17 +4274,17 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(html, "h2#work-item-explore-take-ins-h.q-xp-earlier-t") == 1
 
       assert texts(html, "#work-item-explore-take-ins-1 summary .q-xp-it") ==
-               ["Taken in 16 Oct by you", "Closed by you 4 minutes ago", "3 runs"]
+               ["Taken in 16 Oct by you", "Closed by you 4 minutes ago", "3 attempts"]
 
       # The pieces are in one strip (`.q-xp-parts`), so no wrapped line starts with "·".
       assert count(html, "#work-item-explore-take-ins-1 > summary > .q-xp-parts > .q-xp-it") ==
                3
 
       assert text(html, "#work-item-explore-take-ins-1 .q-xp-inner > p:first-child") ==
-               "These runs do not count toward the run limit of this take in."
+               "These attempts do not count toward the attempt limit of this take in."
 
       assert texts(html, "#work-item-explore-take-ins-1 .q-xp-run > span:first-child") ==
-               ["Attempt 1 (Run 13)", "Attempt 2 (Run 14)", "Attempt 3 (Run 15)"]
+               ["Attempt 1", "Attempt 2", "Attempt 3"]
 
       # The frames of its runs are h3, under the h2 of Earlier take ins.
       assert count(html, "#work-item-explore-take-ins h3.q-xp-frame-t") == 3
@@ -4308,8 +4313,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert [limit_line, cancelled_line] =
                texts(html, "#work-item-explore-take-ins-1 .q-xp-run")
 
-      assert limit_line == "Attempt 1 (Run 15) Time limit reached ended 1 hour ago"
-      assert cancelled_line == "Attempt 2 (Run 16) Cancelled cancelled 1 hour ago"
+      assert limit_line == "Attempt 1 Time limit reached ended 1 hour ago"
+      assert cancelled_line == "Attempt 2 Cancelled cancelled 1 hour ago"
     end
 
     test "a run that stopped on a fault in Qory reads Stopped, on its line and in the fold; a failed run reads Failed" do
@@ -4354,7 +4359,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         last = acme_run(%{attempt: 2, wrote: 1, asked: 0, ended_at: ago(60)})
         html = tab(invoice_item(%{run: last}), earlier_runs: [earlier], proposal: proposal_v(1))
 
-        assert text(html, "#work-item-record-40") =~ "Attempt 1 (Run 40) #{word}"
+        assert text(html, "#work-item-record-40") =~ "Attempt 1 #{word}"
         refute text(html, "#work-item-record-40") =~ other
       end
     end
@@ -4416,7 +4421,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           )
 
         assert texts(html, "#work-item-explore-take-ins-1 summary .q-xp-it") ==
-                 ["Taken in 13 Oct by Lea", words, "1 run"]
+                 ["Taken in 13 Oct by Lea", words, "1 attempt"]
       end
     end
 
@@ -4449,7 +4454,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert text(html, "#{body}-h") == title
 
         # The run's line above already reads "Attempt 1 (Run 13)".
-        assert text(html, "#work-item-explore-take-ins-1-13 b") == "Attempt 1 (Run 13)"
+        assert text(html, "#work-item-explore-take-ins-1-13 b") == "Attempt 1"
         assert texts(html, "#{body} .q-xp-cap") == []
         refute html =~ ~r/wrote (this question|these questions)/
       end
@@ -4653,8 +4658,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {:no_result, :error, "Attempt 1 ended with an error, so Explore has no result"},
             {:no_result, :none, "Attempt 1 ended without a result"},
             {:no_result, :refused,
-             "Attempt 1 returned a result that did not pass Qory Apiary's check"},
-            {:lost, :error, "Attempt 1 was lost before it ended, so Explore has no result"},
+             "Attempt 1 wrote a result that is too large or not in Explore's form"},
+            {:lost, :error,
+             "Attempt 1 stopped reporting before it ended, so Explore has no result"},
             {:time_limit, :error, "Attempt 1 reached its time limit, so Explore has no result"},
             {:cancelled, :error,
              "Attempt 1 was cancelled before it ended, so Explore has no result"}
@@ -4669,7 +4675,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       r = run(%{})
 
       for {kind, words} <- [
-            {:lost, "Attempt 1 was lost before it ended, so Build has no result"},
+            {:lost, "Attempt 1 stopped reporting before it ended, so Build has no result"},
             {:time_limit, "Attempt 1 reached its time limit, so Build has no result"},
             {:cancelled, "Attempt 1 was cancelled before it ended, so Build has no result"}
           ] do
@@ -4900,7 +4906,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert attr(html, ".q-wi-step-h .q-wi-mk", "class") == ["q-wi-mk q-wi-mk-wait"]
 
         assert text(html, "#work-item-step-line") ==
-                 "Attempt 3 (Run 15) ended without a result. That was attempt 3 of 3, the last attempt of this take in."
+                 "Attempt 3 ended without a result. That was attempt 3 of 3, the last attempt of this take in."
 
         assert count(html, "#work-item-step-again") == 0
         assert count(html, "#work-item-step-next") == 0
@@ -4923,10 +4929,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       # The form is on the Questions tab.
       form = questions_tab(questions: [q(1)])
       assert count(form, "#work-item-questions-open-form") == 1
-      assert text(form, "#work-item-questions-open-go") == "Run another round of Explore"
+      assert text(form, "#work-item-questions-open-go") == "Send answers"
 
       assert text(card(w), ".q-wi-badge") == "Needs answers"
-      refute C.status_words(w) == "Explore used its 3 runs"
+      refute C.status_words(w) == "Explore used its 3 attempts"
     end
 
     test "at attempt 3 of 3 the header, the row, the stages and the card read the run limit alike" do
@@ -4945,7 +4951,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
               can_act: can_act
             )
 
-          assert text(header, ".q-wi-meta .q-wi-st") == "Explore used its 3 runs"
+          assert text(header, ".q-wi-meta .q-wi-st") == "Explore used its 3 attempts"
           assert attr(header, ".q-wi-meta .q-wi-mk", "class") == ["q-wi-mk q-wi-mk-#{mark}"]
 
           row =
@@ -4958,14 +4964,14 @@ defmodule ApiaryWeb.WorkItemExploreTest do
               now: @now
             )
 
-          assert text(row, ".q-wl-nx") == "Explore used its 3 runs"
+          assert text(row, ".q-wl-nx") == "Explore used its 3 attempts"
           assert attr(row, ".q-wl-row .q-wi-mk", "class") == ["q-wi-mk q-wi-mk-#{mark}"]
 
           card = card(w, can_act: can_act)
           assert attr(card, ".q-wi-step-h .q-wi-mk", "class") == ["q-wi-mk q-wi-mk-#{mark}"]
         end
 
-        assert C.status_words(w) == "Explore used its 3 runs"
+        assert C.status_words(w) == "Explore used its 3 attempts"
         assert count(render_component(&C.stage_track/1, work_item: w), ".q-wi-stage-wait") == 1
       end
     end
@@ -5048,7 +5054,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       queued = work_item(%{number: 341, status: :queued, run: %{attempt: 1, of: 3}})
 
       assert text(tab(queued, item_noun: @bug), "#work-item-explore-wait p:last-child") ==
-               "Attempt 1 starts when the workspace's pool takes it. It reads the bug, then writes a proposal and questions."
+               "Explore starts when a machine is free. The agent reads the bug, then writes a proposal and questions."
 
       running = run(%{state: :running, outcome: nil, ended_at: nil, answers_by: []})
 
@@ -5067,7 +5073,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                ),
                "#work-item-explore-wait p:last-child"
              ) ==
-               "Attempt 2 reads the bug, the newest proposal and the questions with your answers, then writes the next proposal and questions."
+               "The agent reads the bug, the newest proposal and the questions with your answers, then writes the next proposal and questions."
     end
   end
 
@@ -5147,7 +5153,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                [
                  "Taken in 13 Oct by Lea",
                  "Closed 4 minutes ago, when its integration was removed",
-                 "1 run"
+                 "1 attempt"
                ]
 
       for {reason, words} <- [
@@ -5157,14 +5163,14 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         html = tab(w, earlier_take_ins: [closed_take_in(reason)])
 
         assert texts(html, "#work-item-explore-take-ins-1 summary .q-xp-it") ==
-                 ["Taken in 13 Oct by Lea", words, "1 run"]
+                 ["Taken in 13 Oct by Lea", words, "1 attempt"]
       end
 
       for reason <- [nil, :unknown] do
         html = tab(w, earlier_take_ins: [closed_take_in(reason)])
 
         assert texts(html, "#work-item-explore-take-ins-1 summary .q-xp-it") ==
-                 ["Taken in 13 Oct by Lea", "1 run"]
+                 ["Taken in 13 Oct by Lea", "1 attempt"]
       end
     end
   end
@@ -5207,7 +5213,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = card(work_item(%{number: 97, status: :no_result, run: refused("model_key_missing")}))
 
       assert text(html, "#work-item-step-line") ==
-               @key_fix <> " The gateway had no model key for attempt 1 (Run 16)."
+               @key_fix <> " Explore had no model key to start with."
 
       assert attr(html, "#work-item-step-line a", "href") == [
                "/8wonders/main/runs/16"
@@ -5219,12 +5225,12 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "Explore's tab says the run ended before it started, then the fix and why" do
       html = tab(work_item(%{number: 97, status: :no_result, run: refused("model_key_missing")}))
 
-      assert text(html, "#work-item-explore-none-h") == "The run did not start (Run 16)."
+      assert text(html, "#work-item-explore-none-h") == "Explore did not start."
 
       assert texts(html, "#work-item-explore-none p") == [
-               "The run did not start (Run 16).",
-               @key_fix <> " The gateway had no model key for the run.",
-               "The page of attempt 1 (Run 16) shows what it did."
+               "Explore did not start.",
+               @key_fix <> " Explore had no model key to start with.",
+               "The page of attempt 1 shows what it did."
              ]
 
       refute html =~ "ended with an error"
@@ -5241,7 +5247,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         )
 
       assert line(html) ==
-               @key_fix <> " The gateway had no model key for attempt 1 14 Oct, 11:25"
+               @key_fix <> " Explore had no model key to start with. 14 Oct, 11:25"
 
       assert attr(html, "p a", "href") == ["/8wonders/main/runs/12"]
       assert count(html, ".q-wi-ev-bad") == 1
@@ -5252,10 +5258,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         item = work_item(%{number: 97, status: :no_result, run: r})
 
         assert text(card(item), "#work-item-step-line") ==
-                 "Attempt 1 (Run 16) ended with an error, so Explore has no result."
+                 "Attempt 1 ended with an error, so Explore has no result."
 
         assert text(tab(item), "#work-item-explore-none-h") ==
-                 "The run ended with an error (Run 16)."
+                 "Explore ended with an error."
 
         thread =
           event(
@@ -5281,7 +5287,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       assert text(html, "#work-item-step-line") ==
                @key_fix <>
-                 " The gateway had no model key for attempt 3 (Run 16). That was attempt 3 of 3, the last attempt of this take in."
+                 " Explore had no model key to start with. That was attempt 3 of 3, the last attempt of this take in."
 
       assert attr(html, "#work-item-step-line a", "href") == [
                "/8wonders/main/runs/16"
@@ -5296,9 +5302,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = tab(work_item(%{number: 97, status: :no_result, run: r}), can_act: true)
 
       assert texts(html, "#work-item-explore-none p") == [
-               "The run did not start (Run 16).",
-               @key_fix <> " The gateway had no model key for the run.",
-               "The page of attempt 3 (Run 16) shows what it did."
+               "Explore did not start.",
+               @key_fix <> " Explore had no model key to start with.",
+               "The page of attempt 3 shows what it did."
              ]
 
       thread =
@@ -5311,7 +5317,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         )
 
       assert line(thread) ==
-               @key_fix <> " The gateway had no model key for attempt 3 14 Oct, 11:25"
+               @key_fix <> " Explore had no model key to start with. 14 Oct, 11:25"
     end
 
     test "at attempt 3 of 3, another refusal code keeps the words for the run limit" do
@@ -5319,7 +5325,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = card(work_item(%{number: 97, status: :no_result, run: r}))
 
       assert text(html, "#work-item-step-line") ==
-               "Attempt 3 (Run 16) ended without a result. That was attempt 3 of 3, the last attempt of this take in."
+               "Attempt 3 ended without a result. That was attempt 3 of 3, the last attempt of this take in."
 
       refute html =~ "model key"
     end
@@ -5362,7 +5368,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                "Add anything the questions do not cover."
              ]
 
-      assert texts(html, "#{q}-form button") == ["Run another round of Explore"]
+      assert texts(html, "#{q}-form button") == ["Send answers"]
 
       # The field never words itself as a review comment.
       field = html |> query("#{q}-form .q-xp-comment") |> LazyHTML.to_html()
@@ -5380,11 +5386,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       q = "#work-item-questions-open"
 
       assert text(commenting_tab([]), "#{q}-cap") ==
-               "Run another round of Explore starts Explore's next run. That run reads your answers and your comment, and updates Explore's proposal."
+               "Send answers runs Explore again. The agent reads your answers and your comment, and writes the next proposal."
 
       for no_field <- [commenting_tab(can_send: false), commenting_tab(proposal: nil)] do
         assert text(no_field, "#{q}-cap") ==
-                 "Run another round of Explore starts Explore's next run. That run reads your answers and updates Explore's proposal."
+                 "Send answers runs Explore again. The agent reads your answers and writes the next proposal."
       end
     end
 
@@ -5498,9 +5504,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       commenting_tab(Keyword.merge([questions: questions, change: change], extra))
     end
 
-    @ask "Run another round of Explore starts Explore's next run. That run reads your answers, your changed decisions and your comment, and updates Explore's proposal."
-    @changed_cap "Run another round starts the next run. That run reads your changed decisions and your comment, and updates the proposal."
-    @gate_cap "Run another round starts the next run. That run reads your comment and updates the proposal."
+    @ask "Send answers runs Explore again. The agent reads your answers, your changed decisions and your comment, and writes the next proposal."
+    @changed_cap "Ask for a new proposal runs Explore again. The agent reads your changed decisions and your comment, and writes the next proposal."
+    @gate_cap "Ask for a new proposal runs Explore again. The agent reads your comment and writes the next proposal."
 
     test "with open questions: in the open questions frame, above the open questions, inside the form" do
       html = decisions_questions(invoice_questions() ++ [decided(5)])
@@ -5545,7 +5551,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert text(html, "#{row} .q-xp-dec-r") ==
                "The account page already lists each open order."
 
-      assert text(html, "#{row} .q-xp-cm-m") == "Run 41 chose it 12 minutes ago"
+      assert text(html, "#{row} .q-xp-cm-m") == "Chosen by the agent 12 minutes ago"
 
       field = "work-item-questions-open-answer-5"
 
@@ -5628,7 +5634,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert text(html, "#{g} .q-xp-cap") == @gate_cap
 
       assert attr(html, "#{g}-comment", "placeholder") ==
-               ["Add anything the questions and decisions do not cover."]
+               ["Tell Explore what to change in the proposal or its decisions."]
 
       assert attr(html, "#{g}-send", "disabled") == [""]
       assert attr(html, "#{g}-go", "disabled") == []
@@ -5657,7 +5663,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert attr(html, "#{g}-send", "disabled") == []
       assert attr(html, "#{g}-go", "disabled") == [""]
       assert attr(html, "#{g}-go", "aria-describedby") == ["work-item-explore-gate-hint"]
-      assert text(html, "#{g}-hint") == "Run another round to apply your change."
+      assert text(html, "#{g}-hint") == "Ask for a new proposal to apply your change."
       assert count(html, "#{g}-unread") == 0
 
       # The run's option again clears the change.
@@ -5687,7 +5693,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert text(html, "#{row}-answer") == "In the order email"
 
       assert texts(html, "#{row} .q-xp-cm-m > span") ==
-               ["Sam changed it 40 minutes ago", "Changed from", "Run 41 chose it 12 minutes ago"]
+               [
+                 "Sam changed it 40 minutes ago",
+                 "Changed from",
+                 "Chosen by the agent 12 minutes ago"
+               ]
 
       assert html =~ ~r{>Changed from</span><wbr></wbr><span class="q-xp-it q-xp-by">}
 
@@ -5735,7 +5745,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              ]
 
       assert texts(html, "#{row} .q-xp-cm-m") ==
-               ["Run 41 chose it 12 minutes ago", "Sam added a note 40 minutes ago"]
+               ["Chosen by the agent 12 minutes ago", "Sam added a note 40 minutes ago"]
 
       assert text(html, "#{row}-answer") == "Show the date in the order list too."
       refute html =~ "Changed from"
@@ -5789,8 +5799,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert css =~ ~r/\.q-xp-dec-said \{[^}]*text-overflow: ellipsis;/s
     end
 
-    @no_comment_cap "Run another round of Explore starts Explore's next run. That run reads your answers and your changed decisions, and updates Explore's proposal."
-    @gate_no_comment_cap "Run another round starts the next run. That run reads your changed decisions and updates the proposal."
+    @no_comment_cap "Send answers runs Explore again. The agent reads your answers and your changed decisions, and writes the next proposal."
+    @gate_no_comment_cap "Ask for a new proposal runs Explore again. The agent reads your changed decisions and writes the next proposal."
 
     test "may change them and may not comment: the caption at the gate has no comment" do
       gate = "#work-item-explore-gate"
@@ -5834,7 +5844,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = decisions_questions(invoice_questions() ++ [changed(5, @dana, "A", nil)])
 
       assert text(html, "#work-item-questions-open-cap") ==
-               "Run another round of Explore starts Explore's next run. That run reads your answers and your comment, and updates Explore's proposal."
+               "Send answers runs Explore again. The agent reads your answers and your comment, and writes the next proposal."
     end
 
     test "one decision sent and one not: the unsent one keeps its fields" do
@@ -5859,7 +5869,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                ["In the account page", "In the order email"]
 
       assert texts(html, "#{row} .q-xp-cm-m") ==
-               ["Run 41 chose it 12 minutes ago", "Sam answered 40 minutes ago"]
+               ["Chosen by the agent 12 minutes ago", "Sam answered 40 minutes ago"]
 
       assert count(html, "#{row}-answer") == 0
       refute html =~ "added a note"

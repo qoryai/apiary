@@ -247,6 +247,47 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert ForagerSchemas.validate("run-configuration.schema.json", document) == :ok
     end
 
+    test "runs each session on its workflow's tier, a workflow with no tier on thinking", ctx do
+      northwind = provider!(ctx.scope, "Northwind keys")
+
+      choose!(ctx.scope, :workspace, northwind, %{
+        tiers: %{
+          "thinking" => %{"model" => "claude-opus-5-5", "effort" => "max"},
+          "balanced" => %{"model" => "claude-sonnet-5-5", "effort" => "high"},
+          "light" => "claude-haiku-5-5"
+        }
+      })
+
+      workflows = ~w(plan-the-build verify-implementation review-the-build)
+      assert {:ok, _version} = save(ctx.scope, workflows)
+      queued = queued!(ctx)
+
+      # The stack the run's walk read sets a tier for two of the three workflows.
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^queued.id),
+          set: [
+            workflow_tiers: %{"plan-the-build" => "light", "verify-implementation" => "balanced"}
+          ]
+        )
+
+      {{:ok, run}, _queued} = claimed!(ctx, queued)
+
+      assert %{"model" => "claude-haiku-5-5"} = run.run_settings
+      refute Map.has_key?(run.run_settings, "effort")
+
+      assert %{
+               "1" => %{
+                 "workflow" => "verify-implementation",
+                 "model_choice" => %{"model" => "claude-sonnet-5-5", "effort" => "high"}
+               },
+               "2" => %{
+                 "workflow" => "review-the-build",
+                 "model_choice" => %{"model" => "claude-opus-5-5", "effort" => "max"}
+               }
+             } = run.session_settings
+    end
+
     test "with 5 keys on each provider keeps 5 of the default model provider credential's provider, then 1 of the other",
          ctx do
       northwind = provider!(ctx.scope, "Northwind keys", count: 5)
@@ -487,7 +528,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
 
   defp error(errors, kind), do: Enum.find(errors, &(&1.error == kind))
 
-  @missing "Choose a model for write-acceptance-checks. Without one, it runs on Claude Code, and this stage's runs can start on Storefront keys, which Claude Code cannot use."
+  @missing "Choose a model for write-acceptance-checks. Without one, it runs on Claude Code, and this stage can start on Storefront keys, which Claude Code cannot use."
   @no_key "Add a model key to Checkout keys, or choose a model of another provider for write-acceptance-checks. Checkout keys has no model key."
   @machine "Choose a model for plan-the-build, or remove the model choices of the later workflows. Without a model, plan-the-build runs on the machine's local model provider credential, so later workflows get no model provider credential."
   @other_api "Choose a model for write-acceptance-checks that uses the Anthropic Messages API of Northwind keys, as plan-the-build does, or a model of another provider. One run uses one API of each provider."
@@ -941,9 +982,9 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
     defp view_models(queued),
       do: ExploreView.explore(work_item(queued), DateTime.utc_now()).run.shared_models
 
-    @missing_cause "The run did not start, because a workflow of Build had no model, and that workflow's runtime could not use the provider that the run would start on."
-    @key_cause "The run did not start, because a workflow of Build would run on a provider that has no key in the run, or on a second API of a provider that an earlier workflow uses."
-    @too_many_cause "The run did not start, because the workflows of Build used more than 6 model providers."
+    @missing_cause "The stage did not start, because a workflow of Build had no model, and that workflow's runtime could not use the provider that the stage would start on."
+    @key_cause "The stage did not start, because a workflow of Build would run on a provider that has no key for the stage, or on a second API of a provider that an earlier workflow uses."
+    @too_many_cause "The stage did not start, because the workflows of Build used more than 6 model providers."
 
     @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
     test "of model_choice_missing show the fix with its values while that fault remains, else the round again",
@@ -963,7 +1004,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
 
       # The fault fixed: the cause's line, and the round again.
       choose!(ctx.scope, {:workspace, "write-acceptance-checks"}, northwind)
-      assert line(queued) == @missing_cause <> "\nRun the round again."
+      assert line(queued) == @missing_cause <> "\nRun Build again."
       assert view_models(queued) == nil
 
       # The other fault, 7 providers through the fallbacks: the same. A workflow's choice
@@ -976,7 +1017,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       {:ok, _deleted} =
         ModelChoices.delete_choice(ctx.scope, {:workspace, "write-acceptance-checks"})
 
-      assert line(queued) == @missing_cause <> "\nRun the round again."
+      assert line(queued) == @missing_cause <> "\nRun Build again."
 
       names = Enum.map([storefront, northwind | others], & &1.name)
       assert view_models(queued) == {:too_many_providers, 7, names}
@@ -1004,7 +1045,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
 
       # The fault fixed: the cause's line, and the round again.
       choose!(ctx.scope, {:workspace, "write-acceptance-checks"}, northwind)
-      assert line(queued) == @key_cause <> "\nRun the round again."
+      assert line(queued) == @key_cause <> "\nRun Build again."
       assert view_models(queued) == nil
     end
 
@@ -1025,7 +1066,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
 
       # The fault fixed: the cause's line, and the round again.
       choose!(ctx.scope, {:workspace, "plan-the-build"}, northwind)
-      assert line(queued) == @key_cause <> "\nRun the round again."
+      assert line(queued) == @key_cause <> "\nRun Build again."
       assert view_models(queued) == nil
     end
 
@@ -1057,7 +1098,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
         runtime: ModelChoices.default_runtime().name
       })
 
-      assert line(queued) == @key_cause <> "\nRun the round again."
+      assert line(queued) == @key_cause <> "\nRun Build again."
       assert view_models(queued) == nil
     end
 
@@ -1077,14 +1118,14 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
 
       # The fault fixed: the cause's line, and the round again.
       choose!(ctx.scope, :workspace, hd(providers))
-      assert line(queued) == @too_many_cause <> "\nRun the round again."
+      assert line(queued) == @too_many_cause <> "\nRun Build again."
       assert view_models(queued) == nil
 
       # The other fault: step-7 has no model, and the runs start on Storefront keys.
       {:ok, _deleted} = ModelChoices.delete_choice(ctx.scope, :workspace)
       storefront = provider!(ctx.scope, "Storefront keys", kind: "openai")
       choose!(ctx.scope, {:workspace, "step-1"}, storefront)
-      assert line(queued) == @too_many_cause <> "\nRun the round again."
+      assert line(queued) == @too_many_cause <> "\nRun Build again."
 
       assert view_models(queued) ==
                {:model_choice_missing, "step-7", "Claude Code", "Storefront keys"}
@@ -1627,6 +1668,41 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
         assert names(stored_keys(run)) == ["#{checkout.public_id}-1"]
         assert Run.session_provider_ids(run, nil) == [checkout.id]
       end
+    end
+
+    test "runs the other process's workflow on its tier's model and effort", ctx do
+      %{checkout: checkout} = beside!(ctx, true)
+
+      choose!(ctx.scope, {:workspace, "triage-review"}, checkout, %{
+        tiers: %{
+          "thinking" => %{"model" => "claude-opus-5-5", "effort" => "max"},
+          "balanced" => %{"model" => "claude-sonnet-5-5", "effort" => "high"},
+          "light" => "claude-haiku-5-5"
+        }
+      })
+
+      work_item = work_item_fixture(ctx.scope)
+      Apiary.StagesFixtures.place_row!(work_item.id, stage_id: @build, stage_state: :at_gate)
+      id = Apiary.StagesFixtures.start_id("triage-review")
+
+      {:ok, queued} =
+        Repo.transact(fn ->
+          Apiary.Stages.queue_fact_run(Repo.get!(WorkItem, work_item.id), id)
+        end)
+
+      # The stack the run's walk read sets the balanced tier for triage-review.
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^queued.id),
+          set: [workflow_tiers: %{"triage-review" => "balanced"}]
+        )
+
+      {{:ok, run}, _queued} = claimed!(ctx, queued)
+
+      assert %{
+               "workflow" => "triage-review",
+               "model_choice" => %{"model" => "claude-sonnet-5-5", "effort" => "high"}
+             } = run.session_settings["list:" <> id]
     end
   end
 end

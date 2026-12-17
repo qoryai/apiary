@@ -32,11 +32,12 @@ defmodule ApiaryWeb.BacklogTakeInTest do
              "This ticket is closed at Tracker, so it was not taken in."
 
     assert said(:no_target, ctx) ==
-             "Tracker sent no target for this ticket, so it was not taken in. " <>
-               "Each work item in #{workspace} needs one."
+             "Ask an admin to check Tracker in Organisation settings › Integrations. " <>
+               "It sent no target for this ticket, so it was not taken in."
 
     assert said(:target_invalid, ctx) ==
-             "Tracker sent a target for this ticket that is not valid, so it was not taken in."
+             "Ask an admin to check Tracker in Organisation settings › Integrations. " <>
+               "Tracker sent a target for this ticket that is not valid, so it was not taken in."
 
     assert said({:taken, %WorkItem{number: 7}}, ctx) ==
              "Someone took this ticket in already, as work item #7."
@@ -56,11 +57,12 @@ defmodule ApiaryWeb.BacklogTakeInTest do
     Gettext.put_locale("en@software")
 
     assert said(:no_target, ctx) ==
-             "Tracker sent no repository for this ticket, so it was not taken in. " <>
-               "Each work item in #{ctx.scope.workspace.name} needs one."
+             "Ask an admin to check Tracker in Organisation settings › Integrations. " <>
+               "It sent no repository for this ticket, so it was not taken in."
 
     assert said(:target_invalid, ctx) ==
-             "Tracker sent a repository for this ticket that is not valid, so it was not " <>
+             "Ask an admin to check Tracker in Organisation settings › Integrations. " <>
+               "Tracker sent a repository for this ticket that is not valid, so it was not " <>
                "taken in."
   end
 

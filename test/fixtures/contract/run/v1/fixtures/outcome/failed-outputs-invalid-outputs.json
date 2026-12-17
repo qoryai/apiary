@@ -1,0 +1,8 @@
+{
+  "state": "failed",
+  "reason": "outputs_invalid",
+  "exit_code": 1,
+  "outputs": [
+    "pull-request"
+  ]
+}

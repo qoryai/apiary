@@ -401,7 +401,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       fails!(ctx, build, "prebuild_failed")
 
       line =
-        "The run did not start, because the environment for #{build.collection.target_path} could not be built. " <>
+        "The stage did not start, because the environment for #{build.collection.target_path} could not be built. " <>
           "Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; " <>
           "run ##{build.run.number}'s log shows why."
 
@@ -415,7 +415,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       fails!(ctx, build, "prebuilt_image_too_large")
 
       line =
-        "The run did not start, because the environment image of #{build.collection.target_path} is larger than Qory accepts. " <>
+        "The stage did not start, because the environment image of #{build.collection.target_path} is larger than Qory accepts. " <>
           "Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, " <>
           "or ask support to accept a larger image."
 
@@ -430,7 +430,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       path = build.collection.target_path
 
       line =
-        "The run did not start, because Qory could not prepare the environment for repository #{path}. " <>
+        "The stage did not start, because Qory could not prepare the environment for repository #{path}. " <>
           "Nothing in #{path} needs to change."
 
       assert stopped(held) == {line, nil}
@@ -438,7 +438,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     end
 
     # The line of each code that says on whose side the cause is, for the shop at `path`
-    # and the run that built, number `number`, after "The run did not start, because".
+    # and the run that built, number `number`, after "The stage did not start, because".
     defp side_line("build_config_missing", path, _number),
       do:
         "#{path} has no development container configuration. " <>
@@ -471,7 +471,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
         assert %DispatchRun{state: :ended, end_cause: :build_failed} = Repo.reload!(held)
 
         line =
-          "The run did not start, because " <>
+          "The stage did not start, because " <>
             side_line(reason, build.collection.target_path, build.run.number)
 
         assert stopped(held) == {line, nil}
@@ -496,7 +496,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       path = build.collection.target_path
 
       assert stopped(held) ==
-               {"The run did not start, because Qory could not prepare the environment for repository #{path}. " <>
+               {"The stage did not start, because Qory could not prepare the environment for repository #{path}. " <>
                   "Nothing in #{path} needs to change.", nil}
     end
 
@@ -517,12 +517,12 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       path = build.collection.target_path
 
       assert stopped(third) ==
-               {"The run did not start, because Qory could not prepare the environment for repository #{path}. " <>
+               {"The stage did not start, because Qory could not prepare the environment for repository #{path}. " <>
                   "Nothing in #{path} needs to change.", nil}
 
       assert stopped(retry) ==
                {:whole,
-                "The run stopped: it was lost, because its machine stopped responding. " <>
+                "The stage stopped: it was lost, because its machine stopped responding. " <>
                   "Nothing in #{path} needs to change."}
     end
 
@@ -546,10 +546,12 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       assert Apiary.Stages.StopCause.build_run(Repo.reload!(held), first.work_item).public_id ==
                first.run.public_id
 
-      assert {"The run did not start, because the environment for " <> _rest, nil} = stopped(held)
+      assert {"The stage did not start, because the environment for " <> _rest, nil} =
+               stopped(held)
+
       assert elem(stopped(held), 0) =~ "run ##{first.run.number}'s log shows why."
 
-      assert {"The run did not start, because the environment image of " <> _rest, nil} =
+      assert {"The stage did not start, because the environment image of " <> _rest, nil} =
                stopped(later)
     end
   end
@@ -583,7 +585,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       point = [
         %{
           "text" =>
-            "The run stopped: it did not start, because the environment for #{build.collection.target_path} could not be built. " <>
+            "The stage did not start, because the environment for #{build.collection.target_path} could not be built. " <>
               "Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; " <>
               "run ##{build.run.number}'s log shows why.",
           "action" => "run_again"
@@ -609,7 +611,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       point = [
         %{
           "text" =>
-            "The run stopped: it did not start, because the environment image of #{build.collection.target_path} is larger than Qory accepts. " <>
+            "The stage did not start, because the environment image of #{build.collection.target_path} is larger than Qory accepts. " <>
               "Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, " <>
               "or ask support to accept a larger image.",
           "action" => "run_again"
@@ -633,7 +635,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
         point = [
           %{
             "text" =>
-              "The run stopped: it did not start, because " <>
+              "The stage did not start, because " <>
                 side_line(reason, build.collection.target_path, build.run.number),
             "action" => "run_again"
           }

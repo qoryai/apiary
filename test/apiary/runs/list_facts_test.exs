@@ -9,6 +9,7 @@ defmodule Apiary.Runs.ListFactsTest do
   import Apiary.RunListFixtures
 
   alias Apiary.{Processes, Repo, Runs}
+  alias Apiary.Runs.SessionRecord
   alias Apiary.WorkItems.WorkItem
 
   @moduletag needs: [:observability, :factory]
@@ -35,6 +36,29 @@ defmodule Apiary.Runs.ListFactsTest do
                    "explore-a-ticket"
                  )
       end
+    end
+
+    test "a run with session records: the workflow of its newest session", %{scope: scope} do
+      run = started_run(scope)
+      queued = queue_run!(scope, run, walk: walk(:resolved, :file, "explore-a-ticket"))
+      Repo.delete_all(from s in SessionRecord, where: s.run_id == ^run.id)
+
+      for {number, workflow} <- [{1, "explore-a-ticket"}, {2, "implement-changes"}] do
+        Repo.insert!(%SessionRecord{
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          run_id: run.id,
+          dispatch_run_id: queued.id,
+          session_number: number,
+          workflow: workflow
+        })
+      end
+
+      assert facts(scope, run).workflow ==
+               Apiary.Stages.workflow_name(
+                 Apiary.Stages.workflow_names(scope.workspace),
+                 "implement-changes"
+               )
     end
 
     test "a pending or failed walk, the origin none, and no walk at all are none", %{

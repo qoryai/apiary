@@ -22,7 +22,7 @@ defmodule Apiary.Runs.WriteNeedsTest do
     outcome_digest: nil
   }
 
-  @cause "A run that writes to the checkout needs a wall, and this machine has none."
+  @cause "This stage writes, and the machine has no wall."
 
   setup do
     %{scope: scope} = sign_up_fixture()
@@ -51,7 +51,8 @@ defmodule Apiary.Runs.WriteNeedsTest do
       pool = pool_fixture(ctx.scope)
 
       assert stored(ctx.work_item, "write_needs_wall", pool) ==
-               "Set a wall in the machine's forager.yaml, then start the run again. " <> @cause
+               "Ask the admin of your machines to set a wall in forager.yaml, then run the stage again. " <>
+                 @cause
     end
 
     test "a pool since deleted reads as the instance's", ctx do

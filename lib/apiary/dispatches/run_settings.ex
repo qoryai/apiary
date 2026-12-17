@@ -21,6 +21,9 @@ defmodule Apiary.Dispatches.RunSettings do
   # (6). With no choice at any level, the run has `runtime` alone, the catalogue's default
   # (`Apiary.ModelChoices.default_runtime/0`), and the run uses the gateway's key. With a
   # choice, `runtime` is the runtime the choice resolves to, with its model.
+  # The model and the effort of each session are those of its workflow's tier: the
+  # `tier` of the workflow's entry in the stack that the run's harness walk read
+  # (`Apiary.Harnesses.RunHarness`, `workflow_tiers`), `thinking` for none.
   #
   # The run is given its provider's key only with both features `factory` and `secrets`
   # on (`Apiary.Runs.ProviderCredential.applies?/0`). With either off, the run still gets
@@ -68,8 +71,8 @@ defmodule Apiary.Dispatches.RunSettings do
   #   * `provider_gone`: the endpoint of that API is a setting whose address
   #     `Apiary.Kinds.Endpoint` refuses;
   #   * `key_gone`: no provider of the provider's key group has a key;
-  #   * `model_gone`: no model resolves: the choice maps a `thinking` tier whose entry
-  #     does not go with its provider (`Apiary.ModelChoices.Resolution`), or it maps
+  #   * `model_gone`: no model resolves: the choice maps the session's tier to an entry
+  #     that does not go with its provider (`Apiary.ModelChoices.Resolution`), or it maps
   #     none and has no model and a provider whose description lists none; or the run's
   #     effort value is no longer among both the model's effort values in the
   #     description and the runtime's, which a model the description no longer lists has
@@ -116,8 +119,8 @@ defmodule Apiary.Dispatches.RunSettings do
   #
   # ## What it writes
   #
-  # `run_settings`, in the schema's order: `runtime`, `model` and `effort`, the `thinking`
-  # tier's where the choice has one, `effort` left out where there is none,
+  # `run_settings`, in the schema's order: `runtime`, `model` and `effort`, those of the
+  # session's tier where the choice has one, `effort` left out where there is none,
   # `provider_models` and `tiers`, a tier left out when the choice does not map it to a
   # model that goes with the provider (`Apiary.ModelChoices.Resolution`). The documents
   # have no key, no secret and no id of a key, and neither has the stored copy.
@@ -245,7 +248,14 @@ defmodule Apiary.Dispatches.RunSettings do
     case lock(workspace, target, {workflow, shared}, [], @lock_rounds) do
       {:ok, input, sessions, provider_ids} ->
         {list_sessions, list_ids, changed} = list_choices(workspace, target, listed, provider_ids)
-        sessions = Map.merge(list_sessions, sessions)
+        tiers = workflow_tiers(dispatch_run)
+        input = tiered(input, tiers)
+
+        sessions =
+          Map.new(Map.merge(list_sessions, sessions), fn {name, session} ->
+            {name, tiered(session, tiers)}
+          end)
+
         provider_ids = provider_ids ++ list_ids
         time_limits = time_limits(workspace, target, workflow, shared ++ listed)
 
@@ -375,6 +385,21 @@ defmodule Apiary.Dispatches.RunSettings do
   # workflow of the current process version (`Apiary.Stacks.workflow/2`).
   defp workflow(dispatch_run, workspace, target),
     do: Apiary.Stages.run_workflow(dispatch_run) || Stacks.workflow(workspace, target)
+
+  # The tier of each workflow of the stack the run's harness walk read, by name
+  # (`Apiary.Harnesses.RunHarness`, `workflow_tiers`); none for a run with no walk or a
+  # walk that kept none.
+  defp workflow_tiers(%DispatchRun{id: id}) do
+    Repo.one(
+      from h in Apiary.Harnesses.RunHarness,
+        where: h.dispatch_run_id == ^id,
+        select: h.workflow_tiers
+    ) || %{}
+  end
+
+  # The choices `input` with the tier its workflow's session runs on, nil for a workflow
+  # with none, whose session runs on `thinking` (`Apiary.ModelChoices.Resolution`).
+  defp tiered(input, tiers), do: Map.put(input, :tier, Map.get(tiers, input.workflow))
 
   # The minutes of the run's workflow and of each workflow of its shared stage, by name;
   # none with `factory` off, whose pages set the time limits.

@@ -288,7 +288,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
     doc = LazyHTML.from_fragment(html)
 
     assert doc |> LazyHTML.query("#frame-s .q-xp-cap") |> LazyHTML.text() |> String.split() ==
-             String.split("Version 2 · from Build, Attempt 2 (Run 7) · Changed on your request")
+             String.split("Version 2 · from Build, attempt 2 · Changed on your request")
 
     assert doc
            |> LazyHTML.query("#frame-changed.text-warning")

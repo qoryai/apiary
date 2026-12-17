@@ -1,6 +1,6 @@
 defmodule ApiaryWeb.WorkItemLive.CancelTest do
-  # Cancel run on the line of a work item's page of a running run, or of a lost run that
-  # may still attach again
+  # Cancel <stage> on the line of a work item's page of a running run, or of a lost run
+  # that may still attach again
   # (`ApiaryWeb.WorkItemLive.Show`), "Cancelling" there until the exit, and the versions
   # of a cancelled run, marked on the run's page and wherever a version's maker shows
   # (`ApiaryWeb.ArtifactComponents.writer/2`).
@@ -56,7 +56,7 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
     |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
   end
 
-  test "Cancel run's confirm and Close's question: one red button at a time", ctx do
+  test "Cancel Explore's confirm and Close's question: one red button at a time", ctx do
     {:ok, lv, _html} = live(ctx.conn, explore(ctx.scope, ctx.work_item))
     line = "#work-item-explore-run"
     assert ids(lv, ".btn-error") == []
@@ -65,12 +65,12 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
     assert ids(lv, ".btn-error") == ["work-item-explore-run-cancel-confirm-yes"]
     assert ids(lv, ".btn-primary") == []
 
-    # Close's question opens, and Cancel run's confirm closes.
+    # Close's question opens, and Cancel Explore's confirm closes.
     lv |> element("#work-item-head-close") |> render_click()
     assert ids(lv, ".btn-error") == ["work-item-close-go"]
     assert ids(lv, ".btn-primary") == []
 
-    # Cancel run's confirm opens again, and Close's question closes.
+    # Cancel Explore's confirm opens again, and Close's question closes.
     lv |> element("#{line}-cancel") |> render_click()
     assert ids(lv, ".btn-error") == ["work-item-explore-run-cancel-confirm-yes"]
   end
@@ -99,14 +99,14 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
     assert ids(lv, ".btn-primary") == ids(fresh, ".btn-primary")
   end
 
-  test "the running run's line has Cancel run, its confirm, then Cancelling", ctx do
+  test "the running run's line has Cancel Explore, its confirm, then Cancelling", ctx do
     {:ok, lv, _html} = live(ctx.conn, explore(ctx.scope, ctx.work_item))
 
     line = "#work-item-explore-run"
-    assert has_element?(lv, "#{line}-cancel", "Cancel run")
+    assert has_element?(lv, "#{line}-cancel", "Cancel Explore")
 
     lv |> element("#{line}-cancel") |> render_click()
-    assert has_element?(lv, "#{line}-cancel-confirm-question", "Cancel run #{ctx.run.number}?")
+    assert has_element?(lv, "#{line}-cancel-confirm-question", "Cancel Explore?")
     assert has_element?(lv, "#{line}-cancel-confirm-cancel", "Don't cancel")
 
     lv |> element("#{line}-cancel-confirm-cancel") |> render_click()
@@ -163,7 +163,7 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
     refute has_element?(lv, "#work-item-record-#{ctx.run.number}", "Cancelling")
   end
 
-  test "a lost run that may still attach has Cancel run on its line until lost for good",
+  test "a lost run that may still attach has Cancel Explore on its line until lost for good",
        ctx do
     now = DateTime.utc_now()
     lost!(ctx.run, backstop_at: DateTime.add(now, 3600, :second))
@@ -171,7 +171,7 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
     {:ok, lv, _html} = live(ctx.conn, explore(ctx.scope, ctx.work_item))
 
     line = "#work-item-explore-run"
-    assert has_element?(lv, "#{line}-cancel", "Cancel run")
+    assert has_element?(lv, "#{line}-cancel", "Cancel Explore")
 
     lv |> element("#{line}-cancel") |> render_click()
     lv |> element("#{line}-cancel-confirm-yes") |> render_click()
@@ -187,7 +187,7 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
                  where: e.subject_id == ^ctx.run.id and e.action == "run.cancel"
              )
 
-    # Past its backstop, the run is lost for good: no Cancel run, and no cancel.
+    # Past its backstop, the run is lost for good: no Cancel Explore, and no cancel.
     {1, _rows} =
       Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id),
         set: [cancel_requested_at: nil, cancel_requested_by_id: nil]

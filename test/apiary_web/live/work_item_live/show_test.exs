@@ -321,7 +321,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       end
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
-      assert has_element?(view, "#work-item-explore-run", "Attempt 1")
+      assert has_element?(view, "#work-item-explore-run", "Explore")
       refute has_element?(view, "#work-item-explore-run", "of 3")
       assert has_element?(view, "#work-item-explore-run", "Queued")
     end
@@ -654,7 +654,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
     assert has_element?(
              view,
              "#work-item-step-line",
-             "Answer the question, then run another round."
+             "Answer the question, then click Send answers."
            )
   end
 
@@ -667,7 +667,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(
                view,
                "#work-item-step-line",
-               "Approve the proposal, or add a comment and run another round."
+               "Approve the proposal, or add a comment and click Ask for a new proposal."
              )
 
       assert has_element?(view, "#work-item-step-go:not([disabled])", "Approve")
@@ -720,7 +720,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(
                view,
                gate,
-               "Run another round starts the next run. That run reads your comment and updates the proposal."
+               "Ask for a new proposal runs Explore again. The agent reads your comment and writes the next proposal."
              )
 
       assert has_element?(view, "#work-item-step-unread", "Approve leaves 1 comment unread.")
@@ -733,7 +733,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       refute has_element?(view, gate)
       refute has_element?(view, "#work-item-explore-proposal-review-add")
       refute has_element?(view, "#{card}-reply")
-      assert has_element?(view, "#{card}-reading", "Attempt 2 reads this comment.")
+      assert has_element?(view, "#{card}-reading", "The agent is reading this comment.")
       # The queued run has no run row yet, so the words have no link.
       refute has_element?(view, "#{card}-reading a")
 
@@ -765,7 +765,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
       assert has_element?(view, "#work-item-step-unread", "Approve leaves 2 comments unread.")
       refute has_element?(view, "#work-item-explore-gate-unread")
-      assert has_element?(view, "#work-item-explore-gate-send", "Run another round")
+      assert has_element?(view, "#work-item-explore-gate-send", "Ask for a new proposal")
       view |> element("#work-item-step-go", "Approve") |> render_click()
 
       assert has_element?(view, "#work-item-step .q-wi-badge", "Ready")
@@ -1166,14 +1166,14 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
       assert has_element?(view, "#work-item-step .q-wi-badge", "Time limit")
       refute has_element?(view, "#work-item-step .q-wi-badge", "Cancelled")
-      assert html =~ "Explore&#39;s run reached its time limit"
+      assert html =~ "Explore reached its time limit"
       assert html =~ "Time limit reached"
       refute html =~ "Cancelled"
       assert has_element?(view, "#work-item-step-line", "reached its time limit")
       assert has_element?(view, "#work-item-step-again", "Run Explore again")
 
       {:ok, tab, tab_html} = live(conn, page(scope, work_item.number, "/explore"))
-      assert has_element?(tab, "#work-item-explore-none-h", "The run reached its time limit")
+      assert has_element?(tab, "#work-item-explore-none-h", "Explore reached its time limit")
       assert tab_html =~ "Time limit reached"
       refute tab_html =~ "Cancelled"
 
@@ -1234,7 +1234,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       {:ok, _tab, tab_html} = live(conn, page(scope, work_item.number, "/explore"))
       assert tab_html =~ "Cancelled"
       refute tab_html =~ "Time limit reached"
-      assert html =~ "Explore&#39;s run was cancelled"
+      assert html =~ "Explore was cancelled"
       refute html =~ "time limit"
       assert has_element?(view, "#work-item-step-again", "Run Explore again")
     end
@@ -1300,9 +1300,9 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
              "Shorten or correct the ticket, then run Explore again. A value in the ticket or the work item breaks a rule for the agent's input, such as the size limit."},
             # A software workspace's word for the target.
             {:target_access_gone,
-             "Check the integration that brings in this repository on the organisation's Integrations page, then run Explore again. The run had no access to its repository: the integration no longer reaches it, or the repository's path has a character that access rules do not allow."},
+             "Check the integration that brings in this repository on the organisation's Integrations page, then run Explore again. Explore had no access to its repository: the integration no longer reaches it, or the repository's path has a character that access rules do not allow."},
             {:write_without_work_item,
-             "Contact support: a run that writes needs a branch, which comes from its work item."},
+             "Contact support: a stage that writes needs a branch, which comes from its work item."},
             {:change_request_unwritable, "Qory can't change this change request."},
             # A run held on a build with no run that built found, as no build ran here.
             {:build_failed,
@@ -1316,7 +1316,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
         assert has_element?(
                  view,
                  "#work-item-explore-none-h",
-                 "The run did not start."
+                 "Explore did not start."
                )
 
         assert has_element?(view, "#work-item-explore-none p", body)
@@ -1332,9 +1332,9 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
          %{conn: conn, scope: scope} do
       for {detail, body} <- [
             {"names_129",
-             "Remove variables in the workspace or its organisation, then start the run again. The run has more than 126 variables."},
+             "Remove variables in the workspace or its organisation, then run Explore again. Explore has more than 126 variables."},
             {"bytes_70000",
-             "Remove variables in the workspace or its organisation, then start the run again. The run's variables take more than 64 KiB."},
+             "Remove variables in the workspace or its organisation, then run Explore again. Explore's variables take more than 64 KiB."},
             {nil,
              "Fix the variables in the workspace or its organisation, then run Explore again. One of the run's variables breaks a variable rule."}
           ] do
@@ -1343,7 +1343,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
         {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
-        assert has_element?(view, "#work-item-explore-none-h", "The run did not start.")
+        assert has_element?(view, "#work-item-explore-none-h", "Explore did not start.")
         assert has_element?(view, "#work-item-explore-none p", body)
       end
     end
@@ -1369,13 +1369,13 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(
                view,
                "#work-item-explore-none-adapter",
-               "Contact support. The run did not start: the call to #{name} for the harness sources did not reach it."
+               "Contact support. Explore did not start: the call to #{name} for the harness sources did not reach it."
              )
     end
 
     test "a run whose last result was an error still says so", %{conn: conn, scope: scope} do
       work_item = work_item_fixture(scope)
-      %{dispatch_run: dispatch_run, run: run} = explore_run_fixture(work_item)
+      %{dispatch_run: dispatch_run} = explore_run_fixture(work_item)
 
       # A release that read the run's result event stored `error` for one whose
       # `is_error` was true; Core reads that event no more, and the row keeps it.
@@ -1389,13 +1389,13 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(
                view,
                "#work-item-explore-none-h",
-               "The run ended with an error (Run #{run.number})."
+               "Explore ended with an error."
              )
     end
   end
 
   describe "an undo before a run started" do
-    @error "The run ended with an error."
+    @error "The stage ended with an error."
 
     # A take in from the Backlog, as a person makes it: its first run waits in the queue,
     # or, while Explore waits for a workflow its harness does not list, none is queued.
@@ -1433,7 +1433,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(
                view,
                "#work-item-explore-undone-h",
-               "You undid the take in just now, before a run started."
+               "You undid the take in just now, before Explore started."
              )
 
       assert has_element?(
@@ -1484,7 +1484,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(view, "#work-item-record", "Attempt 1")
       assert has_element?(view, "#work-item-record", "Analyze request")
       assert has_element?(view, "#work-item-record", "undone")
-      refute has_element?(view, "#work-item-record", "ended without a verdict")
+      refute has_element?(view, "#work-item-record", "stopped without a result")
     end
   end
 
@@ -1512,7 +1512,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
              )
 
       refute has_element?(view, "#work-item-explore-none")
-      refute render(view) =~ "The run ended with an error."
+      refute render(view) =~ "The stage ended with an error."
     end
   end
 
@@ -1569,19 +1569,19 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
       # The fix ends the point.
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: the gateway did not start the run, because it had no model key for the run. Owners and admins of #{scope.workspace.name} add a model key on the set-up step Model."
+               "The stage did not start, because no model key is set. Owners and admins of #{scope.workspace.name} add a model key on the set-up step Model."
 
       refute has_element?(view, "#work-item-explore-none")
       refute html =~ "ended with an error"
 
       {:ok, _view, html} = live(conn, page(scope, work_item.number, "/thread"))
-      assert html =~ @key_fix <> " The gateway had no model key for attempt"
+      assert html =~ ~r"#{@key_fix} <a [^>]*>Explore</a> had no model key to start with\."
       refute html =~ "ended with an error"
     end
 
     test "at attempt 3 of 3: the step card puts the fix first and keeps that no run is left",
          %{conn: conn, scope: scope} do
-      {work_item, run} = refused(scope, "model_key_missing", 3)
+      {work_item, _run} = refused(scope, "model_key_missing", 3)
 
       {:ok, view, html} = live(conn, page(scope, work_item.number))
 
@@ -1589,21 +1589,21 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
                view,
                "#work-item-step-line",
                @key_fix <>
-                 " The gateway had no model key for attempt 3 (Run #{run.number}). That was attempt 3 of 3, the last attempt of this take in."
+                 " Explore had no model key to start with. That was attempt 3 of 3, the last attempt of this take in."
              )
 
-      refute html =~ "ended without a result. That was run"
+      refute html =~ "ended without a result. That was attempt"
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
       assert has_element?(
                view,
                "#work-item-explore-none p",
-               @key_fix <> " The gateway had no model key for the run."
+               @key_fix <> " Explore had no model key to start with."
              )
 
       {:ok, _view, html} = live(conn, page(scope, work_item.number, "/thread"))
-      assert html =~ @key_fix <> " The gateway had no model key for attempt"
+      assert html =~ ~r"#{@key_fix} <a [^>]*>Explore</a> had no model key to start with\."
     end
 
     test "with another code, every tab keeps the words for an error",
@@ -1613,7 +1613,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       {:ok, view, html} = live(conn, page(scope, work_item.number, "/explore"))
 
       assert line(view, "#work-item-needs-point-1") =~
-               ~r/\AThe run stopped: the gateway did not start the run. Qory Apiary has no description for its refusal \(image_user_root\). Contact support with run #\d+\.\z/
+               ~r/\AThe stage did not start. Qory Apiary cannot describe the cause \(code image_user_root\). Contact support with run #\d+\.\z/
 
       refute html =~ "model key"
 
@@ -1824,12 +1824,12 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
       href = ~p"/#{org}/#{ctx.here}/runs/#{ctx.run.number}"
       assert has_element?(view, ~s(a[href="#{href}"]))
-      assert html =~ "Run #{ctx.run.number}"
+      assert html =~ "Attempt 1"
 
       {:ok, tab, _html} =
         live(conn, ~p"/#{org}/#{ctx.there}/work/#{ctx.work_item.number}/questions")
 
-      assert has_element?(tab, ~s(#work-item-questions-answered a[href="#{href}"]), "Run")
+      assert has_element?(tab, ~s(#work-item-questions-answered a[href="#{href}"]), "attempt 1")
       assert render(tab) =~ "At checkout."
     end
 
@@ -1855,7 +1855,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(view, ~s(#work-item-explore-wait-h a[href="#{page}"]))
       assert has_element?(view, ~s(.q-wi-st a[href="#{page}"]), "Explore is running")
       refute has_element?(view, "#work-item-explore-wait p + p a")
-      assert has_element?(view, "#work-item-explore-wait p + p", "Attempt 2 reads")
+      assert has_element?(view, "#work-item-explore-wait p + p", "The agent reads")
 
       # The older run's row links the older run's page, not the newest run's.
       assert earlier_page != page
@@ -1878,7 +1878,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
         live(conn, ~p"/#{org}/#{ctx.there}/work/#{ctx.work_item.number}/explore")
 
       refute has_element?(view, ~s(a[href*="/runs/"]))
-      assert has_element?(view, "#work-item-explore-run", "Attempt 2")
+      assert has_element?(view, "#work-item-explore-run", "Explore")
       refute html =~ "Run #{ctx.run.number}"
 
       {:ok, tab, _html} =
@@ -1939,7 +1939,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
     # starts one run with what the click sent.
 
     # No pool serves the workspace: the line has no pool.
-    defp explore_line, do: "Starts the next run of Explore on a machine."
+    defp explore_line, do: "Runs Explore again on a machine."
 
     defp dialog_line(view) do
       view
@@ -1997,8 +1997,8 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       render_change(form, draft)
       render_submit(form, draft)
 
-      assert has_element?(view, "#spend-dialog-title", "Run another round of Explore?")
-      assert has_element?(view, "#spend-dialog-go", "Run another round of Explore")
+      assert has_element?(view, "#spend-dialog-title", "Send answers?")
+      assert has_element?(view, "#spend-dialog-go", "Send answers")
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-questions-open-go"]|)
       assert dialog_line(view) == explore_line()
       assert answered(work_item) == []
@@ -2022,7 +2022,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       |> element("#work-item-explore-gate")
       |> render_submit(%{"number" => "#{work_item.number}"})
 
-      assert has_element?(view, "#spend-dialog-title", "Run another round?")
+      assert has_element?(view, "#spend-dialog-title", "Ask for a new proposal?")
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-explore-gate-send"]|)
       assert dialog_line(view) == explore_line()
       assert runs(work_item) == 1

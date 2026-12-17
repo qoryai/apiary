@@ -7,7 +7,8 @@ defmodule Apiary.Runs.Step do
 
   `name`, `kind`, `started_sequence` and `started_at` are the start's, nil until the start
   is folded; `kind` is `fetch`, `compose`, `image`, `build`, `setup`, `join`, `wall`,
-  `push`, `machine`, `copy`, `build_join`, `merge` or `commit`, nil for any other value.
+  `push`, `machine`, `copy`, `build_join`, `merge`, `commit` or `after`, nil for any other
+  value.
   A `machine` step is the start of the run's machine, which `qory run` sends after the
   redemption, one line per part of the start. A `copy` step is the copy of the run's work
   back from the wall after its last agent session, which `qory run` sends around the
@@ -16,7 +17,9 @@ defmodule Apiary.Runs.Step do
   it is no session. A `merge` step brings the run's work up to date with its base, and a
   `commit` step records what an agent session left and checks it: `qory run` may send a
   merge before the first agent session, and after each agent session a commit, a merge
-  and the push, in that order.
+  and the push, in that order. An `after` step is the session's after command, such as the
+  full test suite, which runs once the agent's runtime exits and before the session's
+  `dev.qory.session.exited`.
   `exit_code`, `duration_ms`, `exited_sequence` and `exited_at` are the exit's, nil until
   the exit is folded. `state` is `running` until then, and the exit's `succeeded`,
   `failed` or `cancelled` after. A step whose run's `dev.qory.run.exited` is folded
@@ -30,12 +33,12 @@ defmodule Apiary.Runs.Step do
   @type t :: %__MODULE__{}
 
   @states ~w(running succeeded failed cancelled)
-  @kinds ~w(fetch compose image build setup join wall push machine copy build_join merge commit)
+  @kinds ~w(fetch compose image build setup join wall push machine copy build_join merge commit after)
 
   @doc "The states a step can be in."
   def states, do: @states
 
-  @doc "The kinds of step kept: every kind of Forager's contract but `after` and `container`."
+  @doc "The kinds of step kept: every kind of Forager's contract but `container`."
   def kinds, do: @kinds
 
   @primary_key {:id, :binary_id, autogenerate: true}

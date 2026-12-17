@@ -1571,7 +1571,7 @@ defmodule Apiary.Runs.FoldTest do
       assert %{3 => %{state: "failed"}} = steps
 
       for kind <-
-            ~w(fetch compose image build setup join wall push machine copy build_join merge commit) do
+            ~w(fetch compose image build setup join wall push machine copy build_join merge commit after) do
         assert %{1 => %{kind: ^kind}} =
                  Fold.fold(@run, [step_started(2, 1, %{"kind" => kind})]).steps
       end
@@ -1993,6 +1993,44 @@ defmodule Apiary.Runs.FoldTest do
       assert {run.exit_code, run.exited_at, run.lost_at} == {-1, at(9), nil}
       assert {run.runtime, run.command} == {nil, nil}
       assert Fold.exit_state("failed", "no_session") == "failed"
+    end
+
+    test "outputs_invalid: the outputs the exit names are kept whole, or not at all" do
+      exit = fn outputs, reason ->
+        data = %{"state" => "failed", "reason" => reason, "exit_code" => 1, "outputs" => outputs}
+        %{run: run} = Fold.fold(@run, [started(2), exited(9, data)])
+        run.exit_outputs
+      end
+
+      assert exit.(["release-notes"], "outputs_invalid") == ["release-notes"]
+
+      assert exit.(["walkthrough", "decision-record"], "outputs_invalid") ==
+               ["walkthrough", "decision-record"]
+
+      many = for n <- 1..33, do: "output-#{n}"
+      assert exit.(Enum.take(many, 32), "outputs_invalid") == Enum.take(many, 32)
+
+      for outputs <- [
+            [],
+            many,
+            ["Release-notes"],
+            ["release_notes"],
+            ["release-notes", 1],
+            ["a" <> String.duplicate("b", 64)],
+            "release-notes"
+          ] do
+        assert exit.(outputs, "outputs_invalid") == nil, inspect(outputs)
+      end
+
+      assert exit.(["release-notes"], "timeout") == nil
+
+      %{run: run} =
+        Fold.fold(@run, [
+          started(2),
+          exited(9, %{"state" => "failed", "reason" => "outputs_invalid"})
+        ])
+
+      assert run.exit_outputs == nil
     end
 
     test "model_key_limit: a run its keys' limit ended is paused" do

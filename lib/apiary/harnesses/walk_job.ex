@@ -219,6 +219,7 @@ defmodule Apiary.Harnesses.WalkJob do
       harness_hidden: walked.harness_hidden,
       plan_type: walked.plan_type,
       workflow_levels: walked.workflow_levels,
+      workflow_tiers: walked.workflow_tiers,
       non_judging_workflows: walked.non_judging,
       pins: walked.pins,
       harness_links: walked.harness_links,

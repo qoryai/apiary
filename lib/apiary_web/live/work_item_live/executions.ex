@@ -15,23 +15,23 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   #     no line of the tracks that skip the stage and no line of the tracks its gate offers.
   #     A stage the track skips has no card. A work item on no track yet keeps every lane.
   #   * Each workflow entry has its state in the take in, by its place in the stage's
-  #     sequence: Passed, Done (it ended normally with no verdict), Running, Queued,
+  #     sequence: Done (it passed, or it ended normally with no verdict), Running, Queued,
   #     Paused (its run stopped on a fault in Qory), Waits for a person (its verdict
   #     escalated and the stage waits on it), Did not pass (its verdict, or it stopped or
-  #     failed), or Not reached yet (no run). The state is read from the runs and their
+  #     failed), or Not started (no run). The state is read from the runs and their
   #     sessions of the newest pass; every workflow of a stage after the work item's reads
-  #     Not reached yet, also after a move back. A run that ended before it started
+  #     Not started, also after a move back. A run that ended before it started
   #     (undone, superseded, released or closed) counts for nothing. A loop shows the
   #     round of its newest run beside its limit ("Round 2 of 3"), and its workflows show
   #     that round. A run keeps the place it ran at; one from before runs kept one, or
   #     under another process version, takes the first entry of its workflow.
   #   * A stage shows its newest pass (`newest_pass/1`): Request changes, feedback or
   #     another round start the stage again, and from where the new pass starts, a
-  #     workflow reads Not reached yet until the new pass reaches it. The runs of the
+  #     workflow reads Not started until the new pass reaches it. The runs of the
   #     earlier passes stay in its list.
   #   * The current stage has "Now", and the workflow that runs or waits for a machine is
   #     marked. A work item that ended, finished or closed, has no "Now": its last stage
-  #     keeps its states. A later stage with no workflow has "Not reached yet" beside its
+  #     keeps its states. A later stage with no workflow has "Not started" beside its
   #     name. In a stage the work item has left, a workflow with no run is hidden. From
   #     the current stage on, an entry whose condition is not met today
   #     (`Apiary.Stages.held_entries/3`) is hidden until it is; in the current stage, an
@@ -42,7 +42,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   #     started at has a line of why under its name, where the run that picked it gave
   #     one.
   #   * A work item in no stage at the start of its take in (`Workflow.start/2`) has every
-  #     stage Not reached yet.
+  #     stage Not started.
   #   * Every run of a stage's entry stays in the stage, also one of an entry with
   #     `when: {feedback: new}`.
   #   * A workflow that ran, in any take in, opens the list of its runs, each a link to
@@ -334,7 +334,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
         run =
           if is_nil(stage_id),
-            do: %{place: "later", word: gettext("Not reached yet")},
+            do: %{place: "later", word: gettext("Not started")},
             else: place |> stage_run(shown_lanes) |> started(stage["id"], skipped?, flow[:start])
 
         card
@@ -516,7 +516,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   defp place(i, at, false) when i == at, do: :now
   defp place(_i, _at, _ended?), do: :later
 
-  # The word beside the stage's name: "Now" for the current stage; "Not reached yet" for a
+  # The word beside the stage's name: "Now" for the current stage; "Not started" for a
   # later stage with no workflow on the track, as no workflow carries it. The last stage of
   # a work item that ended has none.
   defp stage_run(:now, _lanes), do: %{place: "now", word: gettext("Now")}
@@ -524,7 +524,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   defp stage_run(:later, lanes) do
     if Enum.all?(lanes, &(&1.sequence == [])),
-      do: %{place: "later", word: gettext("Not reached yet")},
+      do: %{place: "later", word: gettext("Not started")},
       else: %{place: "later", word: nil}
   end
 
@@ -757,7 +757,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # In a stage the work item has left, a workflow with no run in the take in is hidden, and
   # a loop left with none; a stage with no run at all, passed over whole, keeps them with
   # no state. From the current stage on, an entry whose condition is not met today
-  # (`hold.held`) is hidden while it reads Not reached yet, and a loop left with none: an
+  # (`hold.held`) is hidden while it reads Not started, and a loop left with none: an
   # entry before where the new pass started keeps its state. In the current stage, an entry
   # the runner passed over in the newest pass and that has no run in it (`hold.ran`) is
   # hidden too: one passed over for another reason than a condition, such as after a first
@@ -973,7 +973,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   # The state and word of a workflow entry, of its newest run: Paused with when it starts
   # while that run continues a run that paused and waits on a limit, Queued while it waits
-  # for anything else; else that run's state; Not reached yet with no run.
+  # for anything else; else that run's state; Not started with no run.
   defp entry_state(nil), do: {:not_reached, word(:not_reached)}
 
   defp entry_state(%{state: :queued, continues: true, starts: starts}) when starts != nil do
@@ -1122,7 +1122,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   defp run_label(number, _round), do: gettext("Run %{run}", run: number)
 
-  defp word(:passed), do: gettext("Passed")
+  defp word(:passed), do: gettext("Done")
   defp word(:done), do: gettext("Done")
   defp word(:running), do: gettext("Running")
   defp word(:queued), do: gettext("Queued")
@@ -1130,5 +1130,5 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   defp word(:stopped), do: gettext("Stopped")
   defp word(:waits), do: gettext("Waits for a person")
   defp word(:failed), do: gettext("Did not pass")
-  defp word(:not_reached), do: gettext("Not reached yet")
+  defp word(:not_reached), do: gettext("Not started")
 end

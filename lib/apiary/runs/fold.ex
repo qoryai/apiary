@@ -109,7 +109,11 @@ defmodule Apiary.Runs.Fold do
   is failed, its `reason` the refusal's code, and has no exit time; an exit decides over
   it. Either is final: no start or heartbeat folded after it changes the state. The state
   and reason the exit means are kept as `exit_state` and `exit_reason` too, and the
-  refusal's time as `refused_at`, nil once an exit decides over it, in either order.
+  refusal's time as `refused_at`, nil once an exit decides over it, in either order. An
+  exit with the reason `outputs_invalid` may name the outputs that failed qory's check:
+  `exit_outputs`, 1 to 32 names, each a lower-case letter then lower-case letters and
+  digits in groups joined by single hyphens, up to 64 characters, kept whole or not at
+  all.
 
   The run's starter's outcome (`Apiary.Runs.Outcome`), stored on the run and not folded,
   decides over all of them whenever it arrives (`outcome/1`): the last step of every fold
@@ -245,6 +249,9 @@ defmodule Apiary.Runs.Fold do
   @paused_reason "model_key_limit"
   @switch_reason "model_key_switch"
   @paused_reasons [@paused_reason, @switch_reason]
+  # An output's name in an exit's `outputs`: an artifact type's name, up to 64 characters.
+  @output_name ~r/\A[a-z][a-z0-9]*(-[a-z0-9]+)*\z/
+  @max_outputs 32
   @streams ~w(terminal stdout stderr)
   # The states a run's starter may give as its outcome (`Apiary.Runs.Outcome`).
   @outcome_states ~w(succeeded failed cancelled)
@@ -554,6 +561,7 @@ defmodule Apiary.Runs.Fold do
         signal: string(data, "signal", 64),
         reason: reason,
         exit_reason: reason,
+        exit_outputs: outputs(data, reason),
         refused_at: nil,
         duration_ms: integer(data, "duration_ms", 0..@int8),
         lost_at: if(state == "lost", do: event.time)
@@ -691,6 +699,21 @@ defmodule Apiary.Runs.Fold do
       _ -> nil
     end
   end
+
+  # The names of the outputs that failed qory's check, as an exit with the reason
+  # `outputs_invalid` gives them: 1 to 32 names, kept whole or not at all; nil with any
+  # other reason.
+  defp outputs(%{"outputs" => names}, "outputs_invalid")
+       when is_list(names) and names != [] do
+    if length(Enum.take(names, @max_outputs + 1)) <= @max_outputs and
+         Enum.all?(names, &output_name?/1),
+       do: names
+  end
+
+  defp outputs(_data, _reason), do: nil
+
+  defp output_name?(name),
+    do: is_binary(name) and byte_size(name) <= 64 and Regex.match?(@output_name, name)
 
   defp target_write_state(state) do
     if state in TargetWrite.states(), do: state

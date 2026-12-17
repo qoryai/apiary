@@ -436,8 +436,9 @@ defmodule Apiary.FindingsTest do
 
     test "refusal_lines/3 has the action, then the rule" do
       for {action, button} <- [
-            request_changes: "Request changes",
-            another_round: "Run another round"
+            {:request_changes, "Request changes"},
+            {{:another_round, "Run Build again"}, "Run Build again"},
+            {{:another_round, "Ask for a new proposal"}, "Ask for a new proposal"}
           ] do
         rule = "Build passes only when none is open."
 

@@ -281,7 +281,7 @@ defmodule ApiaryWeb.WorkItemLive.SourceChangeRequestTest do
       view = page!(ctx, work_item)
 
       assert words(view, "#work-item-step") =~
-               ~r/Until a run starts, you can undo the take in\.(?! )/
+               ~r/Until Explore starts, you can undo the take in\.(?! )/
 
       assert {:ok, %WorkItem{state: :undone}} = WorkItems.undo(ctx.scope, work_item)
       view = page!(ctx, work_item)

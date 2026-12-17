@@ -146,7 +146,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
     assert Apiary.Stages.at_row(Repo.reload!(work_item)).stage_id == @build
   end
 
-  test "Approve at a gate none: click Run another round, then the rule", ctx do
+  test "Approve at a gate none: click Run Build again, then the rule", ctx do
     process!(ctx.scope, %{"kind" => "none"})
 
     work_item =
@@ -167,17 +167,17 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
 
     view = open!(ctx.conn, ctx.scope, work_item)
     refute has_element?(view, "#work-item-stage-gate-ask-changes")
-    assert has_element?(view, "#work-item-tab-gate-send", "Run another round")
+    assert has_element?(view, "#work-item-tab-gate-send", "Run Build again")
     view |> element("#work-item-stage-gate-approve") |> render_submit()
 
     assert line(view, "#work-item-stage-notice") ==
-             "Click Run another round. 1 blocking finding is open. " <>
+             "Click Run Build again. 1 blocking finding is open. " <>
                "Build passes only when none is open."
 
     assert Apiary.Stages.at_row(Repo.reload!(work_item)).stage_id == @build
   end
 
-  test "Approve at Explore's Confirm: click Run another round, then the rule", ctx do
+  test "Approve at Explore's Confirm: click Ask for a new proposal, then the rule", ctx do
     work_item =
       raised!(ctx.scope, @explore, 1, fn run, registered ->
         push_result!(run, registered, understood_result())
@@ -187,11 +187,13 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
 
     view = open!(ctx.conn, ctx.scope, work_item)
     refute has_element?(view, "#work-item-step-error")
+    assert has_element?(view, "#work-item-explore-gate-send", "Ask for a new proposal")
     view |> element("#work-item-step-go") |> render_click()
 
-    # The line is under the Approve that was clicked, on the step card.
+    # The line is under the Approve that was clicked, on the step card, and quotes the
+    # gate's button.
     assert line(view, "#work-item-step-error") ==
-             "Click Run another round. 1 blocking finding is open. " <>
+             "Click Ask for a new proposal. 1 blocking finding is open. " <>
                "Explore passes only when none is open."
 
     refute has_element?(view, "#work-item-explore-gate-error")
@@ -199,7 +201,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
     # Nothing told the page that the work item changed, so the line stays.
     _ = :sys.get_state(view.pid)
     assert has_element?(view, "#work-item-step-error")
-    assert has_element?(view, "#work-item-explore-gate button", "Run another round")
+    assert has_element?(view, "#work-item-explore-gate button", "Ask for a new proposal")
     assert Apiary.Stages.at_row(Repo.reload!(work_item)).stage_id == @explore
 
     # On the Ticket tab, which has no gate, the step card shows the line too; another tab
@@ -214,6 +216,28 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
     refute has_element?(view, "#work-item-step-error")
     view |> element("#work-item-step-go") |> render_click()
     assert line(view, "#work-item-step-error") =~ "1 blocking finding is open."
+  end
+
+  test "Approve at Explore's Confirm, clicked on the Ticket tab: click Ask for a new proposal",
+       ctx do
+    work_item =
+      raised!(ctx.scope, @explore, 1, fn run, registered ->
+        push_result!(run, registered, understood_result())
+      end)
+
+    scope = ctx.scope
+
+    {:ok, view, _html} =
+      live(
+        ctx.conn,
+        ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}/ticket"
+      )
+
+    view |> element("#work-item-step-go") |> render_click()
+
+    assert line(view, "#work-item-step-error") ==
+             "Click Ask for a new proposal. 1 blocking finding is open. " <>
+               "Explore passes only when none is open."
   end
 
   describe "findings that need approval" do

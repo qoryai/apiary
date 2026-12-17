@@ -106,7 +106,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   The current stage in the rail: its name, its state and round, then what the state
   needs. Waiting for inputs lists each missing required input with Add, and Move back;
   waiting for answers links to the questions on the current stage's tab, and to the block
-  "What Qory needs from you" while an escalation waits too; waiting for a workflow names
+  "Your decision on <stage>" while an escalation waits too; waiting for a workflow names
   the workflow the harness no longer declares; escalated shows the escalation card; at the
   gate shows the gate card.
   """
@@ -135,7 +135,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :check, :any,
     default: nil,
     doc:
-      "Check again: `:checking`, `{:still_missing, workflow}`, `{:failed, message}` with `message` as rich text (`ApiaryWeb.RichText`), or nil"
+      "Check the harness again: `:checking`, `{:still_missing, workflow}`, `{:failed, message}` with `message` as rich text (`ApiaryWeb.RichText`), or nil"
 
   attr :notice, :string,
     default: nil,
@@ -143,7 +143,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   attr :needs_path, :string,
     default: "#work-item-needs",
-    doc: "where the block \"What Qory needs from you\" is (`needs_block/1`)"
+    doc: "where the block \"Your decision on <stage>\" is (`needs_block/1`)"
 
   attr :note_criteria, :list,
     default: [],
@@ -192,7 +192,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         {gettext("Started at %{stage}: %{why}", stage: @page.stage.name, why: started(@page))}
       </p>
       <p :if={@page.rounds && !@page.at_explore} id={"#{@id}-round"}>
-        {gettext("Round %{round} of %{rounds}",
+        {gettext("Review round %{round} of %{rounds}",
           round: Format.number(@page.round || 1),
           rounds: Format.number(@page.rounds)
         )}
@@ -475,16 +475,16 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           <p id={"#{@id}-check-result"} class="q-xp-err">
             {gettext("The harness still does not list %{workflow}.", workflow: workflow)}
           </p>
-          <.button id={"#{@id}-check-go"} type="submit">{gettext("Check again")}</.button>
+          <.button id={"#{@id}-check-go"} type="submit">{gettext("Check the harness again")}</.button>
         <% {:failed, message} -> %>
           <p id={"#{@id}-check-result"} class="q-xp-err"><.rich text={message} /></p>
-          <.button id={"#{@id}-check-go"} type="submit">{gettext("Try again")}</.button>
+          <.button id={"#{@id}-check-go"} type="submit">{gettext("Check the harness again")}</.button>
         <% :checking -> %>
           <.button id={"#{@id}-check-go"} type="submit" disabled>
             {gettext("Checking the harness…")}
           </.button>
         <% _none -> %>
-          <.button id={"#{@id}-check-go"} type="submit">{gettext("Check again")}</.button>
+          <.button id={"#{@id}-check-go"} type="submit">{gettext("Check the harness again")}</.button>
       <% end %>
     </form>
     """
@@ -1021,9 +1021,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :plain, :boolean, default: false
 
   # The escalation in the rail: one line, "Waits for you: N points", where the block is on
-  # another tab, which links to the block "What Qory needs from you" (`needs_block/1`),
-  # none for a paused stage, whose block has a pause line in place of points; the run it
-  # came from, and Accept as it is (only where `Workflow.accept?/2` is true: with a result,
+  # another tab, which links to the block "Your decision on <stage>" (`needs_block/1`),
+  # none for a paused stage, whose block has a pause line in place of points; and Accept
+  # as it is (only where `Workflow.accept?/2` is true: with a result,
   # with no required output missing where the accept takes the stage to its gate, and with
   # no switch) and Move back; where the page shows a switch (`page.switch`, one track a
   # button, "Switch to <track>"), the switches and Move back, with a line under Move back.
@@ -1033,7 +1033,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # sends its stage as `move_back`, as a switch sends its track. Close work item… is in
   # the header's More. The line follows `Workflow.move_back_target/2`: the stage picked
   # (`pick`), else the return's stage (`return_to`), else the nearest earlier stage. Their
-  # form has the note field and Run another round in the block, which name it in their
+  # form has the note field and Run <stage> again in the block, which name it in their
   # `form` attribute, so the note goes with every action. A change of the form
   # (`"stage_escalation_change"`) keeps the pick, the note and the ticks, which the block
   # renders again (`needs_block/1`).
@@ -1067,12 +1067,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         count={length(@escalation.points)}
         path={@needs_path}
       />
-      <p :if={@escalation.run} id={"#{@id}-run"} class="text-xs opacity-70">
-        {gettext("From attempt %{attempt} · %{workflow}",
-          attempt: Format.number(@escalation.run.number),
-          workflow: @escalation.run[:workflow_name] || ""
-        )}
-      </p>
       <form
         :if={@page.can_decide}
         novalidate
@@ -1083,7 +1077,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           [
             "flex flex-col gap-2",
             # A question of a process of one stage alone offers nothing here: the block's
-            # note and Run another round submit through the form, which shows nothing.
+            # note and Run <stage> again submit through the form, which shows nothing.
             (@switch == [] and @back == [] and !@escalation.accept) && "hidden"
           ]
         }
@@ -1180,8 +1174,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # whose card has no button; or
   # the run's verdict escalated, the run stopped, or a check failed (cause `escalate`,
   # `run_stopped` or `check_failed`), with no switch offered, not paused, and every point
-  # is `run_again` with no fix line. Then Run another round in the block "What Qory
-  # needs from you" is the page's one filled button, and the card's accept (Accept as it
+  # is `run_again` with no fix line. Then Run <stage> again in the block "Your decision
+  # on <stage>" is the page's one filled button, and the card's accept (Accept as it
   # is, or the entry's name) is a plain one, as Move back is. Elsewhere, as
   # where a round or return limit's fix line names the card's buttons, the card's accept
   # is the filled button.
@@ -1216,8 +1210,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   def card_filled?(_page, _asking), do: false
 
-  # block_filled?/1 is whether Run another round of the block "What Qory needs from
-  # you" (`needs_block/1`) is filled: for a reader who may decide, where the stage offers
+  # block_filled?/1 is whether Run <stage> again of the block "Your decision on <stage>"
+  # (`needs_block/1`) is filled: for a reader who may decide, where the stage offers
   # only another round.
   @doc false
   @spec block_filled?(map) :: boolean
@@ -1296,41 +1290,44 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   @spec switch_label(map) :: String.t()
   def switch_label(track), do: gettext("Switch to %{track}", track: track.name)
 
-  # What a switch runs: the stage it starts, with the run's outputs, then the stages after
-  # it that run on the track.
+  # What a switch runs: the stage it starts, with the note and what the escalated stage
+  # wrote; then the stages after it that run on the track. Approvals after the gate stop
+  # counting; no version is removed.
   defp switch_line(%{later: []} = track) do
     gettext(
-      "%{stage} runs for the first time, with your note and the run's outputs. The next run undoes this attempt.",
-      stage: track.first
+      "%{stage} starts with your note and what this stage wrote. Approvals after %{gate} no longer count. Nothing already written is removed.",
+      stage: track.first,
+      gate: track.gate
     )
   end
 
   defp switch_line(track) do
     ngettext(
-      "%{stage} runs for the first time, with your note and the run's outputs. The next run undoes this attempt, then %{later} runs on %{track}.",
-      "%{stage} runs for the first time, with your note and the run's outputs. The next run undoes this attempt, then %{later} run on %{track}.",
+      "%{stage} starts with your note and what this stage wrote, then %{later} runs on %{track}. Approvals after %{gate} no longer count. Nothing already written is removed.",
+      "%{stage} starts with your note and what this stage wrote, then %{later} run on %{track}. Approvals after %{gate} no longer count. Nothing already written is removed.",
       length(track.later),
       stage: track.first,
       later: words_list(track.later),
-      track: track.name
+      track: track.name,
+      gate: track.gate
     )
   end
 
-  ## What Qory needs from you
+  ## Your decision on the stage
 
   @doc """
-  The block "What Qory needs from you": the points of the stage's open escalation, one
+  The block "Your decision on <stage>": the points of the stage's open escalation, one
   numbered sentence each, those that name a question in the order of the questions'
   numbers (`by_question/1`). An `answer` point is followed by "Answer question N.", with
   "question N" linked to the question on the Questions tab; a `run_again` point by its fix
   line where it has one, and by nothing otherwise. While the stage is escalated, a reader
-  who may decide finds the note field and Run another round under the points; they belong
-  to the form of the escalation card in the rail (`stage_card/1`). Run another round is
+  who may decide finds the note field and Run <stage> again under the points; they belong
+  to the form of the escalation card in the rail (`stage_card/1`). Run <stage> again is
   the filled button where the run asks only for another round (`another_round_first?/1`).
   While the stage waits for answers, the answers run the next round, so the block has no
   form. An escalation whose run stopped on a fault in Qory (`paused`,
   `Apiary.Stages.StopCause.paused?/1`) shows one pause line in place of the points and the
-  run's outputs, and only Run another round under it: no note, no criteria.
+  run's outputs, and only Run <stage> again under it: no note, no criteria.
   """
   attr :id, :string, default: "work-item-needs"
   attr :page, :map, required: true, doc: "`ApiaryWeb.WorkItemLive.Workflow.page/2`"
@@ -1396,11 +1393,13 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     <section id={@id} class={["q-xp-frame q-xp-needs", @class]} aria-labelledby={"#{@id}-h"}>
       <div class="q-xp-frame-h">
         <.icon name="hero-flag-micro" class="q-xp-frame-i size-4" />
-        <h2 id={"#{@id}-h"} class="q-xp-frame-t">{gettext("What Qory needs from you")}</h2>
+        <h2 id={"#{@id}-h"} class="q-xp-frame-t">
+          {gettext("Your decision on %{stage}", stage: @page.stage.name)}
+        </h2>
       </div>
       <div class="q-xp-body q-xp-needs-body">
-        <%!-- Where a switch is offered, the outputs of the run come first, then the points,
-        then the note and Run another round. --%>
+        <%!-- Where a switch is offered, what the stage wrote comes first, then the points,
+        then the note and Run <stage> again. --%>
         <.live_component
           :if={
             (@switch != [] and not @paused and @scope) && @number && @page.escalation &&
@@ -1411,7 +1410,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           scope={@scope}
           number={@number}
           run_id={@page.escalation.run_id}
-          heading={gettext("The run's outputs")}
+          heading={gettext("What %{stage} wrote", stage: @page.stage.name)}
           skip={["verdict"]}
           class="q-xp-needs-outputs"
         />
@@ -1441,8 +1440,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     """
   end
 
-  # The note and Run another round of the block, which name the escalation card's form in
-  # their `form` attribute. Run another round is the filled button where the run asks only
+  # The note and Run <stage> again of the block, which name the escalation card's form in
+  # their `form` attribute. Run <stage> again is the filled button where the run asks only
   # for another round (`another_round_first?/1`), else a plain one. Where a switch is
   # offered, a line under the button says what it runs. A paused escalation (`paused`) has
   # the button alone.
@@ -1479,7 +1478,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         >
           {if @page.escalation[:chain],
             do: gettext("Continue"),
-            else: gettext("Run another round")}
+            else: gettext("Run %{stage} again", stage: @page.stage.name)}
         </.button>
       </div>
       <p
@@ -1488,8 +1487,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         class="text-xs opacity-70"
       >
         {gettext(
-          "%{entry} runs again with your note. Use it when the run changed more than the work item asks.",
-          entry: @entry
+          "%{stage} starts again with your note. Use it when the agent changed more than the work item asks.",
+          stage: @page.stage.name
         )}
       </p>
     </div>
@@ -1521,7 +1520,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # A point's sentence, escaped, then the sentence of its action. An `answer` point adds
   # "Answer question N.", with "question N" linked to its question; a `run_again` point
   # adds its fix line, escaped, where it has one: a run's or a stop cause's, and nothing
-  # otherwise, as Run another round is the button under the points. In a fix line, the
+  # otherwise, as Run <stage> again is the button under the points. In a fix line, the
   # words "the set-up step Harness" link to that step when `harness_path` is set
   # (`gap_line/1`); only a run stopped at that step sets it. In the sentence and the fix
   # line, the number of a run the line names, "run #15", links to that run's page where
@@ -1725,8 +1724,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   def stage_runs(assigns) do
     ~H"""
     <section id={@id} class="q-xp-sec" aria-labelledby={"#{@id}-h"}>
-      <h3 id={"#{@id}-h"}>{gettext("Runs")}</h3>
-      <p :if={@runs == []} id={"#{@id}-none"}>{gettext("No run yet.")}</p>
+      <h3 id={"#{@id}-h"}>{gettext("Attempts")}</h3>
+      <p :if={@runs == []} id={"#{@id}-none"}>{gettext("No attempt yet.")}</p>
       <ol :if={@runs != []} class="flex flex-col gap-1">
         <li :for={{run, i} <- Enum.with_index(@runs)} id={"#{@id}-#{i}"}>
           <.rich text={run_words(run)} />
@@ -1745,10 +1744,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   end
 
   defp run_words(run) do
-    rich_gettext("%{attempt} · %{workflow} · round %{round} · %{verdict}",
+    rich_gettext("%{attempt} · %{workflow} · %{round} · %{verdict}",
       attempt: WorkItemComponents.attempt_words(run),
       workflow: run[:workflow_name] || run.workflow || "",
-      round: Format.number(run.round || 1),
+      round: gettext("review round %{round}", round: Format.number(run.round || 1)),
       verdict: verdict_word(run, "text-info-soft-content")
     )
   end
@@ -1766,7 +1765,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
     [
       run.workflow && (run[:workflow_name] || run.workflow),
-      run.round && gettext("round %{round}", round: Format.number(run.round))
+      run.round && gettext("review round %{round}", round: Format.number(run.round))
     ]
     |> Kernel.++(verdict)
     |> Enum.reject(&(&1 in [nil, ""]))
@@ -1813,7 +1812,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   defp shows_words(:questions), do: gettext("questions")
   defp shows_words(:queued), do: gettext("queued")
   defp shows_words(:running), do: gettext("running")
-  defp shows_words(:no_verdict), do: gettext("ended without a verdict")
+  defp shows_words(:no_verdict), do: gettext("stopped without a result")
   defp shows_words(:paused), do: gettext("stopped")
   defp shows_words(:undone), do: undone_word()
 
@@ -1830,7 +1829,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   def stage_notes(assigns) do
     ~H"""
     <section :if={@notes != []} id={@id} class="q-xp-sec" aria-labelledby={"#{@id}-h"}>
-      <h3 id={"#{@id}-h"}>{gettext("Notes for the next run")}</h3>
+      <h3 id={"#{@id}-h"}>{gettext("Notes for the agent")}</h3>
       <ol class="flex flex-col gap-2">
         <li :for={{note, i} <- Enum.with_index(@notes)} id={"#{@id}-#{i}"}>
           <p class="text-xs opacity-70">

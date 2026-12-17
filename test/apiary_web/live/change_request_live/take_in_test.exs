@@ -504,7 +504,8 @@ defmodule ApiaryWeb.ChangeRequestLive.TakeInTest do
       submit(view)
 
       assert text(view, "#take-in-note") ==
-               "Forge sent a repository for this change request that is not valid, so it was not taken in."
+               "Ask an admin to check Forge in Organisation settings › Integrations. " <>
+                 "Forge sent a repository for this change request that is not valid, so it was not taken in."
 
       refute Repo.exists?(WorkItem)
     end

@@ -105,6 +105,10 @@
           "description": "Optional, default false; not allowed in a loop. When the run of this entry ends passed, the rest of the stage's sequence is passed over, and the stage goes on to its output checks and its gate.",
           "type": "boolean"
         },
+        "full_suite": {
+          "description": "Optional; also in a loop. Only false: the run of this entry runs no full test suite after its session, as for a workflow whose checks fail by design. Left out, the run follows its workspace type's rule.",
+          "const": false
+        },
         "access": {
           "description": "Lowers the access level the stack declares: read, or write-no-push, the level of a workflow that writes in its checkout and has no push credential. Left out, the run has the stack's level.",
           "enum": ["read", "write-no-push"]

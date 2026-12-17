@@ -82,7 +82,7 @@ defmodule Apiary.Stages.StoppedByTest do
         )
 
       cause =
-        "The agent did not start, because the machine could not pull the run's image. " <>
+        "The agent did not start, because the machine could not pull the image. " <>
           "Nothing in #{work_item.target_path} needs to change."
 
       assert StopCause.parts(dispatch_run, work_item) == {cause, nil}
@@ -90,8 +90,8 @@ defmodule Apiary.Stages.StoppedByTest do
       assert Apiary.Stages.Points.stopped(StopCause.parts(dispatch_run, work_item)) == [
                %{
                  "text" =>
-                   "The run stopped: the agent did not start, because the machine could not " <>
-                     "pull the run's image. Nothing in #{work_item.target_path} needs to change.",
+                   "The agent did not start, because the machine could not " <>
+                     "pull the image. Nothing in #{work_item.target_path} needs to change.",
                  "action" => "run_again"
                }
              ]
@@ -104,7 +104,7 @@ defmodule Apiary.Stages.StoppedByTest do
           stopped!(ctx, :instance, [{kind, "#{kind} 1", "failed"}], no_session())
 
         assert StopCause.parts(dispatch_run, work_item) ==
-                 {"The agent did not start on the run's machine. " <>
+                 {"The agent did not start on the machine. " <>
                     "Nothing in #{work_item.target_path} needs to change.", nil}
       end
     end
@@ -120,7 +120,7 @@ defmodule Apiary.Stages.StoppedByTest do
         )
 
       assert StopCause.parts(dispatch_run, work_item) ==
-               {"The agent did not start on the run's machine. " <>
+               {"The agent did not start on the machine. " <>
                   "Nothing in #{work_item.target_path} needs to change.", nil}
     end
 
@@ -130,7 +130,7 @@ defmodule Apiary.Stages.StoppedByTest do
         {_run, dispatch_run, work_item} =
           stopped!(ctx, :instance, [], %{state: "failed", exit_state: "failed", exit_reason: code})
 
-        assert {"The agent did not start, because the machine could not pull the run's image." <>
+        assert {"The agent did not start, because the machine could not pull the image." <>
                   _nothing, nil} = StopCause.parts(dispatch_run, work_item)
       end
     end
@@ -145,7 +145,7 @@ defmodule Apiary.Stages.StoppedByTest do
         )
 
       assert StopCause.parts(dispatch_run, work_item) ==
-               {"The agent did not start, because the machine could not pull the run's image.",
+               {"The agent did not start, because the machine could not pull the image.",
                 "An admin of #{ctx.scope.workspace.name} can see the cause on the page of run ##{run.number}."}
     end
 
@@ -154,7 +154,7 @@ defmodule Apiary.Stages.StoppedByTest do
         {_run, dispatch_run, work_item} = stopped!(ctx, :instance, steps, no_session())
 
         assert StopCause.parts(dispatch_run, work_item) ==
-                 {"The run ended without a result.", nil}
+                 {"The stage ended without a result.", nil}
       end
     end
   end
@@ -201,7 +201,7 @@ defmodule Apiary.Stages.StoppedByTest do
   end
 
   describe "a run whose machine stopped responding" do
-    @lost "The run stopped: it was lost, because its machine stopped responding."
+    @lost "The stage stopped: it was lost, because its machine stopped responding."
 
     test "its exit is lost with session_lost", ctx do
       {_run, dispatch_run, work_item} =
@@ -217,7 +217,7 @@ defmodule Apiary.Stages.StoppedByTest do
       assert [
                %{
                  "text" =>
-                   "The run stopped: it was lost, because its machine stopped responding." <> _
+                   "The stage stopped: it was lost, because its machine stopped responding." <> _
                }
              ] =
                Apiary.Stages.Points.stopped(StopCause.parts(dispatch_run, work_item))
@@ -236,7 +236,7 @@ defmodule Apiary.Stages.StoppedByTest do
       {_run, dispatch_run, work_item} = stopped!(ctx, :instance, [], %{state: "lost"}, :lost)
 
       assert StopCause.parts(dispatch_run, work_item) ==
-               {"Qory Apiary got no report from it and marked it lost.", nil}
+               {"The stage stopped reporting.", nil}
 
       # Its end not recorded at the gateway.
       {_run, dispatch_run, work_item} =
@@ -246,7 +246,8 @@ defmodule Apiary.Stages.StoppedByTest do
           exit_reason: "gateway_lost"
         })
 
-      assert StopCause.parts(dispatch_run, work_item) == {"The run ended without a result.", nil}
+      assert StopCause.parts(dispatch_run, work_item) ==
+               {"The stage ended without a result.", nil}
     end
   end
 
@@ -269,18 +270,17 @@ defmodule Apiary.Stages.StoppedByTest do
     test "a cause on our side: nothing in the target needs to change", ctx do
       for {code, cause} <- [
             {"push_credential_missing",
-             "the run's work could not be sent, because the run had no permission to send it."},
+             "The stage's work could not be sent, because the stage had no permission to send it."},
             {"push_not_recorded",
-             "the run sent its work to TARGET, but the sending was not recorded."},
-            {"run_documents_invalid", "the machine could not read the run's settings."},
-            {"machine_setup_invalid", "the machine was not set up for this run."}
+             "The stage sent its work to TARGET, but the sending was not recorded."},
+            {"run_documents_invalid", "The machine could not read the run's settings."},
+            {"machine_setup_invalid", "The machine was not set up for this run."}
           ] do
         {_run, dispatch_run, work_item} = ended!(ctx, :instance, code)
         t = work_item.target_path
 
         assert point(dispatch_run, work_item) ==
-                 {"The run stopped: " <>
-                    String.replace(cause, "TARGET", t) <>
+                 {String.replace(cause, "TARGET", t) <>
                     " Nothing in #{t} needs to change.", nil},
                code
       end
@@ -290,27 +290,26 @@ defmodule Apiary.Stages.StoppedByTest do
       {run, dispatch_run, work_item} = ended!(ctx, :workspace, "machine_setup_invalid")
 
       assert point(dispatch_run, work_item) ==
-               {"The run stopped: the machine was not set up for this run.",
+               {"The machine was not set up for this run.",
                 "An admin of #{ctx.scope.workspace.name} can see the cause on the page of run ##{run.number}."}
     end
 
     test "a cause whose side the code does not say, and the agent's: another round", ctx do
       for {code, cause} <- [
-            {"target_fetch_failed", "the machine could not fetch TARGET."},
-            {"forge_unreachable", "the machine could not reach TARGET."},
-            {"repository_check_failed", "a git step on TARGET failed on the machine."},
+            {"target_fetch_failed", "The machine could not fetch TARGET."},
+            {"forge_unreachable", "The machine could not reach TARGET."},
+            {"repository_check_failed", "A git step on TARGET failed on the machine."},
             {"push_scope_refused",
-             "the agent changed files that this step may not change, for example a file outside its plan, so the run's work was not sent."},
+             "The agent changed files that this step may not change, for example a file outside its plan, so the run's work was not sent."},
             {"push_key_found",
-             "the run's work contains the value of a secret, or is too large to check, so none of it was sent."},
+             "The stage's work contains the value of a secret, or is too large to check, so none of it was sent."},
             {"history_rewritten",
-             "the agent rewrote commits that the run started from, so nothing was pushed."}
+             "The agent rewrote commits that the run started from, so nothing was pushed."}
           ] do
         {_run, dispatch_run, work_item} = ended!(ctx, :instance, code)
 
         assert point(dispatch_run, work_item) ==
-                 {"The run stopped: " <> String.replace(cause, "TARGET", work_item.target_path),
-                  nil},
+                 {String.replace(cause, "TARGET", work_item.target_path), nil},
                code
       end
     end
@@ -320,22 +319,22 @@ defmodule Apiary.Stages.StoppedByTest do
       t = work_item.target_path
 
       assert point(dispatch_run, work_item) ==
-               {"The run stopped: the branch of this work item in #{t} changed or was deleted during the run, so nothing was pushed.",
-                "Push nothing to branches named qory/… yourself, then run another round."}
+               {"The branch of this work item in #{t} has commits that Qory Apiary has no record of, so nothing was pushed.",
+                "Set the branch back to the commit that the push step shows, then run Explore again."}
 
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_refused")
       t = work_item.target_path
 
       assert point(dispatch_run, work_item) ==
-               {"The run stopped: #{t} did not allow the push.",
-                "Check that the integration for #{t} may push to branches named qory/…, for example that no branch rule protects them, then run another round."}
+               {"#{t} did not allow the push.",
+                "Check that the integration for #{t} may push to branches named qory/…, for example that no branch rule protects them, then run Explore again."}
     end
 
     test "a harness that stopped the run: the workspace's, or the one built in", ctx do
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "harness_invalid")
 
       assert point(dispatch_run, work_item) ==
-               {"The run stopped: a problem in the harness.", nil}
+               {"The stage stopped: a problem in the harness.", nil}
 
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "harness_invalid")
 
@@ -346,7 +345,7 @@ defmodule Apiary.Stages.StoppedByTest do
         )
 
       assert point(dispatch_run, work_item) ==
-               {"The run stopped: a problem in the harness. " <>
+               {"The stage stopped: a problem in the harness. " <>
                   "Nothing in #{work_item.target_path} needs to change.", nil}
 
       # The Qory harness of the workspace's type, which a walk takes where the workspace
@@ -359,7 +358,7 @@ defmodule Apiary.Stages.StoppedByTest do
           set: [origin: :setting, stack_id: nil, document: %{"extends" => %{"stack" => "core"}}]
         )
 
-      assert {"The run stopped: a problem in the harness." <> _nothing, nil} =
+      assert {"The stage stopped: a problem in the harness." <> _nothing, nil} =
                point(dispatch_run, work_item)
     end
 
@@ -528,24 +527,25 @@ defmodule Apiary.Stages.StoppedByTest do
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_refused")
       work_item = %{work_item | target_path: nil}
 
-      assert StopCause.parts(dispatch_run, work_item) == {"The run ended without a result.", nil}
+      assert StopCause.parts(dispatch_run, work_item) ==
+               {"The stage ended without a result.", nil}
 
       # One that names no target says its cause.
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_key_found")
 
-      assert {"The run's work contains the value of a secret" <> _rest, nil} =
+      assert {"The stage's work contains the value of a secret" <> _rest, nil} =
                StopCause.parts(dispatch_run, %{work_item | target_path: nil})
     end
 
     test "the words of every code: the source's, with no software word", _ctx do
-      facts = %{target: "acme/shop", workspace: "Shop", run: "#19"}
+      facts = %{target: "acme/shop", workspace: "Shop", run: "#19", stage: "Build"}
 
       Gettext.with_locale(ApiaryWeb.Gettext, "en", fn ->
         assert %{cause: "acme/shop did not allow the run's work.", fix: fix} =
                  StopCause.end_code_words("push_refused", nil, facts)
 
         assert fix ==
-                 "Check that the connection for acme/shop may change it, for example that no rule in acme/shop blocks the change, then run another round."
+                 "Check that the connection for acme/shop may change it, for example that no rule in acme/shop blocks the change, then run Build again."
 
         assert %{cause: "A step on the files of acme/shop failed on the machine."} =
                  StopCause.end_code_words("repository_check_failed", nil, facts)

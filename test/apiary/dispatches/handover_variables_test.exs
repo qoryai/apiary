@@ -130,7 +130,7 @@ defmodule Apiary.Dispatches.HandoverVariablesTest do
 
     assert StopCause.text(run, work_item) ==
              line <>
-               "\nOwners and admins of #{ctx.scope.workspace.name} remove variables on the Variables page of the workspace or its organisation, then start the run again."
+               "\nOwners and admins of #{ctx.scope.workspace.name} remove variables on the Variables page of the workspace or its organisation, then run Explore again."
   end
 
   defp off!(feature),
@@ -334,7 +334,7 @@ defmodule Apiary.Dispatches.HandoverVariablesTest do
         ctx,
         queued,
         "names_127",
-        "The run did not start: it has 127 variables, and a run takes at most 126."
+        "The stage did not start: it has 127 variables, and a stage takes at most 126."
       )
 
       assert Apiary.Dispatches.Slots.held(ctx.pool.id) == 0
@@ -414,7 +414,7 @@ defmodule Apiary.Dispatches.HandoverVariablesTest do
         ctx,
         over,
         "bytes_65537",
-        "The run did not start: its variables take 65 KiB, and a run takes at most 64 KiB."
+        "The stage did not start: its variables take 65 KiB, and a stage takes at most 64 KiB."
       )
 
       assert log =~ "bytes=65537"

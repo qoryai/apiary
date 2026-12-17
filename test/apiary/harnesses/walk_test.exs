@@ -1054,6 +1054,36 @@ defmodule Apiary.Harnesses.WalkTest do
       assert levels == %{}
     end
 
+    # A stack's `workflows` where one workflow sets a tier, one a tier that is not one, and
+    # one none.
+    @tier_table "  verify-implementation: {tier: balanced}\n  review: {tier: fast}\n" <>
+                  "  explore: {access: write}\n"
+
+    test "records the tier of each workflow of the base's stack that sets one", ctx do
+      setting(ctx.scope, @setting)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring(@tier_table)
+      )
+
+      assert {:ok, %{origin: :setting, workflow_tiers: tiers}} = Walk.run(ctx.input)
+      assert tiers == %{"verify-implementation" => "balanced"}
+    end
+
+    test "records the tier of each workflow of a setting without extends that sets one", ctx do
+      setting(
+        ctx.scope,
+        "modules:\n  - source: {git: \"#{@harness}\", ref: v1, module: web}\n" <>
+          "workflows:\n  verify-implementation: {tier: balanced}\n  explore: {access: write}\n"
+      )
+
+      serve([ctx.run], covered: covering(ctx), files: @base_files)
+
+      assert {:ok, %{origin: :setting, workflow_tiers: tiers}} = Walk.run(ctx.input)
+      assert tiers == %{"verify-implementation" => "balanced"}
+    end
+
     # A stack's `workflows` where one workflow sets `judges: false`, one `judges: true`, and
     # two set no `judges`.
     @judging_table "  explore: {access: write}\n  verify: {access: write-no-push, judges: false}\n" <>
@@ -2795,6 +2825,23 @@ defmodule Apiary.Harnesses.WalkTest do
       assert levels == %{"implement-changes" => :write, "review-changes" => :read}
     end
 
+    test "stores the tier of each workflow of the base's stack that sets one", ctx do
+      setting(ctx.scope, @setting)
+      run = queued(ctx)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring("  verify-implementation: {tier: balanced}\n  review-changes: {}\n")
+      )
+
+      assert :ok = job(run)
+
+      assert %RunHarness{state: :resolved, workflow_tiers: tiers} =
+               Repo.get_by!(RunHarness, dispatch_run_id: run.id)
+
+      assert tiers == %{"verify-implementation" => "balanced"}
+    end
+
     test "stores the workflows that do not judge; a later stack does not change the row", ctx do
       setting(ctx.scope, @setting)
       run = queued(ctx)
@@ -3239,7 +3286,7 @@ defmodule Apiary.Harnesses.WalkTest do
 
       assert point == %{
                "text" =>
-                 "The run stopped: #{@tools} is not public, or does not exist, and no connection of #{org} reaches it.",
+                 "#{@tools} is not public, or does not exist, and no connection of #{org} reaches it.",
                "action" => "run_again",
                "fix" =>
                  "Owners and admins of #{org} connect an integration that covers #{@tools} in Organisation settings › Integrations."

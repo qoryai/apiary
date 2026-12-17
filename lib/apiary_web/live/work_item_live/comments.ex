@@ -1,7 +1,7 @@
 defmodule ApiaryWeb.WorkItemLive.Comments do
   # People's comments on the work item page's Thread (`ApiaryWeb.WorkItemLive.Show`): the
   # composer, a comment's More and its delete question, and what the page keeps for them;
-  # and a comment from outside, with Run another round under it (`outside_line/1`), whose
+  # and a comment from outside, with Run <stage> again under it (`outside_line/1`), whose
   # click Show handles. Show calls it; it reads and writes through `Apiary.WorkItems`
   # alone.
   #
@@ -236,6 +236,7 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
 
   attr :scope, :any, default: nil, doc: "the page's scope, for a comment's change request"
   attr :seen, :string, default: nil, doc: "the id of the stage the page shows"
+  attr :stage, :string, required: true, doc: "the name of that stage, for Run <stage> again"
   attr :number, :integer, required: true, doc: "the work item's number"
   attr :run_path, :any, required: true, doc: "a function of a run's number to its path, or nil"
 
@@ -315,7 +316,7 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
             phx-value-fact={@comment.id}
             phx-value-seen={@seen}
           >
-            {gettext("Run another round")}
+            {gettext("Run %{stage} again", stage: @stage)}
           </.button>
           <p id={"#{@id}-line"}><.rich text={@line} /></p>
         </div>
@@ -411,27 +412,29 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
   defp named_foot(%{open: true, text: text, id: id, change: change}, assigns) do
     if String.trim(text || "") == "",
       do: {nil, nil},
-      else: {offer_start(assigns.named_offers[id], change), nil}
+      else: {offer_start(assigns.named_offers[id], change, assigns.stage), nil}
   end
 
   defp named_foot(_comment, _assigns), do: {nil, nil}
 
-  defp offer_start({:ok, _workflow}, change),
+  defp offer_start({:ok, _workflow}, change, _stage),
     do: {:button, ChangeRequestComponents.ref(change.line.ref, change.noun)}
 
-  defp offer_start({:error, :change_request_unwritable}, change) do
+  defp offer_start({:error, :change_request_unwritable}, change, _stage) do
     {:line,
      gettext("Qory can't change this %{noun}.",
        noun: SourceComponents.change_request(change.noun)
      )}
   end
 
-  defp offer_start({:error, :waits_for_person}, _change),
-    do: {:line, gettext("You can run another round when the questions are answered.")}
+  defp offer_start({:error, :waits_for_person}, _change, stage),
+    do:
+      {:line,
+       gettext("You can run %{stage} again when the questions are answered.", stage: stage)}
 
   # An escalation that is open, a work item in no stage or ended, and no entry for the
   # run: no Start a run (`Apiary.Stages.named_round/4` refuses it too).
-  defp offer_start(_none, _change), do: nil
+  defp offer_start(_none, _change, _stage), do: nil
 
   defp member(%{acted_by_id: by}, assigns) do
     person = assigns.person.(by)
@@ -465,11 +468,14 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
     end
   end
 
-  # The line under the comment, and Run another round: `:on`, `:off`, or nil for none.
-  defp foot(%{went: went, acted_by_id: by}, assigns) when not is_nil(went) do
+  # The line under the comment, and Run <stage> again: `:on`, `:off`, or nil for none.
+  # The line of an act names the stage that the run it went to ran in, else the current
+  # stage.
+  defp foot(%{went: went, acted_by_id: by} = comment, assigns) when not is_nil(went) do
     person = assigns.person.(by)
     who = if person[:you], do: gettext("You"), else: {:bdi, person.name}
-    {went_line(went, who, assigns), nil}
+    stage = Map.get(comment, :went_stage) || assigns.stage
+    {went_line(went, who, %{assigns | stage: stage}), nil}
   end
 
   defp foot(%{open: true, text: text, change: nil}, %{offer: offer} = assigns)
@@ -479,27 +485,33 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
 
   defp foot(_comment, _assigns), do: {nil, nil}
 
-  defp offer_foot({:ok, nil}, _assigns) do
+  defp offer_foot({:ok, nil}, assigns) do
     {gettext(
-       "Nothing runs for this comment until a member clicks Run another round. That works like Request changes, with this comment as the note."
+       "Nothing runs for this comment until a member clicks Run %{stage} again. That works like Request changes, with this comment as the note.",
+       stage: assigns.stage
      ), :on}
   end
 
   defp offer_foot({:ok, workflow}, assigns) do
     {gettext(
-       "Nothing runs for this comment until a member clicks Run another round. Then %{workflow} reads the comment.",
+       "Nothing runs for this comment until a member clicks Run %{stage} again. Then %{workflow} reads the comment.",
+       stage: assigns.stage,
        workflow: Map.get(assigns.workflow_names, workflow, workflow)
      ), :on}
   end
 
   defp offer_foot({:error, {:run_active, number}}, assigns) do
-    {rich_gettext("You can run another round when Run %{run} ends.",
+    {rich_gettext("You can run %{stage} again when Run %{run} ends.",
+       stage: assigns.stage,
        run: run(number, assigns.run_path)
      ), :off}
   end
 
-  defp offer_foot({:error, :waits_for_person}, _assigns),
-    do: {gettext("You can run another round when the questions are answered."), :off}
+  defp offer_foot({:error, :waits_for_person}, assigns),
+    do:
+      {gettext("You can run %{stage} again when the questions are answered.",
+         stage: assigns.stage
+       ), :off}
 
   # A stage that is not at its gate, nor done, with no run going on, an ended work item,
   # and one in no stage: the act is not offered (`Apiary.Stages.comment_round/4` refuses
@@ -508,8 +520,9 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
 
   defp went_line({:session, number, workflow}, who, assigns) do
     rich_gettext(
-      "%{person} clicked Run another round. %{workflow} reads this comment in Run %{run} after its current session.",
+      "%{person} clicked Run %{stage} again. %{workflow} reads this comment in Run %{run} after its current session.",
       person: who,
+      stage: assigns.stage,
       workflow: workflow && Map.get(assigns.workflow_names, workflow, workflow),
       run: run(number, assigns.run_path)
     )
@@ -517,17 +530,19 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
 
   defp went_line({:run, number, workflow}, who, assigns) do
     rich_gettext(
-      "%{person} clicked Run another round. %{workflow} reads this comment in Run %{run}.",
+      "%{person} clicked Run %{stage} again. %{workflow} reads this comment in Run %{run}.",
       person: who,
+      stage: assigns.stage,
       workflow: workflow && Map.get(assigns.workflow_names, workflow, workflow),
       run: run(number, assigns.run_path)
     )
   end
 
-  defp went_line(:stage, who, _assigns) do
+  defp went_line(:stage, who, assigns) do
     rich_gettext(
-      "%{person} clicked Run another round. This comment went to the work item like a Request changes note.",
-      person: who
+      "%{person} clicked Run %{stage} again. This comment went to the work item like a Request changes note.",
+      person: who,
+      stage: assigns.stage
     )
   end
 

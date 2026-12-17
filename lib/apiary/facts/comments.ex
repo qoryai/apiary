@@ -407,6 +407,7 @@ defmodule Apiary.Facts.Comments do
         acted_by_id: if(here?, do: fact.acted_by_id),
         acted_at: if(here?, do: fact.acted_at),
         went: if(here?, do: went(work_item, fact)),
+        went_stage: if(here?, do: went_stage(work_item, fact)),
         change: nil,
         named: nil
       }
@@ -446,6 +447,7 @@ defmodule Apiary.Facts.Comments do
         acted_by_id: named && fact.acted_by_id,
         acted_at: named && fact.acted_at,
         went: nil,
+        went_stage: nil,
         here: fact.acted_work_item_id == work_item.id,
         change: %{
           row: row,
@@ -568,6 +570,59 @@ defmodule Apiary.Facts.Comments do
         {:run, number(run), run.workflow}
     end
   end
+
+  @doc """
+  The name of the stage of `work_item` at the member's act on the comment `fact`: the stage
+  the run kept on the comment ran in (`went_to/2`), or, for an act that worked like Request
+  changes and kept no run, the stage of the act's trail entry `another_round`
+  (`Apiary.Stages.comment_round/4`). nil where neither is kept, or where the process
+  version has no such stage.
+  """
+  @spec went_stage(WorkItem.t(), Fact.t()) :: String.t() | nil
+  def went_stage(%WorkItem{} = work_item, %Fact{acted_dispatch_run_id: nil, id: fact_id}) do
+    with stage_id when is_binary(stage_id) <- trail_stage_id(work_item, fact_id),
+         %{} = document <- run_document(nil, work_item),
+         %{"name" => name} when is_binary(name) and name != "" <-
+           Apiary.Processes.stage(document, stage_id) do
+      name
+    else
+      _none -> nil
+    end
+  end
+
+  def went_stage(%WorkItem{} = work_item, %Fact{acted_dispatch_run_id: run_id}) do
+    with id when is_binary(id) <- run_id,
+         %DispatchRun{} = run <- Repo.get(DispatchRun, id),
+         stage_id when is_binary(stage_id) <- Apiary.Stages.run_stage_id(run, work_item),
+         %{} = document <- run_document(run, work_item),
+         %{"name" => name} when is_binary(name) and name != "" <-
+           Apiary.Processes.stage(document, stage_id) do
+      name
+    else
+      _none -> nil
+    end
+  end
+
+  # The stage of the trail entry `another_round` that the act on the comment `fact_id` of
+  # `work_item` wrote; nil for none.
+  defp trail_stage_id(%WorkItem{id: id}, fact_id) do
+    Repo.one(
+      from e in Apiary.Audit.Entry,
+        where:
+          e.subject_id == ^id and e.action == "gate.approve" and
+            fragment("?->>'change'", e.details) == "another_round" and
+            fragment("?->>'fact_id'", e.details) == ^fact_id,
+        order_by: [desc: e.inserted_at],
+        limit: 1,
+        select: fragment("?->>'stage_id'", e.details)
+    )
+  end
+
+  # The document of the process version `run` started under, else the work item's.
+  defp run_document(%DispatchRun{process_version_id: id}, _work_item) when is_binary(id),
+    do: Repo.one(from v in Apiary.Processes.Version, where: v.id == ^id, select: v.document)
+
+  defp run_document(_run, work_item), do: Apiary.Processes.version_for(work_item).document
 
   @doc """
   Keeps on the comment `fact` the run its note went to at a member's act: the run of the

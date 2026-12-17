@@ -323,12 +323,12 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert count(html, ".q-wi-icon-line .q-wi-play.hero-play-circle") == 1
 
       assert text(html, ".q-wi-icon-line") ==
-               "When the run starts, Explore reads the ticket and writes a proposal."
+               "When Explore starts, it reads the ticket and writes a proposal."
 
       assert text(html, "#work-item-step-undo-line") ==
-               "You took this in just now. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket, and your comment stays."
+               "You took this in just now. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the ticket, and your comment stays."
 
-      assert text(html, "#work-item-step-undo button") == "Undo"
+      assert text(html, "#work-item-step-undo button") == "Undo take in"
       assert attr(html, "#work-item-step-undo button", "phx-click") == ["undo"]
       assert attr(html, "#work-item-step-undo button", "phx-value-number") == ["341"]
     end
@@ -337,15 +337,15 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       html = card(queued(@priya, ago(20 * 60)) |> Map.put(:taken_in_comment, true))
 
       assert text(html, "#work-item-step-undo-line") ==
-               "Priya took this in 20 minutes ago. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket, and the comment by Priya stays."
+               "Priya took this in 20 minutes ago. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the ticket, and the comment by Priya stays."
     end
 
     test "taken in without a comment: no comment in the Undo line, by the reader or another member" do
       for {by, line} <- [
             {@dana,
-             "You took this in just now. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket."},
+             "You took this in just now. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the ticket."},
             {@priya,
-             "Priya took this in just now. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket."}
+             "Priya took this in just now. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the ticket."}
           ] do
         for comment <- [false, nil] do
           html = card(queued(by, ago(5)) |> Map.put(:taken_in_comment, comment))
@@ -358,19 +358,19 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       html = card(queued(@dana, ago(20 * 60)), uninstalled: true)
 
       assert text(html, ".q-wi-icon-line") ==
-               "When the run starts, Explore reads the ticket and writes a proposal."
+               "When Explore starts, it reads the ticket and writes a proposal."
 
       assert text(html, "#work-item-step-undo-line") ==
-               "You took this in 20 minutes ago. Until a run starts, you can undo the take in. GitHub is no longer connected, so the label and the comment that Qory Apiary added stay on the ticket."
+               "You took this in 20 minutes ago. Until Explore starts, you can undo the take in. GitHub is no longer connected, so the label and the comment that Qory Apiary added stay on the ticket."
     end
 
     test "after the uninstall, another's take in: who and when, nothing changes, and Undo" do
       html = card(queued(@priya, ago(20 * 60)), uninstalled: true)
 
       assert text(html, "#work-item-step-undo-line") ==
-               "Priya took this in 20 minutes ago. Until a run starts, you can undo the take in. GitHub is no longer connected, so the label and the comment that Qory Apiary added stay on the ticket."
+               "Priya took this in 20 minutes ago. Until Explore starts, you can undo the take in. GitHub is no longer connected, so the label and the comment that Qory Apiary added stay on the ticket."
 
-      assert text(html, "#work-item-step-undo button") == "Undo"
+      assert text(html, "#work-item-step-undo button") == "Undo take in"
     end
 
     test "without the right to undo: who and when, no sentence on undoing, and no Undo" do
@@ -391,7 +391,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
 
     test "Undo follows the right to undo, apart from the right to confirm" do
       html = card(queued(@dana, ago(5)), can_act: false)
-      assert text(html, "#work-item-step-undo button") == "Undo"
+      assert text(html, "#work-item-step-undo button") == "Undo take in"
     end
   end
 
@@ -467,7 +467,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert count(html, ".q-wi-step-ask") == 1
 
       assert text(html, "#work-item-step-line") ==
-               "Approve the proposal, or add a comment and run another round."
+               "Approve the proposal, or add a comment and click Ask for a new proposal."
 
       refute html =~ "Mock-up"
       assert count(html, ".q-wi-play") == 0
@@ -513,7 +513,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
         )
 
       assert text(acts, "#work-item-step-line") ==
-               "Approve the proposal, or add a comment and run another round."
+               "Approve the proposal, or add a comment and click Ask for a new proposal."
 
       assert count(acts, "#work-item-step-explore") == 1
     end
@@ -555,7 +555,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
 
       assert attr(html, "#work-item-step-go", "disabled") == [""]
       assert attr(html, "#work-item-step-go", "aria-describedby") == ["work-item-step-hint"]
-      assert text(html, "#work-item-step-hint") == "Run another round to apply your change."
+      assert text(html, "#work-item-step-hint") == "Ask for a new proposal to apply your change."
       assert count(html, "#work-item-step-unread") == 0
     end
 
@@ -563,7 +563,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       html = card(work_item(), picks_track: true, pick_first: true)
 
       assert text(html, "#work-item-step-line") ==
-               "Pick a track and approve the proposal, or add a comment and run another round."
+               "Pick a track and approve the proposal, or add a comment and click Ask for a new proposal."
 
       assert attr(html, "#work-item-step-go", "disabled") == [""]
       assert attr(html, "#work-item-step-go", "aria-describedby") == ["work-item-step-line"]
@@ -621,10 +621,10 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
     end
 
     test "why the last Approve was not made, under it" do
-      html = card(work_item(), error: "Click Run another round. 1 blocking finding is open.")
+      html = card(work_item(), error: "Click Run Build again. 1 blocking finding is open.")
 
       assert text(html, "#work-item-step-error") ==
-               "Click Run another round. 1 blocking finding is open."
+               "Click Run Build again. 1 blocking finding is open."
 
       assert attr(html, "#work-item-step-error", "role") == ["alert"]
     end
@@ -753,7 +753,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       html = ended(:undone, @dana, ago(5))
 
       assert text(html, "#work-item-ended-line") ==
-               "You undid the take in just now, before a run started."
+               "You undid the take in just now, before Explore started."
 
       assert words(html) =~
                "Qory Apiary removed its label from the ticket and left its comment. To bring the work item back, use Take in again."
@@ -765,7 +765,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       html = ended(:undone, @priya, ago(5))
 
       assert text(html, "#work-item-ended-line") ==
-               "Priya undid the take in just now, before a run started."
+               "Priya undid the take in just now, before Explore started."
 
       assert words(html) =~
                "Qory Apiary removed its label from the ticket and left its comment. To bring the work item back, use Take in again."
@@ -777,7 +777,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       for {status, by, line} <- [
             {:closed, %{name: "Mirek", email: "mirek@example.com", you: false},
              "Mirek closed this work item on 12 Oct."},
-            {:undone, @dana, "You undid the take in 5 days ago, before a run started."},
+            {:undone, @dana, "You undid the take in 5 days ago, before Explore started."},
             {:undone, @priya, "Priya undid the take in"}
           ] do
         html = ended(status, by, ~U[2026-10-12 10:07:00Z], uninstalled: true)
@@ -792,7 +792,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       for {status, by, line} <- [
             {:closed, %{name: "Mirek", email: "mirek@example.com", you: false},
              "Mirek closed this work item on 12 Oct."},
-            {:undone, @dana, "You undid the take in 5 days ago, before a run started."}
+            {:undone, @dana, "You undid the take in 5 days ago, before Explore started."}
           ] do
         html =
           ended(status, by, ~U[2026-10-12 10:07:00Z],
@@ -839,7 +839,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert text(html, "h2") == "Details"
 
       assert texts(html, "dt") ==
-               ["Owner", "Ticket", "Collection", "Taken in", "Runs"]
+               ["Owner", "Ticket", "Collection", "Taken in", "Attempts"]
 
       assert text(html, "#work-item-details-owner .sr-only") == "dana@example.com (you)"
       assert text(html, "#work-item-details-owner abbr span[aria-hidden]") == "D"
@@ -857,7 +857,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert text(html, "#work-item-details-taken-in") == "14 Oct, by Lea"
       assert count(html, "#work-item-details-instruction") == 0
       refute html =~ "Check the rounding in the basket"
-      assert text(html, "#work-item-details-runs") == "Attempt 1 (Run 14) · 1 run, ended"
+      assert text(html, "#work-item-details-runs") == "1 attempt · latest Attempt 1, ended"
       assert attr(html, "#work-item-details-runs a", "href") == ["/8wonders/main/runs/14"]
     end
 
@@ -881,7 +881,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       html = details(work_item(), change_requests: groups)
 
       assert texts(html, "dt") ==
-               ["Owner", "Ticket", "Change requests", "Collection", "Taken in", "Runs"]
+               ["Owner", "Ticket", "Change requests", "Collection", "Taken in", "Attempts"]
 
       assert text(html, "#work-item-details-change-requests .q-cr-place") == "example/shop"
       assert text(html, "#work-item-details-change-requests a bdi") == "#31"
@@ -913,7 +913,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
                "Ppriya@example.com owns it · G #1204"
 
       assert text(html, "#work-item-details-taken-in") == "14 Oct, by you"
-      assert text(html, "#work-item-details-runs") == "Attempt 2 · 2 runs, 1 running"
+      assert text(html, "#work-item-details-runs") == "2 attempts · latest Attempt 2, 1 running"
     end
 
     test "Taken in and the end row are one line: the time and the words after it in one element" do
@@ -1185,10 +1185,10 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert text(event(kind: :closed, actor: @dana), "p") =~ "You closed this work item"
 
       assert text(event(kind: :undone, actor: @dana), "p") =~
-               "You undid the take in, before a run started"
+               "You undid the take in, before Explore started"
 
       assert text(event(kind: :undone, actor: @priya), "p") =~
-               "Priya undid the take in, before a run started"
+               "Priya undid the take in, before Explore started"
     end
   end
 
@@ -1497,10 +1497,10 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       html = card(queued(@dana, ago(5)) |> Map.put(:taken_in_comment, true), item_noun: @bug)
 
       assert text(html, ".q-wi-icon-line") ==
-               "When the run starts, Explore reads the bug and writes a proposal."
+               "When Explore starts, it reads the bug and writes a proposal."
 
       assert text(html, "#work-item-step-undo-line") ==
-               "You took this in just now. Until a run starts, you can undo the take in: Qory Apiary removes its label from the bug, and your comment stays."
+               "You took this in just now. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the bug, and your comment stays."
     end
 
     test "the notices, the close question and the end notice" do
@@ -1532,14 +1532,14 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       html = details(w, collection_noun: %{one: "project", other: "projects"})
 
       assert texts(html, "dt") ==
-               ["Owner", "Ticket", "Project", "Taken in", "Runs"]
+               ["Owner", "Ticket", "Project", "Taken in", "Attempts"]
 
       assert text(html, "#work-item-details-repository") == "Shop board"
     end
 
     test "Details and the first tab name it by the word, its first letter in upper case" do
       assert texts(details(work_item(), item_noun: @bug), "dt") ==
-               ["Owner", "Bug", "Collection", "Taken in", "Runs"]
+               ["Owner", "Bug", "Collection", "Taken in", "Attempts"]
 
       tabs =
         render_component(&WorkItemComponents.work_item_tabs/1,

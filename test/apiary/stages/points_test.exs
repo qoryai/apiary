@@ -44,72 +44,91 @@ defmodule Apiary.Stages.PointsTest do
   end
 
   test "a round limit is one point with the rounds that ran" do
-    assert Points.round_limit(3, 3) == [
-             %{"text" => "3 of 3 rounds ran.", "action" => "run_again"}
+    assert Points.round_limit(3, 3, [], "Build") == [
+             %{"text" => "The agent used 3 of 3 review rounds.", "action" => "run_again"}
            ]
   end
 
   test "a round limit of one round says round" do
-    assert Points.round_limit(1, 1) == [
-             %{"text" => "1 of 1 round ran.", "action" => "run_again"}
+    assert Points.round_limit(1, 1, [], "Build") == [
+             %{"text" => "The agent used 1 of 1 review round.", "action" => "run_again"}
            ]
   end
 
   test "past the limit, a round limit's point has the rounds that ran and no limit" do
-    assert Points.round_limit(4, 3) == [%{"text" => "4 rounds ran.", "action" => "run_again"}]
-    assert Points.round_limit(2, 1) == [%{"text" => "2 rounds ran.", "action" => "run_again"}]
+    assert Points.round_limit(4, 3, [], "Build") == [
+             %{"text" => "The agent used 4 review rounds.", "action" => "run_again"}
+           ]
 
-    assert [%{"text" => "4 rounds ran, and 2 review findings are still open. A. B."}] =
-             Points.round_limit(4, 3, ["A.", "B."])
+    assert Points.round_limit(2, 1, [], "Build") == [
+             %{"text" => "The agent used 2 review rounds.", "action" => "run_again"}
+           ]
 
-    assert [%{"text" => "2 rounds ran, and 1 review finding is still open. A.", "fix" => fix}] =
-             Points.round_limit(2, 1, ["A."])
+    assert [
+             %{
+               "text" =>
+                 "The agent used 4 review rounds, and 2 review findings are still open. A. B."
+             }
+           ] =
+             Points.round_limit(4, 3, ["A.", "B."], "Build")
 
-    assert fix == "Read the open finding, then pick Accept as it is or Run another round."
+    assert [
+             %{
+               "text" => "The agent used 2 review rounds, and 1 review finding is still open. A.",
+               "fix" => fix
+             }
+           ] =
+             Points.round_limit(2, 1, ["A."], "Build")
+
+    assert fix == "Read the open finding, then pick Accept as it is or Run Build again."
 
     # At the limit the sentence has it.
-    assert [%{"text" => "3 of 3 rounds ran, and 1 review finding is still open. A."}] =
-             Points.round_limit(3, 3, ["A."])
+    assert [
+             %{
+               "text" =>
+                 "The agent used 3 of 3 review rounds, and 1 review finding is still open. A."
+             }
+           ] =
+             Points.round_limit(3, 3, ["A."], "Build")
   end
 
   test "a round limit's point has its fix without Accept as it is" do
     assert [
              %{
-               "fix" =>
-                 "Read the 2 open findings, then pick Accept as it is or Run another round.",
+               "fix" => "Read the 2 open findings, then pick Accept as it is or Run Build again.",
                "without_accept" => %{
-                 "fix" => "Read the 2 open findings, then pick Run another round."
+                 "fix" => "Read the 2 open findings, then pick Run Build again."
                }
              }
-           ] = Points.round_limit(3, 3, ["A.", "B."])
+           ] = Points.round_limit(3, 3, ["A.", "B."], "Build")
 
     assert [
              %{
                "without_accept" => %{
-                 "fix" => "Read the open finding, then pick Run another round."
+                 "fix" => "Read the open finding, then pick Run Build again."
                }
              }
            ] =
-             Points.round_limit(3, 3, ["A."])
+             Points.round_limit(3, 3, ["A."], "Build")
 
-    assert [point] = Points.round_limit(3, 3)
+    assert [point] = Points.round_limit(3, 3, [], "Build")
     refute Map.has_key?(point, "without_accept")
   end
 
   test "a round limit's point has the count of its open findings, and no workflow name" do
-    assert [%{"open_findings" => 2} = point] = Points.round_limit(3, 3, ["A.", "B."])
+    assert [%{"open_findings" => 2} = point] = Points.round_limit(3, 3, ["A.", "B."], "Build")
     refute inspect(point) =~ "Start"
-    assert [%{"open_findings" => 1}] = Points.round_limit(3, 3, ["A."])
-    assert [point] = Points.round_limit(3, 3)
+    assert [%{"open_findings" => 1}] = Points.round_limit(3, 3, ["A."], "Build")
+    assert [point] = Points.round_limit(3, 3, [], "Build")
     refute Map.has_key?(point, "open_findings")
   end
 
-  test "start_fix/2 names the entry in place of Accept as it is" do
-    assert Points.start_fix(1, "Acceptance test run") ==
-             "Read the open finding, then pick Acceptance test run or Run another round."
+  test "start_fix/3 names the entry in place of Accept as it is" do
+    assert Points.start_fix(1, "Acceptance test run", "Build") ==
+             "Read the open finding, then pick Acceptance test run or Run Build again."
 
-    assert Points.start_fix(2, "verify-implementation") ==
-             "Read the 2 open findings, then pick verify-implementation or Run another round."
+    assert Points.start_fix(2, "verify-implementation", "Build") ==
+             "Read the 2 open findings, then pick verify-implementation or Run Build again."
   end
 
   test "a return limit's point is the count alone, with its stage" do
@@ -130,14 +149,14 @@ defmodule Apiary.Stages.PointsTest do
   end
 
   test "failed checks are one point for each output type, with the type's words" do
-    assert Points.check_failed(["spec", "acceptance-criteria"]) == [
+    assert Points.check_failed(["spec", "acceptance-criteria"], "Build") == [
              %{
-               "text" => "The run stored no spec.",
+               "text" => "Build wrote no spec.",
                "action" => "run_again",
                "missing_type" => "spec"
              },
              %{
-               "text" => "The run stored no acceptance criteria.",
+               "text" => "Build wrote no acceptance criteria.",
                "action" => "run_again",
                "missing_type" => "acceptance-criteria"
              }
@@ -146,12 +165,12 @@ defmodule Apiary.Stages.PointsTest do
 
   test "a stopped run with no fix has no fix", %{work_item: work_item} do
     assert stopped(:run_ended, work_item) == [
-             %{"text" => "The run stopped: it ended without a result.", "action" => "run_again"}
+             %{"text" => "The stage ended without a result.", "action" => "run_again"}
            ]
 
     assert stopped(:lost, work_item) == [
              %{
-               "text" => "The run stopped: Qory Apiary got no report from it and marked it lost.",
+               "text" => "The stage stopped reporting.",
                "action" => "run_again"
              }
            ]
@@ -163,8 +182,7 @@ defmodule Apiary.Stages.PointsTest do
   } do
     assert stopped(:run_refused, work_item, end_detail: "model_key_missing") == [
              %{
-               "text" =>
-                 "The run stopped: the gateway did not start the run, because it had no model key for the run.",
+               "text" => "The stage did not start, because no model key is set.",
                "action" => "run_again",
                "fix" => "Owners and admins of #{ws} add a model key on the set-up step Model."
              }
@@ -173,7 +191,7 @@ defmodule Apiary.Stages.PointsTest do
     assert stopped(:ticket_gone, work_item) == [
              %{
                "text" =>
-                 "The run stopped: it did not start, because the work item's ticket is no longer in Qory Apiary.",
+                 "The stage did not start, because the work item's ticket is no longer in Qory Apiary.",
                "action" => "run_again",
                "fix" => "Close the work item, or take the ticket in again."
              }
@@ -183,7 +201,7 @@ defmodule Apiary.Stages.PointsTest do
   test "a run that failed after it wrote a proposal names the proposal's version" do
     assert Points.run_stopped(StopCause.failed_after_proposal(1), nil) == [
              %{
-               "text" => "The run stopped: it failed after it wrote proposal version 1.",
+               "text" => "Explore failed after it wrote proposal version 1.",
                "action" => "run_again"
              }
            ]

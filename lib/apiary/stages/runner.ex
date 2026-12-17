@@ -171,6 +171,7 @@ defmodule Apiary.Stages.Runner do
   #     reason.
   @moduledoc false
 
+  alias Apiary.Artifacts.Type
   alias Apiary.Findings
   alias Apiary.Stages.Points
 
@@ -957,7 +958,11 @@ defmodule Apiary.Stages.Runner do
         start(stage, %{position | loop_entry: position.loop_entry + 1}, facts)
 
       position.round >= rounds ->
-        escalate(:round_limit, Points.round_limit(position.round, rounds, findings), position)
+        escalate(
+          :round_limit,
+          Points.round_limit(position.round, rounds, findings, stage["name"]),
+          position
+        )
 
       true ->
         start(stage, %{position | loop_entry: 0, round: position.round + 1}, facts)
@@ -1107,11 +1112,11 @@ defmodule Apiary.Stages.Runner do
         %{state: :at_gate, position: position, actions: []}
 
       true ->
-        gaps = check_gaps(failed)
+        gaps = check_gaps(failed, stage["name"])
 
         case restart? && List.last(loops(stage, facts)) do
           falsy when falsy in [nil, false] ->
-            escalate(:check_failed, Points.check_failed(failed), position)
+            escalate(:check_failed, Points.check_failed(failed, stage["name"]), position)
 
           index ->
             round = loop_round(position, index)
@@ -1120,8 +1125,8 @@ defmodule Apiary.Stages.Runner do
             if round >= rounds do
               escalate(
                 :round_limit,
-                Points.round_limit(round, rounds, limit_findings(facts)) ++
-                  Points.check_failed(failed),
+                Points.round_limit(round, rounds, limit_findings(facts), stage["name"]) ++
+                  Points.check_failed(failed, stage["name"]),
                 %{position | round: round}
               )
             else
@@ -1148,10 +1153,12 @@ defmodule Apiary.Stages.Runner do
   defp escalate(cause, points, position),
     do: %{state: :escalated, position: position, actions: [{:escalate, cause, points}]}
 
-  # check_gaps/1 is the gaps of failed Exists checks, one line per output type.
+  # check_gaps/2 is the gaps of failed Exists checks of the stage named `stage`, one line
+  # per output type.
   @doc false
-  @spec check_gaps([String.t()]) :: String.t()
-  def check_gaps(types), do: Enum.map_join(types, "\n", &"No #{&1} was stored in this stage.")
+  @spec check_gaps([String.t()], String.t()) :: String.t()
+  def check_gaps(types, stage),
+    do: Enum.map_join(types, "\n", &"#{stage} wrote no #{Type.words(&1)}.")
 
   ## The document
 

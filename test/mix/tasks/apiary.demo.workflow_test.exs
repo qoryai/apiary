@@ -343,8 +343,7 @@ defmodule Mix.Tasks.Apiary.Demo.WorkflowTest do
 
       assert escalation.points == [
                %{
-                 "text" =>
-                   "The run stopped: the run's harness has no skill for the workflow explore-a-ticket.",
+                 "text" => "The harness has no skill for workflow explore-a-ticket.",
                  "action" => "run_again",
                  "fix" =>
                    "The harness comes from the harness file at the root of repository acme/web-shop."

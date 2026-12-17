@@ -252,6 +252,22 @@ defmodule Apiary.Harnesses.ReaderTest do
 
       assert Reader.workflow_levels(%{}) == %{}
     end
+
+    test "workflow_tiers/1 is the tier of each workflow that names one, by name" do
+      stack =
+        "workflows:\n  verify-implementation: {tier: balanced}\n  explore: {tier: light}\n" <>
+          "  review: {tier: thinking}\n  fix: {access: write}\n  old: {tier: fast}\n"
+
+      assert {:ok, %{workflows: workflows}} = Reader.stack(@modules <> stack)
+
+      assert Reader.workflow_tiers(workflows) == %{
+               "verify-implementation" => "balanced",
+               "explore" => "light",
+               "review" => "thinking"
+             }
+
+      assert Reader.workflow_tiers(%{}) == %{}
+    end
   end
 
   describe "exports/1" do

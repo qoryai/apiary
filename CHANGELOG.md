@@ -12,7 +12,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+- A run's diagnostics name the versions of qory and Forager it ran, as `qory_version` and
+  `forager_version` of `run`.
+
 <!-- feature: workflow_model -->
+- A process entry can turn off the full suite with `full_suite: false`, in a loop too,
+  for a workflow whose checks fail by design.
 - A process file can be `qory.process/v2`: it holds several processes, in rank order, each
   with its id, what starts it, its stages and what its result starts next. Qory Apiary
   reads, stores and exports such a file as read, and checks it against qory's schema of
@@ -64,7 +69,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   allows that branch and the branches of its change requests alone. A run that a member
   starts from a work item's "..." menu has the trigger `member`, and every run with access
   `write` at a stage has `shared_run`. The run, provisioner and diagnostics contracts are
-  copies of integrations main at `850c9b80`.
+  copies of integrations main at `1792b009`.
 
 <!-- feature: workflow_model -->
 - A run can name one change request that no run opened, which a member chose for it. Its
@@ -222,7 +227,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the request that reported the session's end had it, and `stage`, each where it has one.
 - A run that qory closes with `next_session_failed` before its first session started
   reads “The run stopped: Qory Apiary refused or did not answer the request to start
-  session 1.”
+  the first session.”
 <!-- /feature -->
 <!-- feature: factory -->
 - A stage of a process can have `hands_over: true`. From the first stage with it on, a
@@ -431,10 +436,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   adds the key; a version's harness record keeps it, and Export writes it.
 - The work item page has an **Executions** tab, after the stage tabs. It shows the stages
   of the work item's process as on Workspace settings › Workflows, with only the work
-  item's track. Each workflow shows its state: Passed, Done, Running, Queued, Paused,
-  Waits for a person, Did not pass or Not reached yet. After Request changes, feedback or
-  another round, a stage shows its newest pass, and the stages after the current one,
-  also after a move back, read Not reached yet. A loop shows its round, such as “Round 2
+  item's track. Each workflow shows its state: Done, Running, Queued, Paused, Waits for
+  a person, Did not pass or Not started. After Request changes, feedback or another
+  round, a stage shows its newest pass, and the stages after the current one, also after
+  a move back, read Not started. A loop shows its round, such as “Round 2
   of 3”. The current stage has “Now”, and the workflow that runs or waits has a ring; a
   finished or closed work item has no “Now” and keeps its last states. A workflow whose
   condition is not met yet is hidden until it is, and one the runner passed over, such as
@@ -1495,12 +1500,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Failed”: **Queue run** and **Request machine**, with the pool and the machine type, for
   a run a node pool claimed; **Start machine**; **Prepare machine**, a row for each step
   that ran before the first agent session, except the joins and walls; **Start run**;
-  for each agent session, **Start session <n>** with **Prepare the session**, the
-  session's join and wall and any step that ran after the start of the session before,
-  **Run the agent**, with when the session started and finished, its result and its
-  model, which opens to that session's events and its **Main session** row, open while
-  the run runs and closed once it has ended, and **Save the outputs**, with the artifact
-  versions the session saved and its push steps; **Stop the run**; and **Stop machine**.
+  for each agent session, **Start session: <workflow>**, such as “Start session: Plan
+  implementation”, with **Prepare the session**, the session's join and wall and any step
+  that ran after the start of the session before, **Run the agent**, with when the
+  session started and finished, its result and its model, which opens to that session's
+  events and its **Main session** row, open while the run runs and closed once it has
+  ended, and **Save the outputs**, with the artifact versions the session saved and its
+  push steps; **Stop the run**; and **Stop machine**.
   A session whose runtime is not Claude Code shows, above its events, that only Claude
   Code sends session events and where its output and connections are. A prebuild run
   from before prebuild runs were removed (Removed, below) has **Build the image**, its
@@ -2744,6 +2750,35 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- The work item page, the Backlog and Take in speak of the stage, not the run: "The stage
+  did not start, because …", "Explore failed", "Build wrote no acceptance criteria." Each
+  button names its action: **Send answers** on the questions form, **Ask for a new
+  proposal** at Explore's gate, and **Run Build again** on an escalation and at a later
+  stage's gate. A stop cause is the whole point, with no "The run stopped:" before it,
+  except `next_session_failed` before the first session, and `outputs_invalid` unless the
+  run's end has exactly one output name. The page counts attempts, not run numbers ("Asked
+  in Build, attempt 2"), and a fix for a machine asks the admin of your machines to make
+  it.
+- A run that qory closes with `next_session_failed` after a session reads on its work
+  item "Build stopped after the session Plan implementation (2): Qory Apiary refused or
+  did not answer the request to start the next session. Run Build again.", with the
+  session's name on the run page.
+- A run that qory closes with `run_api_failed` reads on its work item "Build stopped: a
+  call from qory to Qory Apiary failed. Run Build again." Before, it read "The run
+  stopped: its machine lost its connection during the run."
+- A run that qory closes with `outputs_invalid` reads on its work item "Build stopped
+  before sending its work: the output release-notes is missing or does not match its
+  type. Run Build again.", with the output that failed as qory reports it. Before, the
+  line listed the stage's outputs.
+- The Forager contract is vendored at a later commit. Its `dev.qory.run.exited` has
+  `outputs`, the outputs that failed qory's check, with the reason `outputs_invalid`.
+- A stop cause on the work item opens with the stage, not the run: "The stage's work could
+  not be sent, …", "The stage stopped: it was lost, because its machine stopped
+  responding." A comment from outside offers **Run Build again**, and its lines quote
+  that label.
+- Each workflow's session runs on the model and effort of its tier, the `tier` of the
+  workflow's entry in the stack, in place of the `thinking` tier's. A workflow with no
+  tier runs on `thinking`.
 - The dialogs that start a run no longer say that the run uses model tokens, and name the
   pool as the pages do: “Starts Build on the Qory Pool.”
 - A run with access `write` now locks the places it writes, its `write_place` and the
@@ -3032,11 +3067,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   created pool or gateway by its name. The run page keeps **Run id** and **Copy run id**.
 - A run's page shows the run as one list of steps, on the tab **Steps**, which was
   **Timeline**: Queue run, Request machine, Start machine, Prepare machine, Start run,
-  Start session 1 and on, Stop the run and Stop machine. Each event is under the step it
-  happened in: under a step of Prepare machine, the connections made or refused while it
-  ran; under Start run, Run started and Policy applied; under each Start session, that
-  session's events; under Stop the run, Run ended. There is no second list of events
-  below the steps. Each event shows its time of day, such as
+  one Start session per agent session, named by its workflow, "Start session: Plan
+  implementation", and with its count when the workflow ran before in the run, "Start
+  session: Plan implementation (2)", then Stop the run and Stop machine. Each event is
+  under the step it happened in: under a step of Prepare machine, the connections made
+  or refused while it ran; under Start run, Run started and Policy applied; under each
+  Start session, that session's events; under Stop the run, Run ended. There is no
+  second list of events below the steps. Each event shows its time of day, such as
   “22:14:29”, which links to the event, in place of its time since the run started and
   its number; one legend, **Time** and **Took**, labels the list. A run with no list of
   steps keeps the tab **Timeline**, and Network access keeps each connection's time
@@ -3049,9 +3086,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   builds its environment image shows **Build the environment image** in Prepare machine,
   after Compose the harness and before Pull the images, with the build's log and the
   events made while it ran; a failed build fails Prepare machine with its cause line, and
-  Start session 1 is Skipped. Texts that named an event by its number name it by its
-  time, such as “The run reloaded at 21:59:14.” and “Last event at 21:59:14.”; a test run
-  that stopped at the machine's start says “The test run stopped at Start machine.”
+  the first Start session is Skipped. Texts that named an event by its number name it
+  by its time, such as “The run reloaded at 21:59:14.” and “Last event at 21:59:14.”; a
+  test run that stopped at the machine's start says “The test run stopped at Start machine.”
 
 <!-- feature: workflow_model -->
 - On Workspace settings › Workflows, a stage's card shows a lane for each track that the
@@ -4376,6 +4413,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- A run page shows the checks after a session as their own step, Run the checks, under
+  Save the outputs. Failed checks no longer show as a failed preparation.
+
 <!-- feature: workflow_model -->
 - A run with access `write` merges no red base, whatever started it: a person's note, a
   member's start or a process's `then` too, not only an event. While a `change.base_failed`
@@ -4934,6 +4974,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `run_steps` (20261224110000 and 20261224110100): the check on `kind` also allows
+  `after`. The first migration adds the check without a scan, and the second validates
+  it with a scan that does not block writes. It changes no row. A rollback sets `kind` to
+  NULL on each row of kind `after`.
+- `run_harnesses` (20261224100000): a nullable column `workflow_tiers`, the tier of each
+  workflow whose entry in the stack the run's walk read sets one. It changes no row: a
+  walk made before this change has none, and its sessions run on `thinking`. Rolling back
+  drops the column.
+- `runs` (20261224094000): a nullable column `exit_outputs`, which rewrites no row: the
+  outputs that failed qory's check, from the run's end. Rolled back, it goes.
 - `work_item_links` (20261224090500): the group of each grouped work item. A new table;
   rolled back, it goes.
 - `gate_views` (20261223093700): when each person last saw the gate of a work item's

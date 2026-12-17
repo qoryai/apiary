@@ -295,10 +295,9 @@ defmodule ApiaryWeb.ChangeRequestLive.TakeIn do
          do: Stages.workflow_name(Stages.workflow_names(workspace), workflow)
   end
 
-  # What Take in starts: a run, on a machine, as a ticket's take in says it.
+  # What Take in starts: a run, on a machine. The person picks the stage it starts at.
   defp line(workspace),
-    do:
-      SpendDialog.take_in_line(BacklogComponents.take_in_action(:take_in), {:run, nil}, workspace)
+    do: SpendDialog.start_line(BacklogComponents.take_in_action(:take_in), workspace)
 
   # The stages that the work can start at, of the workspace's current process version;
   # none where it has no version yet: the read writes nothing.
