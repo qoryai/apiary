@@ -188,8 +188,8 @@ defmodule ApiaryWeb.BacklogLive.TakeInTest do
       adapter = Repo.get!(Apiary.Nodes.Node, ctx.ticket.adapter_id)
 
       assert flash(view) =~
-               "#{adapter.name} sent no repository for this ticket, so it was not taken in. " <>
-                 "Each work item in #{ctx.scope.workspace.name} needs one."
+               "Ask an admin to check #{adapter.name} in Organisation settings › Integrations. " <>
+                 "It sent no repository for this ticket, so it was not taken in."
 
       refute Repo.get_by(WorkItem, item_id: ctx.ticket.id)
       assert has_element?(view, "#backlog-ticket-take-in-button")
