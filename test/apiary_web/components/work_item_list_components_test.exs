@@ -78,7 +78,7 @@ defmodule ApiaryWeb.WorkItemListComponentsTest do
       assert texts(html, ".q-wl-st-n") == ["34", "15", "8"]
 
       assert texts(html, ".q-wl-st-what") == [
-               "Qory reads the ticket",
+               "Explore reads the ticket",
                "A member approves the proposal",
                "The plan and its acceptance criteria"
              ]
@@ -407,11 +407,11 @@ defmodule ApiaryWeb.WorkItemListComponentsTest do
 
       for {status, words, acts, others} <- [
             {:questions, "Needs answers", "wait", "wait_other"},
-            {:used_up, "Explore used its 3 runs", "wait", "wait_other"},
+            {:used_up, "Explore used its 3 attempts", "wait", "wait_other"},
             {:no_result, "Explore ended without a result", "err", "err"},
-            {:lost, "Explore's run was lost", "err", "err"},
-            {:time_limit, "Explore's run reached its time limit", "err", "err"},
-            {:cancelled, "Explore's run was cancelled", "err", "err"}
+            {:lost, "Explore stopped reporting", "err", "err"},
+            {:time_limit, "Explore reached its time limit", "err", "err"},
+            {:cancelled, "Explore was cancelled", "err", "err"}
           ] do
         w = work_item(%{status: status, run: run})
 
@@ -576,7 +576,7 @@ defmodule ApiaryWeb.WorkItemListComponentsTest do
     # An example workspace reads the source texts; the tests above read the software
     # catalogue's, the default locale's.
     Gettext.with_locale(ApiaryWeb.Gettext, "en@example", fn ->
-      assert texts(strip(exploring: 1), ".q-wl-st-what") |> hd() == "Qory reads the ticket"
+      assert texts(strip(exploring: 1), ".q-wl-st-what") |> hd() == "Explore reads the ticket"
 
       html = render_component(&L.work_items_empty/1, backlog_path: "/8wonders/main/backlog")
 
@@ -601,10 +601,10 @@ defmodule ApiaryWeb.WorkItemListComponentsTest do
       assert head =~ "The bugs Main took in from the Backlog, by stage."
 
       assert texts(strip(item_noun: @bug), ".q-wl-st-what") |> hd() ==
-               "Qory reads the bug"
+               "Explore reads the bug"
 
       assert text(band(stage: :explore, count: 2, shown: 2, item_noun: @bug), ".q-wl-what") ==
-               "Qory reads the bug"
+               "Explore reads the bug"
 
       assert render_component(&L.view_note/1, view: :closed, stages: true, item_noun: @bug) =~
                "its bug closed, or its integration was removed. Where the bug of a stopped one"

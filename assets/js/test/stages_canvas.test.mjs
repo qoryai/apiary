@@ -652,9 +652,9 @@ const executions = {
       alerts: [],
       run: {place: "now", word: "Now"},
       states: {
-        1: {state: "passed", word: "Passed", current: false, runs: []},
+        1: {state: "passed", word: "Done", current: false, runs: []},
         "3.0": {state: "running", word: "Running", current: true, runs: [ran]},
-        "3.1": {state: "not_reached", word: "Not reached yet", current: false, runs: []},
+        "3.1": {state: "not_reached", word: "Not started", current: false, runs: []},
       },
     },
     {
@@ -663,7 +663,7 @@ const executions = {
       lanes: [{tracks: null, sequence: []}],
       gate: "",
       alerts: [],
-      run: {place: "later", word: "Not reached yet"},
+      run: {place: "later", word: "Not started"},
       states: {},
     },
   ],
@@ -690,7 +690,7 @@ const findAll = (node, test) =>
 test("on the Executions tab, a stage's place, its workflows' states and a loop's round reach the card as text", () => {
   const [build, release] = layout(executions).nodes.filter(isStage)
   assert.deepEqual(build.data.run, {place: "now", word: "Now"})
-  assert.deepEqual(release.data.run, {place: "later", word: "Not reached yet"})
+  assert.deepEqual(release.data.run, {place: "later", word: "Not started"})
   assert.deepEqual(build.data.states["3.0"], {
     state: "running",
     word: "Running",
@@ -719,7 +719,7 @@ test("a card draws each workflow's state under its name, rings the current one a
 
   const box = name =>
     find(card, node => node.props?.className?.includes("q-step") && texts(node).includes(name))
-  assert.ok(texts(box("plan-implementation")).includes("Passed"))
+  assert.ok(texts(box("plan-implementation")).includes("Done"))
   assert.ok(box("implement-plan").props.className.includes("ring-info"))
   assert.ok(box("review-implementation").props.className.includes("border-dashed"))
   assert.ok(!box("plan-implementation").props.className.includes("border-dashed"))
@@ -783,7 +783,7 @@ test("a workflow named twice in a stage has a state for each place", () => {
       },
     ],
     states: {
-      0: {state: "passed", word: "Passed", current: false, runs: []},
+      0: {state: "passed", word: "Done", current: false, runs: []},
       2: {state: "running", word: "Running", current: true, runs: []},
     },
   }
@@ -792,7 +792,7 @@ test("a workflow named twice in a stage has a state for each place", () => {
   assert.deepEqual(
     steps.map(step => texts(step)),
     [
-      ["plan-implementation", "Passed"],
+      ["plan-implementation", "Done"],
       ["plan-implementation", "Running"],
     ],
   )

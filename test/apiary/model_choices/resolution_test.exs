@@ -317,6 +317,48 @@ defmodule Apiary.ModelChoices.ResolutionTest do
                resolved(input([at(5, tiers: %{"light" => "small"})]))
     end
 
+    test "are the session's tier's where the input sets one, for the choice and its fallbacks" do
+      tiers = %{
+        "thinking" => %{"model" => "big", "effort" => "high"},
+        "balanced" => %{"model" => "mid", "effort" => "high"},
+        "light" => "small"
+      }
+
+      choice =
+        at(5, tiers: tiers, fallbacks: [fallback(0, @delta, tiers: %{"balanced" => "plain"})])
+
+      assert %{model_id: "mid", effort: "high", fallbacks: [fallback]} =
+               resolved(Map.put(input([choice]), :tier, "balanced"))
+
+      assert %{model_id: "plain", effort: nil} = fallback
+
+      # No tier in the input: `thinking`.
+      assert %{model_id: "big", effort: "high"} = resolved(input([choice]))
+    end
+
+    test "under an override that maps no entry for the session's tier, take no other level's entry" do
+      override = at(4, tiers: %{"thinking" => "mid", "light" => "small"})
+      workspace = at(5, tiers: %{"balanced" => %{"model" => "small"}})
+
+      # The override's provider's default model, as before: neither the override's
+      # thinking entry nor the workspace's balanced one.
+      assert %{model_id: "big", effort: nil} =
+               resolved(Map.put(input([override, workspace]), :tier, "balanced"))
+
+      # An override with a model keeps it.
+      assert %{model_id: "small"} =
+               resolved(
+                 Map.put(input([%{override | model_id: "small"}, workspace]), :tier, "balanced")
+               )
+    end
+
+    test "are none where the session's tier's entry does not go with the provider, so the run ends model_gone" do
+      unfit = at(5, model_id: "mid", tiers: %{"balanced" => "not-listed", "thinking" => "big"})
+
+      assert %{model_id: nil, effort: nil} =
+               resolved(Map.put(input([unfit]), :tier, "balanced"))
+    end
+
     test "are none where the thinking entry does not go with the provider, so the run ends model_gone" do
       # A model neither list has, and an effort the model does not list.
       for thinking <- ["not-listed", %{"model" => "mid", "effort" => "low"}] do

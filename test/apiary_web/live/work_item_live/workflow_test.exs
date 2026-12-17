@@ -58,12 +58,12 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
   @review "st_rev0000000"
 
   # The point of a run outside a loop that ended with no verdict (`Apiary.Stages.Points`).
-  @no_verdict %{"text" => "The run stopped before its verdict.", "action" => "run_again"}
+  @no_verdict %{"text" => "The agent stopped before it finished.", "action" => "run_again"}
 
   # The points of Build's failed Exists checks (`Apiary.Stages.Points.check_failed/1`), as
   # the page shows them: the fact only.
-  @no_demo "The run stored no demo video."
-  @no_walkthrough "The run stored no walkthrough."
+  @no_demo "Build wrote no demo video."
+  @no_walkthrough "Build wrote no walkthrough."
 
   # The default process, with Build's inputs, sequence and outputs of § 4, and its gate's
   # approvers.
@@ -854,10 +854,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       conn: conn,
       scope: scope
     } do
-      assert %{queued: "None yet", ended: ended, link: true, number: number} =
+      assert %{queued: "None yet", ended: ended, link: true, number: _number} =
                details_of_a_second_take_in(conn, scope)
 
-      assert ended == "Attempt 2 (Run #{number}) · 2 runs, ended"
+      assert ended == "2 attempts · latest Attempt 2, ended"
     end
 
     test "a stage event does nothing", %{conn: conn, scope: scope} do
@@ -963,10 +963,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute render(view) =~ "Process version"
       refute has_element?(view, "#work-item-details-process")
       refute has_element?(view, "#work-item-runs-0")
-      refute html =~ "explore-a-ticket · round"
+      refute html =~ "explore-a-ticket · review round"
 
       # Details names the queued run, as the run list does, and not None yet.
-      assert has_element?(view, "#work-item-details-runs", "Attempt 1 is queued.")
+      assert has_element?(view, "#work-item-details-runs", "Explore waits for a machine.")
       refute has_element?(view, "#work-item-details-runs", "None yet")
     end
 
@@ -986,7 +986,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       # The runner stops after round 2 of the current version, whatever the
       # stored run's limit is. Explore's card shows no round.
       refute has_element?(view, "#work-item-stage-round")
-      assert has_element?(view, "#work-item-details-runs", "Attempt 1 is queued.")
+      assert has_element?(view, "#work-item-details-runs", "Explore waits for a machine.")
     end
 
     test "a queued run without its limit: Details shows its attempt", %{
@@ -1004,7 +1004,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       end)
 
       render_hook(view, "cancel_question", %{})
-      assert has_element?(view, "#work-item-details-runs", "Attempt 1 is queued.")
+      assert has_element?(view, "#work-item-details-runs", "Explore waits for a machine.")
       refute has_element?(view, "#work-item-details-runs", "None yet")
     end
 
@@ -1021,7 +1021,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       refute has_element?(view, "#work-item-stage-round")
-      assert has_element?(view, "#work-item-step-run", "Attempt 2 is queued.")
+      assert has_element?(view, "#work-item-step-run", "Explore waits for a machine.")
     end
 
     test "a run queued for Explore's next workflow: the page shows its attempt", %{
@@ -1049,7 +1049,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert %DispatchRun{attempt: 4, of: 6} = newest_run(work_item)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert render(view) =~ "Attempt 4 is queued."
+      assert render(view) =~ "Explore waits for a machine."
     end
 
     test "a second take in: the step card and the fold of the runs count its attempts", %{
@@ -1081,12 +1081,12 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       refute has_element?(view, "#work-item-runs-0")
-      assert has_element?(view, "#work-item-step-run", "Attempt 2 is queued.")
+      assert has_element?(view, "#work-item-step-run", "Explore waits for a machine.")
       refute render(view) =~ "Attempt 4"
 
       # The fold of the runs on Explore's tab has this take in's two runs.
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
-      assert line(view, "#work-item-record-fold > summary") =~ "2 runs"
+      assert line(view, "#work-item-record-fold > summary") =~ "2 attempts"
       refute render(view) =~ "Attempt 3"
       refute render(view) =~ "Attempt 4"
     end
@@ -1095,10 +1095,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       conn: conn,
       scope: scope
     } do
-      assert %{queued: "Attempt 1 is queued.", ended: ended, link: true, number: number} =
+      assert %{queued: "Explore waits for a machine.", ended: ended, link: true, number: _number} =
                details_of_a_second_take_in(conn, scope)
 
-      assert ended == "Attempt 2 (Run #{number}) · 2 runs, ended"
+      assert ended == "2 attempts · latest Attempt 2, ended"
     end
 
     test "a run before the work item was placed: the step card shows its attempt",
@@ -1118,7 +1118,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       refute has_element?(view, "#work-item-runs-0")
-      assert has_element?(view, "#work-item-step-run", "Attempt 2 is queued.")
+      assert has_element?(view, "#work-item-step-run", "Explore waits for a machine.")
     end
 
     test "a claimed run reads queued, as the step card does", %{conn: conn, scope: scope} do
@@ -1133,7 +1133,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       assert has_element?(view, "#work-item-step-state", "Queued")
       refute has_element?(view, "#work-item-stage")
-      refute html =~ "explore-a-ticket · round"
+      refute html =~ "explore-a-ticket · review round"
     end
 
     test "a run whose row is running reads Running on the stage card, running in the block", %{
@@ -1171,7 +1171,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       # The run has not started: the row reads queued, as the top line of the tab.
       assert texts(view, "div#work-item-record-#{run.number}.q-xp-runrow .q-xp-it") ==
-               ["Attempt 2 (Run #{run.number})", "capture-demo", "round 1", "queued"]
+               ["Attempt 2", "capture-demo", "review round 1", "queued"]
     end
 
     test "a stage tab's run handed over with its row still pending: queued on the top line and in the fold",
@@ -1181,12 +1181,12 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       run |> Ecto.Changeset.change(state: "pending", started_at: nil) |> Repo.update!()
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@shape}")
-      assert line(view, "#work-item-tab-run") == "Attempt 2 (Run #{run.number})Queued"
+      assert line(view, "#work-item-tab-run") == "ShapeQueued"
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/ticket")
 
       assert fold_rows(view) |> List.last() ==
-               "Attempt 2 (Run #{run.number}) · shape-a-ticket · round 1 · queued"
+               "Attempt 2 · shape-a-ticket · review round 1 · queued"
     end
 
     test "a stage tab's run handed over with its row lost: Lost on the top line and in the fold",
@@ -1196,13 +1196,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       run |> Ecto.Changeset.change(state: "lost", lost_at: DateTime.utc_now()) |> Repo.update!()
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@shape}")
-      assert line(view, "#work-item-tab-run") =~ ~r/^Attempt 2 \(Run #{run.number}\)Lost/
+      assert line(view, "#work-item-tab-run") =~ ~r/^ShapeLost/
 
       # The stage run reads running; the row has the run's state, as the top line.
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/ticket")
 
       assert fold_rows(view) |> List.last() ==
-               "Attempt 2 (Run #{run.number}) · shape-a-ticket · round 1 · Lost"
+               "Attempt 2 · shape-a-ticket · review round 1 · Lost"
     end
 
     for {state, word} <- [{"failed", "Failed"}, {"cancelled", "Cancelled"}] do
@@ -1210,13 +1210,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       test "a stage tab's run that ended without a verdict, its row #{state}: #{word} in the fold",
            %{conn: conn, scope: scope, run_state: state, word: word} do
         work_item = at_workflow_stage(scope)
-        {run, _dispatch_run} = settled_run!(work_item, newest_run(work_item), state)
+        {_run, _dispatch_run} = settled_run!(work_item, newest_run(work_item), state)
 
         assert [:no_verdict, :passed] = shows(scope, work_item)
         {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/ticket")
 
         assert fold_rows(view) |> List.last() ==
-                 "Attempt 2 (Run #{run.number}) · shape-a-ticket · round 1 · #{word} · 4 minutes ago"
+                 "Attempt 2 · shape-a-ticket · review round 1 · #{word} · 4 minutes ago"
       end
     end
 
@@ -1246,7 +1246,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/ticket")
       row = fold_rows(view) |> List.last()
 
-      assert row =~ ~r/^Attempt 2 \(Run #{run.number}\) · shape-a-ticket · round 1 · Lost/
+      assert row =~ ~r/^Attempt 2 · shape-a-ticket · review round 1 · Lost/
       refute row =~ "passed"
     end
 
@@ -1278,7 +1278,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     } do
       for {state, words} <- [claimed: "Explore is queued", handed_over: "Explore is running"] do
         work_item = moved_back!(scope)
-        {run, dispatch_run} = registered!(work_item, newest_run(work_item), state)
+        {run, _dispatch_run} = registered!(work_item, newest_run(work_item), state)
         href = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
 
         {:ok, view, html} = live(conn, page(scope, work_item.number))
@@ -1292,7 +1292,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         assert has_element?(
                  view,
                  "#work-item-explore-wait p + p",
-                 "Attempt #{dispatch_run.attempt}"
+                 "The agent reads"
                )
       end
     end
@@ -1356,7 +1356,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       # Newest first: Build's run, cancelled and still running, then Explore's.
       assert line(view, "#work-item-runs-0") =~
-               ~r/^Attempt \d+ · capture-demo · round 1 · Cancelling$/
+               ~r/^Attempt \d+ · capture-demo · review round 1 · Cancelling$/
 
       assert line(view, "#work-item-runs-1") =~ ~r/ · running$/
       assert has_element?(view, "#work-item-runs-0 .text-info-soft-content", "Cancelling")
@@ -1399,7 +1399,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
-      assert line(view, "#work-item-details-runs") == "Attempt 1 (Run 1) · 1 run, queued"
+      assert line(view, "#work-item-details-runs") == "1 attempt · latest Attempt 1, queued"
       assert has_element?(view, ~s(#work-item-details-runs a[href$="/runs/#{run.number}"]))
     end
 
@@ -1412,7 +1412,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
-      assert line(view, "#work-item-details-runs") == "Attempt 1 (Run 1) · 1 run, 1 running"
+      assert line(view, "#work-item-details-runs") == "1 attempt · latest Attempt 1, 1 running"
       assert has_element?(view, ~s(#work-item-details-runs a[href$="/runs/#{run.number}"]))
     end
 
@@ -1778,7 +1778,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                ~s(#work-item-details-runs a[href="#{href}"]),
-               "Attempt 1 (Run #{run.number})"
+               "Attempt 1"
              )
     end
 
@@ -1939,7 +1939,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                ~s(#work-item-explore-wait-h a[href="#{href}"]),
-               "Run #{run.number}"
+               "Explore"
              )
 
       refute has_element?(view, "#work-item-stage-line")
@@ -1952,10 +1952,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                ~s(#work-item-record .q-xp-runrow a[href="#{href}"]),
-               "Attempt #{dispatch_run.attempt} (Run #{run.number})"
+               "Attempt #{dispatch_run.attempt}"
              )
 
-      assert List.last(fold_rows(view)) =~ "· round 1 ·"
+      assert List.last(fold_rows(view)) =~ "· review round 1 ·"
     end
 
     test "after a move back, the header has the work item's status, as at a first Explore", %{
@@ -2030,7 +2030,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                ~s(#work-item-record .q-xp-runrow a[href$="/runs/#{number}"]),
-               "Attempt 1 (Run #{number})"
+               "Attempt 1"
              )
     end
 
@@ -2069,7 +2069,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "Answer the questions"
              )
 
-      refute html =~ "explore-a-ticket · round"
+      refute html =~ "explore-a-ticket · review round"
     end
 
     test "waiting for answers past Explore: the stage card has the link", %{
@@ -2109,7 +2109,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       # The decision is Confirm's: the gate card says nothing of who approves.
       refute has_element?(view, "#work-item-stage-gate-approvers")
       refute render(view) =~ "Any member approves."
-      refute html =~ "explore-a-ticket · round"
+      refute html =~ "explore-a-ticket · review round"
       # Artifacts are in the fold of the runs, on Explore's tab.
       refute has_element?(view, "#work-item-artifact-list")
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
@@ -2134,7 +2134,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
       assert has_element?(view, "#work-item-artifact-list", "Run #{number}")
       refute has_element?(view, "#work-item-artifact-list", "round")
-      assert line(view, "#work-item-details-runs") == "Attempt 1 (Run 1) · 1 run, ended"
+      assert line(view, "#work-item-details-runs") == "1 attempt · latest Attempt 1, ended"
       refute render(view) =~ "Run 1 · explore-a-ticket"
       refute render(view) =~ "rn_"
 
@@ -2230,7 +2230,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, html} = live(conn, page(scope, work_item.number) <> "/explore")
 
       assert line(view, "#work-item-needs-point-1") == text <> " " <> fix
-      refute has_element?(view, "#work-item-needs-point-1", "Run another round.")
+      refute has_element?(view, "#work-item-needs-point-1", ~r/Run \w+ again\./)
 
       # A point without fix ends with its sentence: Run another round is the button.
       assert line(view, "#work-item-needs-point-2") ==
@@ -2457,7 +2457,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
             do: :binary.match(html, ~s|id="#{id}"|) |> elem(0)
 
       assert needs < proposal and proposal < open
-      assert html =~ "Version 1 · from an earlier round"
+      assert html =~ "Version 1 · from an earlier attempt"
       assert has_element?(view, "#work-item-explore-questions-question-1")
       assert has_element?(view, "#work-item-explore-questions-question-2")
       refute has_element?(view, "#work-item-explore-questions-line")
@@ -2470,7 +2470,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                "#work-item-step-line",
-               "Answer the 2 questions or add a comment, then run another round."
+               "Answer the 2 questions or add a comment, then click Send answers."
              )
 
       # The block beside the card lists the points: the card has no line for them.
@@ -2512,7 +2512,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, "#work-item-stage-escalation-run") == "From attempt 1 · Analyze request"
+      # The block no longer names the attempt it came from.
+      refute has_element?(view, "#work-item-stage-escalation-run")
       # The step card is hidden while the stage is escalated; the block has the point the
       # stage stored when the run ended.
       refute has_element?(view, "#work-item-step")
@@ -2520,7 +2521,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: it ended without a result."
+               "The stage ended without a result."
     end
 
     test "a run that stopped: the escalation with its cause", %{conn: conn, scope: scope} do
@@ -2542,20 +2543,17 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-needs #work-item-stage-escalation-another")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: it ended without a result."
+               "The stage ended without a result."
 
       # The block takes the place of the banner of a run with no result.
       refute has_element?(view, "#work-item-explore-none")
 
-      assert has_element?(
-               view,
-               "#work-item-stage-escalation-run",
-               "From attempt 1 · Analyze request"
-             )
+      # The block no longer names the attempt it came from.
+      refute has_element?(view, "#work-item-stage-escalation-run")
 
       refute has_element?(view, "#work-item-stage-escalation-move")
       # No runs list above the tabs: the fold of the runs on Explore's tab has the run.
-      refute html =~ "explore-a-ticket · round"
+      refute html =~ "explore-a-ticket · review round"
 
       # The block's Run another round runs Explore again: the step card is hidden, and the
       # step card's event does nothing.
@@ -2581,7 +2579,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-step-state", "Queued")
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
-      assert line(view, "#work-item-record-fold > summary") =~ "2 runs"
+      assert line(view, "#work-item-record-fold > summary") =~ "2 attempts"
       assert has_element?(view, "#work-item-record-fold", "Attempt 1")
       assert has_element?(view, "#work-item-record-fold", "Attempt 2")
     end
@@ -2625,7 +2623,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       # The run that ended at its claim still has its line in the fold of the runs.
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
-      assert line(view, "#work-item-record-fold > summary") =~ "2 runs"
+      assert line(view, "#work-item-record-fold > summary") =~ "2 attempts"
       assert has_element?(view, "#work-item-record-fold", "Attempt 1")
       assert has_element?(view, "#work-item-record-fold", "Attempt 2")
     end
@@ -3597,14 +3595,14 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       for {ids, head, step, thread} <- [
             {Enum.take(people, 1), "#{a} approves next",
-             "#{a} approves the proposal or runs another round.",
+             "#{a} approves the proposal or asks for a new proposal.",
              "Explore wrote a proposal, after 30 s. #{a} approves next"},
             # The gate's order, not the names' order.
             {people |> Enum.take(2) |> Enum.reverse(), "#{b} or #{a} approves next",
-             "#{b} or #{a} approves the proposal or runs another round.",
+             "#{b} or #{a} approves the proposal or asks for a new proposal.",
              "Explore wrote a proposal, after 30 s. #{b} or #{a} approves next"},
             {people, "One of 3 approvers approves next",
-             "One of the stage's 3 approvers approves the proposal or runs another round.",
+             "One of the stage's 3 approvers approves the proposal or asks for a new proposal.",
              "Explore wrote a proposal, after 30 s. One of 3 approvers approves next"}
           ] do
         list_explore_approvers!(scope, ids)
@@ -3619,7 +3617,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         assert texts(view, "#work-item-step-line") == [step]
         refute has_element?(view, "#work-item-explore-gate")
         refute has_element?(view, "#work-item-step-explore")
-        refute render(view) =~ "Run another round starts the next run."
+        refute render(view) =~ "Ask for a new proposal runs Explore again."
         refute render(view) =~ "Approve leaves 1 comment unread."
 
         {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/thread")
@@ -3991,16 +3989,16 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-head-meta", "You approve next")
 
       assert texts(view, "#work-item-step-line") == [
-               "Approve the proposal, or add a comment and run another round."
+               "Approve the proposal, or add a comment and click Ask for a new proposal."
              ]
 
-      assert has_element?(view, "#work-item-explore-gate-send", "Run another round")
+      assert has_element?(view, "#work-item-explore-gate-send", "Ask for a new proposal")
       assert has_element?(view, "#work-item-step-go", "Approve")
 
       assert has_element?(
                view,
                "#work-item-explore-gate",
-               "Run another round starts the next run."
+               "Ask for a new proposal runs Explore again."
              )
 
       assert has_element?(view, "#work-item-step-unread", "Approve leaves 1 comment unread.")
@@ -4384,6 +4382,21 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert filled(view) == ["work-item-stage-gate-changes-go"]
     end
 
+    test "a proposal that waits after its work item left Explore: the dialog has the words of Ask for a new proposal",
+         %{conn: conn, scope: scope} do
+      work_item = left_explore!(scope, nil)
+      {:ok, _} = WorkItems.review_comment(scope, work_item, 1, "Show the order's currency.")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+
+      assert has_element?(view, "#work-item-explore-gate-send", "Ask for a new proposal")
+
+      view
+      |> element("#work-item-explore-gate")
+      |> render_submit(%{"number" => "#{work_item.number}"})
+
+      assert has_element?(view, "#spend-dialog-title", "Ask for a new proposal?")
+    end
+
     test "a reader not shown the workflow model: the Approve strip and band count no work item that left Explore",
          %{conn: conn, scope: scope} do
       member = as(conn, scope, :member)
@@ -4427,7 +4440,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       for {ids, head, lines, thread} <- [
             {[robin.id, kim.id], "#{kim_name} approves next",
              [
-               "#{kim_name} approves the proposal or runs another round.",
+               "#{kim_name} approves the proposal or asks for a new proposal.",
                "You are listed as an approver, but you may not approve in this workspace."
              ], "Explore wrote a proposal, after 30 s. #{kim_name} approves next"},
             {[robin.id], "No listed approver may approve",
@@ -4530,7 +4543,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "Contact support to correct the address of"
              )
 
-      assert has_element?(view, "#work-item-stage-check-go", "Try again")
+      assert has_element?(view, "#work-item-stage-check-go", "Check the harness again")
 
       WorkflowFake.check_result(
         scope.workspace,
@@ -4780,7 +4793,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         # The block beside the card lists the points, so the card has no line for them,
         # and the note has no hint.
         refute has_element?(view, "#work-item-stage-waits")
-        refute render(view) =~ "A note you add goes to the next run as work item data."
+
+        refute render(view) =~
+                 "The agent reads your note the next time it works on this work item."
 
         assert has_element?(
                  view,
@@ -4912,7 +4927,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
     defp refute_decision_controls(view) do
       refute render(view) =~ "Pick "
-      refute render(view) =~ "Run another round"
+      refute has_element?(view, "button", ~r/^\s*Run \w+ again\s*$/)
+      refute has_element?(view, "button", "Ask for a new proposal")
       refute has_element?(view, "#work-item-stage-escalation-accept")
       refute has_element?(view, "#work-item-stage-escalation-move")
       refute has_element?(view, "#work-item-stage-escalation-another")
@@ -5031,7 +5047,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       escalate!(
         work_item,
         :round_limit,
-        Apiary.Stages.Points.round_limit(3, 3, ["The export has no title."])
+        Apiary.Stages.Points.round_limit(3, 3, ["The export has no title."], "Build")
       )
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -5039,8 +5055,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-escalation-accept")
 
       assert texts(view, "#work-item-needs-points li") == [
-               "3 of 3 rounds ran, and 1 review finding is still open. The export has no " <>
-                 "title. Read the open finding, then pick Run another round."
+               "The agent used 3 of 3 review rounds, and 1 review finding is still open. The export has no " <>
+                 "title. Read the open finding, then pick Run Build again."
              ]
 
       # With a version of the demo video too, the card shows Accept as it is and the fix
@@ -5050,8 +5066,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-stage-escalation-accept")
 
       assert texts(view, "#work-item-needs-points li") == [
-               "3 of 3 rounds ran, and 1 review finding is still open. The export has no " <>
-                 "title. Read the open finding, then pick Accept as it is or Run another round."
+               "The agent used 3 of 3 review rounds, and 1 review finding is still open. The export has no " <>
+                 "title. Read the open finding, then pick Accept as it is or Run Build again."
              ]
     end
 
@@ -5271,7 +5287,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-needs #work-item-stage-escalation-another")
 
       assert texts(view, "#work-item-needs-points li") == [
-               "The run stopped before its verdict."
+               "The agent stopped before it finished."
              ]
 
       refute has_element?(view, "#work-item-stage-waits")
@@ -5304,7 +5320,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped before its verdict."
+               "The agent stopped before it finished."
 
       assert has_element?(view, "#work-item-stage-escalation-another")
 
@@ -5312,7 +5328,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert [row] = fold_rows(view)
 
       assert row =~
-               ~r/^Attempt 2 \(Run \d+\) · shape-a-ticket · round 1 · ended without a verdict · \S/
+               ~r/^Attempt 2 · shape-a-ticket · review round 1 · stopped without a result · \S/
 
       refute row =~ "passed"
     end
@@ -5328,7 +5344,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       assert has_element?(view, "#work-item-tabs-#{@shape}[aria-current=page]")
       assert [row] = fold_rows(view)
-      assert row =~ ~r/^Attempt 2 \(Run \d+\) · shape-a-ticket · round 1 · passed · \S/
+      assert row =~ ~r/^Attempt 2 · shape-a-ticket · review round 1 · passed · \S/
     end
 
     test "a test work item's run with no verdict shows no stopped card", %{
@@ -5383,13 +5399,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: Qory Apiary got no report from it and marked it lost."
+               "The stage stopped reporting."
 
       assert has_element?(view, "#work-item-tabs-#{@shape}[aria-current=page]")
       assert [row] = fold_rows(view)
 
       assert row =~
-               ~r/^Attempt 2 \(Run \d+\) · shape-a-ticket · round 1 · ended without a verdict · \S/
+               ~r/^Attempt 2 · shape-a-ticket · review round 1 · stopped without a result · \S/
 
       refute row =~ "passed"
     end
@@ -5448,7 +5464,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       escalate!(
         work_item,
         :run_stopped,
-        "The run stopped before its verdict.",
+        "The agent stopped before it finished.",
         newest_run(work_item)
       )
 
@@ -5465,7 +5481,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped before its verdict."
+               "The agent stopped before it finished."
     end
 
     test "a stopped card: Run another round, then a proposal, reaches Confirm and the next stage",
@@ -5526,7 +5542,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-step-line")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped before its verdict."
+               "The agent stopped before it finished."
 
       refute has_element?(view, "#work-item-stage-escalation-accept")
       assert has_element?(view, "#work-item-stage-escalation-another")
@@ -5594,7 +5610,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert %{escalation: %{cause: :run_stopped, points: [no_verdict]}} =
                Stages.status(work_item)
 
-      assert no_verdict["text"] == "The run stopped before its verdict."
+      assert no_verdict["text"] == "The agent stopped before it finished."
 
       # Explore's stage has no stage's tab: the runs have no stage, so the work item's
       # address opens on the Explore tab.
@@ -5603,7 +5619,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-needs")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped before its verdict."
+               "The agent stopped before it finished."
 
       refute has_element?(view, "#work-item-stage-waits")
       refute has_element?(view, "#work-item-explore-none")
@@ -5647,7 +5663,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stored no acceptance criteria."
+               "Shape wrote no acceptance criteria."
 
       refute has_element?(view, "#work-item-stage-escalation-accept")
       assert has_element?(view, "#work-item-stage-escalation-another")
@@ -5771,7 +5787,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       # The loop starts at round 1 with its 3 rounds: attempts 4 to 6.
       assert %DispatchRun{attempt: 4, of: 6, round: 1} = newest_run(work_item)
-      assert has_element?(view, "#work-item-step-run", "Attempt 4 is queued.")
+      assert has_element?(view, "#work-item-step-run", "Explore waits for a machine.")
       refute render(view) =~ "4 of 3"
     end
 
@@ -6241,11 +6257,11 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert %{"text" => ^line, "fix" => "Went back 2 times, the limit."} =
                ApiaryWeb.WorkItemLive.Workflow.worded(point, controls)
 
-      [findings] = Apiary.Stages.Points.round_limit(3, 3, ["The export has no title."])
+      [findings] = Apiary.Stages.Points.round_limit(3, 3, ["The export has no title."], "Build")
 
       assert %{
                "text" =>
-                 "3 of 3 rounds ran, and 1 review finding is still open. The export has no title.",
+                 "The agent used 3 of 3 review rounds, and 1 review finding is still open. The export has no title.",
                "fix" => ^line
              } = ApiaryWeb.WorkItemLive.Workflow.worded(findings, controls)
     end
@@ -6275,7 +6291,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(reader, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "2 of 2 rounds ran, and 1 review finding is still open. The export has no " <>
+               "The agent used 2 of 2 review rounds, and 1 review finding is still open. The export has no " <>
                  "title. An approver of Build decides: #{name}."
              ]
 
@@ -6301,7 +6317,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       escalate!(
         work_item,
         :round_limit,
-        Apiary.Stages.Points.round_limit(3, 3, ["The export has no title."])
+        Apiary.Stages.Points.round_limit(3, 3, ["The export has no title."], "Build")
       )
 
       assert %{state: :waiting_answers, can_decide: false, escalation: %{points: [point]}} =
@@ -6326,7 +6342,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(reader, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "The run stored no demo video. An approver of Build decides: #{name}."
+               "Build wrote no demo video. An approver of Build decides: #{name}."
              ]
 
       refute_decision_controls(view)
@@ -6464,7 +6480,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         end
 
       assert positions == Enum.sort(positions)
-      assert has_element?(view, "#work-item-needs-outputs-h", "The run's outputs")
+      assert has_element?(view, "#work-item-needs-outputs-h", "What Build wrote")
 
       # The point's fix line is in its item, after the point's text.
       assert line(view, "#work-item-needs-point-1") ==
@@ -6557,12 +6573,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert [%{first: "Shape", later: ["Build", "Verify"]}] = Stages.switch_tracks(work_item)
 
       assert line(view, "#work-item-stage-escalation-switch-standard-line") ==
-               "Shape runs for the first time, with your note and the build report. " <>
-                 "A new commit undoes this attempt, then Build and Verify run on Standard."
+               "Shape starts with your note and what this stage wrote, then Build and Verify run " <>
+                 "on Standard. Approvals after Explore no longer count. Nothing already written " <>
+                 "is removed."
 
       assert line(view, "#work-item-stage-escalation-another-line") ==
-               "capture-demo runs again with your note. " <>
-                 "Use it when the session changed more than the ticket asks."
+               "Build starts again with your note. " <>
+                 "Use it when the agent changed more than the ticket asks."
 
       refute has_element?(view, "#work-item-stage-escalation-close")
       refute has_element?(view, "#work-item-stage-escalation-close-line")
@@ -6573,8 +6590,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert line(view, "#work-item-stage-escalation-switch-standard-line") ==
-               "Shape runs for the first time, with your note and the build report. " <>
-                 "A new commit undoes this attempt, then Build runs on Standard."
+               "Shape starts with your note and what this stage wrote, then Build runs on " <>
+                 "Standard. Approvals after Explore no longer count. Nothing already written is " <>
+                 "removed."
     end
 
     test "Switch to Standard opens the dialog, and confirming records the track and starts Shape",
@@ -6895,7 +6913,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       # The run's row in the runs fold says it too.
       assert texts(view, "#work-item-record-run-1 .q-xp-it") ==
-               ["Attempt 1", "Analyze request", "round 1", "queued", "Starts at #{time}"]
+               ["Attempt 1", "Analyze request", "review round 1", "queued", "Starts at #{time}"]
     end
 
     @tag needs: [:factory, :workflow_model, :secrets]
@@ -6955,7 +6973,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         assert texts(view, "#work-item-stage-state") == ["Queued · #{sentence}"]
 
         assert texts(view, "#work-item-record-run-1 .q-xp-it") ==
-                 ["Attempt 1", "Analyze request", "round 1", "queued", sentence]
+                 ["Attempt 1", "Analyze request", "review round 1", "queued", sentence]
       end
     end
 
@@ -7197,10 +7215,11 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
   describe "a run that writes and has no wall" do
     # Qory closed the run `failed` with `write_needs_wall`; the stage runner escalated it
     # from the stop cause (`Apiary.Stages.StopCause`): the cause, then the fix line.
-    @cause "The run stopped: a run that writes to the checkout needs a wall, and this machine has none."
+    @cause "This stage writes, and the machine has no wall."
 
     for {kind, fix} <- [
-          pool: "Set a wall in the machine's forager.yaml, then start the run again.",
+          pool:
+            "Ask the admin of your machines to set a wall in forager.yaml, then run Explore again.",
           instance_pool: "Contact support."
         ] do
       test "shows its stop cause and the fix line on the work item, on #{kind}", %{
@@ -7262,7 +7281,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: Attempt 1 reached its time limit, so Explore has no result."
+               "Attempt 1 reached its time limit, so Explore has no result."
     end
   end
 
@@ -7480,7 +7499,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         escalate!(Apiary.Stages.at_row(Repo.reload!(work_item)), unquote(cause), nil)
         {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
-        assert has_element?(view, "#work-item-explore-gate-send", "Run another round")
+        assert has_element?(view, "#work-item-explore-gate-send", "Ask for a new proposal")
         assert filled(view) == [unquote(next)]
       end
     end
@@ -7492,9 +7511,11 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     # A round limit past the sequence's end is at round 2 of the loop's 3, so the shown
     # limit is the loop's, not the round. Each point is shown as the page shows it.
     for {cause, {at, points}} <- [
-          round_limit: {[round: 2, entry: 2], ["2 of 3 rounds ran.", @no_demo, @no_walkthrough]},
+          round_limit:
+            {[round: 2, entry: 2],
+             ["The agent used 2 of 3 review rounds.", @no_demo, @no_walkthrough]},
           check_failed: {[round: 3], [@no_demo, @no_walkthrough]},
-          run_stopped: {[round: 3], ["The run stopped before its verdict."]}
+          run_stopped: {[round: 3], ["The agent stopped before it finished."]}
         ] do
       test "#{cause}: the block with the runner's points, and the side line", %{
         conn: conn,
@@ -7534,7 +7555,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert %{missing_outputs: [_ | _]} = Stages.status(work_item)
 
       assert texts(view, "#work-item-needs-points li") == [
-               "3 of 3 rounds ran."
+               "The agent used 3 of 3 review rounds."
              ]
 
       refute has_element?(view, "#work-item-stage-waits")
@@ -7595,7 +7616,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "The run stopped before its verdict."
+               "The agent stopped before it finished."
              ]
     end
 
@@ -7638,7 +7659,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "The run stopped before its verdict."
+               "The agent stopped before it finished."
              ]
     end
 
@@ -7662,7 +7683,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: it failed after it wrote proposal version 1."
+               "Explore failed after it wrote proposal version 1."
     end
 
     test "placed run_stopped whose newest run has no end: no verdict", %{
@@ -7683,7 +7704,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "The run stopped before its verdict."
+               "The agent stopped before it finished."
              ]
     end
 
@@ -7704,7 +7725,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: it ended without a result."
+               "The stage ended without a result."
 
       refute has_element?(view, "#work-item-stage-waits")
       refute has_element?(view, "#work-item-explore-none")
@@ -7789,7 +7810,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              )
 
       assert has_element?(view, point, "Owners and admins of <b>Main</b> choose a harness on")
-      refute has_element?(view, point, "Run another round.")
+      refute has_element?(view, point, ~r/Run \w+ again\./)
       refute html =~ "<b>Main</b>"
     end
 
@@ -7839,7 +7860,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     # The line of a failed build, naming run `number`, which another work item ran.
     defp build_line(number),
       do:
-        "The run stopped: it did not start, because the environment for acme/shop could not be built. " <>
+        "The run did not start, because the environment for acme/shop could not be built. " <>
           "Its development container configuration, for example .devcontainer/devcontainer.json, " <>
           "may need a change; run ##{number}'s log shows why."
 
@@ -7871,10 +7892,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     # The lines of a failed build that say the side and name the run that built, `number`.
     defp side_lines(number),
       do: [
-        "The run stopped: it did not start, because the development container configuration of " <>
+        "The run did not start, because the development container configuration of " <>
           "acme/shop asks for something Qory does not build, for example dockerComposeFile. " <>
           "Change it; run ##{number}'s log shows what was refused.",
-        "The run stopped: it did not start, because a build command in the development container " <>
+        "The run did not start, because a build command in the development container " <>
           "configuration of acme/shop failed. Fix it; run ##{number}'s log shows which command and why."
       ]
 
@@ -7988,7 +8009,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-notes-h", "Notes for the next run")
+      assert has_element?(view, "#work-item-notes-h", "Notes for the agent")
       assert has_element?(view, "#work-item-notes-0", "Changes requested · Shape")
       assert has_element?(view, "#work-item-notes-0", "Split the plan in two")
       assert has_element?(view, "#work-item-notes-1", "Failed check · Shape")
@@ -8020,7 +8041,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-notes-h", "Notes for the next run")
+      assert has_element?(view, "#work-item-notes-h", "Notes for the agent")
 
       assert texts(view, "#work-item-notes li > p:first-child") == [
                "Changes requested · Shape",
@@ -8077,7 +8098,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                "#work-item-review-c1-reading",
-               "Attempt 2 reads this comment."
+               "The agent is reading this comment."
              )
     end
 
@@ -8097,7 +8118,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {:ok, view, html} = live(conn, page(scope, work_item.number) <> "/explore")
 
-      assert has_element?(view, "#work-item-notes-h", "Notes for the next run")
+      assert has_element?(view, "#work-item-notes-h", "Notes for the agent")
       assert texts(view, "#work-item-notes li > p:first-child") == ["Changes requested · Explore"]
       assert has_element?(view, "#work-item-notes-0", "Change the credit note PDF too.")
 
@@ -8402,18 +8423,18 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       for tab <- @foot_tabs do
         {:ok, view, _html} = live(conn, page(scope, work_item.number) <> tab)
 
-        assert has_element?(view, "#work-item-record-fold summary b", "2 runs")
-        assert line(view, "#work-item-details-runs") =~ "2 runs, ended"
+        assert has_element?(view, "#work-item-record-fold summary b", "2 attempts")
+        assert line(view, "#work-item-details-runs") =~ "2 attempts · latest Attempt 2, ended"
 
         # Shape's run is the latest, in the words of the row.
         row = "div#work-item-record-#{run.number}.q-xp-runrow"
-        assert has_element?(view, ~s(#{row} a[href="#{href}"]), "Attempt 2 (Run #{run.number})")
+        assert has_element?(view, ~s(#{row} a[href="#{href}"]), "Attempt 2")
 
         assert texts(view, "#{row} .q-xp-it") == [
-                 "Attempt 2 (Run #{run.number})",
+                 "Attempt 2",
                  "capture-demo",
-                 "round 1",
-                 "ended without a verdict",
+                 "review round 1",
+                 "stopped without a result",
                  "4 minutes ago"
                ]
 
@@ -8428,7 +8449,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                )
 
         assert [explore, _shape] = fold_rows(view)
-        assert explore =~ ~r/^Attempt 1 \(Run \d+\) · Analyze request · round 1 · passed · \S/
+        assert explore =~ ~r/^Attempt 1 · Analyze request · review round 1 · passed · \S/
 
         # All artifacts, with a run's round as the list above the tabs had it.
         assert has_element?(view, "#work-item-record #work-item-artifact-list", "proposal v1")
@@ -8445,8 +8466,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       # Explore's tab lists Explore's run and artifact, and Details still counts both runs.
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@explore}")
 
-      assert has_element?(view, "#work-item-record-fold summary b", "1 run")
-      assert line(view, "#work-item-details-runs") =~ "2 runs, ended"
+      assert has_element?(view, "#work-item-record-fold summary b", "1 attempt")
+      assert line(view, "#work-item-details-runs") =~ "2 attempts · latest Attempt 2, ended"
       assert has_element?(view, "#work-item-record #work-item-artifact-list", "proposal v1")
 
       refute has_element?(
@@ -8475,20 +8496,20 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       for tab <- @foot_tabs do
         {:ok, view, _html} = live(conn, page(scope, work_item.number) <> tab)
-        assert summary(view) == ["2 runs"]
+        assert summary(view) == ["2 attempts"]
       end
 
       # A second run of Shape pushes the versions.
       stage_version!(work_item, "walkthrough", [sample("walkthrough")], @shape)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      assert summary(view) == ["3 runs", "walkthrough v1"]
+      assert summary(view) == ["3 attempts", "walkthrough v1"]
 
       stage_version!(work_item, "acceptance-criteria", [sample("acceptance-criteria")], @shape)
       stage_version!(work_item, "walkthrough", [sample("walkthrough")], @shape)
 
       for tab <- @foot_tabs do
         {:ok, view, _html} = live(conn, page(scope, work_item.number) <> tab)
-        assert summary(view) == ["3 runs", "acceptance criteria v1", "walkthrough v2"]
+        assert summary(view) == ["3 attempts", "acceptance criteria v1", "walkthrough v2"]
       end
     end
 
@@ -8500,7 +8521,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       for tab <- @foot_tabs do
         {:ok, view, _html} = live(conn, page(scope, work_item.number) <> tab)
-        assert summary(view) == ["2 runs"]
+        assert summary(view) == ["2 attempts"]
         assert has_element?(view, "#work-item-artifact-list", "proposal v1")
       end
     end
@@ -8548,7 +8569,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       for tab <- @foot_tabs do
         {:ok, view, _html} = live(conn, page(scope, work_item.number) <> tab)
 
-        assert summary(view) == ["0 runs"]
+        assert summary(view) == ["0 attempts"]
         assert found(view, "#work-item-record-fold[open]") == 0
         assert found(view, "#work-item-record .q-xp-runrow") == 0
         assert has_element?(view, "#work-item-artifact-list-empty", "No artifacts yet.")
@@ -8610,7 +8631,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-record-run-2 .q-xp-it") ==
-               ["Attempt 2", "capture-demo", "round 1", "queued"]
+               ["Attempt 2", "capture-demo", "review round 1", "queued"]
 
       refute has_element?(view, "#work-item-record-run-2 a")
     end
@@ -8690,7 +8711,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       href = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{next.number}"
       assert has_element?(view, ~s(#{row} a[href="#{href}"]), "#{next.number}")
-      refute has_element?(view, row, "ended without a verdict")
+      refute has_element?(view, row, "stopped without a result")
     end
 
     test "a run whose every model key was refused reads Stopped and key not valid, with no pause line",
@@ -8750,10 +8771,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     test "a later stage's run with no verdict in each state: its state once it failed, was cancelled or lost, in a row with no fold",
          %{conn: conn, scope: scope} do
       for {state, word, unshown} <- [
-            {"completed", "ended without a verdict", "Completed"},
-            {"failed", "Failed", "ended without a verdict"},
-            {"cancelled", "Cancelled", "ended without a verdict"},
-            {"lost", "Lost", "ended without a verdict"}
+            {"completed", "stopped without a result", "Completed"},
+            {"failed", "Failed", "stopped without a result"},
+            {"cancelled", "Cancelled", "stopped without a result"},
+            {"lost", "Lost", "stopped without a result"}
           ] do
         work_item = shape_gate_on!(scope, [])
         {earlier, _dispatch_run} = ended_run!(work_item, @shape, state)
@@ -8764,9 +8785,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         row = "div#work-item-record-#{earlier.number}.q-xp-runrow"
 
         assert texts(view, "#{row} .q-xp-it") == [
-                 "Attempt 2 (Run #{earlier.number})",
+                 "Attempt 2",
                  "capture-demo",
-                 "round 1",
+                 "review round 1",
                  word,
                  "4 minutes ago"
                ]
@@ -8783,9 +8804,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert [
-               "Attempt 2 (Run " <> _rest,
+               "Attempt 2",
                "capture-demo",
-               "round 1",
+               "review round 1",
                "running",
                "started " <> _ago
              ] =
@@ -8833,19 +8854,19 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       live_stage_run!(work_item, @shape)
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/ticket")
 
-      assert summary(view) == ["3 runs"]
+      assert summary(view) == ["3 attempts"]
       refute has_element?(view, "#work-item-artifact-list", "walkthrough v1")
 
       # `{:artifact_pushed, …}`
       stored!(work_item, "walkthrough", @shape)
-      assert summary(view) == ["3 runs", "walkthrough v1"]
+      assert summary(view) == ["3 attempts", "walkthrough v1"]
       assert has_element?(view, "#work-item-artifact-list", "walkthrough v1")
 
       # `{:work_items_changed, ids}`
       stage_run!(work_item, @shape)
       send(view.pid, {:work_items_changed, [work_item.public_id]})
-      assert summary(view) == ["4 runs", "walkthrough v1"]
-      assert line(view, "#work-item-details-runs") =~ "4 runs"
+      assert summary(view) == ["4 attempts", "walkthrough v1"]
+      assert line(view, "#work-item-details-runs") =~ "4 attempts"
 
       # `{:stage_changed, id}`: Build's outputs, none of which has a version.
       Apiary.StagesFixtures.place_row!(work_item.id, stage_id: @build, stage_state: :running)
@@ -8857,7 +8878,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       )
 
       assert has_element?(view, ~s|#work-item-head-stages-#{@build}[aria-current="step"]|)
-      assert summary(view) == ["4 runs"]
+      assert summary(view) == ["4 attempts"]
       # The same element, whose `open` the page leaves as the reader set it.
       assert found(view, "#work-item-record-fold[phx-mounted]") == 1
     end
@@ -8877,7 +8898,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
       refute has_element?(view, "#work-item-record.q-wi-foot")
-      assert summary(view) == ["1 run", "proposal v1"]
+      assert summary(view) == ["1 attempt", "proposal v1"]
       assert has_element?(view, "#work-item-record #work-item-artifact-list", "proposal v1")
       refute has_element?(view, "#work-item-artifact-list", "round")
     end
@@ -8922,12 +8943,12 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       # Explore's runs, attempts 1 and 3, in Explore's fold; Shape's run in Shape's.
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
       assert [first, third] = fold_rows(view)
-      assert first =~ ~r/^Attempt 1( \(Run \d+\))? · Analyze request · round 1 · passed/
-      assert third =~ ~r/^Attempt 3 · Analyze request · round 1 · queued/
+      assert first =~ ~r/^Attempt 1( \(Run \d+\))? · Analyze request · review round 1 · passed/
+      assert third =~ ~r/^Attempt 3 · Analyze request · review round 1 · queued/
 
       {:ok, view, _html} = live(conn, shape)
       assert [row] = fold_rows(view)
-      assert row =~ ~r/^Attempt 2( \(Run \d+\))? · shape-a-ticket · round 1 · passed/
+      assert row =~ ~r/^Attempt 2( \(Run \d+\))? · shape-a-ticket · review round 1 · passed/
     end
 
     test "a work item moved back while a later stage's only run waits has that run, ended, in its tab",
@@ -8940,7 +8961,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert [row] = fold_rows(view)
 
       assert row =~
-               ~r/^Attempt 2( \(Run \d+\))? · shape-a-ticket · round 1 · Cancelled/
+               ~r/^Attempt 2( \(Run \d+\))? · shape-a-ticket · review round 1 · Cancelled/
     end
 
     test "a work item moved back while a later stage's only run runs: its word is blue in the list",
@@ -8984,7 +9005,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         assert found(view, "#work-item-record") == 1
         assert found(view, "#work-item-record-fold[open]") == 0
         assert found(view, "#work-item-artifact-list") == 1
-        count = if tab == "/explore", do: "1 run", else: "2 runs"
+        count = if tab == "/explore", do: "1 attempt", else: "2 attempts"
         assert has_element?(view, "#work-item-record-fold summary b", count)
         refute has_element?(view, "#work-item-runs")
         refute has_element?(view, "#work-item-flow #work-item-artifacts")
@@ -9047,19 +9068,19 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       for tab <- @foot_tabs do
         {:ok, view, html} = live(conn, page(scope, work_item.number) <> tab)
 
-        assert has_element?(view, "#work-item-record-fold summary b", "2 runs")
+        assert has_element?(view, "#work-item-record-fold summary b", "2 attempts")
 
         assert texts(view, "div#work-item-record-#{failed.number}.q-xp-runrow .q-xp-it") == [
-                 "Attempt 1 (Run #{failed.number})",
+                 "Attempt 1",
                  "capture-demo",
-                 "round 1",
+                 "review round 1",
                  "Failed",
                  "4 minutes ago"
                ]
 
-        refute html =~ "The run ended without a result."
+        refute html =~ "The stage ended without a result."
 
-        assert ["Attempt 2 (Run " <> _rest, "capture-demo", "round 1", "running" | _time] =
+        assert ["Attempt 2", "capture-demo", "review round 1", "running" | _time] =
                  texts(view, "div#work-item-record-#{running.number}.q-xp-runrow .q-xp-it")
       end
     end
@@ -9169,8 +9190,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute view |> element("#work-item-record") |> render() =~ ~r/did not run/i
       refute render(view) =~ "capture-demos did not run"
       assert [run] = fold_rows(view)
-      assert run =~ ~r/^Attempt 2 \(Run \d+\) · verify-a-ticket · round 1 · passed/
-      assert hd(summary(view)) == "1 run"
+      assert run =~ ~r/^Attempt 2 · verify-a-ticket · review round 1 · passed/
+      assert hd(summary(view)) == "1 attempt"
 
       # The gate lists the film as optional.
       assert has_element?(view, "#work-item-stage-gate-check-demo-video", "Optional, none")
@@ -9197,7 +9218,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       fold = "#work-item-tab-take-ins-1"
       refute view |> element("#work-item-tab-take-ins-1") |> render() =~ ~r/did not run/i
-      assert has_element?(view, "#{fold}-s", "1 run")
+      assert has_element?(view, "#{fold}-s", "1 attempt")
 
       assert has_element?(view, "#{fold} .q-xp-run")
     end
@@ -9667,10 +9688,15 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                "#work-item-head-stage-status",
-               "Waiting: no pool can take the run"
+               "Waiting: no machine pool can start this stage"
              )
 
-      assert has_element?(view, "#work-item-explore-no-pool-h", "No pool can take attempt")
+      assert has_element?(
+               view,
+               "#work-item-explore-no-pool-h",
+               "No machine pool can start Explore."
+             )
+
       refute has_element?(view, "#work-item-explore-wait")
     end
 
@@ -9693,7 +9719,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                "#work-item-head-stage-status",
-               "Waiting: no pool can take the run"
+               "Waiting: no machine pool can start this stage"
              )
 
       refute has_element?(view, "#work-item-explore-no-pool")
@@ -9732,14 +9758,14 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       another_round(view, "Read the export log first.")
 
-      assert has_element?(view, "#spend-dialog-title", "Run another round?")
+      assert has_element?(view, "#spend-dialog-title", "Run Explore again?")
 
       assert line(view, "#spend-dialog-line") ==
                "Starts Explore on #{machine(scope)}."
 
       assert has_element?(view, "#spend-dialog-note", "Read the export log first.")
       assert has_element?(view, "#spend-dialog-cancel", "Cancel")
-      assert has_element?(view, "#spend-dialog-go", "Run another round")
+      assert has_element?(view, "#spend-dialog-go", "Run Explore again")
 
       assert has_element?(
                view,
@@ -9911,7 +9937,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       before = spend_runs(work_item)
       view |> element("#work-item-step-go", "Approve") |> render_click()
 
-      assert has_element?(view, "#spend-dialog-title", "Confirm?")
+      assert has_element?(view, "#spend-dialog-title", "Approve the proposal?")
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-step-go"]|)
 
       assert line(view, "#spend-dialog-line") ==
@@ -9964,7 +9990,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       before = spend_runs(work_item)
       view |> element("#work-item-step-go", "Approve") |> render_click()
 
-      assert has_element?(view, "#spend-dialog-title", "Confirm?")
+      assert has_element?(view, "#spend-dialog-title", "Approve the proposal?")
 
       assert line(view, "#spend-dialog-line") ==
                "Starts Shape on #{machine(scope)}."
@@ -10067,7 +10093,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                "#spend-dialog",
-               "A note you add goes to the next run as work item data."
+               "The agent reads your note the next time it works on this work item."
              )
 
       assert %Escalation{resolution: nil} = escalation(work_item)
@@ -10126,7 +10152,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       before = spend_runs(work_item)
 
       view |> form("#work-item-stage-check") |> render_submit()
-      assert has_element?(view, "#spend-dialog-title", "Check again?")
+      assert has_element?(view, "#spend-dialog-title", "Check the harness again?")
 
       assert line(view, "#spend-dialog-line") ==
                "Starts Build on #{machine(scope)}."
@@ -10220,7 +10246,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       before = spend_runs(confirm)
       view |> element("#work-item-step-go", "Approve") |> render_click()
 
-      assert has_element?(view, "#spend-dialog-title", "Confirm?")
+      assert has_element?(view, "#spend-dialog-title", "Approve the proposal?")
 
       assert line(view, "#spend-dialog-line") ==
                "Starts Build on #{machine(scope)}."
@@ -10252,7 +10278,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                "#spend-dialog",
-               "A note you add goes to the next run as work item data."
+               "The agent reads your note the next time it works on this work item."
              )
 
       assert line(view, "#spend-dialog-line") ==
@@ -10281,14 +10307,14 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       view |> form("#work-item-stage-check") |> render_submit()
-      assert has_element?(view, "#spend-dialog-title", "Check again?")
+      assert has_element?(view, "#spend-dialog-title", "Check the harness again?")
       view |> form("#spend-dialog-form") |> render_submit()
       render_async(view)
-      assert has_element?(view, "#work-item-stage-check-go", "Try again")
+      assert has_element?(view, "#work-item-stage-check-go", "Check the harness again")
 
       view |> form("#work-item-stage-check") |> render_submit()
-      assert has_element?(view, "#spend-dialog-title", "Try again?")
-      assert has_element?(view, "#spend-dialog-go", "Try again")
+      assert has_element?(view, "#spend-dialog-title", "Check the harness again?")
+      assert has_element?(view, "#spend-dialog-go", "Check the harness again")
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-stage-check-go"]|)
       assert spend_runs(work_item) == 0
     end

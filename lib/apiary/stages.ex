@@ -1408,14 +1408,26 @@ defmodule Apiary.Stages do
         %{
           shared_run: shared? or level == :write,
           base_held: (shared? and continues_stage_session?(run)) or red_write?(run, level),
-          type_settings:
-            type_settings(workspace, Enum.at(stage["sequence"] || [], entry), nil, level)
+          type_settings: run_type_settings(workspace, stage, entry, run.loop_entry, level)
         }
     end
   end
 
   def session_flags(%DispatchRun{}, _level),
     do: %{shared_run: false, base_held: false, type_settings: nil}
+
+  # run_type_settings/5: the type settings of a run at `entry` and `loop_entry` of
+  # `stage`, those of its workflow entry (`run_entry/3`).
+  defp run_type_settings(workspace, stage, entry, loop_entry, level),
+    do: type_settings(workspace, run_entry(stage, entry, loop_entry), loop_entry, level)
+
+  # run_entry/3: the workflow entry of a run at `entry` of `stage`: the entry of the loop's
+  # body at `loop_entry` for a run in a loop's body, else the entry at `entry`, a workflow
+  # entry or a loop.
+  defp run_entry(stage, entry, loop_entry) when is_integer(loop_entry),
+    do: Runner.entry_at(stage, %{entry: entry, loop_entry: loop_entry})
+
+  defp run_entry(stage, entry, nil), do: Enum.at(stage["sequence"] || [], entry)
 
   # red_write?/3 is whether `run`, with the access level `level`, writes while the base of
   # one of its change requests is red (`Apiary.Facts.Base.red?/1`): a red base is a fact
@@ -1615,8 +1627,10 @@ defmodule Apiary.Stages do
 
       {nil, %{} = stage} ->
         place = session_place(run.stage_entry, run.loop_entry)
-        entry = Enum.at(stage["sequence"] || [], run.stage_entry)
-        {[{place, run.workflow, entry, nil} | list], Map.put(models, run.workflow, first)}
+        entry = run_entry(stage, run.stage_entry, run.loop_entry)
+
+        {[{place, run.workflow, entry, run.loop_entry} | list],
+         Map.put(models, run.workflow, first)}
 
       {nil, _none} ->
         {[], models}
@@ -1708,9 +1722,10 @@ defmodule Apiary.Stages do
   defp session_place(entry, nil), do: Integer.to_string(entry)
   defp session_place(entry, loop_entry), do: "#{entry}.#{loop_entry}"
 
-  # type_settings/4: the type settings of a session of `entry`, a workflow entry, or a loop
-  # entry for a run placed at a loop, of a run of `workspace` with the access level
-  # `level`: those of the workspace's domain (`Apiary.Lingo.Domain.type_settings/2`).
+  # type_settings/4: the type settings of a session of `entry`, the workflow entry of the
+  # run, its body entry for a run in a loop's body, of a run of `workspace` with the
+  # access level `level`: those of the workspace's domain
+  # (`Apiary.Lingo.Domain.type_settings/2`).
   # The saves of a process check every value of these against the schema of type settings
   # the process registers (`Apiary.Processes.check_type_settings/2`).
   # shortcut: written unchecked for a process that registers no such schema; replace when
@@ -2980,7 +2995,7 @@ defmodule Apiary.Stages do
   defp ask_locked!(work_item, question, run_id) do
     with %WorkItem{state: :exploring} <- work_item,
          {:ok, work_item_version, stage} <- placed(work_item) do
-      question = asked(question, work_item)
+      question = asked(question, work_item, stage)
       waits? = question.questions? or work_item.stage_state == :waiting_answers
 
       case {open_escalation(work_item), question} do
@@ -3007,9 +3022,9 @@ defmodule Apiary.Stages do
 
   # The answer order's question as `ask!/2` writes it, with the entry's workflow by the
   # name the workspace gives it now (`workflow_names/1`); a session's as it is.
-  defp asked(%{points: _points} = question, _work_item), do: question
+  defp asked(%{points: _points} = question, _work_item, _stage), do: question
 
-  defp asked(%{entry: entry, facts: facts, count: count}, work_item) do
+  defp asked(%{entry: entry, facts: facts, count: count}, work_item, stage) do
     %{
       cause: :round_limit,
       points:
@@ -3017,7 +3032,8 @@ defmodule Apiary.Stages do
           entry,
           facts,
           count,
-          workflow_names(Repo.get!(Workspace, work_item.workspace_id))
+          workflow_names(Repo.get!(Workspace, work_item.workspace_id)),
+          stage["name"]
         ),
       questions?: false
     }
@@ -3786,7 +3802,7 @@ defmodule Apiary.Stages do
   # (`next_session/2`). The lines of `next_session_failed`, `ticket_gone` and
   # `inputs_invalid` all read it. Nil for any other run, such as
   # one a claim ended, whose sessions an earlier claim that lapsed kept. The number is the
-  # place of the run's last session in the list the run page numbers Start session 1 to
+  # place of the run's last session in the list of Start sessions on the run page, 1 to
   # n, the `sessions` of `Apiary.Runs.Preparation.read/3`, so the two agree; else the
   # count of its session records once retention deleted the events, else Qory Apiary's
   # `sequence` of the newest session whose end the run reported, for a run with neither.
@@ -3798,8 +3814,32 @@ defmodule Apiary.Stages do
   @spec ended_after_session(DispatchRun.t()) :: pos_integer | nil
   def ended_after_session(%DispatchRun{} = run) do
     case last_session(run) do
-      {:kept, number} -> number
-      :none -> nil
+      {:kept, {number, _workflows}} -> number
+      _none -> nil
+    end
+  end
+
+  # ended_after_session_named/1 is `ended_after_session/1` with the name the run page
+  # gives that session without "Start session: " (`Apiary.Runs.Sessions.names/1`):
+  # `{2, "Plan implementation (2)"}`; the name is nil for a session with no workflow. Nil
+  # where `ended_after_session/1` is nil.
+  @doc false
+  @spec ended_after_session_named(DispatchRun.t()) :: {pos_integer, String.t() | nil} | nil
+  def ended_after_session_named(%DispatchRun{} = run) do
+    case last_session(run) do
+      {:kept, {number, workflows}} ->
+        names = workflow_names(Repo.get!(Workspace, run.workspace_id))
+
+        name =
+          workflows
+          |> Enum.map(&(&1 && workflow_name(names, &1)))
+          |> Apiary.Runs.Sessions.names()
+          |> List.last()
+
+        {number, name}
+
+      _none ->
+        nil
     end
   end
 
@@ -3811,9 +3851,10 @@ defmodule Apiary.Stages do
   @spec awaited_first_session?(DispatchRun.t()) :: boolean
   def awaited_first_session?(%DispatchRun{} = run), do: last_session(run) == {:kept, nil}
 
-  # Whether `run` ran and kept a session, and the number of the last session it ran:
-  # `{:kept, number}`, `number` nil for a run whose run page lists no session and that
-  # has no session record and reported no session's end; `:none` for any other run.
+  # Whether `run` ran and kept a session, and the number of the last session it ran with
+  # the workflow of each session up to it, in order: `{:kept, {number, workflows}}`; `{:kept,
+  # nil}` for a run whose run page lists no session and that has no session record and
+  # reported no session's end; `:none` for any other run.
   defp last_session(%DispatchRun{id: id} = run) when is_binary(id) do
     ran? =
       Repo.exists?(
@@ -3823,25 +3864,38 @@ defmodule Apiary.Stages do
         Repo.exists?(from r in Run, where: r.dispatch_run_id == ^id and not is_nil(r.started_at))
 
     if ran? and newest_session(run) != nil,
-      do: {:kept, listed_sessions(run) || recorded_sessions(id) || reported_sequence(id)},
+      do: {:kept, listed_sessions(run) || recorded_sessions(id) || reported_sequence(run)},
       else: :none
   end
 
   defp last_session(%DispatchRun{}), do: :none
 
-  # Qory Apiary's `sequence` of the newest session of the run of the queue `id` whose end
-  # the run reported; nil for none.
-  defp reported_sequence(id),
-    do:
-      Repo.one(
+  # Qory Apiary's `sequence` of the newest session of the run of the queue `run` whose end
+  # the run reported, with the workflow of each session up to it, as
+  # `Apiary.Runs.Sessions.workflows/2` reads it; nil for none.
+  defp reported_sequence(%DispatchRun{id: id} = run) do
+    sessions =
+      Repo.all(
         from s in Session,
-          where: s.dispatch_run_id == ^id and s.sequence >= 1 and not is_nil(s.forager_session),
-          select: max(s.sequence)
+          where: s.dispatch_run_id == ^id and s.sequence >= 1,
+          select: {s.sequence, s.workflow, s.forager_session}
       )
 
+    case for({sequence, _workflow, forager} <- sessions, forager != nil, do: sequence) do
+      [] ->
+        nil
+
+      reported ->
+        number = Enum.max(reported)
+        workflows = Map.new(sessions, fn {sequence, workflow, _} -> {sequence, workflow} end)
+        {number, for(n <- 1..number, do: Map.get(workflows, n) || run.workflow)}
+    end
+  end
+
   # How many agent sessions the run page of `run`'s newest run record lists
-  # (`Apiary.Runs.Preparation.read/3`), read in the run's workspace as the instance; nil
-  # for none.
+  # (`Apiary.Runs.Preparation.read/3`), read in the run's workspace as the instance, with
+  # the workflow of each, as the run page reads it (`Apiary.Runs.Sessions.workflows/2`);
+  # nil for none.
   defp listed_sessions(%DispatchRun{id: id} = run) do
     with %Run{} = recorded <-
            Repo.one(
@@ -3856,23 +3910,28 @@ defmodule Apiary.Stages do
              Repo.get!(Workspace, run.workspace_id)
            ),
          [_ | _] = sessions <- Apiary.Runs.Preparation.read(scope, recorded, log: false).sessions do
-      length(sessions)
+      numbers = for %{session: n} when is_integer(n) <- sessions, do: n
+      workflows = Apiary.Runs.Sessions.workflows(recorded, numbers)
+      {length(sessions), Enum.map(sessions, &Map.get(workflows, &1.session))}
     else
       _none -> nil
     end
   end
 
-  # How many sessions the records of the run of the queue `id` have; nil for none. A
-  # session has a record when its start is not bare (`Apiary.Runs.Sessions`), as a session
-  # the run page lists has, so the count is the place the page gave the last one.
+  # How many sessions the records of the run of the queue `id` have, with the workflow of
+  # each, in order; nil for none. A session has a record when its start is not bare
+  # (`Apiary.Runs.Sessions`), as a session the run page lists has, so the count is the
+  # place the page gave the last one.
   defp recorded_sessions(id) do
-    case Repo.one(
+    case Repo.all(
            from r in SessionRecord,
-             where: r.dispatch_run_id == ^id,
-             select: count(r.session_number, :distinct)
+             where: r.dispatch_run_id == ^id and not is_nil(r.session_number),
+             distinct: r.session_number,
+             order_by: r.session_number,
+             select: r.workflow
          ) do
-      0 -> nil
-      count -> count
+      [] -> nil
+      workflows -> {length(workflows), workflows}
     end
   end
 
@@ -10663,8 +10722,10 @@ defmodule Apiary.Stages do
   # else the newest verdict named `main` that the run pushed (`ended_verdict!/1`) where it
   # counts (`counted_verdict/2`); else stopped when its registered run failed, was lost or
   # was cancelled, or a member cancelled it (`stopped?/1`), with its cause. A run that
-  # pushed a verdict that does not count has the point of a run with no verdict where its
-  # cause would be that it ended without a result (`pushed_points/2`).
+  # pushed `escalate` and then stopped with a cause has the point of that cause after the
+  # points of `escalate` (`stopped_escalate/3`). A run that pushed a verdict that does not
+  # count has the point of a run with no verdict where its cause would be that it ended
+  # without a result (`pushed_points/2`).
   defp reported_result(work_item, run) do
     open = open_questions(work_item, run)
     pushed = ended_verdict!(run)
@@ -10675,7 +10736,7 @@ defmodule Apiary.Stages do
         {:questions, question_texts(open), escalate_points(verdict, open)}
 
       verdict ->
-        open_points(verdict, open)
+        verdict |> open_points(open) |> stopped_escalate(run, work_item)
 
       pushed ->
         {:stopped, pushed_points(run, work_item)}
@@ -10689,15 +10750,36 @@ defmodule Apiary.Stages do
   end
 
   # The point of a run that pushed a verdict that does not count: its stop cause where it
-  # stopped with one, else "The run stopped before its verdict." (`Points.no_verdict/0`).
+  # stopped with one, else "The agent stopped before it finished." (`Points.no_verdict/0`).
   defp pushed_points(run, work_item) do
+    case stop_parts(run, work_item) do
+      nil -> Points.no_verdict()
+      parts -> Points.stopped(parts)
+    end
+  end
+
+  # The verdict `escalate` of a run that stopped with a cause, with the point of that cause
+  # after its points: the run's work may not have been sent. Any other verdict as it is.
+  defp stopped_escalate({:verdict, :escalate, points} = verdict, run, work_item)
+       when is_list(points) do
+    case stop_parts(run, work_item) do
+      nil -> verdict
+      parts -> {:verdict, :escalate, points ++ Points.stopped(parts)}
+    end
+  end
+
+  defp stopped_escalate(verdict, _run, _work_item), do: verdict
+
+  # The parts of why `run` stopped (`Apiary.Stages.StopCause.parts/3`); nil for a run that
+  # did not stop, and for one whose cause is that it ended without a result.
+  defp stop_parts(run, work_item) do
     no_result = {StopCause.no_result(), nil}
 
     with true <- stopped?(run),
          parts when parts != no_result <- StopCause.parts(run, work_item, %{}) do
-      Points.stopped(parts)
+      parts
     else
-      _no_cause -> Points.no_verdict()
+      _no_cause -> nil
     end
   end
 
@@ -11413,7 +11495,9 @@ defmodule Apiary.Stages do
        when is_integer(round) and round > 0 do
     rounds = shown_rounds(stage, entry(work_item, stage)) || round
     checks = if past_end?(stage, work_item), do: missing(outputs), else: []
-    Points.round_limit(round, rounds) ++ Points.check_failed(checks)
+
+    Points.round_limit(round, rounds, [], stage["name"]) ++
+      Points.check_failed(checks, stage["name"])
   end
 
   defp shown_points(
@@ -11421,10 +11505,10 @@ defmodule Apiary.Stages do
          _run,
          _stopped,
          _work_item,
-         _stage,
+         stage,
          outputs
        ),
-       do: Points.check_failed(missing(outputs))
+       do: Points.check_failed(missing(outputs), stage["name"])
 
   # A run that pushed a verdict that does not count shows its stop cause where it has one,
   # as its end wrote it (`pushed_points/2`).
@@ -13048,8 +13132,8 @@ defmodule Apiary.Stages do
   def not_listed(stage, workflow, workspace, %DateTime{} = read_at) do
     time = Calendar.strftime(read_at, "%Y-%m-%d %H:%M UTC")
 
-    "#{stage} uses #{workflow}, which #{workspace}'s harness did not list at #{time}. " <>
-      "Check again, or choose another workflow for #{stage}."
+    "Choose another workflow for #{stage}, or add #{workflow} to the harness, then click " <>
+      "Check the harness again. The harness of #{workspace} did not list #{workflow} at #{time}."
   end
 
   # not_in_qory/2 is why a stage waits for a workflow on the Qory harness, which is never

@@ -7,7 +7,8 @@ defmodule Apiary.Harnesses.Reader do
   bytes in, a value or a reason out. Of a harness section and a stack's modules it reads
   the source keys and nothing else; a stack's `workflows` it returns as written, and of
   a workflow it reads the access level (`workflow_access/2`), the plan type
-  (`workflow_plan/2`) and whether it judges (`non_judging/1`). It splits no URL.
+  (`workflow_plan/2`), the tier (`workflow_tiers/1`) and whether it judges
+  (`non_judging/1`). It splits no URL.
 
   ## Limits
 
@@ -296,6 +297,20 @@ defmodule Apiary.Harnesses.Reader do
   @spec workflow_levels(map) :: %{String.t() => :read | :write_no_push | :write}
   def workflow_levels(workflows) when is_map(workflows),
     do: Map.new(workflows, fn {name, _entry} -> {name, workflow_access(workflows, name)} end)
+
+  @doc """
+  workflow_tiers/1 is `workflows.<name>.tier` of each workflow a stack's `workflows` list,
+  by name: the tier whose model and effort the workflow's session runs on, `light`,
+  `balanced` or `thinking`. A workflow with no tier or with any other value is left out:
+  its session runs on `thinking`.
+  """
+  @spec workflow_tiers(map) :: %{String.t() => String.t()}
+  def workflow_tiers(workflows) when is_map(workflows) do
+    for {name, %{"tier" => tier}} when is_binary(name) <- workflows,
+        tier in Apiary.ModelChoices.Resolution.tiers(),
+        into: %{},
+        do: {name, tier}
+  end
 
   @doc """
   workflow_name/2 is `workflows.<id>.name`, the name a page shows for the workflow `id`:

@@ -200,6 +200,13 @@ defmodule Apiary.Harnesses.Walk do
   # for none, for an invalid value and for a section whose base is not read. The output
   # list (`Apiary.OutputVersions`) takes the text of each change from the plan of that type.
   #
+  # ## The tiers
+  #
+  # `workflows.<name>.tier` of each workflow of the same stack file, `workflow_tiers`
+  # (`Apiary.Harnesses.Reader.workflow_tiers/1`): `%{}` where none sets one and for a
+  # section whose base is not read. A claim runs each session on its workflow's tier
+  # (`Apiary.Dispatches.RunSettings`).
+  #
   # ## Limits
   #
   # At most 60 seconds, 24 calls to adapters and 24 requests to public repositories'
@@ -324,6 +331,7 @@ defmodule Apiary.Harnesses.Walk do
           required(:harness_hidden) => boolean,
           required(:plan_type) => String.t() | nil,
           required(:workflow_levels) => %{String.t() => :read | :write_no_push | :write},
+          required(:workflow_tiers) => %{String.t() => String.t()},
           required(:non_judging) => [String.t()] | nil,
           required(:pins) => [map],
           required(:harness_links) => [map]
@@ -429,6 +437,7 @@ defmodule Apiary.Harnesses.Walk do
       workflow: workflow,
       declared: :read,
       levels: %{},
+      tiers: %{},
       non_judging: nil,
       plan_type: nil,
       pins: %{},
@@ -485,6 +494,7 @@ defmodule Apiary.Harnesses.Walk do
       harness_hidden: state.hidden,
       plan_type: state.plan_type,
       workflow_levels: state.levels,
+      workflow_tiers: state.tiers,
       non_judging: state.non_judging,
       pins:
         state.pins
@@ -751,6 +761,7 @@ defmodule Apiary.Harnesses.Walk do
           workflows = section_workflows(section)
           put(:declared, Reader.workflow_access(workflows, get(:workflow)))
           put(:levels, Reader.workflow_levels(workflows))
+          put(:tiers, Reader.workflow_tiers(workflows))
           put(:non_judging, Reader.non_judging(workflows))
           put(:plan_type, Reader.workflow_plan(workflows, get(:workflow)))
           []
@@ -1378,6 +1389,7 @@ defmodule Apiary.Harnesses.Walk do
       {:ok, %{modules: modules, workflows: workflows}} ->
         put(:declared, Reader.workflow_access(workflows, get(:workflow)))
         put(:levels, Reader.workflow_levels(workflows))
+        put(:tiers, Reader.workflow_tiers(workflows))
         put(:non_judging, Reader.non_judging(workflows))
         put(:plan_type, Reader.workflow_plan(workflows, get(:workflow)))
         modules

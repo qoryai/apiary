@@ -1380,7 +1380,7 @@ defmodule Apiary.DispatchesTest do
       assert points == [
                %{
                  "text" =>
-                   "The run stopped: it did not start, because Qory could not prepare the environment for repository #{target}. Nothing in #{target} needs to change.",
+                   "The stage did not start, because Qory could not prepare the environment for repository #{target}. Nothing in #{target} needs to change.",
                  "action" => "run_again"
                }
              ]

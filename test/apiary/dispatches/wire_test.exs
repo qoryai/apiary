@@ -256,9 +256,12 @@ defmodule Apiary.Dispatches.WireTest do
   # - The machine log's truncated is also true where the machine adapter's log answer had
   #   truncated true, and the diagnostics say so too.
   # - shared_run is set for a run with access write at a stage.
-  # At @integrations_ref (#133):
+  # At 850c9b80 (#133):
   # - Two workflows of the run's harness may have the same name.
-  @integrations_ref "850c9b80e45d084e75cb8a9bb822b8236554e143"
+  # At @integrations_ref (#134 to #136):
+  # - A run's end has outputs, the outputs that failed qory's check, only with the reason
+  #   outputs_invalid.
+  @integrations_ref "1792b009d2114f384180e21ed766e0795b252ac4"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
@@ -298,12 +301,12 @@ defmodule Apiary.Dispatches.WireTest do
       "next-session-request" => 16,
       "next-session-answer" => 11,
       "next-session-refusal" => 9,
-      "outcome" => 29,
+      "outcome" => 30,
       "findings" => 6,
       "findings-post" => 13,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 340,
+      "invalid" => 342,
       "closed" => 54,
       "check" => 16
     }

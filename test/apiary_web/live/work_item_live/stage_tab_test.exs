@@ -1239,7 +1239,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute has_element?(view, "#work-item-explore-proposal-review-add")
       refute has_element?(view, "#work-item-explore-questions-form")
       refute html =~ "A question of Shape?"
-      assert has_element?(view, "#work-item-record", "1 run")
+      assert has_element?(view, "#work-item-record", "1 attempt")
       assert has_element?(view, "#work-item-record", "proposal v1")
       refute has_element?(view, "#work-item-record", "spec")
       assert has_element?(view, "#work-item-artifact-list", "proposal")
@@ -1261,7 +1261,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, questions_view, _html} = live(conn, questions(scope, work_item.number))
       assert has_element?(questions_view, "#work-item-questions-open", "A question of Shape?")
-      assert has_element?(view, "#work-item-record", "1 run")
+      assert has_element?(view, "#work-item-record", "1 attempt")
       assert has_element?(view, "#work-item-record", "spec v1")
       refute has_element?(view, "#work-item-artifact-list", "proposal")
     end
@@ -1329,7 +1329,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         |> String.trim()
 
       assert line ==
-               "Attempt 2 starts when the workspace's pool takes it. It reads the ticket and " <>
+               "Shape starts when a machine is free. The agent reads the ticket and " <>
                  "the stage's inputs, then writes the spec, the decision record, the mockup and " <>
                  "the test features."
     end
@@ -1354,7 +1354,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-record-fold > summary", "1 run")
+      assert has_element?(view, "#work-item-record-fold > summary", "1 attempt")
     end
 
     test "record?/2 has a fold for a run or an artifact, not for none" do
@@ -1439,14 +1439,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [_plan, _checks, _implement, _review, implement] =
                run_rows(view, registered.number)
 
-      assert implement =~ ~r/^implement-changes · round 2 · running · started /
+      assert implement =~ ~r/^implement-changes · review round 2 · running · started /
     end
 
     test "takes the round limit from the run's process version, not the current one", %{
       conn: conn,
       scope: scope
     } do
-      {work_item, run, registered} = shared_build!(scope, looped())
+      {work_item, run, _registered} = shared_build!(scope, looped())
       :ok = to_round_2!(run)
 
       # In a later version of the process the loop has 5 rounds, and the work item is in it:
@@ -1466,7 +1466,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [line | _rows] = fold_rows(view)
 
       assert line =~
-               ~r/^Attempt 3 \(Run #{registered.number}\) · 4 workflows · round 2 of 3 · running · /
+               ~r/^Attempt 3 · 4 workflows · review round 2 of 3 · running · /
     end
 
     test "gives two runs under two process versions each the round limit of its version", %{
@@ -1496,7 +1496,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         )
 
       run = newest_run(work_item)
-      latest = claimed!(run)
+      _latest = claimed!(run)
       assert Repo.reload!(run).process_version_id == second.id
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
@@ -1505,10 +1505,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                fold_rows(view)
 
       assert untimed(line) ==
-               "Attempt 3 (Run #{registered.number}) · 4 workflows · round 2 of 3 · ended without a verdict"
+               "Attempt 3 · 4 workflows · review round 2 of 3 · stopped without a result"
 
       assert next =~
-               ~r/^Attempt 4 \(Run #{latest.number}\) · 1 workflow · round 1 of 5 · running · started /
+               ~r/^Attempt 4 · 1 workflow · review round 1 of 5 · running · started /
     end
   end
 
@@ -1843,7 +1843,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       # The files of each picture version; a demo video version counts once.
       for {videos, pictures, words} <- [
-            {0, [], "ended without a verdict"},
+            {0, [], "stopped without a result"},
             {1, [], "recorded 1 demo video"},
             {0, [1], "recorded 1 picture"},
             {1, [1], "recorded 1 demo video and 1 picture"},
@@ -1865,8 +1865,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
         assert [capture, verify] = run_rows(view, registered.number)
-        assert untimed(capture) == "capture-demos · round 1 · #{words}"
-        assert verify =~ ~r/^verify-a-ticket · round 1 · passed · /
+        assert untimed(capture) == "capture-demos · review round 1 · #{words}"
+        assert verify =~ ~r/^verify-a-ticket · review round 1 · passed · /
       end
     end
 
@@ -1921,7 +1921,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
       assert [capture, _verify] = run_rows(view, registered.number)
-      assert untimed(capture) == "capture-demos · round 1 · ended without a verdict"
+      assert untimed(capture) == "capture-demos · review round 1 · stopped without a result"
     end
 
     test "a session whose verdict asks for changes reads did not pass, not what it recorded", %{
@@ -1970,7 +1970,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
       assert [capture, _verify] = run_rows(view, registered.number)
-      assert untimed(capture) == "capture-demos · round 1 · recorded 1 demo video"
+      assert untimed(capture) == "capture-demos · review round 1 · recorded 1 demo video"
     end
 
     test "counts each session of a loop for what it recorded alone", %{
@@ -2022,8 +2022,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                _review_2
              ] = run_rows(view, registered.number)
 
-      assert untimed(capture_1) == "capture-demos · round 1 · recorded 1 demo video"
-      assert untimed(capture_2) == "capture-demos · round 2 · recorded 3 pictures"
+      assert untimed(capture_1) == "capture-demos · review round 1 · recorded 1 demo video"
+      assert untimed(capture_2) == "capture-demos · review round 2 · recorded 3 pictures"
     end
 
     # A session record of the machine: the times its clock stamped for session `number`.
@@ -2112,8 +2112,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [_plan, _implement_1, capture_1, _review_1, _implement_2, capture_2, _review_2] =
                run_rows(view, registered.number)
 
-      assert untimed(capture_1) == "capture-demos · round 1 · recorded 1 demo video"
-      assert untimed(capture_2) == "capture-demos · round 2 · recorded 3 pictures"
+      assert untimed(capture_1) == "capture-demos · review round 1 · recorded 1 demo video"
+      assert untimed(capture_2) == "capture-demos · review round 2 · recorded 3 pictures"
     end
   end
 
@@ -2146,8 +2146,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         {:ok, view, _html} = live(conn, page(scope, work_item.number, tab))
 
         assert [explore, shape] = fold_rows(view)
-        assert explore =~ ~r/^Attempt 1 \(Run \d+\) · Analyze request · round 1 · passed · \S/
-        assert shape =~ ~r/^Attempt 2 \(Run \d+\) · shape-a-ticket · round 1 · passed · \S/
+        assert explore =~ ~r/^Attempt 1 · Analyze request · review round 1 · passed · \S/
+        assert shape =~ ~r/^Attempt 2 · shape-a-ticket · review round 1 · passed · \S/
       end
     end
 
@@ -2158,7 +2158,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @explore))
 
       assert [row] = fold_rows(view)
-      assert row =~ ~r/^Attempt 1 \(Run \d+\) · Analyze request · round 1 · passed · \S/
+      assert row =~ ~r/^Attempt 1 · Analyze request · review round 1 · passed · \S/
     end
 
     test "a run with no verdict yet: running, and when it started", %{
@@ -2171,7 +2171,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         {:ok, view, _html} = live(conn, page(scope, work_item.number, tab))
 
         assert [_explore, shape] = fold_rows(view)
-        assert shape =~ ~r/^Attempt 2 \(Run \d+\) · shape-a-ticket · round 1 · running · started /
+        assert shape =~ ~r/^Attempt 2 · shape-a-ticket · review round 1 · running · started /
       end
     end
 
@@ -2191,7 +2191,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
       assert [row] = fold_rows(view)
-      assert row =~ ~r/^Attempt 2 \(Run \d+\) · shape-a-ticket · round 1 · passed · \S/
+      assert row =~ ~r/^Attempt 2 · shape-a-ticket · review round 1 · passed · \S/
       refute has_element?(view, "#work-item-record-fold details")
     end
 
@@ -2212,15 +2212,15 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [line | rows] = fold_rows(view)
 
       assert line =~
-               ~r/^Attempt 3 \(Run #{registered.number}\) · 4 workflows · round 2 of 3 · passed · \S/
+               ~r/^Attempt 3 · 4 workflows · review round 2 of 3 · passed · \S/
 
       assert [
                "plan-the-build · passed",
                "write-acceptance-checks · passed",
-               "implement-changes · round 1 · ended without a verdict",
-               "review-changes · round 1 · did not pass",
-               "implement-changes · round 2 · ended without a verdict",
-               "review-changes · round 2 · passed"
+               "implement-changes · review round 1 · stopped without a result",
+               "review-changes · review round 1 · did not pass",
+               "implement-changes · review round 2 · stopped without a result",
+               "review-changes · review round 2 · passed"
              ] = Enum.map(rows, &untimed/1)
     end
 
@@ -2228,7 +2228,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       conn: conn,
       scope: scope
     } do
-      {work_item, run, registered} = shared_build!(scope, looped())
+      {work_item, run, _registered} = shared_build!(scope, looped())
       :ok = to_round_2!(run)
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
@@ -2236,9 +2236,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [line | rows] = fold_rows(view)
 
       assert line =~
-               ~r/^Attempt 3 \(Run #{registered.number}\) · 4 workflows · round 2 of 3 · running · started /
+               ~r/^Attempt 3 · 4 workflows · review round 2 of 3 · running · started /
 
-      assert List.last(rows) =~ ~r/^implement-changes · round 2 · running · started \S/
+      assert List.last(rows) =~ ~r/^implement-changes · review round 2 · running · started \S/
       assert length(rows) == 5
     end
 
@@ -2256,11 +2256,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [line | rows] = fold_rows(view)
 
       assert untimed(line) =~
-               ~r/^Attempt 3 \(Run #{registered.number}\) · 4 workflows · round 2 of 3 · ended without a verdict$/
+               ~r/^Attempt 3 · 4 workflows · review round 2 of 3 · stopped without a result$/
 
       assert [_plan, _checks, _implement, _review, implement, next] = rows
-      assert untimed(implement) == "implement-changes · round 2 · ended without a verdict"
-      assert next =~ ~r/^Attempt 4 · review-changes · round 2 · queued/
+      assert untimed(implement) == "implement-changes · review round 2 · stopped without a result"
+      assert next =~ ~r/^Attempt 4 · review-changes · review round 2 · queued/
     end
 
     test "a shared run lost in round 2: the run's state, not round 1's verdict", %{
@@ -2286,10 +2286,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [line | rows] = fold_rows(view)
 
       assert line =~
-               ~r/^Attempt 3 \(Run #{registered.number}\) · 4 workflows · round 2 of 3 · failed · /
+               ~r/^Attempt 3 · 4 workflows · review round 2 of 3 · failed · /
 
       refute line =~ "did not pass"
-      assert List.last(rows) =~ ~r/^implement-changes · round 2 · failed · /
+      assert List.last(rows) =~ ~r/^implement-changes · review round 2 · failed · /
     end
 
     test "a shared run that reached its time limit reads it in lower case, line and row",
@@ -2311,9 +2311,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [line | rows] = fold_rows(view)
 
       assert untimed(line) ==
-               "Attempt 3 (Run #{registered.number}) · 4 workflows · round 2 of 3 · time limit reached"
+               "Attempt 3 · 4 workflows · review round 2 of 3 · time limit reached"
 
-      assert untimed(List.last(rows)) == "implement-changes · round 2 · time limit reached"
+      assert untimed(List.last(rows)) == "implement-changes · review round 2 · time limit reached"
     end
 
     for {state, word} <- [{"lost", "lost"}, {"cancelled", "cancelled"}, {"paused", "stopped"}] do
@@ -2336,9 +2336,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
         # The run's state is set by hand with no end, so the lines have no time.
         assert line ==
-                 "Attempt 3 (Run #{registered.number}) · 4 workflows · round 2 of 3 · #{word}"
+                 "Attempt 3 · 4 workflows · review round 2 of 3 · #{word}"
 
-        assert List.last(rows) == "implement-changes · round 2 · #{word}"
+        assert List.last(rows) == "implement-changes · review round 2 · #{word}"
       end
     end
 
@@ -2363,9 +2363,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [line | rows] = fold_rows(view)
 
       assert line ==
-               "Attempt 3 (Run #{registered.number}) · 4 workflows · round 2 of 3 · stopped"
+               "Attempt 3 · 4 workflows · review round 2 of 3 · stopped"
 
-      assert List.last(rows) == "implement-changes · round 2 · stopped"
+      assert List.last(rows) == "implement-changes · review round 2 · stopped"
       refute render(view) =~ "a problem in Qory"
     end
 
@@ -2390,7 +2390,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [line, plan, verify] = fold_rows(view)
 
       assert line =~
-               ~r/^Attempt 3 \(Run #{registered.number}\) · 2 workflows · round 1 · passed · \S/
+               ~r/^Attempt 3 · 2 workflows · review round 1 · passed · \S/
 
       assert plan =~ ~r/^plan-the-build · passed · \S+/
       assert verify =~ ~r/^verify-a-ticket · passed · \S+/
@@ -2435,7 +2435,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       assert [line, plan] = fold_rows(view)
       assert untimed(plan) == "plan-the-build · failed"
-      assert line =~ ~r/^Attempt 3 \(Run #{registered.number}\) · 1 workflow · round 1 · /
+      assert line =~ ~r/^Attempt 3 · 1 workflow · review round 1 · /
     end
 
     for state <- ~w(failed cancelled) do
@@ -2540,7 +2540,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
       assert [_line, plan, verify] = fold_rows(view)
-      assert untimed(plan) == "plan-the-build · ended without a verdict"
+      assert untimed(plan) == "plan-the-build · stopped without a result"
       assert untimed(verify) == "verify-a-ticket · cancelled"
     end
 
@@ -2576,7 +2576,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
       assert [_line, plan, _verify] = fold_rows(view)
-      assert untimed(plan) == "plan-the-build · ended without a verdict"
+      assert untimed(plan) == "plan-the-build · stopped without a result"
     end
 
     test "a session that pushed escalate in a run of the queue that was lost reads failed", %{
@@ -2668,7 +2668,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
       assert [_line, plan, verify] = fold_rows(view)
-      assert untimed(plan) == "plan-the-build · ended without a verdict"
+      assert untimed(plan) == "plan-the-build · stopped without a result"
       assert untimed(verify) == "verify-a-ticket · did not pass"
     end
 
@@ -2730,10 +2730,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [line, verify, capture] = fold_rows(view)
 
       assert line =~
-               ~r/^Attempt \d+ \(Run #{registered.number}\) · 2 workflows · round 1 · passed · \S/
+               ~r/^Attempt \d+ · 2 workflows · review round 1 · passed · \S/
 
       assert untimed(verify) == "verify-a-ticket · passed"
-      assert untimed(capture) == "capture-demos · ended without a verdict"
+      assert untimed(capture) == "capture-demos · stopped without a result"
     end
 
     test "Run another round at the round limit starts the loop again: round 1 of 3", %{
@@ -2764,13 +2764,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
           expect_stage: @build
         )
 
-      latest = claimed!(newest_run(work_item))
+      _latest = claimed!(newest_run(work_item))
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
-      line = Enum.find(fold_rows(view), &(&1 =~ "(Run #{latest.number})"))
-
-      assert line =~ "(Run #{latest.number}) · 1 workflow · round 1 of 3 · running"
+      assert Enum.any?(
+               fold_rows(view),
+               &(&1 =~ ~r/^Attempt \d+ · 1 workflow · review round 1 of 3 · running/)
+             )
     end
   end
 
@@ -3229,7 +3230,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       q = "#work-item-questions-open"
 
       assert has_element?(view, "#{q}-form")
-      assert has_element?(view, "#{q}-go", "Run another round of Shape")
+      assert has_element?(view, "#{q}-go", "Send answers")
       assert has_element?(view, "#{q}-comment")
 
       assert has_element?(
@@ -3239,9 +3240,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
              )
 
       assert html =~
-               "That run reads your answers and your comment, and updates Shape&#39;s outputs."
+               "Send answers runs Shape again. The agent reads your answers and your comment, and writes the next outputs."
 
-      refute html =~ "updates the proposal"
+      refute html =~ "writes the next proposal"
 
       view
       |> element("#{q}-form")
@@ -3250,7 +3251,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         "answers" => %{"q1" => %{"note" => "The cart."}}
       })
 
-      assert has_element?(view, "#spend-dialog-title", "Run another round of Shape?")
+      assert has_element?(view, "#spend-dialog-title", "Send answers?")
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-questions-open-go"]|)
       confirm_spend(view)
 
@@ -3267,10 +3268,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       assert has_element?(view, "#work-item-tab-decisions", "Which store keeps the orders?")
       refute has_element?(view, "#work-item-tab-decisions", "Which store keeps the baskets?")
-      assert has_element?(view, "#{gate}-send[disabled]", "Run another round")
+      assert has_element?(view, "#{gate}-send[disabled]", "Run Shape again")
       assert has_element?(view, "#{gate}-comment")
       refute has_element?(view, "#{gate}-go")
-      assert html =~ "That run reads your comment and updates the outputs."
+      assert html =~ "Run Shape again: the agent reads your comment and writes the next outputs."
 
       drafted = %{"number" => "#{work_item.number}", "answers" => %{"q2" => %{"option" => "2"}}}
       view |> element(gate) |> render_change(drafted)
@@ -3291,7 +3292,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
       q = "#work-item-questions-open"
 
-      assert has_element?(view, "#{q}-go", "Run another round of Explore")
+      assert has_element?(view, "#{q}-go", "Send answers")
 
       view
       |> element("#{q}-form")
@@ -3411,7 +3412,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       work_item = at_gate!(scope)
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-tab-gate-send", "Run another round")
+      assert has_element?(view, "#work-item-tab-gate-send", "Run Shape again")
 
       ids =
         view
@@ -3425,7 +3426,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       # Close work item's question: its red button alone is filled.
       view |> element("#work-item-head-close") |> render_click()
       assert has_element?(view, "#work-item-close-go")
-      assert has_element?(view, "#work-item-tab-gate-send", "Run another round")
+      assert has_element?(view, "#work-item-tab-gate-send", "Run Shape again")
 
       ids =
         view
@@ -3453,8 +3454,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
              )
 
       refute html =~ "Comment on the whole proposal"
-      assert html =~ "That run reads your comment and updates the outputs."
-      assert has_element?(view, "#{gate}-send[disabled]", "Run another round")
+      assert html =~ "Run Shape again: the agent reads your comment and writes the next outputs."
+      assert has_element?(view, "#{gate}-send[disabled]", "Run Shape again")
 
       drafted = %{"number" => "#{work_item.number}", "comment" => "Check the totals."}
       view |> element(gate) |> render_change(drafted)
@@ -3471,7 +3472,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(
                view,
                "#work-item-tab-review-c1 .q-rc-by",
-               "You, on the round of attempt #{shape_run.attempt}"
+               "You, on attempt #{shape_run.attempt}"
              )
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @explore))
@@ -3565,7 +3566,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-review-c1-reading", "reads this comment.")
+      assert has_element?(view, "#work-item-review-c1-reading", "is reading this comment.")
     end
 
     test "an open Reply keeps its draft, with the line that the run started first", %{
@@ -3580,7 +3581,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       send(view.pid, {:stage_changed, work_item.id})
 
       assert has_element?(view, "#work-item-review-page-form")
-      assert has_element?(view, "#work-item-review-page-error", "started first")
+      assert has_element?(view, "#work-item-review-page-error", "started before you sent it")
       refute has_element?(view, "#work-item-review-page-error", "changed")
     end
   end
@@ -4578,7 +4579,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, _view, html} = live(conn, stage(scope, work_item.number))
 
       assert html =~
-               "starts when the workspace&#39;s pool takes it. It reads the ticket and the stage&#39;s inputs.</p>"
+               "starts when a machine is free. The agent reads the ticket and the stage&#39;s inputs.</p>"
 
       running!(work_item)
       {:ok, _view, html} = live(conn, stage(scope, work_item.number))
@@ -4886,7 +4887,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/thread"))
       thread = "#work-item-thread"
 
-      assert has_element?(view, thread, "You wrote a comment on the round of attempt #{shape}")
+      assert has_element?(view, thread, "You wrote a comment on attempt #{shape}")
       refute has_element?(view, thread, "on the proposal")
 
       assert has_element?(
@@ -5098,7 +5099,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(
                view,
                "#work-item-step-line",
-               "Pick a track and approve the proposal, or add a comment and run another round."
+               "Pick a track and approve the proposal, or add a comment and click Ask for a new proposal."
              )
 
       # On Explore's tab the tracks are on the page, the proposed one selected: Approve is
@@ -5127,7 +5128,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(
                view,
                "#work-item-step-line",
-               "Pick a track and approve the proposal, or add a comment and run another round."
+               "Pick a track and approve the proposal, or add a comment and click Ask for a new proposal."
              )
 
       # A click that reaches the page anyway opens no dialog and records nothing.
@@ -5414,7 +5415,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(
                view,
                "#work-item-step-line",
-               "Approve the proposal, or add a comment and run another round."
+               "Approve the proposal, or add a comment and click Ask for a new proposal."
              )
     end
 
@@ -5733,7 +5734,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(
                view,
                "#work-item-tab-output-test-features-source",
-               ~r/^Version 1 · from Build, Attempt 2 \(Run \d+\)$/
+               ~r/^Version 1 · from Build, attempt 2$/
              )
 
       [gate, report] =
@@ -5856,20 +5857,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         assert has_element?(view, "#work-item-tab-output-test-features-fold[open]")
         refute has_element?(view, "#work-item-tab-output-submission")
 
-        number =
-          Repo.one(
-            from r in Apiary.Runs.Run.registered(),
-              join: d in DispatchRun,
-              on: d.id == r.dispatch_run_id,
-              where: d.work_item_id == ^work_item.id and d.stage_id == ^@build,
-              select: r.number
-          )
-
         assert view
                |> element("#work-item-tab-output-test-features-source")
                |> render()
                |> LazyHTML.from_fragment()
-               |> LazyHTML.text() == "Version 1 · from Build, Attempt 2 (Run #{number})"
+               |> LazyHTML.text() == "Version 1 · from Build, attempt 2"
 
         assert has_element?(
                  view,
@@ -5920,7 +5912,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       |> LazyHTML.text()
     end
 
-    test "the caption has the attempt and the number of the run that made the version",
+    test "the caption has the attempt of the run that made the version",
          %{conn: conn, scope: scope} do
       screens!(scope)
       reading!(scope, ["test-features", "submission"], "submission")
@@ -5930,17 +5922,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {1, _rows} =
         Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id), set: [attempt: 3])
 
-      number =
-        Repo.one(
-          from r in Apiary.Runs.Run.registered(),
-            where: r.dispatch_run_id == ^run.id,
-            select: r.number
-        )
-
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
 
       assert source_text(view, "test-features") ==
-               "Version 1 · from Build, Attempt 3 (Run #{number})"
+               "Version 1 · from Build, attempt 3"
     end
 
     test "a run with no registered number has the caption with no run number",
@@ -5955,7 +5940,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
 
-      assert source_text(view, "test-features") == "Version 1 · from Build, Attempt 2"
+      assert source_text(view, "test-features") == "Version 1 · from Build, attempt 2"
     end
 
     test "a version from a stage the process version no longer has has no source",
@@ -6015,7 +6000,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "Approved automatically"
 
       assert frame |> LazyHTML.query("#work-item-tab-output-plan-source") |> LazyHTML.text() ==
-               "Version 1 · from Build, Attempt 2 (Run 4)"
+               "Version 1 · from Build, attempt 2"
     end
 
     test "a type that the harness does not submit keeps its input frame, folded, with its source",
@@ -6033,7 +6018,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(
                view,
                "#work-item-tab-output-submission-source",
-               ~r/^Version 1 · from Build, Attempt 2 \(Run \d+\)$/
+               ~r/^Version 1 · from Build, attempt 2$/
              )
     end
 
@@ -6157,7 +6142,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute has_element?(view, "#work-item-tab-gate")
       refute has_element?(view, "#work-item-tab-gate-send")
       refute has_element?(view, "#work-item-tab-gate-comment")
-      refute render(view) =~ "Run another round"
+      refute render(view) =~ "Run Verify again"
       refute render(view) =~ "Comment on the stage&#39;s outputs"
 
       # No run, no skip to list and no artifact: the runs fold would be empty, so it is hidden.
@@ -6211,7 +6196,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute has_element?(view, "#work-item-tab-gate")
       refute has_element?(view, "#work-item-tab-gate-comment")
       refute has_element?(view, "#work-item-tab-gate-send")
-      refute render(view) =~ "Run another round"
+      refute render(view) =~ "Run Verify again"
       refute render(view) =~ "Comment on the stage&#39;s outputs"
     end
 
@@ -6242,7 +6227,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-stage-gate-approve-go")
       refute has_element?(view, "#work-item-tab-gate-comment")
       refute has_element?(view, "#work-item-tab-gate-send")
-      refute render(view) =~ "Run another round"
+      refute render(view) =~ "Run Verify again"
       refute render(view) =~ "Comment on the stage&#39;s outputs"
     end
 
@@ -6283,7 +6268,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute html =~ ~s(id="work-item-tab-gate-comment")
       refute html =~ "Comment on the stage"
       refute html =~ ~s(id="work-item-tab-gate-send")
-      refute html =~ "Run another round"
+      refute html =~ ~r/Run \w+ again/
       refute html =~ ~s(id="work-item-tab-gate")
 
       html = render.(runs_on_track: false)
@@ -6291,7 +6276,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute html =~ "Comment on the stage"
       refute html =~ "reads your comment"
       refute html =~ ~s(id="work-item-tab-gate-send")
-      refute html =~ "Run another round"
+      refute html =~ ~r/Run \w+ again/
       refute html =~ ~s(id="work-item-tab-gate")
 
       html = render.(has_outputs: false, runs_on_track: false)
@@ -6388,7 +6373,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         )
 
       refute html =~ ~s(id="work-item-tab-gate-send")
-      refute html =~ "Run another round"
+      refute html =~ ~r/Run \w+ again/
     end
 
     # Whether the gate's Run another round has the `disabled` attribute, whatever the order
@@ -6534,7 +6519,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       assert html =~ ~s(id="work-item-tab-gate-go")
       assert html =~ "Approve"
-      refute html =~ "Run another round"
+      refute html =~ ~r/Run \w+ again/
     end
 
     test "an output type named gate keeps the id of the gate unique" do

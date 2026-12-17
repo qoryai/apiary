@@ -136,7 +136,7 @@ defmodule Apiary.WorkItems.OpenQuestionsTakeInTest do
                cause: :run_stopped,
                points: [
                  %{
-                   "text" => "The run stopped: it ended without a result.",
+                   "text" => "The stage ended without a result.",
                    "action" => "run_again"
                  }
                ]

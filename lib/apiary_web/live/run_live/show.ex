@@ -56,7 +56,7 @@ defmodule ApiaryWeb.RunLive.Show do
   alias Apiary.Policy
   alias Apiary.Policy.RequiredHosts
   alias Apiary.Runs
-  alias Apiary.Runs.{Cancel, Preparation, Record, Run, TargetWrite}
+  alias Apiary.Runs.{Cancel, Preparation, Record, Run, Sessions, TargetWrite}
   alias Apiary.Targets
   alias Apiary.Runs.Record.{Overview, Timeline}
   alias Apiary.Stages.StopCause
@@ -468,6 +468,7 @@ defmodule ApiaryWeb.RunLive.Show do
                 qory_paused={@run.qory_paused}
                 cancelling={cancelling?(@run)}
                 wall={is_binary(@run.wall)}
+                workflows={@session_workflows}
               />
             <% @run.state == "pending" and @index.items == [] -> %>
               <.limits
@@ -729,6 +730,7 @@ defmodule ApiaryWeb.RunLive.Show do
         qory_paused={@run.qory_paused}
         cancelling={cancelling?(@run)}
         wall={is_binary(@run.wall)}
+        workflows={@session_workflows}
         output_lists={@output_lists}
         session_open={@focused && focused_session(@preparation, focused_row(@index, @focused))}
         run_started_at={run_started_at(@run, @overview)}
@@ -1772,6 +1774,7 @@ defmodule ApiaryWeb.RunLive.Show do
        opened_for: {nil, nil},
        preparation: nil,
        preparation_settled: false,
+       session_workflows: %{},
        output_lists: [],
        output_reads: %{},
        outputs: [],
@@ -4086,10 +4089,24 @@ defmodule ApiaryWeb.RunLive.Show do
           socket.assigns.index.session_items > 0,
       machine_log: machine_log(scope, preparation, socket.assigns.machine_log),
       output_lists: output_lists,
-      output_reads: reads
+      output_reads: reads,
+      session_workflows: session_workflows(run, preparation, socket.assigns.workflow_names)
     )
     |> assign_clean_up()
     |> resend_window(was)
+  end
+
+  # The name of the workflow of each agent session of the run, by Forager's session number,
+  # and of the session after the last that started, as `:next`, for each Start session
+  # (`ApiaryWeb.PreparationComponents.run_list/1`). A session with no workflow has no key.
+  defp session_workflows(run, preparation, names) do
+    numbers = for %{session: n} when is_integer(n) <- Map.get(preparation, :sessions, []), do: n
+    next = Enum.max(numbers, fn -> 0 end) + 1
+
+    for {n, workflow} when is_binary(workflow) <-
+          Sessions.workflows(run, numbers ++ [next]),
+        into: %{},
+        do: {if(n == next, do: :next, else: n), Apiary.Stages.workflow_name(names, workflow)}
   end
 
   # The versions the run pushed, which the Timeline lists as Pushed rows, from the

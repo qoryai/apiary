@@ -106,6 +106,13 @@ defmodule Apiary.Processes do
   verdict acts as for any entry. A loop's body refuses the key (`:schema`), because `passed`
   already leaves a loop.
 
+  ## No full suite
+
+  A workflow entry sets `full_suite` to false, in a loop's body too: its run's type
+  settings have `full_suite` false, so no full test suite runs after its session, as for
+  a workflow whose checks fail by design (`Apiary.Lingo.Domain.Software`). Left out, the
+  workspace type's rule decides. Any other value, `true` too, is refused (`:schema`).
+
   An output takes `when` and `unless` like an input, with `{track: ID}` or `{input: T}`. It
   is required only while no condition holds it back, so a stage whose required output is
   held back goes on to its gate without it.

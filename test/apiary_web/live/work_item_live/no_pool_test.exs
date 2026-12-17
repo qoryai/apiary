@@ -80,13 +80,15 @@ defmodule ApiaryWeb.WorkItemLive.NoPoolTest do
     work_item = queued(scope)
     {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-    assert words(view, "#work-item-head-stage-status") == "Waiting: no pool can take the run"
+    assert words(view, "#work-item-head-stage-status") ==
+             "Waiting: no machine pool can start this stage"
+
     assert has_element?(view, "#work-item-head-stage-status .q-wi-mk-err")
 
-    assert words(view, "#work-item-explore-no-pool-h") == "No pool can take attempt 1."
+    assert words(view, "#work-item-explore-no-pool-h") == "No machine pool can start Explore."
 
     assert words(view, "#work-item-explore-no-pool-reason") ==
-             "The 2 pools of #{scope.workspace.name} are set to Direct, and a run needs a gateway. Choose a gateway for a pool on the Machines page."
+             "The 2 pools of #{scope.workspace.name} are set to Direct, and a stage needs a gateway. Choose a gateway for a pool on the Machines page."
 
     assert has_element?(
              view,
@@ -102,7 +104,8 @@ defmodule ApiaryWeb.WorkItemLive.NoPoolTest do
 
     refute has_element?(view, "#work-item-explore-wait")
 
-    assert words(view, "#work-item-step-no-pool") == "No pool can take the run. Open Machines"
+    assert words(view, "#work-item-step-no-pool") ==
+             "No machine pool can start Explore. Open Machines"
 
     assert has_element?(
              view,
@@ -111,7 +114,7 @@ defmodule ApiaryWeb.WorkItemLive.NoPoolTest do
            )
 
     # The step card keeps what Explore does when the run starts, and Undo.
-    assert has_element?(view, "#work-item-step", "When the run starts, Explore reads")
+    assert has_element?(view, "#work-item-step", "When Explore starts, it reads")
     assert has_element?(view, "#work-item-step-undo")
   end
 
@@ -123,12 +126,14 @@ defmodule ApiaryWeb.WorkItemLive.NoPoolTest do
     explore_run_fixture(work_item, state: :waiting)
     {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-    assert words(view, "#work-item-explore-no-pool-h") == "No pool can take attempt 2."
+    assert words(view, "#work-item-explore-no-pool-h") == "No machine pool can start Explore."
 
     assert words(view, "#work-item-explore-no-pool-reason") ==
-             "The pool of #{scope.workspace.name} is set to Direct, and a run needs a gateway. Choose a gateway for the pool on the Machines page."
+             "The pool of #{scope.workspace.name} is set to Direct, and a stage needs a gateway. Choose a gateway for the pool on the Machines page."
 
-    assert words(view, "#work-item-step-no-pool") == "No pool can take the run. Open Machines"
+    assert words(view, "#work-item-step-no-pool") ==
+             "No machine pool can start Explore. Open Machines"
+
     refute has_element?(view, "#work-item-step-run")
   end
 
@@ -144,7 +149,7 @@ defmodule ApiaryWeb.WorkItemLive.NoPoolTest do
     assert has_element?(
              view,
              "#work-item-explore-wait",
-             "Attempt 1 starts when the workspace's pool takes it."
+             "Explore starts when a machine is free."
            )
 
     refute has_element?(view, "#work-item-explore-no-pool")
@@ -194,16 +199,17 @@ defmodule ApiaryWeb.WorkItemLive.NoPoolTest do
     name = scope.workspace.name
     {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-    assert words(view, "#work-item-head-stage-status") == "Waiting: no pool can take the run"
+    assert words(view, "#work-item-head-stage-status") ==
+             "Waiting: no machine pool can start this stage"
 
     assert words(view, "#work-item-explore-no-pool-reason") ==
-             "No pool takes the runs of #{name}. Add a pool on the Machines page."
+             "No machine pool serves #{name}. Add a pool on the Machines page."
 
     _pool = instance_pool_fixture()
     {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
     assert words(view, "#work-item-explore-no-pool-reason") ==
-             "The Qory Pool takes the runs of #{name}, and it is not ready. Add a pool for #{name} on the Machines page."
+             "The Qory Pool serves #{name}, and it is not ready. Add a pool for #{name} on the Machines page."
   end
 
   test "a machine enrols a key on the pool: the page reads it again, and the run waits for it",
@@ -275,7 +281,7 @@ defmodule ApiaryWeb.WorkItemLive.NoPoolTest do
     work_item = queued(scope)
 
     assert reason(conn, scope, work_item) ==
-             "No pool of #{scope.workspace.name} is ready to take runs. Set up a pool on the Machines page."
+             "No pool of #{scope.workspace.name} is ready. Set up a pool on the Machines page."
   end
 
   test "a reader who may not read the machines: no Open Machines, and Machines as plain words",
@@ -288,7 +294,7 @@ defmodule ApiaryWeb.WorkItemLive.NoPoolTest do
     assert words(view, "#work-item-explore-no-pool-reason") =~ "on the Machines page."
     refute has_element?(view, "#work-item-explore-no-pool-reason a")
     refute has_element?(view, "#work-item-explore-no-pool-open")
-    assert words(view, "#work-item-step-no-pool") == "No pool can take the run."
+    assert words(view, "#work-item-step-no-pool") == "No machine pool can start Explore."
     refute has_element?(view, "#work-item-step-no-pool-open")
   end
 

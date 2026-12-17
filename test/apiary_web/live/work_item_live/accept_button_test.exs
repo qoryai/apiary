@@ -264,10 +264,10 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       refute render(view) =~ @accept
 
       assert texts(view, "#work-item-needs-points li") == [
-               "2 of 2 rounds ran, and 2 review findings are still open. Check ac-2 books a " <>
+               "The agent used 2 of 2 review rounds, and 2 review findings are still open. Check ac-2 books a " <>
                  "doubles game but does not check that four players are named. Check ac-4 " <>
                  "runs on a weekday only, and the club opens doubles slots at weekends. Read " <>
-                 "the 2 open findings, then pick Acceptance test run or Run another round."
+                 "the 2 open findings, then pick Acceptance test run or Run Verify again."
              ]
 
       # The dialog line has the stage the run starts in.
@@ -293,7 +293,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       refute render(view) =~ @accept
 
       assert [text] = texts(view, "#work-item-needs-points li")
-      assert text =~ ~r/ Read the 2 open findings, then pick Run another round\.$/
+      assert text =~ ~r/ Read the 2 open findings, then pick Run Verify again\.$/
     end
 
     test "8. a return limit on capture-demo: the action is implement-the-change",
@@ -326,10 +326,10 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       refute render(view) =~ "Start "
 
       assert texts(view, "#work-item-needs-points li") == [
-               "2 of 2 rounds ran, and 2 review findings are still open. The block leaves " <>
+               "The agent used 2 of 2 review rounds, and 2 review findings are still open. The block leaves " <>
                  "in place the bookings that members made before it. The block's end time " <>
                  "ignores the club's time zone. Read the 2 open findings, then pick Accept " <>
-                 "as it is or Run another round."
+                 "as it is or Run Build again."
              ]
 
       view
@@ -351,10 +351,10 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       refute render(view) =~ "Start "
 
       assert texts(view, "#work-item-needs-points li") == [
-               "2 of 2 rounds ran, and 2 review findings are still open. The block leaves " <>
+               "The agent used 2 of 2 review rounds, and 2 review findings are still open. The block leaves " <>
                  "in place the bookings that members made before it. The block's end time " <>
                  "ignores the club's time zone. Read the 2 open findings, then pick Run " <>
-                 "another round."
+                 "Build again."
              ]
     end
 
@@ -373,7 +373,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert [point] = texts(view, "#work-item-needs-points li")
 
       assert point =~
-               ~r/^2 of 2 rounds ran, and 2 review findings are still open\. .* An approver of Build decides: .+\.$/
+               ~r/^The agent used 2 of 2 review rounds, and 2 review findings are still open\. .* An approver of Build decides: .+\.$/
     end
   end
 
@@ -388,7 +388,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert filled(view) == ["work-item-stage-escalation-another"]
 
       assert line(view, "#work-item-needs #work-item-stage-escalation-another") ==
-               "Run another round"
+               "Run Build again"
 
       assert line(view, @card) == "capture-demo"
       refute has_element?(view, "#{@card}.btn-primary")
@@ -404,7 +404,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       # The note has no hint under it.
       assert has_element?(view, "#work-item-stage-escalation-note")
-      refute render(view) =~ "A note you add goes to the next run as work item data."
+      refute render(view) =~ "The agent reads your note the next time it works on this work item."
     end
 
     test "another process's question: Run another round, with its note, and Close in the header",
@@ -419,7 +419,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       fact = %{kind: "change.state", summary: "The change needs work."}
       names = %{"resolve-conflicts" => "Resolve conflicts"}
-      points = Stages.Points.list_question(entry, [fact], 3, names)
+      points = Stages.Points.list_question(entry, [fact], 3, names, "Build")
       escalated = escalation(work_item)
 
       escalated
@@ -430,7 +430,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       assert texts(view, "#work-item-needs-points li") == [
                "The change needs work. This is still so after 3 rounds of Resolve conflicts. " <>
-                 "Run another round."
+                 "Run Build again."
              ]
 
       assert filled(view) == ["work-item-stage-escalation-another"]
@@ -491,7 +491,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
         resolution: nil,
         resolved_at: nil,
         resolved_by_id: nil,
-        points: Stages.Points.list_question(nil, [%{kind: "change.conflicted"}], 0, %{})
+        points: Stages.Points.list_question(nil, [%{kind: "change.conflicted"}], 0, %{}, "Build")
       )
       |> Repo.update!()
 
@@ -500,7 +500,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "Resolve the conflicts with the base. Run another round."
+               "Resolve the conflicts with the base. Run Build again."
              ]
 
       view

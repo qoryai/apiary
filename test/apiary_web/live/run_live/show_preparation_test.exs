@@ -39,7 +39,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
     "Clone the repository",
     "Pull the images",
     "Start run",
-    "Start session 1",
+    "Start session: Analyze request",
     "Prepare the session",
     "Start the agent",
     "Start the wall",
@@ -279,7 +279,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
                "Prepare machine",
                "Clone the repository",
                "Start run",
-               "Start session 1",
+               "Start session: Analyze request",
                "Run the agent"
              ]
 
@@ -1456,7 +1456,12 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       # The connection refused while the build ran is in the build's list.
       assert has_element?(lv, "#prepare-machine-step-3 #timeline-step-3 #e-8")
       # The build is no session: the agent's session is session 1.
-      assert has_element?(lv, "#prepare-machine-session summary", "Start session 1")
+      assert has_element?(
+               lv,
+               "#prepare-machine-session summary",
+               "Start session: Analyze request"
+             )
+
       refute render(lv) =~ "Start session 2"
       refute has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
       assert_every_row_listed(lv)

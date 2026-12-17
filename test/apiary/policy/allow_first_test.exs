@@ -22,7 +22,7 @@ defmodule Apiary.Policy.AllowFirstTest do
 
   # The policy files vendored from qoryai/forager at the commit in `.forager-contract-ref`,
   # by their SHA-256 there.
-  @forager_ref "38b7f930e91796b36ca13275f62b553a0baaa669"
+  @forager_ref "fabff7a2c65c49905f249e6980a11a39eabcb2e4"
   @vendored_sha256 %{
     "priv/contract/policy.schema.json" =>
       "63622c579782968a801a78324e8f130ba4c817fa43c2939874e2c1430b55363e",

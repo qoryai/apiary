@@ -796,6 +796,22 @@ defmodule Apiary.ProcessesTest do
       assert Processes.validate(put_sequence(default(), @shape, [plain])) == :ok
     end
 
+    test "takes full_suite false on a workflow entry, in a loop body too, and refuses any other value" do
+      entry = %{"workflow" => "write-acceptance-checks", "full_suite" => false}
+      loop = fn entry -> %{"loop" => %{"rounds" => 2, "body" => [entry]}} end
+
+      assert Processes.validate(put_sequence(default(), @shape, [entry])) == :ok
+      assert Processes.validate(put_sequence(default(), @shape, [loop.(entry)])) == :ok
+
+      for value <- [true, "no"] do
+        assert errors(put_sequence(default(), @shape, [%{entry | "full_suite" => value}])) ==
+                 chain("#/stages/1/sequence/0")
+
+        assert errors(put_sequence(default(), @shape, [loop.(%{entry | "full_suite" => value})])) ==
+                 chain("#/stages/1/sequence/0")
+      end
+    end
+
     test "refuses a key of an input or a loop entry that the schema does not list" do
       input = %{"type" => "proposal", "required" => true, "value" => "x"}
 
@@ -1036,6 +1052,22 @@ defmodule Apiary.ProcessesTest do
           }
         ]
       }
+    end
+
+    test "refuses full_suite true on an entry of a loop body" do
+      body = [%{"workflow" => "write-acceptance-checks", "full_suite" => true}]
+
+      document =
+        update_in(v2(), ["processes", Access.at(1), "stages", Access.at(0), "sequence"], fn _ ->
+          [%{"loop" => %{"rounds" => 2, "body" => body}}]
+        end)
+
+      assert {:error, errors} = Processes.validate(document)
+
+      assert {"#/processes/1/stages/0/sequence/0", :schema} in Enum.map(
+               errors,
+               &{&1.path, &1.error}
+             )
     end
 
     test "reads its processes in rank order, and a v1 document as one process at take in" do

@@ -196,7 +196,7 @@ defmodule ApiaryWeb.RunComponentsTest do
             {"push_scope_refused", "files changed outside the plan"},
             {"push_key_found", "work contains a secret"},
             {"history_rewritten", "earlier work changed"},
-            {"push_head_changed", "changed during the run"},
+            {"push_head_changed", "changed outside the run"},
             {"push_refused", "target did not allow the work"},
             {"harness_invalid", "harness stopped the run"},
             {"outputs_invalid", "an output does not match its type"},
@@ -214,7 +214,7 @@ defmodule ApiaryWeb.RunComponentsTest do
         for {reason, words} <- [
               {"repository_check_failed", "a git step failed"},
               {"history_rewritten", "history rewritten"},
-              {"push_head_changed", "branch changed during the run"},
+              {"push_head_changed", "branch changed outside the run"},
               {"push_refused", "push not allowed"}
             ] do
           assert RunComponents.reason_words(%{reason: reason}) == words
@@ -307,7 +307,7 @@ defmodule ApiaryWeb.RunComponentsTest do
         }
       end
 
-      missing = "The run's harness has no skill for the workflow triage."
+      missing = "The harness has no skill for workflow triage."
       address = "https://code.example.com/acme/harness"
       base = %{"git" => address, "ref" => "main"}
       stack = Ecto.UUID.generate()
@@ -347,17 +347,17 @@ defmodule ApiaryWeb.RunComponentsTest do
       # With no walk, the workflow of the run of the queue and no source; with no run of the
       # queue loaded, neither, as an exit of the timeline without it reads.
       assert RunComponents.reason_words(ended.(nil)) ==
-               "The run's harness has no skill for the workflow explore-a-ticket."
+               "The harness has no skill for workflow explore-a-ticket."
 
       assert RunComponents.reason_words(%{reason: "workflow_not_in_harness", state: "failed"}) ==
-               "The run's harness has no skill for the run's workflow."
+               "The harness has no skill for this workflow."
 
       assert RunComponents.reason_words(%Run{
                state: "failed",
                reason: "workflow_not_in_harness",
                exited_at: ~U[2026-11-02 09:00:00Z]
              }) ==
-               "The run's harness has no skill for the run's workflow."
+               "The harness has no skill for this workflow."
     end
 
     test "a refused batch reads events refused, whatever the state" do

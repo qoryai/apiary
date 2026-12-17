@@ -18,6 +18,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
   alias Apiary.{Connections, Dispatches, ModelChoices, Repo, Stacks}
   alias Apiary.Connections.Connection
   alias Apiary.Dispatches.{Dispatch, DispatchRun, RunSettings}
+  alias Apiary.Harnesses.RunHarness
   alias Apiary.Kinds.{Coded, Providers, Runtimes}
   alias Apiary.ModelChoices.{ModelChoice, Resolution}
   alias Apiary.Runs.{ModelKey, Projector, Run}
@@ -31,6 +32,8 @@ defmodule Apiary.Dispatches.RunSettingsTest do
   @body ~s({"version":1,"time":"2026-10-18T12:00:00Z"})
   @harness "extends: {git: https://code.example.com/team/stacks, ref: main, path: core}\n"
   @workflow "explore-a-ticket"
+  # The workflow of the runs of the tests of the session's tier.
+  @tiered "verify-implementation"
   @key "sk-ant-run-settings-0123456789"
   @efforts ~w(low medium high xhigh max)
   @messages %{
@@ -991,6 +994,103 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       provider_id = ctx.provider.id
       assert {queued, {:cooling, _built, [^provider_id]}} = built!(ctx)
       assert queued.model_provider_ids == [provider_id]
+    end
+  end
+
+  describe "the session's tier" do
+    # The run settings of a fresh work item's run of `verify-implementation`, claimed once
+    # its harness walk recorded `tiers`, the tier of each workflow of the stack it read.
+    defp tiered!(ctx, tiers) do
+      {:ok, queued} = Repo.transact(fn -> Dispatches.queue(work_item_fixture(ctx.scope), 1) end)
+
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^queued.id),
+          set: [workflow: @tiered]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^queued.id),
+          set: [workflow: @tiered, workflow_tiers: tiers]
+        )
+
+      assert {:ok, %{documents: documents}} =
+               Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now(), @body)
+
+      settings(documents)
+    end
+
+    test "runs verify-implementation's session on its tier's Gemini model of an OpenRouter choice, not on the provider's default",
+         ctx do
+      {:ok, router} =
+        Connections.create_provider(ctx.scope, %{
+          provider: "openrouter",
+          keys: [%{value_id: "main", value: "sk-or-session-tier-0123456789"}]
+        })
+
+      # Models of `priv/models/suggestions.json`, which take no effort.
+      tiers = %{
+        "light" => "google/gemini-3.1-flash-lite",
+        "balanced" => "google/gemini-3.5-flash",
+        "thinking" => "google/gemini-3.1-pro-preview"
+      }
+
+      choose!(ctx.scope, :workspace, %{provider: router.public_id, tiers: tiers})
+
+      settings = tiered!(ctx, %{@tiered => "balanced"})
+
+      assert %{"model" => "google/gemini-3.5-flash", "tiers" => ^tiers} = settings
+      refute Map.has_key?(settings, "effort")
+    end
+
+    test "runs a workflow on balanced on the balanced tier's model and effort", ctx do
+      tiers = %{
+        "thinking" => %{"model" => "claude-opus-5-5", "effort" => "max"},
+        "balanced" => %{"model" => "claude-sonnet-5-5", "effort" => "high"},
+        "light" => "claude-haiku-5-5"
+      }
+
+      choose!(ctx.scope, :workspace, %{provider: ctx.provider.public_id, tiers: tiers})
+
+      assert %{"model" => "claude-sonnet-5-5", "effort" => "high", "tiers" => ^tiers} =
+               tiered!(ctx, %{@tiered => "balanced"})
+    end
+
+    test "runs a workflow with no tier on the thinking tier's model and effort", ctx do
+      tiers = %{
+        "thinking" => %{"model" => "claude-opus-5-5", "effort" => "max"},
+        "balanced" => %{"model" => "claude-sonnet-5-5", "effort" => "high"},
+        "light" => "claude-haiku-5-5"
+      }
+
+      choose!(ctx.scope, :workspace, %{provider: ctx.provider.public_id, tiers: tiers})
+
+      # The stack sets a tier for another workflow only.
+      assert %{"model" => "claude-opus-5-5", "effort" => "max"} =
+               tiered!(ctx, %{"review-changes" => "light"})
+    end
+
+    test "takes the workspace's entry for its tier where only another workflow has an override",
+         ctx do
+      choose!(ctx.scope, :workspace, %{
+        provider: ctx.provider.public_id,
+        tiers: %{
+          "thinking" => "claude-opus-5-5",
+          "balanced" => %{"model" => "claude-sonnet-5-5", "effort" => "high"},
+          "light" => "claude-haiku-5-5"
+        }
+      })
+
+      # Another workflow has a block of its own; the run's workflow has none.
+      {:ok, _stack} =
+        Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace, @workflow}, @harness)
+
+      choose!(ctx.scope, {:workspace, @workflow}, %{
+        provider: ctx.provider.public_id,
+        tiers: all_tiers("claude-haiku-5-5")
+      })
+
+      assert %{"model" => "claude-sonnet-5-5", "effort" => "high"} =
+               tiered!(ctx, %{@tiered => "balanced"})
     end
   end
 

@@ -106,13 +106,17 @@ defmodule Apiary.Lingo.DomainTest do
                {:error, :repositories_invalid}
     end
 
-    test "a session runs the full suite with write access, in a loop or on a first attempt" do
+    test "a session runs the full suite with write access, in a loop or on a first attempt, unless its entry has full_suite false" do
       workflow = %{"workflow" => "implement-changes"}
       first = %{"workflow" => "implement-changes", "first_attempt" => true}
       loop = %{"loop" => %{"rounds" => 3, "body" => [workflow]}}
+      no_suite = %{"workflow" => "write-acceptance-checks", "full_suite" => false}
 
       for {level, entry, loop_entry, full_suite} <- [
             {:write, workflow, 0, true},
+            {:write, no_suite, 0, false},
+            {:write, Map.put(first, "full_suite", false), nil, false},
+            {:write, Map.put(workflow, "full_suite", true), 0, true},
             {:write, loop, nil, true},
             {:write, first, nil, true},
             {:write, workflow, nil, false},

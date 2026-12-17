@@ -52,15 +52,16 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # again when a machine enrols a key on a pool that serves the workspace's runs, or on the
   # gateway such a pool's choice leads to (`listen_to_pools/1`).
   #
-  # **What a reader does.** Undo, Close, Run Explore again, Run another round, Confirm,
+  # **What a reader does.** Undo, Close, Run Explore again, Send answers, Ask for a new
+  # proposal, Run <stage> again, Confirm,
   # and a reply to a review comment on its form page (`?reply=<id>`), each
   # sent with the work item the page last read and the attempt of its latest run, so an
   # action from a page that read an earlier state fails (`Apiary.WorkItems.Moves`). A
   # member answers the questions in the frame Open questions of the current stage's tab,
   # or of the Questions tab: both forms read and write the page's one draft (`answers`,
   # `comment`, `drafts/2`), so an answer picked on one tab shows on the other until the
-  # page loads again. Run another round, from either questions form or the gate of the
-  # current stage's tab, sends
+  # page loads again. Send answers, from either questions form, and Ask for a new proposal
+  # or Run <stage> again, from the gate of the current stage's tab, send
   # the answers given, one comment on the whole round and the open review comments of
   # that stage in one move, which starts one run (`Apiary.WorkItems.another_round/4`);
   # the open review comments and the comment go only from a reader who may send review
@@ -68,7 +69,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # nothing to send it shows under the form that no answer was given. Undo, Close, Run
   # Explore again and Confirm show no words when they fail: the page reads the work item
   # again and draws where it stands now. A Confirm that an open blocking finding stops shows
-  # the finding's line under the gate. A send of Run another round or a reply that
+  # the finding's line under the gate. A click of Send answers, Ask for a new proposal
+  # or Run <stage> again, or a reply, that
   # writes nothing shows why under its form, with the drafts kept
   # (`ApiaryWeb.WorkItemComponents.send_error/1`): the artifact store out of
   # reach, a run of the page's attempt that started first, a work item that changed after
@@ -79,7 +81,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # not an approver of the stage. A form page stays open with its draft while a run that
   # started after it opened runs, with that run's line under the field. A reader who may
   # not approve, send or change a decision sees no gate. Where the page has a stage card,
-  # Run another round shows the stage runner's line, under the gate or the form, only where
+  # Send answers, Ask for a new proposal and Run <stage> again show the stage runner's
+  # line, under the gate or the form, only where
   # the page counted the reader as an approver and the send's `Apiary.Access` check does
   # not: the approver list or the reader's role changed after the page read the work
   # item. With no stage card, no line shows. The questions form's draft is kept as the
@@ -89,10 +92,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   #
   # **A spend is confirmed first.** A click that starts a run opens the spend's dialog
   # (`ApiaryWeb.SpendDialog`, `spend/3`) and does nothing else; its Confirm acts, checked
-  # again as a click is. Run Explore again and the stage card's Run another round open
-  # it on every click; Explore's Run another round opens it where it sends an answer, a
-  # comment or the open review comments. Confirm, Approve, Request changes,
-  # Accept as it is, Move back and Check again open it only where the stage runner finds
+  # again as a click is. Run Explore again and the stage card's Run <stage> again open
+  # it on every click; Explore's Send answers and Ask for a new proposal open it where
+  # they send an answer, a comment or the open review comments. Confirm, Approve,
+  # Request changes, Accept as it is, Move back and Check the harness again open it only where the stage runner finds
   # that they start a run (`Apiary.Stages.starts_in/4`), and act at once otherwise.
   #
   # **Change requests** are in Details, where a member links one by its address and removes
@@ -709,6 +712,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 scope={@current_scope}
                 integration={@source.integration}
                 seen={stage_id_now(@flow)}
+                stage={stage_now(@flow)}
                 number={@number}
                 run_path={&run_page(@current_scope, &1)}
                 workflow_names={@comment_workflows}
@@ -996,7 +1000,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     case {reading(item, tab, flow), item} do
       {%{attempt: _attempt} = run, _item} ->
         if Access.can?(scope(socket), :"work_item.review_comment", row),
-          do: socket |> assign(:page_error, {:running, run}) |> open_page(),
+          do: socket |> assign(:page_error, running(socket, run)) |> open_page(),
           else: back(socket)
 
       # `can_review` is false at these places only where the reader lost the right: the
@@ -1332,8 +1336,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # dialog opens and nothing else happens (`spend/3`); with `:act`, from the dialog's
   # Confirm, it acts.
   defp action(event, %{"number" => number} = params, socket, mode) do
-    # While the stage runner holds an escalation, Run another round on its card runs
-    # Explore again.
+    # While the stage runner holds an escalation, the escalation card's Run Explore again
+    # runs Explore again.
     held? =
       event == "explore_again" and
         escalated?(socket.assigns[:flow], status(socket.assigns[:item]))
@@ -1503,11 +1507,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The dialog a click of `event` opens before it acts, or nil where the click starts no
-  # run. Run Explore again and the stage card's Run another round start one on every
-  # click, and Explore's Run another round where it sends something (`round_sends?/3`),
+  # run. Run Explore again and the stage card's Run <stage> again start one on every
+  # click, and Explore's Send answers and Ask for a new proposal where they send something
+  # (`round_sends?/3`),
   # but for a question of a process that starts besides at take in whose answer starts
   # none (`no_run?/3`).
-  # Confirm, Approve, Request changes, Accept as it is, Move back and Check again start
+  # Confirm, Approve, Request changes, Accept as it is, Move back and Check the harness
+  # again start
   # one where the stage they enter or run again starts a run, as the stage runner finds
   # it at the click (`Apiary.Stages.starts_in/4`): a stage with no workflow starts none. A
   # click that acts on nothing, as a questions form with an error, opens none.
@@ -1525,20 +1531,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     if round_sends?(socket, drafted(params), comment_of(params)) and
          not no_run?(socket, :next_run, noted) do
-      # The questions form names the stage that waits, on its button and in its dialog.
-      {title, action} =
-        if questions_form?(socket) do
-          stage = stage_now(socket.assigns.flow)
-
-          {gettext("Run another round of %{stage}?", stage: stage),
-           gettext("Run another round of %{stage}", stage: stage)}
-        else
-          {gettext("Run another round?"), gettext("Run another round")}
-        end
+      # The dialog has the words of the button that was clicked.
+      action = answer_action(socket)
 
       SpendDialog.ask("answer", params,
-        title: title,
-        action: action,
+        title: rerun_title(action),
+        action: rerun_label(action),
         line: run_line(socket, :next_run, noted),
         return_to: round_button(socket)
       )
@@ -1549,14 +1547,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     if not approve_waits?(socket.assigns) do
       ask_if_run("confirm", params, socket, :confirm,
         read: [track: picked_track(socket), attempt: run_attempt(socket)],
-        title: gettext("Confirm?"),
-        action: gettext("Confirm"),
+        title: gettext("Approve the proposal?"),
+        action: gettext("Approve"),
         return_to: approve_button(socket.assigns)
       )
     end
   end
 
-  # Run another round on a comment from outside, where it starts a run
+  # Run <stage> again on a comment from outside, where it starts a run
   # (`Apiary.Stages.comment_starts/1`): the escalation card's dialog, with the comment as
   # its note, so it has no note field. A click on a stage the work item has left opens
   # none, as at the stage card: the act shows the notice.
@@ -1566,8 +1564,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     with true <- seen == current_stage(socket) and Stages.at_stage?(socket.assigns.row, seen),
          {:run, _workflow, _stage} = run <- Stages.comment_starts(socket.assigns.row) do
       SpendDialog.ask("comment_round", params,
-        title: gettext("Run another round?"),
-        action: gettext("Run another round"),
+        title: gettext("Run %{stage} again?", stage: stage_now(socket.assigns.flow)),
+        action: gettext("Run %{stage} again", stage: stage_now(socket.assigns.flow)),
         line: workflow_line(socket, run),
         return_to: "work-item-thread-oc-#{fact}-round"
       )
@@ -1638,9 +1636,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     if step_card?(flow, item), do: "work-item-step-go", else: "work-item-explore-gate-go"
   end
 
-  # The Run another round button the dialog's focus goes back to: the questions form's, on
-  # the Questions tab, and on Explore's tab or a stage's while the questions wait; else the
-  # gate's.
+  # The button the dialog's focus goes back to: the questions form's Send answers, on the
+  # Questions tab, and on Explore's tab or a stage's while the questions wait; else the
+  # gate's Ask for a new proposal or Run <stage> again.
   defp round_button(%{assigns: %{tab: :questions}}), do: "work-item-questions-open-go"
 
   defp round_button(socket) do
@@ -1651,10 +1649,28 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       else: "#{tab}-gate-send"
   end
 
-  # Whether Run another round comes from a questions form: on the Questions tab, or while
-  # the questions wait, when the tab has no gate.
+  # Whether the click comes from a questions form's Send answers: on the Questions tab, or
+  # while the questions wait, when the tab has no gate.
   defp questions_form?(socket),
     do: socket.assigns.tab == :questions or round_status(socket) == :questions
+
+  # What the click on `"answer"` sends, for the words of its button and dialog
+  # (`WorkItemComponents.rerun_label/1`), by the tab of the click, as that tab's gate
+  # shows the button: the questions form's answers (`questions_form?/1`), the comment at
+  # the gate on Explore's tab, even after the work item left Explore, else the comment at
+  # the gate of the current stage's tab.
+  defp answer_action(socket) do
+    cond do
+      questions_form?(socket) -> :answers
+      socket.assigns.tab == :explore -> :proposal
+      true -> {:stage, stage_now(socket.assigns.flow)}
+    end
+  end
+
+  # The refusal of a send because `run` started first, with the name of the stage it runs,
+  # which the line shows (`WorkItemComponents.send_error/1`).
+  defp running(socket, run),
+    do: {:running, Map.put(run || %{}, :stage_name, stage_now(socket.assigns.flow))}
 
   defp stage_spend("stage_approve", params, socket) do
     ask_if_run("stage_approve", params, socket, :approve,
@@ -1707,7 +1723,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # A paused escalation's Run another round carries no note (`paused?/1`): its dialog has
+  # A paused escalation's Run <stage> again carries no note (`paused?/1`): its dialog has
   # no note field and no boxes.
   defp stage_spend("stage_resolve", %{"how" => "another_round"} = params, socket) do
     run = Stages.starts_in(socket.assigns.row, :another_round, note(params) != nil)
@@ -1727,8 +1743,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         "stage_resolve",
         params,
         [
-          title: gettext("Run another round?"),
-          action: gettext("Run another round"),
+          title: rerun_title({:stage, stage_now(socket.assigns.flow)}),
+          action: rerun_label({:stage, stage_now(socket.assigns.flow)}),
           line: run_line(socket, :another_round),
           return_to: "work-item-stage-escalation-another"
         ] ++ noted
@@ -1783,14 +1799,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp stage_spend("stage_check", params, socket) do
-    words =
-      if match?({:failed, _message}, socket.assigns.stage_check),
-        do: {gettext("Try again?"), gettext("Try again")},
-        else: {gettext("Check again?"), gettext("Check again")}
-
     ask_if_run("stage_check", params, socket, :found,
-      title: elem(words, 0),
-      action: elem(words, 1),
+      title: gettext("Check the harness again?"),
+      action: gettext("Check the harness again"),
       return_to: "work-item-stage-check-go"
     )
   end
@@ -1804,7 +1815,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The note of the escalation card, which goes to the next run.
   defp escalation_note,
-    do: [hint: gettext("A note you add goes to the next run as work item data.")]
+    do: [hint: gettext("The agent reads your note the next time it works on this work item.")]
 
   # The dialog of `event` where `act` starts a run, named by the stage the run starts in
   # (`Apiary.Stages.starts_in/4`); else nil. With the note of the click (`params["note"]`)
@@ -1888,7 +1899,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp stage_id_now(%{stage: %{id: id}}), do: id
   defp stage_id_now(_flow), do: nil
 
-  # Whether Run another round sends anything: an answer, a changed decision, the
+  # Whether Send answers, Ask for a new proposal or Run <stage> again sends anything: an
+  # answer, a changed decision, the
   # comment, or, with none, the open review comments (`comments_only?/1`).
   defp round_sends?(socket, draft, comment) do
     case draft_answers(socket, draft) do
@@ -1907,9 +1919,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     )
   end
 
-  # Where Run another round reads the drafts: Explore's status, and on the current
-  # stage's tab of a stage after Explore's, at its gate (`later_gate?/1`), `:confirm`, as
-  # at Explore's gate.
+  # Where Send answers, Ask for a new proposal and Run <stage> again read the drafts:
+  # Explore's status, and on the current stage's tab of a stage after Explore's, at its
+  # gate (`later_gate?/1`), `:confirm`, as at Explore's gate.
   defp round_status(%{assigns: %{item: item, tab: tab, flow: flow}}) do
     status = status(item)
 
@@ -1920,7 +1932,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   @doc false
-  # answers/4 is the answers the page sends for `draft`, Run another round's draft
+  # answers/4 is the answers the page sends for `draft`, the draft of Send answers, Ask
+  # for a new proposal or Run <stage> again
   # (`answer_list/2`). It reads the draft for these questions: the open questions, only
   # where the questions wait (`status` `:questions`), and the decided questions, where
   # the questions or the proposal wait (`:confirm`), for a reader who may change them
@@ -1968,7 +1981,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # The questions form, or the gate's comment, as the reader changes it.
   defp act("answer_draft", params, socket), do: {:noreply, drafts(socket, params)}
 
-  # Run another round, from the questions form or the gate: in one move
+  # Send answers, from the questions form, or Ask for a new proposal or Run <stage> again,
+  # from the gate: in one move
   # (`Apiary.WorkItems.another_round/4`), the answers given, each question with an
   # option, Give your own option, or a note, and the comment on the whole round; the move
   # sends them with the open review comments of the current stage. A question with
@@ -2142,7 +2156,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       case WorkItems.confirm(scope(socket), socket.assigns.row, attempt, track: track) do
         {:error, {:open_blocking_findings, refusal}} = refused ->
           {:noreply, socket} = done(socket, refused)
-          line = open_findings(refusal, :another_round)
+          # Explore's Confirm: its gate's button asks for a new proposal.
+          line = open_findings(refusal, {:another_round, rerun_label(:proposal)})
 
           # The line goes under the Approve that was clicked: the step card's, or the gate's.
           {:noreply,
@@ -2241,7 +2256,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     )
   end
 
-  # Run another round on a paused escalation carries no note and no ticks (`paused?/1`),
+  # Run <stage> again on a paused escalation carries no note and no ticks (`paused?/1`),
   # whatever the request sent.
   defp stage_act("stage_resolve", params, socket) do
     case Map.fetch(@resolutions, params["how"]) do
@@ -2276,7 +2291,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # Check again, while the stage waits for a workflow: the read of the harness calls its
+  # Check the harness again, while the stage waits for a workflow: the read of the harness calls its
   # adapter, so it runs outside the page's process (`handle_async/3`). The stage runner
   # checks under the work item's lock that it has not ended (`:not_live`).
   defp stage_act("stage_check", params, socket) do
@@ -2465,8 +2480,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # A gate `none` has no Request changes.
-  def refused({:open_blocking_findings, refusal}, %{gate_kind: "none"}),
-    do: open_findings(refusal, :another_round)
+  def refused({:open_blocking_findings, %{stage: stage} = refusal}, %{gate_kind: "none"}),
+    do: open_findings(refusal, {:another_round, rerun_label({:stage, stage})})
 
   def refused({:open_blocking_findings, refusal}, _flow),
     do: open_findings(refusal, :request_changes)
@@ -2566,7 +2581,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   def handle_async(:stage_check, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, :stage_check, {:failed, check_words(socket, :exited)})}
 
-  # Why Check again did not start the stage, each with its fix first: the work item is not
+  # Why Check the harness again did not start the stage, each with its fix first: the work item is not
   # live or not in a stage, or the harness was not read (`Apiary.Stacks.Sources.read/2`).
   defp check_words(_socket, :not_live),
     do: gettext("Reload the page. The work item is closed, so it has no stage to check.")
@@ -2667,7 +2682,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # `locked_from/2` for the escalation card's note, which serves each of its acts: for the
   # stage Move back's list shows (`Workflow.move_back_target/2`), the pick or the stage the
   # list opens on, which a Move back enters as a person's move and runs; read only where
-  # the boxes show (`criteria`). Run another round and Accept as it is start their run in
+  # the boxes show (`criteria`). Run <stage> again and Accept as it is start their run in
   # the escalated stage, where the boxes show only if it is locked, or in a later one, so
   # the runs from the stage the hint names on read the ticks for them too. A switch makes
   # no choice on the card: its dialog shows its hint.
@@ -2753,7 +2768,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp done(socket, _result), do: {:noreply, socket |> assign(asking: nil, track: nil) |> load()}
 
-  # Run another round, at the gate or under the questions, where the page counted the
+  # Ask for a new proposal or Run <stage> again at the gate, or Send answers under the
+  # questions, where the page counted the
   # reader as an approver (`can/4`) and the send's `Apiary.Access`
   # check does not, as when the approver list or the reader's role changed after the page
   # read the work item: the page read again, with the stage runner's line for that error
@@ -2773,7 +2789,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # A send of Run another round that wrote nothing, for `reason`: the line for it under
+  # A click of Send answers, Ask for a new proposal or Run <stage> again that wrote
+  # nothing, for `reason`: the line for it under
   # the gate or the questions form (`move_error`, `send_error/1`),
   # and the questions form's `draft` kept (nil for none). The page keeps what it drew for
   # an artifact store out of reach (`:store_unavailable`), where reading the work item
@@ -2798,14 +2815,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         socket |> UserAuth.reload_scope() |> assign(:move_error, send_error(reason))
 
       :running ->
-        assign(socket, :move_error, send_error({:running, socket.assigns.item.run}))
+        assign(socket, :move_error, send_error(running(socket, socket.assigns.item.run)))
 
       reason ->
         assign(socket, :move_error, send_error(reason))
     end
   end
 
-  # Run another round's move, with the answers and the comment (nil for none); the
+  # The move of Send answers, Ask for a new proposal or Run <stage> again, with the
+  # answers and the comment (nil for none); the
   # drafts stay where it writes nothing. A refused comment shows its line under the
   # form or the gate, a refused answer under its question. Where answers were sent, a
   # refusal of the form or a work item that changed shows that the questions changed;
@@ -2844,7 +2862,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end)
   end
 
-  # Run another round with nothing to send: the line under the questions form.
+  # Send answers with nothing to send: the line under the questions form.
   defp blank_round(socket, draft), do: {:noreply, refused_answers(socket, draft, %{}, :blank)}
 
   # The drafts of the questions form and of the comment, as the reader changes them.
@@ -2937,7 +2955,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     do: {:noreply, page_refused(socket, text, :store_unavailable)}
 
   defp written(socket, text, {:error, :running}),
-    do: {:noreply, page_refused(socket, text, {:running, socket.assigns.item.run})}
+    do: {:noreply, page_refused(socket, text, running(socket, socket.assigns.item.run))}
 
   defp written(socket, text, {:error, :used_up}),
     do: {:noreply, socket |> assign(page_value: text, page_error: nil) |> refresh()}
@@ -4437,7 +4455,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # What the reader may do here: undo, close, and act at the step it stands at. While the
-  # stage runner holds an escalation, its card offers Run another round in place of the
+  # stage runner holds an escalation, its card offers Run <stage> again in place of the
   # step card's Run Explore again and Close work item…; Close work item… stays in More.
   # The head's status: while no pool can take the queued run, that, at Explore and at a
   # later stage alike; while pools serve the workspace's runs and none of them can start
@@ -4798,10 +4816,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp listenable?(_scope, _node), do: false
 
   # Details' Runs under the workflow model, while the newest run waits for a machine and
-  # none has started: that run, in place of None yet; nil for a run without its attempt.
-  defp queued_run(%{runs: [%{shows: :queued} | _]}, %{run: %{attempt: attempt} = run})
+  # none has started: that the stage waits for a machine, in place of None yet; nil for a
+  # run without its attempt.
+  defp queued_run(%{runs: [%{shows: :queued} | _]} = flow, %{run: %{attempt: attempt}})
        when is_integer(attempt),
-       do: rich_gettext("%{attempt} is queued.", attempt: attempt_words(run))
+       do: gettext("%{stage} waits for a machine.", stage: stage_now(flow))
 
   defp queued_run(_flow, _item), do: nil
 
@@ -4815,8 +4834,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp one_card?(_flow, _item), do: false
 
   # Today's step card, beside the stage card at Explore. While the stage is escalated after
-  # a run with no result, the block "What Qory needs from you" says what happened and
-  # the escalation card offers Run another round: there the step card is not shown. Nor is
+  # a run with no result, the block "Your decision on <stage>" says what happened and
+  # the escalation card offers Run Explore again: there the step card is not shown. Nor is
   # it at a proposal whose stage escalated. Confirm shows again once the stage reaches its
   # gate.
   defp step_card?(nil, _item), do: true
@@ -4824,12 +4843,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp step_card?(flow, item), do: not escalated?(flow, status(item))
 
   # Whether the stage is escalated after a run that stopped on a fault in Qory
-  # (`Apiary.Stages.StopCause.paused?/1`): the block "What Qory needs from you" shows a
-  # pause line and Run another round, with no note.
+  # (`Apiary.Stages.StopCause.paused?/1`): the block "Your decision on <stage>" shows a
+  # pause line and Run <stage> again, with no note.
   defp paused?(%{state: :escalated, escalation: %{paused: true}}), do: true
   defp paused?(_flow), do: false
 
-  # Whether the page shows the block "What Qory needs from you": while the live work
+  # Whether the page shows the block "Your decision on <stage>": while the live work
   # item's stage is escalated, with an escalation row or none, and while it waits for
   # answers with an escalation that has points.
   defp needs?(%{removed: true}), do: false
@@ -4845,7 +4864,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp waiting_points(_flow), do: 0
 
-  # Where the block "What Qory needs from you" is: on this page, or, at Explore, on the
+  # Where the block "Your decision on <stage>" is: on this page, or, at Explore, on the
   # Explore tab when the page shows another tab.
   defp needs_path(%{explore: true}, tab, scope, number) when tab != :explore,
     do: tab_path(scope, number, :explore) <> "#work-item-needs"
@@ -5026,9 +5045,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp answering?(can, item), do: can.act and item.status == :questions
 
-  # Whether Run another round of the frame Open questions is the filled button. While the
-  # stage is escalated, the block "What Qory needs from you" or the escalation card may
-  # have the filled button: the block's Run another round where the stage offers only
+  # Whether Send answers of the frame Open questions is the filled button. While the
+  # stage is escalated, the block "Your decision on <stage>" or the escalation card may
+  # have the filled button: the block's Run <stage> again where the stage offers only
   # another round (`StageComponents.another_round_first?/1`), else the card's next step
   # where the card shows one (`StageComponents.accept_shown?/1`). The frame's button is
   # then plain, but for a stage that offers only another round on a tab without the
@@ -5046,7 +5065,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether a stage action beside or above the tabs is a filled button, so that the Thread
   # tab's Comment is a plain one: the escalation card's next step, the gate card's Approve
   # or the Request changes form, the step card's Run Explore again or Confirm, or Run
-  # another round of the block "What Qory needs from you" above the tabs. The Thread tab
+  # <stage> again of the block "Your decision on <stage>" above the tabs. The Thread tab
   # shows neither the frame Open questions nor Explore's block, which is on Explore's tab
   # (`tab_filled?/1`).
   defp stage_filled?(assigns) do
@@ -5074,7 +5093,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # Whether a stage action on Explore's tab or a stage's tab is a filled button, so that
   # the gate under the proposal or the outputs has plain buttons: a stage action of
-  # `stage_filled?/1`, or Run another round of Explore's block on Explore's tab.
+  # `stage_filled?/1`, or Run Explore again of Explore's block on Explore's tab.
   defp tab_filled?(%{flow: flow, tab: tab} = assigns) do
     stage_filled?(assigns) or
       (flow != nil and flow.explore and tab == :explore and needs?(flow) and

@@ -788,20 +788,24 @@ defmodule Apiary.Stages.StartRunTest do
     test "say that no verdict came", ctx do
       ended!(ctx)
 
-      assert [%{"text" => "The run stopped before its verdict."}] =
+      assert [%{"text" => "The agent stopped before it finished."}] =
                Stages.start_points(ctx.work_item)
     end
 
     test "say why it stopped, not what a failed session's verdict has", ctx do
       ended!(ctx, "failed", &push!(&1, "verdict", pick(@build)))
-      assert [%{"text" => "The run stopped: " <> _cause}] = Stages.start_points(ctx.work_item)
+
+      assert [%{"text" => "The stage ended without a result."}] =
+               Stages.start_points(ctx.work_item)
     end
 
     test "say why a run that failed stopped", ctx do
       run = start!(ctx)
       registered = claim!(ctx, run)
       exit!(run, registered, "failed", %{reason: "timeout"})
-      assert [%{"text" => "The run stopped: " <> _cause}] = Stages.start_points(ctx.work_item)
+
+      assert [%{"text" => "Attempt 1 reached its time limit, so the stage has no result."}] =
+               Stages.start_points(ctx.work_item)
     end
   end
 

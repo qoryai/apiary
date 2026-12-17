@@ -290,6 +290,40 @@ defmodule Apiary.Runs.Sessions do
     )
   end
 
+  @doc """
+  The workflow of each of the sessions `numbers` of `run`, Forager's session numbers, by
+  number, as its record keeps it (`write/1`): read from the run's place in the queue, so
+  it is there before the session's events are projected, also for a session that has not
+  started. Nil for a run the queue did not start.
+  """
+  @spec workflows(Run.t(), [pos_integer]) :: %{pos_integer => String.t() | nil}
+  def workflows(%Run{} = run, numbers) when is_list(numbers) do
+    context = context(run)
+    Map.new(numbers, &{&1, workflow(context, &1)})
+  end
+
+  @doc """
+  The name of each of a run's sessions, from `workflows`, the name of each session's
+  workflow in the order the run page lists the sessions: that name, with its count when
+  the workflow ran before in the run, "Plan implementation (2)". A session with no
+  workflow is nil and counts for none. The run page's Start sessions and the stop lines
+  that name a session (`Apiary.Stages.StopCause`) read it.
+  """
+  @spec names([String.t() | nil]) :: [String.t() | nil]
+  def names(workflows) when is_list(workflows) do
+    workflows
+    |> Enum.map_reduce(%{}, fn
+      nil, counts ->
+        {nil, counts}
+
+      workflow, counts ->
+        count = Map.get(counts, workflow, 0) + 1
+        name = if count == 1, do: workflow, else: "#{workflow} (#{count})"
+        {name, Map.put(counts, workflow, count)}
+    end)
+    |> elem(0)
+  end
+
   ## Writing
 
   @doc """
@@ -410,7 +444,6 @@ defmodule Apiary.Runs.Sessions do
   # The record's columns that come from Qory Apiary, not from the events.
   defp row(%Run{} = run, context, number, now) do
     dispatch = context.dispatch_run
-    session = shared_session(context.sessions, number)
 
     %{
       id: Ecto.UUID.generate(),
@@ -421,13 +454,20 @@ defmodule Apiary.Runs.Sessions do
       work_item_id: dispatch && dispatch.work_item_id,
       target_id: run.target_id,
       stage_id: dispatch && dispatch.stage_id,
-      workflow: (session && session.workflow) || (dispatch && dispatch.workflow),
+      workflow: workflow(context, number),
       attempt: dispatch && dispatch.attempt,
       session_number: number,
       error: false,
       inserted_at: now,
       updated_at: now
     }
+  end
+
+  # The workflow of Forager's session `number`: that of its row of the shared run's
+  # sessions, else that of the run of the queue; nil for a run the queue did not start.
+  defp workflow(context, number) do
+    session = shared_session(context.sessions, number)
+    (session && session.workflow) || (context.dispatch_run && context.dispatch_run.workflow)
   end
 
   # The row of the shared run's sessions that Forager's session `number` is: the row whose

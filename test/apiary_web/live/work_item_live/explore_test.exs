@@ -87,7 +87,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                "#{q}-cap",
-               "Run another round of Explore starts Explore's next run. That run reads your answers and your comment, and updates Explore's proposal."
+               "Send answers runs Explore again. The agent reads your answers and your comment, and writes the next proposal."
              )
 
       assert has_element?(view, "#{q}-q-1 b", "Which currency should the invoice PDF show?")
@@ -101,7 +101,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
              )
 
       refute has_element?(view, "#{q}-answer-2-own")
-      assert has_element?(view, "#{q}-go[disabled]", "Run another round of Explore")
+      assert has_element?(view, "#{q}-go[disabled]", "Send answers")
       assert has_element?(view, "#{q}-form .q-xp-comment label", "Comment on the whole proposal")
 
       # Explore's tab has the same frame and form below the proposal, and no line that
@@ -112,7 +112,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(view, "#{e}-h", "Open questions")
       assert has_element?(view, "#{e}-q-1 b", "Which currency should the invoice PDF show?")
       assert has_element?(view, "label[for=work-item-explore-questions-open-answer-1-own]")
-      assert has_element?(view, "#{e}-go[disabled]", "Run another round of Explore")
+      assert has_element?(view, "#{e}-go[disabled]", "Send answers")
       refute has_element?(view, "#work-item-explore-questions-line")
 
       assert has_element?(view, "#work-item-explore-proposal-h", "Proposal")
@@ -186,7 +186,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
 
       # The wait line on Explore's tab shows the attempt, and nothing else starts a run.
       render_patch(view, explore(scope, work_item.number))
-      assert has_element?(view, "#work-item-explore-run", "Attempt 3")
+      assert has_element?(view, "#work-item-explore-run", "Explore")
 
       assert has_element?(
                view,
@@ -243,7 +243,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                "#work-item-review-c1-reading",
-               "Attempt 3 reads this comment."
+               "The agent is reading this comment."
              )
 
       refute has_element?(view, "#work-item-review-c1-reply")
@@ -265,8 +265,8 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       view |> element(form) |> render_change(drafted)
       view |> element(form) |> render_submit(drafted)
 
-      assert has_element?(view, "#spend-dialog-title", "Run another round of Explore?")
-      assert has_element?(view, "#spend-dialog-go", "Run another round of Explore")
+      assert has_element?(view, "#spend-dialog-title", "Send answers?")
+      assert has_element?(view, "#spend-dialog-go", "Send answers")
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-questions-open-go"]|)
       assert runs(work_item) == 2
 
@@ -300,13 +300,13 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                "#work-item-review-c2-reading",
-               "Attempt 3 reads this comment."
+               "The agent is reading this comment."
              )
 
       assert has_element?(
                view,
                "#work-item-review-c1-reading",
-               "Attempt 3 reads this comment."
+               "The agent is reading this comment."
              )
 
       # The Thread has one line for the move, with the answer and the comment under it.
@@ -386,7 +386,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                "#work-item-review-c1-reading",
-               "Attempt 3 reads this comment."
+               "The agent is reading this comment."
              )
     end
 
@@ -467,7 +467,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                "#{q}-error",
-               "Check the questions and your answers, then click Run another round of Explore again. The questions changed after the page showed them, so no answer was sent."
+               "Check the questions and your answers, then click Send answers. The questions changed after the page showed them, so no answer was sent."
              )
 
       # The questions read again: the first is withdrawn, the second open with the draft.
@@ -1076,13 +1076,13 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       gate = "#work-item-explore-gate"
       assert has_element?(view, "#work-item-step-go.btn-primary", "Approve")
       refute has_element?(view, "#{gate}-go")
-      assert has_element?(view, "#{gate}-send[disabled]", "Run another round")
+      assert has_element?(view, "#{gate}-send[disabled]", "Ask for a new proposal")
       refute has_element?(view, "#work-item-review")
 
       assert has_element?(
                view,
                "#{gate} .q-xp-cap",
-               "Run another round starts the next run. That run reads your comment and updates the proposal."
+               "Ask for a new proposal runs Explore again. The agent reads your comment and writes the next proposal."
              )
 
       view
@@ -1102,7 +1102,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       send(view.pid, {:work_items_changed, [work_item.public_id]})
 
       refute has_element?(view, "#{gate}-send[disabled]")
-      assert has_element?(view, "#{gate}-send", "Run another round")
+      assert has_element?(view, "#{gate}-send", "Ask for a new proposal")
       assert has_element?(view, "#work-item-step-go.btn-primary", "Approve")
       assert has_element?(view, "#work-item-step-unread", "Approve leaves 1 comment unread.")
       assert has_element?(view, "#work-item-review h2", ~r/^\s*Comments\s*$/)
@@ -1121,7 +1121,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
 
       view |> element(gate) |> render_change(drafted)
       view |> element(gate) |> render_submit(drafted)
-      assert has_element?(view, "#spend-dialog-title", "Run another round?")
+      assert has_element?(view, "#spend-dialog-title", "Ask for a new proposal?")
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-explore-gate-send"]|)
       confirm_spend(view)
 
@@ -1239,12 +1239,18 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       {:ok, view, _html} = live(conn, explore(scope, work_item.number))
 
       summary = "#work-item-record-fold > summary"
-      assert has_element?(view, summary, "2 runs")
+      assert has_element?(view, summary, "2 attempts")
       assert has_element?(view, summary, "proposal v1")
       # The questions version is gone from the line, by design: the questions have a tab.
       refute has_element?(view, summary, "questions v1")
       assert has_element?(view, "#work-item-record[aria-labelledby=work-item-record-h]")
-      assert has_element?(view, "#work-item-record > h2#work-item-record-h", "Runs and artifacts")
+
+      assert has_element?(
+               view,
+               "#work-item-record > h2#work-item-record-h",
+               "Attempts and outputs"
+             )
+
       refute render(view) =~ "Earlier runs of this take in"
     end
   end
@@ -1379,7 +1385,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       confirm_spend(view)
 
       assert has_element?(view, "#work-item-explore-gate-error", @store_error)
-      assert has_element?(view, "#work-item-explore-gate-send", "Run another round")
+      assert has_element?(view, "#work-item-explore-gate-send", "Ask for a new proposal")
       assert runs(work_item) == 1
     end
 
@@ -1467,9 +1473,9 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
     defp queue_attempt_2!(work_item), do: explore_run_fixture(work_item, state: :waiting)
 
     # The line for a page whose run row is `number`: at_attempt_2 changes only the attempt.
-    defp started_as(number),
+    defp started_as(_number),
       do:
-        "Send it again when attempt 2 ends. Attempt 2 (Run #{number}) started first, so nothing was sent."
+        "Send it again when Explore finishes. Explore started before you sent it, so nothing was sent."
 
     # The page's latest run set to attempt 2, as a page that read the work item before
     # that run was queued, while its attempt was 2: the send's line shows attempt 2, which
@@ -1488,13 +1494,18 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
 
       {:ok, view, _html} = live(conn, explore(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-details-runs", "Attempt 2 · 2 runs, queued")
-      assert has_element?(view, "#work-item-record-fold summary b", "2 runs")
+      assert has_element?(
+               view,
+               "#work-item-details-runs",
+               "2 attempts · latest Attempt 2, queued"
+             )
+
+      assert has_element?(view, "#work-item-record-fold summary b", "2 attempts")
       assert has_element?(view, "#work-item-record-fold .q-xp-inner", "Attempt 2")
     end
 
     # The run these tests start has no run row yet, so the line has no number and no link.
-    @started "Send it again when attempt 2 ends. Attempt 2 started first, so nothing was sent."
+    @started "Send it again when Explore finishes. Explore started before you sent it, so nothing was sent."
 
     test "while Reply is open: the page stays, with the draft and the line",
          %{conn: conn, scope: scope} do
@@ -1719,7 +1730,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                wait,
-               ~r/Attempt 2 starts when the workspace's pool takes it\. It reads the \w+, the newest proposal and the comments\./
+               ~r/Explore starts when a machine is free\. The agent reads the \w+, the newest proposal and the comments\./
              )
 
       # Attempt 2 runs.
@@ -1734,7 +1745,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                wait,
-               ~r/Attempt 2 reads the \w+, the newest proposal and your comments, then writes the next proposal and questions\./
+               ~r/The agent reads the \w+, the newest proposal and your comments, then writes the next proposal and questions\./
              )
 
       {:ok, view, _html} =
@@ -1743,7 +1754,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                wait,
-               ~r/Attempt 2 reads the \w+, the newest proposal and the comments, then writes the next proposal and questions\./
+               ~r/The agent reads the \w+, the newest proposal and the comments, then writes the next proposal and questions\./
              )
     end
 
@@ -1756,7 +1767,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                "#work-item-explore-wait p:last-child",
-               ~r/Attempt 2 starts when the workspace's pool takes it\. It reads the \w+, the newest proposal and the questions with their answers\./
+               ~r/Explore starts when a machine is free\. The agent reads the \w+, the newest proposal and the questions with their answers\./
              )
     end
   end
@@ -2203,10 +2214,10 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       conn: conn,
       scope: scope
     } do
-      {work_item, run} = failed_after_proposal(scope)
+      {work_item, _run} = failed_after_proposal(scope)
       {:ok, view, html} = live(conn, explore(scope, work_item.number))
 
-      failed = "The run failed after it wrote proposal version 2 (Run #{run.number})."
+      failed = "Explore failed after it wrote proposal version 2."
       assert has_element?(view, "#work-item-explore-none-h", failed)
       assert has_element?(view, "#work-item-explore-proposal-text", "Version two.")
       assert has_element?(view, "#work-item-step", failed)
@@ -2222,7 +2233,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}/thread")
 
       events = "[id^='work-item-thread-ev-']"
-      assert has_element?(thread, events, "The run failed after it wrote proposal version 2.")
+      assert has_element?(thread, events, "Explore failed after it wrote proposal version 2.")
       refute has_element?(thread, events, "ended without a result")
     end
   end
@@ -2233,11 +2244,11 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       scope: scope
     } do
       for {run, outcome, heading, body} <- [
-            {%{}, :none, "The run ended without a result",
-             "The proposal below is from an earlier round."},
+            {%{}, :none, "Explore ended without a result",
+             "The proposal below is from an earlier attempt."},
             {%{state: "failed", exit_state: "failed", outcome_state: "failed"}, :error,
-             "The run ended with an error",
-             "The run's last result was an error. The proposal below is from an earlier round."}
+             "Explore ended with an error",
+             "Explore's last attempt ended with an error. The proposal below is from an earlier attempt."}
           ] do
         work_item = work_item_fixture(scope)
         explore_run_fixture(work_item, result: understood_result(%{"message" => @proposal}))
@@ -2256,7 +2267,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
         assert has_element?(
                  view,
                  "#work-item-explore-proposal .q-xp-cap",
-                 "Version 1 · from an earlier round"
+                 "Version 1 · from an earlier attempt"
                )
       end
     end
@@ -2395,7 +2406,12 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
                "#work-item-step-go[disabled][aria-describedby=work-item-step-hint]"
              )
 
-      assert has_element?(view, "#work-item-step-hint", "Run another round to apply your change.")
+      assert has_element?(
+               view,
+               "#work-item-step-hint",
+               "Ask for a new proposal to apply your change."
+             )
+
       refute has_element?(view, "#{gate}-hint")
 
       # A click that reaches the page while the draft stands opens no dialog and approves
@@ -2411,7 +2427,13 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       )
 
       assert has_element?(view, "#work-item-step-go[disabled]")
-      assert has_element?(view, "#work-item-step-hint", "Run another round to apply your change.")
+
+      assert has_element?(
+               view,
+               "#work-item-step-hint",
+               "Ask for a new proposal to apply your change."
+             )
+
       render_patch(view, explore(scope, work_item.number))
 
       # The run's option again clears the draft.
@@ -2439,7 +2461,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       view |> element(gate) |> render_change(changed)
       view |> element(gate) |> render_submit(changed)
 
-      assert has_element?(view, "#spend-dialog-title", "Run another round?")
+      assert has_element?(view, "#spend-dialog-title", "Ask for a new proposal?")
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-explore-gate-send"]|)
     end
 
@@ -2653,8 +2675,8 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
           %{"title" => "In the account page", "explanation" => "Second, with the same title."}
         ]
     }
-    @another_round_cap "Run another round of Explore starts Explore's next run. That run reads your answers and your changed decisions, and updates Explore's proposal."
-    @gate_change_cap "Run another round starts the next run. That run reads your changed decisions and updates the proposal."
+    @another_round_cap "Send answers runs Explore again. The agent reads your answers and your changed decisions, and writes the next proposal."
+    @gate_change_cap "Ask for a new proposal runs Explore again. The agent reads your changed decisions and writes the next proposal."
     @stale "The questions changed after the page showed them"
 
     defp draft(work_item, id, option, note \\ "") do
@@ -2931,7 +2953,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(view, "#work-item-step-go")
 
       assert cap_words(view, "#work-item-explore-gate .q-xp-cap") ==
-               "Run another round starts the next run. That run reads your comment and updates the proposal."
+               "Ask for a new proposal runs Explore again. The agent reads your comment and writes the next proposal."
     end
 
     test "a crafted send from a reader who may not change decisions writes nothing",

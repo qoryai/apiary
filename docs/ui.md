@@ -236,12 +236,13 @@ place:
   each act that starts a run, which takes a machine, and a target's
   Rebuild, which makes the next run of the target on each machine architecture build its
   image again.
-  Its title is the act's name as a question ("Run another round?"), then one line on what
+  Its title is the act's name as a question ("Run Build again?"), then one line on what
   starts, with the stage the run is in first, then the pool by the name the pages show
-  ("Starts Explore on the Qory Pool."): for Approve and
-  Confirm the stage they enter, or a later one where that stage passes on; for Accept as
-  it is the same stage, or the next one where the stage passes on; for Run another round,
-  Request changes and Check again the same stage, unless Request changes returns the work
+  ("Starts Explore on the Qory Pool."): for Approve the stage it enters, or a later one
+  where that stage passes on; for Accept as
+  it is the same stage, or the next one where the stage passes on; for Send answers, Ask
+  for a new proposal, Run Build again, Request changes and Check the harness again the
+  same stage, unless Request changes returns the work
   item to an earlier stage, or starts the process that starts on `feedback` ("Runs Analyze
   feedback."); for Move back the stage it goes to, or a later one where that stage passes
   on; for Switch the stage after the gate that recorded the track, or a later one where
@@ -256,34 +257,36 @@ place:
   where Enter does not submit: Enter in a single-line input confirms the spend. Focus
   stays in the dialog; Cancel, Escape and a click outside close it, change nothing and
   keep what was typed on the page, and focus goes back to the button that opened it. An
-  act that starts a run only in some states (Confirm, Approve, Request changes, Accept as
-  it is, Move back, Switch, Check again) opens the dialog only where it starts one, and
-  acts at once otherwise. Where an accept of an escalation starts a run of the stage, or
+  act that starts a run only in some states (Approve, Request changes, Accept as it is,
+  Move back, Switch, Check the harness again) opens the dialog only where it starts one,
+  and acts at once otherwise. Where an accept of an escalation starts a run of the stage, or
   an entry whose workflow the stage then waits for, the card's button reads the name of
   that entry, from the process, else its workflow's name, and its dialog that name as a
   question: **Record demos** and "Record demos?" in place of **Accept as it is** and
   "Accept as it is?". Where the accept takes the stage to its gate, or the stage escalates
   again, the button stays **Accept as it is**.
   A work item's page has one filled button at a time. While a red confirmation is open,
-  Close work item's, a comment's Delete comment on the Thread tab, Cancel run's on a
+  Close work item's, a comment's Delete comment on the Thread tab, Cancel Build's on a
   run's line, or Remove link's in Details, its red button is that one: every other is plain
   until it closes, and opening one closes the others. The form of **Link a change request**
   in Details counts as one of them, with its **Link** filled. Where the stage offers only
   another round (a question of a process that starts besides at take in, whose card has no
   button; or the run's verdict escalated, the run stopped or a check failed, with no
-  switch, not paused, and every point a `run_again` point with no fix), **Run another
-  round** under the points of "What Qory needs from you" is the filled button, and the
+  switch, not paused, and every point a `run_again` point with no fix), **Run Build
+  again** under the points of "Your decision on Build" is the filled button ("Build" is
+  the stage's name), and the
   card's accept button, the entry's name or **Accept as it is**, is plain, as Move back is
   (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
-  round or return limit, the card's next step is the filled button and Run another round is
-  plain. **Run another round of Explore** under Open questions is plain while the stage is
+  round or return limit, the card's next step is the filled button and Run Build again is
+  plain. **Send answers** under Open questions is plain while the stage is
   escalated. It is filled on Explore's Questions tab when the stage offers only another
   round, because that tab has no block. It is filled too where the card has no accept
-  button and the block's Run another round is plain, and in every other state.
+  button and the block's Run Build again is plain, and in every other state.
   The Thread tab's **Comment** is plain where a stage action on the page is the filled
   button: the card's next step, its Approve or its Request changes form, the block's Run
-  another round, or Run Explore again or Confirm on the step card; it is filled where none
-  is. The gate's **Run another round** under the proposal or the stage's outputs, and its
+  Build again, or Run Explore again or Confirm on the step card; it is filled where none
+  is. The gate's **Ask for a new proposal** under the proposal, or **Run Build again**
+  under the stage's outputs, and its
   **Approve** under a proposal that waits after its work item left Explore, follow the same
   rule, as beside the card's **Approve** at a stage's gate. Where the block is on the page,
   the card has no "Waits for you" line: the block lists the points. The note under the
@@ -1006,9 +1009,11 @@ version in force is exported; another version's path sends on to it.
   Denied. The state is a dot and its word for every state, Completed included; Cancelled
   shows its word muted and a grey dot. Run is the run's number ("29"), the link to its
   page, which covers the row; a screen reader hears "Run 29". Workflow is the name of the
-  workflow the claim handed to the machine ("Analyze request", "hello"): the run's harness
-  walk's workflow, only while that walk is resolved from the target's harness file, a
-  setting or the built-in harness; empty for any other run (a walk pending or failed, a
+  workflow the run ran ("Analyze request", "hello"): its newest session's, so in a shared
+  run the session running or last run, else the workflow the claim handed to the machine,
+  the run's harness walk's workflow; only while that walk is resolved from the target's
+  harness file, a setting or the built-in harness; empty for any other run (a walk pending
+  or failed, a
   walk that resolved to no workflow, a run queued before walks were kept, a run of the
   step `prebuild` from before, a direct `qory run`). With the workflow model, the stage
   that placed the run is a muted line under it, "Build", a middle dot and "round 2" inside
@@ -2215,7 +2220,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   from a cancelled run." For a run whose end pushes its changes, the confirm adds "Its
   changes are not pushed, unless the run had already started pushing them." Its buttons
   are **Cancel run** and **Don't cancel**. The run's line on its work item's page has the
-  same button and confirm. A person who may not cancel the run has no **Cancel run** on
+  same button and confirm in the stage's words: **Cancel Build**, "Cancel Build? The agent
+  stops at its next report to Qory Apiary, and Build changes nothing more. What it already
+  sent stays, marked as cancelled."; once the run ends, the stage's escalation reads
+  "Dana cancelled Build." A person who may not cancel the run has no cancel button on
   either page. After the press, the run's state reads "Cancelling" until the run ends
   (`ApiaryWeb.RunCancelComponents.cancelling?/1`); a lost run that may still attach again
   reads "Cancelling" too. Every place that shows the run's state uses the word: the run
@@ -2422,12 +2430,12 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   Stopped or Lost. A run no pool claimed is headed "Run", with its state: "Run ·
   Completed", or "Run · Queued" for a queued run.
 
-  A queued run's list is Queue run, running with its time counting from when the run
-  was queued, then Request machine, Start machine, Prepare machine, Start run, Start
-  session 1, Stop the run and Stop machine as grey rings with no time. A muted line under
-  Queue run shows why the run waits, the first reason that applies (`Apiary.Runs.Waiting`),
-  and is read again when the queue changes, a slot frees, a build ends or a machine's
-  access key changes:
+  A queued run's list is Queue run, running with its time counting from when the run was
+  queued, then Request machine, Start machine, Prepare machine, Start run,
+  Start session: <workflow> for its first session, Stop the run and Stop machine as grey
+  rings with no time. A muted line under Queue run shows why the run waits, the first
+  reason that applies (`Apiary.Runs.Waiting`), and is read again when the queue changes,
+  a slot frees, a build ends or a machine's access key changes:
   1. "Waiting until Qory Apiary reads the harness." while its harness walk is not done.
   2. "Waiting: no pool can take the run" while no pool that serves the workspace is ready.
   3. "Waiting for a machine: no pool offers a machine that fits UI tests, large
@@ -2499,11 +2507,12 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
 
   The list has one row per step of the run, each named as an action, as in GitHub
   Actions: Queue run, Request machine, Start machine, Prepare machine, Start run, Start
-  session 1 and on, Stop the run and Stop machine. A step that is made of steps opens to
-  them, and a step with events opens to them, each with its time: Queued, Machine
-  requested, Machine started, Started, Finished, Outputs saved and Machine removed. Each
-  top-level row has its state, its time under Time and its duration under Took; the rows
-  inside a step have no times, and no duration sits beside a name.
+  session: <workflow> for each agent session, with (2) for a workflow that ran before,
+  Stop the run and Stop machine. A step that is made of steps opens to them, and a step
+  with events opens to them, each with its time: Queued, Machine requested, Machine
+  started, Started, Finished, Outputs saved and Machine removed. Each top-level row has
+  its state, its time under Time and its duration under Took; the rows inside a step have
+  no times, and no duration sits beside a name.
 
   Each event row of the run is under one step (`PreparationComponents.place/2`): Run
   started, and the first Policy applied, under Start run; Run ended under Stop the run;
@@ -2550,21 +2559,22 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      Clone the repository, `compose` Compose the harness, `image` Pull the images, `build`
      Build the image, `setup` Set up the dev container, `join` Start the agent, `wall`
      Start the wall, `machine` Start machine (a run no pool claimed has this step here),
-     `build_join` Build the environment image, `commit` Record the changes and `merge`
-     Update from the base (Commit the changes and Merge the base in a software workspace);
+     `build_join` Build the environment image, `commit` Record the changes, `merge`
+     Update from the base (Commit the changes and Merge the base in a software workspace)
+     and `after` Run the checks, the session's After under its Save the outputs;
      a step of any other kind has qory's name, its first letter in upper case, or "Step"
      and its number when only its exit is recorded. A `commit`, a `merge` and a `push`
      are never in Prepare machine (Start session, below).
 
      **Build the environment image** is the build of the run's environment image, which
      Forager writes as one step of kind `build_join` before the run's first agent
-     session, at most one in a run; it is no session, so the agent's session is Start
-     session 1. It comes in the order the steps ran, after Compose the harness and before
-     Pull the images, and opens to the build's log, as any step's output, then the events
-     made while it ran. A run with no such step has no such row. A failed build fails
-     Prepare machine with the step's cause line, such as "Build the environment image
-     failed with exit code 1.", and Start session 1 is Skipped. A run that ended failed
-     with a code of its build, such as `build_commands_failed` or
+     session, at most one in a run; it is no session, so the agent's session is the
+     first Start session. It comes in the order the steps ran, after Compose the harness
+     and before Pull the images, and opens to the build's log, as any step's output, then
+     the events made while it ran. A run with no such step has no such row. A failed build
+     fails Prepare machine with the step's cause line, such as "Build the environment
+     image failed with exit code 1.", and the first Start session is Skipped. A run that
+     ended failed with a code of its build, such as `build_commands_failed` or
      `prebuilt_image_too_large`, while nothing ran after the build, no step failed and
      no agent session started, has the same, its build row failed with no exit code:
      "Build the environment image failed."; the header gives the code's words. The
@@ -2574,7 +2584,11 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      and opens to Run started and Policy applied. It is open when it appears. A run
      Qory Apiary refused (`Apiary.Runs.Run.refused?/1`) has Start run failed, with Run
      refused under it, so the rows after it are Skipped.
-  6. **Start session 1**, **Start session 2** and on, one for each agent session. An agent
+  6. **Start session: Build**, **Start session: Review** and on, one for each agent
+     session, named by its workflow as on the Executions page
+     (`Apiary.Stages.workflow_name/2`). A workflow that ran before in the run has its
+     count: **Start session: Build (2)**. A session with no workflow, as in a run no
+     queue started, is **Start session 1**, **Start session 2** by its place. An agent
      session is every session except a bare one and one whose wall failed. A bare session
      is a helper session that `qory run` starts with no runtime, whose
      `dev.qory.session.started` has `bare: true`. A session whose wall failed never ran
@@ -2648,7 +2662,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        last session that started by its time. It starts at the first step's start and
        ends at the end of the last step; with no step, it runs from the first version to
        the last. A session that saved nothing and has none of these steps has no Save the
-       outputs. A failed step fails it. A failed push is no
+       outputs. A failed step fails it. A failed push or After is no
        failed preparation: it adds no cause line, no reason in the meta line and no note
        above the timeline.
      - In a run with a `commit` or a `merge` step, the host's steps after the session
@@ -2660,9 +2674,9 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        parentheses, as qory names a commit as its push; a failed push has none, as in Save
        the outputs. No merge or push step follows a failed commit. The host's steps before
        the first agent session, qory's merge of the base and the push of its merge commit,
-       are the step **Bring the work item up to date**, between Start run and Start
-       session 1; a run with no agent session has them there too. Once the run has ended
-       with Run ended, those after the last agent session are the step **Before the run
+       are the step **Bring the work item up to date**, between Start run and the first
+       Start session; a run with no agent session has them there too. Once the run has
+       ended with Run ended, those after the last agent session are the step **Before the run
        ends**, after the last Start session, unless a session that has not started has a
        step; while the run is alive they stay in that session, as another may follow, and
        so they do in a run with no Run ended, as one marked lost, where one that was
@@ -2817,21 +2831,21 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   out`, so such a step has no row either.
 
   A failed step has a red cross. Once the run has ended, each step after a failed step
-  that did not run has a grey row with the word Skipped and no content, such as Start
-  the wall, Run the agent and Save the outputs after a failed Start the agent, Save the
-  outputs after a failed Run the agent, Start session 1 after a failed Prepare machine,
-  or Prepare machine, Start run, Start session 1 and Stop the run after a machine that
-  did not start. Start the wall has such a row only for a run with a wall. A step made of
-  steps counts as failed after its steps. A step that ran and did not fail clears the
-  failure for the steps after it: after a failed Start session 1, a Start session 2 that
-  ran has no Skipped row, nor does what follows it. Start run and Stop the run are no
-  steps that ran after the failed one: they keep the failure, so after a failed Prepare
-  machine and a green Start run, Start session 1 is Skipped. A wall starts after its
-  session's start; when it fails, the agent never ran, so Run the agent and Save the
-  outputs are Skipped, with no Started or Finished, and the session's events are under
-  the steps. Stop machine is green after a failed step when the machine was removed, as
-  it ran. A step that did not run and follows no
-  failed step has no row, and on a live run no step that has not run has a row.
+  that did not run has a grey row with the word Skipped and no content, such as Start the
+  wall, Run the agent and Save the outputs after a failed Start the agent, Save the
+  outputs after a failed Run the agent, the first Start session after a failed Prepare
+  machine, or Prepare machine, Start run, the first Start session and Stop the run after a
+  machine that did not start. Start the wall has such a row only for a run with a wall. A
+  step made of steps counts as failed after its steps. A step that ran and did not fail
+  clears the failure for the steps after it: after a failed Start session, a later Start
+  session that ran has no Skipped row, nor does what follows it. Start run and Stop the
+  run are no steps that ran after the failed one: they keep the failure, so after a failed
+  Prepare machine and a green Start run, the first Start session is Skipped. A wall starts
+  after its session's start; when it fails, the agent never ran, so Run the agent and Save
+  the outputs are Skipped, with no Started or Finished, and the session's events are under
+  the steps. Stop machine is green after a failed step when the machine was removed, as it
+  ran. A step that did not run and follows no failed step has no row, and on a live run no
+  step that has not run has a row.
 
   While the run is alive, a running row has the word Running, a mark that pulses (still
   under `prefers-reduced-motion`), and in place of its duration a clock that ticks in the
@@ -2929,35 +2943,35 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   preview, after the state's word "Cancelled", with no "as its starter said" sentence.
   None names who or what ended the run. `workflow_not_in_harness`, which qory gives
   when the harness it composed for the run has no skill for the run's workflow, reads
-  two sentences: "The run's harness has no skill for the workflow
-  analyze-request.", then where the harness came from, from the run's harness walk:
+  two sentences: "The harness has no skill for workflow analyze-request.", then where
+  the harness came from, from the run's harness walk:
   "The harness comes from the harness file at the root of target acme/web-shop."
   ("repository" in a software workspace), "The harness comes from
   https://git.example.com/acme/harness, stack core." (or "folder" and the path, or the
   address alone), "The harness is the workspace's harness." for a harness section that
   lists modules alone, or "The harness is the Qory harness."; a hidden harness has the
-  first sentence alone. The work item shows the same under "The run did not
+  first sentence alone. The work item shows the same under "Explore did not
   start.". qory gives four codes for a read-only run it closes before a session joins
   it: `read_needs_wall` reads "read-only run with no wall",
   `read_needs_setup_outside` "setup runs inside the agent's container",
   `read_needs_no_nested_docker` "image has nested Docker" and
-  `read_needs_setup_removed` "setup container not removed". The work item shows the
-  fix, then the cause, under "The run ended without a result.": "Set a wall in the
-  machine's forager.yaml, then start the run again. A read-only run needs a wall, and
-  this machine has none."; "Set wall.setup to outside in the machine's forager.yaml, or
-  remove it, then start the run again. A read-only run cannot run its setup inside the
-  agent's container."; "Choose an image without nested Docker in the target's
-  environment, then start the run again. A read-only run cannot use an image with nested
-  Docker." ("repository's" in a software workspace); and "Start the
-  run again. The setup container was not removed, so a process in it could still write
-  the files.". On the Qory Pool, whose forager.yaml a person in an organisation cannot
-  edit, "Contact support." replaces the fix of the first two. A run that writes, with
-  access `write` or `write-no-push`, that qory closes for want of a wall gives
-  `write_needs_wall`, which reads "write run with no wall"; the work item shows, under
-  "The run ended without a result.", "Set a wall in the machine's forager.yaml, then
-  start the run again. A run that writes to the checkout needs a wall, and this machine
-  has none." ("A run that writes needs a wall, and this machine has none." outside a
-  software workspace), and on the Qory Pool "Contact support." replaces the fix. A run
+  `read_needs_setup_removed` "setup container not removed". The work item shows, under
+  "Explore ended without a result.", one line that asks the admin of the machines for the
+  fix, then the cause: "Ask the admin of your machines to set a wall in forager.yaml, then
+  run Explore again. This stage only reads, and the machine has no wall."; "Ask the admin
+  of your machines to set wall.setup to outside in forager.yaml, or remove it, then run
+  Explore again. This stage only reads, and the machine runs its setup inside the agent's
+  container."; "Ask the admin of your machines to choose an image without nested Docker
+  in the target's environment, then run Explore again. This stage only reads, and its
+  environment image uses nested Docker." ("repository's" in a software workspace); and
+  "Run Explore again. The machine did not remove the setup container, so a process in it
+  could still write the files.". A later stage shows its name in place of Explore. On the
+  Qory Pool, whose forager.yaml a person in an organisation cannot edit, "Contact
+  support." replaces the ask of the first two. A run that writes, with access `write` or
+  `write-no-push`, that qory closes for want of a wall gives `write_needs_wall`, which
+  reads "write run with no wall"; the work item shows "Ask the admin of your machines to
+  set a wall in forager.yaml, then run Explore again. This stage writes, and the machine
+  has no wall.", and on the Qory Pool "Contact support." replaces the ask. A run
   that builds its environment image and fails gives one of seven codes. Three say the
   cause is in the repository's development container configuration:
   `build_config_missing` reads "no development container configuration",
@@ -2996,37 +3010,38 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   workspace's log retention, so the cause is no longer shown." The run page shows only
   "Build the environment image failed with exit code 1." in the step, and the code's
   words in the header. The work item of that run, and of each run that waited for its
-  build, shows after "The run stopped:" a line by how the build ended, with no fix, so
+  build, shows a line by how the build ended, with no fix, so
   the card asks for another round, which builds again (`Apiary.Stages.StopCause`):
-  - `build_config_missing`: "it did not start, because northwind/storefront has no
+  - `build_config_missing`: "The stage did not start, because northwind/storefront has no
     development container configuration. Add one on its default branch, for example
     .devcontainer/devcontainer.json.";
-  - `build_config_refused`: "it did not start, because the development container
+  - `build_config_refused`: "The stage did not start, because the development container
     configuration of northwind/storefront asks for something Qory does not build, for
     example dockerComposeFile. Change it; run #128's log
     shows what was refused.";
-  - `build_commands_failed`: "it did not start, because a build command in the
+  - `build_commands_failed`: "The stage did not start, because a build command in the
     development container configuration of northwind/storefront failed. Fix it; run
     #128's log shows which command and why.";
-  - `prebuilt_image_too_large`: "it did not start, because the environment image of
+  - `prebuilt_image_too_large`: "The stage did not start, because the environment image of
     northwind/storefront is larger than Qory accepts. Make it smaller, for example with a
     smaller base image in .devcontainer/devcontainer.json, or ask support to accept a
     larger image.";
-  - `prebuild_failed`: "it did not start, because the environment for
+  - `prebuild_failed`: "The stage did not start, because the environment for
     northwind/storefront could not be built. Its development container configuration, for
     example .devcontainer/devcontainer.json, may need a change; run #128's log shows
     why.";
   - `build_platform_failed`, `environment_image_missing`, any other end (a loss or a time
-    out), and a run that waited when no run that built is found: "it did not start,
-    because Qory could not prepare the environment for target northwind/storefront.
+    out), and a run that waited when no run that built is found: "The stage did not
+    start, because Qory could not prepare the environment for target northwind/storefront.
     Nothing in northwind/storefront needs to change." ("repository" in a software
     workspace).
 
   "#128" is the run that built, linked to its page where the reader may read runs. None
   of the four codes that say the side reads the `prebuild_failed` line. The run that
   built gets these lines only when it ended `failed` with one of the seven codes. A run
-  that built and was lost reads as any lost run (below). Explore's tab shows "The run did not start." for a run that waited, and
-  "The run ended without a result." for the run that built, over the same cause without
+  that built and was lost reads as any lost run (below). Explore's tab shows "Explore did
+  not start." for a run that waited, and "Explore ended without a result." for the run
+  that built, over the same cause without
   its opening, for example "northwind/storefront has no development container configuration. …", "The
   development container configuration of northwind/storefront asks for something Qory
   does not build, …", "A build command in the development container configuration of
@@ -3034,79 +3049,87 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   northwind/storefront. …".
   A run that ended with `timeout` reads "time limit
   reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
-  Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
+  Build has no result." ("Build" is
   the stage's name, and "the stage" stands for a run with no stage), with no fix: another
   round is the next step. A run that qory closes with `next_session_failed`,
   `outputs_invalid` or `run_api_failed` reads "next session failed", "an output does not
-  match its type" or "lost contact" on its run page. The work item shows, after "The run
-  stopped:" and with no fix, "after session 2, Qory Apiary refused or did not answer the
-  request to start session 3." (2 is the number of the run's last session on its run
-  page; a run with no session number shows "it ended without a result."), for a run
-  whose first session never started, "Qory Apiary refused or did not answer the request
-  to start session 1.", "before sending its work, because
-  the output walkthrough is missing or does not match its type." ("one of its outputs
-  (walkthrough, decision-record)" for a stage with several outputs, "an output" when
-  none is known), or "its machine lost its connection during the run. Nothing in
-  acme/shop needs to change.".
+  match its type" or "lost contact" on its run page. The work item shows, as the whole
+  point, "Build stopped after the session Plan implementation (2): Qory Apiary refused or
+  did not answer the request to start the next session. Run Build again." ("Plan
+  implementation (2)" is the name of the run's last session on its run page, its Start
+  session without "Start session: ", `Apiary.Runs.Sessions.names/1`; a session with no
+  workflow, which the run page names by its number, reads "Build stopped after session 2:
+  … to start session 3. …"; "The stage … Run the stage again." for a run with no stage; a
+  run with no session number shows "The stage ended without a result."). It shows, after "The run
+  stopped:" and with no fix, for a run whose first session never started, "Qory Apiary
+  refused or did not answer the request to start the first session.". A run closed with
+  `outputs_invalid` whose end names the output that failed shows, as the whole point,
+  "Build stopped before sending its work: the output release-notes is missing or does not
+  match its type. Run Build again." A run that ended before qory named it shows, after
+  "The run stopped:", "before sending its work, because the output walkthrough is missing
+  or does not match its type." ("one of its outputs (walkthrough, decision-record)" for a
+  stage with several outputs, "an output" when none is known). A run closed with
+  `run_api_failed` shows, as the whole point, "Build stopped: a call from qory to Qory
+  Apiary failed. Run Build again."
   Each other end code qory closes a run with for a cause it knows has words on the run
-  page, and a cause on the work item after "The run stopped:"
+  page, and a cause on the work item
   (`Apiary.Stages.StopCause.end_code_words/3`); the words in parentheses are a software
   workspace's:
   - our side, then "Nothing in acme/shop needs to change.": `push_credential_missing`,
-    "work could not be sent", "the run's work could not be sent, because the run had no
-    permission to send it."; `push_not_recorded`, "sent work not recorded", "the run sent
+    "work could not be sent", "The stage's work could not be sent, because the stage had no
+    permission to send it."; `push_not_recorded`, "sent work not recorded", "The stage sent
     its work to acme/shop, but the sending was not recorded."; `run_documents_invalid`,
-    "run settings could not be read", "the machine could not read the run's settings.";
-  - the pool's machine: `machine_setup_invalid`, "machine not set up for the run", "the
+    "run settings could not be read", "The machine could not read the run's settings.";
+  - the pool's machine: `machine_setup_invalid`, "machine not set up for the run", "The
     machine was not set up for this run.", then on the Qory Pool "Nothing in acme/shop
     needs to change.", and on a pool of the workspace the fix "An admin of Main reads the
     cause on the page of run #128.";
   - a side the code does not say, then another round: `target_fetch_failed`, "target
-    could not be fetched", "the machine could not fetch acme/shop."; `forge_unreachable`,
-    "target not reachable", "the machine could not reach acme/shop.";
+    could not be fetched", "The machine could not fetch acme/shop."; `forge_unreachable`,
+    "target not reachable", "The machine could not reach acme/shop.";
     `repository_check_failed`, "a step on the target's files failed" ("a git step
-    failed"), "a step on the files of acme/shop failed on the machine." ("a git step on
+    failed"), "A step on the files of acme/shop failed on the machine." ("A git step on
     acme/shop failed on the machine.");
   - the agent's work, then another round: `push_scope_refused`, "files changed outside the
-    plan", "the agent changed files that this step may not change, for example a file
+    plan", "The agent changed files that this step may not change, for example a file
     outside its plan, so the run's work was not sent."; `push_key_found`, "work contains
-    a secret", "the run's work contains the value of a secret, or is too large to check,
+    a secret", "The stage's work contains the value of a secret, or is too large to check,
     so none of it was sent."; `history_rewritten`, "earlier work changed" ("history
-    rewritten"), "the agent changed the work that the run started from, so the run's work
-    was not sent." ("the agent rewrote commits that the run started from, so nothing was
+    rewritten"), "The agent changed the work that the run started from, so the run's work
+    was not sent." ("The agent rewrote commits that the run started from, so nothing was
     pushed.");
   - the workspace's side, with its fix after the cause:
-    `push_head_changed`, "changed during the run" ("branch changed during the run"), "the
-    changes of this work item in acme/shop were changed or removed during the run, so the
-    run's work was not sent." ("the branch of this work item in acme/shop changed or was
-    deleted during the run, so nothing was pushed."), fix "Leave the changes of this work
-    item to the run, then run another round." ("Push nothing to branches named qory/…
-    yourself, then run another round."); `push_refused`, "target did not allow the work"
+    `push_head_changed`, "changed outside the run" ("branch changed outside the run"), "acme/shop
+    has changes to this work item that Qory Apiary has no record of, so the run's work was
+    not sent." ("The branch of this work item in acme/shop has commits that Qory Apiary has
+    no record of, so nothing was pushed."), fix "Undo those changes in acme/shop, then run
+    Build again." ("Set the branch back to the commit that the push step shows, then run
+    Build again."); `push_refused`, "target did not allow the work"
     ("push not allowed"), "acme/shop did not allow the run's work." ("acme/shop did not
     allow the push."), fix "Check that the connection for acme/shop may change it, for
-    example that no rule in acme/shop blocks the change, then run another round." ("Check
+    example that no rule in acme/shop blocks the change, then run Build again." ("Check
     that the integration for acme/shop may push to branches named qory/…, for example that
-    no branch rule protects them, then run another round.");
-  - the harness: `harness_invalid`, "harness stopped the run", "a problem in the
-    harness.", with no fix, as the card already shows Run another round; for a harness
-    shared with every workspace, the one built into Qory Apiary or the Qory harness of the
-    workspace's type, then "Nothing in acme/shop needs to change.". Explore's tab says
-    "The harness stopped this run." in its place.
+    no branch rule protects them, then run Build again.");
+  - the harness: `harness_invalid`, "harness stopped the run", "The stage stopped: a
+    problem in the harness.", with no fix, as the card already shows Run Build again; for
+    a harness shared with every workspace, the one built into Qory Apiary or the Qory
+    harness of the workspace's type, then "Nothing in acme/shop needs to change.".
+    Explore's tab says "The harness stopped this run." in its place.
 
   A run that stopped with `harness_invalid` on a harness shared with every workspace
   pauses its stage: the fault is in Qory, not in the work item
-  (`Apiary.Stages.StopCause.paused?/1`). A run a member cancelled does not pause it. "What
-  Qory needs from you" then shows one line in place of the numbered point, "Paused: a
+  (`Apiary.Stages.StopCause.paused?/1`). A run a member cancelled does not pause it. "Your
+  decision on Build" then shows one line in place of the numbered point, "Paused: a
   problem in Qory, not in this work item.", in every kind of workspace, and under it only
-  **Run another round**: no note, no hint and no criteria. Its spend dialog has no note
+  **Run Build again**: no note, no hint and no criteria. Its spend dialog has no note
   either, and the round carries none, even where a request sends one
   (`Apiary.Stages.resolve_escalation/5`). That round starts the loop again at round 1,
-  with its full rounds, as Run another round does after any escalation. The stage's
+  with its full rounds, as Run Build again does after any escalation. The stage's
   label on its card, in the page's head and in the Work items list reads Paused in place
   of "Waits for a person", and so does the workflow's entry on the work item's Executions
   tab. The run reads stopped in the list of its runs, as do a shared run's line and its
   newest session with no report. The card has no "Waits for you" line, as the member has
-  no point; the rest of the card stays: the run it came from and Move back.
+  no point; the rest of the card stays: Move back.
   Explore pauses by the same rule. `harness_invalid` on the workspace's harness, and
   every other escalation, the round limit included, stay as above.
 
@@ -3130,28 +3153,28 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   a provider that is deleted or of another organisation has none; with no name the point
   reads "Access was refused."
 
-  A cause that names the target reads "it ended without a result." for a work item with
-  no target.
+  A cause that names the target reads "The stage ended without a result." for a work item
+  with no target.
 
-  Explore's tab shows these under "The run ended without a result.": the cause as a
+  Explore's tab shows these under "Explore ended without a result.": the cause as a
   sentence, then who acts as on the work item, with "An admin of Main can see the cause on
-  the page of run #128." for its admin. Its step card keeps "Attempt 1 (Run 16) ended
-  without a result.". A run whose agent did not start reads, after "The run stopped:",
-  "the agent did not start, because the machine could not pull the run's image." when its
+  the page of run #128." for its admin. Its step card keeps "Attempt 1 ended without a
+  result.". A run whose agent did not start reads
+  "The agent did not start, because the machine could not pull the image." when its
   first failed step of the machine's side was an image step or it ended with one of
-  Forager's image codes, and "the agent did not start on the run's machine." when it was a
+  Forager's image codes, and "The agent did not start on the machine." when it was a
   join or a wall step. On the Qory Pool, "Nothing in acme/shop needs to change." follows
   (none for a work item with no target) and the card asks for another round. On a pool of
   the workspace, the fix "An admin of Main can see the cause on the page of run #128."
-  replaces "Run another round.". A run that ended with `session_lost`, or that the
-  lost-run check ended for 10 minutes of silence, reads "it was lost, because its machine
-  stopped responding. Nothing in acme/shop needs to change.". A run lost another way, and
-  a run with another end, keep their lines. Explore's tab shows the same causes: "The
+  replaces "Run Build again.". A run that ended with `session_lost`, or that the
+  lost-run check ended for 10 minutes of silence, reads "The stage stopped: it was lost,
+  because its machine stopped responding. Nothing in acme/shop needs to change.". A run
+  lost another way, and a run with another end, keep their lines. Explore's tab shows the same causes: "The
   agent did not start." over "The machine could not pull the run's image." or "The machine
-  could not start the agent.", and "The run was lost." over "Its machine stopped
+  could not start the agent.", and "Explore stopped reporting." over "Its machine stopped
   responding.", then who acts as on the work item, on a pool of the workspace "An admin of
-  Main can see the cause on the page of run #128.". Its step card reads "Attempt 1 (Run
-  16) stopped before its agent started, so Explore has no result." and "Attempt 1 (Run 16)
+  Main can see the cause on the page of run #128.". Its step card reads "Attempt 1
+  stopped before its agent started, so Explore has no result." and "Attempt 1
   was lost when its machine stopped responding, so Explore has no result.", with "That was
   attempt 3 of 3, the last attempt of this take in." after it on the last attempt. The
   Thread reads "Attempt 2 (Run 20) was lost when its machine stopped responding, so Build
@@ -3453,20 +3476,21 @@ Workspace settings › Workflows does.
   stage the track skips has no card. A work item on no track yet, such as one in Explore,
   shows every lane.
 - **The state of each workflow entry**, a badge under its name, read by its place in the
-  stage's sequence, so a workflow named twice has a state for each place: Passed, Done
-  (the run or session ended normally with no verdict), Running, Queued, Paused (its run
-  stopped on a fault in Qory, `Apiary.Stages.StopCause.paused?/1`), "Paused · Starts at
-  14:00" (its newest run continues a paused run and waits on a limit of its model keys:
-  a cooldown, or the report wait after a refused access; it reads Queued while that run
+  stage's sequence, so a workflow named twice has a state for each place: Done (its
+  verdict passed, or the run or session ended normally with no verdict), Running,
+  Queued, Paused (its run stopped on a fault in Qory,
+  `Apiary.Stages.StopCause.paused?/1`), "Paused · Starts at 14:00" (its newest run
+  continues a paused run and waits on a limit of its model keys: a cooldown, or the
+  report wait after a refused access; it reads Queued while that run
   waits for a sign-in, a new value or anything else, or once a pool claims it, and
   Running once the run starts), Stopped (its newest run is a paused run), Waits for a
   person (its verdict is escalate and the stage waits on its run: its escalation or its
   questions are open), Did not pass (its verdict, or it stopped or failed), or Not
-  reached yet (no run yet). A session reads the verdict it stored, not how its run ended
+  started (no run yet). A session reads the verdict it stored, not how its run ended
   after it, and a session that has not reported reads Running or Queued while its run
   does. The state is read from the stored runs and sessions (`Apiary.Stages.runs/1`,
   `run_sessions/1`) of the current take in and follows the newest pass; every workflow
-  of a stage after the current one reads Not reached yet, also after a move back, and its
+  of a stage after the current one reads Not started, also after a move back, and its
   list still has its earlier runs. A run that ended before it started (undone,
   superseded, released or closed) counts for nothing. A loop shows the round of its
   newest run beside its limit, "at most 3 rounds · Round 2 of 3", and its workflows show
@@ -3479,20 +3503,20 @@ Workspace settings › Workflows does.
   starts at the earliest of its first run's place and the places the runner passed over
   in it, so a pass that feedback or Request changes start begins at the first entry. From
   the place where the new pass starts, inside a loop and outside one, a workflow reads
-  Not reached yet until the new pass reaches it; an entry before that place, which the
+  Not started until the new pass reaches it; an entry before that place, which the
   new pass does not run again, keeps its state. The old pass's runs stay in each list.
 - **The current position.** The current stage has "Now" beside its name and the ring of a
   selected card; the workflow that runs or waits for a machine has a blue ring. A work
   item that ended, finished (its last stage's gate passed) or closed, has no "Now": the
   stage it ended at keeps its workflows' last states. A later stage with no workflow has
-  "Not reached yet" beside its name. In a stage the work item
+  "Not started" beside its name. In a stage the work item
   has left, a workflow with no run in the take in is hidden, and a loop left with none; a
   stage passed over whole keeps its workflows with no badge. From the current stage on,
   an entry whose condition is not met today, such as `{input: demo-scenarios}` before
   the demo scenarios exist or `unless: {feedback: new}` while feedback waits, is hidden
-  while it reads Not reached yet (`Apiary.Stages.held_entries/3`); it shows Not reached
-  yet once its condition is met, and an entry before where the new pass started keeps
-  its state. A condition on a track is left to the lanes. In the current stage, an
+  while it reads Not started (`Apiary.Stages.held_entries/3`); it shows Not started
+  once its condition is met, and an entry before where the new pass started keeps its
+  state. A condition on a track is left to the lanes. In the current stage, an
   entry the runner passed over in the newest pass (`Apiary.Stages.skips/1`) and that
   has no run in it is hidden: one passed over for another reason, such as after a first
   attempt that passed, and one its condition held back while that condition is still
@@ -3507,7 +3531,7 @@ Workspace settings › Workflows does.
   the name and stages of the version their start run ran under. Each lane has its stages
   and their states; a running process's stage has "Now", and a process with no row is at
   its first stage. A run of another process (`Apiary.Stages.list_runs/1`),
-  such as the one a comment's Run another round queues, counts in that process's lane,
+  such as the one a comment's Run <stage> again queues, counts in that process's lane,
   at the first entry of its first stage that runs its workflow. Every run of a stage stays
   in its stage, also one of an entry with `when: {feedback: new}`.
 - **The runs.** A click on a workflow that ran, in any take in, opens the list of its runs
@@ -3542,8 +3566,8 @@ of a ticket:
   a ticket's description (`ApiaryWeb.WorkItemComponents.source_tab/1`). With no text
   there is nothing under the line.
 - **Thread:** "You took this in from" with the icons and the ref.
-- **Undo** says nothing of a label, and the notice after an uninstall is its first line
-  alone.
+- **Undo take in** says nothing of a label, and the notice after an uninstall is its first
+  line alone.
 
 On the Work items list its ref, with the icons, is where a ticket's key is, without its
 link, and Search finds it by its ref. Activity has "Took in a pull request".
@@ -3556,7 +3580,7 @@ Running, and the run's link, as any run reads. The card names the workflow by th
 its stack declares, else by its id (`Apiary.Stages.workflow_name/2`). Its status in the
 header and on the Work items list is Queued or Running, then Waits for a person, never
 Explore's words (`StageComponents.start_status/1`). On Executions every stage reads Not
-reached yet, and the start run is in its process's lane (`Apiary.Stages.start_runs/1`).
+started, and the start run is in its process's lane (`Apiary.Stages.start_runs/1`).
 Once that run ended with no stage picked, the card lists why
 (`Apiary.Stages.start_points/1`) and, for a member who may take an item in, **Start at**:
 the stages after the first that have a workflow, the last one chosen
@@ -3724,8 +3748,7 @@ was undone, has the form.
   names the stages after the first that have a workflow. With no such process the member
   picks one of them under **Start at**, the last one chosen. A workflow is named by the
   `name` its stack declares for it, else by its id (`Apiary.Stages.workflow_name/2`).
-- **The line above Cancel** is the one in the confirmation of a ticket's take in: "Take in
-  starts a run on the Qory Pool."
+- **The line above Cancel** reads "Take in starts a run on the Qory Pool."
 - **One that a run cannot write to** has "Can't take in", "Qory can't change this pull
   request." and Back to change requests, in place of the comment and the form.
 - **Take in** (`Apiary.WorkItems.take_in_change_request/3`) makes the work item, or brings
@@ -3756,8 +3779,8 @@ label after the question, the stage of the run that asked it or reopened it last
 ## Notes to a stage's next run
 
 A note that goes to a stage's next run is written in **Request changes** at the gate, in
-**Move back** while a stage waits for inputs, and under the points of "What Qory needs
-from you" while a stage waits for a person, but for a paused stage, which has no note (a
+**Move back** while a stage waits for inputs, and under the points of "Your decision on
+Build" while a stage waits for a person, but for a paused stage, which has no note (a
 run that stopped on a fault in Qory, above). Under **Note**, each of these forms has the
 group "Criteria this note changes" where the criteria are locked and the work item has
 acceptance criteria. The criteria are locked at a stage after the last stage, in the order
@@ -3797,7 +3820,7 @@ can change only the criteria you tick. Tick none if your note changes no criteri
 Move back enters that stage as a person's move
 and runs it, so the hint reads that stage's lock from the process, with no other read, and
 a change of the note or of the ticks leaves it as it is. The hint holds for the other acts
-too: Run another round starts its run in the escalated stage, and Accept as it is starts
+too: Run Build again starts its run in the escalated stage, and Accept as it is starts
 it there too, or, where the escalated stage's gate is `none` and passes it on, in a later
 stage, and those stages are locked wherever the boxes show, so the stage the hint names,
 or a later one, reads the ticks. A switch makes no choice on the card, so only its dialog
@@ -3885,9 +3908,10 @@ opened, or the one it was taken in from, open or ended. The comment reads "Riley
 commented on GitHub", with the integration's tile before its name, its time, **Open on
 GitHub**, and its text.
 
-Under the comment, a reader who may decide at the stage gets **Run another round**, with
+Under the comment, a reader who may decide at the stage gets **Run Build again**, with
 what it does (`Apiary.Stages.comment_offer/1`): "Nothing runs for this comment until a
-member clicks Run another round. Then Analyze feedback reads the comment." Where no
+member clicks Run Build again. Then Analyze feedback reads the comment." Build is the
+stage the work item is in. Where no
 process that starts on `feedback` reads the note, the act works like
 **Request changes**, and the line says so. While the stage waits for answers, or a run
 that reads no note goes on, the button is off and the line says when the act is possible.
@@ -3895,11 +3919,13 @@ In any other state of the stage, on a comment that is no longer open, and on one
 text, nothing shows. The server refuses the act too.
 
 Once a member ran another round, every reader sees where the comment went
-(`Apiary.Facts.Comments.went/2`): "You clicked Run another round. Analyze feedback reads
+(`Apiary.Facts.Comments.went/2`): "You clicked Run Build again. Analyze feedback reads
 this comment in Run 70.", with "after its current session" where a run went on at the act,
 or "This comment went to the work item like a Request changes note." where the act worked
-like Request changes. The comment keeps the run it went to. The lines name a workflow by
-the name its stack gives it, else by its id.
+like Request changes. The comment keeps the run it went to. Each line names the stage of
+the click, also after the work item moves on: the stage of that run, else the stage of the
+act's audit entry `another_round` (`Apiary.Facts.Comments.went_stage/2`). The lines name
+a workflow by the name its stack gives it, else by its id.
 
 ### A comment on a linked change request
 

@@ -247,9 +247,12 @@ defmodule Apiary.Runs.Run do
 
     # What the run's `dev.qory.run.exited` said, folded and kept beside an outcome, which
     # decides `state` and `reason` once there is one: the state the exit means
-    # (`Apiary.Runs.Fold.exit_state/2`) and Forager's reason. Nil until an exit is folded.
+    # (`Apiary.Runs.Fold.exit_state/2`), Forager's reason, and, only with the reason
+    # `outputs_invalid`, the names of the outputs that failed qory's check. Nil until an
+    # exit is folded; `exit_outputs` nil for an exit that names none.
     field :exit_state, :string
     field :exit_reason, :string
+    field :exit_outputs, {:array, :string}
 
     # When the run's `dev.qory.run.refused` said it did not start, folded, and nil once an
     # exit decides over it, in whichever order the two are folded. The outcome leaves it as

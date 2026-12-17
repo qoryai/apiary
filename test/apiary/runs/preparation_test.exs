@@ -365,6 +365,19 @@ defmodule Apiary.Runs.PreparationTest do
       assert Preparation.push_line(preparation) == "Commit the changes failed with exit code 1."
     end
 
+    test "a failed After stays in `steps` as Run the checks, and is no stop", ctx do
+      run = after_session!(ctx, "after", "failed", 1)
+      preparation = Preparation.read(ctx.scope, run)
+
+      assert [_fetch, _build, %{number: 3, kind: "after", state: "failed"} = step] =
+               preparation.steps
+
+      assert preparation.after_session == []
+      assert Preparation.row_name(step) == "Run the checks"
+      assert preparation.stopped == nil
+      assert Preparation.stopped_step(preparation) == nil
+    end
+
     test "a stop at a step has its first sentence alone for the header, on every pool" do
       stopped = %{step: 3, what: "Start the wall failed with exit code 125.", text: "x"}
 

@@ -307,12 +307,12 @@ defmodule Apiary.Stages.FindingsTest do
       assert [
                %{
                  "text" =>
-                   "2 of 2 rounds ran, and 2 review findings are still open. " <>
+                   "The agent used 2 of 2 review rounds, and 2 review findings are still open. " <>
                      "f2: The total is wrong. Subtract the discount first. " <>
                      "f1: A name is too long. Subtract the discount first.",
                  "open_findings" => 2,
                  "fix" =>
-                   "Read the 2 open findings, then pick Accept as it is or Run another round."
+                   "Read the 2 open findings, then pick Accept as it is or Run Build again."
                }
              ] = escalation(work_item).points
     end
@@ -339,7 +339,13 @@ defmodule Apiary.Stages.FindingsTest do
 
       work_item = take_in!(scope) |> end_run!(ended) |> end_run!(ended)
 
-      assert [%{"text" => "2 of 2 rounds ran, and 1 review finding is still open. " <> text}] =
+      assert [
+               %{
+                 "text" =>
+                   "The agent used 2 of 2 review rounds, and 1 review finding is still open. " <>
+                     text
+               }
+             ] =
                escalation(work_item).points
 
       assert text == "The demo has no card."

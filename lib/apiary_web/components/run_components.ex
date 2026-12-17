@@ -478,7 +478,7 @@ defmodule ApiaryWeb.RunComponents do
   defp words_of("push_scope_refused", _run), do: gettext("files changed outside the plan")
   defp words_of("push_key_found", _run), do: gettext("work contains a secret")
   defp words_of("history_rewritten", _run), do: gettext("earlier work changed")
-  defp words_of("push_head_changed", _run), do: gettext("changed during the run")
+  defp words_of("push_head_changed", _run), do: gettext("changed outside the run")
   defp words_of("push_refused", _run), do: gettext("target did not allow the work")
   defp words_of("harness_invalid", _run), do: gettext("harness stopped the run")
   defp words_of("outputs_invalid", _run), do: gettext("an output does not match its type")

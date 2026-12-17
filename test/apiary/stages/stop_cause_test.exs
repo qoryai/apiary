@@ -52,11 +52,11 @@ defmodule Apiary.Stages.StopCauseTest do
   test "a cause of the model choice names the owners and admins and Workspace settings › Model",
        %{work_item: work_item, ws: ws} do
     assert text(:key_gone, work_item) ==
-             "The run did not start, because the chosen model provider has no key.\n" <>
+             "The stage did not start, because the chosen model provider has no key.\n" <>
                "Owners and admins of #{ws} choose another provider on the set-up step Model, or add a key to that provider in Organisation settings › Model provider keys."
 
     assert text(:provider_gone, work_item) ==
-             "The run did not start, because the model provider of its model choice was removed, or no longer applies to #{ws}.\n" <>
+             "The stage did not start, because the model provider of its model choice was removed, or no longer applies to #{ws}.\n" <>
                "Owners and admins of #{ws} choose another model provider in Workspace settings › Model."
 
     assert text(:runtime_unserved, work_item) =~
@@ -68,17 +68,17 @@ defmodule Apiary.Stages.StopCauseTest do
 
   test "a missing model key", %{work_item: work_item, ws: ws} do
     assert text(:run_refused, work_item, end_detail: "model_key_missing") ==
-             "The gateway did not start the run, because it had no model key for the run.\n" <>
+             "The stage did not start, because no model key is set.\n" <>
                "Owners and admins of #{ws} add a model key on the set-up step Model."
   end
 
   test "a ticket that is gone, and an input that breaks its rule", %{work_item: work_item} do
     assert text(:ticket_gone, work_item) ==
-             "The run did not start, because the work item's ticket is no longer in Qory Apiary.\n" <>
+             "The stage did not start, because the work item's ticket is no longer in Qory Apiary.\n" <>
                "Close the work item, or take the ticket in again."
 
     assert text(:inputs_invalid, work_item) =~
-             ~r/\AThe run did not start, because a value in the ticket or the work item breaks a rule for the agent's input, such as its size limit.\n/
+             ~r/\AThe stage did not start, because a value in the ticket or the work item breaks a rule for the agent's input, such as its size limit.\n/
 
     assert text(:inputs_invalid, work_item) =~
              "\nWhoever can edit the ticket where it comes from shortens or corrects it, then takes it in again."
@@ -88,14 +88,14 @@ defmodule Apiary.Stages.StopCauseTest do
     work_item = %{work_item | source_change_request_id: Ecto.UUID.generate()}
 
     for cause <- [:ticket_gone, :inputs_invalid],
-        do: assert(text(cause, work_item) == "The run did not start.")
+        do: assert(text(cause, work_item) == "The stage did not start.")
   end
 
   # A run lost before a claim registered it is the one case with no run that built found.
   test "a failed build with no run that built found is Qory's, in the domain's words",
        %{work_item: work_item} do
     assert text(:build_failed, work_item) ==
-             "The run did not start, because Qory could not prepare the environment for repository acme/web-shop. " <>
+             "The stage did not start, because Qory could not prepare the environment for repository acme/web-shop. " <>
                "Nothing in acme/web-shop needs to change."
 
     held = %DispatchRun{end_cause: :build_failed, updated_at: DateTime.utc_now()}
@@ -160,19 +160,19 @@ defmodule Apiary.Stages.StopCauseTest do
     work_item = %{work_item | target_system: "Not_A_Host"}
 
     assert text(:variables_invalid, work_item) ==
-             "The run did not start, because its variable QORY_RUN_SYSTEM, the system Not_A_Host of target acme/web-shop, is not a host name: a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.\n" <>
+             "The stage did not start, because the address of target acme/web-shop is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.\n" <>
                "Owners and admins of #{org} check the integration that brings in target acme/web-shop in Organisation settings › Integrations."
 
     work_item = %{work_item | target_system: "git.example.com", target_path: "-acme/web-shop"}
 
     assert text(:variables_invalid, work_item) =~
-             "its variable QORY_RUN_REPOSITORIES breaks its rule"
+             "The stage did not start, because the list of repositories that -acme/web-shop also reads is not valid"
 
     # No variable breaks its rule when the text is written: no variable is named.
     work_item = %{work_item | target_path: "acme/web-shop"}
 
     assert text(:variables_invalid, work_item) ==
-             "The run did not start, because one of its variables breaks its rule.\n" <>
+             "The stage did not start, because one of its variables breaks its rule.\n" <>
                "Contact support with work item #12."
   end
 
@@ -201,7 +201,7 @@ defmodule Apiary.Stages.StopCauseTest do
     further!(work_item, ["acme/docs"])
 
     assert text(:variables_invalid, work_item) ==
-             "The run did not start, because the runs of target acme/web-shop also read a repository that its integration does not list.\n" <>
+             "The stage did not start, because the runs of target acme/web-shop also read a repository that its integration does not list.\n" <>
                "Owners and admins of #{ws} correct the targets its runs also read, on the page of target acme/web-shop, under Targets."
   end
 
@@ -233,26 +233,26 @@ defmodule Apiary.Stages.StopCauseTest do
     further!(work_item, ["acme/mirror"])
 
     assert text(:variables_invalid, work_item) ==
-             "The run did not start, because target acme/web-shop is among the repositories its runs also read.\n" <>
+             "The stage did not start, because target acme/web-shop is among the repositories its runs also read.\n" <>
                "Owners and admins of #{ws} correct the targets its runs also read, on the page of target acme/web-shop, under Targets."
   end
 
   test "variables over the count a run takes show the count, and who removes some, and where",
        %{work_item: work_item, ws: ws} do
     assert text(:variables_invalid, work_item, end_detail: "names_129") ==
-             "The run did not start: it has 129 variables, and a run takes at most 126.\n" <>
-               "Owners and admins of #{ws} remove variables on the Variables page of the workspace or its organisation, then start the run again."
+             "The stage did not start: it has 129 variables, and a stage takes at most 126.\n" <>
+               "Owners and admins of #{ws} remove variables on the Variables page of the workspace or its organisation, then run the stage again."
 
     # The run's two names count toward the contract's 128, so 127 variables are over it.
     assert text(:variables_invalid, work_item, end_detail: "names_127") =~
-             "it has 127 variables, and a run takes at most 126."
+             "it has 127 variables, and a stage takes at most 126."
   end
 
   test "variables over the size a run takes show it in whole KiB, rounded up",
        %{work_item: work_item, ws: ws} do
     assert text(:variables_invalid, work_item, end_detail: "bytes_70000") ==
-             "The run did not start: its variables take 69 KiB, and a run takes at most 64 KiB.\n" <>
-               "Owners and admins of #{ws} remove variables on the Variables page of the workspace or its organisation, then start the run again."
+             "The stage did not start: its variables take 69 KiB, and a stage takes at most 64 KiB.\n" <>
+               "Owners and admins of #{ws} remove variables on the Variables page of the workspace or its organisation, then run the stage again."
 
     # One byte over the limit reads as more than it, never as the limit.
     assert text(:variables_invalid, work_item, end_detail: "bytes_65537") =~
@@ -263,7 +263,7 @@ defmodule Apiary.Stages.StopCauseTest do
        %{work_item: work_item} do
     for detail <- ["names_", "names_many", "bytes_0", "bytes_-5", "names_12x"] do
       assert text(:variables_invalid, work_item, end_detail: detail) ==
-               "The run did not start, because one of its variables breaks its rule.\n" <>
+               "The stage did not start, because one of its variables breaks its rule.\n" <>
                  "Contact support with work item #12."
     end
   end
@@ -289,20 +289,20 @@ defmodule Apiary.Stages.StopCauseTest do
     # The instance's gateway is not named: the person sees neither it nor its keys.
     for keys <- [keys, [%{allow_secrets: true}]] do
       assert text(:secrets_not_allowed, work_item, [], context.(instance, keys)) ==
-               "The run did not start, because its gateway is not allowed to receive the run's secrets.\n" <>
+               "The stage did not start, because its gateway is not allowed to receive the secrets of this stage.\n" <>
                  "Contact support with work item #12."
     end
 
     organisation = %{instance | organisation_id: work_item.organisation_id}
 
     assert text(:secrets_not_allowed, work_item, [], context.(organisation, keys)) ==
-             "The run did not start, because gateway edge-1 is not allowed to receive the run's secrets.\n" <>
+             "The stage did not start, because gateway edge-1 is not allowed to receive the secrets of this stage.\n" <>
                "Owners and admins of #{org} add an access key for edge-1 with stored secrets allowed, on Gateways › edge-1 › Access key."
 
     workspace = %{organisation | workspace_id: work_item.workspace_id}
 
     assert text(:secrets_not_allowed, work_item, [], context.(workspace, keys)) ==
-             "The run did not start, because gateway edge-1 is not allowed to receive the run's secrets.\n" <>
+             "The stage did not start, because gateway edge-1 is not allowed to receive the secrets of this stage.\n" <>
                "Owners and admins of #{ws} add an access key for edge-1 with stored secrets allowed, on Machines › edge-1 › Access key."
 
     # Every key read after the claim allows stored secrets, on a gateway of the run's
@@ -314,15 +314,15 @@ defmodule Apiary.Stages.StopCauseTest do
                [],
                context.(gateway, [%{allow_secrets: true}])
              ) ==
-               "The run did not start, because the access key of gateway edge-1 changed after the run was claimed.\n" <>
-                 "Run another round. It then uses the current access key of edge-1."
+               "The stage did not start, because the access key of gateway edge-1 changed after the stage started.\n" <>
+                 "Run the stage again. It then uses the current access key of edge-1."
     end
 
     # A gateway of another organisation may not receive the model key.
     other = %{organisation | organisation_id: Ecto.UUID.generate()}
 
     assert text(:secrets_not_allowed, work_item, [], context.(other, [%{allow_secrets: true}])) ==
-             "The run did not start, because the model key of its model choice may not be sent to gateway edge-1, which belongs to another organisation.\n" <>
+             "The stage did not start, because the model key of its model choice may not be sent to gateway edge-1, which belongs to another organisation.\n" <>
                "Owners and admins of #{ws} choose a model provider of #{org} in Workspace settings › Model."
   end
 
@@ -349,7 +349,7 @@ defmodule Apiary.Stages.StopCauseTest do
              gateway: {gateway, nil},
              keys: [%{allow_secrets: true}]
            }) ==
-             "The run did not start, because its gateway is not allowed to receive the run's secrets.\n" <>
+             "The stage did not start, because its gateway is not allowed to receive the secrets of this stage.\n" <>
                "Contact support with work item #12."
   end
 
@@ -358,13 +358,13 @@ defmodule Apiary.Stages.StopCauseTest do
     org: org
   } do
     assert text(:target_access_gone, work_item) ==
-             "The run did not start, because no integration of #{org} reaches target acme/web-shop.\n" <>
+             "The stage did not start, because no integration of #{org} reaches target acme/web-shop.\n" <>
                "Owners and admins of #{org} connect one in Organisation settings › Integrations."
   end
 
   test "a write run with no work item needs one, for its branch", %{work_item: work_item} do
     assert text(:write_without_work_item, work_item) ==
-             "The run did not start, because it writes and has no work item to take its branch from.\n" <>
+             "The stage did not start, because it writes and has no work item to take its branch from.\n" <>
                "Contact support."
   end
 
@@ -376,8 +376,8 @@ defmodule Apiary.Stages.StopCauseTest do
   test "a shared stage whose access no longer differs names no workflow, and runs the round again",
        %{work_item: work_item} do
     assert text(:shared_access_differs, work_item) ==
-             "The run did not start, because the workflows of the stage mix access levels that cannot share one run.\n" <>
-               "Run the round again."
+             "The stage did not start, because the workflows of the stage mix access levels that cannot share one run.\n" <>
+               "Run the stage again."
   end
 
   test "a harness with no walk row, and an unknown cause, show the code with a description",
@@ -386,11 +386,11 @@ defmodule Apiary.Stages.StopCauseTest do
              ~r/\AQory Apiary could not read the harness of .+ \(a failure Qory Apiary has no description for\)\.\nContact support with work item #12\.\z/
 
     assert text(:collection_ended, work_item) ==
-             "The run ended before it started. Qory Apiary has no description for its end cause (collection_ended).\n" <>
+             "The stage ended before it started. Qory Apiary cannot describe the cause (code collection_ended).\n" <>
                "Contact support with work item #12."
 
     assert text(:run_refused, work_item, end_detail: "machine_busy") ==
-             "The gateway did not start the run. Qory Apiary has no description for its refusal (machine_busy).\n" <>
+             "The stage did not start. Qory Apiary cannot describe the cause (code machine_busy).\n" <>
                "Contact support with work item #12."
   end
 
@@ -645,7 +645,7 @@ defmodule Apiary.Stages.StopCauseTest do
       hooks =
         for file <- ["qory.yaml", "harness.yaml"] do
           {%{"rule" => "hooks_without_extends", "values" => %{"file" => file}},
-           "Add extends: with the workspace's stack to #{file}. The run stopped: hooks run only in a harness file that extends a stack.",
+           "Add extends: with the workspace's stack to #{file}. Explore stopped: hooks run only in a harness file that extends a stack.",
            :whole}
         end
 
@@ -676,13 +676,47 @@ defmodule Apiary.Stages.StopCauseTest do
             assert point == [
                      %{
                        "text" =>
-                         "The run stopped: Qory Apiary could not read the harness #{source} (it breaks the harness format).",
+                         "Qory Apiary could not read the harness #{source} (it breaks the harness format).",
                        "action" => "run_again",
                        "fix" => "Whoever maintains the harness corrects it where it is kept."
                      }
                    ]
         end
       end
+    end
+
+    @tag needs: [:factory, :workflow_model]
+    test "a harness file with hooks and no extends: the line names the stage the run was in" do
+      %{scope: scope} = sign_up_fixture()
+
+      stage = %{
+        "id" => "st_6ns22c4pav",
+        "name" => "Build",
+        "inputs" => [],
+        "sequence" => [%{"workflow" => "capture-demo"}],
+        "outputs" => [],
+        "gate" => %{"kind" => "none"}
+      }
+
+      document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => [stage]}
+      {:ok, version} = Apiary.Processes.save(scope, scope.workspace, document)
+      {run, work_item} = walk_failed(scope, "invalid", nil)
+
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^run.id),
+          set: [
+            failure_rule: %{
+              "rule" => "hooks_without_extends",
+              "values" => %{"file" => "qory.yaml"}
+            }
+          ]
+        )
+
+      run = %{run | stage_id: stage["id"], process_version_id: version.id}
+
+      assert StopCause.text(run, work_item) ==
+               "Add extends: with the workspace's stack to qory.yaml. Build stopped: hooks run only in a harness file that extends a stack."
     end
 
     test "with no source shown, the line starts with a capital and the fix does not" do
@@ -711,8 +745,8 @@ defmodule Apiary.Stages.StopCauseTest do
   describe "a read-only run qory closed" do
     @describetag needs: :factory
 
-    @wall "A read-only run needs a wall, and this machine has none."
-    @inside "A read-only run cannot run its setup inside the agent's container."
+    @wall "This stage only reads, and the machine has no wall."
+    @inside "This stage only reads, and the machine runs its setup inside the agent's container."
 
     # The run of a work item queued, whose registered run failed with `reason` on `node`.
     defp read_run(scope, reason, node) do
@@ -747,12 +781,13 @@ defmodule Apiary.Stages.StopCauseTest do
 
       for {reason, text} <- [
             {"read_needs_wall",
-             "Set a wall in the machine's forager.yaml, then start the run again. " <> @wall},
+             "Ask the admin of your machines to set a wall in forager.yaml, then run Explore again. " <>
+               @wall},
             {"read_needs_setup_outside",
-             "Set wall.setup to outside in the machine's forager.yaml, or remove it, then start the run again. " <>
+             "Ask the admin of your machines to set wall.setup to outside in forager.yaml, or remove it, then run Explore again. " <>
                @inside},
             {"read_needs_setup_removed",
-             "Start the run again. The setup container was not removed, so a process in it could still write the files."}
+             "Run Explore again. The machine did not remove the setup container, so a process in it could still write the files."}
           ] do
         assert words(scope, reason, pool) == text
       end
@@ -763,7 +798,7 @@ defmodule Apiary.Stages.StopCauseTest do
       docker = "read_needs_no_nested_docker"
 
       assert words(scope, docker, nil) ==
-               "Choose an image without nested Docker in the repository's environment, then start the run again. A read-only run cannot use an image with nested Docker."
+               "Ask the admin of your machines to choose an image without nested Docker in the repository\'s environment, then run Explore again. This stage only reads, and its environment image uses nested Docker."
 
       {1, _rows} =
         Repo.update_all(
@@ -772,14 +807,14 @@ defmodule Apiary.Stages.StopCauseTest do
         )
 
       assert words(scope, docker, nil) ==
-               "Choose an image without nested Docker in the account's environment, then start the run again. A read-only run cannot use an image with nested Docker."
+               "Ask the admin of your machines to choose an image without nested Docker in the account\'s environment, then run Explore again. This stage only reads, and its environment image uses nested Docker."
     end
   end
 
   describe "a run that writes and has no wall" do
     @describetag needs: :factory
 
-    @fix "Set a wall in the machine's forager.yaml, then start the run again."
+    @fix "Ask the admin of your machines to set a wall in forager.yaml, then run Explore again."
 
     test "has its fix, then its cause, on a pool of the workspace" do
       %{scope: scope} = sign_up_fixture()
@@ -787,7 +822,7 @@ defmodule Apiary.Stages.StopCauseTest do
 
       assert words(scope, "write_needs_wall", pool) ==
                @fix <>
-                 " A run that writes to the checkout needs a wall, and this machine has none."
+                 " This stage writes, and the machine has no wall."
     end
 
     test "splits into the cause and the fix for the escalation's point" do
@@ -796,8 +831,7 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, work_item} = read_run(scope, "write_needs_wall", pool)
 
       assert StopCause.parts(run, work_item) ==
-               {"A run that writes to the checkout needs a wall, and this machine has none.",
-                @fix}
+               {"This stage writes, and the machine has no wall.", @fix}
     end
 
     test "calls the copy by its workspace's domain's word: checkout, or copy" do
@@ -811,14 +845,14 @@ defmodule Apiary.Stages.StopCauseTest do
         )
 
       assert words(scope, "write_needs_wall", pool) ==
-               @fix <> " A run that writes to the copy needs a wall, and this machine has none."
+               @fix <> " This stage writes, and the machine has no wall."
     end
 
     test "a read-only reason is not one: a run with another reason ends without a result" do
       %{scope: scope} = sign_up_fixture()
       pool = Apiary.NodesFixtures.pool_fixture(scope)
 
-      assert words(scope, "write_needs_something", pool) == "The run ended without a result."
+      assert words(scope, "write_needs_something", pool) == "The stage ended without a result."
     end
   end
 
@@ -879,13 +913,13 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, work_item} = placed(scope, "timeout", "Build")
 
       assert StopCause.text(%{run | end_cause: :lost}, work_item) ==
-               "The run stopped reporting and was marked lost."
+               "The stage stopped reporting."
     end
 
     test "a run with another reason keeps its line", %{scope: scope} do
       {run, work_item} = placed(scope, "no_session", "Build")
 
-      assert StopCause.text(run, work_item) == "The run ended without a result."
+      assert StopCause.text(run, work_item) == "The stage ended without a result."
     end
   end
 
@@ -917,14 +951,21 @@ defmodule Apiary.Stages.StopCauseTest do
     end
 
     # The run's registered run started, and the run has a session row for each
-    # `{sequence, forager_session}` of `sessions`.
+    # `{sequence, forager_session}` of `sessions`, of the workflow capture-demo, or
+    # `{sequence, forager_session, workflow}`.
     defp ran_sessions!(run, sessions) do
       {1, _rows} =
         Repo.update_all(from(r in Apiary.Runs.Run, where: r.dispatch_run_id == ^run.id),
           set: [started_at: DateTime.utc_now()]
         )
 
-      for {sequence, forager_session} <- sessions do
+      for session <- sessions do
+        {sequence, forager_session, workflow} =
+          case session do
+            {sequence, forager_session} -> {sequence, forager_session, "capture-demo"}
+            {_sequence, _forager_session, _workflow} -> session
+          end
+
         Repo.insert!(%Apiary.Stages.Session{
           organisation_id: run.organisation_id,
           workspace_id: run.workspace_id,
@@ -933,12 +974,12 @@ defmodule Apiary.Stages.StopCauseTest do
           forager_session: forager_session,
           stage_entry: 0,
           round: 1,
-          workflow: "capture-demo"
+          workflow: workflow
         })
       end
     end
 
-    # The point's text on the work item page, after "The run stopped:".
+    # The point's text on the work item page.
     defp page_line(run, work_item) do
       [%{"text" => text, "action" => "run_again"} = point] =
         run |> StopCause.parts(work_item) |> Apiary.Stages.Points.stopped()
@@ -947,14 +988,21 @@ defmodule Apiary.Stages.StopCauseTest do
       text
     end
 
-    test "next_session_failed: after session 2, the request to start session 3", %{
+    test "next_session_failed: after the second session, the request to start the next", %{
       scope: scope
     } do
       {run, work_item} = closed(scope, "next_session_failed")
       ran_sessions!(run, [{1, 1}, {2, 2}])
 
       assert page_line(run, work_item) ==
-               "The run stopped: after session 2, Qory Apiary refused or did not answer the request to start session 3."
+               "Build stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session. Run Build again."
+
+      # A run placed in no stage or no version: the line opens with a capital.
+      run = %{run | stage_id: nil, process_version_id: nil}
+      work_item = %{work_item | stage_id: nil}
+
+      assert page_line(run, work_item) ==
+               "The stage stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session. Run the stage again."
     end
 
     test "next_session_failed: a session whose answer the run did not get is not counted", %{
@@ -973,7 +1021,7 @@ defmodule Apiary.Stages.StopCauseTest do
       ])
 
       assert page_line(run, work_item) ==
-               "The run stopped: after session 2, Qory Apiary refused or did not answer the request to start session 3."
+               "Build stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session. Run Build again."
     end
 
     test "next_session_failed: after a gap, the place of the last session the run page lists",
@@ -994,7 +1042,99 @@ defmodule Apiary.Stages.StopCauseTest do
       )
 
       assert page_line(run, work_item) ==
-               "The run stopped: after session 4, Qory Apiary refused or did not answer the request to start session 5."
+               "Build stopped after the session capture-demo (4): Qory Apiary refused or did not answer the request to start the next session. Run Build again."
+    end
+
+    test "next_session_failed: names the session as the run page does, with its count", %{
+      scope: scope
+    } do
+      {run, work_item} = closed(scope, "next_session_failed")
+
+      :ok =
+        Apiary.Processes.record_declared(scope.workspace, %{
+          "plan-implementation" => %{access: :read, name: "Plan implementation"},
+          "write-checks" => %{access: :read, name: "Write the checks"}
+        })
+
+      # The third session runs the first workflow again.
+      ran_sessions!(run, [
+        {1, 1, "plan-implementation"},
+        {2, 2, "write-checks"},
+        {3, 3, "plan-implementation"}
+      ])
+
+      registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+
+      Apiary.RunEventsFixtures.events_fixture(
+        registered,
+        for n <- 1..3 do
+          {n, "session.started", Apiary.RunEventsFixtures.session_started_data(%{"session" => n})}
+        end
+      )
+
+      assert page_line(run, work_item) ==
+               "Build stopped after the session Plan implementation (2): Qory Apiary refused or did not answer the request to start the next session. Run Build again."
+    end
+
+    test "next_session_failed: with no events, names the session from its records", %{
+      scope: scope
+    } do
+      {run, work_item} = closed(scope, "next_session_failed")
+      ran_sessions!(run, [{1, 1}, {2, 2}])
+      registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+
+      # Retention deleted the events; the records keep each session's workflow.
+      for {number, workflow} <- [{1, "write-checks"}, {2, "write-checks"}] do
+        Repo.insert!(%Apiary.Runs.SessionRecord{
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          run_id: registered.id,
+          dispatch_run_id: run.id,
+          work_item_id: run.work_item_id,
+          session_number: number,
+          workflow: workflow
+        })
+      end
+
+      assert page_line(run, work_item) ==
+               "Build stopped after the session write-checks (2): Qory Apiary refused or did not answer the request to start the next session. Run Build again."
+    end
+
+    test "ticket_gone and inputs_invalid, of a work item taken in from a change request: the session it ended after",
+         %{scope: scope} do
+      {run, work_item} = closed(scope, "next_session_failed")
+      ran_sessions!(run, [{1, 1}, {2, 2}])
+      work_item = %{work_item | source_change_request_id: Ecto.UUID.generate()}
+
+      for cause <- [:ticket_gone, :inputs_invalid] do
+        assert StopCause.text(%{run | end_cause: cause}, work_item) ==
+                 "The stage ended after the session capture-demo (2)."
+      end
+    end
+
+    test "a session with no workflow keeps its number", %{scope: scope} do
+      {run, work_item} = closed(scope, "next_session_failed")
+      ran_sessions!(run, [{1, 1}])
+      registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+
+      # Retention deleted the events; the record has no workflow.
+      Repo.insert!(%Apiary.Runs.SessionRecord{
+        organisation_id: run.organisation_id,
+        workspace_id: run.workspace_id,
+        run_id: registered.id,
+        dispatch_run_id: run.id,
+        work_item_id: run.work_item_id,
+        session_number: 1,
+        workflow: nil
+      })
+
+      assert page_line(run, work_item) ==
+               "Build stopped after session 1: Qory Apiary refused or did not answer the request to start session 2. Run Build again."
+
+      work_item = %{work_item | source_change_request_id: Ecto.UUID.generate()}
+
+      assert StopCause.text(%{run | end_cause: :ticket_gone}, work_item) ==
+               "The stage ended after session 1."
     end
 
     test "next_session_failed: a run of a stage without shared_run, of a work item with a change request",
@@ -1011,7 +1151,7 @@ defmodule Apiary.Stages.StopCauseTest do
       ran_sessions!(run, [{1, 1}])
 
       assert page_line(%{run | explore: false}, work_item) ==
-               "The run stopped: after session 1, Qory Apiary refused or did not answer the request to start session 2."
+               "Build stopped after the session capture-demo: Qory Apiary refused or did not answer the request to start the next session. Run Build again."
     end
 
     for shared? <- [true, false] do
@@ -1035,14 +1175,14 @@ defmodule Apiary.Stages.StopCauseTest do
         assert Apiary.Stages.ended_after_session(run) == nil
 
         assert page_line(run, work_item) ==
-                 "The run stopped: Qory Apiary refused or did not answer the request to start session 1."
+                 "The run stopped: Qory Apiary refused or did not answer the request to start the first session."
 
         # The same run, ended for its ticket or its input, did not start.
         assert StopCause.text(%{run | end_cause: :ticket_gone}, work_item) =~
-                 "The run did not start, because the work item's ticket is no longer in Qory Apiary."
+                 "The stage did not start, because the work item's ticket is no longer in Qory Apiary."
 
         assert StopCause.text(%{run | end_cause: :inputs_invalid}, work_item) =~
-                 "The run did not start, because a value in the ticket or the work item breaks a rule"
+                 "The stage did not start, because a value in the ticket or the work item breaks a rule"
       end
     end
 
@@ -1051,7 +1191,7 @@ defmodule Apiary.Stages.StopCauseTest do
     } do
       {run, work_item} = closed(scope, "next_session_failed")
 
-      assert StopCause.text(run, work_item) == "The run ended without a result."
+      assert StopCause.text(run, work_item) == "The stage ended without a result."
     end
 
     test "outputs_invalid: names the stage's one output", %{scope: scope} do
@@ -1060,6 +1200,38 @@ defmodule Apiary.Stages.StopCauseTest do
 
       assert page_line(run, work_item) ==
                "The run stopped: before sending its work, because the output walkthrough is missing or does not match its type."
+    end
+
+    test "outputs_invalid: names the output that the run's end names", %{scope: scope} do
+      {run, work_item} =
+        closed(scope, "outputs_invalid", [%{"type" => "walkthrough", "required" => true}])
+
+      registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+
+      Apiary.RunEventsFixtures.events_fixture(registered, [
+        {1, "run.exited",
+         %{
+           "state" => "failed",
+           "reason" => "outputs_invalid",
+           "exit_code" => 1,
+           "outputs" => ["release-notes"]
+         }}
+      ])
+
+      assert {:ok, %Apiary.Runs.Run{exit_outputs: ["release-notes"]}} =
+               Apiary.Runs.Projector.project(registered)
+
+      assert Repo.get!(Apiary.Runs.Run, registered.id).exit_outputs == ["release-notes"]
+
+      assert page_line(run, work_item) ==
+               "Build stopped before sending its work: the output release-notes is missing or does not match its type. Run Build again."
+
+      # A run placed in no stage or no version: the line opens with a capital.
+      run = %{run | stage_id: nil, process_version_id: nil}
+      work_item = %{work_item | stage_id: nil}
+
+      assert page_line(run, work_item) ==
+               "The stage stopped before sending its work: the output release-notes is missing or does not match its type. Run the stage again."
     end
 
     test "outputs_invalid: lists the stage's outputs, in their order", %{scope: scope} do
@@ -1088,13 +1260,18 @@ defmodule Apiary.Stages.StopCauseTest do
                "The run stopped: before sending its work, because an output is missing or does not match its type."
     end
 
-    test "run_api_failed: its machine lost its connection; nothing in the target needs to change",
-         %{scope: scope} do
+    test "run_api_failed: a call from qory to Qory Apiary failed", %{scope: scope} do
       {run, work_item} = closed(scope, "run_api_failed")
 
       assert page_line(run, work_item) ==
-               "The run stopped: its machine lost its connection during the run. " <>
-                 "Nothing in #{work_item.target_path} needs to change."
+               "Build stopped: a call from qory to Qory Apiary failed. Run Build again."
+
+      # A run placed in no stage or no version: the line opens with a capital.
+      run = %{run | stage_id: nil, process_version_id: nil}
+      work_item = %{work_item | stage_id: nil}
+
+      assert page_line(run, work_item) ==
+               "The stage stopped: a call from qory to Qory Apiary failed. Run the stage again."
     end
   end
 
@@ -1133,7 +1310,7 @@ defmodule Apiary.Stages.StopCauseTest do
     test "names the workflow and where the harness comes from, by the walk's origin" do
       %{scope: scope} = sign_up_fixture()
       {:ok, choice} = Apiary.Stacks.Sources.choose(scope, :qory)
-      missing = "The run's harness has no skill for the workflow explore-a-ticket."
+      missing = "The harness has no skill for workflow explore-a-ticket."
 
       {run, work_item} = gap(scope, origin: :file)
 
@@ -1191,13 +1368,13 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, work_item} = gap(scope, origin: :file)
 
       assert StopCause.text(run, work_item) ==
-               "The run's harness has no skill for the workflow explore-a-ticket. The harness comes from the harness file at the root of account acme/web-shop."
+               "The harness has no skill for workflow explore-a-ticket. The harness comes from the harness file at the root of account acme/web-shop."
     end
 
     test "any other reason is a run that ended without a result" do
       %{scope: scope} = sign_up_fixture()
       {run, work_item} = gap(scope, [origin: :file], "no_session")
-      assert StopCause.text(run, work_item) == "The run ended without a result."
+      assert StopCause.text(run, work_item) == "The stage ended without a result."
     end
   end
 end

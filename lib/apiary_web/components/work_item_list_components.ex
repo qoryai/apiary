@@ -117,7 +117,7 @@ defmodule ApiaryWeb.WorkItemListComponents do
   @doc false
   # stage_line/2 is what a stage is, in a line; `item_noun` as the strip's.
   def stage_line(:explore, item_noun),
-    do: gettext("Qory reads the %{item}", item: SourceComponents.item(item_noun))
+    do: gettext("Explore reads the %{item}", item: SourceComponents.item(item_noun))
 
   def stage_line(:confirm, _item_noun), do: gettext("A member approves the proposal")
   def stage_line(:shape, _item_noun), do: gettext("The plan and its acceptance criteria")

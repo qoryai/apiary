@@ -2255,7 +2255,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
       org = ctx.scope.organisation.name
 
       assert text(two) ==
-               "The run did not start, because #{two.integration} no longer reaches target acme/shop.\n" <>
+               "The stage did not start, because #{two.integration} no longer reaches target acme/shop.\n" <>
                  "Owners and admins of #{org} check #{two.integration} in Organisation settings › Integrations."
 
       refute text(two) =~ two.tracker
@@ -2273,7 +2273,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
       org = ctx.scope.organisation.name
 
       assert text(two) ==
-               "The run did not start, because #{two.integration} no longer reaches target acme/shop.\n" <>
+               "The stage did not start, because #{two.integration} no longer reaches target acme/shop.\n" <>
                  "Owners and admins of #{org} check #{two.integration} in Organisation settings › Integrations."
     end
 
@@ -2300,7 +2300,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
         }
 
         assert Apiary.Stages.StopCause.text(run, two.work_item) ==
-                 "The run did not start, because target #{path} has #{part} in its path, which Qory Apiary does not put in an access rule.\n" <>
+                 "The stage did not start, because target #{path} has #{part} in its path, which Qory Apiary does not put in an access rule.\n" <>
                    fix.(path, without),
                inspect(path)
 
@@ -2333,7 +2333,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
       }
 
       assert Apiary.Stages.StopCause.text(run, two.work_item) ==
-               "The run did not start, because Qory Apiary could not grant the run access to target acme/shop.\n" <>
+               "The stage did not start, because Qory Apiary could not grant the stage access to target acme/shop.\n" <>
                  "Contact support with work item ##{two.work_item.number}."
 
       assert Apiary.Stages.StopCause.set_up_step(run) == nil
@@ -2353,7 +2353,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
       }
 
       assert Apiary.Stages.StopCause.text(run, work_item) ==
-               "The run did not start, because its variable QORY_RUN_SYSTEM, the system forge..example.com of target acme/shop, is not a host name: a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.\n" <>
+               "The stage did not start, because the address of target acme/shop is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.\n" <>
                  "Owners and admins of #{ctx.scope.organisation.name} check #{two.integration} in Organisation settings › Integrations."
     end
 
@@ -2369,7 +2369,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
       }
 
       assert Apiary.Stages.StopCause.text(run, work_item) ==
-               "The gateway did not start the run. Qory Apiary has no description for its refusal (machine_busy).\n" <>
+               "The stage did not start. Qory Apiary cannot describe the cause (code machine_busy).\n" <>
                  "Contact support with run ##{number}."
     end
   end

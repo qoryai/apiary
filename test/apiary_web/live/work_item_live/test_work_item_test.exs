@@ -119,13 +119,13 @@ defmodule ApiaryWeb.WorkItemLive.TestWorkItemTest do
       assert has_element?(
                view,
                "#work-item-step-undo-line",
-               "Until a run starts, you can undo the take in."
+               "Until Explore starts, you can undo the take in."
              )
 
       assert has_element?(
                view,
                "#work-item-step",
-               "When the run starts, the agent writes a reply to the line."
+               "When Explore starts, the agent writes a reply to the line."
              )
 
       assert has_element?(
@@ -201,7 +201,7 @@ defmodule ApiaryWeb.WorkItemLive.TestWorkItemTest do
       assert has_element?(
                view,
                "#work-item-questions-open-cap",
-               "Run another round of Explore starts Explore's next run. That run reads your answers and updates Explore's proposal."
+               "Send answers runs Explore again. The agent reads your answers and writes the next proposal."
              )
 
       refute has_element?(view, "#work-item-questions-open", "ticket")

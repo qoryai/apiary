@@ -77,6 +77,12 @@ defmodule Apiary.Harnesses.RunHarness do
     field :workflow_levels, {:map, Ecto.Enum},
       values: [read: "read", write_no_push: "write-no-push", write: "write"]
 
+    # The tier of each workflow of the stack file the walk read that names one, by name
+    # (`Apiary.Harnesses.Reader.workflow_tiers/1`); nil for a walk made before the column
+    # and the built-in harness. A claim runs a session of a workflow it leaves out on
+    # `thinking` (`Apiary.Dispatches.RunSettings`).
+    field :workflow_tiers, :map
+
     # The names of the workflows whose entry in the stack the walk read, a stack file or a
     # harness section without `extends`, has `judges: false`
     # (`Apiary.Harnesses.Reader.non_judging/1`): `[]` for none; nil for a walk made before

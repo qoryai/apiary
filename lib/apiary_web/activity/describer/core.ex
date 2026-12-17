@@ -829,7 +829,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp said(:"model_choice.write", %{"change" => change}, _actor), do: said_choice(change)
 
   defp said(:"work_item.undo", _details, _actor),
-    do: gettext("Undid a take in, before a run started")
+    do: gettext("Undid a take in, before its first stage started")
 
   defp said(:"work_item.close", _details, _actor), do: gettext("Closed a work item")
 
@@ -843,13 +843,14 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp said(:"work_item.answer", %{"comment" => true, "reply" => _position}, _actor),
     do: gettext("Replied to a comment on a work item's proposal")
 
-  # A comment on the whole proposal (Run another round with no answer): an entry of
-  # `work_item.answer` with `"comment"` set.
+  # A comment on the whole proposal (Send answers or Ask for a new proposal with no
+  # answer): an entry of `work_item.answer` with `"comment"` set.
   defp said(:"work_item.answer", %{"comment" => true}, _actor),
     do: gettext("Wrote a comment on a work item's proposal")
 
-  # Run another round with answers and a comment: the questions answered and the review
-  # comment the comment was kept as (`"review_comment"`).
+  # Send answers, Ask for a new proposal or Run <stage> again with answers and a comment:
+  # the questions answered and the review comment the comment was kept as
+  # (`"review_comment"`).
   defp said(
          :"work_item.answer",
          %{"questions" => [_ | _], "review_comment" => _id} = details,
@@ -862,9 +863,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
            answered(details)
          )
 
-  # Run another round with only the open review comments: an entry of `work_item.answer`
-  # with the ids of the open review comments that went to the next run
-  # (`"review_comments"`).
+  # Send answers, Ask for a new proposal or Run <stage> again with only the open review
+  # comments: an entry of `work_item.answer` with the ids of the open review comments that
+  # went to the next run (`"review_comments"`).
   defp said(:"work_item.answer", %{"review_comments" => [_ | _] = ids}, _actor),
     do:
       ngettext(

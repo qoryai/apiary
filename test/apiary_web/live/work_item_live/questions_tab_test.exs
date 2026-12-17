@@ -406,13 +406,13 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       refute has_element?(view, "#{@open} h3", "Open questions")
       refute has_element?(view, "#work-item-questions-answered")
 
-      assert asked(view, 1) == "Asked in Shape, Run #{run}"
-      assert asked(view, 2) == "Asked in Shape, Run #{run}"
+      assert asked(view, 1) == "Asked in Shape, attempt 2"
+      assert asked(view, 2) == "Asked in Shape, attempt 2"
 
       assert has_element?(
                view,
                ~s|#work-item-questions-question-1 .q-xp-by a.q-link[href="#{run_path(scope, run)}"]|,
-               "Run #{run}"
+               "attempt 2"
              )
 
       assert has_element?(view, "#{@open}-answer-1")
@@ -454,15 +454,19 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       work_item = asked_at_two_stages!(scope)
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      for {n, id, stage} <- [{1, "q1", "Shape"}, {2, "q2", "Shape"}, {3, "q3", "Explore"}] do
+      for {n, id, stage, attempt} <- [
+            {1, "q1", "Shape", 2},
+            {2, "q2", "Shape", 2},
+            {3, "q3", "Explore", 4}
+          ] do
         run = run_of(work_item, id)
 
-        assert asked(view, n) == "Asked in #{stage}, Run #{run}"
+        assert asked(view, n) == "Asked in #{stage}, attempt #{attempt}"
 
         assert has_element?(
                  view,
                  ~s|#work-item-questions-question-#{n} a.q-link[href="#{run_path(scope, run)}"]|,
-                 "Run #{run}"
+                 "attempt #{attempt}"
                )
       end
     end
@@ -486,8 +490,8 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
       assert stage_labels(view) == ["Shape", "Explore"]
 
-      assert asked(view, 1) == "Asked in Shape, Run #{shape_run}"
-      assert asked(view, 2) == "Asked in Explore, Run #{explore_run}"
+      assert asked(view, 1) == "Asked in Shape, attempt 3"
+      assert asked(view, 2) == "Asked in Explore, attempt 1"
 
       assert has_element?(
                view,
@@ -592,12 +596,12 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      assert asked(view, 1) == "Asked in Explore, Run #{run}"
+      assert asked(view, 1) == "Asked in Explore, attempt 2"
 
       assert has_element?(
                view,
                ~s|#work-item-questions-question-1 a.q-link[href="#{run_path(scope, run)}"]|,
-               "Run #{run}"
+               "attempt 2"
              )
 
       # Answered, each question names Explore.
@@ -710,7 +714,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       assert has_element?(
                view,
                "#work-item-tab-questions-open-go",
-               "Run another round of Shape"
+               "Send answers"
              )
 
       refute has_element?(view, "#work-item-tab-questions-line")
@@ -808,8 +812,8 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
         "answers" => %{"q1" => %{"note" => "The cart."}}
       })
 
-      assert has_element?(view, "#spend-dialog-title", "Run another round of Shape?")
-      assert has_element?(view, "#spend-dialog-go", "Run another round of Shape")
+      assert has_element?(view, "#spend-dialog-title", "Send answers?")
+      assert has_element?(view, "#spend-dialog-go", "Send answers")
 
       assert has_element?(
                view,
@@ -909,7 +913,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       assert has_element?(
                view,
                "#work-item-explore-questions-open-go",
-               "Run another round of Explore"
+               "Send answers"
              )
 
       refute has_element?(view, "#work-item-explore-questions-line")
@@ -1095,7 +1099,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       work_item = asked_after_proposal!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      assert has_element?(view, "#work-item-record-fold > summary", "2 runs")
+      assert has_element?(view, "#work-item-record-fold > summary", "2 attempts")
       assert has_element?(view, "#work-item-record-fold > summary", "proposal v1")
       refute has_element?(view, "#work-item-record-fold > summary", "questions v")
     end
@@ -1291,21 +1295,21 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
   # decision of the run is open to change, and what the next run updates.
   @captions [
     {true, true, :outputs,
-     "Run another round of Shape starts Shape's next run. That run reads your answers, your changed decisions and your comment, and updates Shape's outputs."},
+     "Send answers runs Shape again. The agent reads your answers, your changed decisions and your comment, and writes the next outputs."},
     {true, false, :outputs,
-     "Run another round of Shape starts Shape's next run. That run reads your answers and your comment, and updates Shape's outputs."},
+     "Send answers runs Shape again. The agent reads your answers and your comment, and writes the next outputs."},
     {false, true, :outputs,
-     "Run another round of Shape starts Shape's next run. That run reads your answers and your changed decisions, and updates Shape's outputs."},
+     "Send answers runs Shape again. The agent reads your answers and your changed decisions, and writes the next outputs."},
     {false, false, :outputs,
-     "Run another round of Shape starts Shape's next run. That run reads your answers and updates Shape's outputs."},
+     "Send answers runs Shape again. The agent reads your answers and writes the next outputs."},
     {true, true, :proposal,
-     "Run another round of Explore starts Explore's next run. That run reads your answers, your changed decisions and your comment, and updates Explore's proposal."},
+     "Send answers runs Explore again. The agent reads your answers, your changed decisions and your comment, and writes the next proposal."},
     {true, false, :proposal,
-     "Run another round of Explore starts Explore's next run. That run reads your answers and your comment, and updates Explore's proposal."},
+     "Send answers runs Explore again. The agent reads your answers and your comment, and writes the next proposal."},
     {false, true, :proposal,
-     "Run another round of Explore starts Explore's next run. That run reads your answers and your changed decisions, and updates Explore's proposal."},
+     "Send answers runs Explore again. The agent reads your answers and your changed decisions, and writes the next proposal."},
     {false, false, :proposal,
-     "Run another round of Explore starts Explore's next run. That run reads your answers and updates Explore's proposal."}
+     "Send answers runs Explore again. The agent reads your answers and writes the next proposal."}
   ]
 
   describe "the form's texts name the stage" do
@@ -1323,8 +1327,8 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
       assert line(view, "#{@form} .q-xp-comment label") == "Comment on Shape's outputs"
-      assert has_element?(view, "#{@open}-go[disabled]", "Run another round of Shape")
-      refute has_element?(view, "#{@open}-go", "Run another round of Shape's")
+      assert has_element?(view, "#{@open}-go[disabled]", "Send answers")
+      refute has_element?(view, "#{@open}-go", "Run Shape again")
     end
 
     test "the comment label and the button at Explore, over a proposal", %{
@@ -1335,14 +1339,14 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
       assert line(view, "#{@form} .q-xp-comment label") == "Comment on the whole proposal"
-      assert has_element?(view, "#{@open}-go[disabled]", "Run another round of Explore")
+      assert has_element?(view, "#{@open}-go[disabled]", "Send answers")
     end
 
     test "the button at Explore with a stage card, over no proposal", %{conn: conn, scope: scope} do
       work_item = scope |> taken_in_fixture() |> end_run!(questions_result(["Which basket?"]))
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      assert has_element?(view, "#{@open}-go", "Run another round of Explore")
+      assert has_element?(view, "#{@open}-go", "Send answers")
       refute has_element?(view, "#{@form} .q-xp-comment")
     end
 
@@ -1358,10 +1362,10 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      assert has_element?(view, "#{@open}-go", "Run another round of Explore")
+      assert has_element?(view, "#{@open}-go", "Send answers")
 
       assert line(view, "#{@open}-cap") =~
-               "Run another round of Explore starts Explore's next run."
+               "Send answers runs Explore again."
     end
   end
 
@@ -1406,8 +1410,8 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
         "answers" => %{"q1" => %{"note" => "The cart."}}
       })
 
-      assert has_element?(view, "#spend-dialog-title", "Run another round of Shape?")
-      assert has_element?(view, "#spend-dialog-go", "Run another round of Shape")
+      assert has_element?(view, "#spend-dialog-title", "Send answers?")
+      assert has_element?(view, "#spend-dialog-go", "Send answers")
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-questions-open-go"]|)
       assert attempt(work_item) == before
 
@@ -1434,7 +1438,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
       view |> element(@form) |> render_change(drafted)
       view |> element(@form) |> render_submit(drafted)
-      assert has_element?(view, "#spend-dialog-title", "Run another round of Shape?")
+      assert has_element?(view, "#spend-dialog-title", "Send answers?")
 
       view |> element("#spend-dialog-cancel") |> render_click()
       refute has_element?(view, "#spend-dialog")
@@ -1459,8 +1463,8 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
         "answers" => %{"q2" => %{"note" => "Yes."}}
       })
 
-      assert has_element?(view, "#spend-dialog-title", "Run another round of Explore?")
-      assert has_element?(view, "#spend-dialog-go", "Run another round of Explore")
+      assert has_element?(view, "#spend-dialog-title", "Send answers?")
+      assert has_element?(view, "#spend-dialog-go", "Send answers")
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-questions-open-go"]|)
 
       confirm_spend(view)
@@ -1489,7 +1493,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
         "answers" => %{"q3" => %{"note" => "The spring sale."}}
       })
 
-      assert has_element?(view, "#spend-dialog-title", "Run another round of Explore?")
+      assert has_element?(view, "#spend-dialog-title", "Send answers?")
       confirm_spend(view)
 
       assert %DispatchRun{state: :waiting, stage_id: @explore} = newest_run(work_item)
@@ -1521,7 +1525,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       confirm_spend(view)
 
       assert line(view, "#{@open}-error") ==
-               "Check the questions and your answers, then click Run another round of Shape again. The questions changed after the page showed them, so no answer was sent."
+               "Check the questions and your answers, then click Send answers. The questions changed after the page showed them, so no answer was sent."
 
       # The questions read again: q1 is withdrawn, q2 open with its draft.
       refute has_element?(view, "#{@open}-answer-1")
@@ -1554,7 +1558,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       confirm_spend(view)
 
       assert line(view, "#{@open}-error") ==
-               "Check the questions and your answers, then click Run another round of Explore again. The questions changed after the page showed them, so no answer was sent."
+               "Check the questions and your answers, then click Send answers. The questions changed after the page showed them, so no answer was sent."
     end
   end
 
@@ -1573,7 +1577,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       assert has_element?(view, "#work-item-questions-question-1", "Which basket?")
       assert has_element?(view, "#work-item-questions-question-2", "Which sale?")
 
-      assert asked(view, 1) =~ "Asked in Shape, Run "
+      assert asked(view, 1) =~ "Asked in Shape, attempt "
 
       refute has_element?(view, @form)
       refute has_element?(view, "#{@open}-go")

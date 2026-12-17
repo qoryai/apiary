@@ -146,8 +146,7 @@ defmodule ApiaryWeb.WorkItemLive.TakeInStartTest do
       view = executions(ctx.conn, ctx.scope, work_item.number)
 
       for name <- ["Talk", "Draft", "Check"],
-          do:
-            assert(card(view, name)["run"] == %{"place" => "later", "word" => "Not reached yet"})
+          do: assert(card(view, name)["run"] == %{"place" => "later", "word" => "Not started"})
     end
   end
 
@@ -186,8 +185,7 @@ defmodule ApiaryWeb.WorkItemLive.TakeInStartTest do
       view = executions(ctx.conn, ctx.scope, work_item.number)
 
       for name <- ["Talk", "Draft", "Check"],
-          do:
-            assert(card(view, name)["run"] == %{"place" => "later", "word" => "Not reached yet"})
+          do: assert(card(view, name)["run"] == %{"place" => "later", "word" => "Not started"})
 
       triage = start_id("triage")
 

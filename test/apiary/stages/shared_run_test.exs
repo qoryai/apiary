@@ -28,7 +28,7 @@ defmodule Apiary.Stages.SharedRunTest do
   @verify "st_m1mqbeywdg"
   @plan "st_2qk8vcr5td"
   @ship "st_9fwm3t7hxb"
-  @no_verdict %{"text" => "The run stopped before its verdict.", "action" => "run_again"}
+  @no_verdict %{"text" => "The agent stopped before it finished.", "action" => "run_again"}
 
   # The ids of the processes that `starts_fixture/3` makes of the entries with these ids.
   @conflicts_id start_id("resolve-conflicts")
@@ -550,7 +550,7 @@ defmodule Apiary.Stages.SharedRunTest do
                  cause: :run_stopped,
                  points: [
                    %{
-                     "text" => "The run stopped: it ended without a result.",
+                     "text" => "The stage ended without a result.",
                      "action" => "run_again"
                    }
                  ]
@@ -609,7 +609,7 @@ defmodule Apiary.Stages.SharedRunTest do
         if exit[:exit_reason] == "session_lost" do
           assert point == %{
                    "text" =>
-                     "The run stopped: it was lost, because its machine stopped responding. " <>
+                     "The stage stopped: it was lost, because its machine stopped responding. " <>
                        "Nothing in #{work_item.target_path} needs to change.",
                    "action" => "run_again"
                  }
@@ -806,6 +806,40 @@ defmodule Apiary.Stages.SharedRunTest do
       :ok = verdict!(run, "passed")
 
       assert {:session, %{workflow: "implement-changes", type_settings: %{"full_suite" => true}}} =
+               report(run, 1)
+    end
+
+    test "an entry with full_suite false in a loop of a write run runs no full suite after its session",
+         %{scope: scope} do
+      save!(scope, [
+        build([
+          %{"workflow" => "plan-the-build"},
+          loop([
+            %{"workflow" => "write-acceptance-checks", "full_suite" => false},
+            %{"workflow" => "implement-changes"}
+          ])
+        ])
+      ])
+
+      {_work_item, run} = taken_in!(scope, :write)
+
+      assert %{
+               "1.0" => %{"type_settings" => %{"full_suite" => false}},
+               "1.1" => %{"type_settings" => %{"full_suite" => true}}
+             } = session_settings(run)
+
+      # The documents of a run placed in the loop's body read its entry there.
+      for {loop_entry, full_suite} <- [{0, false}, {1, true}] do
+        at = %{run | stage_entry: 1, loop_entry: loop_entry}
+
+        assert %{type_settings: %{"full_suite" => ^full_suite}} =
+                 Stages.session_flags(at, :write)
+      end
+
+      :ok = verdict!(run, "passed")
+
+      assert {:session,
+              %{workflow: "write-acceptance-checks", type_settings: %{"full_suite" => false}}} =
                report(run, 1)
     end
 
@@ -1316,7 +1350,7 @@ defmodule Apiary.Stages.SharedRunTest do
       assert Stages.ended_after_session(run) == nil
 
       assert Apiary.Stages.StopCause.text(run, reload(work_item)) ==
-               "The run did not start, because the work item's ticket is no longer in Qory Apiary.\n" <>
+               "The stage did not start, because the work item's ticket is no longer in Qory Apiary.\n" <>
                  "Close the work item, or take the ticket in again."
     end
 
@@ -1335,7 +1369,7 @@ defmodule Apiary.Stages.SharedRunTest do
       assert Stages.awaited_first_session?(run)
 
       assert Apiary.Stages.StopCause.text(run, reload(work_item)) =~
-               "The run did not start, because the work item's ticket is no longer in Qory Apiary."
+               "The stage did not start, because the work item's ticket is no longer in Qory Apiary."
 
       # Its events start session 1. The step after it could not form the next input, so
       # the report of session 1 was not stored.
@@ -1349,11 +1383,11 @@ defmodule Apiary.Stages.SharedRunTest do
       refute Stages.awaited_first_session?(run)
 
       assert Apiary.Stages.StopCause.text(run, reload(work_item)) ==
-               "The work item's ticket is no longer in Qory Apiary, so the run ended after session 1.\n" <>
+               "The work item's ticket is no longer in Qory Apiary, so the stage stopped partway.\n" <>
                  "Close the work item, or take the ticket in again."
 
       assert Apiary.Stages.StopCause.text(%{run | end_cause: :inputs_invalid}, reload(work_item)) ==
-               "A value in the ticket or the work item breaks a rule for the input of the next session, such as its size limit, so the run ended after session 1.\n" <>
+               "A value in the ticket or the work item breaks a rule for the agent's input, such as its size limit, so the stage stopped partway.\n" <>
                  "Whoever can edit the ticket where it comes from shortens or corrects it, then takes it in again."
     end
   end
@@ -2345,13 +2379,12 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert point == %{
                "text" =>
-                 "3 of 3 rounds ran, and 2 review findings are still open. " <>
+                 "The agent used 3 of 3 review rounds, and 2 review findings are still open. " <>
                    "The export has no title. The list does not sort by date.",
                "action" => "run_again",
-               "fix" =>
-                 "Read the 2 open findings, then pick Accept as it is or Run another round.",
+               "fix" => "Read the 2 open findings, then pick Accept as it is or Run Build again.",
                "without_accept" => %{
-                 "fix" => "Read the 2 open findings, then pick Run another round."
+                 "fix" => "Read the 2 open findings, then pick Run Build again."
                },
                "open_findings" => 2
              }
@@ -3009,13 +3042,13 @@ defmodule Apiary.Stages.SharedRunTest do
 
     # A work item at Build, whose stage has no `shared_run`, with a change request, and
     # its run of Build claimed as its documents say.
-    defp at_build_with_change_request!(scope) do
+    defp at_build_with_change_request!(scope, level \\ :read) do
       passed = fn run, _registered -> verdict!(run, "passed") end
       work_item = scope |> taken_in_fixture() |> end_run!(passed)
       change_request = Apiary.DeliveryFixtures.change_request_fixture(work_item)
       run = newest_run(work_item)
-      walk!(run, :read)
-      assert %{shared_run: true} = Stages.session_flags(run, :read)
+      walk!(run, level)
+      assert %{shared_run: true} = Stages.session_flags(run, level)
       registered = Apiary.RunEventsFixtures.run_fixture(scope, %{dispatch_run_id: run.id})
 
       # The documents' `run_settings`, as the claim gives them for the first session.
@@ -3268,6 +3301,47 @@ defmodule Apiary.Stages.SharedRunTest do
       assert {:session, %{session: 1, workflow: "implement-changes"} = first} = before_first(run)
       assert first.type_settings == kept["type_settings"]
       assert report(run, 1) == :end
+    end
+
+    test "keeps a body entry's full_suite false for a write run, as its documents have it", %{
+      scope: scope
+    } do
+      save_after_plan!(
+        scope,
+        stage(@build, "Build", [
+          loop([
+            %{"workflow" => "write-acceptance-checks", "full_suite" => false},
+            %{"workflow" => "implement-changes"}
+          ])
+        ])
+      )
+
+      {_work_item, run, _change_request, _registered} =
+        at_build_with_change_request!(scope, :write)
+
+      assert %DispatchRun{stage_entry: 0, loop_entry: 0, workflow: "write-acceptance-checks"} =
+               run
+
+      assert %{"0.0" => kept} = session_settings(run)
+      assert kept["type_settings"] == %{"full_suite" => false}
+      assert kept["type_settings"] == Stages.session_flags(run, :write).type_settings
+    end
+
+    test "keeps the loop's full_suite true for a write run of a body entry that sets none", %{
+      scope: scope
+    } do
+      save_after_plan!(
+        scope,
+        stage(@build, "Build", [loop(workflows(~w(implement-changes review-changes)))])
+      )
+
+      {_work_item, run, _change_request, _registered} =
+        at_build_with_change_request!(scope, :write)
+
+      assert %DispatchRun{stage_entry: 0, loop_entry: 0} = run
+      assert %{"0.0" => kept} = session_settings(run)
+      assert kept["type_settings"] == %{"full_suite" => true}
+      assert kept["type_settings"] == Stages.session_flags(run, :write).type_settings
     end
 
     test "a version of its run outside the loop keeps the run's round in the writer's words", %{
@@ -3621,7 +3695,7 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert texts(escalation) == [
                "The change needs work. This is still so after 1 round of resolve-conflicts." <>
-                 " Run another round."
+                 " Run Build again."
              ]
     end
 
@@ -3705,7 +3779,7 @@ defmodule Apiary.Stages.SharedRunTest do
 
   describe "a question of a conflict or of a process's round limit" do
     @once Map.put(@conflicts, "round_limit", 1)
-    @conflicted "Resolve the conflicts with the base. Run another round."
+    @conflicted "Resolve the conflicts with the base. Run Build again."
     @entries ~w(write-acceptance-checks implement-changes)
 
     # A member's Run another round.
@@ -3891,9 +3965,9 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert texts(open(ctx.work_item)) == [
                "The change needs work. This is still so after 3 rounds of resolve-conflicts." <>
-                 " Run another round.",
+                 " Run Build again.",
                "Merging the base still conflicts after 3 rounds of resolve-conflicts." <>
-                 " Run another round."
+                 " Run Build again."
              ]
     end
 
@@ -3914,7 +3988,7 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert texts(open(ctx.work_item)) == [
                "The change needs work. This is still so after 1 round of Fix conflicts." <>
-                 " Run another round."
+                 " Run Build again."
              ]
     end
 
@@ -3966,7 +4040,7 @@ defmodule Apiary.Stages.SharedRunTest do
 
           assert texts(open(ctx.work_item)) == [
                    "The change needs work. This is still so after 2 rounds of" <>
-                     " resolve-conflicts. Run another round."
+                     " resolve-conflicts. Run Build again."
                  ]
         end
       end

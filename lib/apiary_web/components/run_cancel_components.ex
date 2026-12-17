@@ -13,12 +13,14 @@ defmodule ApiaryWeb.RunCancelComponents do
 
   @doc """
   The **Cancel run** button, which opens the inline confirm (`event`, with `values` as
-  the click's values).
+  the click's values). On the work item page, which uses stages in place of runs, it
+  reads **Cancel <stage>** (`stage`).
   """
   attr :id, :string, required: true
   attr :event, :string, required: true
   attr :values, :map, default: %{}
   attr :class, :any, default: nil
+  attr :stage, :string, default: nil, doc: "the stage's name on the work item page"
 
   def cancel_button(assigns) do
     ~H"""
@@ -29,7 +31,7 @@ defmodule ApiaryWeb.RunCancelComponents do
       class={@class}
       phx-click={JS.push(@event, value: @values)}
     >
-      {gettext("Cancel run")}
+      {cancel_label(@stage)}
     </.button>
     """
   end
@@ -37,10 +39,12 @@ defmodule ApiaryWeb.RunCancelComponents do
   @doc """
   The inline confirm of the cancel of run `number`: its question, what happens, and for a
   run that writes changes its end pushes (`write`), that they are not pushed. **Cancel
-  run** sends `event` with `values`; **Don't cancel** runs `keep`.
+  run** sends `event` with `values`; **Don't cancel** runs `keep`. On the work item page
+  (`stage`), the question, the button and what happens show the stage, not the run.
   """
   attr :id, :string, required: true
   attr :number, :integer, required: true
+  attr :stage, :string, default: nil, doc: "the stage's name on the work item page"
   attr :write, :boolean, default: false
   attr :event, :string, required: true
   attr :values, :map, default: %{}
@@ -52,13 +56,24 @@ defmodule ApiaryWeb.RunCancelComponents do
     <.inline_confirm
       id={@id}
       class={@class}
-      question={gettext("Cancel run %{number}?", number: @number)}
+      question={
+        if @stage,
+          do: gettext("Cancel %{stage}?", stage: @stage),
+          else: gettext("Cancel run %{number}?", number: @number)
+      }
       cancel={@keep}
       cancel_label={gettext("Don't cancel")}
     >
-      {gettext(
-        "The agent stops at its next report to Qory Apiary, and the run changes nothing more. What it already sent stays, marked as from a cancelled run."
-      )}
+      <%= if @stage do %>
+        {gettext(
+          "The agent stops at its next report to Qory Apiary, and %{stage} changes nothing more. What it already sent stays, marked as cancelled.",
+          stage: @stage
+        )}
+      <% else %>
+        {gettext(
+          "The agent stops at its next report to Qory Apiary, and the run changes nothing more. What it already sent stays, marked as from a cancelled run."
+        )}
+      <% end %>
       <span :if={@write}>
         {gettext("Its changes are not pushed, unless the run had already started pushing them.")}
       </span>
@@ -71,12 +86,15 @@ defmodule ApiaryWeb.RunCancelComponents do
           phx-click={JS.push(@event, value: @values)}
           loading_text={gettext("Cancelling")}
         >
-          {gettext("Cancel run")}
+          {cancel_label(@stage)}
         </.button>
       </:action>
     </.inline_confirm>
     """
   end
+
+  defp cancel_label(nil), do: gettext("Cancel run")
+  defp cancel_label(stage), do: gettext("Cancel %{stage}", stage: stage)
 
   @doc """
   "Cancelling", in the place of the state of a run a member cancelled, until its exit,

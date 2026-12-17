@@ -22,7 +22,7 @@ defmodule ApiaryWeb.SpendDialogTest do
       SpendDialog.ask("explore_again", %{},
         title: "Run Explore again?",
         action: "Run Explore again",
-        line: "Starts the next run of Explore on a machine."
+        line: "Runs Explore again on a machine."
       )
 
     assigns = %{spend: spend}

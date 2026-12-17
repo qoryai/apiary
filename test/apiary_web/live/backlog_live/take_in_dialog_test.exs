@@ -1,12 +1,12 @@
 defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
   # The take in's dialog (`ApiaryWeb.BacklogLive.TakeIn`): each Take in, Take in again and
-  # Take in here opens it and starts nothing; Cancel, ×, Escape and a click outside start
+  # Move it here opens it and starts nothing; Cancel, ×, Escape and a click outside start
   # nothing and keep the comment; its Take in takes the ticket in with the comment, or
   # with none; a comment too long stays in the dialog with the error. The panel of a
   # ticket whose work item ended says which work item it is, who ended it and when, and
-  # has Take in again, or Take in here for a work item of another workspace, whose row
+  # has Take in again, or Move it here for a work item of another workspace, whose row
   # shows where it is; to a reader who may not read that workspace, the row and the
-  # panel both offer Take in here, with no workspace, number, link or line on how it
+  # panel both offer Move it here, with no workspace, number, link or line on how it
   # ended. A first stage that waits for an input starts no run, and the foot has no line.
   use ApiaryWeb.ConnCase, async: true
 
@@ -217,7 +217,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       {:ok, view, _html} = live(ctx.conn, open(ctx.scope, ctx.ticket))
       view |> element("#backlog-ticket-take-in-button") |> render_click()
 
-      assert words(view, "#take-in-dialog-line") == "Take in starts a run on a machine."
+      assert words(view, "#take-in-dialog-line") == "Take in starts Explore on a machine."
     end
 
     test "under the box, where the comment goes, in the source's words", ctx do
@@ -309,7 +309,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       {:ok, page, _html} = live(ctx.conn, work_path(ctx.scope, number))
 
       assert words(page, "#work-item-step-undo-line") =~
-               ~r/^You took this in .+\. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket, and your comment stays\.$/
+               ~r/^You took this in .+\. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the ticket, and your comment stays\.$/
     end
 
     test "with no comment: the work item, and no comment", ctx do
@@ -325,7 +325,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       {:ok, page, _html} = live(ctx.conn, work_path(ctx.scope, number))
 
       assert words(page, "#work-item-step-undo-line") =~
-               ~r/^You took this in .+\. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket\.$/
+               ~r/^You took this in .+\. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the ticket\.$/
     end
 
     test "a second click reaches a closed dialog and starts nothing", ctx do
@@ -383,13 +383,13 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       assert_too_long(view, ctx.ticket, closed)
     end
 
-    test "a comment too long through Take in here", ctx do
+    test "a comment too long through Move it here", ctx do
       %{there: there, record: record, work_item: work_item} = moved(ctx)
       undone = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
 
       {:ok, view, _html} = live(ctx.conn, open(there, record))
       view |> element("#backlog-ticket-take-in-button") |> render_click()
-      assert words(view, "#take-in-dialog-go") == "Take in here"
+      assert words(view, "#take-in-dialog-go") == "Move it here"
 
       assert_too_long(view, record, undone)
     end
@@ -456,7 +456,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       {:ok, page, _html} = live(ctx.conn, work_path(ctx.scope, work_item.number))
 
       assert words(page, "#work-item-step-undo-line") =~
-               ~r/^You took this in .+\. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket\.$/
+               ~r/^You took this in .+\. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the ticket\.$/
 
       %{user: member} = member_fixture(ctx.scope, :member)
 
@@ -472,7 +472,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
 
       assert [_line, name] =
                Regex.run(
-                 ~r/^(\S+) took this in .+\. Until a run starts, you can undo the take in: Qory Apiary removes its label from the ticket, and the comment by \1 stays\.$/,
+                 ~r/^(\S+) took this in .+\. Until Explore starts, you can undo the take in: Qory Apiary removes its label from the ticket, and the comment by \1 stays\.$/,
                  words(page, "#work-item-step-undo-line")
                )
 
@@ -560,7 +560,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       assert words(view, "#backlog-ticket-take-in-button") == "Take in again"
     end
 
-    test "of another workspace the reader may not read: Take in here on the row and the panel, without that workspace",
+    test "of another workspace the reader may not read: Move it here on the row and the panel, without that workspace",
          ctx do
       %{main: main, shop: shop, there: there, record: record, work_item: work_item} =
         moved(ctx)
@@ -575,19 +575,19 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
 
       refute has_element?(view, "#ticket-#{record.public_id}-elsewhere")
       refute has_element?(view, "#ticket-#{record.public_id}-again")
-      assert words(view, "#ticket-#{record.public_id}-here") == "Take in here"
+      assert words(view, "#ticket-#{record.public_id}-here") == "Move it here"
 
       assert has_element?(
                view,
-               ~s(#ticket-#{record.public_id}-here[title="Take in here moves the work item to Shop ops, with a Shop ops number."])
+               ~s(#ticket-#{record.public_id}-here[title="Move it here moves the work item to Shop ops, with a Shop ops number."])
              )
 
       refute has_element?(view, "#backlog-ticket-take-in-fact")
       refute has_element?(view, "#backlog-ticket-take-in-open")
-      assert words(view, "#backlog-ticket-take-in-button") == "Take in here"
+      assert words(view, "#backlog-ticket-take-in-button") == "Move it here"
 
       assert words(view, "#backlog-ticket-take-in-hint") ==
-               "Take in here moves the work item to Shop ops, with a Shop ops number."
+               "Move it here moves the work item to Shop ops, with a Shop ops number."
 
       refute html =~ "In #{main.workspace.name}"
       refute html =~ "work item ##{work_item.number}"
@@ -595,13 +595,13 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
 
       view |> element("#ticket-#{record.public_id}-here") |> render_click()
       assert words(view, "#take-in-dialog-title") == "Take in this ticket?"
-      assert words(view, "#take-in-dialog-go") == "Take in here"
+      assert words(view, "#take-in-dialog-go") == "Move it here"
       assert has_element?(view, ~s(dialog[data-return="ticket-#{record.public_id}-here"]))
       view |> element("#take-in-dialog-cancel") |> render_click()
       refute has_element?(view, "dialog#take-in-dialog")
 
       view |> element("#backlog-ticket-take-in-button") |> render_click()
-      assert words(view, "#take-in-dialog-go") == "Take in here"
+      assert words(view, "#take-in-dialog-go") == "Move it here"
       confirm_take_in(view, "Moved here.")
 
       moved = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
@@ -609,7 +609,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
       assert_redirect(view, work_path(there, moved.number))
     end
 
-    test "of another workspace: In Main on the row, and Take in here moves it", ctx do
+    test "of another workspace: In Main on the row, and Move it here moves it", ctx do
       %{main: main, shop: shop, there: there, record: record, work_item: work_item} =
         moved(ctx)
 
@@ -628,14 +628,14 @@ defmodule ApiaryWeb.BacklogLive.TakeInDialogTest do
                ~s(#backlog-ticket-take-in-open[href="#{work_path(main, work_item.number)}"])
              )
 
-      assert words(view, "#backlog-ticket-take-in-button") == "Take in here"
+      assert words(view, "#backlog-ticket-take-in-button") == "Move it here"
 
       assert words(view, "#backlog-ticket-take-in-hint") ==
-               "Take in here moves work item ##{work_item.number} from #{main.workspace.name} " <>
+               "Move it here moves work item ##{work_item.number} from #{main.workspace.name} " <>
                  "to Shop ops, with a Shop ops number."
 
       view |> element("#backlog-ticket-take-in-button") |> render_click()
-      assert words(view, "#take-in-dialog-go") == "Take in here"
+      assert words(view, "#take-in-dialog-go") == "Move it here"
 
       assert %WorkItem{workspace_id: workspace_id} =
                Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))

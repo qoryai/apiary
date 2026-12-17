@@ -246,7 +246,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
       assert [%{"place" => "event", "value" => @github}] = key["leaked_secrets"]
     end
 
-    test "has qory's version, a step's start and the end of a connection, as the events say",
+    test "has the versions of qory and Forager, a step's start and the end of a connection, as the events say",
          %{schema: schema, run: run} do
       ended = %{
         "request_id" => "0123456789abcdef0123456789abc0c1",
@@ -280,6 +280,8 @@ defmodule Apiary.Runs.DiagnosticsTest do
 
       {:ok, run} = Apiary.Runs.Projector.project(run)
       document = valid!(schema, Diagnostics.document(run, :instance))
+
+      assert %{"qory_version" => "0.9.0", "forager_version" => "0.7.0"} = document["run"]
 
       assert [
                %{"data" => %{"qory_version" => "0.9.0"}},

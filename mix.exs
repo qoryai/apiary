@@ -212,7 +212,9 @@ defmodule Apiary.MixProject do
         # `ApiaryWeb.PreparationComponents` mention.
         "Apiary.Processes.delivered_entries/1",
         "Apiary.Artifacts.ChangeEntry.refers_to/2",
-        "Apiary.OutputVersions.for_run/4"
+        "Apiary.OutputVersions.for_run/4",
+        # A hidden module, which `Apiary.Runs.Sessions` mentions.
+        "Apiary.Stages.StopCause"
       ],
       extras: [
         "guides/quickstart.md",

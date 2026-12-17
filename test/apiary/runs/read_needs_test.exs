@@ -44,24 +44,24 @@ defmodule Apiary.Runs.ReadNeedsTest do
       pool = instance_pool_fixture(installed_as: "pool")
 
       assert stored(ctx.work_item, "read_needs_wall", pool) ==
-               "Contact support. A read-only run needs a wall, and this machine has none."
+               "Contact support. This stage only reads, and the machine has no wall."
 
       other = work_item_fixture(ctx.scope)
 
       assert stored(other, "read_needs_setup_outside", pool) ==
-               "Contact support. A read-only run cannot run its setup inside the agent's container."
+               "Contact support. This stage only reads, and the machine runs its setup inside the agent's container."
     end
 
     test "the other two reasons keep their fix", ctx do
       pool = instance_pool_fixture(installed_as: "pool")
 
       assert stored(ctx.work_item, "read_needs_setup_removed", pool) ==
-               "Start the run again. The setup container was not removed, so a process in it could still write the files."
+               "Run the stage again. The machine did not remove the setup container, so a process in it could still write the files."
 
       other = work_item_fixture(ctx.scope)
 
       assert stored(other, "read_needs_no_nested_docker", pool) ==
-               "Choose an image without nested Docker in the repository's environment, then start the run again. A read-only run cannot use an image with nested Docker."
+               "Ask the admin of your machines to choose an image without nested Docker in the repository's environment, then run the stage again. This stage only reads, and its environment image uses nested Docker."
     end
 
     test "a pool since deleted reads as the instance's", ctx do
@@ -71,7 +71,7 @@ defmodule Apiary.Runs.ReadNeedsTest do
         |> Repo.update!()
 
       assert stored(ctx.work_item, "read_needs_wall", pool) ==
-               "Contact support. A read-only run needs a wall, and this machine has none."
+               "Contact support. This stage only reads, and the machine has no wall."
     end
   end
 

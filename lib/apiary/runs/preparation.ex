@@ -43,7 +43,8 @@ defmodule Apiary.Runs.Preparation do
       and the push of its merge commit, a commit, a merge and a push after each, and the
       copy after the last; no merge or push follows a failed commit. They are no part of
       the preparation: `machine` and `stopped` are read from `steps` alone, and a failed
-      one is no failed preparation.
+      one is no failed preparation. Nor is a failed `after` step, a session's After, which
+      is in `steps`: `stopped` leaves it out.
     * `log_pruned_at`: when retention deleted the run's log lines (`runs.log_pruned_at`),
       nil while they are kept.
     * `sessions`: the run's agent sessions in the order they started, each with how it
@@ -110,6 +111,11 @@ defmodule Apiary.Runs.Preparation do
   # left, the merge of the base, the push of the run's work, and the copy of it back from
   # the wall.
   @after_kinds ~w(commit merge push copy)
+
+  # The kind of a session's After, the command that runs once the agent's runtime exits,
+  # such as the full test suite. It stays in `steps`, where the run page puts it under
+  # Save the outputs, but a failed one is no failed preparation, as for `@after_kinds`.
+  @after_command "after"
 
   # The build codes whose fix `build_fix/2` gives in place of the step's.
   @build_fix_reasons ~w(build_config_missing build_config_refused build_commands_failed
@@ -402,7 +408,7 @@ defmodule Apiary.Runs.Preparation do
           run,
           attempt,
           machine,
-          Enum.reject(steps, & &1.helper),
+          Enum.reject(steps, &(&1.helper or &1.kind == @after_command)),
           Keyword.get(opts, :release_reason, :filtered)
         ),
       prebuild: prebuild,
@@ -1380,8 +1386,9 @@ defmodule Apiary.Runs.Preparation do
   or Start the build for the join of a prebuild from before, whose step has
   `prebuild: true`, Start the wall for `wall`, Start machine for `machine`, Build the
   environment image for `build_join`, the build of a run's environment image, Record the
-  changes for `commit` and Update from the base for `merge`; nil for any other kind, whose
-  row has the step's name (`step_name/1`).
+  changes for `commit`, Update from the base for `merge` and Run the checks for `after`,
+  a session's After; nil for any other kind, whose row has the step's name
+  (`step_name/1`).
   """
   @spec step_label(map) :: String.t() | nil
   # A fetch clones a repository in a workspace of any domain, so the label is the same in
@@ -1398,6 +1405,7 @@ defmodule Apiary.Runs.Preparation do
   def step_label(%{kind: "build_join"}), do: gettext("Build the environment image")
   def step_label(%{kind: "commit"}), do: gettext("Record the changes")
   def step_label(%{kind: "merge"}), do: gettext("Update from the base")
+  def step_label(%{kind: "after"}), do: gettext("Run the checks")
   def step_label(_step), do: nil
 
   @doc "The name of a step's row: its label (`step_label/1`), else its name (`step_name/1`)."

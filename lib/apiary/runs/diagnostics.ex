@@ -10,8 +10,9 @@ defmodule Apiary.Runs.Diagnostics do
 
   **What it contains.** `instance`, the product's name in the edition and the version;
   `run`, the run's id, state, reason, exit, times, organisation, workspace, step,
-  workflow, work item, target, gateway, machine type, model keys and the names of its
-  variables;
+  workflow, work item, target, gateway, machine type, model keys, the names of its
+  variables, and the versions of qory and Forager it ran (`qory_version`,
+  `forager_version`, as stored, absent when the run's events named none);
   `queue`, the state and end cause of the run's row in its workspace's queue;
   `dispatches`, the dispatch whose claim registered the run, at most one, with the
   starter's release reason; `preparation`, the run's steps from the machine's start on
@@ -246,6 +247,8 @@ defmodule Apiary.Runs.Diagnostics do
     |> put("gateway", run.gateway && run.gateway.public_id)
     |> put("machine", machine(dispatch, run.dispatch_run))
     |> put("variables", variables(run.registration_variables))
+    |> put("qory_version", nonempty(run.qory_version))
+    |> put("forager_version", nonempty(run.forager_version))
   end
 
   # The machine type the run used, as `type`: the type of its dispatch's claim answer,

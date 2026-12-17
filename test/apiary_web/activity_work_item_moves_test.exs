@@ -58,7 +58,7 @@ defmodule ApiaryWeb.ActivityWorkItemMovesTest do
     assert Core.sentence(:"work_item.take_in", test, %{}) == "Started a test run"
 
     assert Core.sentence(:"work_item.undo", entry(:"work_item.undo", %{"take_in" => 1}, id), %{}) ==
-             "Undid a take in, before a run started"
+             "Undid a take in, before its first stage started"
 
     assert Core.sentence(:"work_item.close", entry(:"work_item.close", %{}, id), %{}) ==
              "Closed a work item"

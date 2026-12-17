@@ -39,7 +39,8 @@ defmodule Apiary.WorkItems.ExploreView do
   #   * `questions`: the questions of the work item's newest questions that a run of the
   #     current take in wrote (`asked.run`) or reopened last (the `reopened.run` of the
   #     last entry of its `history` that has one), in their order, each `%{id:, number:,
-  #     text:, context:, about:, options:, state:, asked_run:, run:, run_workspace_id:,
+  #     text:, context:, about:, options:, state:, asked_run:, run:, run_attempt:,
+  #     run_workspace_id:,
   #     stage_id:, answer:, history:, follows:, decision:}`: `about` what the question is
   #     about as the document has it (`{"work_item" => true}`, or an output's `type` and
   #     `name` with an `item` where it has one), nil for none; `run`
@@ -399,6 +400,7 @@ defmodule Apiary.WorkItems.ExploreView do
         state: question_state(question["state"]),
         asked_run: get_in(question, ["asked", "run"]),
         run: run && run.number,
+        run_attempt: run && run.attempt,
         run_workspace_id: run && run.workspace_id,
         stage_id: run && run.stage_id,
         answer: given_answer(question["answer"], Enum.at(moves, length(history)), options),
@@ -457,7 +459,8 @@ defmodule Apiary.WorkItems.ExploreView do
   end
 
   # The run of the current take in that reopened the question last, else the run that wrote
-  # it, as `%{number:, workspace_id:, stage_id:}`: the stage and the run the page shows
+  # it, as `%{number:, workspace_id:, stage_id:, attempt:}`, `attempt` its attempt in the
+  # take in: the stage and the run the page shows
   # for the question are this pair. nil for a run the page has no step for. A run with no
   # stage has a nil `stage_id`.
   defp question_run(question, ctx) do
@@ -469,8 +472,8 @@ defmodule Apiary.WorkItems.ExploreView do
         else: get_in(question, ["asked", "run"])
 
     case Map.get(ctx.by_number, number) do
-      %{dispatch_run: %{stage_id: stage_id, workspace_id: workspace_id}} ->
-        %{number: number, workspace_id: workspace_id, stage_id: stage_id}
+      %{attempt: attempt, dispatch_run: %{stage_id: stage_id, workspace_id: workspace_id}} ->
+        %{number: number, workspace_id: workspace_id, stage_id: stage_id, attempt: attempt}
 
       _none ->
         nil

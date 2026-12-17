@@ -533,6 +533,49 @@ defmodule ApiaryWeb.RunListTest do
 
       refute "prepare-machine-session-2" in rows(html)
     end
+
+    test "After is Run the checks, in the session's Save the outputs" do
+      # After runs from 300 s to 381 s, before the session's exit at 382 s.
+      steps = preparation().steps ++ [step(11, "after", "after", 300, 81)]
+      html = list(preparation(%{steps: steps}))
+
+      assert child_names(html, "prepare-machine-session-outputs") == [
+               "Run the checks",
+               "Push proposal"
+             ]
+    end
+
+    test "while After runs, Run the agent and Run the checks are both running" do
+      # After runs from 300 s, and the session has no exit yet.
+      running = %{
+        state: "running",
+        exited_at: nil,
+        exited_sequence: nil,
+        exit_code: nil,
+        duration_ms: nil
+      }
+
+      steps = preparation().steps ++ [step(11, "after", "after", 300, 0, running)]
+
+      live =
+        preparation(%{
+          steps: steps,
+          session_end: session_end(%{exited_at: nil, state: nil, exit_code: nil}),
+          after_session: [],
+          outputs: []
+        })
+
+      html = list(live, alive: true, run_state: "running")
+
+      assert count(html, "#prepare-machine-session-agent[data-state=running]") == 1
+      assert count(html, "#prepare-machine-session-outputs[data-state=running]") == 1
+      assert child_names(html, "prepare-machine-session-outputs") == ["Run the checks"]
+
+      assert count(
+               html,
+               "#prepare-machine-session-outputs #prepare-machine-step-11[data-state=running]"
+             ) == 1
+    end
   end
 
   describe "Save the outputs" do

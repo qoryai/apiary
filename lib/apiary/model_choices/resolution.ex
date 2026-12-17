@@ -30,12 +30,13 @@ defmodule Apiary.ModelChoices.Resolution do
   # run never mixes the tiers of two providers. A tier the choice leaves out or whose
   # entry does not go with the provider is left out.
   #
-  # **The model and the effort** of the run are those of the `thinking` tier. A choice
-  # whose `thinking` entry does not go with the provider has no model, and the claim ends
-  # the run `model_gone` (`Apiary.Dispatches.RunSettings`). A choice that maps no
-  # `thinking` tier gives its `model_id` and `effort`; without a model, the provider's
-  # default model, the first of its description's, with no effort, so the runtime uses
-  # its default effort. A provider whose description lists no model has no default: the
+  # **The model and the effort** of the run are those of the session's tier: the input's
+  # `tier`, the tier its workflow's stack entry sets, else `thinking`. A choice whose entry
+  # for that tier does not go with the provider has no model, and the claim ends the run
+  # `model_gone` (`Apiary.Dispatches.RunSettings`). A choice that maps no entry for that
+  # tier gives its `model_id` and `effort`; without a model, the provider's default
+  # model, the first of its description's, with no effort, so the runtime uses its
+  # default effort. A provider whose description lists no model has no default: the
   # resolution then has no model.
   #
   # **The default step.** Where the choice in effect is a workflow's override, the
@@ -50,7 +51,7 @@ defmodule Apiary.ModelChoices.Resolution do
   # in effect; fallbacks stored on an override are not read.
   # They keep their order: each its provider's row id, its runtime, and its tiers, read as
   # a choice's are, with the effort values of the fallback's runtime; its model and
-  # effort are those of its `thinking` tier, none where that tier does not go with the
+  # effort are those of the session's tier, none where that tier does not go with the
   # provider. A fallback whose provider is not among `providers` is left out, and so are
   # a choice's fallbacks that were not read (`Ecto.Association.NotLoaded`). `fallback/3`
   # is the resolution of one of them: its runtime, its tiers, and its model and effort as
@@ -60,7 +61,7 @@ defmodule Apiary.ModelChoices.Resolution do
   alias Apiary.ModelChoices.{Fallback, ModelChoice}
 
   @tiers ~w(light balanced thinking)
-  # The tier whose model and effort are the run's.
+  # The tier whose model and effort are the run's where the input sets no `tier`.
   @run_tier "thinking"
   # The levels of a workflow's override.
   @override_levels [2, 4]
@@ -83,8 +84,9 @@ defmodule Apiary.ModelChoices.Resolution do
   (rows of other places are left out here), the run's workspace (nil for a workspace not
   yet made, which only level 6 reaches), target (nil for none) and workflow (nil for
   none), and the providers the choices name, by their row id; and, where given, the
-  runtime of a choice that names none (`default_runtime`) and the effort values of each
-  runtime by its name (`effort_values`).
+  runtime of a choice that names none (`default_runtime`), the effort values of each
+  runtime by its name (`effort_values`) and the session's tier (`tier`, `thinking` where
+  absent).
   """
   @type input :: %{
           required(:choices) => [ModelChoice.t()],
@@ -93,12 +95,13 @@ defmodule Apiary.ModelChoices.Resolution do
           required(:workflow) => String.t() | nil,
           required(:providers) => %{Ecto.UUID.t() => provider},
           optional(:default_runtime) => String.t(),
-          optional(:effort_values) => %{String.t() => [String.t()]}
+          optional(:effort_values) => %{String.t() => [String.t()]},
+          optional(:tier) => String.t() | nil
         }
 
   @typedoc """
   A fallback of a resolution: its provider's row id (`connection_id`), its `runtime`'s
-  name, its `tiers`, as a resolution's, and the `model_id` and `effort` of its `thinking`
+  name, its `tiers`, as a resolution's, and the `model_id` and `effort` of the session's
   tier, each nil where that tier does not go with the provider.
   """
   @type fallback :: %{
@@ -322,11 +325,12 @@ defmodule Apiary.ModelChoices.Resolution do
   defp step(level, choice, provider, input) do
     provider = effort_of(provider, input, choice)
     tiers = tiers_of(provider, choice.tiers)
+    tier = session_tier(input)
 
     {model_id, effort} =
       cond do
-        entry = tiers[@run_tier] -> {entry["model"], entry["effort"]}
-        entry((choice.tiers || %{})[@run_tier]) -> {nil, nil}
+        entry = tiers[tier] -> {entry["model"], entry["effort"]}
+        entry((choice.tiers || %{})[tier]) -> {nil, nil}
         choice.model_id -> {choice.model_id, choice.effort}
         true -> {provider.default_model_id, nil}
       end
@@ -341,6 +345,9 @@ defmodule Apiary.ModelChoices.Resolution do
       fallbacks: fallbacks(choice, input)
     }
   end
+
+  # The tier whose model and effort the session runs on.
+  defp session_tier(input), do: input[:tier] || @run_tier
 
   # The entries of `tiers`, a tier map, that go with `provider`.
   defp tiers_of(provider, tiers) do
@@ -357,7 +364,7 @@ defmodule Apiary.ModelChoices.Resolution do
     for %Fallback{connection_id: id} = fallback <- Enum.sort_by(fallbacks, & &1.position),
         {:ok, provider} <- [Map.fetch(input.providers, id)] do
       tiers = provider |> effort_of(input, fallback) |> tiers_of(fallback.tiers)
-      run = tiers[@run_tier] || %{}
+      run = tiers[session_tier(input)] || %{}
 
       %{
         connection_id: id,

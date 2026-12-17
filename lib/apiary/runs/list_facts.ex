@@ -10,10 +10,11 @@ defmodule Apiary.Runs.ListFacts do
   #
   # By run id, each run's facts:
   #
-  #   * `workflow`: the name of the workflow the claim handed to the machine, its harness
-  #     walk's `workflow`, as the workspace's harness names it
-  #     (`Apiary.Stages.workflow_name/2`), else its id, only while that walk is
-  #     resolved with the origin `:file`,
+  #   * `workflow`: the name of the workflow the run ran, as the workspace's harness names
+  #     it (`Apiary.Stages.workflow_name/2`), else its id: the `workflow` of its newest
+  #     session record (`Apiary.Runs.SessionRecord`, by `session_number`), in a shared run
+  #     its newest session's, else the workflow the claim handed to the machine, its
+  #     harness walk's `workflow`. Only while that walk is resolved with the origin `:file`,
   #     `:setting` or `:builtin` (`Apiary.Dispatches.Handover`, the harness members); nil
   #     for every other run: a run of the step `prebuild`, which has no walk, a walk
   #     pending or failed, the origin `:none`, a run of the queue queued before walks were
@@ -42,7 +43,7 @@ defmodule Apiary.Runs.ListFacts do
   alias Apiary.Processes
   alias Apiary.Processes.Version
   alias Apiary.Repo
-  alias Apiary.Runs.Run
+  alias Apiary.Runs.{Run, SessionRecord}
   alias Apiary.WorkItems.{WorkItem, WorkItemEvent}
 
   @handed_over [:file, :setting, :builtin]
@@ -87,6 +88,8 @@ defmodule Apiary.Runs.ListFacts do
         from [r, queued: d, work_item: w] in runs_with_work_item(organisation, workspace, ids),
           left_join: h in RunHarness,
           on: h.dispatch_run_id == d.id,
+          left_lateral_join: s in subquery(newest_session()),
+          on: true,
           select: %{
             run_id: r.id,
             dispatch_run_id: d.id,
@@ -103,6 +106,7 @@ defmodule Apiary.Runs.ListFacts do
             walk_state: h.state,
             walk_origin: h.origin,
             walk_workflow: h.workflow,
+            session_workflow: s.workflow,
             work_item_id: w.id,
             number: w.number,
             public_id: w.public_id,
@@ -167,6 +171,7 @@ defmodule Apiary.Runs.ListFacts do
   # run's work item (`:work_item`), both nil for a run of none.
   defp runs_with_work_item(organisation, workspace, ids) do
     from r in Run,
+      as: :run,
       where:
         r.id in ^ids and r.organisation_id == ^organisation.id and
           r.workspace_id == ^workspace.id,
@@ -180,13 +185,24 @@ defmodule Apiary.Runs.ListFacts do
       on: w.id == d.work_item_id
   end
 
+  # The newest session record of the run in the query around it (`:run`).
+  defp newest_session do
+    from s in SessionRecord,
+      where: s.run_id == parent_as(:run).id,
+      order_by: [desc: s.session_number],
+      limit: 1,
+      select: %{workflow: s.workflow}
+  end
+
   defp workflow(%{step: step}) when is_nil(step), do: nil
 
   defp workflow(row) do
     cond do
       row.walk_state == :resolved and row.walk_origin in @handed_over and
         is_binary(row.walk_workflow) and row.walk_workflow != "" ->
-        row.walk_workflow
+        if is_binary(row.session_workflow) and row.session_workflow != "",
+          do: row.session_workflow,
+          else: row.walk_workflow
 
       true ->
         nil

@@ -905,7 +905,7 @@ defmodule ApiaryWeb.StagesLive.Words do
       ),
       do:
         gettext(
-          "Choose a model for %{workflow}. Without one, it runs on %{runtime}, and this stage's runs can start on %{provider}, which %{runtime} cannot use.",
+          "Choose a model for %{workflow}. Without one, it runs on %{runtime}, and this stage can start on %{provider}, which %{runtime} cannot use.",
           workflow: Apiary.Stages.workflow_name(names, workflow),
           runtime: runtime,
           provider: provider

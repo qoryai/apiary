@@ -136,7 +136,8 @@ defmodule Apiary.Lingo.Domain.Software do
 
   # `full_suite` is true for a run with `write` access, for an entry of a loop's body
   # (`loop_entry` an index), a loop, or an entry with `first_attempt: true`. A run that
-  # reads or does not push runs none. A run of Explore follows the same rule.
+  # reads or does not push runs none, and neither does an entry with `full_suite: false`,
+  # in a loop's body too. A run of Explore follows the same rule.
   @impl true
   def type_settings(%{level: level, entry: entry, loop_entry: loop_entry}),
     do: %{"full_suite" => full_suite?(level, entry, loop_entry)}
@@ -145,6 +146,7 @@ defmodule Apiary.Lingo.Domain.Software do
   def type_settings_values, do: [%{"full_suite" => true}, %{"full_suite" => false}]
 
   defp full_suite?(level, _entry, _loop_entry) when level != :write, do: false
+  defp full_suite?(_level, %{"full_suite" => false}, _loop_entry), do: false
   defp full_suite?(_level, _entry, loop_entry) when is_integer(loop_entry), do: true
   defp full_suite?(_level, %{"loop" => _loop}, nil), do: true
   defp full_suite?(_level, %{"first_attempt" => true}, nil), do: true

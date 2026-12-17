@@ -1637,7 +1637,9 @@ that process:
   resolves the model choices for each workflow of the stage in the same order as for the
   run: a locked choice of the workspace, the workflow's choice at the run's target, the
   target's choice, the workflow's choice at the workspace, the workspace's (Workspace
-  settings › Model), and the organisation's default. The claim keeps the result, so a
+  settings › Model), and the organisation's default. `model` and `effort` are those of
+  the tier of the session's workflow: the `tier` of its entry in the stack that the run's
+  harness walk read, else `thinking`. The claim keeps the result, so a
   model choice saved after the claim changes nothing for the run.
 - `model_choice` has the choice's model on the choice's provider where that provider has a
   key out of cooldown at the claim; else the model of the choice's first fallback that

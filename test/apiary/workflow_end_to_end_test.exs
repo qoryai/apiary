@@ -30,7 +30,7 @@ defmodule Apiary.WorkflowEndToEndTest do
   #
   # Test 8 drives steps 1 and 2, then step 8: Dana saves version 3, in which Shape runs
   # shape-a-ticket and requires a spec and acceptance criteria. Shape's run pushes a spec alone
-  # and passes; Shape escalates with the point "The run stored no acceptance criteria.", and the
+  # and passes; Shape escalates with the point "Shape wrote no acceptance criteria.", and the
   # page shows no Accept as it is. Run another round's run pushes the criteria, and Shape reaches
   # its gate, where Approve works with the optional outputs still missing.
   #
@@ -480,7 +480,7 @@ defmodule Apiary.WorkflowEndToEndTest do
 
     assert points == [
              %{
-               "text" => "The run stopped: it ended without a result.",
+               "text" => "The stage ended without a result.",
                "action" => "run_again"
              }
            ]
@@ -596,7 +596,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     work_item = reload(work_item)
     assert_place(work_item, @build, :escalated, 1)
 
-    no_verdict = [%{"text" => "The run stopped before its verdict.", "action" => "run_again"}]
+    no_verdict = [%{"text" => "The agent stopped before it finished.", "action" => "run_again"}]
 
     assert %Escalation{cause: :run_stopped, round: 1, points: ^no_verdict} =
              Repo.one!(
@@ -649,7 +649,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     assert_place(work_item, @shape, :escalated, 1)
 
     point = %{
-      "text" => "The run stored no acceptance criteria.",
+      "text" => "Shape wrote no acceptance criteria.",
       "action" => "run_again",
       "missing_type" => "acceptance-criteria"
     }
@@ -669,7 +669,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     {:ok, view, _html} = live(conn, path)
 
     assert view |> element("#work-item-needs-point-1") |> render() |> text() ==
-             "The run stored no acceptance criteria."
+             "Shape wrote no acceptance criteria."
 
     refute has_element?(view, "#work-item-stage-escalation-accept")
     assert has_element?(view, "#work-item-stage-escalation-another")

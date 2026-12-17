@@ -1108,7 +1108,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                Repo.all(from e in Escalation, where: e.work_item_id == ^ctx.work_item.id)
 
       assert point["text"] ==
-               "The run stopped: the work item's ticket is no longer in Qory Apiary, so the run ended after session 1."
+               "The work item's ticket is no longer in Qory Apiary, so the stage stopped partway."
 
       assert point["fix"] == "Close the work item, or take the ticket in again."
 
@@ -1212,7 +1212,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       |> LazyHTML.from_fragment()
       |> LazyHTML.query(".q-prep-name")
       |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
-      |> Enum.filter(&String.starts_with?(&1, "Start session "))
+      |> Enum.filter(&String.starts_with?(&1, "Start session"))
     end
 
     defp report!(ctx, session) do
@@ -1242,11 +1242,15 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
             ],
             do: event
 
-      names = page_names(ctx, events)
-      assert names == ["Start session 1", "Start session 2", "Start session 3", "Start session 4"]
+      assert page_names(ctx, events) == [
+               "Start session: plan-the-build",
+               "Start session: write-acceptance-checks",
+               "Start session: write-acceptance-checks (2)",
+               "Start session: implement-changes"
+             ]
     end
 
-    test "the run page labels the sessions by their place, with no gap", ctx do
+    test "the run page lists a row for each session, with no gap", ctx do
       report!(ctx, 1)
       report!(ctx, 2)
       report!(ctx, 4)
@@ -1259,7 +1263,44 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
             ],
             do: event
 
-      assert page_names(ctx, events) == ["Start session 1", "Start session 2", "Start session 3"]
+      assert page_names(ctx, events) == [
+               "Start session: plan-the-build",
+               "Start session: write-acceptance-checks",
+               "Start session: implement-changes"
+             ]
+    end
+
+    test "the run page names each session by its workflow, a workflow that ran before with its count",
+         ctx do
+      :ok =
+        Processes.record_declared(ctx.scope.workspace, %{
+          "plan-the-build" => %{access: :read, name: "Plan the build"},
+          "write-acceptance-checks" => %{access: :read, name: "Write the checks"},
+          "implement-changes" => %{access: :read, name: "Implement"},
+          "review-changes" => %{access: :read, name: "Review"}
+        })
+
+      report!(ctx, 1)
+      report!(ctx, 2)
+
+      # The third session runs the first workflow again.
+      {1, _rows} =
+        Repo.update_all(
+          from(s in Session,
+            where: s.dispatch_run_id == ^ctx.dispatch_run.id and s.sequence == 3
+          ),
+          set: [workflow: "plan-the-build"]
+        )
+
+      events =
+        for n <- 1..3,
+            do: {"session.started", session_started_data(%{"session" => n})}
+
+      assert page_names(ctx, events) == [
+               "Start session: Plan the build",
+               "Start session: Write the checks",
+               "Start session: Plan the build (2)"
+             ]
     end
 
     # Reports sessions 1 and 2, then the session `last` with the run's sessions started as
@@ -1303,7 +1344,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                Repo.all(from e in Escalation, where: e.work_item_id == ^ctx.work_item.id)
 
       assert point["text"] ==
-               "The run stopped: the work item's ticket is no longer in Qory Apiary, so the run ended after session #{n}."
+               "The work item's ticket is no longer in Qory Apiary, so the stage stopped partway."
 
       view = Apiary.WorkItems.ExploreView.explore(reload(ctx.work_item), DateTime.utc_now())
       assert n in ended_after(view)
@@ -1318,7 +1359,14 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
     test "a session the page leaves out is not counted in the place it ended after", ctx do
       # Session 3 is bare, which the page lists no row for; 4 is an agent hook's.
       run = ended_after_gap!(ctx, [{1, false}, {2, false}, {3, true}, {4, false}, {5, false}], 5)
-      assert page_names(ctx, []) == for(n <- 1..4, do: "Start session #{n}")
+
+      assert page_names(ctx, []) == [
+               "Start session: plan-the-build",
+               "Start session: write-acceptance-checks",
+               "Start session: implement-changes",
+               "Start session: implement-changes (2)"
+             ]
+
       assert_ended_after!(ctx, run, 4)
     end
 
@@ -1926,7 +1974,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                Repo.all(from e in Escalation, where: e.work_item_id == ^ctx.work_item.id)
 
       assert point["text"] ==
-               "The run stopped: a value in the ticket or the work item breaks a rule for the input of the next session, such as its size limit, so the run ended after session 1."
+               "A value in the ticket or the work item breaks a rule for the agent's input, such as its size limit, so the stage stopped partway."
     end
   end
 

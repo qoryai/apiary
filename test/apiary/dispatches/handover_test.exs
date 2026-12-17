@@ -1382,7 +1382,7 @@ defmodule Apiary.Dispatches.HandoverTest do
                points: [
                  %{
                    "text" =>
-                     "The run stopped: it did not start, because the work item's ticket is no longer in Qory Apiary.",
+                     "The stage did not start, because the work item's ticket is no longer in Qory Apiary.",
                    "action" => "run_again",
                    "fix" => "Close the work item, or take the ticket in again."
                  }

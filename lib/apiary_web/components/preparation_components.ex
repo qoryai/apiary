@@ -21,7 +21,8 @@ defmodule ApiaryWeb.PreparationComponents do
     * Bring the work item up to date, the host's steps before the first agent session,
       qory's merge of the base and the push of its merge commit, in a run with a `commit`
       or a `merge` step; a run with no agent session has them there too;
-    * Start session 1, 2 and on, one per agent session (`Apiary.Runs.Preparation`):
+    * Start session, one per agent session (`Apiary.Runs.Preparation`), named by its
+      workflow, "Start session: Build", "Start session: Build (2)" (`run_list/1`):
       Prepare the session, with Start the agent, Start the wall and any other step of the
       session, in the order they ran; Run the agent, from the session's start to its exit,
       with Started, Finished, the result and the model, then the session's events (the
@@ -398,7 +399,11 @@ defmodule ApiaryWeb.PreparationComponents do
   `run_started_at` is the time of Start run, nil while the run has not started;
   `run_exited_at` the time of Stop the run, nil while it has not ended. `run_refused`
   is whether Qory Apiary refused the run (`Apiary.Runs.Run.refused?/1`): Start run
-  failed, and the steps after it did not run.
+  failed, and the steps after it did not run. `workflows` is the name of the workflow of
+  each agent session, by Forager's session number, and of the session that has not
+  started, as `:next`: each Start session names its workflow, "Start session: Build",
+  and a workflow that ran before in the run has its count, "Start session: Build (2)". A
+  session with no workflow is "Start session 2", by its place.
 
   The `session` slot is a session's events, inside its Run the agent, called with that
   `sequence`. The `events` slot is the events of any other place (`place/2`), called
@@ -424,6 +429,7 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :run_started_at, :any, default: nil
   attr :run_exited_at, :any, default: nil
   attr :run_refused, :boolean, default: false
+  attr :workflows, :map, default: %{}
 
   slot :session
   slot :events
@@ -447,12 +453,13 @@ defmodule ApiaryWeb.PreparationComponents do
       assign(assigns,
         nodes:
           if(queued,
-            do: queued_nodes(queued),
+            do: queued_nodes(queued, assigns.workflows),
             else:
               nodes(preparation, removed, alive, assigns.session_open, assigns.wall, %{
                 started_at: assigns.run_started_at,
                 exited_at: assigns.run_exited_at,
-                refused: assigns.run_refused
+                refused: assigns.run_refused,
+                workflows: assigns.workflows
               })
           ),
         heading:
@@ -835,7 +842,7 @@ defmodule ApiaryWeb.PreparationComponents do
   # The list's steps: Queue run, Request machine, Start machine, Prepare machine, Start
   # run, one Start session per agent session, Stop the run and Stop machine. A step that
   # did not run has a row only after a failed step (`after_failure/1`). `run` has the
-  # times of Start run and Stop the run.
+  # times of Start run and Stop the run, and the sessions' workflows.
   defp nodes(preparation, removed, alive, session_open, wall, run) do
     machine = preparation.machine
     plan = plan(preparation, not alive and run.exited_at != nil)
@@ -846,7 +853,11 @@ defmodule ApiaryWeb.PreparationComponents do
         do: prebuild_nodes(preparation, plan, {alive, going_on, session_open}),
         else:
           [host_node("update", gettext("Bring the work item up to date"), plan.before)] ++
-            Enum.map(plan.sessions, &session_node(&1, alive, going_on, session_open, wall)) ++
+            Enum.zip_with(
+              plan.sessions,
+              session_names(plan.sessions, run.workflows),
+              &session_node(&1, &2, alive, going_on, session_open, wall)
+            ) ++
             [host_node("run-end", gettext("Before the run ends"), plan.ending)]
 
     # Prepare machine runs, on a live run, until a step of an agent session begins. A
@@ -1504,7 +1515,7 @@ defmodule ApiaryWeb.PreparationComponents do
 
   # A queued run's list: Queue run, running since the run of the queue began
   # to wait, then each step after it, not run yet.
-  defp queued_nodes(%{queued_at: at} = queued) do
+  defp queued_nodes(%{queued_at: at} = queued, workflows) do
     reason =
       queued
       |> Map.get(:reason)
@@ -1536,7 +1547,7 @@ defmodule ApiaryWeb.PreparationComponents do
             {"start", gettext("Start machine")},
             {"prepare", gettext("Prepare machine")},
             {"run-start", gettext("Start run")},
-            {"session", gettext("Start session %{n}", n: 1)},
+            {"session", session_name(Map.get(workflows, :next), 1)},
             {"run-stop", gettext("Stop the run")},
             {"remove", gettext("Stop machine")}
           ],
@@ -1811,7 +1822,7 @@ defmodule ApiaryWeb.PreparationComponents do
   # agent; and Save the outputs. The first session's key is `session`, the nth's
   # `session-n`. It and its Run the agent are open while the run is alive, and on a run
   # that ended when a link points inside it (`session_open`).
-  defp session_node(place, alive, going_on, session_open, wall) do
+  defp session_node(place, name, alive, going_on, session_open, wall) do
     key = if place.index == 1, do: "session", else: "session-#{place.index}"
     sequence = place.session && place.session.sequence
     open = if alive or (sequence != nil and sequence == session_open), do: true
@@ -1837,7 +1848,7 @@ defmodule ApiaryWeb.PreparationComponents do
       )
 
     group(
-      [key: key, kind: :session, name: gettext("Start session %{n}", n: place.index), open: open],
+      [key: key, kind: :session, name: name, open: open],
       [
         prepare,
         agent_node(key, place, alive, open),
@@ -1847,6 +1858,23 @@ defmodule ApiaryWeb.PreparationComponents do
       false
     )
   end
+
+  # The name of each Start session of `places` (`run_list/1`): its workflow's from
+  # `workflows`, by the session's number, `:next` for the session that has not started,
+  # with the count of that workflow's sessions so far (`Apiary.Runs.Sessions.names/1`).
+  defp session_names(places, workflows) do
+    names =
+      places
+      |> Enum.map(&Map.get(workflows, if(&1.session, do: &1.session.session, else: :next)))
+      |> Apiary.Runs.Sessions.names()
+
+    Enum.zip_with(places, names, &session_name(&2, &1.index))
+  end
+
+  # "Start session: Build", "Start session: Build (2)" for its second session in the run
+  # (`name`); "Start session 2" by its place `n` for a session with no workflow.
+  defp session_name(nil, n), do: gettext("Start session %{n}", n: n)
+  defp session_name(name, _n), do: gettext("Start session: %{session}", session: name)
 
   # Bring the work item up to date, the host's steps before the first agent session, and
   # Before the run ends, those after the last (`plan/2`), with the key `key`; no row

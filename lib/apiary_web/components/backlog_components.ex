@@ -55,9 +55,9 @@ defmodule ApiaryWeb.BacklogComponents do
   The action follows the ticket: an open ticket with no work item has Take in; a live or
   finished work item is its number, a link, or Taken in for one of another workspace; an
   undone or closed one offers Take in again. One of another workspace whose work items
-  the person may read says where it is ("In Main"), as its ticket's Take in here is in
-  the ticket over the list; to anyone else it offers Take in here, with no workspace,
-  its title the hint of Take in here over the list (`take_in_block/1`), which has the
+  the person may read says where it is ("In Main"), as its ticket's Move it here is in
+  the ticket over the list; to anyone else it offers Move it here, with no workspace,
+  its title the hint of Move it here over the list (`take_in_block/1`), which has the
   reader's workspace (`workspace`).
 
   `take_in` and `take_in_again` are what a press does (`phx-click`: an event name or a
@@ -75,11 +75,11 @@ defmodule ApiaryWeb.BacklogComponents do
   attr :now, :any, default: nil, doc: "the time the row is drawn at; now by default"
   attr :selected, :boolean, default: false, doc: "whether the ticket is the one open"
   attr :take_in, :any, default: nil, doc: "Take in's `phx-click`"
-  attr :take_in_again, :any, default: nil, doc: "Take in again's and Take in here's `phx-click`"
+  attr :take_in_again, :any, default: nil, doc: "Take in again's and Move it here's `phx-click`"
 
   attr :workspace, :string,
     default: nil,
-    doc: "the name of the reader's workspace, for Take in here's title"
+    doc: "the name of the reader's workspace, for Move it here's title"
 
   def ticket_row(assigns) do
     ticket = assigns.ticket
@@ -170,7 +170,7 @@ defmodule ApiaryWeb.BacklogComponents do
           phx-value-id={@ticket.id}
           phx-value-return={"#{@id}-here"}
         >
-          {gettext("Take in here")}
+          {gettext("Move it here")}
         </.button>
         <span :if={@action == :elsewhere} id={"#{@id}-elsewhere"} class="q-bl-wi">
           <.icon name="hero-rectangle-stack-micro" class="size-3" />{gettext("In %{workspace}",
@@ -184,7 +184,7 @@ defmodule ApiaryWeb.BacklogComponents do
 
   # Whether a row links its work item (`link`) and which action (`:take_in`, `:again`,
   # `:elsewhere`, `:here` or none). A work item of another workspace has no number here:
-  # "In Main" where the reader may read the work items there, else Take in here.
+  # "In Main" where the reader may read the work items there, else Move it here.
   defp row_view(%{work_item: nil}), do: %{link: false, action: :take_in}
   defp row_view(%{work_item: %{finished: true}}), do: %{link: true, action: nil}
 
@@ -672,7 +672,7 @@ defmodule ApiaryWeb.BacklogComponents do
 
   @doc """
   A member's comment that was not posted at its source: "Not posted to GitHub:" and why,
-  in one plain reason per failure, and Post again (`post_again`, a `phx-click` sent with
+  in one plain reason per failure, and Post comment again (`post_again`, a `phx-click` sent with
   the comment's id as `phx-value-comment`) where the page gives it. Nothing for any other
   comment.
 
@@ -684,7 +684,7 @@ defmodule ApiaryWeb.BacklogComponents do
   attr :comment, :map, required: true, doc: "the comment, as above"
   attr :source, :string, required: true, doc: "the integration's name"
   attr :item_noun, :map, default: nil, doc: "its source's words for its items; nil for ticket"
-  attr :post_again, :any, default: nil, doc: "Post again's `phx-click`; nil draws none"
+  attr :post_again, :any, default: nil, doc: "Post comment again's `phx-click`; nil draws none"
   attr :class, :any, default: nil
 
   def post_failure(%{comment: %{post_state: :not_posted}} = assigns) do
@@ -705,7 +705,7 @@ defmodule ApiaryWeb.BacklogComponents do
         phx-click={@post_again}
         phx-value-comment={@comment.comment_id}
       >
-        {gettext("Post again")}
+        {gettext("Post comment again")}
       </.button>
     </div>
     """
@@ -727,8 +727,10 @@ defmodule ApiaryWeb.BacklogComponents do
         )
 
       :not_permitted ->
-        rich_gettext("%{not_posted} the integration has no access to this %{item}.",
+        rich_gettext(
+          "%{not_posted} %{source} has no access to this %{item}. Ask an admin to give it access, then click Post comment again.",
           not_posted: head,
+          source: source,
           item: item
         )
 
@@ -766,9 +768,9 @@ defmodule ApiaryWeb.BacklogComponents do
       is, a link, and how it ended ("Lea closed it on 5 Nov."), then Take in again and a
       hint that it brings the work item back;
     * `:here` - for a ticket whose work item of another workspace ended: which work item
-      it is there, how it ended, a link to it there, then Take in here and a hint that it
+      it is there, how it ended, a link to it there, then Move it here and a hint that it
       moves the work item to the workspace (`workspace`), with a number there. To a
-      reader who may not read the work items there (no `:elsewhere`), Take in here and a
+      reader who may not read the work items there (no `:elsewhere`), Move it here and a
       hint without that workspace or number, and no line on the work item.
 
   A press of the button sends `take_in` (`phx-click`, an event name or a
@@ -925,29 +927,29 @@ defmodule ApiaryWeb.BacklogComponents do
       )
 
   defp again_hint(:here, %{elsewhere: nil}, workspace),
-    do: gettext("Take in here moves the work item to %{to}, with a %{to} number.", to: workspace)
+    do: gettext("Move it here moves the work item to %{to}, with a %{to} number.", to: workspace)
 
   defp again_hint(:here, %{elsewhere: elsewhere}, workspace),
     do:
       gettext(
-        "Take in here moves work item #%{number} from %{from} to %{to}, with a %{to} number.",
+        "Move it here moves work item #%{number} from %{from} to %{to}, with a %{to} number.",
         number: elsewhere.number,
         from: elsewhere.workspace,
         to: workspace
       )
 
   # take_in_action/1 is the words of the button of a take in of `kind`, and of the confirm
-  # button of its dialog: Take in, Take in again or Take in here.
+  # button of its dialog: Take in, Take in again or Move it here.
   @doc false
   @spec take_in_action(:take_in | :again | :here) :: String.t()
   def take_in_action(:take_in), do: gettext("Take in")
   def take_in_action(:again), do: gettext("Take in again")
-  def take_in_action(:here), do: gettext("Take in here")
+  def take_in_action(:here), do: gettext("Move it here")
 
   ## The take in's dialog
 
   @doc """
-  The dialog a press of Take in, Take in again or Take in here opens before anything
+  The dialog a press of Take in, Take in again or Move it here opens before anything
   starts (`ApiaryWeb.SpendDialog.frame/1`, wide): "Take in this ticket?", the ticket's
   text and all its comments on the left, which scroll apart from the comment box on the
   right, and under the box where the comment goes; in the foot, what the take in starts
@@ -1116,15 +1118,14 @@ defmodule ApiaryWeb.BacklogComponents do
 
       :no_target ->
         gettext(
-          "%{integration} sent no target for this %{item}, so it was not taken in. Each work item in %{workspace} needs one.",
+          "Ask an admin to check %{integration} in Organisation settings › Integrations. It sent no target for this %{item}, so it was not taken in.",
           integration: integration,
-          item: item,
-          workspace: workspace
+          item: item
         )
 
       :target_invalid ->
         gettext(
-          "%{integration} sent a target for this %{item} that is not valid, so it was not taken in.",
+          "Ask an admin to check %{integration} in Organisation settings › Integrations. %{integration} sent a target for this %{item} that is not valid, so it was not taken in.",
           integration: integration,
           item: item
         )

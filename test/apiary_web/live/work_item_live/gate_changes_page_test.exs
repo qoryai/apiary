@@ -831,7 +831,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
            )
 
     assert text(view, "#work-item-tab-output-build-report-s .q-xp-cap") =~
-             ~r/\AVersion 2 · from Build, Attempt 4 \(Run \d+\)\z/
+             ~r/\AVersion 2 · from Build, attempt 4\z/
 
     assert text(view, "#{@list}-action") ==
              "Check that these 3 changes to the acceptance criteria match your request, then pick Approve or Request changes."

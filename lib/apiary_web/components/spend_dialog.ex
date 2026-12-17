@@ -277,7 +277,7 @@ defmodule ApiaryWeb.SpendDialog do
   end
 
   def run_line({:stage, stage}, %Workspace{} = workspace) do
-    gettext("Starts the next run of %{stage} on %{machine}.",
+    gettext("Runs %{stage} again on %{machine}.",
       stage: stage,
       machine: machine(workspace)
     )
@@ -293,17 +293,31 @@ defmodule ApiaryWeb.SpendDialog do
     do: gettext("Runs %{workflow}.", workflow: Stages.workflow_name(names, workflow))
 
   # take_in_line/3 is what a take in starts, said with the action's name (`action`, the
-  # confirm button's words), from what `Apiary.Stages.take_in_starts/2` reads: a run, on a
-  # machine, in the words of `run_line/2`; nil where the take in starts no run, so the
-  # foot has no line.
+  # confirm button's words), from what `Apiary.Stages.take_in_starts/2` reads: Explore,
+  # whatever its workflow, on a machine; nil where the take in starts no run, so the foot
+  # has no line.
   @doc false
   @spec take_in_line(String.t(), {:run, String.t() | nil} | :none, Workspace.t()) ::
           term | nil
   def take_in_line(action, {:run, _workflow}, %Workspace{} = workspace) do
-    gettext("%{action} starts a run on %{machine}.", action: action, machine: machine(workspace))
+    gettext("%{action} starts Explore on %{machine}.",
+      action: action,
+      machine: machine(workspace)
+    )
   end
 
   def take_in_line(_action, :none, %Workspace{}), do: nil
+
+  # start_line/2 is what a take in that starts at a stage the person picks starts, said
+  # with the action's name (`action`): a run, on a machine.
+  @doc false
+  @spec start_line(String.t(), Workspace.t()) :: term
+  def start_line(action, %Workspace{} = workspace),
+    do:
+      gettext("%{action} starts a run on %{machine}.",
+        action: action,
+        machine: machine(workspace)
+      )
 
   # test_line/1 is what the set-up's Run the test starts: a run of the harness built in.
   @doc false
