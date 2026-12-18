@@ -5777,6 +5777,11 @@ msgid_plural "All %{number} workspaces"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/live/run_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "All agents"
+msgstr ""
+
 #: lib/apiary_web/live/artifact_live/types.ex
 #, elixir-autogen, elixir-format
 msgid "All files of one version together. At most %{size}."
@@ -13587,11 +13592,6 @@ msgctxt "ticket"
 msgid "Labels"
 msgstr ""
 
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Lanes"
-msgstr ""
-
 #: lib/apiary_web/live/user_live/settings.ex
 #, elixir-autogen, elixir-format
 msgid "Language"
@@ -14473,6 +14473,7 @@ msgid "Main"
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
+#: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Main session"
 msgstr ""
@@ -16890,11 +16891,6 @@ msgstr ""
 #: lib/apiary_web/live/artifact_live/types.ex
 #, elixir-autogen, elixir-format
 msgid "One JSON document, shown as a table."
-msgstr ""
-
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "One agent's events: the main session, or a subagent from its start to its finish."
 msgstr ""
 
 #: lib/apiary_web/live/node_live/index.ex
@@ -28748,7 +28744,7 @@ msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "in %{agent} %{id}:"
+msgid "in %{agent}:"
 msgstr ""
 
 #: lib/apiary_web/live/activity_live.ex
@@ -28941,11 +28937,6 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "key not valid"
-msgstr ""
-
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "lane (%{tip})"
 msgstr ""
 
 #: lib/apiary_web/live/target_live/show.ex

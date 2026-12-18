@@ -970,18 +970,25 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute html =~ "aria-live=\"polite\" id=\"timeline\""
     end
 
-    test "three lanes with a key, a who chip where a lane opens and closes", %{
+    test "three lanes, the agents menu, a who chip where a lane opens and closes", %{
       conn: conn,
       run: run,
       scope: scope
     } do
-      {:ok, lv, html} =
+      {:ok, lv, _html} =
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
 
-      assert has_element?(lv, "button.q-lanekey.q-lane-main", "Main session")
-      assert has_element?(lv, "button.q-lanekey.q-lane-a", "Explore")
-      assert has_element?(lv, "button.q-lanekey.q-lane-b", "general-purpose")
-      assert html =~ "agent-demo-a1"
+      assert has_element?(lv, "#agents-menu-button", "All agents")
+      refute has_element?(lv, "#agents-menu-button .q-listmenu-n")
+      assert has_element?(lv, "#agents-menu-main", "Main session")
+      assert has_element?(lv, "#agents-menu-1", "Explore")
+      assert has_element?(lv, "#agents-menu-1 .q-listmenu-n", "1")
+      assert has_element?(lv, "#agents-menu-2", "General purpose")
+      # No chips, no "and N more" and no tip beside the menu.
+      refute has_element?(lv, ".q-lanekey")
+      refute has_element?(lv, "#more-lanes")
+      refute has_element?(lv, ".q-tl-bar .tooltip")
+      assert has_element?(lv, ".q-tl-bar #toggle-connections", "Connections inline")
       assert has_element?(lv, "ol.q-lanes-3")
       open_subagents(lv, [22, 23])
 
@@ -997,7 +1004,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       # its routine calls are in the Terminal only
       assert has_element?(lv, "#e-37 .q-n.q-rail-1.q-lane-a")
       assert has_element?(lv, "#e-37 .q-r.q-rail-2")
-      assert has_element?(lv, "#e-37[data-lane='agent-demo-a1']")
+      assert has_element?(lv, "#e-37[data-agents='1']")
       refute has_element?(lv, "#e-26")
     end
 
@@ -1085,7 +1092,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, "ol#timeline[data-target='e-59']")
     end
 
-    test "?lane= isolates a lane and ?cx=1 shows the allowed connections; both toggles patch", %{
+    test "?lane= isolates a kind of agent and ?cx=1 shows the allowed connections; both patch", %{
       conn: conn,
       run: run,
       scope: scope
@@ -1093,16 +1100,19 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       {:ok, lv, _html} =
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
 
-      lv |> element("button.q-lanekey.q-lane-a") |> render_click()
+      lv |> element("#agents-menu-1") |> render_click()
 
       assert_patch(
         lv,
         ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}?lane=agent-demo-a1"
       )
 
-      assert has_element?(lv, "ol#timeline[data-isolate='agent-demo-a1']")
-      assert has_element?(lv, "button.q-lanekey.q-lane-a[aria-pressed='true']")
-      assert has_element?(lv, "button.q-lanekey.q-lane-b[aria-pressed='false']")
+      assert has_element?(lv, "ol#timeline[data-isolate='1']")
+      assert has_element?(lv, "#agents-menu-1[aria-checked='true']")
+      assert has_element?(lv, "#agents-menu-2[aria-checked='false']")
+      # The button reads the kind chosen, with no count.
+      assert said(lv, "#agents-menu-button") == ["Explore"]
+      refute has_element?(lv, "#agents-menu-button .q-listmenu-n")
 
       assert has_element?(
                lv,
@@ -1119,9 +1129,10 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, "ol#timeline[data-cx='1']")
       assert has_element?(lv, "#toggle-connections[aria-pressed='true'] .q-toggle[data-on]")
 
-      lv |> element("button.q-lanekey.q-lane-a") |> render_click()
+      lv |> element("#agents-menu-1") |> render_click()
       assert_patch(lv, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}?cx=1")
       refute has_element?(lv, "ol#timeline[data-isolate]")
+      assert said(lv, "#agents-menu-button") == ["All agents"]
     end
 
     test "event data is escaped", %{conn: conn, scope: scope} do
@@ -1608,6 +1619,16 @@ defmodule ApiaryWeb.RunLive.ShowTest do
     setup do
       :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.HidesNamed)
       :ok = Apiary.EditionStubs.HidesNamed.put([:"observability.terminal"])
+    end
+
+    test "each step shows its agent by name", %{conn: conn, scope: scope} do
+      run = demo(scope, "session-with-subagents")
+
+      {:ok, lv, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
+
+      assert said(lv, "#e-22 .q-sub-said .q-k") == ["Explore"]
+      assert said(lv, "#e-23 .q-sub-said .q-k") == ["General purpose"]
     end
 
     test "no Terminal tab, no log in the more menu, no terminal on Details; the rest reads",
@@ -3241,7 +3262,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, ~s(#e-5 .q-sub-caret[aria-expanded="false"]))
 
       assert said(lv, "#e-6 .q-sub-said > span") == [
-               "general-purpose",
+               "General purpose",
                "running · 0 calls so far"
              ]
 
@@ -3263,7 +3284,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       flush(lv)
       assert timeline_ids(lv) == ~w(e-1 e-5 e-6 e-10)
 
-      assert said(lv, "#e-6 .q-sub-said > span") == ["general-purpose", "0 calls"]
+      assert said(lv, "#e-6 .q-sub-said > span") == ["General purpose", "0 calls"]
       assert said(lv, "#e-6 .q-tct") == ["5 s"]
 
       assert has_element?(lv, ~s(#e-6 .q-sub-caret[aria-expanded="false"]))
@@ -3300,7 +3321,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert timeline_ids(lv) == ~w(e-1 e-5 e-6 e-10)
 
       assert said(lv, "#e-6 .q-sub-said > span") == [
-               "general-purpose",
+               "General purpose",
                "running · 1 call so far"
              ]
     end
@@ -3337,8 +3358,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       render_patch(lv, path <> "?lane=a1")
       assert timeline_ids(lv) == ~w(e-1 e-5 e-6 e-7 e-8 e-9 e-10)
-      assert has_element?(lv, ~s(ol#timeline[data-isolate="a1"]))
-      assert has_element?(lv, ~s(#e-7[data-lane="a1"]))
+      assert has_element?(lv, ~s(ol#timeline[data-isolate="1"]))
+      assert has_element?(lv, ~s(#e-7[data-agents="1"]))
 
       # Closed by the reader, it stays closed while another parameter changes.
       lv |> element("#e-5 .q-sub-caret") |> render_click()
@@ -3347,7 +3368,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert timeline_ids(lv) == ~w(e-1 e-5 e-6 e-8 e-10)
     end
 
-    test "a lane's chip goes to the lane's first item; Main session to the session's",
+    test "a kind in the agents menu goes to its first item; Main session to the session's",
          %{conn: conn, scope: scope} do
       {run, _a2} = two_subagents(scope)
       path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
@@ -3356,23 +3377,26 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       {:ok, lv, _html} = live(conn, path <> "?lane=a2")
       refute_push_event(lv, "timeline:lane", _)
 
-      lv |> element("button#lane-1") |> render_click()
+      lv |> element("#agents-menu-1") |> render_click()
       assert_patch(lv, path <> "?lane=a1")
       assert_push_event(lv, "timeline:lane", %{focus: "e-5"})
-      assert has_element?(lv, ~s(#e-5[data-lane="a1"]))
+      assert has_element?(lv, ~s(#e-5[data-agents="1"]))
 
       # Not Run started, e-1: the run's own event, on the main lane.
-      lv |> element("button#lane-0") |> render_click()
+      lv |> element("#agents-menu-main") |> render_click()
       assert_patch(lv, path <> "?lane=main")
       assert_push_event(lv, "timeline:lane", %{focus: "e-10"})
+      assert said(lv, "#agents-menu-button") == ["Main session"]
+      assert has_element?(lv, "#agents-menu-main[aria-checked='true']")
 
-      # Pressed again, the chip shows every lane and the page stays where it is.
-      lv |> element("button#lane-0") |> render_click()
+      # Chosen again, Main session shows every agent and the page stays where it is.
+      lv |> element("#agents-menu-main") |> render_click()
       assert_patch(lv, path)
       refute_push_event(lv, "timeline:lane", _)
+      assert said(lv, "#agents-menu-button") == ["All agents"]
     end
 
-    test "with Connections inline, Main session's chip skips the run's grouped connections",
+    test "with Connections inline, Main session skips the run's grouped connections",
          %{conn: conn, scope: scope} do
       main = %{"session_id" => "s"}
       a1 = agent("a1", "Explore")
@@ -3393,12 +3417,148 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       {:ok, lv, _html} = live(conn, path <> "?cx=1&lane=a1")
       # The two connections are one row, on the main lane.
-      assert has_element?(lv, ~s(#e-2[data-lane="main"]))
+      assert has_element?(lv, ~s(#e-2[data-agents="main"]))
       refute has_element?(lv, "#e-3")
 
-      lv |> element("button#lane-0") |> render_click()
+      lv |> element("#agents-menu-main") |> render_click()
       assert_patch(lv, path <> "?cx=1&lane=main")
       assert_push_event(lv, "timeline:lane", %{focus: "e-4"})
+    end
+
+    # Three kinds of agent: two proposal writers, a code explorer between them, and an
+    # agent with no type.
+    defp several_kinds(scope) do
+      main = %{"session_id" => "s"}
+      w1 = agent("w1", "harness:proposal-writer")
+      x1 = agent("x1", "code_explorer")
+      w2 = agent("w2", "harness:proposal-writer")
+      n1 = %{"session_id" => "s", "agent_id" => "n1"}
+
+      projected(scope, [
+        {1, "run.started", started_data()},
+        {2, "session.started", session_started_data()},
+        call(3, main, "t1", "Task"),
+        {4, "runtime.subagent_started", w1},
+        {5, "runtime.subagent_finished", Map.put(w1, "message", "Done.")},
+        {6, "runtime.subagent_started", x1},
+        {7, "runtime.subagent_finished", Map.put(x1, "message", "Done.")},
+        {8, "runtime.subagent_started", w2},
+        {9, "runtime.text", Map.merge(w2, %{"kind" => "text", "text" => "Draft."})},
+        {10, "runtime.subagent_finished", Map.put(w2, "message", "Done.")},
+        {11, "runtime.subagent_started", n1},
+        {12, "runtime.subagent_finished", Map.put(n1, "message", "Done.")}
+      ])
+    end
+
+    test "the agents menu lists each kind with its count; a step shows its agent by name",
+         %{conn: conn, scope: scope} do
+      run = several_kinds(scope)
+
+      {:ok, lv, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
+
+      assert said(lv, "#agents-menu li") |> hd() == "Main session"
+
+      assert said(lv, "#agents-menu .q-mi-t > bdi > bdi") == [
+               "Proposal writer",
+               "Code explorer",
+               "Subagent"
+             ]
+
+      assert said(lv, "#agents-menu .q-mi-t .q-listmenu-n") == ["2", "1", "1"]
+
+      # Numbered by start within a kind of several; one of its kind has no number.
+      assert said(lv, "#e-4 .q-sub-said .q-k") == ["Proposal writer 1"]
+      assert said(lv, "#e-6 .q-sub-said .q-k") == ["Code explorer"]
+      assert said(lv, "#e-8 .q-sub-said .q-k") == ["Proposal writer 2"]
+      assert said(lv, "#e-11 .q-sub-said .q-k") == ["Subagent"]
+    end
+
+    test "a kind keeps every agent of it; ?lane= of any of them chooses the kind",
+         %{conn: conn, scope: scope} do
+      run = several_kinds(scope)
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
+
+      {:ok, lv, _html} = live(conn, path)
+      lv |> element("#agents-menu-1") |> render_click()
+      assert_patch(lv, path <> "?lane=w1")
+      assert_push_event(lv, "timeline:lane", %{focus: "e-4"})
+      assert has_element?(lv, ~s(ol#timeline[data-isolate="1"]))
+      assert said(lv, "#agents-menu-button") == ["Proposal writer"]
+      assert has_element?(lv, ~s(#e-4[data-agents="1"]))
+      assert has_element?(lv, ~s(#e-8[data-agents="1"]))
+      assert has_element?(lv, ~s(#e-6[data-agents="2"]))
+      assert has_element?(lv, ~s(#e-11[data-agents="3"]))
+
+      # A link to the second writer keeps the writers too; choosing them again keeps all.
+      {:ok, lv, _html} = live(conn, path <> "?lane=w2")
+      assert has_element?(lv, ~s(ol#timeline[data-isolate="1"]))
+      assert has_element?(lv, "#agents-menu-1[aria-checked='true']")
+      assert has_element?(lv, "#agents-menu-2[aria-checked='false']")
+      lv |> element("#agents-menu-1") |> render_click()
+      assert_patch(lv, path)
+      refute has_element?(lv, "ol#timeline[data-isolate]")
+      refute_push_event(lv, "timeline:lane", _)
+    end
+
+    test "a step of an agent with no open lane shows the agent by name, read aloud too",
+         %{conn: conn, scope: scope} do
+      w1 = agent("w1", "harness:proposal-writer")
+      w2 = agent("w2", "harness:proposal-writer")
+      # An agent whose start is not in the record.
+      ghost = agent("g1", "harness:code-explorer")
+
+      run =
+        projected(scope, [
+          {1, "run.started", started_data()},
+          {2, "session.started", session_started_data()},
+          {3, "runtime.subagent_started", w1},
+          {4, "runtime.subagent_started", w2},
+          {5, "runtime.subagent_finished", Map.put(w1, "message", "Done.")},
+          {6, "runtime.text", Map.merge(w1, %{"kind" => "text", "text" => "Late."})},
+          {7, "runtime.text", Map.merge(ghost, %{"kind" => "text", "text" => "Found."})}
+        ])
+
+      {:ok, lv, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
+
+      assert said(lv, "#e-6 .q-who") == ["Proposal writer 1"]
+      assert said(lv, "#e-6 .sr-only") == ["in Proposal writer 1:"]
+      assert said(lv, "#e-7 .q-who") == ["Code explorer"]
+      assert said(lv, "#e-7 .sr-only") == ["in Code explorer:"]
+    end
+
+    test "the first agent of a kind is numbered once a second one starts",
+         %{conn: conn, scope: scope} do
+      main = %{"session_id" => "s"}
+      w1 = agent("w1", "harness:proposal-writer")
+      w2 = agent("w2", "harness:proposal-writer")
+
+      # The second starts after the first finished, on the same rail, and the first is
+      # not the last row: no other change draws the first one's row again.
+      run =
+        projected(scope, [
+          {1, "run.started", started_data()},
+          {2, "session.started", session_started_data()},
+          call(3, main, "t1", "Task"),
+          {4, "runtime.subagent_started", w1},
+          {5, "runtime.subagent_finished", Map.put(w1, "message", "Done.")},
+          {6, "runtime.text", Map.merge(main, %{"kind" => "text", "text" => "Next."})},
+          {7, "runtime.text", Map.merge(main, %{"kind" => "text", "text" => "More."})}
+        ])
+
+      {:ok, lv, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
+
+      assert said(lv, "#e-4 .q-sub-said .q-k") == ["Proposal writer"]
+
+      render_hook(element(lv, "#live-end"), "live_end", %{"at_end" => true})
+      project_more(run, [{8, "runtime.subagent_started", w2}])
+      flush(lv)
+
+      assert said(lv, "#e-4 .q-sub-said .q-k") == ["Proposal writer 1"]
+      assert said(lv, "#e-8 .q-sub-said .q-k") == ["Proposal writer 2"]
+      assert has_element?(lv, "#agents-menu-1 .q-listmenu-n", "2")
     end
 
     test "an agent on a shared rail keeps the rail when the rail's subagent closes",
@@ -4482,7 +4642,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
   end
 
   describe "bounds of what is drawn" do
-    test "a dozen lane chips and the rest as a number; any lane can still be isolated", %{
+    test "thirty agents of one kind are one entry with their count; any can be isolated", %{
       conn: conn,
       scope: scope
     } do
@@ -4499,18 +4659,12 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       run = projected(scope, events)
 
-      {:ok, lv, html} =
+      {:ok, lv, _html} =
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
 
-      assert html
-             |> LazyHTML.from_document()
-             |> LazyHTML.query("button.q-lanekey")
-             |> Enum.count() == 13
-
-      assert has_element?(lv, "#more-lanes", "and 18 more")
-      # ids are the lanes' numbers, not Forager's strings
-      assert has_element?(lv, "button#lane-0", "Main session")
-      assert has_element?(lv, "button#lane-12", "agent-12")
+      # ids are the kinds' numbers, not Forager's strings
+      assert said(lv, "#agents-menu .q-mi-t > bdi > bdi") == ["Explore"]
+      assert has_element?(lv, "#agents-menu-1 .q-listmenu-n", "30")
 
       {:ok, lv, _html} =
         live(
@@ -4518,8 +4672,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
           ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}?lane=agent-27"
         )
 
-      assert has_element?(lv, "ol#timeline[data-isolate='agent-27']")
-      assert has_element?(lv, "button#lane-27[aria-pressed='true']", "agent-27")
+      assert has_element?(lv, "ol#timeline[data-isolate='1']")
+      assert has_element?(lv, "#agents-menu-1[aria-checked='true']")
     end
 
     test "the run's connections page by fifty, denied first, and Showing x of y is true", %{
@@ -4626,8 +4780,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
 
       open_subagents(lv, [22, 23])
-      assert has_element?(lv, "#e-37 .sr-only", "in Explore -demo-a1")
-      assert has_element?(lv, "#e-50 .sr-only", "in general-purpose -demo-a2")
+      assert said(lv, "#e-37 .sr-only") == ["in Explore:"]
+      assert said(lv, "#e-50 .sr-only") == ["in General purpose:"]
       refute has_element?(lv, "#e-59 .sr-only", "in ")
     end
 

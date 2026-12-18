@@ -6742,49 +6742,11 @@
     align-items: center;
     gap: 8px;
   }
-  .q-lanekey {
-    display: inline-flex;
-    height: 28px;
-    align-items: center;
-    gap: 6px;
-    padding-inline: 8px 10px;
-    border: 1px solid var(--q-border-strong);
-    border-radius: var(--radius-field);
-    background-color: var(--color-base-100);
-    box-shadow: var(--q-shadow-xs);
-    font-size: 0.78125rem;
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: opacity 120ms var(--q-ease-out), border-color 120ms var(--q-ease-out);
-  }
-  .q-lanekey:hover {
-    border-color: var(--q-border-field);
-  }
-  .q-lanekey > i {
-    width: 10px;
-    height: 10px;
-    border: 2px solid var(--c);
-    border-radius: 9999px;
-  }
-  .q-lanekey small {
-    max-width: 18ch;
-    overflow: hidden;
-    color: var(--q-faint);
-    font-family: var(--font-mono);
-    font-size: 0.71875rem;
-    font-weight: 400;
-    text-overflow: ellipsis;
-  }
-  .q-lanekey[aria-pressed="false"] {
-    box-shadow: none;
-    opacity: 0.55;
-  }
   .q-chip-plain {
     padding-right: 10px;
   }
 
-  /* The shortcuts popover of the lane key row. */
+  /* The shortcuts popover of the row above the steps. */
   /* Closed, the list of keys takes no box, so it never widens a phone's page. */
   .dropdown:not(.dropdown-open, :focus-within) > .q-keys {
     display: none;
@@ -6817,9 +6779,10 @@
     width: max-content;
     max-width: min(26rem, calc(100vw - 2rem));
   }
-  /* The popover's right edge is the lane row's right edge, not the "?" button's. The row
+  /* The popover's right edge is the row's right edge, not the "?" button's. The row
      wraps, and the button can sit near the left of the screen; the popover then still
-     fits on the screen. */
+     fits on the screen. The agents menu starts the row, so its list's left edge is the
+     menu button's. */
   .q-tl-bar {
     position: relative;
   }
@@ -8125,7 +8088,6 @@
 
   /* ---- Touch targets (rh) ---- */
   @media (pointer: coarse) {
-    .q-lanekey,
     .q-tl-more {
       height: 40px;
     }

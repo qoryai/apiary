@@ -105,7 +105,6 @@ defmodule Apiary.Runs.Record.Timeline do
   # The code points of a tool's argument its item's summary line shows; the rest is in the
   # argument's title.
   @shown_argument 64
-  @lane_key 12
 
   @doc "The bytes of a payload a well shows before \"Show all\"."
   def well_limit, do: @well_limit
@@ -161,9 +160,8 @@ defmodule Apiary.Runs.Record.Timeline do
       also has `end_type`, the type of the call's end: `:finished`, `:failed` or
       `:denied`, nil while the record has no end;
     * `:by_seq`: every sequence that belongs to an item, to that item's `seq`;
-    * `:lanes`: the first #{@lane_key} lanes beside main, `%{index, id, type, rail, color,
-      started_seq, finished_seq}`, main first; `:lane_count` says how many there are, and
-      `lane/2` finds any of them;
+    * `:lane_count`: how many subagents have a lane; `lane/2` finds any lane, and
+      `kinds/1` lists the kinds of agent;
     * `:rails`: how many rails the gutter needs, one to four;
     * `:session_items`: how many items are the session's (not Forager's, not egress);
     * `:hook_events`: how many `runtime.` events came from the hooks of a runtime that has
@@ -230,6 +228,16 @@ defmodule Apiary.Runs.Record.Timeline do
   def lane(_index, _id), do: nil
 
   @doc """
+  The kinds of agent the run's subagents are, in the order each kind first started:
+  `%{kind, name, count, first}`. `name` is the agent's type in plain words
+  ("harness:proposal-writer" is "Proposal writer"), nil for an agent with no type; agents
+  whose types read the same are one kind. `first` is the id of the kind's first agent. A
+  lane has its kind's `kind`, and `nth`, its place among the kind's agents by start.
+  """
+  def kinds(%{state: state}),
+    do: state.kinds |> Map.values() |> Enum.sort_by(& &1.kind)
+
+  @doc """
   Sets the outstanding background tasks from what was read beside the light events: the
   tasks of the last list the runtime gave, `%{id, type, status, what, listed_at,
   listed_time}`: the sequence of the first list that named a task, and that list's time.
@@ -259,6 +267,9 @@ defmodule Apiary.Runs.Record.Timeline do
       lanes: %{},
       lane_by_id: %{},
       lane_count: 0,
+      # kind => %{kind, name, count, first}, and a kind's name => its kind (`kinds/1`)
+      kinds: %{},
+      kind_by_name: %{},
       rails: 1,
       session_items: 0,
       hook_events: 0,
@@ -287,14 +298,10 @@ defmodule Apiary.Runs.Record.Timeline do
         [finish_item(state.items[seq], seq == first, seq == last, alive?) | items]
       end)
 
-    lanes =
-      for index <- 1..min(state.lane_count, @lane_key)//1, do: public_lane(state.lanes[index])
-
     %{
       state: state,
       items: items,
       by_seq: state.by_seq,
-      lanes: [lane(nil, "main") | lanes],
       lane_count: state.lane_count,
       rails: state.rails,
       session_items: state.session_items,
@@ -308,7 +315,8 @@ defmodule Apiary.Runs.Record.Timeline do
   end
 
   defp public_lane(lane),
-    do: Map.take(lane, [:index, :id, :type, :rail, :color, :started_seq, :finished_seq])
+    do:
+      Map.take(lane, [:index, :id, :type, :kind, :nth, :rail, :color, :started_seq, :finished_seq])
 
   defp count(state, %{type: @prefix <> "runtime." <> name} = event) do
     if ("runtime." <> name) in @not_from_a_hook or
@@ -513,11 +521,14 @@ defmodule Apiary.Runs.Record.Timeline do
     if is_binary(agent_id) and not is_map_key(state.open_lanes, agent_id) do
       free = Enum.find(1..(@max_rails - 1), &(not is_map_key(state.rail_lanes, &1)))
       index = state.lane_count + 1
+      {kind, state} = add_to_kind(state, event[:agent_type], agent_id)
 
       lane = %{
         index: index,
         id: agent_id,
         type: event[:agent_type],
+        kind: kind.kind,
+        nth: kind.count,
         rail: free || @max_rails - 1,
         color: Enum.at(@colors, rem(index - 1, length(@colors))),
         overflow: is_nil(free),
@@ -594,6 +605,42 @@ defmodule Apiary.Runs.Record.Timeline do
   end
 
   defp place(state, kind, event), do: push(state, kind, event)
+
+  # The kind of an agent that starts, with the agent counted in it.
+  defp add_to_kind(state, type, agent_id) do
+    name = plain_name(type)
+
+    kind =
+      case state.kind_by_name do
+        %{^name => kind} ->
+          %{state.kinds[kind] | count: state.kinds[kind].count + 1}
+
+        _none ->
+          %{kind: map_size(state.kinds) + 1, name: name, count: 1, first: agent_id}
+      end
+
+    {kind,
+     %{
+       state
+       | kinds: Map.put(state.kinds, kind.kind, kind),
+         kind_by_name: Map.put(state.kind_by_name, name, kind.kind)
+     }}
+  end
+
+  @doc """
+  An agent's type in plain words: without its namespace, - and _ as spaces, and a capital
+  first letter. "harness:proposal-writer" is "Proposal writer"; nil for no type.
+  """
+  def plain_name(type) when is_binary(type) do
+    words = type |> String.split(":") |> List.last() |> String.replace(["-", "_"], " ")
+
+    case String.next_grapheme(words) do
+      {first, rest} -> String.upcase(first) <> rest
+      nil -> nil
+    end
+  end
+
+  def plain_name(_type), do: nil
 
   defp end_call(state, seq, event) do
     state
@@ -714,22 +761,36 @@ defmodule Apiary.Runs.Record.Timeline do
       agent_id ->
         case state.open_lanes[agent_id] do
           nil ->
-            # An agent the record opened no lane for: the item says who in words.
-            %{
-              index: nil,
-              id: agent_id,
-              type: event[:agent_type],
-              rail: shared_rail(state),
-              color: :main,
-              overflow: false,
-              unknown: true
-            }
+            # An agent whose lane is closed, or the record opened none for: the item says
+            # who in words.
+            Map.merge(
+              %{
+                index: nil,
+                id: agent_id,
+                type: event[:agent_type],
+                kind: nil,
+                rail: shared_rail(state),
+                color: :main,
+                overflow: false,
+                unknown: true
+              },
+              kind_of(state, agent_id)
+            )
 
           index ->
             lane = state.lanes[index]
             lane = if lane.overflow, do: %{lane | rail: shared_rail(state)}, else: lane
-            Map.take(lane, [:index, :id, :type, :rail, :color, :overflow])
+            Map.take(lane, [:index, :id, :type, :kind, :nth, :rail, :color, :overflow])
         end
+    end
+  end
+
+  # The kind and `nth` of the agent with this id, none for an agent the record opened no
+  # lane for.
+  defp kind_of(state, agent_id) do
+    case state.lane_by_id[agent_id] do
+      nil -> %{}
+      index -> Map.take(state.lanes[index], [:kind, :nth])
     end
   end
 

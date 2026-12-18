@@ -2408,6 +2408,9 @@ defmodule ApiaryWeb.CoreComponents do
   shows only below it.
 
   `label` is what the button says and what names the menu; it is Filter unless given.
+  The list of a menu without sections floats under the button, right edges aligned;
+  with `start`, it opens under the button, left edges aligned, for a menu at the start of
+  its bar.
   """
   attr :id, :string, required: true
   attr :count, :integer, default: 0
@@ -2415,6 +2418,8 @@ defmodule ApiaryWeb.CoreComponents do
   attr :label, :string,
     default: nil,
     doc: "what the button says, and the menu's name; Filter unless given"
+
+  attr :start, :boolean, default: false, doc: "true: the list under the button's left edge"
 
   slot :inner_block
 
@@ -2519,9 +2524,9 @@ defmodule ApiaryWeb.CoreComponents do
     ~H"""
     <div
       id={@id}
-      class="q-listmenu dropdown dropdown-end"
+      class={["q-listmenu dropdown", !@start && "dropdown-end"]}
       phx-hook="Menu"
-      data-float
+      data-float={!@start}
       phx-mounted={JS.ignore_attributes(["class"])}
     >
       <button
@@ -2539,7 +2544,7 @@ defmodule ApiaryWeb.CoreComponents do
         class="q-rowmenu-list q-listmenu-list menu menu-sm dropdown-content"
         role="menu"
         aria-label={filter_label(@label)}
-        popover="manual"
+        popover={!@start && "manual"}
         phx-mounted={JS.ignore_attributes(["style"])}
       >
         {render_slot(@inner_block)}
