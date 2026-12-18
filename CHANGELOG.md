@@ -2748,6 +2748,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- On a run's Steps tab, one menu, All agents, replaces the agent chips: Main session and
+  each kind of agent with its count. Each step shows its agent in plain words, numbered
+  when several of its kind ran: "Proposal writer 2".
 - A node pool's claim may send `prebuild_image`, the prebuild image of the pool's
   machines, pinned by its digest. A target's environment image built from another prebuild image is built
   again. A claim without `prebuild_image` is given no build.

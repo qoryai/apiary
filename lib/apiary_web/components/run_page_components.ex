@@ -60,37 +60,25 @@ defmodule ApiaryWeb.RunPageComponents do
                     "The runtime lists what is still running at the end of each turn. A task counts as running until a list leaves it out."
                   )
 
-  ## The lane key
+  ## The agents
 
   @doc """
-  One toggle of the lane key: a ring in the lane's colour, the agent's type and its id.
-  The key is the legend of the rails, so colour is never the only carrier.
+  A kind of agent (`Apiary.Runs.Record.Timeline.kinds/1`) by the name the page shows,
+  Subagent for agents with no type; with `nth`, the agent's place in the kind, numbered
+  when the kind has several agents: "Proposal writer 2".
   """
-  attr :lane, :map, required: true, doc: "%{index, id, type, color}"
-  attr :pressed, :boolean, default: true
-  attr :patch, :string, required: true
-
-  # A button that patches, so that it answers Space as well as Enter and the URL changes. The
-  # DOM id is the lane's number in the run: an agent id is Forager's string.
-  def lane(assigns) do
-    ~H"""
-    <button
-      type="button"
-      id={"lane-#{@lane.index}"}
-      phx-click={JS.patch(@patch)}
-      class={["q-lanekey", "q-lane-#{@lane.color}"]}
-      aria-pressed={to_string(@pressed)}
-    >
-      <i aria-hidden="true"></i>
-      <%= if @lane.id == "main" do %>
-        {gettext("Main session")}
-      <% else %>
-        <.external_text text={@lane.type} />{if !sent(@lane.type), do: gettext("Subagent")}
-        <small><.external_text text={@lane.id} /></small>
-      <% end %>
-    </button>
-    """
+  def agent_name(%{name: name, count: count}, nth \\ nil) do
+    name = name || gettext("Subagent")
+    if count > 1 and is_integer(nth), do: "#{name} #{Format.number(nth)}", else: name
   end
+
+  @doc """
+  What `timeline/1`'s `isolate` keeps for a lane (`Apiary.Runs.Record.Timeline.lane/2`) or
+  a kind of agent: main, or every agent of the kind; nil for nothing.
+  """
+  def agents_key(%{id: "main"}), do: "main"
+  def agents_key(%{kind: kind}) when is_integer(kind), do: Integer.to_string(kind)
+  def agents_key(_lane), do: nil
 
   ## Who
 
@@ -103,7 +91,7 @@ defmodule ApiaryWeb.RunPageComponents do
     <span class={["q-who", "q-lane-#{@lane.color}"]} {@rest}>
       <bdi>{if @lane.id == "main",
         do: gettext("Main session"),
-        else: sent(@lane.type) || sent(@lane.id)}</bdi>
+        else: sent(@lane[:name]) || sent(@lane.type) || sent(@lane.id)}</bdi>
     </span>
     """
   end
@@ -406,9 +394,9 @@ defmodule ApiaryWeb.RunPageComponents do
   gutter. The `<ol>` is a LiveView stream; it has no `aria-live`, new items are counted by
   the pill.
 
-  `target` is the DOM id of the item `?seq=` points at and `isolate` the lane `?lane=`
-  keeps; both are applied by the `TimelineKeys` hook, because a stream's items are not
-  rendered again when a parameter changes.
+  `target` is the DOM id of the item `?seq=` points at and `isolate` the agents `?lane=`
+  keeps (`agents_key/1`); both are applied by the `TimelineKeys` hook, because a stream's
+  items are not rendered again when a parameter changes.
 
   A row ends with its time of day, which links to the row (`?seq=`), and how long it
   took. `legend` labels the two columns, Time and Took, where no list around it does.
@@ -708,7 +696,7 @@ defmodule ApiaryWeb.RunPageComponents do
       id={@id}
       class={["q-ti", connection?(@item) && "q-ti-cx"]}
       data-seq={@item.sequence}
-      data-lane={@item.lane.id}
+      data-agents={agents_key(@item.lane)}
       data-denied={denied?(@item) && "1"}
       data-hidden-denied={hidden_denied(@item)}
       tabindex="-1"
@@ -727,7 +715,7 @@ defmodule ApiaryWeb.RunPageComponents do
       <div class={["q-b", connection?(@item) && "q-b-cx"]}>
         <span :if={@item.lane.id != "main"} class="sr-only">
           {gettext("in %{agent} %{id}:",
-            agent: sent(@item.lane.type) || gettext("subagent"),
+            agent: sent(@item.lane[:name]) || sent(@item.lane.type) || gettext("subagent"),
             id: short_agent(sent(@item.lane.id))
           )}
         </span>
@@ -1256,7 +1244,7 @@ defmodule ApiaryWeb.RunPageComponents do
   end
 
   # A subagent's start folded with its items (`fold/3`): the chevron that opens or closes
-  # them, the agent type, whether it runs and its calls, in the Transcript's words, and the
+  # them, the agent's name, whether it runs and its calls, in the Transcript's words, and the
   # first line of its last message; how long it ran is in the Took column. A subagent with
   # no items after its start has no chevron, and its words keep their place.
   defp item_body(%{item: %{kind: :subagent_started, sub: %{} = sub}} = assigns) do
@@ -1286,8 +1274,8 @@ defmodule ApiaryWeb.RunPageComponents do
         <span class="size-3"></span>
       </span>
       <span id={@said} class="q-sub-said">
-        <%!-- The space parts the type from the words in the chevron's name. --%>
-        <span class="q-k"><.external_text text={@item.sub.type || @item.agent_type || ""} /></span>{" "}<span class="q-s q-s-fit">{@words}</span>
+        <%!-- The space parts the agent from the words in the chevron's name. --%>
+        <span class="q-k"><.external_text text={@item.lane[:name] || @item.sub.type || @item.agent_type || ""} /></span>{" "}<span class="q-s q-s-fit">{@words}</span>
       </span>
       <span :if={@item[:text]} class="q-s"><bdi>{sent(Timeline.first_line(@item.text))}</bdi></span>
       <.tail

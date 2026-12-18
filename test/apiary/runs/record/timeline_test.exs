@@ -376,7 +376,7 @@ defmodule Apiary.Runs.Record.TimelineTest do
                %{id: "a1", type: "Explore", rail: 1, color: :a, started_seq: 2, finished_seq: 5},
                %{id: "a2", rail: 2, color: :b, started_seq: 3, finished_seq: 7},
                %{id: "a3", rail: 1, color: :c, started_seq: 6, finished_seq: 8}
-             ] = index.lanes
+             ] = Enum.map(~w(main a1 a2 a3), &Timeline.lane(index, &1))
 
       assert index.rails == 3
 
@@ -396,6 +396,29 @@ defmodule Apiary.Runs.Record.TimelineTest do
       refute items[4].who
     end
 
+    test "agents are grouped by kind: their type in plain words, numbered by start" do
+      index =
+        index([
+          subagent(1, "started", "w1", "harness:proposal-writer"),
+          subagent(2, "started", "r1", "API_reviewer"),
+          subagent(3, "started", "w2", "other:proposal-writer"),
+          subagent(4, "started", "n1", nil),
+          subagent(5, "started", "w3", "proposal-writer"),
+          tool(6, "started", "t1", %{"agent_id" => "w2", "agent_type" => "other:proposal-writer"})
+        ])
+
+      assert Timeline.kinds(index) == [
+               %{kind: 1, name: "Proposal writer", count: 3, first: "w1"},
+               %{kind: 2, name: "API reviewer", count: 1, first: "r1"},
+               %{kind: 3, name: nil, count: 1, first: "n1"}
+             ]
+
+      assert %{kind: 1, nth: 2} = Timeline.lane(index, "w2")
+      assert %{kind: 1, nth: 3} = Timeline.lane(index, "w3")
+      assert %{kind: 3, nth: 1} = Timeline.lane(index, "n1")
+      assert %{lane: %{id: "w2", kind: 1, nth: 2}} = List.last(index.items)
+    end
+
     test "past four rails an agent sits on the last rail and says who in words" do
       started = for n <- 1..4, do: subagent(n, "started", "a#{n}", "Explore")
 
@@ -405,7 +428,7 @@ defmodule Apiary.Runs.Record.TimelineTest do
         )
 
       assert index.rails == 4
-      assert %{rail: 3, index: 4, id: "a4"} = List.last(index.lanes)
+      assert %{rail: 3, index: 4} = Timeline.lane(index, "a4")
       assert %{who: true, lane: %{rail: 3, overflow: true}} = List.last(index.items)
       assert %{link: nil} = Enum.at(index.items, 3)
     end
@@ -651,8 +674,10 @@ defmodule Apiary.Runs.Record.TimelineTest do
 
       assert index.lane_count == 50_000
       assert index.rails == 4
-      # a dozen lanes in the key; any of them can still be found
-      assert length(index.lanes) == 13
+      # one kind of agent; any lane can still be found
+      assert [%{kind: 1, name: "Explore", count: 50_000, first: "agent-1"}] =
+               Timeline.kinds(index)
+
       assert %{id: "agent-49999", index: 49_999} = Timeline.lane(index, "agent-49999")
       assert Timeline.lane(index, "nobody") == nil
     end

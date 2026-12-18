@@ -2,7 +2,8 @@
 // server once they are on the page, and the keyboard path through them.
 //
 //   data-target="e-18"    the item ?seq= points at: highlighted, scrolled to once
-//   data-isolate="agent"  the lane ?lane= keeps: the others dim and go inert
+//   data-isolate="3"      the agents ?lane= keeps, an item's data-agents: main, or a kind
+//                         of agent; the other items dim and go inert
 //
 // Keys, with focus in the timeline and no field focused:
 //   j / k            next and previous item        Enter / Space   open and close
@@ -120,7 +121,7 @@ export const TimelineKeys = {
   apply() {
     const {target, isolate} = this.el.dataset
     for (const li of this.el.children) {
-      const off = Boolean(isolate) && li.dataset.lane !== isolate
+      const off = Boolean(isolate) && li.dataset.agents !== isolate
       // A forced toggle of a class that is already right makes no record, but
       // `inert = true` is a setAttribute, which makes one every time.
       li.classList.toggle("q-ti-off", off)

@@ -1,5 +1,5 @@
-// The timeline's lane isolation (assets/js/hooks/timeline_keys.js, `apply`): with `?lane=`,
-// the items of the other lanes dim and go inert, and the hook's MutationObserver calls
+// The timeline's isolation (assets/js/hooks/timeline_keys.js, `apply`): with `?lane=`, the
+// items of the other agents dim and go inert, and the hook's MutationObserver calls
 // `apply` again after each patch. A browser records a mutation for every `setAttribute`,
 // also one that writes the value already there, and setting `inert = true` is a
 // `setAttribute`. If `apply` writes `inert` on every call, each call makes the record that
@@ -67,9 +67,9 @@ const classList = li => {
 
 // `inert` reflects the attribute: true is setAttribute("inert", ""), which makes a record
 // every time; false is removeAttribute("inert"), which makes one only when it was there.
-const item = (id, lane) => {
+const item = (id, agents) => {
   let inert = false
-  const li = {id, dataset: {lane}, offsetParent: {}}
+  const li = {id, dataset: {agents}, offsetParent: {}}
   li.classList = classList(li)
   Object.defineProperty(li, "inert", {
     get: () => inert,
@@ -81,8 +81,8 @@ const item = (id, lane) => {
   return li
 }
 
-const timeline = (isolate, lanes) => {
-  const children = lanes.map((lane, i) => item(`e-${i + 2}`, lane))
+const timeline = (isolate, agents) => {
+  const children = agents.map((key, i) => item(`e-${i + 2}`, key))
   return {
     dataset: {isolate},
     children,
@@ -108,23 +108,24 @@ const mount = el => {
   return hook
 }
 
-// A run with two subagents, as the demo's session-with-subagents has.
-const LANES = ["main", "agent-a1", "agent-a1", "main", "agent-a2", "agent-a2", "main"]
+// A run with three subagents of two kinds: each item's data-agents, main or its agent's
+// kind. Kind 1 has two agents, whose items are the second, third and sixth.
+const AGENTS = ["main", "1", "1", "main", "2", "1", "main"]
 
-test("isolating a subagent's lane settles after one round of records", () => {
-  const el = timeline("agent-a1", LANES)
+test("isolating a kind of agent keeps its agents and settles after one round of records", () => {
+  const el = timeline("1", AGENTS)
   mount(el)
   assert.ok(flush() <= 1, "apply() keeps making the records that call it again")
   assert.deepEqual(
     el.children.map(li => li.inert),
-    [true, false, false, true, true, true, true],
+    [true, false, false, true, true, false, true],
   )
   assert.ok(el.children[0].classList.contains("q-ti-off"))
   assert.ok(!el.children[1].classList.contains("q-ti-off"))
 })
 
-test("isolating the main lane settles too", () => {
-  const el = timeline("main", LANES)
+test("isolating the main session settles too", () => {
+  const el = timeline("main", AGENTS)
   mount(el)
   assert.ok(flush() <= 1, "apply() keeps making the records that call it again")
   assert.deepEqual(
@@ -134,7 +135,7 @@ test("isolating the main lane settles too", () => {
 })
 
 test("a second apply with nothing changed makes no record", () => {
-  const el = timeline("agent-a2", LANES)
+  const el = timeline("2", AGENTS)
   const hook = mount(el)
   flush()
   hook.apply()
@@ -142,7 +143,7 @@ test("a second apply with nothing changed makes no record", () => {
 })
 
 test("a patch that puts an item's inert back is undone once, and settles", () => {
-  const el = timeline("agent-a1", LANES)
+  const el = timeline("1", AGENTS)
   mount(el)
   flush()
   // LiveView patches item e-2 and drops what the hook set on it.
@@ -154,8 +155,8 @@ test("a patch that puts an item's inert back is undone once, and settles", () =>
   assert.ok(li.classList.contains("q-ti-off"))
 })
 
-test("leaving the lane wakes every item, and settles", () => {
-  const el = timeline("agent-a1", LANES)
+test("leaving the kind wakes every item, and settles", () => {
+  const el = timeline("1", AGENTS)
   const hook = mount(el)
   flush()
   delete el.dataset.isolate
@@ -163,7 +164,7 @@ test("leaving the lane wakes every item, and settles", () => {
   assert.ok(flush() <= 1)
   assert.deepEqual(
     el.children.map(li => li.inert),
-    LANES.map(() => false),
+    AGENTS.map(() => false),
   )
   assert.ok(el.children.every(li => !li.classList.contains("q-ti-off")))
 })

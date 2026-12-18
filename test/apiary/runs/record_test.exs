@@ -95,7 +95,7 @@ defmodule Apiary.Runs.RecordTest do
                  started_seq: 23,
                  finished_seq: 50
                }
-             ] = index.lanes
+             ] = Enum.map(~w(main agent-demo-a1 agent-demo-a2), &Timeline.lane(index, &1))
 
       assert index.rails == 3
       assert index.background == %{tasks: [], count: 0}

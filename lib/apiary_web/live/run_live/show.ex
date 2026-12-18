@@ -651,7 +651,11 @@ defmodule ApiaryWeb.RunLive.Show do
   ## The tabs
 
   defp timeline_tab(assigns) do
-    assigns = assign(assigns, :lists, list_context(assigns))
+    assigns =
+      assign(assigns,
+        lists: list_context(assigns),
+        isolated: agents_key(Timeline.lane(assigns.index, assigns.lane))
+      )
 
     ~H"""
     <div
@@ -660,32 +664,48 @@ defmodule ApiaryWeb.RunLive.Show do
       data-live={to_string(alive?(@run))}
     >
       <div class="q-tl-bar" role="group" aria-label={gettext("Lanes")}>
-        <.lane
-          :for={lane <- lane_chips(@index, @lane)}
-          lane={lane}
-          pressed={is_nil(@lane) or @lane == lane.id}
-          patch={
-            tab_path(@current_scope, @run, :timeline, lane_query(@timeline_query, @lane, lane.id))
-          }
-        />
-        <span
-          :if={@index.lane_count + 1 > length(@index.lanes)}
-          id="more-lanes"
-          class="text-xs text-faint"
+        <%!-- One choice of the agents to keep: choosing it again keeps them all, as a
+        list's Filter does. A kind goes to its first agent's first step. --%>
+        <.filter_menu
+          id="agents-menu"
+          label={gettext("All agents")}
+          count={if @lane, do: 1, else: 0}
+          start
         >
-          {gettext("and %{number} more",
-            number: Format.number(@index.lane_count + 1 - length(@index.lanes))
-          )}
-        </span>
-        <span
-          :if={length(@index.lanes) > 1}
-          class="tooltip q-tip-wide text-faint"
-          tabindex="0"
-          data-tip={@tips.lane}
-          aria-label={gettext("lane (%{tip})", tip: @tips.lane)}
-        >
-          <.icon name="hero-information-circle-micro" class="size-4" />
-        </span>
+          <.menu_item
+            id="agents-menu-main"
+            patch={
+              tab_path(
+                @current_scope,
+                @run,
+                :timeline,
+                lane_query(@timeline_query, @lane == "main", "main")
+              )
+            }
+            checked={@lane == "main"}
+          >
+            {gettext("Main session")}
+          </.menu_item>
+          <.menu_item
+            :for={kind <- Timeline.kinds(@index)}
+            id={"agents-menu-#{kind.kind}"}
+            patch={
+              tab_path(
+                @current_scope,
+                @run,
+                :timeline,
+                lane_query(@timeline_query, @isolated == agents_key(kind), kind.first)
+              )
+            }
+            checked={@isolated == agents_key(kind)}
+          >
+            <%!-- Not a span: a span in the item's words is its faint hint. --%>
+            <bdi class="flex items-center justify-between gap-4">
+              <.external_text text={agent_name(kind)} />
+              <span class="q-listmenu-n">{Format.number(kind.count)}</span>
+            </bdi>
+          </.menu_item>
+        </.filter_menu>
         <span class="flex-1"></span>
         <.shortcuts />
         <button
@@ -842,7 +862,7 @@ defmodule ApiaryWeb.RunLive.Show do
       started_at={@run.started_at}
       seq_path={&tab_path(@current_scope, @run, :timeline, Map.put(@timeline_query, "seq", &1))}
       target={@owns_target && "e-#{@focused}"}
-      isolate={@lane}
+      isolate={@isolated}
       connections={@cx}
       terminal_path={
         Access.can?(@current_scope, :"run.read_log", @run) &&
@@ -1687,10 +1707,6 @@ defmodule ApiaryWeb.RunLive.Show do
         gettext(
           "Programs on Forager's machine that serve hosts. The gateway hands a request to such a host to its tool when the rules let it through: a tool invocation. One a path rule refused never reaches the tool."
         ),
-      lane:
-        gettext(
-          "One agent's events: the main session, or a subagent from its start to its finish."
-        ),
       unrendered:
         gettext(
           "The run's policy digest matches no version made here: the machine used a policy file on the machine, or the run started with --local."
@@ -2284,8 +2300,9 @@ defmodule ApiaryWeb.RunLive.Show do
   defp put_if(map, _key, false), do: map
   defp put_if(map, key, value), do: Map.put(map, key, value)
 
-  defp lane_query(query, current, lane_id) do
-    if current == lane_id, do: Map.delete(query, "lane"), else: Map.put(query, "lane", lane_id)
+  # The query with `?lane=` on `lane_id`, or without it for the agents already kept.
+  defp lane_query(query, kept?, lane_id) do
+    if kept?, do: Map.delete(query, "lane"), else: Map.put(query, "lane", lane_id)
   end
 
   defp cx_query(query, true), do: Map.delete(query, "cx")
@@ -2368,18 +2385,11 @@ defmodule ApiaryWeb.RunLive.Show do
   defp go_to_lane(socket, nil), do: socket
   defp go_to_lane(socket, seq), do: push_event(socket, "timeline:lane", %{focus: "e-#{seq}"})
 
-  # The chips of the lane key: the first dozen, and the isolated one wherever it is.
-  defp lane_chips(index, isolated) do
-    if is_nil(isolated) or Enum.any?(index.lanes, &(&1.id == isolated)),
-      do: index.lanes,
-      else: index.lanes ++ List.wrap(Timeline.lane(index, isolated))
-  end
-
   ## The window of the timeline
 
   # The stream holds a window of the tab's items (`tab_items/2`): the Timeline's, or the
   # Transcript's on the Terminal tab. It is loaded when the tab opens and when the focused
-  # item, else `around`, is outside it: the first item of a lane a chip isolates. Another
+  # item, else `around`, is outside it: the first item of the lane `?lane=` keeps. Another
   # parameter leaves it alone.
   defp ensure_window(socket, around \\ nil) do
     %{focused: focused, window_loaded: loaded?, tab: tab} = socket.assigns
@@ -2575,7 +2585,21 @@ defmodule ApiaryWeb.RunLive.Show do
         end
     end)
     |> conceal(Access.can?(scope, :"run.read_log", run))
+    |> named(index)
     |> Enum.map(&Map.put(&1, :open, MapSet.member?(opened, &1.seq)))
+  end
+
+  # The items with their agent's name in their lane (`agent_name/2`), which the steps show.
+  defp named(items, index) do
+    kinds = Map.new(Timeline.kinds(index), &{&1.kind, &1})
+
+    Enum.map(items, fn
+      %{lane: %{kind: kind} = lane} = item when is_map_key(kinds, kind) ->
+        %{item | lane: Map.put(lane, :name, agent_name(kinds[kind], lane[:nth]))}
+
+      item ->
+        item
+    end)
   end
 
   # The session's texts are the Terminal's: for a reader who may not read the log, an item
@@ -4557,7 +4581,12 @@ defmodule ApiaryWeb.RunLive.Show do
     # A result is drawn again when the Transcript's choice of texts changes: it shows its
     # text only in a run with neither texts nor turn ends.
     fallback_changed = tab == :terminal and fallback(old_index) != fallback(index)
-    again? = &(fallback_changed and &1.kind == :result)
+    # The first agent of a kind that has a second one now is numbered: "Proposal writer 1".
+    numbered = numbered_kinds(old_index, index)
+
+    again? =
+      &((fallback_changed and &1.kind == :result) or
+          (numbered != [] and &1[:lane][:kind] in numbered))
 
     follow_items(
       socket,
@@ -4565,6 +4594,14 @@ defmodule ApiaryWeb.RunLive.Show do
       tab_items(index, tab, socket.assigns),
       again?
     )
+  end
+
+  # The kinds of agent with one agent in `old` and several in `new`.
+  defp numbered_kinds(%{lane_count: count}, %{lane_count: count}), do: []
+
+  defp numbered_kinds(old, new) do
+    once = for %{count: 1, kind: kind} <- Timeline.kinds(old), into: MapSet.new(), do: kind
+    for %{count: count, kind: kind} <- Timeline.kinds(new), count > 1, kind in once, do: kind
   end
 
   # The tab's items were `old` and are `new`; `again?` picks the items drawn again even
@@ -4713,12 +4750,12 @@ defmodule ApiaryWeb.RunLive.Show do
 
   defp refold(socket, choices, _keep), do: assign(socket, timeline_choices: choices)
 
-  # A `?seq=` that points at an item of a closed subagent, or a `?lane=` that keeps a closed
+  # A `?seq=` that points at an item of a closed subagent, or a `?lane=` set to a closed
   # subagent's lane, opens that subagent on the Timeline. Only a new `?seq=` or `?lane=`
   # does (`opened_for`, what the last address had): a subagent the reader closed stays
   # closed while another parameter changes. With the socket comes the sequence of the
-  # first item of a new `?lane=` without `?seq=` (a lane's chip), which the page goes to,
-  # else nil.
+  # first item of a new `?lane=` without `?seq=` (from the agents menu), which the page
+  # goes to, else nil.
   defp open_for_params(socket) do
     %{index: index, focused: focused, lane: lane, timeline_choices: choices} = socket.assigns
     {was_focused, was_lane} = socket.assigns.opened_for
