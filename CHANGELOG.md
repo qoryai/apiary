@@ -5084,10 +5084,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   changes no row. Rolling back the second adds the column back empty.
 - `dispatch_runs` and `targets` (20261224120400 to 20261224120430): a nullable column
   `dispatch_runs.target_id`, the target a run of the queue runs in, filled in batches of
-  1,000 runs; a `targets` row is added where the run's workspace has none. The key to
-  `targets` is added `NOT VALID` and validated by the migration after the fill. The fill
-  and the concurrent index run without the migration lock. Rolled back, the column goes;
-  the added targets stay.
+  1,000 runs; a `targets` row is added where the run's workspace has none. The foreign
+  key to `targets` is added `NOT VALID` and validated by the migration after the fill.
+  The fill and the concurrent index run without the migration lock. Rolled back, the
+  column goes; the added targets stay.
 - `work_item_targets` (20261224120200): a new table, the targets a confirmation sets on a
   work item, in order, each with why. A take in again that moves the work item to another
   workspace keeps only the first, made there where that workspace has none. It changes no
