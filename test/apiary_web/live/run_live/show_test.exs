@@ -1110,8 +1110,9 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, "ol#timeline[data-isolate='1']")
       assert has_element?(lv, "#agents-menu-1[aria-checked='true']")
       assert has_element?(lv, "#agents-menu-2[aria-checked='false']")
-      assert has_element?(lv, "#agents-menu-button", "All agents")
-      assert has_element?(lv, "#agents-menu-button .q-listmenu-n", "1")
+      # The button reads the kind chosen, with no count.
+      assert said(lv, "#agents-menu-button") == ["Explore"]
+      refute has_element?(lv, "#agents-menu-button .q-listmenu-n")
 
       assert has_element?(
                lv,
@@ -1131,7 +1132,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       lv |> element("#agents-menu-1") |> render_click()
       assert_patch(lv, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}?cx=1")
       refute has_element?(lv, "ol#timeline[data-isolate]")
-      refute has_element?(lv, "#agents-menu-button .q-listmenu-n")
+      assert said(lv, "#agents-menu-button") == ["All agents"]
     end
 
     test "event data is escaped", %{conn: conn, scope: scope} do
@@ -3385,11 +3386,14 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       lv |> element("#agents-menu-main") |> render_click()
       assert_patch(lv, path <> "?lane=main")
       assert_push_event(lv, "timeline:lane", %{focus: "e-10"})
+      assert said(lv, "#agents-menu-button") == ["Main session"]
+      assert has_element?(lv, "#agents-menu-main[aria-checked='true']")
 
       # Chosen again, Main session shows every agent and the page stays where it is.
       lv |> element("#agents-menu-main") |> render_click()
       assert_patch(lv, path)
       refute_push_event(lv, "timeline:lane", _)
+      assert said(lv, "#agents-menu-button") == ["All agents"]
     end
 
     test "with Connections inline, Main session skips the run's grouped connections",
@@ -3480,6 +3484,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert_patch(lv, path <> "?lane=w1")
       assert_push_event(lv, "timeline:lane", %{focus: "e-4"})
       assert has_element?(lv, ~s(ol#timeline[data-isolate="1"]))
+      assert said(lv, "#agents-menu-button") == ["Proposal writer"]
       assert has_element?(lv, ~s(#e-4[data-agents="1"]))
       assert has_element?(lv, ~s(#e-8[data-agents="1"]))
       assert has_element?(lv, ~s(#e-6[data-agents="2"]))

@@ -651,10 +651,15 @@ defmodule ApiaryWeb.RunLive.Show do
   ## The tabs
 
   defp timeline_tab(assigns) do
+    isolated = agents_key(Timeline.lane(assigns.index, assigns.lane))
+    kinds = Timeline.kinds(assigns.index)
+
     assigns =
       assign(assigns,
         lists: list_context(assigns),
-        isolated: agents_key(Timeline.lane(assigns.index, assigns.lane))
+        isolated: isolated,
+        kinds: kinds,
+        agents_label: agents_label(kinds, isolated)
       )
 
     ~H"""
@@ -665,13 +670,9 @@ defmodule ApiaryWeb.RunLive.Show do
     >
       <div class="q-tl-bar" role="group" aria-label={gettext("All agents")}>
         <%!-- One choice of the agents to keep: choosing it again keeps them all, as a
-        list's Filter does. A kind goes to its first agent's first step. --%>
-        <.filter_menu
-          id="agents-menu"
-          label={gettext("All agents")}
-          count={if @lane, do: 1, else: 0}
-          start
-        >
+        list's Filter does. A kind goes to its first agent's first step. The button
+        shows the choice, as a list's Sort does. --%>
+        <.filter_menu id="agents-menu" label={@agents_label} start>
           <.menu_item
             id="agents-menu-main"
             patch={
@@ -687,7 +688,7 @@ defmodule ApiaryWeb.RunLive.Show do
             {gettext("Main session")}
           </.menu_item>
           <.menu_item
-            :for={kind <- Timeline.kinds(@index)}
+            :for={kind <- @kinds}
             id={"agents-menu-#{kind.kind}"}
             patch={
               tab_path(
@@ -2299,6 +2300,16 @@ defmodule ApiaryWeb.RunLive.Show do
   defp put_if(map, _key, nil), do: map
   defp put_if(map, _key, false), do: map
   defp put_if(map, key, value), do: Map.put(map, key, value)
+
+  # What the agents menu's button says: the agents kept, else All agents.
+  defp agents_label(_kinds, "main"), do: gettext("Main session")
+
+  defp agents_label(kinds, isolated) do
+    case Enum.find(kinds, &(agents_key(&1) == isolated)) do
+      nil -> gettext("All agents")
+      kind -> Apiary.ExternalText.sent(agent_name(kind))
+    end
+  end
 
   # The query with `?lane=` on `lane_id`, or without it for the agents already kept.
   defp lane_query(query, kept?, lane_id) do
