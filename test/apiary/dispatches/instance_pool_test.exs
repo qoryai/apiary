@@ -333,10 +333,9 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     # and the plan with the scan reads 20,300 rows over 100 runs. The table's pages
     # include the dead rows of earlier tests, so the plan differed from one CI run to the
     # next, and the test failed in some. The 400 workspaces with no run make the table 14
-    # pages, where the scan costs about 3 times the probe. The plans seen read 2,920 and
-    # 2,921 rows, under the bound of 5,015. The subquery also joins `targets` and
-    # `source_collections` for each run, so each workspace with no run also has a work
-    # item and a target, for the same reason.
+    # pages, where the scan costs about 3 times the probe. The subquery also joins
+    # `targets` and `source_collections` for each run, so each workspace with no run also
+    # has a work item, with its collection, and a target, for the same reason.
     #
     # A Materialize or Memoize node returns the rows of the node under it again from
     # memory, once for each run, and the count leaves those rows out (`rows_read/1`).
@@ -578,8 +577,8 @@ defmodule Apiary.Dispatches.InstancePoolTest do
 
   # The queue of 200 workspaces of the claim's query: a run in each of 199 more
   # workspaces of the organisation of `ctx.a`, with a node pool in every second one, and
-  # 400 workspaces with no run, each with a work item and a target, then the tables
-  # analyzed. The counts of runs, workspaces and harness walks.
+  # 400 workspaces with no run, each with a work item, with its collection, and a target,
+  # then the tables analyzed. The counts of runs, workspaces and harness walks.
   defp queue_of_200!(ctx) do
     organisation = ctx.a.organisation
 
@@ -590,8 +589,9 @@ defmodule Apiary.Dispatches.InstancePoolTest do
       queued!(scope)
     end
 
-    # Workspaces with no run, each with a work item and a target, so a scan of
-    # `workspaces`, `source_collections` or `targets` costs more than a probe.
+    # Workspaces with no run, each with a work item, with its collection, and a target,
+    # so a scan of `workspaces`, `source_collections` or `targets` costs more than a
+    # probe. The targets borrow the adapter of a target of the queued runs.
     adapter_id = Repo.one!(from t in Apiary.Runs.Target, limit: 1, select: t.adapter_id)
 
     for n <- 1..400 do
@@ -634,7 +634,7 @@ defmodule Apiary.Dispatches.InstancePoolTest do
 
   # A node of a plan as EXPLAIN gives it: its type, the rows it returned in one loop, its
   # loops and the nodes under it.
-  defp plan_node(type, rows, loops, plans \\ []) do
+  defp plan_node(type, rows, loops, plans) do
     %{
       "Node Type" => type,
       "Actual Rows" => rows,
