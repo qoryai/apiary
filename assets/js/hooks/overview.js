@@ -109,7 +109,12 @@ export const DaysChart = {
     const width = this.tip.offsetWidth
     const left = Math.min(Math.max(0, at.left - box.left + at.width / 2 - width / 2), box.width - width)
     this.tip.style.left = `${Math.round(left)}px`
-    this.tip.style.top = `${Math.round(at.top - box.top - this.tip.offsetHeight - 6)}px`
+    // The card clips what crosses its edge, so the tooltip starts 4 px inside its top at
+    // most: over the card's band, above the tallest column.
+    const card = this.el.closest(".q-blk")?.getBoundingClientRect()
+    const min = card ? card.top - box.top + 4 : 0
+    const top = Math.max(min, at.top - box.top - this.tip.offsetHeight - 6)
+    this.tip.style.top = `${Math.round(top)}px`
   },
 
   hide(slot) {
