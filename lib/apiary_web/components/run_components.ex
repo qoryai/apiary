@@ -230,6 +230,10 @@ defmodule ApiaryWeb.RunComponents do
   and, for a run lost with its run code never redeemed, "The machine did not start the run
   within 15 minutes of the request."
 
+  A run that failed as its agent ended it with the verdict `escalate`, and that has no
+  reason, reads the first point of that verdict as the agent wrote it, where
+  `Apiary.Runs.Record.fetch_run/2` loaded it (`escalate_point`).
+
   Nil when there is no reason, for `run_closed`, and for a value that is no code.
   """
   @spec reason_words(map()) :: String.t() | nil
@@ -341,6 +345,12 @@ defmodule ApiaryWeb.RunComponents do
   defp given_words(%{reason: reason} = run) when is_binary(reason) do
     if reason =~ @reason_code, do: words_of(Map.get(@earlier_reasons, reason, reason), run)
   end
+
+  # A run that failed as its agent ended it with the verdict `escalate` reads the first
+  # point of that verdict, loaded with the run (`Apiary.Runs.Record`), through the secret
+  # filter and shown as a run's report (`Apiary.ExternalText.line/1`).
+  defp given_words(%{reason: nil, escalate_point: point}) when is_binary(point),
+    do: point |> Apiary.SecretLogFilter.filter_text() |> Apiary.ExternalText.line()
 
   # The lost-run check ended a run for its silence (`silenced_at`): its machine stopped
   # responding, as an exit `session_lost` says it.

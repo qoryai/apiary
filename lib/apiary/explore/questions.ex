@@ -335,6 +335,18 @@ defmodule Apiary.Explore.Questions do
     |> MapSet.new()
   end
 
+  # asking_runs/1 is the numbers of the runs that asked or reopened a question of
+  # `document`, in any state (`asked.run`, `reopened.run`); none for nil.
+  @doc false
+  @spec asking_runs(document | nil) :: MapSet.t(pos_integer)
+  def asking_runs(document) do
+    for question <- all(document),
+        number <- [get_in(question, ["asked", "run"]), reopened_run(question)],
+        is_integer(number),
+        into: MapSet.new(),
+        do: number
+  end
+
   # The `reopened.run` of the last entry of the question's history that has one, nil for
   # none.
   defp reopened_run(question) do

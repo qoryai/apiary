@@ -714,8 +714,9 @@ defmodule ApiaryWeb.InstanceLive.MachineTypes do
             <%= if @saved.files != [] do %>
               {ngettext(
                 "Its key is now %{key}. Fix the file that still uses %{old}.",
-                "Its key is now %{key}. Fix the %{count} files that still use %{old}.",
+                "Its key is now %{key}. Fix the %{number} files that still use %{old}.",
                 length(@saved.files),
+                number: Format.number(length(@saved.files)),
                 key: @saved.to,
                 old: @saved.from
               )}
@@ -776,10 +777,10 @@ defmodule ApiaryWeb.InstanceLive.MachineTypes do
       <ul class="mt-1 grid gap-1">
         <li :for={organisation <- @organisations} class="[overflow-wrap:anywhere]">
           {ngettext(
-            "%{count} file in %{organisation}'s harness",
-            "%{count} files in %{organisation}'s harness",
+            "%{number} file in %{organisation}'s harness",
+            "%{number} files in %{organisation}'s harness",
             organisation.files,
-            count: Format.number(organisation.files),
+            number: Format.number(organisation.files),
             organisation: organisation.name
           )}
         </li>
@@ -798,18 +799,18 @@ defmodule ApiaryWeb.InstanceLive.MachineTypes do
   # where no run waits.
   defp updates_line(%{workspaces: workspaces, templates: templates, waiting: waiting} = warning) do
     waiting_runs =
-      ngettext("%{count} waiting run", "%{count} waiting runs", waiting,
-        count: Format.number(waiting)
+      ngettext("%{number} waiting run", "%{number} waiting runs", waiting,
+        number: Format.number(waiting)
       )
 
     counts = [
       workspaces:
-        ngettext("%{count} workspace", "%{count} workspaces", workspaces,
-          count: Format.number(workspaces)
+        ngettext("%{number} workspace", "%{number} workspaces", workspaces,
+          number: Format.number(workspaces)
         ),
       types:
-        ngettext("%{count} workspace type", "%{count} workspace types", templates,
-          count: Format.number(templates)
+        ngettext("%{number} workspace type", "%{number} workspace types", templates,
+          number: Format.number(templates)
         ),
       waiting: waiting_runs
     ]
@@ -850,7 +851,8 @@ defmodule ApiaryWeb.InstanceLive.MachineTypes do
 
   defp spec_line(type),
     do:
-      ngettext("%{count} vCPU, %{memory}", "%{count} vCPUs, %{memory}", type.vcpus,
+      ngettext("%{number} vCPU, %{memory}", "%{number} vCPUs, %{memory}", type.vcpus,
+        number: Format.number(type.vcpus),
         memory: MachineTypeWords.memory(type.memory_mib)
       )
 
@@ -869,7 +871,7 @@ defmodule ApiaryWeb.InstanceLive.MachineTypes do
       )
 
   defp used_by(count),
-    do: ngettext("%{count} workflow", "%{count} workflows", count, count: Format.number(count))
+    do: ngettext("%{number} workflow", "%{number} workflows", count, number: Format.number(count))
 
   defp pools([]), do: gettext("None")
   defp pools(pools), do: Enum.map_join(pools, ", ", & &1.name)
@@ -920,10 +922,10 @@ defmodule ApiaryWeb.InstanceLive.MachineTypes do
 
   defp workflows_clause(uses) do
     ngettext(
-      "%{count} workflow in %{organisations} uses it",
-      "%{count} workflows in %{organisations} use it",
+      "%{number} workflow in %{organisations} uses it",
+      "%{number} workflows in %{organisations} use it",
       length(uses),
-      count: Format.number(length(uses)),
+      number: Format.number(length(uses)),
       organisations: organisations_words(uses)
     )
   end
@@ -936,10 +938,10 @@ defmodule ApiaryWeb.InstanceLive.MachineTypes do
     workspaces = uses |> Enum.uniq_by(&{&1.organisation_id, &1.place}) |> length()
 
     ngettext(
-      "%{count} workspace in %{organisations} has it as its default machine type",
-      "%{count} workspaces in %{organisations} have it as their default machine type",
+      "%{number} workspace in %{organisations} has it as its default machine type",
+      "%{number} workspaces in %{organisations} have it as their default machine type",
       workspaces,
-      count: Format.number(workspaces),
+      number: Format.number(workspaces),
       organisations: organisations_words(uses)
     )
   end
@@ -947,8 +949,8 @@ defmodule ApiaryWeb.InstanceLive.MachineTypes do
   defp organisations_words(uses) do
     count = uses |> Enum.uniq_by(& &1.organisation_id) |> length()
 
-    ngettext("%{count} organisation", "%{count} organisations", count,
-      count: Format.number(count)
+    ngettext("%{number} organisation", "%{number} organisations", count,
+      number: Format.number(count)
     )
   end
 

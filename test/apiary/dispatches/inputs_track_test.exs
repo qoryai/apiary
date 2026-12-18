@@ -154,6 +154,7 @@ defmodule Apiary.Dispatches.InputsTrackTest do
   test "an Explore run's inputs have no track and fit Explore's input schema", ctx do
     process!(ctx.scope, true)
     taken_in_fixture(ctx.scope)
+    destination_fixture(ctx.scope)
 
     {run, inputs} = claimed!(ctx)
     assert %DispatchRun{stage_id: @explore} = run

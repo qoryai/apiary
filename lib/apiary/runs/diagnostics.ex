@@ -16,8 +16,8 @@ defmodule Apiary.Runs.Diagnostics do
   `queue`, the state and end cause of the run's row in its workspace's queue;
   `dispatches`, the dispatch whose claim registered the run, at most one, with the
   starter's release reason; `preparation`, the run's steps from the machine's start on
-  (`Apiary.Runs.Preparation`), each with its output, and why it stopped; `events`, the
-  run's last events, at most `max_events/0`, with `events_omitted`; `log`, the run's
+  (`Apiary.Runs.Preparation`), each with its whole output, and why it stopped; `events`,
+  the run's last events, at most `max_events/0`, with `events_omitted`; `log`, the run's
   output that belongs to no step, its last `max_log_bytes/0` bytes, with `truncated`;
   `machine_logs`; and `leaked_secrets`, the secrets found in the run's text when it was
   stored, with `leaked_secrets_omitted` (`Apiary.Runs.LeakedSecrets`). A secret of a
@@ -61,9 +61,10 @@ defmodule Apiary.Runs.Diagnostics do
 
   **Its size.** The encoded document is at most `max_bytes/0` bytes. The members other
   than the events are written first. While they are larger than that, the log loses its
-  first part (`truncated` true), then each machine log, then each step's output. The
-  events then take what is left, the latest first, so the oldest are the ones left out,
-  counted in `events_omitted`. Reading the events costs at most what the document can
+  first part (`truncated` true), then each machine log, then each step's output, the
+  first step first, each keeping its last part (`truncated` true). A step's output is
+  whole otherwise. The events then take what is left, the latest first, so the oldest are
+  the ones left out, counted in `events_omitted`. Reading the events costs at most what the document can
   hold: their sizes are read first, and only the events that fit are read whole.
   """
 
@@ -89,8 +90,8 @@ defmodule Apiary.Runs.Diagnostics do
   @event_page 1_000
   # What an event's members other than its data take, at most, encoded, beside its data.
   @event_frame 200
-  # What the document's `events_omitted` and the commas between the events may add to the
-  # size measured without them.
+  # What the document's `events` and `events_omitted` members and the commas between the
+  # events may add to the size measured without them.
   @slack 64
 
   @log_event "dev.qory.run.log"
@@ -190,14 +191,16 @@ defmodule Apiary.Runs.Diagnostics do
         "instance" => instance(),
         "run" => run_member(run, dispatch, reader),
         "dispatches" => if(dispatch, do: [dispatch_member(dispatch)], else: []),
-        "preparation" => preparation(scope, run),
+        "preparation" => preparation(scope, run, max_bytes),
         "leaked_secrets" => Enum.map(leaked, &leaked_member/1),
         "leaked_secrets_omitted" => leaked_omitted
       }
       |> put("queue", queue(run.dispatch_run))
       |> put("log", if(is_nil(run.log_pruned_at), do: log(run)))
       |> put("machine_logs", if(machine_logs?, do: machine_logs(machine_log)))
-      |> fit(max_bytes)
+      # The events and `events_omitted` are added after the fit, in `@slack` and what is
+      # left.
+      |> fit(max_bytes - @slack)
 
     if is_nil(run.events_pruned_at) do
       events(run, base, max_bytes)
@@ -410,26 +413,27 @@ defmodule Apiary.Runs.Diagnostics do
     |> put("release_reason", nonempty(dispatch.release_reason))
   end
 
-  # The preparation (`Apiary.Runs.Preparation`), read under `scope` with the steps'
-  # output. Its `steps` have every step of the run in number order, push steps too.
-  # `session_started_at` is the time of the run's first `dev.qory.session.started`, as
-  # the contract has it, bare or not, and also when that session's wall failed.
-  defp preparation(%Scope{} = scope, %Run{} = run) do
+  # The preparation (`Apiary.Runs.Preparation`), read under `scope`, with each step's
+  # output read here (`step_output/4`). Its `steps` have every step of the run in number
+  # order, push steps too. `session_started_at` is the time of the run's first
+  # `dev.qory.session.started`, as the contract has it, bare or not, and also when that
+  # session's wall failed.
+  defp preparation(%Scope{} = scope, %Run{} = run, max_bytes) do
     preparation =
-      Preparation.read(scope, run, log: true, release_reason: :as_stored, steps: :as_stored)
+      Preparation.read(scope, run, log: false, release_reason: :as_stored, steps: :as_stored)
 
     steps = Enum.sort_by(preparation.steps ++ preparation.after_session, & &1.number)
 
-    %{"steps" => Enum.map(steps, &step_member/1)}
+    %{"steps" => Enum.map(steps, &step_member(&1, step_output(scope, run, &1.number, max_bytes)))}
     |> put("session_started_at", time(Record.session_started_at(scope, run)))
     |> put("stopped", stopped_member(preparation.stopped))
   end
 
-  defp step_member(step) do
+  defp step_member(step, output) do
     %{
       "number" => step.number,
       "state" => step.state,
-      "output" => output_member(step.output)
+      "output" => output
     }
     |> put("name", step_name(step))
     |> put("kind", step.kind && code(step.kind))
@@ -456,8 +460,24 @@ defmodule Apiary.Runs.Diagnostics do
   defp exit_code(code) when code in @int32, do: code
   defp exit_code(_code), do: nil
 
-  defp output_member(%{truncated: truncated} = output),
-    do: %{"text" => text(Preparation.output_text(output)), "truncated" => truncated}
+  # The step's whole output, as the run page shows its lines (`Record.plain_line/1`), joined
+  # by line feeds, without the empty lines at its end; empty once retention deleted the
+  # run's log lines. A step's output larger than the whole document is read from its end,
+  # at most `max_bytes` bytes, without the line the cut fell in: the fit would cut its
+  # start anyway.
+  # shortcut: each step is read up to `max_bytes` before the fit, so a run with many
+  # steps that large holds that many times `max_bytes`; read the steps from the last back
+  # within one budget when a run has them.
+  defp step_output(_scope, %Run{log_pruned_at: %DateTime{}}, _number, _max_bytes),
+    do: %{"text" => "", "truncated" => false}
+
+  defp step_output(scope, run, number, max_bytes) do
+    %{chunks: chunks, total: total} = Record.step_tail(scope, run, number, max_bytes)
+    cut? = total > Enum.sum_by(chunks, &byte_size(&1.bytes))
+    lines = chunks |> Enum.map(& &1.bytes) |> IO.iodata_to_binary() |> Record.plain_lines()
+    lines = if cut? and length(lines) > 1, do: tl(lines), else: lines
+    %{"text" => text(Enum.join(lines, "\n")), "truncated" => cut?}
+  end
 
   defp stopped_member(nil), do: nil
 

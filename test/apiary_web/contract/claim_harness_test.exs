@@ -1585,7 +1585,6 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
 
     test "makes its target where its workspace has none, for the target image's name", ctx do
       collection = collection_fixture(ctx.scope)
-      _run = target_run!(ctx, collection)
 
       Repo.delete_all(
         from t in Apiary.Runs.Target,
@@ -1593,6 +1592,8 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
           where: t.system == ^collection.target_system and t.path == ^collection.target_path
       )
 
+      # The queue makes the target the run runs in (`WorkItemTarget.run_targets/1`).
+      _run = target_run!(ctx, collection)
       documents = ctx |> build_claim() |> documents()
 
       target =

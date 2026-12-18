@@ -299,7 +299,7 @@ defmodule ApiaryWeb.WorkItemLive.LinkedCommentTest do
     {:ok, _going} = Repo.transact(fn -> Stages.queue_fact_run(work_item, start_id("triage")) end)
     assert {:ok, _work_item} = start!(scope, work_item, fact)
     end_runs!(work_item)
-    set!(work_item, stage_state: :escalated)
+    set!(work_item, stage_state: :escalated, stage_entry: 0)
 
     assert line(open(conn, scope, work_item), "#{box(fact)}-line") =~
              ~r/^You asked for a run ?just now\. It starts once Deliver is answered\.$/
@@ -320,7 +320,7 @@ defmodule ApiaryWeb.WorkItemLive.LinkedCommentTest do
 
     refute has_element?(view, "#{box(fact)}-start")
 
-    set!(work_item, stage_state: :escalated)
+    set!(work_item, stage_state: :escalated, stage_entry: 0)
     view = open(conn, scope, work_item)
     refute has_element?(view, "#{box(fact)}-act")
   end

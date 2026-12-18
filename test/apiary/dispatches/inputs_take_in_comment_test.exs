@@ -20,7 +20,8 @@ defmodule Apiary.Dispatches.InputsTakeInCommentTest do
     {:ok, inputs} =
       Inputs.explore(work_item, run, %{
         domain: "software",
-        target: Apiary.WorkItems.WorkItem.target(work_item)
+        target: Apiary.WorkItems.WorkItem.target(work_item),
+        destinations: Apiary.Targets.destinations(work_item.workspace_id)
       })
 
     inputs |> Jason.encode!() |> Jason.decode!()
@@ -29,6 +30,7 @@ defmodule Apiary.Dispatches.InputsTakeInCommentTest do
   test "has the take in's comment, by the member, after the comments before it" do
     %{scope: scope} = sign_up_fixture()
     ticket = backlog_ticket_fixture(scope)
+    destination_fixture(scope)
     earlier = DateTime.add(DateTime.utc_now(:second), -3600, :second)
 
     Repo.insert!(%Comment{

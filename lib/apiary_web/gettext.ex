@@ -21,6 +21,6 @@ defmodule ApiaryWeb.Gettext do
 
   See the [Gettext Docs](https://gettext.hexdocs.pm) for detailed usage.
   """
-  use Gettext.Backend, otp_app: :apiary
+  use Gettext.Backend, otp_app: :apiary, interpolation: ApiaryWeb.Gettext.Interpolation
   use ApiaryWeb.Gettext.Fallback
 end

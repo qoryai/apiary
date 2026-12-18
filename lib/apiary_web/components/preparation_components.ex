@@ -430,6 +430,7 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :run_exited_at, :any, default: nil
   attr :run_refused, :boolean, default: false
   attr :workflows, :map, default: %{}
+  attr :run_path, :string, default: nil, doc: "the run page's path, for a step's Show all"
 
   slot :session
   slot :events
@@ -512,6 +513,7 @@ defmodule ApiaryWeb.PreparationComponents do
                 id={"#{@id}-start-machine-output"}
                 output={@start_output}
                 pruned_at={@preparation.log_pruned_at}
+                all={all_path(@run_path, @machine_step)}
               />
               <%!-- The vendor's type of the machine, for an instance admin alone
               (`Apiary.Runs.Preparation`), labelled as the machine log is. --%>
@@ -536,7 +538,7 @@ defmodule ApiaryWeb.PreparationComponents do
                     @preparation.stopped.step == @machine_step.number
                 }
                 id={"#{@id}-cause"}
-                text={cause_what(@preparation.stopped)}
+                text={stopped_line(@preparation)}
               />
             <% end %>
             <ol :if={node.children != []} class="q-prep-steps">
@@ -549,6 +551,7 @@ defmodule ApiaryWeb.PreparationComponents do
                   session={@session}
                   events={@events}
                   output_lists={@output_lists}
+                  run_path={@run_path}
                 />
               </li>
             </ol>
@@ -586,6 +589,7 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :session, :list, default: [], doc: "the `session` slot of `run_list/1`"
   attr :events, :list, default: [], doc: "the `events` slot of `run_list/1`"
   attr :output_lists, :list, default: [], doc: "as `run_list/1`'s"
+  attr :run_path, :string, default: nil, doc: "as `run_list/1`'s"
 
   # A step inside a step, with no start or duration shown: a step of the run, with its
   # output, its events and its cause line; a step made of steps, as Prepare the session;
@@ -602,12 +606,13 @@ defmodule ApiaryWeb.PreparationComponents do
       open={open?(@step.state)}
       label={step_label(@step)}
       times={false}
+      all={all_path(@run_path, @step)}
     >
       {render_slot(@events, {:step, @step.number})}
       <.cause
         :if={@preparation.stopped && @preparation.stopped.step == @step.number}
         id={"#{@id}-cause"}
-        text={cause_what(@preparation.stopped)}
+        text={stopped_line(@preparation)}
       />
       <.cause :if={@node.cause} id={"#{@id}-#{@node.key}-cause"} text={@node.cause} />
     </.step_row>
@@ -638,6 +643,7 @@ defmodule ApiaryWeb.PreparationComponents do
             alive={@alive}
             events={@events}
             output_lists={@output_lists}
+            run_path={@run_path}
           />
         </li>
       </ol>
@@ -1720,21 +1726,21 @@ defmodule ApiaryWeb.PreparationComponents do
   defp waiting_words({:busy, pool, in_use, limit}),
     do:
       ngettext(
-        "Waiting for a machine: %{pool} runs %{in_use} of its %{count} machine.",
-        "Waiting for a machine: %{pool} runs %{in_use} of its %{count} machines.",
+        "Waiting for a machine: %{pool} runs %{in_use} of its %{number} machine.",
+        "Waiting for a machine: %{pool} runs %{in_use} of its %{number} machines.",
         limit,
         pool: ExternalText.line(pool),
         in_use: Format.number(in_use),
-        count: Format.number(limit)
+        number: Format.number(limit)
       )
 
   defp waiting_words({:behind, n}),
     do:
       ngettext(
-        "Waiting for a machine: %{count} run was queued before this one.",
-        "Waiting for a machine: %{count} runs were queued before this one.",
+        "Waiting for a machine: %{number} run was queued before this one.",
+        "Waiting for a machine: %{number} runs were queued before this one.",
         n,
-        count: Format.number(n)
+        number: Format.number(n)
       )
 
   defp waiting_words({:pool, name}) when is_binary(name),
@@ -2024,6 +2030,15 @@ defmodule ApiaryWeb.PreparationComponents do
   @spec step_label(map) :: String.t() | nil
   defdelegate step_label(step), to: Preparation
 
+  # The cause line of the failed step that stopped the run (`cause_what/1`), then the
+  # reader's action for the run's end code, where it has one (`Apiary.Runs.Preparation`).
+  defp stopped_line(%{stopped: stopped} = preparation) do
+    case Map.get(preparation, :action) do
+      nil -> cause_what(stopped)
+      action -> [cause_what(stopped), " ", action]
+    end
+  end
+
   @doc """
   The first sentence of a preparation's cause line (`stopped`'s `what`) as rich text: the
   command in qory's detail in code font, as `npm ci` in "(postCreateCommand: npm ci)".
@@ -2130,8 +2145,18 @@ defmodule ApiaryWeb.PreparationComponents do
     case machine_step(preparation) do
       %{output: %{lines: step_lines} = output} = step ->
         first = create_line(machine.started, step.started_at)
-        lines = first ++ Enum.map(step_lines, &%{&1 | number: &1.number + length(first)})
-        output |> Map.put(:lines, lines) |> Map.put(:empty, step_lines == [])
+        shift = &Enum.map(&1, fn line -> %{line | number: line.number + length(first)} end)
+
+        # `create machine` heads the start when the end is cut, else the lines.
+        {start, lines} =
+          case Map.get(output, :start, []) do
+            [] -> {[], first ++ shift.(step_lines)}
+            start -> {first ++ shift.(start), shift.(step_lines)}
+          end
+
+        output
+        |> Map.merge(%{start: start, lines: lines})
+        |> Map.put(:empty, step_lines == [])
 
       _none ->
         nil
@@ -2462,6 +2487,7 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :open, :boolean, default: nil, doc: "whether the row is open when it appears"
   attr :label, :string, default: nil, doc: "the row's name in place of the step's"
   attr :times, :boolean, default: true, doc: "whether the row shows its start and duration"
+  attr :all, :string, default: nil, doc: "the path of the step's whole output"
   slot :inner_block, doc: "what follows the step's output"
 
   # A step's row: its name came from the run, unless it has a label, and its output is
@@ -2485,6 +2511,7 @@ defmodule ApiaryWeb.PreparationComponents do
         id={"#{@id}-output"}
         output={@step.output}
         pruned_at={@pruned_at}
+        all={@all}
       />
       {render_slot(@inner_block)}
     </.row>
@@ -2589,14 +2616,35 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :id, :string, required: true
   attr :output, :map, required: true
   attr :pruned_at, :any, default: nil, doc: "when retention deleted the run's log lines"
+  attr :all, :string, default: nil, doc: "the path of the step's whole output"
 
+  # A step's output: its start, the row of the lines between with Show all, and its end
+  # (`t:Apiary.Runs.Preparation.output/0`).
   defp output(assigns) do
-    assigns = assign(assigns, :empty, Map.get(assigns.output, :empty, assigns.output.lines == []))
+    assigns =
+      assign(assigns,
+        empty: Map.get(assigns.output, :empty, assigns.output.lines == []),
+        start: Map.get(assigns.output, :start, []),
+        hidden: Map.get(assigns.output, :hidden, 0)
+      )
 
     ~H"""
     <div id={@id} class="q-well">
-      <p :if={@output.truncated} class="text-xs text-faint">{cut_note(@output)}</p>
-      <.log_lines :if={@output.lines != []} id={"#{@id}-lines"} lines={@output.lines} />
+      <.log_lines
+        :if={@output.lines != []}
+        id={"#{@id}-lines"}
+        start={@start}
+        lines={@output.lines}
+      >
+        <%!-- ngettext sets `count` to the bare number: `number` has its separators. --%>
+        <:gap :if={@hidden > 0}>
+          {ngettext("1 line hidden", "%{number} lines hidden", @hidden,
+            number: Format.number(@hidden)
+          )}
+          <span :if={@all} aria-hidden="true">·</span>
+          <a :if={@all} href={@all} target="_blank" rel="noopener">{gettext("Show all")}</a>
+        </:gap>
+      </.log_lines>
       <p :if={@empty and is_nil(@pruned_at)} class="text-sm text-faint">
         {gettext("No output.")}
       </p>
@@ -2610,17 +2658,12 @@ defmodule ApiaryWeb.PreparationComponents do
     """
   end
 
-  # The note over a cut output (`t:Apiary.Runs.Preparation.output/0`). A cut of lines
-  # leaves exactly `Apiary.Runs.Preparation.output_lines/0` lines of the step, so the
-  # sentence has no singular. Under Start machine, `create machine` is no line of the
-  # step.
-  defp cut_note(%{lines_cut: true}),
-    do:
-      gettext("The output is cut: these are its last %{lines} lines.",
-        lines: Format.number(Apiary.Runs.Preparation.output_lines())
-      )
+  # The path of the whole output of `step`, plain text in a new tab; none without the
+  # run page's path or a step.
+  defp all_path(run_path, %{number: number}) when is_binary(run_path),
+    do: "#{run_path}/steps/#{number}/output"
 
-  defp cut_note(_output), do: gettext("The output is cut: this is its last 64 KiB.")
+  defp all_path(_run_path, _step), do: nil
 
   attr :id, :string, required: true
   attr :log, :any, required: true
@@ -2694,25 +2737,38 @@ defmodule ApiaryWeb.PreparationComponents do
 
   attr :id, :string, required: true
   attr :lines, :list, required: true, doc: "`%{number, at, text}` each; `at` may be nil"
+  attr :start, :list, default: [], doc: "lines before the gap, as `lines`"
+  slot :gap, doc: "the row between `start` and `lines`"
 
   # A log, each line with its number and its time. A log whose lines have no time, as a
   # machine log's, has no time column; a line with no time in a log with times has an
   # empty cell. The text came from the run or the machine and is untrusted. Each line is
   # keyed by its number, so a live step sends only the lines that changed.
   defp log_lines(assigns) do
-    assigns = assign(assigns, :timed, Enum.any?(assigns.lines, & &1.at))
+    assigns = assign(assigns, :timed, Enum.any?(assigns.start ++ assigns.lines, & &1.at))
 
     ~H"""
     <div id={@id} class={["q-log", @timed && "q-log-timed"]}>
-      <div :for={line <- @lines} :key={line.number} class="q-log-ln">
-        <span class="q-log-n">{line.number}</span>
-        <span :if={@timed} class="q-log-t">
-          <time :if={line.at} datetime={DateTime.to_iso8601(line.at)}>
-            {Format.time(line.at, tenths: true)}
-          </time>
-        </span>
-        <span class="q-log-x">{ExternalText.lines(line.text)}</span>
-      </div>
+      <.log_line :for={line <- @start} :key={line.number} line={line} timed={@timed} />
+      <p :for={gap <- @gap} class="q-log-gap">{render_slot(gap)}</p>
+      <.log_line :for={line <- @lines} :key={line.number} line={line} timed={@timed} />
+    </div>
+    """
+  end
+
+  attr :line, :map, required: true
+  attr :timed, :boolean, required: true
+
+  defp log_line(assigns) do
+    ~H"""
+    <div class="q-log-ln">
+      <span class="q-log-n">{@line.number}</span>
+      <span :if={@timed} class="q-log-t">
+        <time :if={@line.at} datetime={DateTime.to_iso8601(@line.at)}>
+          {Format.time(@line.at, tenths: true)}
+        </time>
+      </span>
+      <span class="q-log-x">{ExternalText.lines(@line.text)}</span>
     </div>
     """
   end

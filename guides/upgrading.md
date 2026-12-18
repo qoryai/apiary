@@ -12,8 +12,9 @@ goes wrong.
    non-zero, the migrations before it applied and the failed one rolled back.
 2. Two instances starting at once do not race: Ecto's migrator takes a lock on
    `schema_migrations`, so the second waits and then finds nothing to do. A migration that
-   builds an index concurrently runs without that lock; the changelog says so where it
-   applies, and two instances must not boot such a migration at the same moment.
+   builds an index concurrently or fills a large table in batches runs without that lock;
+   the changelog says so where it applies, and two instances must not boot such a
+   migration at the same moment.
 3. Once the migrations have run, the release adopts the organisations of an instance
    upgraded from a release without operators, in one transaction that is safe to run
    again ([Instance admins](admin.md#an-instance-upgraded-from-a-release-without-operators)).
@@ -99,7 +100,7 @@ possible:
   reverts every migration from `<version>` on, that version included: give the first
   migration the previous release does not have. The 19 migrations `20260927100100` to
   `20261025170000` are the exception: their versions are older than most other
-  migrations, so a rollback to `20260927100100` reverts 262 of the 276 migrations. Go back
+  migrations, so a rollback to `20260927100100` reverts 453 of the 467 migrations. Go back
   from the release that adds them by image only, and leave their tables in place.
 - **The keys of the organisation and the workspace come first.** Every table carries
   `organisation_id`, and every table that belongs to a workspace carries `workspace_id`
@@ -169,7 +170,7 @@ docker compose run --rm apiary bin/apiary eval "Apiary.Release.rollback(Apiary.R
 
 Go back from the release that adds the 19 migrations `20260927100100` to
 `20261025170000` by image only, with their tables left in place: a rollback to
-`20260927100100` reverts 262 of the 276 migrations.
+`20260927100100` reverts 453 of the 467 migrations.
 
 A rollback does not bring back rows that [retention](retention.md) pruned in the meantime,
 and nothing but a backup does.

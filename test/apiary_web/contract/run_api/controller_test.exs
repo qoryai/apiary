@@ -494,6 +494,93 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert Enum.map(marked.values, &elem(&1, 0)) == ~w(type required version from)
     end
 
+    test "gives, of a delivered type, the version named for the run's target", ctx do
+      build = "st_6ns22c4pav"
+      people = %{"inputs" => [], "sequence" => [], "outputs" => []}
+      gate = %{"kind" => "person", "approvers" => "members"}
+
+      stages = [
+        Map.merge(people, %{"id" => @explore, "name" => "Explore", "gate" => gate}),
+        Map.merge(people, %{
+          "id" => build,
+          "name" => "Build",
+          "gate" => gate,
+          "outputs" => [%{"type" => "screenshot", "required" => false}]
+        })
+      ]
+
+      document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+
+      # The run's process version delivers screenshot.
+      template = %{
+        "commit" => String.duplicate("a", 40),
+        "artifact_types" => [
+          %{
+            "name" => "screenshot",
+            "base_view" => "structured",
+            "deliver" => %{"send" => "end_of_run"}
+          }
+        ]
+      }
+
+      {1, _rows} =
+        Repo.update_all(from(v in Apiary.Processes.Version, where: v.id == ^version.id),
+          set: [template: template]
+        )
+
+      on_version!(ctx, version)
+
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+        stage_id: build,
+        stage_state: :running,
+        stage_round: 1,
+        stage_entry: 0,
+        stage_workflow: "",
+        stage_entered_at: DateTime.utc_now()
+      )
+
+      # The run runs in the backend; the frontend's version is the newer.
+      [frontend, backend] =
+        for {ref, minutes} <- [{"R_frontend", 0}, {"R_backend", -5}] do
+          artifact =
+            Apiary.DeliveryFixtures.artifact_fixture(
+              ctx.work_item,
+              "screenshot",
+              Apiary.Artifacts.Delivery.name(ref)
+            )
+
+          Apiary.DeliveryFixtures.version_fixture(artifact, 1,
+            writer: :run,
+            run_id: ctx.dispatch_run.id,
+            stage_id: build,
+            inserted_at: DateTime.add(DateTime.utc_now(), minutes, :minute)
+          )
+        end
+
+      target =
+        Apiary.Runs.Target.id_of(ctx.work_item.organisation_id, ctx.work_item.workspace_id, %{
+          adapter_id: ctx.work_item.adapter_id,
+          collection_external_ref: "R_backend",
+          system: "forge.example.com",
+          path: "acme/backend"
+        })
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [target_id: target]
+        )
+
+      assert [%{"type" => "screenshot", "version" => %{"id" => id}}] =
+               json_response(read(ctx, "/work-item"), 200)["outputs"]
+
+      assert id == backend.public_id
+      refute id == frontend.public_id
+
+      # qory's name: t- and the first 32 hexadecimal digits of the collection's SHA-256.
+      assert Apiary.Artifacts.Delivery.name("R_backend") == "t-4ea0c07b4859b974809e4984cfa43f3c"
+    end
+
     test "lists, after a return, Verify's newest verdict and verification, marked from return",
          ctx do
       build = "st_6ns22c4pav"
@@ -2811,8 +2898,33 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       sources = {"sources.json", "application/json", ~s({"sources": []})}
       svg = {"checkout.svg", "image/svg+xml", @svg}
       png = {"cart.png", "image/png", @png}
+      # The run's explore inputs list one destination, the target of one_id.
+      destination = Apiary.WorkItemsFixtures.destination_fixture(ctx.scope).public_id
 
-      conn = write(ctx, "/artifacts", push_body("proposal", [md, svg, png, sources]))
+      documents =
+        Repo.one!(from r in Apiary.Runs.Run, where: r.id == ^ctx.run.id, select: r.run_documents)
+
+      documents =
+        put_in(
+          (documents && Jason.decode!(documents)) || %{},
+          [Access.key("inputs", %{}), "destinations"],
+          [%{"id" => destination}]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^ctx.run.id),
+          set: [run_documents: Jason.encode!(documents)]
+        )
+
+      one_id = ~s({"targets": [{"id": "#{destination}", "why": "The checkout."}]})
+      none = ~s({"targets": [{"id": "tg_0123456789abcdef", "why": "The checkout."}]})
+
+      two_ids =
+        ~s({"targets": [{"id": "tg_0123456789abcdef", "why": "a"}, {"id": "tg_0123456789abcdef", "why": "b"}]})
+
+      targets = {"targets.json", "application/json", one_id}
+
+      conn = write(ctx, "/artifacts", push_body("proposal", [md, svg, png, sources, targets]))
       assert %{"artifact" => %{"type" => "proposal"}} = json_response(conn, 201)
 
       unsafe = ~s(<svg xmlns="http://www.w3.org/2000/svg"><a href="https://example.com/"/></svg>)
@@ -2825,7 +2937,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       cases = [
         {[md, {"notes.txt", "text/plain", "Gift cards."}], ["files[1]"],
          "Fix notes.txt to match the format of proposal: a proposal is one Markdown file " <>
-           "(.md) with PNG, JPEG, GIF, WebP or SVG images and an optional sources.json."},
+           "(.md) with PNG, JPEG, GIF, WebP or SVG images and an optional sources.json and targets.json."},
         {[md, {"cart.png", "image/gif", "GIF89a" <> <<1>>}], ["files[1]"],
          "Replace cart.png with an image of the type its name ends in."},
         {[md, {"checkout.svg", "image/svg+xml", @png}], ["files[1]"],
@@ -2872,7 +2984,20 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
         {[md, {"sources.json", "application/json", ~s({"sources": [], "sources": []})}],
          ["files[1]"],
          "Fix sources.json to match the format of proposal sources: " <>
-           "at #, the object has the key sources twice."}
+           "at #, the object has the key sources twice."},
+        {[md, {"targets.json", "application/json", "{"}], ["files[1]"],
+         "Make targets.json valid JSON. The file does not parse as JSON."},
+        {[md, {"targets.json", "application/json", String.duplicate(" ", 1_048_577)}],
+         ["files[1]"], "Shrink targets.json to at most 1048576 bytes."},
+        {[md, {"targets.json", "application/json", ~s({"targets": []})}], ["files[1]"],
+         "Fix targets.json to match the format of proposal targets: " <>
+           "at #/targets, value should have at least 1 items, got 0."},
+        {[md, {"targets.json", "application/json", two_ids}], ["files[1]"],
+         "Fix targets.json to match the format of proposal targets: " <>
+           "at #/targets/1/id, give target 2 an id that no earlier target has: tg_0123456789abcdef is taken."},
+        {[md, {"targets.json", "application/json", none}], ["files[1]"],
+         "Fix targets.json to match the format of proposal targets: " <>
+           "at #/targets/0/id, give target 1 the id of a destination of the run: tg_0123456789abcdef is none."}
       ]
 
       for {files, names, message} <- cases do
@@ -4131,9 +4256,14 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert Jason.decode!(content) == %{"verdict" => "escalate", "points" => points}
     end
 
-    test "a verdict that is not one of the three, or a member it does not define, is 400", ctx do
+    test "a verdict of a kind that breaks the format, or a member it does not define, is 400",
+         ctx do
       for {body, member} <- [
-            {%{"verdict" => "approved"}, "verdict"},
+            {%{"verdict" => "Approved"}, "verdict"},
+            {%{"verdict" => "1-approved"}, "verdict"},
+            {%{"verdict" => "approve_with_conditions"}, "verdict"},
+            {%{"verdict" => String.duplicate("a", 65)}, "verdict"},
+            {%{"verdict" => 1}, "verdict"},
             {%{}, "verdict"},
             {%{"verdict" => "passed", "gaps" => "No test."}, "gaps"},
             {%{"verdict" => "passed", "type" => "verdict"}, "type"}
@@ -4143,6 +4273,27 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       end
 
       assert RunApiStubs.pushed() == []
+    end
+
+    test "a verdict of a kind or with a point action that a later format adds is stored", ctx do
+      points = [
+        %{
+          "text" => "The email shows the old total.",
+          "action" => "run_again",
+          "fix" => "Fix it."
+        },
+        %{"text" => "Ask the owner.", "action" => "ask_owner"}
+      ]
+
+      for body <- [
+            %{"verdict" => "approve-with-conditions", "points" => points},
+            %{"verdict" => String.duplicate("a", 64)},
+            %{"verdict" => "escalate", "points" => points}
+          ] do
+        assert write(ctx, "/verdict", body).status == 201, inspect(body)
+        assert %{files: [%{content: content}]} = List.last(RunApiStubs.pushed())
+        assert Jason.decode!(content) == body
+      end
     end
 
     test "a changes-requested verdict with run_again points is stored with them", ctx do
@@ -4174,6 +4325,10 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       for body <- [
             %{"verdict" => "escalate", "points" => [go_back]},
+            %{
+              "verdict" => "escalate",
+              "points" => [%{"text" => "Ask the owner.", "action" => "ask_owner"}, go_back]
+            },
             %{"verdict" => "passed", "points" => [go_back]},
             %{"verdict" => "changes-requested", "points" => [Map.put(go_back, "question", "q1")]}
           ] do
@@ -4214,11 +4369,11 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert Jason.decode!(content) == %{"verdict" => "passed"}
     end
 
-    test "a pushed verdict artifact whose value is not one of the three is 422, as Apiary.Artifacts refuses it",
+    test "a pushed verdict artifact whose kind breaks the format is 422, as Apiary.Artifacts refuses it",
          ctx do
       body =
         push_body("verdict", [
-          {"verdict.json", "application/json", ~s({"verdict":"approved"})}
+          {"verdict.json", "application/json", ~s({"verdict":"Approved"})}
         ])
 
       conn = write(ctx, "/artifacts", body)
@@ -4228,8 +4383,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                "names" => ["files[0]"],
                "message" =>
                  "Fix verdict.json to match the format of verdict: at #/verdict, " <>
-                   ~s(value must be one of the enum values: "passed", "changes-requested" or ) <>
-                   ~s("escalate".)
+                   "value does not conform to pattern /^[a-z][a-z0-9-]*\\z/."
              }
 
       assert RunApiStubs.pushed() == []

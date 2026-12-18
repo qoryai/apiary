@@ -7,7 +7,7 @@ defmodule Apiary.Artifacts.VerdictSchemaTest do
   alias Apiary.Kinds.Bounds
 
   @path Path.expand("../../../priv/schemas/artifacts/verdict.schema.json", __DIR__)
-  @sha256 "2a7e6c63b931196c4932d4c6fd9f40034efcc3f2c679fa6275cbd2aa99cabe8c"
+  @sha256 "a65314d8be00180d5d5ca77f40d190fa433248e8fcd2d3be1ae15adc1f0456dc"
 
   test "is the bytes of the verdict schema the hash pins" do
     bytes = File.read!(@path)
@@ -68,8 +68,31 @@ defmodule Apiary.Artifacts.VerdictSchemaTest do
       assert valid?(with_points("escalate", [answer, run_again]))
       assert valid?(with_points("changes-requested", [run_again]))
       refute valid?(with_points("changes-requested", [answer]))
-      refute valid?(with_points("escalate", [%{"text" => "x", "action" => "retry"}]))
       refute valid?(with_points("changes-requested", [%{"text" => "x", "action" => "retry"}]))
+    end
+  end
+
+  describe "a kind or an action that a later format adds" do
+    test "is valid in the form of the format, up to 64 characters" do
+      retry = %{"text" => "A test fails.", "action" => "retry_later"}
+      assert valid?(with_points("escalate", [retry]))
+      assert valid?(with_points("approve-with-conditions", [retry]))
+      assert valid?(%{"verdict" => String.duplicate("a", 64)})
+      assert valid?(with_points("escalate", [%{retry | "action" => String.duplicate("a", 64)}]))
+
+      for kind <- ["Approved", "1-approved", "approve_with", "", String.duplicate("a", 65)] do
+        refute valid?(%{"verdict" => kind}), inspect(kind)
+      end
+
+      for action <- ["Retry", "retry-later", "", String.duplicate("a", 65)] do
+        refute valid?(with_points("escalate", [%{retry | "action" => action}])), inspect(action)
+      end
+    end
+
+    test "with escalate, refuses go_back alone" do
+      go_back = %{"text" => "Criterion 2 cannot be met as worded.", "action" => "go_back"}
+      refute valid?(with_points("escalate", [go_back]))
+      assert valid?(with_points("approve-with-conditions", [go_back]))
     end
   end
 

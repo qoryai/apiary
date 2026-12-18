@@ -117,22 +117,22 @@ defmodule Apiary.Integrations.ApplyTemplatesTest do
         ])
       ]
 
-      assert {:ok, [first, _second]} = ApplyTemplates.fill(items, "Team/App%20One")
+      assert {:ok, [first, _second]} = ApplyTemplates.fill(items, "Team/App-One")
       assert Enum.map(first.values, &elem(&1, 0)) == ~w(hosts scheme username paths)
 
-      assert filled(items, "Team/App%20One") == [
+      assert filled(items, "Team/App-One") == [
                %{
                  "hosts" => ["git.example.com"],
                  "scheme" => "basic",
                  "username" => "token-user",
-                 "paths" => ["/Team/App%20One.git/*", "/Team/App%20One/*"]
+                 "paths" => ["/Team/App-One.git/*", "/Team/App-One/*"]
                },
                %{
                  "hosts" => ["api.git.example.com"],
                  "scheme" => "bearer",
                  "paths" => [
-                   "/repos/Team/App%20One",
-                   "/repos/Team/App%20One/*",
+                   "/repos/Team/App-One",
+                   "/repos/Team/App-One/*",
                    "/user"
                  ]
                }
@@ -184,6 +184,41 @@ defmodule Apiary.Integrations.ApplyTemplatesTest do
              ]
     end
 
+    test "refuses a target path with a backslash, %, a . segment, a first or final /, or a ; or .; segment" do
+      items = [item(["/{target.path}/*"])]
+
+      for path <- ["a\\b", "a%2Fb", "%", "a/./b", ".", "/a", "a/", "a/;x", ";x", "a/.;x", ".;x"] do
+        assert ApplyTemplates.fill(items, path) == {:error, :path_refused}, inspect(path)
+        refute ApplyTemplates.target_path?(path), inspect(path)
+      end
+
+      assert ApplyTemplates.refused_in("a\\b") == {:character, "\\"}
+      assert ApplyTemplates.refused_in("a%2Fb") == {:character, "%"}
+      assert ApplyTemplates.refused_in("a/b%") == {:character, "%"}
+
+      for {path, form} <- [
+            {"a/./b", :dot_segment},
+            {".", :dot_segment},
+            {"/a", :edge_slash},
+            {"a/", :edge_slash},
+            {"/a/./b", :edge_slash},
+            {"a/;x", :semicolon_segment},
+            {";x", :semicolon_segment},
+            {"a/.;x", :semicolon_segment},
+            {".;x", :semicolon_segment}
+          ] do
+        assert ApplyTemplates.refused_in(path) == {:form, form}, inspect(path)
+      end
+
+      for path <- ["owner/.github", "owner/my.repo", "a.b/c.d", "a;b", "a/b;c"] do
+        assert ApplyTemplates.refused_in(path) == nil, inspect(path)
+      end
+
+      for path <- ["owner/.github", "owner/my.repo", "a.b/c.d", "a;b", "a/b;c"] do
+        assert ApplyTemplates.target_path?(path), inspect(path)
+      end
+    end
+
     test "refuses a target path with .., //, *, ?, #, { or } or a space character, before filling" do
       items = [item(["/{target.path}/*"])]
 
@@ -201,7 +236,7 @@ defmodule Apiary.Integrations.ApplyTemplatesTest do
       assert ApplyTemplates.refused_in("acme/}") == {:character, "}"}
       assert ApplyTemplates.refused_in("acme/{}") == {:character, "{"}
 
-      for path <- ["a.b", "a/.b", "a./b", "/a", "a/", "Ä/ö", "a%2F.b"] do
+      for path <- ["a.b", "a/.b", "a./b", "Ä/ö", "a;b"] do
         assert {:ok, _items} = ApplyTemplates.fill(items, path), inspect(path)
       end
     end

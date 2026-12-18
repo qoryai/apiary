@@ -750,7 +750,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(
                view,
                "#work-item-stage-escalation-move-#{@build}",
-               "Build, from the start"
+               "Build, from its first step"
              )
 
       assert has_element?(view, "##{id}-hint", @hint)
@@ -1791,7 +1791,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, "#work-item-stage-escalation-note")
       refute has_element?(view, "#work-item-stage-escalation-criteria")
       refute render(view) =~ "The agent reads your note the next time it works on this work item."
-      assert has_element?(view, "#work-item-stage-escalation-another", "Run Build again")
+      assert has_element?(view, "#work-item-stage-escalation-another", "plan-the-build again")
 
       # A paused stage keeps Run another round plain, and its card has no next step.
       assert filled(view) == []
@@ -1934,6 +1934,8 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       work_item =
         end_run(work_item, fn run, _registered ->
+          blocking_finding!(run, "The ticket names two prices")
+
           json!(run, "verdict", %{
             "verdict" => "changes-requested",
             "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
@@ -2172,7 +2174,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       refute has_element?(view, "#work-item-needs-points")
       refute has_element?(view, "#work-item-stage-escalation-note")
-      assert has_element?(view, "#work-item-stage-escalation-another", "Run Explore again")
+      assert has_element?(view, "#work-item-stage-escalation-another", "Analyze request again")
       assert has_element?(view, "#work-item-head-stage-status", "Explore · Paused")
 
       # Explore's run row reads stopped, as a later stage's.

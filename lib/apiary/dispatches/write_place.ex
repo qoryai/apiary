@@ -28,7 +28,7 @@ defmodule Apiary.Dispatches.WritePlace do
   alias Apiary.Lingo.Domain
   alias Apiary.Organisations.Workspace
   alias Apiary.Repo
-  alias Apiary.Runs.RunCredentials
+  alias Apiary.Runs.{RunCredentials, Target}
   alias Apiary.Stages
   alias Apiary.WorkItems.WorkItem
 
@@ -52,7 +52,7 @@ defmodule Apiary.Dispatches.WritePlace do
 
   @doc """
   The places the run of the queue locks: none for a run that reads, or that has no work
-  item; else its work item's work place (`work_place/1`), the `write_path` of each change
+  item; else its work place in the target it runs in (`work_place/2`), the `write_path` of each change
   request it may write (`Apiary.Dispatches.WritableChanges.sources/1`) and the place of
   each work item it groups (`Apiary.Dispatches.WritableChanges.grouped/1`), each once. A run
   whose harness walk has not resolved counts as one that writes.
@@ -72,7 +72,7 @@ defmodule Apiary.Dispatches.WritePlace do
   end
 
   defp places(%DispatchRun{work_item_id: work_item_id} = run) do
-    work = WorkItem |> Repo.get(work_item_id) |> work_place()
+    work = WorkItem |> Repo.get(work_item_id) |> work_place(Target.dispatched(run.id))
 
     ids = for {_why, id} <- WritableChanges.sources(run), do: id
 
@@ -98,18 +98,31 @@ defmodule Apiary.Dispatches.WritePlace do
   end
 
   @doc """
-  The work place of the work item: its target's collection, and the `ref` its workspace
-  type makes from its id. Nil for a work item with no target or no public id, which has
-  none.
+  The work places of the work item, one in each of its targets, in order
+  (`Apiary.WorkItems.WorkItemTarget`); else its one work place in its target
+  (`WorkItem.target/1`); `[]` for none. Each stage run after Explore writes the place in
+  its target.
   """
-  @spec work_place(WorkItem.t() | nil) :: place | nil
-  def work_place(%WorkItem{public_id: id, target_collection_external_ref: collection} = item)
+  @spec work_places(WorkItem.t()) :: [place]
+  def work_places(%WorkItem{} = item) do
+    for target <- Apiary.WorkItems.WorkItemTarget.targets(item),
+        place = work_place(item, target),
+        do: place
+  end
+
+  @doc """
+  The work place of the work item in `target`, the target a run of it runs in: the
+  target's collection, and the `ref` its workspace type makes from the work item's id.
+  Nil for no target, and for a work item with no public id, which has none.
+  """
+  @spec work_place(WorkItem.t() | nil, Apiary.Lingo.Domain.target() | nil) :: place | nil
+  def work_place(%WorkItem{public_id: id} = item, %{collection_external_ref: collection})
       when is_binary(id) and is_binary(collection) do
     workspace = Repo.get(Workspace, item.workspace_id)
     %{collection: collection, path: Domain.write_place(workspace, id, collection).ref}
   end
 
-  def work_place(_work_item), do: nil
+  def work_place(_work_item, _target), do: nil
 
   @doc """
   Takes the places of the run of the queue for the claim's transaction (`of_run/1`):

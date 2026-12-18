@@ -8,7 +8,9 @@ defmodule Apiary.Facts.Reader do
   #     (`owned/1`): an open record of an open change request that a run opened (`origin`
   #     `run`), or that the work item was taken in from. A `cleared` record is not open,
   #     and the records of an accepted or closed change request are not listed. A record
-  #     about the work item alone, or about a place, is not listed either. For a run that
+  #     about the work item alone, or about a place, is not listed either. For a run with
+  #     a target, only the records of the change requests whose runs run in that target
+  #     (`Apiary.Stages.change_request_target/2`). For a run that
   #     a member named a change request for (`dispatch_runs.named_change_request_id`), the
   #     open records of that change request too, while it is open: inside that run alone.
   #     Outside that run, the records of a change request that a work item only links
@@ -76,14 +78,14 @@ defmodule Apiary.Facts.Reader do
 
   @doc """
   The open facts of `work_item` that are stored outside a run: the adapter's open records
-  on its open change requests, and on the change request that `opts[:run]` names (none
-  when left out), oldest first, then the members' starts, oldest first, then the member's
+  on its open change requests, those in the target of `opts[:run]` alone where it has
+  one, and on the change request that `opts[:run]` names (none when left out), oldest
+  first, then the members' starts, oldest first, then the member's
   feedback when `opts[:feedback]` is true (false when left out).
   """
   @spec open(WorkItem.t(), run: DispatchRun.t() | nil, feedback: boolean) :: [fact]
   def open(%WorkItem{} = work_item, opts \\ []) do
-    owned = from c in owned(work_item), select: c.id
-    mine = dynamic([f], f.change_request_id in subquery(owned))
+    mine = in_target(work_item, opts[:run])
 
     of =
       case opts[:run] do
@@ -115,6 +117,22 @@ defmodule Apiary.Facts.Reader do
     mine = dynamic([c], c.work_item_id == ^id and c.origin == :run)
     mine = if source, do: dynamic([c], ^mine or c.id == ^source), else: mine
     from c in ChangeRequest, where: ^mine, where: c.state == :open
+  end
+
+  # The records of the work item's change requests (`owned/1`) whose runs run in the
+  # target of `run`; of all of them for a run with no target, and for no run.
+  defp in_target(work_item, %DispatchRun{target_id: target_id}) when is_binary(target_id) do
+    ids =
+      for id <- Repo.all(from c in owned(work_item), select: c.id),
+          Apiary.Stages.change_request_target(work_item, id) == target_id,
+          do: id
+
+    dynamic([f], f.change_request_id in ^ids)
+  end
+
+  defp in_target(work_item, _run) do
+    owned = from c in owned(work_item), select: c.id
+    dynamic([f], f.change_request_id in subquery(owned))
   end
 
   # The open change request `id` that a run of `work_item` names, which no run opened, of

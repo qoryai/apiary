@@ -12,7 +12,9 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   #   `files` may be absent, null or empty, which reads as no files; files sent with it are
   #   read as without it, and the caller refuses them.
   # - `verdict/1`: `{"verdict", "points"?, "track"?, "stage"?}`, at most
-  #   `max_bytes(:verdict)` bytes. The points, the track and the stage pass as they are:
+  #   `max_bytes(:verdict)` bytes. `verdict` is a kind of the verdict format: a lower-case
+  #   letter, then lower-case letters, digits and `-`, up to 64 characters, so a kind that a
+  #   later format adds passes. The points, the track and the stage pass as they are:
   #   the schema of the type `verdict` checks them
   #   (`priv/schemas/artifacts/verdict.schema.json`), and `Apiary.Artifacts.push/5` checks
   #   who may send a stage.
@@ -86,7 +88,8 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   @max_note 4000
   @max_files 100
 
-  @verdicts ["passed", "changes-requested", "escalate"]
+  # A kind of the verdict format, as `verdict.schema.json` has it.
+  @verdict_kind ~r/\A[a-z][a-z0-9-]{0,63}\z/
 
   @spec max_bytes(:push | :verdict | :pushed_commits | :next_session) :: pos_integer
   def max_bytes(:push), do: @push_max_bytes
@@ -97,9 +100,6 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   @doc "The most repositories one report of pushed commits has."
   @spec max_repositories() :: pos_integer
   def max_repositories, do: @max_repositories
-
-  @spec verdicts() :: [String.t()]
-  def verdicts, do: @verdicts
 
   @spec push(binary) ::
           {:ok,
@@ -149,7 +149,7 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   def verdict(raw_body) do
     with {:ok, body} <- object(raw_body),
          :ok <- members(body, ~w(verdict points track stage)),
-         {:ok, verdict} <- required(body, "verdict", &(&1 in @verdicts)) do
+         {:ok, verdict} <- required(body, "verdict", &(is_binary(&1) and &1 =~ @verdict_kind)) do
       {:ok,
        %{
          verdict: verdict,

@@ -388,13 +388,13 @@ defmodule Apiary.WorkItems do
 
   @doc false
   # explore/3 is where Explore stands for `work_item` at `now`, as the work item pages
-  # draw it (`Apiary.WorkItems.ExploreView`), to a person who may read it there; nil
-  # otherwise. Only the work item's id is taken from `work_item`: the row is read again
+  # draw it (`Apiary.WorkItems.ExploreView`), to a person who may read it there, with
+  # what that person does about why a run stopped; nil otherwise. Only the work item's id is taken from `work_item`: the row is read again
   # within the scope's organisation and workspace, and drawn as the database holds it.
   @spec explore(Scope.t(), WorkItem.t(), DateTime.t()) :: map | nil
   def explore(%Scope{} = scope, %WorkItem{} = work_item, now \\ DateTime.utc_now()) do
     case readable(scope, work_item) do
-      {:ok, row} -> ExploreView.explore(row, now)
+      {:ok, row} -> ExploreView.explore(row, now, Apiary.Stages.StopCause.reader(scope))
       :error -> nil
     end
   end
@@ -800,7 +800,8 @@ defmodule Apiary.WorkItems do
   # change_nouns/2 is what the integration of each of the work items `ids` of the
   # organisation `organisation_id` calls the work item's change request, by work item, for
   # those whose integration has a word for it (`change_noun/3` below, as `ticket/4` reads
-  # it): how the Activity page says a change request handed over for review. A test work
+  # it), the integration of the work item's target: how the Activity page says a change
+  # request handed over for review. A test work
   # item has no adapter, so it has none. The harness record is that of its workspace's
   # current version, read once for each version.
   @spec change_nouns(Ecto.UUID.t(), [Ecto.UUID.t()]) :: %{
@@ -812,24 +813,29 @@ defmodule Apiary.WorkItems do
     rows =
       Repo.all(
         from w in WorkItem,
+          left_join: f in Apiary.WorkItems.WorkItemTarget,
+          on: f.work_item_id == w.id and f.position == 1,
+          left_join: t in Target,
+          on: t.id == f.target_id,
           join: n in Node,
-          on: n.id == w.adapter_id,
+          on: n.id == coalesce(t.adapter_id, w.adapter_id),
           left_join: v in Apiary.Processes.Version,
           on: v.workspace_id == w.workspace_id and v.status == :current,
           where: w.organisation_id == ^organisation_id and w.id in ^ids,
-          select: {w, n, v.id}
+          select:
+            {not is_nil(t.id) or not is_nil(w.target_collection_external_ref), w.id, n, v.id}
       )
 
     templates =
       rows
-      |> Enum.map(fn {_row, _adapter, version_id} -> version_id end)
+      |> Enum.map(fn {_targeted?, _id, _adapter, version_id} -> version_id end)
       |> Enum.uniq()
       |> Map.new(&{&1, Apiary.Processes.harness_template(&1)})
 
-    for {row, adapter, version_id} <- rows,
-        noun = change_noun(row, adapter, templates[version_id]),
+    for {targeted?, id, adapter, version_id} <- rows,
+        noun = change_noun(targeted?, adapter, templates[version_id]),
         into: %{},
-        do: {row.id, noun}
+        do: {id, noun}
   end
 
   @doc false
@@ -1128,11 +1134,26 @@ defmodule Apiary.WorkItems do
     end
   end
 
-  # The adapter's words for the work item's change request (`Apiary.Adapters.change_noun/2`),
-  # for the types that `template` delivers, the harness record the page already holds; nil
-  # for a work item with no target and for a removed adapter, as no change goes to them.
+  # The words of the adapter of the work item's first target
+  # (`Apiary.WorkItems.WorkItemTarget.targets/1`) for its change request, as
+  # `change_noun/3` reads them; `adapter` is the ticket's.
   defp change_noun(%WorkItem{} = row, %Node{} = adapter, template) do
-    if WorkItem.target(row) && is_nil(adapter.deleted_at) do
+    case Apiary.WorkItems.WorkItemTarget.targets(row) do
+      [] ->
+        nil
+
+      [%{adapter_id: id} | _rest] ->
+        target_adapter = if id == adapter.id, do: adapter, else: Repo.get!(Node, id)
+        change_noun(true, target_adapter, template)
+    end
+  end
+
+  # The words of the target's adapter `adapter` for the work item's change request
+  # (`Apiary.Adapters.change_noun/2`), for the types that `template` delivers, the harness
+  # record the page already holds; nil for a work item with no target (`targeted?`
+  # false) and for a removed adapter, as no change goes to them.
+  defp change_noun(targeted?, %Node{} = adapter, template) do
+    if targeted? and is_nil(adapter.deleted_at) do
       kinds = for %{"name" => name} <- Apiary.Processes.delivered_entries(template), do: name
       Apiary.Adapters.change_noun(adapter, kinds)
     end

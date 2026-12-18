@@ -192,13 +192,20 @@ defmodule ApiaryWeb.WorkItemListComponents do
   def attention(assigns), do: ~H""
 
   defp waiting_words(%{count: n, for: :you}),
-    do: ngettext("%{count} waits for you", "%{count} wait for you", n)
+    do: ngettext("%{number} waits for you", "%{number} wait for you", n, number: Format.number(n))
 
   defp waiting_words(%{count: n, for: :member}),
-    do: ngettext("%{count} waits for a member", "%{count} wait for a member", n)
+    do:
+      ngettext("%{number} waits for a member", "%{number} wait for a member", n,
+        number: Format.number(n)
+      )
 
   defp waiting_words(%{count: n, for: name}) when is_binary(name),
-    do: ngettext("%{count} waits for %{name}", "%{count} wait for %{name}", n, name: name)
+    do:
+      ngettext("%{number} waits for %{name}", "%{number} wait for %{name}", n,
+        number: Format.number(n),
+        name: name
+      )
 
   defp none_words(:explore), do: gettext("Nothing is exploring")
   defp none_words(:confirm), do: gettext("Nothing waits")
@@ -360,8 +367,8 @@ defmodule ApiaryWeb.WorkItemListComponents do
         <b class="q-tok-v" title={filter.value}>{filter.value}</b>
       </:token>
       <span :if={@match} id={"#{@id}-match"} class="q-wl-match" role="status">
-        {ngettext("%{count} work item matches", "%{count} work items match", @match,
-          count: Format.number(@match)
+        {ngettext("%{number} work item matches", "%{number} work items match", @match,
+          number: Format.number(@match)
         )}
       </span>
     </.filter_tokens>

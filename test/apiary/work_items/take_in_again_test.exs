@@ -175,6 +175,61 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
     assert again.adapter_id == ctx.work_item.adapter_id
   end
 
+  test "moves a work item whose confirmation set its targets, and keeps its first one there",
+       ctx do
+    {:ok, _undone} = WorkItems.undo(ctx.scope, ctx.work_item)
+    target = destination_fixture(ctx.scope, connection: ctx.connection)
+
+    Repo.insert_all(Apiary.WorkItems.WorkItemTarget, [
+      %{
+        id: Ecto.UUID.generate(),
+        organisation_id: ctx.work_item.organisation_id,
+        workspace_id: ctx.work_item.workspace_id,
+        work_item_id: ctx.work_item.id,
+        target_id: target.id,
+        position: 1,
+        why: "The shop.",
+        inserted_at: DateTime.utc_now()
+      }
+    ])
+
+    before = WorkItem.target(Repo.get!(WorkItem, ctx.work_item.id))
+
+    elsewhere = workspace_scope(ctx.scope.user, workspace_fixture(ctx.scope.organisation))
+    ctx.ticket |> Ecto.Changeset.change(disconnected_at: DateTime.utc_now()) |> Repo.update!()
+
+    record =
+      backlog_ticket_fixture(elsewhere,
+        connection: ctx.connection,
+        external_ref: ctx.ticket.external_ref
+      )
+
+    assert {:ok, again} = WorkItems.take_in_again(elsewhere, record.public_id)
+    assert again.workspace_id == elsewhere.workspace.id
+
+    # Its first target is its one target there, made in that workspace, and its run there
+    # runs in it.
+    assert [%{position: 1, why: "The shop.", target_id: kept_id}] =
+             Repo.all(
+               from t in Apiary.WorkItems.WorkItemTarget, where: t.work_item_id == ^again.id
+             )
+
+    kept = Repo.get!(Apiary.Runs.Target, kept_id)
+    assert kept.workspace_id == elsewhere.workspace.id
+
+    assert Map.take(kept, [:adapter_id, :collection_external_ref, :system, :path]) ==
+             Map.take(target, [:adapter_id, :collection_external_ref, :system, :path])
+
+    assert [%DispatchRun{target_id: ^kept_id}] =
+             Repo.all(
+               from r in DispatchRun,
+                 where: r.work_item_id == ^again.id and r.take_in == ^again.take_in
+             )
+
+    # The target columns stay as they were.
+    assert WorkItem.target(again) == before
+  end
+
   test "points the work item at the ticket's current record, in another workspace, and moves it there",
        ctx do
     {:ok, _undone} = WorkItems.undo(ctx.scope, ctx.work_item)
@@ -237,30 +292,30 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
     assert again.take_in == 3
   end
 
-  test "in a domain that needs no target, takes in again a ticket that lost its target", ctx do
+  test "keeps the work item's target from its last confirmation, whatever the ticket's", ctx do
     closed!(ctx)
-    scope = with_domain(ctx.scope, "example")
 
-    Repo.get!(Collection, ctx.ticket.collection_id)
+    Repo.get!(WorkItem, ctx.work_item.id)
     |> Ecto.Changeset.change(
-      target_collection_external_ref: nil,
-      target_system: nil,
-      target_path: nil
+      target_collection_external_ref: "R_blog",
+      target_system: "forge.example.com",
+      target_path: "acme/blog"
     )
+    |> Repo.update!()
+
+    # The ticket's collection now has a target a run's variables refuse.
+    Repo.get!(Collection, ctx.ticket.collection_id)
+    |> Ecto.Changeset.change(target_system: "forge.example.com", target_path: "acme/-rf")
     |> Repo.update!()
 
     assert {:ok,
             %WorkItem{
               state: :exploring,
               take_in: 2,
-              target_collection_external_ref: nil,
-              target_system: nil,
-              target_path: nil
-            }} =
-             WorkItems.take_in_again(scope, ctx.ticket.public_id)
-
-    assert %{"target_system" => "forge.example.com"} =
-             latest_taken_in(ctx.work_item).data["before"]
+              target_collection_external_ref: "R_blog",
+              target_system: "forge.example.com",
+              target_path: "acme/blog"
+            }} = WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id)
   end
 
   describe "refused" do
@@ -276,42 +331,12 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
                WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id)
     end
 
-    test "for a ticket closed at its source, with no target or one a run's variables refuse, or an owner not in the workspace",
-         ctx do
+    test "for a ticket closed at its source, or an owner not in the workspace", ctx do
       closed!(ctx)
       %{user: stranger} = sign_up_fixture()
 
       assert WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id, %{owner_id: stranger.id}) ==
                {:error, :owner}
-
-      Repo.get!(Collection, ctx.ticket.collection_id)
-      |> Ecto.Changeset.change(
-        target_collection_external_ref: nil,
-        target_system: nil,
-        target_path: nil
-      )
-      |> Repo.update!()
-
-      assert WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id) == {:error, :no_target}
-
-      for {system, path} <- [
-            {"forge.example.com.", "acme/shop"},
-            {"forge.example.com", "acme"},
-            {"forge..example.com", "acme/shop"},
-            {"forge.example.com", "acme/-rf"}
-          ] do
-        Repo.get!(Collection, ctx.ticket.collection_id)
-        |> Ecto.Changeset.change(
-          target_collection_external_ref: path,
-          target_system: system,
-          target_path: path
-        )
-        |> Repo.update!()
-
-        assert WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id) ==
-                 {:error, :target_invalid},
-               inspect({system, path})
-      end
 
       ctx.ticket |> Ecto.Changeset.change(state: :closed) |> Repo.update!()
       assert WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id) == {:error, :ticket_closed}

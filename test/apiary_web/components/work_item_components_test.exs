@@ -702,6 +702,15 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       end
     end
 
+    test "the line of the points that wait, its number with separators" do
+      for {count, line} <- [{1, "Waits for you: 1 point"}, {1_234, "Waits for you: 1,234 points"}] do
+        html =
+          render_component(&WorkItemComponents.waits_line/1, count: count, path: "/w/explore")
+
+        assert text(html, "#work-item-stage-waits") == line
+      end
+    end
+
     defp ended(status, by, at, extra \\ []) do
       w =
         work_item(%{

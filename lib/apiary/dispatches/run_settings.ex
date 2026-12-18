@@ -174,7 +174,6 @@ defmodule Apiary.Dispatches.RunSettings do
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.{ProviderCredential, Target}
   alias Apiary.Secrets.{Secret, Value}
-  alias Apiary.WorkItems.WorkItem
 
   # The step of the queue whose runs have `run_settings`.
   @step "workflow"
@@ -235,10 +234,12 @@ defmodule Apiary.Dispatches.RunSettings do
   # of another step, which has no `run_settings`.
   @doc false
   @spec hold(DispatchRun.t()) :: map | :unstable | nil
-  def hold(%DispatchRun{step: @step, workspace_id: workspace_id, work_item_id: id} = dispatch_run) do
+  def hold(
+        %DispatchRun{step: @step, workspace_id: workspace_id, target_id: target_id} = dispatch_run
+      ) do
     workspace = Repo.get!(Workspace, workspace_id)
     organisation = Repo.get!(Organisation, workspace.organisation_id)
-    target = target(workspace, id)
+    target = target(workspace, target_id)
     workflow = workflow(dispatch_run, workspace, target)
 
     shared = Apiary.Stages.shared_workflows(dispatch_run)
@@ -289,10 +290,10 @@ defmodule Apiary.Dispatches.RunSettings do
   @spec choice_in_effect(DispatchRun.t()) ::
           {ModelChoices.ModelChoice.level(), ModelChoices.ModelChoice.t()} | nil
   def choice_in_effect(
-        %DispatchRun{step: @step, workspace_id: workspace_id, work_item_id: id} = dispatch_run
+        %DispatchRun{step: @step, workspace_id: workspace_id, target_id: target_id} = dispatch_run
       ) do
     workspace = Repo.get!(Workspace, workspace_id)
-    target = target(workspace, id)
+    target = target(workspace, target_id)
 
     Resolution.in_effect(
       ModelChoices.choices_for(workspace, target, workflow(dispatch_run, workspace, target))
@@ -313,10 +314,10 @@ defmodule Apiary.Dispatches.RunSettings do
   @doc false
   @spec model_providers(DispatchRun.t()) :: [Ecto.UUID.t()]
   def model_providers(
-        %DispatchRun{step: @step, workspace_id: workspace_id, work_item_id: id} = dispatch_run
+        %DispatchRun{step: @step, workspace_id: workspace_id, target_id: target_id} = dispatch_run
       ) do
     workspace = Repo.get!(Workspace, workspace_id)
-    target = target(workspace, id)
+    target = target(workspace, target_id)
     input = ModelChoices.choices_for(workspace, target, workflow(dispatch_run, workspace, target))
     {choices, with_fallbacks} = Resolution.walk(input)
 
@@ -363,22 +364,22 @@ defmodule Apiary.Dispatches.RunSettings do
   @doc false
   @spec time_limit_minutes(DispatchRun.t(), String.t()) :: pos_integer | nil
   def time_limit_minutes(
-        %DispatchRun{workspace_id: workspace_id, work_item_id: id},
+        %DispatchRun{workspace_id: workspace_id, target_id: target_id},
         workflow
       )
       when is_binary(workflow) do
     if Features.on?(:factory) do
       workspace = Repo.get!(Workspace, workspace_id)
-      time_limit(workspace, target(workspace, id), workflow)
+      time_limit(workspace, target(workspace, target_id), workflow)
     end
   end
 
-  # target_of/1 is the target row of the work item of the run of the queue `dispatch_run`
-  # in its workspace, as the claim reads it; nil for none.
+  # target_of/1 is the row of the target the run of the queue `dispatch_run` runs in, in
+  # its workspace, as the claim reads it; nil for none.
   @doc false
   @spec target_of(DispatchRun.t()) :: Target.t() | nil
-  def target_of(%DispatchRun{workspace_id: workspace_id, work_item_id: id}),
-    do: target(Repo.get!(Workspace, workspace_id), id)
+  def target_of(%DispatchRun{workspace_id: workspace_id, target_id: target_id}),
+    do: target(Repo.get!(Workspace, workspace_id), target_id)
 
   # The run's workflow: with the workflow model, the workflow of its stage entry
   # (`Apiary.Stages.run_workflow/1`); else the one the Harness page saved, or the first
@@ -425,17 +426,16 @@ defmodule Apiary.Dispatches.RunSettings do
     end
   end
 
-  # The target row of the run's work item in the run's workspace, by its adapter and
-  # collection ref, nil for a work item with none or whose target no row of the
-  # workspace has.
-  defp target(%Workspace{id: workspace_id, organisation_id: organisation_id}, work_item_id) do
-    with %WorkItem{} = work_item <- Repo.get(WorkItem, work_item_id),
-         %{} = target <- WorkItem.target(work_item) do
-      Repo.one(
-        from t in Target.by_key(workspace_id, target),
-          where: t.organisation_id == ^organisation_id
-      )
-    end
+  # The row of the target the run runs in, `target_id` (`dispatch_runs.target_id`), in
+  # the run's workspace; nil for a run with none.
+  defp target(_workspace, nil), do: nil
+
+  defp target(%Workspace{id: workspace_id, organisation_id: organisation_id}, target_id) do
+    Repo.one(
+      from t in Target,
+        where: t.id == ^target_id and t.workspace_id == ^workspace_id,
+        where: t.organisation_id == ^organisation_id
+    )
   end
 
   # The choices once every provider they point at is locked, their fallbacks' among them,
@@ -1270,12 +1270,17 @@ defmodule Apiary.Dispatches.RunSettings do
   # after a 401, not one whose token expires.
   @spec horizon_for(DispatchRun.t(), DateTime.t()) :: DateTime.t() | nil
   def horizon_for(
-        %DispatchRun{step: @step, workspace_id: workspace_id, work_item_id: id} = run,
+        %DispatchRun{
+          step: @step,
+          workspace_id: workspace_id,
+          work_item_id: id,
+          target_id: target_id
+        } = run,
         now
       )
       when is_binary(workspace_id) and is_binary(id) do
     with %Workspace{} = workspace <- Repo.get(Workspace, workspace_id) do
-      target = target(workspace, id)
+      target = target(workspace, target_id)
       workflow = workflow(run, workspace, target)
 
       limits =

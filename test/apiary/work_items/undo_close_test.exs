@@ -28,6 +28,7 @@ defmodule Apiary.WorkItems.UndoCloseTest do
     connection = ticket_connection_fixture(scope)
     ticket = backlog_ticket_fixture(scope, connection: connection)
     {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
+    work_item = confirmed_target!(work_item)
     %{scope: scope, connection: connection, ticket: ticket, work_item: work_item}
   end
 
@@ -156,7 +157,8 @@ defmodule Apiary.WorkItems.UndoCloseTest do
       assert again.owner_id == member.id
       assert again.taken_in_by_id == member.id
       assert again.taken_in_at != ctx.work_item.taken_in_at
-      assert {again.target_system, again.target_path} == {"moved.example.com", "acme/moved"}
+      # A take in again keeps the work item's target, whatever its ticket's.
+      assert WorkItem.target(again) == WorkItem.target(ctx.work_item)
 
       assert {:ok, back} = WorkItems.undo(ctx.scope, again)
       assert back.state == :closed

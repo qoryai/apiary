@@ -6,7 +6,8 @@ defmodule Apiary.Runs.RunCredentialsTest do
   # run builds its environment image; none where there is no such collection or no apply
   # item, and the run ended
   # `target_access_gone` where the collection or its connection ended, or the target path
-  # is refused.
+  # is refused. An Explore run's claim reads every destination of its workspace in place
+  # (`Apiary.Runs.ExploreEntriesTest`), so it starts where its target's collection is gone.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -17,12 +18,12 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
   alias Apiary.Adapters.{Collection, Connection}
   alias Apiary.Dispatches
-  alias Apiary.Dispatches.{Dispatch, DispatchRun}
+  alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Nodes.Node
-  alias Apiary.Runs.{Run, RunCredential, RunCredentials}
+  alias Apiary.Runs.{Run, RunCredential, RunCredentials, Target}
   alias Apiary.Sources.Item
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
 
   @moduletag needs: :factory
 
@@ -119,25 +120,6 @@ defmodule Apiary.Runs.RunCredentialsTest do
   defp claim(ctx), do: Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now())
 
   defp entries, do: Repo.all(from c in RunCredential, order_by: c.name)
-
-  # The run of the queue ended `target_access_gone` at its claim, with an error and no
-  # dispatch or run left, and no entry.
-  defp gone!(%DispatchRun{id: id}) do
-    assert %DispatchRun{state: :ended, end_cause: :target_access_gone, result_outcome: :error} =
-             Repo.get!(DispatchRun, id)
-
-    assert Repo.all(from d in Dispatch, where: d.dispatch_run_id == ^id and is_nil(d.ended_at)) ==
-             []
-
-    assert Repo.aggregate(
-             from(r in Apiary.RunEventsFixtures.registered_runs(),
-               where: r.dispatch_run_id == ^id
-             ),
-             :count
-           ) == 0
-
-    assert entries() == []
-  end
 
   describe "the run of a test work item" do
     test "gets no entry, while the workspace's adapter declares apply items", ctx do
@@ -904,14 +886,14 @@ defmodule Apiary.Runs.RunCredentialsTest do
     test "fills the target path exactly as the adapter wrote it", ctx do
       ctx = %{ctx | scope: with_domain(ctx.scope, "example")}
       {work_item, _queued} = queued!(ctx)
-      retarget!(work_item, "Team/Shop%20Two")
+      retarget!(work_item, "Team/Shop-Two")
       assert {:ok, %{registered: %Run{}}} = claim(ctx)
 
       assert [%RunCredential{apply: [%{"paths" => paths} | _rest]}] = entries()
-      assert paths == ["/Team/Shop%20Two.git/*", "/Team/Shop%20Two/*"]
+      assert paths == ["/Team/Shop-Two.git/*", "/Team/Shop-Two/*"]
     end
 
-    test "ends target_access_gone when the collection ended", ctx do
+    test "starts with no entry when its one destination ended", ctx do
       {work_item, queued} = queued!(ctx)
 
       set!(Collection, collection_of(work_item).id,
@@ -919,8 +901,11 @@ defmodule Apiary.Runs.RunCredentialsTest do
         ended_reason: :not_listed
       )
 
-      assert claim(ctx) == {:ok, :none}
-      gone!(queued)
+      assert RunCredentials.form_work(queued, work_item, @target) ==
+               {:end, :target_access_gone}
+
+      assert {:ok, %{registered: %Run{}}} = claim(ctx)
+      assert entries() == []
     end
 
     test "form_work/3 ends target_access_gone when the collection's connection is not connected",
@@ -946,9 +931,20 @@ defmodule Apiary.Runs.RunCredentialsTest do
       for path <- ["acme/../shop", "acme//shop", "acme/shop*", "acme/shop?x", "acme/shop#x"] do
         {work_item, queued} = queued!(ctx)
         retarget!(work_item, path)
-        assert claim(ctx) == {:ok, :none}, inspect(path)
-        gone!(queued)
+        target = %{system: "forge.example.com", path: path}
+
+        assert RunCredentials.form_work(queued, work_item, target) ==
+                 {:end, :target_access_gone},
+               inspect(path)
+
+        # An Explore run with a destination whose path the templates refuse ends.
+        assert {:ok, :none} = claim(ctx)
+
+        assert %DispatchRun{state: :ended, end_cause: :target_access_gone} =
+                 Repo.reload!(queued)
       end
+
+      assert entries() == []
     end
 
     test "form_work/3 refuses each refused character class before it fills", ctx do
@@ -962,6 +958,8 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
       paths =
         ["acme/../shop", "..", "acme//shop", "acme/shop*", "acme/shop?x", "acme/shop#x"] ++
+          ["Acme/Shop%2E", "acme\\shop", "/acme/shop", "acme/shop/", "acme/./shop"] ++
+          ["acme/;shop", "acme/.;shop", "acme/sh{op", "acme/sh}op"] ++
           for code <- spaces, do: "acme/sh" <> <<code::utf8>> <> "op"
 
       for path <- paths do
@@ -975,7 +973,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
                inspect(path)
       end
 
-      for path <- ["acme/shop", "acme/.shop", "acme./shop", "Acme/Shop%2E"] do
+      for path <- ["acme/shop", "acme/.shop", "acme./shop", "owner/my.repo", "a;b"] do
         retarget!(work_item, path)
 
         assert {:ok, %RunCredential{}} =
@@ -992,10 +990,13 @@ defmodule Apiary.Runs.RunCredentialsTest do
     test "is the ticket's, for a ticket from a code forge, before an older one", ctx do
       older = forge_collection!(ctx)
       set!(Collection, older.id, inserted_at: ~U[2026-01-01 00:00:00.000000Z])
-      {work_item, _queued} = queued!(ctx)
-      assert {:ok, %{registered: %Run{}}} = claim(ctx)
+      {work_item, queued} = queued!(ctx)
 
-      assert [entry] = entries()
+      # An Explore run reads both (`form_destinations/1`); the work entry of any other run
+      # takes the ticket's.
+      assert {:ok, %RunCredential{} = entry} =
+               RunCredentials.form_work(queued, work_item, @target)
+
       assert entry.connection_id == work_item.connection_id
       assert entry.adapter_id == work_item.adapter_id
       assert [%{"collection_id" => id}] = entry.resources
@@ -1087,11 +1088,12 @@ defmodule Apiary.Runs.RunCredentialsTest do
     end
 
     test "ends the run target_access_gone where each one ended or is disconnected", ctx do
-      {_work_item, queued} = tracker_queued!(ctx)
+      {work_item, queued} = tracker_queued!(ctx)
       ended = forge_collection!(ctx)
       set!(Collection, ended.id, ended_at: DateTime.utc_now(), ended_reason: :not_listed)
-      assert claim(ctx) == {:ok, :none}
-      gone!(queued)
+
+      assert RunCredentials.form_work(queued, work_item, @target) ==
+               {:end, :target_access_gone}
 
       {work_item, queued} = tracker_queued!(ctx)
       disconnected = forge_collection!(ctx)
@@ -1137,8 +1139,12 @@ defmodule Apiary.Runs.RunCredentialsTest do
       set!(Collection, elsewhere.id, workspace_id: workspace.id)
 
       assert RunCredentials.form_work(queued, work_item, @target) == {:ok, nil}
+
+      # The Explore run reads the workspace's two destinations, and no other collection.
       assert {:ok, %{registered: %Run{}}} = claim(ctx)
-      assert entries() == []
+
+      assert entries() |> Enum.flat_map(& &1.resources) |> Enum.map(& &1["path"]) |> Enum.sort() ==
+               ["acme/other", "acme/shop"]
     end
 
     test "for a run with no apply items, even when its collection ended", ctx do
@@ -1232,6 +1238,54 @@ defmodule Apiary.Runs.RunCredentialsTest do
     end
 
     defp entry!(purpose), do: Enum.find(entries(), &(&1.purpose == purpose))
+
+    test "a write run in another target than its work item's has both entries in that target",
+         ctx do
+      {work_item, queued} = queued_at!(ctx, :write)
+
+      # A confirmed work item has its targets in rows and none in its old columns; a stage
+      # run after Explore runs in one of them.
+      api = %{system: "forge.example.com", path: "acme/api"}
+      collection = forge_collection!(ctx, api)
+
+      shop_id =
+        Target.id_of(
+          work_item.organisation_id,
+          work_item.workspace_id,
+          WorkItem.target(work_item)
+        )
+
+      target_id =
+        Target.id_of(work_item.organisation_id, work_item.workspace_id, %{
+          adapter_id: collection.adapter_id,
+          collection_external_ref: collection.target_collection_external_ref,
+          system: api.system,
+          path: api.path
+        })
+
+      {:ok, _work_item} =
+        WorkItemTarget.set(Repo.get!(WorkItem, work_item.id), [
+          {Repo.get!(Target, shop_id), "The shop shows the export."},
+          {Repo.get!(Target, target_id), "The API makes the PDF."}
+        ])
+
+      set!(WorkItem, work_item.id,
+        target_collection_external_ref: nil,
+        target_system: nil,
+        target_path: nil
+      )
+
+      # A run of Explore reads the workspace's destinations, so the run is one after it.
+      set!(DispatchRun, queued.id, target_id: target_id, explore: false)
+      assert {:ok, %{registered: %Run{}}} = claim(ctx)
+
+      for purpose <- [:work, :push] do
+        entry = entry!(purpose)
+        assert [%{"collection_id" => id, "path" => "acme/api"}] = entry.resources
+        assert id == collection.id
+        assert hd(entry.apply)["paths"] == ["/acme/api.git/*", "/acme/api/*"]
+      end
+    end
 
     test "a write run has a read work-1 with no push_refs, and a push-1 with the branch", ctx do
       {work_item, _queued} = queued_at!(ctx, :write)
@@ -2230,6 +2284,12 @@ defmodule Apiary.Runs.RunCredentialsTest do
       {work_item, queued} = tracker_queued!(ctx)
       set!(WorkItem, work_item.id, target_system: target.system, target_path: target.path)
       forge = forge_collection!(ctx, target)
+
+      # The run runs in the work item's target as it is now: its row has that address.
+      moved = Repo.get!(WorkItem, work_item.id)
+      target_id = Target.id_of(moved.organisation_id, moved.workspace_id, WorkItem.target(moved))
+      set!(Target, target_id, system: target.system, path: target.path)
+      set!(DispatchRun, queued.id, target_id: target_id)
       tracker = Repo.get!(Node, work_item.adapter_id)
       forge_adapter = Repo.get!(Node, forge.adapter_id)
       assert Apiary.Adapters.title(tracker) != Apiary.Adapters.title(forge_adapter)
@@ -2243,15 +2303,22 @@ defmodule Apiary.Runs.RunCredentialsTest do
       }
     end
 
+    # The stop cause of the run of the queue, ended `target_access_gone` as a run other
+    # than Explore's ends at its claim.
     defp text(%{queued: queued, work_item: work_item}),
-      do: Apiary.Stages.StopCause.text(Repo.get!(DispatchRun, queued.id), work_item)
+      do:
+        Apiary.Stages.StopCause.text(
+          %{Repo.get!(DispatchRun, queued.id) | state: :ended, end_cause: :target_access_gone},
+          work_item
+        )
 
     test "a collection that ended names the target's integration, not the ticket's", ctx do
       two = two_integrations!(ctx)
       set!(Collection, two.forge.id, ended_at: DateTime.utc_now(), ended_reason: :not_listed)
 
-      assert claim(ctx) == {:ok, :none}
-      gone!(two.queued)
+      assert RunCredentials.form_work(two.queued, two.work_item, @target) ==
+               {:end, :target_access_gone}
+
       org = ctx.scope.organisation.name
 
       assert text(two) ==
@@ -2267,9 +2334,9 @@ defmodule Apiary.Runs.RunCredentialsTest do
       forge_adapter = Repo.get!(Node, two.forge.adapter_id)
       {:ok, _} = Apiary.Adapters.delete_adapter(instance_admin_scope(), forge_adapter)
 
-      assert claim(ctx) == {:ok, :none}
-      gone!(two.queued)
-      assert entries() == []
+      assert RunCredentials.form_work(two.queued, two.work_item, @target) ==
+               {:end, :target_access_gone}
+
       org = ctx.scope.organisation.name
 
       assert text(two) ==
@@ -2289,7 +2356,13 @@ defmodule Apiary.Runs.RunCredentialsTest do
             {"acme/shop?x#y", ~s(the character "?"), "that character"},
             {"acme/sh\u00A0op", "the character U+00A0", "that character"},
             {"acme/../shop", "two dots in a row", "two dots in a row"},
-            {"acme//shop", "two slashes in a row", "two slashes in a row"}
+            {"acme//shop", "two slashes in a row", "two slashes in a row"},
+            {"acme\\shop", ~s(the character "\\"), "that character"},
+            {"acme/sh%6Fp", ~s(the character "%"), "that character"},
+            {"acme/./shop", "a . segment", "a . segment"},
+            {"acme/shop/", "a / at the start or end", "a / at the start or end"},
+            {"acme/;shop", "a segment that starts with ; or .;",
+             "a segment that starts with ; or .;"}
           ] do
         two = two_integrations!(ctx, %{system: "forge.example.com", path: path})
 
@@ -2341,15 +2414,18 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
     test "a system that is no host name names the target's integration", ctx do
       # A stored work item's system keeps the rule (`work_items_target_shape_check`), so
-      # the system is broken in memory, and on the forge's collection, whose check allows it.
+      # the system is broken in memory, on the work item and the run's target, and on the
+      # forge's collection, whose check allows it.
       two = two_integrations!(ctx)
       set!(Collection, two.forge.id, target_system: "forge..example.com")
       work_item = %{two.work_item | target_system: "forge..example.com"}
+      run = Repo.get!(DispatchRun, two.queued.id) |> Repo.preload(:target)
 
       run = %{
-        Repo.get!(DispatchRun, two.queued.id)
+        run
         | state: :ended,
-          end_cause: :variables_invalid
+          end_cause: :variables_invalid,
+          target: %{run.target | system: "forge..example.com"}
       }
 
       assert Apiary.Stages.StopCause.text(run, work_item) ==

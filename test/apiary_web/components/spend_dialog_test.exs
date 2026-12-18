@@ -32,6 +32,33 @@ defmodule ApiaryWeb.SpendDialogTest do
     assert html =~ ~r/<p[^>]* id="spend-dialog-line"/
   end
 
+  # A note that changes what starts changes the line, the confirm button's words and the
+  # title with it (`SpendDialog.noted/2`).
+  test "a note that changes what starts: the line, the button and the title follow the note typed" do
+    spend =
+      SpendDialog.ask("stage_resolve", %{"note" => ""},
+        title: "capture-demo again?",
+        noted_title: "plan-implementation again?",
+        action: "capture-demo again",
+        noted_action: "plan-implementation again",
+        line: "Starts Build on a machine.",
+        noted_line: "Starts Build again on a machine.",
+        note: []
+      )
+
+    assert {spend.title, spend.action, spend.line} ==
+             {"capture-demo again?", "capture-demo again", "Starts Build on a machine."}
+
+    noted = SpendDialog.noted(spend, "Seed the preview with two courts.")
+
+    assert {noted.title, noted.action, noted.line} ==
+             {"plan-implementation again?", "plan-implementation again",
+              "Starts Build again on a machine."}
+
+    assert {SpendDialog.noted(noted, " ").title, SpendDialog.noted(noted, " ").action} ==
+             {"capture-demo again?", "capture-demo again"}
+  end
+
   @criteria [
     %{id: "ac-1", text: "The checkout takes a gift card code."},
     %{id: "ac-3", text: "The basket shows what the gift card leaves to pay."}

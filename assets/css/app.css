@@ -7382,6 +7382,22 @@
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
+  /* The row between a step's first lines and its last: the lines hidden, and Show all. */
+  .q-log-gap {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: 8px;
+    margin: 4px 0;
+    color: var(--q-faint);
+    font-family: var(--font-sans);
+  }
+  .q-log-gap > a {
+    color: var(--color-accent);
+    font-weight: 500;
+  }
+  .q-log-gap > a:hover {
+    text-decoration: underline;
+  }
   .q-well-err > div {
     color: var(--q-error-soft-content);
   }

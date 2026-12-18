@@ -858,14 +858,9 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     end
 
     # The address target of the collection `build` builds.
-    defp target_of(ctx, build),
-      do:
-        Apiary.NodesFixtures.address_target!(
-          ctx.scope.organisation.id,
-          ctx.scope.workspace.id,
-          build.collection.target_system,
-          build.collection.target_path
-        )
+    # The target the run that builds runs in.
+    defp target_of(_ctx, build),
+      do: Repo.get!(Apiary.Runs.Target, Repo.reload!(build.dispatch_run).target_id)
 
     test "pressed while a run builds, with no image yet, keeps the image that run reports stale, so the run after it builds again",
          ctx do

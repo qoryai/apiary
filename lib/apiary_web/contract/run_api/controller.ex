@@ -260,9 +260,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   # of the folder of a change request that the run's documents list (`findings_base/4`),
   # and a raise's stage is the run's stage (with `message`); then, under the lock, another
   # base than the one stored `409` `base_changed`, an id the work item does not have on
-  # that target `404` `not_found`, a repeat or a close of a finding that another stage owns
-  # `400` `invalid_request` with `message`, and a close of a finding that needs approval
-  # `400` `invalid_request` with the event's `kind` in `names`.
+  # that target `404` `not_found`, and a repeat or a close of a finding that another stage
+  # owns `400` `invalid_request` with `message`.
   def post_findings(conn, %{"run_id" => run_id}) do
     with {:ok, run} <- run(conn, run_id),
          :ok <- reporting(run),
@@ -286,9 +285,6 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
       {:error, {:other_stage, index}} ->
         write_error(conn, {:error, :invalid_request, "events[#{index}].id", @finding_other_stage})
-
-      {:error, {:needs_approval, index}} ->
-        write_error(conn, {:error, :invalid_request, "events[#{index}].kind"})
 
       {:error, :base_changed} ->
         error(conn, 409, "base_changed")
@@ -1002,10 +998,12 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   defp refused(_refusal, _push), do: {:error, :unavailable}
 
-  # The format a refused file is fixed to: for a proposal's sources.json, the proposal
-  # sources format; for a structured type's file, its type's. The format also refuses a key
-  # that comes twice in an object, which no JSON Schema keyword checks.
+  # The format a refused file is fixed to: for a proposal's sources.json or targets.json,
+  # the proposal sources or targets format; for a structured type's file, its type's. The
+  # format also refuses a key that comes twice in an object, which no JSON Schema keyword
+  # checks.
   defp schema_of("proposal", "sources.json"), do: "the format of proposal sources"
+  defp schema_of("proposal", "targets.json"), do: "the format of proposal targets"
   defp schema_of(type, _filename), do: "the format of #{type}"
 
   # The message of a run's version that changes what members wrote, or has a decision that
@@ -1144,8 +1142,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   defp mismatch(:unreadable, filename, _push),
     do: "Push #{filename} again: Qory Apiary could not read it after it was received."
 
-  # A proposal's Markdown file over 256 KiB, its SVG over 512 KiB or its sources.json over
-  # 1 MiB (`Apiary.Artifacts.Format`).
+  # A proposal's Markdown file over 256 KiB, its SVG over 512 KiB or its sources.json or
+  # targets.json over 1 MiB (`Apiary.Artifacts.Format`).
   defp mismatch(:document_size, filename, _push),
     do: "Shrink #{filename} to at most #{Format.proposal_bytes(filename)} bytes."
 
@@ -1164,9 +1162,10 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   defp mismatch(:svg_root, filename, _push),
     do: ~s(Set xmlns="http://www.w3.org/2000/svg" on the svg root element of #{filename}.)
 
-  # A proposal's sources.json that is not one JSON document.
-  defp mismatch(:format, "sources.json" = filename, %{name: "proposal"}),
-    do: "Make #{filename} valid JSON. The file does not parse as JSON."
+  # A proposal's sources.json or targets.json that is not one JSON document.
+  defp mismatch(:format, filename, %{name: "proposal"})
+       when filename in ["sources.json", "targets.json"],
+       do: "Make #{filename} valid JSON. The file does not parse as JSON."
 
   defp mismatch(check, filename, push),
     do: "Fix #{filename} to match the format of #{push.name}: #{takes(check, filename, push)}."
@@ -1179,7 +1178,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
       do: "a document is a Markdown file of UTF-8 text",
       else:
         "a proposal is one Markdown file (.md) with PNG, JPEG, GIF, WebP or SVG images " <>
-          "and an optional sources.json"
+          "and an optional sources.json and targets.json"
   end
 
   defp takes(:extension, _filename, _push), do: "the filename of a document ends in .md"

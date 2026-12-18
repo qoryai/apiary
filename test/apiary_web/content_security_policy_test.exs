@@ -498,6 +498,8 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
 
   # Name, the step every workspace has, whatever the features.
   defp value_of("step", "/:org/:workspace/set-up/:step", _p), do: "name"
+  # A run's first step, whose output is plain text.
+  defp value_of("step", "/:org/:workspace/runs/:run_id/steps/:step/output", _p), do: "1"
 
   defp value_of("path", "/docs/*path", _p), do: "no-such-page.html"
   defp value_of("page", "/dev/dashboard" <> _, _p), do: "home"

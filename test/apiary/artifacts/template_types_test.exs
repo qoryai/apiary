@@ -475,7 +475,7 @@ defmodule Apiary.Artifacts.TemplateTypesTest do
     test "ends an invalid definition's text with the Artifact types form's line" do
       for {error, line} <- [
             {:name,
-             "Use lowercase letters and digits, in groups joined by single hyphens, at most 64 characters."},
+             "Use 1 to 64 lowercase letters, digits and single hyphens, with a letter first and no hyphen last."},
             {:repeated, "List this name once."},
             {{:size_limit, :document}, "Set a size limit above 0 and at most 10 MiB."},
             {{:size_limit, :video}, "Set a size limit above 0 and at most 2,048 MiB."},

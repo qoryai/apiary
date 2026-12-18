@@ -27,6 +27,7 @@ defmodule Apiary.WorkItems.TakeInAgainSentChangeTest do
     connection = ticket_connection_fixture(scope)
     ticket = backlog_ticket_fixture(scope, connection: connection)
     {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
+    work_item = confirmed_target!(work_item)
 
     target_id =
       Target.id_of(work_item.organisation_id, work_item.workspace_id, WorkItem.target(work_item))

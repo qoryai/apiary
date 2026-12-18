@@ -193,6 +193,18 @@ defmodule Apiary.Runs.Run do
     # ends such a run that paused completed, with its result and no continuation.
     field :result_pushed, :boolean, virtual: true, default: false
 
+    # Whether the run of the queue that registered the run ended it with the verdict
+    # `escalate`, and the run left no question it asked or reopened open
+    # (`Apiary.Stages.escalated_at_exit?/1`). Not stored: the projector reads it for a
+    # pass that folds the run's exit, so `Apiary.Runs.Fold.settle/1` ends such a run that
+    # completed failed. Its exit stays as it was.
+    field :escalated, :boolean, virtual: true, default: false
+
+    # The text of the first point of that verdict, for a run that failed so
+    # (`Apiary.Stages.escalate_point/1`). Not stored: the run page loads it with the run
+    # (`Apiary.Runs.Record`), and it reads as the run's end reason.
+    field :escalate_point, :string, virtual: true
+
     # Whether the run stopped on a fault in Qory, or as the provider refused every model
     # key it had (`Apiary.Stages.StopCause.paused_condition/0`): stored failed, it reads
     # Stopped. Not stored: a list selects it with the run.
@@ -680,6 +692,21 @@ defmodule Apiary.Runs.Run do
   end
 
   def outcome_differs?(_run), do: false
+
+  @doc """
+  Whether the run's agent ended it with the verdict `escalate`, so the fold stored it
+  failed while its exit says completed (`Apiary.Runs.Fold`): a run of a workspace's queue
+  (`dispatch_run_id`), with no starter's outcome, failed with a completed exit and no
+  reason.
+  """
+  @spec escalated_end?(t() | map()) :: boolean()
+  def escalated_end?(
+        %{state: "failed", exit_state: "completed", reason: nil, dispatch_run_id: id} = run
+      )
+      when is_binary(id),
+      do: is_nil(Map.get(run, :outcome_state))
+
+  def escalated_end?(_run), do: false
 
   # Never attached, and past the end of its attach window: strictly, as the attach's
   # refusal and the lost-run check count it.

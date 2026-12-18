@@ -182,10 +182,12 @@ defmodule Apiary.WorkItems.ExploreView do
 
   @ends [:closed, :undone]
 
-  # explore/2 is where Explore stands for `work_item` at `now` (the moduledoc).
+  # explore/3 is where Explore stands for `work_item` at `now` (the moduledoc), for
+  # `reader` (`Apiary.Stages.StopCause.reader/1`), whose action each run's `action` is;
+  # with none, no run has one.
   @doc false
-  @spec explore(WorkItem.t(), DateTime.t()) :: map
-  def explore(%WorkItem{id: id, take_in: take_in} = work_item, %DateTime{} = now) do
+  @spec explore(WorkItem.t(), DateTime.t(), StopCause.reader() | nil) :: map
+  def explore(%WorkItem{id: id, take_in: take_in} = work_item, %DateTime{} = now, reader \\ nil) do
     steps = Explore.steps(id, :all, now)
     by_take_in = Enum.group_by(steps, & &1.take_in)
     current = Map.get(by_take_in, take_in, [])
@@ -196,7 +198,9 @@ defmodule Apiary.WorkItems.ExploreView do
     status = Explore.status(current, not is_nil(confirmation), work_item)
 
     ctx =
-      context(work_item, steps, events, (live? and status == :questions) && List.last(current))
+      work_item
+      |> context(steps, events, (live? and status == :questions) && List.last(current))
+      |> Map.put(:reader, reader)
 
     read = newest_read(id, List.last(current), confirmation, ctx)
     taken = take_ins(events)
@@ -803,14 +807,10 @@ defmodule Apiary.WorkItems.ExploreView do
 
   # A run whose harness had no skill for its workflow: the workflow and where the harness
   # came from (`Apiary.Harnesses.WorkflowGap`), nil for any other run.
-  defp workflow_gap(%{run: %{} = run, dispatch_run: dispatch_run}, work_item),
-    do:
-      WorkflowGap.of_run(%{
-        reason: run.reason,
-        dispatch_run: %{dispatch_run | work_item: work_item}
-      })
+  defp workflow_gap(%{run: %{} = run, dispatch_run: dispatch_run}),
+    do: WorkflowGap.of_run(%{reason: run.reason, dispatch_run: dispatch_run})
 
-  defp workflow_gap(_step, _work_item), do: nil
+  defp workflow_gap(_step), do: nil
 
   @heard_fields [
     :id,
@@ -901,15 +901,21 @@ defmodule Apiary.WorkItems.ExploreView do
       # build, which failed, the run that built (`Apiary.Stages.StopCause.build_run/2`),
       # its number and exit, with no number where none is found; for the run that built,
       # whose build failed (`Apiary.Stages.StopCause.failed_build?/2`), this run. With
-      # the run's workspace and the target; nil for any other run.
+      # the run's workspace and the target it runs in; nil for any other run.
       build: build(step.dispatch_run, step.run, work_item),
       # How the run stopped where the run page says it in other words
-      # (`Apiary.Stages.StopCause.stopped_by/2`): `cause`, with the work item's `target`,
-      # the run's `workspace` and its number as `run`, "#19"; nil for any other run.
-      stopped_by: stopped_by(step, work_item, ctx),
+      # (`Apiary.Stages.StopCause.stopped_by/2`): `cause`, with the run's `target`, the
+      # run's `workspace` and its number as `run`, "#19"; nil for any other run.
+      stopped_by: stopped_by(step, ctx),
+      # What the reader does about why the run stopped, where it differs by reader
+      # (`Apiary.Stages.StopCause.action/4`); nil otherwise.
+      action: action(step, work_item, ctx),
+      # For a run that qory closed as a call to Qory Apiary failed, the line the work item
+      # says (`Apiary.Stages.StopCause.text/3`); nil for any other run.
+      api_failed: api_failed(step, work_item),
       adapter_failure: adapter_failure(step.dispatch_run),
       harness_failure: harness_failure(step.dispatch_run),
-      workflow_gap: workflow_gap(step, work_item),
+      workflow_gap: workflow_gap(step),
       read_needs: ReadNeeds.of_run(step.run),
       write_needs: WriteNeeds.of_run(step.run),
       heard: heard(step.run),
@@ -984,22 +990,50 @@ defmodule Apiary.WorkItems.ExploreView do
   defp change_noun(_dispatch_run), do: nil
 
   defp build(%DispatchRun{end_cause: :build_failed} = dispatch_run, _run, work_item),
-    do: build_of(StopCause.build_run(dispatch_run, work_item), dispatch_run, work_item)
+    do: build_of(StopCause.build_run(dispatch_run, work_item), dispatch_run)
 
-  defp build(%DispatchRun{} = dispatch_run, run, work_item) do
+  defp build(%DispatchRun{} = dispatch_run, run, _work_item) do
     if StopCause.failed_build?(run, dispatch_run),
-      do: build_of(Map.take(run, [:number, :exit_state, :exit_reason]), dispatch_run, work_item)
+      do: build_of(Map.take(run, [:number, :exit_state, :exit_reason]), dispatch_run)
   end
 
-  defp stopped_by(%{dispatch_run: %{id: id}}, %WorkItem{target_path: target}, ctx) do
+  defp stopped_by(%{dispatch_run: %{id: id} = dispatch_run}, ctx) do
     case ctx.stopped_by[id] do
       nil -> nil
-      stopped -> Map.put(stopped, :target, target)
+      stopped -> Map.put(stopped, :target, target_path(dispatch_run))
     end
   end
 
-  defp build_of(build, dispatch_run, %WorkItem{target_path: target}),
-    do: Map.merge(build || %{}, %{workspace_id: dispatch_run.workspace_id, target: target})
+  # Only a run that ended with a code that has an action, or that waited for a build that
+  # failed, is read.
+  defp action(%{run: run, dispatch_run: dispatch_run}, work_item, %{reader: %{} = reader}) do
+    if dispatch_run.end_cause == :build_failed or
+         (match?(%{exit_state: "failed", exit_reason: code} when is_binary(code), run) and
+            StopCause.action_code?(run.exit_reason)),
+       do: StopCause.action(run, dispatch_run, work_item, reader)
+  end
+
+  defp action(_step, _work_item, _ctx), do: nil
+
+  defp api_failed(
+         %{run: %{exit_state: "failed", exit_reason: "run_api_failed"}, dispatch_run: run},
+         work_item
+       ),
+       do: StopCause.text(run, work_item)
+
+  defp api_failed(_step, _work_item), do: nil
+
+  defp build_of(build, dispatch_run),
+    do:
+      Map.merge(build || %{}, %{
+        workspace_id: dispatch_run.workspace_id,
+        target: target_path(dispatch_run)
+      })
+
+  # The path of the target the run of the queue `dispatch_run` runs in, its target loaded
+  # with the steps (`Apiary.WorkItems.Explore.steps/3`); nil for none.
+  defp target_path(%DispatchRun{target: %Apiary.Runs.Target{path: path}}), do: path
+  defp target_path(%DispatchRun{}), do: nil
 
   defp confirmed_result(
          %{take_in: take_in, attempt: attempt},

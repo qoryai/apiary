@@ -18,7 +18,7 @@ defmodule Apiary.Artifacts.TypeRules do
   def name,
     do:
       gettext(
-        "Use lowercase letters and digits, in groups joined by single hyphens, at most 64 characters."
+        "Use 1 to 64 lowercase letters, digits and single hyphens, with a letter first and no hyphen last."
       )
 
   # taken/1 is the line for a name that a type of the workspace has.

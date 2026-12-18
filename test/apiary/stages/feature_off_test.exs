@@ -43,21 +43,20 @@ defmodule Apiary.Stages.FeatureOffTest do
     refute_enqueued(worker: WalkJob, args: %{"dispatch_run_id" => run.id})
   end
 
-  # The take in dialog's line reads the row the run's walk reads, at the ticket's target.
+  # The take in dialog's line reads the row the run's walk reads. A take in sets no
+  # target, so both read the workspace's row, and not the row of the ticket's target.
   test "the take in's line and its run have the workflow of the same row", %{scope: scope} do
     first = Apiary.WorkItemsFixtures.backlog_ticket_fixture(scope)
-    {:ok, taken} = WorkItems.take_in(scope, first.public_id)
-    taken = Apiary.Stages.at_row(Repo.get!(WorkItem, taken.id))
     collection = Repo.get!(Apiary.Adapters.Collection, first.collection_id)
 
-    # The row of the work item's target, by its adapter and collection ref, made where
-    # the workspace has none: the row the dialog's line and the walk read.
+    # The row of the ticket's target, by its adapter and collection ref, made where the
+    # workspace has none.
     target_id =
       Apiary.Runs.Target.id_of(scope.organisation.id, scope.workspace.id, %{
         adapter_id: collection.adapter_id,
-        collection_external_ref: taken.target_collection_external_ref,
-        system: taken.target_system,
-        path: taken.target_path
+        collection_external_ref: collection.target_collection_external_ref,
+        system: collection.target_system,
+        path: collection.target_path
       })
 
     target = Repo.get!(Apiary.Runs.Target, target_id)
@@ -76,12 +75,35 @@ defmodule Apiary.Stages.FeatureOffTest do
       {line, Repo.get_by!(RunHarness, dispatch_run_id: run.id).workflow}
     end
 
-    # The target's row alone: its workflow.
-    assert line_and_run.() == {"triage", "triage"}
+    # The target's row alone is not read.
+    assert {same, same} = line_and_run.()
+    refute same == "triage"
 
-    # A workspace row of another workflow beside it: two rows, so neither has a workflow.
+    # The workspace's row: its workflow.
     {:ok, _row} = Stacks.put_stack(scope, {:workspace, scope.workspace, "review"}, nil)
-    assert line_and_run.() == {nil, nil}
+    assert line_and_run.() == {"review", "review"}
+  end
+
+  # A take in again keeps the work item's targets, which a confirmation keeps in its target
+  # rows: the line and the run it queues read the row of its first target.
+  test "the take in's line and its run read the row of the first target of the ticket's work item",
+       %{scope: scope} do
+    work_item =
+      scope
+      |> taken_in_fixture()
+      |> Apiary.WorkItemsFixtures.confirmed_target!()
+      |> Apiary.WorkItemsFixtures.target_in_rows!()
+
+    [target] = Apiary.WorkItems.WorkItemTarget.targets(work_item)
+    {:ok, _row} = Stacks.put_stack(scope, {:target, target, "triage"}, nil)
+    ticket = Repo.get!(Apiary.Sources.Item, work_item.item_id)
+    {:ok, _closed} = WorkItems.close(scope, work_item)
+
+    assert Stages.take_in_starts(scope.workspace, ticket.public_id) == {:run, "triage"}
+    {:ok, again} = WorkItems.take_in_again(scope, ticket.public_id)
+    run = newest_run(again)
+
+    assert %RunHarness{workflow: "triage"} = Repo.get_by!(RunHarness, dispatch_run_id: run.id)
   end
 
   test "a take in queues run 1 of 3 outside any stage", %{scope: scope} do

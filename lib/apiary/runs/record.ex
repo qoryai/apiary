@@ -178,17 +178,20 @@ defmodule Apiary.Runs.Record do
   @doc """
   The run of the scope's workspace that `param` names, with its access key, its node (a
   deleted node's too), for a run whose start failed, its dispatch (`Apiary.Runs.Run`,
-  `dispatch_id`), and, for a run that ended `workflow_not_in_harness`, its run of the
-  queue with that run's harness walk and work item. `param` is the run's number, as the
-  run's URL carries it (`Apiary.Runs.Run.parse_number/1`), or its `public_id`, `rn_…`, as
-  the API and older links carry it. `:error` for a run the workspace has not got, a run
-  of another workspace among them, and for anything of neither shape, the node's run id
-  among them.
+  `dispatch_id`), for a run that ended `workflow_not_in_harness`, its run of the
+  queue with that run's harness walk and work item, and, for a run that failed with the
+  verdict `escalate`, the text of that verdict's first point (`escalate_point`), unless
+  `escalate_point: false`, for a reader that shows no end reason. `param` is the run's
+  number, as the run's URL carries it (`Apiary.Runs.Run.parse_number/1`), or its
+  `public_id`, `rn_…`, as the API and older links carry it. `:error` for a run the
+  workspace has not got, a run of another workspace among them, and for anything of
+  neither shape, the node's run id among them.
   """
-  def fetch_run(%Scope{} = scope, param) do
+  def fetch_run(%Scope{} = scope, param, opts \\ []) do
     case Runs.get_run_by_param(scope, param) do
       %Run{} = run ->
-        {:ok, run |> Repo.preload([:access_key, :node, :dispatch]) |> WorkflowGap.preload()}
+        run = run |> Repo.preload([:access_key, :node, :dispatch]) |> WorkflowGap.preload()
+        {:ok, if(Keyword.get(opts, :escalate_point, true), do: point(run), else: run)}
 
       nil ->
         :error
@@ -202,12 +205,16 @@ defmodule Apiary.Runs.Record do
   def reload(%Scope{} = scope, %Run{id: id}) do
     case Repo.one(from r in runs(scope), where: r.id == ^id) do
       %Run{} = run ->
-        run |> Repo.preload([:access_key, :node, :dispatch]) |> WorkflowGap.preload()
+        run |> Repo.preload([:access_key, :node, :dispatch]) |> WorkflowGap.preload() |> point()
 
       nil ->
         nil
     end
   end
+
+  # The run with the first point of the verdict `escalate` that failed it
+  # (`Apiary.Stages.escalate_point/1`), which reads nothing for any other run.
+  defp point(run), do: %{run | escalate_point: Apiary.Stages.escalate_point(run)}
 
   @doc """
   The policy in force, from the run's last `run.policy_applied`: `%{sequence, time, mode,
@@ -824,7 +831,55 @@ defmodule Apiary.Runs.Record do
     %{chunks: kept, total: to_integer(total), line_feeds: to_integer(line_feeds)}
   end
 
+  @doc """
+  The start of the output of the run's step `step`: its first `bytes` bytes, as the chunks
+  of `step_tail/4`, oldest first, each `%{bytes, time}` with the part of the chunk that is
+  kept. `[]` for a step without output and for a number outside 1 to #{@max_step}.
+  """
+  @spec step_head(Scope.t(), Run.t(), integer, pos_integer) :: [
+          %{bytes: binary, time: DateTime.t() | nil}
+        ]
+  def step_head(scope, run, step, bytes)
+
+  def step_head(%Scope{}, %Run{}, step, _bytes) when step not in 1..@max_step, do: []
+
+  def step_head(%Scope{} = scope, %Run{} = run, step, bytes)
+      when is_integer(step) and is_integer(bytes) and bytes > 0 do
+    chunks = from l in log_chunks(scope, run), where: l.step == ^step
+    scope |> step_head_pages(run, chunks, bytes, 0, []) |> Enum.reverse()
+  end
+
   @step_tail_page 500
+
+  # The step's chunks oldest first, a page at a time, each cut by the database to what is
+  # left of the budget, until the budget is spent or the chunks run out; newest first.
+  defp step_head_pages(_scope, _run, _chunks, left, _after, acc) when left <= 0, do: acc
+
+  defp step_head_pages(scope, run, chunks, left, after_sequence, acc) do
+    page =
+      Repo.all(
+        from l in chunks,
+          left_join: e in subquery(events(scope, run)),
+          on: e.sequence == l.sequence,
+          where: l.sequence > ^after_sequence,
+          order_by: l.sequence,
+          limit: @step_tail_page,
+          select: {l.sequence, fragment("substring(? from 1 for ?)", l.bytes, ^left), e.time}
+      )
+
+    {acc, left} =
+      Enum.reduce_while(page, {acc, left}, fn {_sequence, part, time}, {acc, left} ->
+        size = byte_size(part)
+
+        if size >= left,
+          do: {:halt, {[%{bytes: binary_part(part, 0, left), time: time} | acc], 0}},
+          else: {:cont, {[%{bytes: part, time: time} | acc], left - size}}
+      end)
+
+    if length(page) < @step_tail_page,
+      do: acc,
+      else: step_head_pages(scope, run, chunks, left, page |> List.last() |> elem(0), acc)
+  end
 
   # The step's chunks newest first, a page at a time, each cut by the database to what is
   # left of the budget, until the budget is spent or the chunks run out; oldest first.

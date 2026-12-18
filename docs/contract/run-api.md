@@ -391,6 +391,9 @@ Returns `200` with the work item snapshot:
   with none, such as one taken in from a ticket, does not wait for it: `version` is null
   and `required` false. For a work item taken in from a change request, `required` is
   false in `inputs` and `outputs` for each type that its process version marks `deliver`.
+  For a type that the process version marks `deliver`, `inputs` and `outputs` read only
+  the artifact named for the collection of the run's target: `t-` and the first 32
+  lower-case hexadecimal digits of the SHA-256 of that collection ref.
   After a person moves the work item to an earlier stage (a move back, an
   escalation's move back or a switch of track), `inputs` ends with one more entry for each output of each stage
   that the work item left that way and that comes after its current stage:
@@ -573,7 +576,9 @@ Returns `200` with the work item snapshot:
   in that loop.
 
 Errors: `410` `ticket_gone` when the ticket of a work item is no longer kept; `409`
-`inputs_invalid` when a value of the ticket breaks Explore's input rules; `503`
+`inputs_invalid` when a value of the ticket breaks Explore's input rules (a workspace with
+no destination gets an empty `destinations`, which the explore contract does not allow,
+and no error); `503`
 `unavailable` while the newest `questions` file cannot be read, as no read can tell which
 version of an input a run's change record links.
 
@@ -707,7 +712,7 @@ version cannot be pushed through the run API, whatever the type's size limit:
 ```
 
 - `type`: the artifact type, 1 to 64 bytes of lowercase letters and digits, in groups
-  joined by single hyphens, such as `demo-video`. Only Qory Apiary writes a
+  joined by single hyphens, with a letter first, such as `demo-video`. Only Qory Apiary writes a
   `change-description`, what the change request says that the work item was taken in
   from: a push or a withdrawal of one is `400` `invalid_request`, with `type` in `names`.
 - `name`: optional, the same form, `main` by default. Several artifacts of one type
@@ -808,6 +813,16 @@ Checks, in order, after the checks of every request:
      (`contracts/harness/v1/proposal-sources.schema.json`, copied to
      `priv/schemas/artifacts/proposal-sources.schema.json`). Qory Apiary checks the file
      against the schema and reads none of its members;
+   - at most one `targets.json`, of at most 1 MiB (1048576 bytes), one JSON document
+     valid against Qory Apiary's proposal targets format
+     (`priv/schemas/artifacts/proposal-targets.schema.json`):
+     `{"targets": [{"id": "<destination id>", "why": "<text>"}]}`, with 1 to 20 entries,
+     each `id` once, a destination id (`tg_` followed by 16 characters, each a digit or
+     a lower-case letter other than i, l, o and u), and each `why` plain text on one
+     line, 1 to 500 characters. An object has no other member. Qory Apiary checks the
+     file against the schema, and a repeated `id` is refused at the second. Each `id`
+     of a run's file is one of the `destinations` of the run's explore inputs, else it is
+     refused at the first that is not. A page does not show the file;
    - the rest PNG, JPEG, GIF, WebP or SVG images, each with the extension of its
      format: `.png`, `.jpg` or `.jpeg`, `.gif`, `.webp` or `.svg`. A file with another
      extension gets the proposal's format message; an image whose bytes are another
@@ -1161,38 +1176,57 @@ The body, at most 64 KiB:
 
 - `verdict`: `passed`, `changes-requested` or `escalate`. `passed` is refused while the stage
   of the run owns an open blocking finding ([GET findings](#get-findings)), on any target of
-  the work item. An open finding with `severity` `needs-approval` never refuses it.
+  the work item.
+  A kind that a later verdict format adds is stored too: a lower-case letter, then
+  lower-case letters, digits and `-`, at most 64 characters, such as
+  `approve-with-conditions`. Qory Apiary reads such a kind as `escalate`: the stage
+  waits for a person, with the verdict's points. A kind of another form is `400`
+  `invalid_request`, `names` `["verdict"]`. On the work item page the block of points
+  reads "Your decision on Verify", with "The review of Verify found 2 problems outside
+  the acceptance criteria." first, followed by "Answer question 1, then click Send
+  answers: Verify runs again on both." where a point needs an answer, and ends with "The
+  review sent the result `approve-with-conditions`, which this Qory Apiary does not
+  know, so Verify waits for you." Each point has two lines: its `text`, then "To fix: "
+  and its `fix`, or "Needs your answer: question 1" for an `answer` point. Under
+  **Accept as it is**, "Verify counts as passed, and these 2 problems stay open."; under
+  **Move back**, "The stage you pick starts again, and the agent gets these 2 problems."
+  A verdict `escalate` keeps its block.
 - `points`: what is wrong or missing, 1 to 20 points. With `escalate`, points are
   required, and a person reads them when the stage escalates. With `changes-requested`,
   points are optional, and each point's `action` is `run_again` or `go_back`; the verdict's
-  page shows them as it shows every other member of the file. If a `changes-requested` verdict with
-  points ends the last round of a loop, the stage escalates at its round limit with one
-  point. Its text is "3 of 3 rounds ran, and 2 review findings are still open." followed
-  by the `text` of each point, each followed by the point's `fix` where it has one, with a
-  full stop added where the `fix` has no sentence end, and the round limit's point has the
-  fix "Read the 2 open findings, then pick Accept as it is or Run another round." Where
-  the accept starts a run of the stage, or an entry whose workflow the stage then waits
-  for, the page shows the name of that entry in place of **Accept as it is** (the accept
-  button, in the paragraph on a run that ends with no verdict in [POST
-  verdict](#post-verdict)), and the fix is "Read the 2 open findings, then pick Record
-  demos or Run another round." Where the page shows neither, the fix is "Read the 2 open
-  findings, then pick Run another round."
-  With no points, the text is "3 of 3 rounds ran." Where the stage owns open findings
-  ([GET findings](#get-findings)), the point has those in place of the verdict's points,
-  whatever the verdict: their number, then the id and the `point` of each, such as "f3: The
-  total is wrong.", followed by the finding's `fix` where it has one, on the same line,
-  each run of white space in it one space and a full stop added where it has no sentence
-  end, blocking ones first, of at most 20. At the limit of a `return`, the escalation's
+  page shows them as it shows every other member of the file. If a run that ends
+  `changes-requested`, or with no verdict, ends the last round of a loop while the stage
+  owns an open blocking finding ([GET findings](#get-findings)), the stage escalates at
+  its round limit with one point. Its text is
+  "The agent used 3 of 3 review rounds, and 2 blocking findings are still open.", and its
+  `findings` has the first 20 of those findings, each with `severity` `blocking` and `text`:
+  the id and the `point` of the finding, such as "f3: The total is wrong.", followed by the
+  finding's `fix` where it has one, on the same line, each run of white space in it one
+  space and a full stop added where it has no sentence end. The point has no `fix`. With no
+  open blocking finding, the loop is left as `passed` leaves it, whatever the verdict's
+  points; a required output whose check fails at the end of the sequence still escalates
+  at the round limit, with "The agent used 3 of 3 review rounds." and a point for each
+  failed check. A stage whose sequence ends while it owns an open blocking finding counts
+  as a loop of one round: it escalates at its round limit, "The agent used 1 of 1 review
+  round, and 1 blocking finding is still open.", and never waits at its gate, a gate
+  `none` too. A round limit's point stored before `findings` keeps its text and its `fix`.
+  At the limit of a `return`, the escalation's
   first point is the count of returns alone, "Went back 2 times, the limit.", or "Went
-  back 3 times." where the count is past the entry's `limit`, and then a point with the id and the `point` of each of them, in place of the
-  verdict's points.
+  back 3 times." where the count is past the entry's `limit`, and then the verdict's
+  points; where the stage owns open blocking findings, a point for each of them, with
+  `severity` `blocking` and the id and the `point` of the finding as its text, in place of
+  the verdict's points.
   The stage runner writes these points, and the limit of one sentence and 500 characters
-  below does not apply to them: with findings, the text of a round limit's point is more
-  than one sentence and can be longer than 500 characters. With `passed`, a verdict has none.
+  below does not apply to them. With `passed`, a verdict has none.
   Each point has `text`, one plain sentence on one line of 1 to 500 characters that
   states what is wrong, with no action, and `action`: `answer`, with `question`, the id of
-  an open question, or `run_again`, without `question`, or `go_back`, without `question`
-  and only with `changes-requested`. An `answer` point comes only with `escalate`. A
+  an open question, or `run_again`, without `question`, or `go_back`, without `question`,
+  or an action that a later format adds: a lower-case letter, then lower-case letters,
+  digits and `_`, at most 64 characters. Such an action comes with `escalate` or a later
+  kind, never with `changes-requested`, and the page shows its point as a `run_again`
+  point. An `answer` point comes with `escalate` or a later kind, and a `go_back` point
+  with `changes-requested` or a later kind: a kind that a later format adds may have
+  points of any action. A
   `run_again` or `go_back` point may also have
   `fix`, one plain sentence on one line of 1 to 500 characters that states what a person
   does about it; an `answer` point has no `fix`. For an escalation, the work item page
@@ -1217,11 +1251,10 @@ The body, at most 64 KiB:
   ([GET work-item](#get-work-item)). The return does not meet `{feedback: new}`. The returns of each entry
   count against the `limit` of its `return`, 2 by default. At the limit the stage
   escalates with the count of returns, then the verdict's points; where the stage owns
-  open findings, the verdict's `go_back` points follow the count, and then a point for
-  each finding. A `changes-requested` verdict with no `go_back` point runs the loop's next
+  open blocking findings, the verdict's `go_back` points follow the count, and then a
+  point for each of those findings. A `changes-requested` verdict with no `go_back` point runs the loop's next
   workflow or round, and so does a `go_back` point of an entry with no `return`: there a
-  `go_back` point counts as a `run_again` point, also in the round limit's point where
-  the verdict ends the last round of the loop. Outside a loop an
+  `go_back` point counts as a `run_again` point. Outside a loop an
   entry with `return` returns on every `changes-requested`, whatever the actions of its
   points.
 - `track`: optional, for any verdict. The track the run proposes for the work item:
@@ -1291,8 +1324,9 @@ stops the stage: when no later entry runs, or when its workflow has no `judges` 
 `judges: true`. A member then sees "The run stopped before its verdict." with **Run
 another round**, and with the accept button where an output has a version or no output is
 required. Where the accept starts a run of the stage, or an entry whose workflow the stage
-then waits for, the button is the name of that entry: its `name` in the process, else the
-name its harness gives its workflow, else the workflow, such as **Record demos**.
+then waits for, the button is **Go on to** and the name of that entry: its `name` in the
+process, else the name its harness gives its workflow, else the workflow, such as **Go on
+to Record demos**.
 Where the accept takes the stage to its gate, or the stage escalates again, the button is
 **Accept as it is**. An accept that takes the stage to its gate, after the sequence's last
 entry, also needs every required output: while one has no version, the page shows no
@@ -1309,8 +1343,8 @@ rules for a run with no verdict apply. Between the sessions of a run of Explore 
 verdict that a workflow with `judges: false` pushes proposes no track.
 
 Checks: a body over 64 KiB is `413` `payload_too_large`; a body with a member other than
-`verdict`, `points`, `track` and `stage`, or a `verdict` that is not one of the three, is
-`400` `invalid_request`; points, a track or a `stage` the schema refuses are `422`
+`verdict`, `points`, `track` and `stage`, or a `verdict` that is not a kind of the format's
+form, is `400` `invalid_request`; points, a track or a `stage` the schema refuses are `422`
 `invalid_artifact`. A `stage` the schema takes is `422` `invalid_artifact` with `names`
 `["stage"]`, for a push of the artifact `verdict` too. A
 `track.id` that the gate of the run's stage does not offer is `422` `invalid_artifact`
@@ -1447,13 +1481,7 @@ A batch of events about the findings of the run's work item, as
   on the run's target: `repeat`, `reply_fixed`, `reply_disputed`, `close_fixed` and
   `close_dismissed`. `by` is the role or the check that the event comes from. The body's
   members that the schema does not define are ignored, unless `must_understand` lists them.
-- `severity` of a raise: `blocking`, `non-blocking` or `needs-approval`. A `needs-approval`
-  finding is a change that a member accepts. It never refuses a `passed` verdict. The stage's
-  gate card lists the open ones above **Approve**, and a member's **Approve**, **Confirm** or
-  **Accept as it is** accepts them as the member, with the event `accepted`. While one is
-  open, a move forward past the stage is refused, and a stage with gate `none` waits at its
-  gate for a member's approval. A run cannot close a finding of this severity: only a
-  person's approval closes it. A run's repeat and reply are kept as for any finding.
+- `severity` of a raise: `blocking` or `non-blocking`.
 - `bases`: the bases of the run's target, written once for each take in of the work item,
   each target and each `name`. A base with no `name` is the base of the working folder; one
   with a `name` is the base of the folder of that change request, as qory names it. The same
@@ -1501,14 +1529,9 @@ current take in does not have on the run's target is `404` `not_found`, and a re
 `close_fixed` or `close_dismissed` of a finding that another stage owns is `400`
 `invalid_request` with `events[<i>].id` in `names` and the `message` "Close or repeat only
 a finding of the run's stage. Another stage owns this finding, and its re-check closes
-it." A reply, `reply_fixed` or `reply_disputed`, may be about a finding of any stage. A
-`close_fixed` or `close_dismissed` of a finding with `severity` `needs-approval` is `400`
-`invalid_request` with `events[<i>].kind` in `names`.
+it." A reply, `reply_fixed` or `reply_disputed`, may be about a finding of any stage.
 
-A close from a run of the stage lets the stage pass a gate `none` where it waits there
-and owns no open blocking finding and no open finding that needs approval. A close from a
-run of processes that start besides at take in alone, also one that names a change
-request, is kept and moves nothing: the stage's next run, or a member, acts on it.
+A close is kept and moves no stage: the stage's next run, or a member, acts on it.
 
 ## POST next-session
 
@@ -1912,7 +1935,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 | `409` | `run_ended` | `message` | A next-session request after the run ended or a member cancelled it, after the stage stopped running the run, or for inputs that ended the run |
 | `409` | `session_mismatch` | `message` | A next-session request for an older session than the newest one the run reported |
 | `409` | `not_writable` | `message` | A report of pushed commits from a run whose access is not `write`, or from a run with no target |
-| `409` | `inputs_invalid` | | A ticket value that breaks Explore's input rules |
+| `409` | `inputs_invalid` | | A ticket value that breaks Explore's input rules; an empty `destinations`, of a workspace with no destination, is given with no error |
 | `409` | `no_version` | `type`, `message` | A withdrawal of a name that has no version outside cancelled runs |
 | `409` | `already_withdrawn` | `type`, `message` | A withdrawal of a name whose newest version is a withdrawal |
 | `409` | `collection_clash` | `message` | A push of a delivered type to an artifact that has a version from a run for a target of another adapter |
@@ -1991,8 +2014,8 @@ The messages:
     WebVTT file (.vtt)"; for a structured type, "the file is one JSON document".
   - "Fix notes.txt to match the format of walkthrough: the filename of a document ends in
     .md."
-  - "Fix verdict.json to match the format of verdict: at #/verdict, value must be one of
-    the enum values: "passed", "changes-requested" or "escalate"." For a file that fails
+  - "Fix verdict.json to match the format of verdict: at #/verdict, value does not conform
+    to pattern /^[a-z][a-z0-9-]*\z/." For a file that fails
     a structured type's JSON Schema, the part after the colon is "at <path>, <error>.",
     with the JSON pointer of the first failing value and the text of the schema check.
   - "Push checkout.png again: Qory Apiary could not read it after it was received."
@@ -2000,7 +2023,8 @@ The messages:
     video."
   - For a version of `proposal`:
     - "Fix notes.txt to match the format of proposal: a proposal is one Markdown file
-      (.md) with PNG, JPEG, GIF, WebP or SVG images and an optional sources.json."
+      (.md) with PNG, JPEG, GIF, WebP or SVG images and an optional sources.json and
+      targets.json."
     - "Push one Markdown file (.md) in each version of proposal."
     - "Shrink proposal.md to at most 262144 bytes."
     - "Replace cart.png with an image of the type its name ends in."
@@ -2019,13 +2043,19 @@ The messages:
       attribute", "the url() in the style element", "the url() in the xmlns:a
       attribute", "the @import in the text of the desc element" or "the image-set() in
       the style attribute". A name past 64 characters is cut to 64 and "…".
-    - "Shrink sources.json to at most 1048576 bytes."
+    - "Shrink sources.json to at most 1048576 bytes." The same for targets.json.
     - "Make sources.json valid JSON. The file does not parse as JSON."
     - "Fix sources.json to match the format of proposal sources: at #, additional
       properties are not allowed but found property 'items'." The part after the colon
       is the JSON pointer of the first failing value and the text of the failed check: a
       schema check, or a check outside the schema such as a key that comes twice in an
-      object ("the object has the key <key> twice", check 6).
+      object ("the object has the key <key> twice", check 6). The same for
+      targets.json, with "the format of proposal targets", and "Make targets.json valid
+      JSON. The file does not parse as JSON."
+    - "Fix targets.json to match the format of proposal targets: at #/targets/1/id, give
+      target 2 an id that no earlier target has: tg_0123456789abcdef is taken."
+    - "Fix targets.json to match the format of proposal targets: at #/targets/0/id, give
+      target 1 the id of a destination of the run: tg_0123456789abcdef is none."
   - For a run's version of `mockup` with `screens.json`, the message of the first
     rule the version breaks, with the fix first, such as "Remove the `<script>` element
     from `home.html` (screen `home`): a mockup page runs no script."

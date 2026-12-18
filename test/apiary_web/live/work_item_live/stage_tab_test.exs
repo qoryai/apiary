@@ -2754,6 +2754,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       :ok = verdict!(first, "changes-requested")
       {:session, %{workflow: "implement-changes"}} = report!(first, 6)
       {:session, %{workflow: "review-changes"}} = report!(first, 7)
+      blocking_finding!(first, "The total is wrong")
       :ok = verdict!(first, "changes-requested")
       assert report!(first, 8) == :end
       :ok = exited!(first, registered)
@@ -6957,6 +6958,265 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       refute has_element?(view, "#spend-dialog")
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = reload(work_item)
+    end
+  end
+
+  describe "a review's verdict of a kind Qory Apiary does not know" do
+    @kind "approve-with-conditions"
+    @email "The order confirmation email still shows the total before the voucher."
+    @email_fix "Use the discounted total in the confirmation email."
+    @voucher "An expired voucher stays in the basket until payment."
+
+    # A work item taken in from a Backlog ticket, at Shape, whose run wrote the spec, then
+    # `questions` where `asks` has some, then a verdict of the kind @kind with `points`. The
+    # work item and its ticket.
+    defp unknown_kind!(scope, points, asks \\ []) do
+      ticket = backlog_ticket_fixture(scope)
+      {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
+      work_item = work_item |> reload() |> end_run!(understood_result())
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+      work_item = reload(work_item)
+
+      work_item =
+        work_item
+        |> end_run!(fn run, registered ->
+          push!(run, work_item, "spec", "## The spec text")
+          if asks != [], do: push_result!(run, registered, questions_result(asks))
+
+          {:ok, _version} =
+            Stages.Artifacts.push_json(
+              {:run, run},
+              reload(work_item),
+              "verdict",
+              %{"verdict" => @kind, "points" => points},
+              stage_id: run.stage_id
+            )
+        end)
+        |> reload()
+
+      {work_item, ticket}
+    end
+
+    defp two_problems!(scope) do
+      unknown_kind!(scope, [
+        %{"text" => @email, "action" => "run_again", "fix" => @email_fix},
+        %{"text" => @voucher, "action" => "run_again"}
+      ])
+    end
+
+    defp line(view, selector) do
+      view
+      |> element(selector)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.split()
+      |> Enum.join(" ")
+    end
+
+    # The verdict the work item's next run reads, as the run API serves it.
+    defp served_verdict(work_item) do
+      {:ok, document} =
+        work_item |> Stages.counted_verdict_version() |> Stages.Artifacts.stored_json()
+
+      document
+    end
+
+    test "is stored, and the stage waits for a person", %{scope: scope} do
+      {work_item, _ticket} = two_problems!(scope)
+
+      assert %WorkItem{stage_id: @shape, stage_state: :escalated} = work_item
+
+      assert [%Stages.Escalation{cause: :escalate, resolution: nil, points: [_, _]}] =
+               Repo.all(from e in Stages.Escalation, where: e.work_item_id == ^work_item.id)
+
+      assert %{"verdict" => @kind, "points" => [%{"text" => @email}, %{"text" => @voucher}]} =
+               served_verdict(work_item)
+    end
+
+    test "the block and the card: what the review found, and what each button does", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, _ticket} = two_problems!(scope)
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+
+      assert line(view, "#work-item-needs-h") == "Your decision on Shape"
+
+      assert line(view, "#work-item-needs-found") ==
+               "The review of Shape found 2 problems outside the acceptance criteria."
+
+      assert line(view, "#work-item-needs-point-1-text") == @email
+      assert line(view, "#work-item-needs-point-1-needs") == "To fix: " <> @email_fix
+      assert line(view, "#work-item-needs-point-2-text") == @voucher
+      refute has_element?(view, "#work-item-needs-point-2-needs")
+
+      assert line(view, "#work-item-needs-kind") ==
+               "The review sent the result #{@kind}, which this Qory Apiary does not know, " <>
+                 "so Shape waits for you."
+
+      assert has_element?(view, "#work-item-needs-kind code", @kind)
+
+      assert line(view, "#work-item-stage-escalation-accept-line") ==
+               "Shape counts as passed, and these 2 problems stay open."
+
+      assert has_element?(view, "#work-item-stage-escalation-move-#{@explore}", "Explore")
+
+      assert has_element?(
+               view,
+               "#work-item-stage-escalation-move-#{@shape}",
+               "Shape, from its first step"
+             )
+
+      assert line(view, "#work-item-stage-escalation-move-line") ==
+               "The stage you pick starts again, and the agent gets these 2 problems."
+    end
+
+    test "one problem: the singular lines", %{conn: conn, scope: scope} do
+      {work_item, _ticket} =
+        unknown_kind!(scope, [%{"text" => @voucher, "action" => "run_again"}])
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+
+      assert line(view, "#work-item-needs-found") ==
+               "The review of Shape found 1 problem outside the acceptance criteria."
+
+      assert line(view, "#work-item-stage-escalation-accept-line") ==
+               "Shape counts as passed, and this problem stays open."
+
+      assert line(view, "#work-item-stage-escalation-move-line") ==
+               "The stage you pick starts again, and the agent gets this problem."
+    end
+
+    test "a point that asks: Needs your answer, linked to the question", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, _ticket} =
+        unknown_kind!(
+          scope,
+          [
+            %{"text" => @email, "action" => "run_again", "fix" => @email_fix},
+            %{"text" => @voucher, "action" => "answer", "question" => "q1"}
+          ],
+          ["Should an expired voucher come off the basket?"]
+        )
+
+      assert work_item.stage_state == :waiting_answers
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      href = questions(scope, work_item.number) <> "#work-item-questions-question-1"
+
+      assert line(view, "#work-item-needs-h") == "Your decision on Shape"
+
+      # A point needs an answer: the line has the step that answers it.
+      assert line(view, "#work-item-needs-found") ==
+               "The review of Shape found 2 problems outside the acceptance criteria. " <>
+                 "Answer question 1, then click Send answers: Shape runs again on both."
+
+      assert line(view, "#work-item-needs-point-1-needs") == "To fix: " <> @email_fix
+      assert line(view, "#work-item-needs-point-2-text") == @voucher
+      assert line(view, "#work-item-needs-point-2-needs") == "Needs your answer: question 1"
+      assert has_element?(view, ~s|#work-item-needs-point-2-needs a[href="#{href}"]|)
+
+      assert line(view, "#work-item-needs-point-2-question") ==
+               "Should an expired voucher come off the basket?"
+
+      assert has_element?(view, "#work-item-needs-kind", @kind)
+    end
+
+    test "a verdict escalate keeps the block it has", %{conn: conn, scope: scope} do
+      work_item = at_shape!(scope)
+
+      work_item
+      |> end_run!(fn run, _registered ->
+        push!(run, work_item, "spec", "## The spec text")
+
+        {:ok, _version} =
+          Stages.Artifacts.push_json(
+            {:run, run},
+            reload(work_item),
+            "verdict",
+            %{
+              "verdict" => "escalate",
+              "points" => [%{"text" => @voucher, "action" => "run_again"}]
+            },
+            stage_id: run.stage_id
+          )
+      end)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      assert line(view, "#work-item-needs-h") == "Your decision on Shape"
+      refute has_element?(view, "#work-item-needs-found")
+      refute has_element?(view, "#work-item-needs-kind")
+      refute has_element?(view, "#work-item-stage-escalation-accept-line")
+      refute has_element?(view, "#work-item-stage-escalation-move-line")
+    end
+
+    test "Accept as it is: Shape counts as passed, and the problems stay open", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, _ticket} = two_problems!(scope)
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+
+      render_hook(view, "stage_resolve", %{
+        "number" => "#{work_item.number}",
+        "seen" => @shape,
+        "how" => "accept",
+        "note" => ""
+      })
+
+      confirm_spend(view)
+
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = reload(work_item)
+
+      assert %{"verdict" => @kind, "points" => [_, _]} = served_verdict(reload(work_item))
+    end
+
+    test "Move back: the stage picked starts again, and its run gets the problems", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, _ticket} = two_problems!(scope)
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+
+      render_hook(view, "stage_resolve", %{
+        "number" => "#{work_item.number}",
+        "seen" => @shape,
+        "how" => "move_back",
+        "stage" => @explore,
+        "note" => ""
+      })
+
+      confirm_spend(view)
+
+      assert %WorkItem{stage_id: @explore} = work_item = reload(work_item)
+      assert %DispatchRun{stage_id: @explore} = newest_run(work_item)
+      assert %{"verdict" => @kind, "points" => [_, _]} = served_verdict(work_item)
+    end
+
+    test "Close: the work item ends, and Take in again brings it back", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, ticket} = two_problems!(scope)
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+
+      view |> element("#work-item-head-close") |> render_click()
+
+      assert has_element?(
+               view,
+               "#work-item-close",
+               "To bring it back, use Take in again in the Backlog."
+             )
+
+      view |> element("#work-item-close-go") |> render_click()
+      assert %WorkItem{state: :closed} = Repo.get!(WorkItem, work_item.id)
+
+      assert {:ok, _again} =
+               WorkItems.take_in_again(scope, ticket.public_id, %{owner_id: scope.user.id})
+
+      assert %WorkItem{state: :exploring, take_in: 2} = Repo.get!(WorkItem, work_item.id)
     end
   end
 end

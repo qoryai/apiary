@@ -10,7 +10,8 @@ defmodule Apiary.Runs.RunCredential do
   #
   #   * `name`: `work-1` for the run's work entry, `push-1` for its push entry, `work-2`
   #     and `push-2` on for the entries of another collection that has a change request
-  #     the run may write to, and `harness-1` to `harness-5` for its harness entries; the run
+  #     the run may write to, `work-1` on for an Explore run's read entry of each
+  #     connection of its workspace's destinations, and `harness-1` to `harness-5` for its harness entries; the run
   #     configuration lists each entry under its name
   #     (`Apiary.Policy.ComposedConfiguration`). Names say nothing of the target.
   #   * `purpose`: `:work`, the run's target or the other collection, one per place, which
@@ -25,13 +26,15 @@ defmodule Apiary.Runs.RunCredential do
   #     connection: `grant_id` is the grant its credential is issued under, which may be
   #     the instance's organisation's, through an assignment (`Apiary.Harnesses`).
   #   * `resources`: `%{"collection_id", "external_ref", "path"}` for each collection the
-  #     entry covers: its row id, its ref as the adapter listed it, which a call for the
-  #     work credential sends as its one resource, and the path of the run's target. A
+  #     entry covers, 1 to 250: its row id, its ref as the adapter listed it, which a call
+  #     for the work credential sends, and the path of the run's target, or of the
+  #     destination for an Explore run, nil for one with no address. A
   #     harness entry's are `%{"resource_ref", "sources"}`, with `"path"` where the adapter
   #     resolved one: the resource as the adapter resolved it, and the harness sources the
   #     run reads through it (`Apiary.Harnesses.entries/1`).
   #   * `apply`: the adapter's apply items with `{target.path}` filled
-  #     (`Apiary.Integrations.ApplyTemplates`); `placeholders`: nil for none.
+  #     (`Apiary.Integrations.ApplyTemplates`), for an Explore run with each destination's
+  #     path (`Apiary.Runs.RunCredentials.explore_apply/2`); `placeholders`: nil for none.
   #   * `issued_apply`: the apply items of the first credential the adapter issued for the
   #     entry and Qory Apiary sealed and recorded (`Apiary.Runs.WorkCredential`),
   #     nil until then. A later credential whose items differ is refused, as the gateway

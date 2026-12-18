@@ -19,7 +19,8 @@ defmodule ApiaryProWeb.Gettext do
     otp_app: :apiary,
     priv: "priv/gettext_pro",
     default_locale: ApiaryWeb.Lingo.default_locale(),
-    plural_forms: ApiaryWeb.Gettext.Plural
+    plural_forms: ApiaryWeb.Gettext.Plural,
+    interpolation: ApiaryWeb.Gettext.Interpolation
 
   use ApiaryWeb.Gettext.Fallback
 end

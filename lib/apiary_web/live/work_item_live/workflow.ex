@@ -290,10 +290,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
             switch: switch,
             earlier: earlier,
             start: fn -> card_start(row, act) end,
+            again: fn noted -> card_again(row, act, noted) end,
             names: names,
             acts: acts,
-            # The stage's name, for the fix lines that name it (`Points.start_fix/3`).
-            stage: stage.name,
             can_decide: can_decide,
             approver_line: approver_line(scope, stage, get(status, :escalation), can_decide)
           }
@@ -304,8 +303,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       gate_approvers: get(get(status, :gate) || %{}, :approvers) || :members,
       gate_kind: gate_kind,
       approvable: get(get(status, :gate) || %{}, :approvable?) == true,
-      # The open findings that Approve accepts, each `%{number:, point:, file:}`.
-      approval: get(get(status, :gate) || %{}, :approval) || [],
+      # At a gate, the stage's findings left unfixed (`unfixed/3`).
+      unfixed:
+        unfixed(scope, get(get(status, :gate) || %{}, :unfixed) || [], %{
+          stage.id => stage.name
+        }),
       # Each version that a person's change made and no person's approval lists yet, by
       # its public id (`changes/3`); the page fills a changed acceptance criteria's
       # `criteria`.
@@ -356,6 +358,24 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # (`Apiary.Stages.workflow_names/1`).
       workflow_names: names
     }
+  end
+
+  @doc false
+  # unfixed/3 is each of `findings` (`Apiary.Findings.unfixed/2`) as the page shows it:
+  # `%{severity:, point:, accepted:}`, `accepted` `%{stage:, member:, at:}` with the name
+  # of its stage from `names` (by id) and the person as the page shows one, Former member
+  # for one whose account is gone; nil for an open finding.
+  @spec unfixed(Scope.t(), [map], %{String.t() => String.t()}) :: [map]
+  def unfixed(scope, findings, names) do
+    people = View.people(scope, for(%{accepted: %{by: id}} <- findings, uniq: true, do: id))
+
+    for finding <- findings do
+      accepted =
+        with %{by: by, at: at} <- finding.accepted,
+             do: %{stage: names[finding.stage_id], member: View.person(people, by).name, at: at}
+
+      %{severity: finding.severity, point: finding.point, accepted: accepted}
+    end
   end
 
   # The names of the workflows of the scope's workspace (`Apiary.Stages.workflow_names/1`).
@@ -840,7 +860,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # whether the card shows Accept as it is (`accept?/2`, and `acts` of `controls`, false
   # where the act cannot accept, `card_status/5`). `controls` has `switch` and
   # `earlier`, the page's tracks to switch to and earlier stages, `start`, a function that
-  # reads what an accept starts (`card_start/2`), `names`, the workflows' names
+  # reads what an accept starts (`card_start/2`), `again`, a function that reads what Run
+  # another round starts (`card_again/3`), `names`, the workflows' names
   # (`workflow_names/1`), `acts`, `can_decide` and `approver_line` (`approver_line/4`); the
   # points' words follow the controls the card shows (`points/2`). `start` is that entry's
   # name where the card shows the accept button, and the button then reads it in place of
@@ -867,6 +888,23 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
     start = shown && named(shown.entry, Map.get(controls, :names, %{}))
 
+    # Read only for a reader who may decide, who sees Run another round, and only where
+    # its button names a workflow, not Continue at a chain limit; with a note only where
+    # the card has the note's field, not for a paused stage.
+    again =
+      if Map.get(controls, :can_decide, true) and get(escalation, :chain) != true do
+        paused = get(escalation, :paused) == true
+        names = Map.get(controls, :names, %{})
+        runs = %{false => controls.again.(false)}
+        runs = if paused, do: runs, else: Map.put(runs, true, controls.again.(true))
+
+        %{
+          plain: named(again_workflow(runs[false]), names),
+          noted: if(not paused, do: named(again_workflow(runs[true]), names)),
+          runs: runs
+        }
+      end
+
     points =
       points(get(escalation, :points), Map.merge(controls, %{accept: accept, start: start}))
 
@@ -885,6 +923,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # What the accept starts as the card read it (`card_start/2`), which the accept
       # checks; nil where the card reads none.
       shown_start: shown,
+      # The workflow that Run another round starts, without a note (`plain`) and with one
+      # (`noted`), nil where it starts no run, and what the card read for each, by whether
+      # it has a note (`runs`, `card_again/3`); nil where the card reads none. Its button
+      # names it (`StageComponents.again_label/2`), and its dialog reads `runs`.
+      again: again,
       points: points,
       round: get(escalation, :round),
       run: run,
@@ -893,7 +936,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       run_id: get(get(escalation, :run), :id),
       harness_path: harness_path(scope, get(escalation, :set_up_step)),
       run_paths: run_paths(scope, cause, points),
-      return_to: get(escalation, :return_to)
+      return_to: get(escalation, :return_to),
+      # The kind of the run's verdict where Qory Apiary does not know it, which reads as
+      # escalate; nil otherwise.
+      unknown_kind: get(escalation, :unknown_kind)
     }
   end
 
@@ -963,18 +1009,19 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   def accept?(result, switch), do: result == true and switch == []
 
   # back_options/1 is the stages of the escalation card's Move back list, in its order,
-  # each `{stage, label}`: first the escalated stage, labelled "<Stage>, from the start",
-  # where the return of the escalation names it (`return_to`: an entry's return to its
-  # stage), then the earlier stages, nearest first. Empty with none.
+  # each `{stage, label}`: the earlier stages, nearest first, then the escalated stage,
+  # labelled "<Stage>, from its first step", where there is an earlier stage or the return
+  # of the escalation names it (`return_to`: an entry's return to its stage). Empty with
+  # none.
   @doc false
   @spec back_options(map) :: [{map, String.t()}]
   def back_options(%{earlier: earlier} = page) do
     same =
-      if same_stage_return?(page),
-        do: [{page.stage, gettext("%{stage}, from the start", stage: page.stage.name)}],
+      if earlier != [] or same_stage_return?(page),
+        do: [{page.stage, gettext("%{stage}, from its first step", stage: page.stage.name)}],
         else: []
 
-    same ++ Enum.map(Enum.reverse(earlier), &{&1, &1.name})
+    Enum.map(Enum.reverse(earlier), &{&1, &1.name}) ++ same
   end
 
   def back_options(_page), do: []
@@ -988,9 +1035,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # move_back_target/2 is the stage that the escalation card's Move back stands for, as
   # `{picked, stage}`: `picked` is the stage last picked in its list (`pick`) where the
   # list has it, else the return's stage (`return_to` of the page's escalation); `stage`
-  # is that stage of the list, else the list's first; nil with an empty list. The card's
-  # hidden `stage`, the line under Move back and the hint under the note's boxes follow
-  # `stage`.
+  # is that stage of the list, else the list's first, the nearest earlier stage; nil with
+  # an empty list. The card's hidden `stage`, the line under Move back and the hint under
+  # the note's boxes follow `stage`.
   @doc false
   @spec move_back_target(map, String.t() | nil) :: {String.t() | nil, map | nil}
   def move_back_target(%{earlier: _earlier} = page, pick) do
@@ -1017,7 +1064,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   # An escalation's points as the block "Your decision on <stage>" shows them: each
   # with its text, its action (`:answer` or `:run_again`) and, for `:answer`, the id of
-  # its question; a `:run_again` point with its fix line, if any. A return limit's point
+  # its question; a `:run_again` point with its fix line, if any, and `after_round`,
+  # whether that line says what to do after another round, and the open findings a stop
+  # lists: `findings`, each `%{severity:, text:}`, under a round limit's point, and
+  # `severity` on a return limit's point of one finding. A return limit's point
   # is its count (`worded/2`); where the card shows no Accept as it is, another point's
   # `without_accept` fields replace those that pick it (`Apiary.Stages.Points`). A point
   # without text is left out.
@@ -1035,7 +1085,14 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
             text: text,
             action: :run_again,
             question: nil,
-            fix: get(point, :fix)
+            fix: get(point, :fix),
+            after_round: get(point, :after_round) == true,
+            severity: get(point, :severity),
+            findings:
+              for(
+                %{} = finding <- get(point, :findings) || [],
+                do: %{severity: get(finding, :severity), text: get(finding, :text)}
+              )
           }
       end
     end
@@ -1064,12 +1121,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         undecided_return(point, controls.approver_line)
 
       _other when decides ->
-        without_accept(
-          point,
-          controls.accept,
-          Map.get(controls, :start),
-          Map.get(controls, :stage)
-        )
+        without_accept(point, controls.accept, Map.get(controls, :start))
 
       _other ->
         undecided(point, controls.approver_line)
@@ -1091,27 +1143,25 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     Map.merge(count, %{"text" => line, "fix" => get(count, :text)})
   end
 
-  defp without_accept(point, false, _start, _stage) do
+  defp without_accept(point, false, _start) do
     case get(point, :without_accept) do
       %{} = words -> Map.merge(point, Map.take(words, ["text", "fix"]))
       _none -> point
     end
   end
 
-  defp without_accept(point, _accept, start, stage) when is_binary(start),
-    do: with_start(point, start, stage)
+  defp without_accept(point, _accept, start) when is_binary(start), do: with_start(point)
 
-  defp without_accept(point, _accept, _start, _stage), do: point
+  defp without_accept(point, _accept, _start), do: point
 
-  # A round limit's point where the card shows the name of the entry `start` in place of
-  # Accept as it is: its fix has that button's words (`Points.start_fix/3`), with the
-  # count of open findings (`open_findings`) and the name of the stage (`stage`). A point
-  # stored with no count has its `without_accept` fields, which contain only Run <stage>
-  # again. Another point keeps its words.
-  defp with_start(point, start, stage) do
+  # A round limit's point where the card shows the name of an entry in place of Accept as
+  # it is: its fix has the count of open findings (`open_findings`, `Points.start_fix/1`).
+  # A point stored with no count has its `without_accept` fields, which contain only
+  # Run <stage> again. Another point keeps its words.
+  defp with_start(point) do
     case {get(point, :open_findings), get(point, :without_accept)} do
       {count, _words} when is_integer(count) ->
-        Map.put(point, "fix", Points.start_fix(count, start, stage))
+        Map.put(point, "fix", Points.start_fix(count))
 
       {_none, %{} = words} ->
         Map.merge(point, Map.take(words, ["text", "fix"]))
@@ -1122,13 +1172,16 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   end
 
   # A point for a reader who may not decide (`Apiary.Stages.Points`): a round limit's
-  # with open findings (`without_accept`) has who decides in place of its fix; a failed
-  # check's (`missing_type`) has its fact, then who decides. Another point keeps its
-  # words.
+  # with open findings (`findings`, or `without_accept` where stored before it) has who
+  # decides in place of its fix; a failed check's (`missing_type`) has its fact, then who
+  # decides. Another point keeps its words.
   defp undecided(point, line) do
     cond do
       is_map(get(point, :without_accept)) ->
         point |> Map.put("fix", line) |> Map.delete("without_accept")
+
+      match?([_ | _], get(point, :findings)) ->
+        Map.put(point, "fix", line)
 
       is_binary(get(point, :missing_type)) ->
         Map.put(point, "fix", line)
@@ -1486,6 +1539,15 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     |> Map.take([:version, :entry, :run])
   end
 
+  # What Run another round of the card starts, with a note for `noted`, read as the act
+  # reads it (`Apiary.Stages.starts_in/4`) in `act`, the version a member's act runs in
+  # (`act_version/2`).
+  defp card_again(row, act, noted),
+    do: Stages.in_version(act, fn -> Stages.starts_in(row, :another_round, noted) end)
+
+  defp again_workflow({:run, workflow, _stage}), do: workflow
+  defp again_workflow(:none), do: nil
+
   @doc false
   # shown_start/1 is what the card's accept button of `page` said it starts
   # (`card_start/2`, type `Apiary.Stages.shown_start`); one with version nil where the card
@@ -1494,8 +1556,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   def shown_start(%{escalation: %{shown_start: %{} = shown}}), do: shown
   def shown_start(_page), do: %{version: nil, entry: nil, run: :none}
 
-  # An action the page offered: a move back only to an earlier stage, a Request changes
-  # only about a version at the gate.
+  # An action the page offered: a move back only to a stage the page lists, a Request
+  # changes only about a version at the gate.
   #
   # At Explore's gate, a member confirms the proposal (`Apiary.WorkItems.confirm/4`),
   # which approves the gate: the page offers no Approve and no Request changes there.
@@ -1555,7 +1617,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   @doc false
   # back?/2 is whether an escalation's Move back may go to `id`: a stage of the card's list
-  # (`back_options/1`), an earlier stage or the escalated stage its return names.
+  # (`back_options/1`), an earlier stage or the escalated stage.
   @spec back?(map, String.t()) :: boolean
   def back?(page, id), do: Enum.any?(back_options(page), fn {stage, _label} -> stage.id == id end)
 

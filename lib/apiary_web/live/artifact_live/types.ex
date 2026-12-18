@@ -239,7 +239,7 @@ defmodule ApiaryWeb.ArtifactLive.Types do
         label={gettext("Name")}
         hint={
           gettext(
-            "Lowercase letters and digits joined by hyphens, such as demo-findings. It cannot change later."
+            "A letter first, then lowercase letters, digits and single hyphens, such as demo-findings. It cannot change later."
           )
         }
         autocomplete="off"

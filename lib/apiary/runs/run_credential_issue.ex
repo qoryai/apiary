@@ -11,11 +11,12 @@ defmodule Apiary.Runs.RunCredentialIssue do
 
     1. The arguments: `now` is a `DateTime` in UTC (`:now_invalid`), the entry has the
        shape below (`:entry_invalid`), and the credential is a map (`:answer_invalid`).
-    2. Every member of the credential and of each apply item is one that the Forager
-       contract's `credential.schema.json` defines, except `must_understand` and an apply
-       item's `push_refs`, which are refused too (`:unknown_member`), and `version` is 1
-       (`:version_unsupported`). The contract requires `version`, so an absent
-       `version` is refused too.
+    2. A member of the credential or of an apply item that the check does not read is
+       left out, at any depth. A `must_understand`, of the credential or of an item, that
+       lists a member the check does not read, or that breaks the contract's bounds, is
+       refused, and so is an item's `push_refs` or `push_ref` (`:unknown_member`).
+       `version` is 1 (`:version_unsupported`). The contract requires `version`, so an
+       absent `version` is refused too.
     3. The credential has no `placeholders`, because placeholders come only from the run
        configuration (`:placeholders_present`).
     4. A top-level `token` is a string (`:token_missing`) of 1 to 16,384 bytes
@@ -79,15 +80,18 @@ defmodule Apiary.Runs.RunCredentialIssue do
   (`:erlang.term_to_binary/1` serialises the token with the function).
   """
 
+  alias Apiary.Adapters.CallWire
+  alias Apiary.Contract.MustUnderstand
+
   @derive {Inspect, except: [:value]}
   @enforce_keys [:value, :expires_at, :apply]
   defstruct [:value, :expires_at, :apply]
 
   @typedoc """
   A checked credential: `value` returns the token through `value/1`, `expires_at` is
-  the expiry in UTC or nil for none, and `apply` contains the answer's apply items as
-  the adapter sent them, each with the `push_refs` of the entry item it lies inside, where
-  that item has them.
+  the expiry in UTC or nil for none, and `apply` contains the answer's apply items with
+  the members the check reads, each with the `push_refs` of the entry item it lies
+  inside, where that item has them.
   """
   @type t :: %__MODULE__{
           value: (-> String.t()),
@@ -144,8 +148,8 @@ defmodule Apiary.Runs.RunCredentialIssue do
   ]
 
   # The members of `credential.schema.json` in the Forager contract and of its apply item
-  # that an answer may have. `must_understand`, of the credential or of an item, and an
-  # item's `push_refs` are left out, so an answer with any of them is refused.
+  # that the check reads; any other is left out. The pointers a `must_understand` of the
+  # credential or of an item may list are the answer's reader's (`Apiary.Adapters.CallWire`).
   @members ["version", "token", "expires_at", "apply", "placeholders"]
   @item_members ["hosts", "scheme", "username", "header", "methods", "token", "paths"]
 
@@ -186,7 +190,7 @@ defmodule Apiary.Runs.RunCredentialIssue do
     with :ok <- check_now(now),
          :ok <- check_entry(entry),
          :ok <- check_map(credential),
-         :ok <- check_members(credential),
+         {:ok, credential} <- check_members(credential),
          :ok <- check_version(credential),
          :ok <- check_no_placeholders(credential),
          {:ok, token} <- check_token(credential),
@@ -246,18 +250,39 @@ defmodule Apiary.Runs.RunCredentialIssue do
   defp check_map(credential) when is_map(credential), do: :ok
   defp check_map(_credential), do: {:error, :answer_invalid}
 
+  # `{:ok, credential}` with only the members the check reads, at each level.
   defp check_members(credential) do
     items = Map.get(credential, "apply")
 
     cond do
-      not only_members?(credential, @members) -> {:error, :unknown_member}
-      is_list(items) and Enum.any?(items, &unknown_item_member?/1) -> {:error, :unknown_member}
-      true -> :ok
+      not understood?(credential, CallWire.credential_reads()) -> {:error, :unknown_member}
+      is_list(items) and Enum.any?(items, &refused_item?/1) -> {:error, :unknown_member}
+      true -> {:ok, read(credential)}
     end
   end
 
-  defp unknown_item_member?(item) when is_map(item), do: not only_members?(item, @item_members)
-  defp unknown_item_member?(_item), do: false
+  defp refused_item?(item) when is_map(item) do
+    Enum.any?(["push_refs", "push_ref"], &Map.has_key?(item, &1)) or
+      not understood?(item, CallWire.item_reads())
+  end
+
+  defp refused_item?(_item), do: false
+
+  defp understood?(object, reads),
+    do: MustUnderstand.check(Map.get(object, "must_understand", :absent), reads) == :ok
+
+  defp read(credential) do
+    case Map.take(credential, @members) do
+      %{"apply" => items} = read when is_list(items) ->
+        %{read | "apply" => Enum.map(items, &read_item/1)}
+
+      read ->
+        read
+    end
+  end
+
+  defp read_item(item) when is_map(item), do: Map.take(item, @item_members)
+  defp read_item(item), do: item
 
   defp check_version(%{"version" => 1}), do: :ok
   defp check_version(_credential), do: {:error, :version_unsupported}

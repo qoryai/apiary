@@ -468,6 +468,49 @@ defmodule Apiary.WorkItemsTest do
                WorkItems.ticket(ctx.scope, w, :latest, template)
     end
 
+    test "the word of the target's integration, where the target is of another adapter",
+         ctx do
+      item = ticket(ctx, ctx.collection, %{key: "#1204"})
+      w = work_item(ctx, item)
+      other = destination_fixture(ctx.scope, path: "acme/blog")
+      assert other.adapter_id != w.adapter_id
+      pull = %{"one" => "pull request", "other" => "pull requests"}
+      word = %{one: "pull request", other: "pull requests"}
+
+      {1, _rows} =
+        Repo.update_all(from(n in Apiary.Nodes.Node, where: n.id == ^other.adapter_id),
+          set: [change_kinds: ["pull-request"], change_nouns: %{"pull-request" => pull}]
+        )
+
+      delivered = %{
+        "name" => "pull-request",
+        "base_view" => "structured",
+        "deliver" => %{"send" => "after_gate"}
+      }
+
+      template = %{"commit" => String.duplicate("a", 40), "artifact_types" => [delivered]}
+      version = Apiary.Processes.current(ctx.scope.workspace)
+
+      {1, _rows} =
+        Repo.update_all(from(v in Apiary.Processes.Version, where: v.id == ^version.id),
+          set: [template: template]
+        )
+
+      # The ticket's integration has no word for it.
+      assert WorkItems.ticket(ctx.scope, w, :latest, template).change_noun == nil
+      assert WorkItems.change_nouns(ctx.scope.organisation.id, [w.id]) == %{}
+
+      # A confirmation sets the work item's first target to `other`.
+      {:ok, _w} =
+        Apiary.WorkItems.WorkItemTarget.set(Repo.get!(WorkItem, w.id), [{other, "The blog."}])
+
+      assert %{integration: integration, change_noun: ^word} =
+               WorkItems.ticket(ctx.scope, w, :latest, template)
+
+      assert integration == Apiary.Adapters.title(Repo.get!(Apiary.Nodes.Node, w.adapter_id))
+      assert WorkItems.change_nouns(ctx.scope.organisation.id, [w.id]) == %{w.id => word}
+    end
+
     test "change_nouns/2: each work item's word, with one read of each version's harness record",
          ctx do
       item = ticket(ctx, ctx.collection, %{key: "#1204"})

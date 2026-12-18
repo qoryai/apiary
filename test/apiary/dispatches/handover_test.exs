@@ -25,9 +25,9 @@ defmodule Apiary.Dispatches.HandoverTest do
   alias Apiary.Dispatches.{Dispatch, DispatchRun, Inputs, Slots}
   alias Apiary.Harnesses.{Builtin, Qory, RunHarness}
   alias Apiary.Nodes.Node
-  alias Apiary.Runs.{Registration, Run, RunCode}
+  alias Apiary.Runs.{Registration, Run, RunCode, Target}
   alias Apiary.Sources.Comment
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
   alias Apiary.PublicGitServer
   alias Apiary.QoryHarnessFixture
   alias ApiaryWeb.Contract.DispatchAnswer
@@ -675,6 +675,29 @@ defmodule Apiary.Dispatches.HandoverTest do
                "repository" => "acme/shop",
                "repositories" => "acme/shop,acme/docs,acme/tools"
              }
+
+      # The documents list them to read, in that order.
+      refs =
+        for path <- ~w(acme/docs acme/tools) do
+          Repo.one!(
+            from c in Apiary.Adapters.Collection,
+              where: c.target_path == ^path,
+              select: c.target_collection_external_ref
+          )
+        end
+
+      documents = Jason.decode!(run.run_documents)
+
+      assert documents["read_targets"] ==
+               for(
+                 {ref, path} <- Enum.zip(refs, ~w(acme/docs acme/tools)),
+                 do: %{
+                   "collection" => ref,
+                   "address" => %{"system" => "forge.example.com", "path" => path}
+                 }
+               )
+
+      assert ApiaryWeb.Contract.DocumentsCheck.check(documents) == :ok
     end
 
     test "an empty saved list gives the repositories label its repository alone", ctx do
@@ -1342,12 +1365,20 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert line =~ "target_path=acme/shop/web"
     end
 
-    test "whose software work item has no target ends inputs_invalid", ctx do
+    test "of a stage after Explore whose software work item has no target ends inputs_invalid",
+         ctx do
       {work_item, queued} = queued!(ctx)
 
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
           set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
+        )
+
+      # A run of Explore reads the workspace's destinations and needs no target. The run
+      # runs in the target it was queued with: it has none either.
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^queued.id),
+          set: [explore: false, target_id: nil]
         )
 
       assert claim(ctx) == {:ok, :none}
@@ -1535,6 +1566,63 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert queue_run!(queued).state == :claimed
     end
 
+    test "of a run in another target than its work item's: the run's target and write place",
+         ctx do
+      with_domain(ctx.scope, "example")
+
+      {work_item, queued} =
+        queued!(ctx, %{
+          target_collection_external_ref: "Q_support",
+          target_system: nil,
+          target_path: nil
+        })
+
+      # A confirmed work item has its targets in rows and none in its old columns; a stage
+      # run after Explore runs in one of them.
+      [support_id, billing_id] =
+        for collection <- ["Q_support", "Q_billing"] do
+          Target.id_of(work_item.organisation_id, work_item.workspace_id, %{
+            adapter_id: work_item.adapter_id,
+            collection_external_ref: collection,
+            system: nil,
+            path: nil
+          })
+        end
+
+      {:ok, _work_item} =
+        WorkItemTarget.set(Repo.get!(WorkItem, work_item.id), [
+          {Repo.get!(Target, support_id), "The reply."},
+          {Repo.get!(Target, billing_id), "The refund."}
+        ])
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
+        )
+
+      billing = %{
+        adapter_id: work_item.adapter_id,
+        collection_external_ref: "Q_billing",
+        system: nil,
+        path: nil
+      }
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^queued.id),
+          set: [target_id: billing_id]
+        )
+
+      claimed = claimed!(ctx)
+      assert claimed.run.id == queued.id
+      assert claimed.documents.target == billing
+
+      assert claimed.documents.write_place == %{
+               collection: "Q_billing",
+               kind: "draft_reply",
+               ref: "drafts/" <> work_item.public_id
+             }
+    end
+
     test "of a work item with no target: its domain, no target, an input without one", ctx do
       with_domain(ctx.scope, "example")
 
@@ -1649,7 +1737,9 @@ defmodule Apiary.Dispatches.HandoverTest do
                       __DIR__
                     )
 
+    # A test work item, queued, in a workspace with a destination, which the input lists.
     defp test_item!(ctx) do
+      destination_fixture(ctx.scope)
       {:ok, work_item} = WorkItems.take_in_test(ctx.scope, @line)
       [queued] = Repo.all(from r in DispatchRun, where: r.work_item_id == ^work_item.id)
       {work_item, queued}
@@ -1701,6 +1791,9 @@ defmodule Apiary.Dispatches.HandoverTest do
       refute Map.has_key?(inputs, "ticket")
       refute Map.has_key?(inputs, "target")
 
+      # The workspace's destination, with no target of the run.
+      assert [%{"id" => "tg_" <> _, "target" => %{"collection" => _}}] = inputs["destinations"]
+
       run = Repo.get!(Run, claimed.registered.id)
       assert {run.registration_labels, run.registration_variables} == {%{}, nil}
     end
@@ -1708,7 +1801,12 @@ defmodule Apiary.Dispatches.HandoverTest do
     test "is formed with no ticket, while any other work item without one is ticket_gone",
          ctx do
       {test_item, test_run} = test_item!(ctx)
-      run = %{domain: "example", target: nil}
+
+      run = %{
+        domain: "example",
+        target: nil,
+        destinations: Apiary.Targets.destinations(ctx.scope.workspace.id)
+      }
 
       assert {:ok, inputs} = Inputs.explore(Repo.reload!(test_item), test_run, run)
       inputs = inputs |> Jason.encode!() |> Jason.decode!()
@@ -1726,7 +1824,7 @@ defmodule Apiary.Dispatches.HandoverTest do
 
     test "takes an instruction with a carriage return, and none with a tag character", ctx do
       {work_item, queued} = queued!(ctx)
-      run = %{domain: "example", target: nil}
+      run = %{domain: "example", target: nil, destinations: []}
 
       instruction! = fn text ->
         {1, _rows} =
@@ -1753,7 +1851,8 @@ defmodule Apiary.Dispatches.HandoverTest do
 
       assert Inputs.explore(Apiary.Stages.at_row(Repo.reload!(work_item)), queued, %{
                domain: "example",
-               target: nil
+               target: nil,
+               destinations: []
              }) ==
                {:error, :inputs_invalid}
     end

@@ -157,8 +157,9 @@ defmodule Apiary.Adapters.Calls do
   # run_credential/3 asks `adapter` for a credential for one run (`run-credential`), for
   # `resources`, with `access` (`"read"` or `"write"`) and `purpose`: `"harness"`, under
   # the grant `grant_ref`; or `"work"`, under a grant of the connection `connection_id`
-  # (the connection's public id), whose one resource is the ref of the target's
-  # collection. `{:ok, %RunCredential{}}`, whose `inspect` shows no token, or
+  # (the connection's public id), whose resources are refs of its collections: the
+  # target's, or an Explore run's destinations. `{:ok, %RunCredential{}}`, whose `inspect`
+  # shows no token, or
   # `{:error, %CallFailure{}}`.
   @spec run_credential(Node.t(), map, keyword) ::
           {:ok, RunCredential.t()} | {:error, CallFailure.t()}

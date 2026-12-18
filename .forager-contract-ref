@@ -154,12 +154,13 @@
 # records what a session left and checks it; and a `commit` step that fails with a merge
 # left open, which also undoes that merge, so no `merge` step is an abort; and
 # `outputs` on `dev.qory.run.exited`, the outputs that failed qory's check, only with the
-# reason `outputs_invalid`.
+# reason `outputs_invalid`; and the step kind `app`, the start of the app container
+# between sessions, with the pulls of its images.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-fabff7a2c65c49905f249e6980a11a39eabcb2e4
+dc941f52e4f3cc5165657c93a922b1dec3adb93e
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json

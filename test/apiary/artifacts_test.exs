@@ -2,6 +2,7 @@ defmodule Apiary.ArtifactsTest do
   # Not async: the store's root is the application's setting.
   use Apiary.DataCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
 
@@ -397,6 +398,43 @@ defmodule Apiary.ArtifactsTest do
 
       assert [%Entry{details: %{"change" => "create", "type" => "demo-findings"}}] =
                type_entries()
+    end
+
+    test "takes a name with a letter first, and the database check refuses another",
+         %{scope: scope} do
+      refused = ["2fa-check", "a--b", "a-", "a" <> String.duplicate("b", 64)]
+
+      for name <- ["demo-findings", "a1"] do
+        assert {:ok, %Type{name: ^name}} =
+                 Artifacts.create_type(scope, scope.workspace, %{
+                   "name" => name,
+                   "base_view" => "document"
+                 })
+      end
+
+      for name <- refused do
+        assert {:error, %Ecto.Changeset{} = changeset} =
+                 Artifacts.create_type(scope, scope.workspace, %{
+                   "name" => name,
+                   "base_view" => "document"
+                 })
+
+        assert {_message, [validation: :format]} = changeset.errors[:name], name
+      end
+
+      type = Artifacts.type(scope.workspace, "a1")
+
+      for name <- refused do
+        assert {:error, %Ecto.Changeset{} = changeset} =
+                 type
+                 |> Ecto.Changeset.change(name: name)
+                 |> Ecto.Changeset.check_constraint(:name, name: :artifact_types_name_check)
+                 |> Repo.update()
+
+        assert {_message, [constraint: :check, constraint_name: "artifact_types_name_check"]} =
+                 changeset.errors[:name],
+               name
+      end
     end
 
     test "stores withdrawable true for a form payload that sets false", %{scope: scope} do
@@ -1682,8 +1720,10 @@ defmodule Apiary.ArtifactsTest do
       assert {:error, {:invalid, :no_video}} =
                push.("demo-video", [file("en.vtt", "WEBVTT\n"), file("de.vtt", "WEBVTT\n")])
 
-      assert {:error, {:invalid, {:schema, 0, %{path: "#/verdict", error: "value must be" <> _}}}} =
-               push.("verdict", [json("v.json", %{"verdict" => "done"})])
+      assert {:error,
+              {:invalid,
+               {:schema, 0, %{path: "#/verdict", error: "value does not conform to pattern" <> _}}}} =
+               push.("verdict", [json("v.json", %{"verdict" => "Done"})])
 
       assert {:error, {:invalid, {:format, 0}}} = push.("verdict", [file("v.json", "{not json")])
 
@@ -1796,11 +1836,18 @@ defmodule Apiary.ArtifactsTest do
             },
             %{"verdict" => "escalate", "points" => [Map.put(run_again, "question", "q2")]},
             %{"verdict" => "escalate", "points" => [%{run_again | "action" => "answer"}]},
-            %{"verdict" => "escalate", "points" => [%{run_again | "action" => "decide"}]},
+            %{"verdict" => "escalate", "points" => [%{run_again | "action" => "Decide"}]},
             %{"verdict" => "passed", "gaps" => "No demo."}
           ] do
         assert {:error, {:invalid, {:schema, 0, _error}}} = push.("verdict", document)
       end
+
+      # An action that a later format adds passes with escalate.
+      assert {:ok, _version} =
+               push.("verdict", %{
+                 "verdict" => "escalate",
+                 "points" => [%{run_again | "action" => "decide"}]
+               })
 
       # A run_again point with a question is refused at the point, with the member named.
       assert {:error,
@@ -1934,6 +1981,24 @@ defmodule Apiary.ArtifactsTest do
   describe "push/5 of a proposal" do
     defp sources_json, do: json("sources.json", %{"sources" => []})
 
+    defp targets_json(id),
+      do: json("targets.json", %{"targets" => [%{"id" => id, "why" => "The checkout."}]})
+
+    # A destination of the run's workspace that the run's explore inputs list, as its
+    # claim stores them: its id.
+    defp destination!(context) do
+      target = destination_fixture(context.scope)
+      inputs = %{"inputs" => %{"destinations" => [%{"id" => target.public_id}]}}
+
+      {1, _rows} =
+        Repo.update_all(
+          from(r in Apiary.Runs.Run, where: r.dispatch_run_id == ^context.run.id),
+          set: [run_documents: Jason.encode!(inputs)]
+        )
+
+      target.public_id
+    end
+
     test "stores one Markdown file with images and sources.json", %{run: run} = context do
       assert {:ok, version} =
                Artifacts.push({:run, run}, context.work_item, "proposal", [
@@ -1949,6 +2014,45 @@ defmodule Apiary.ArtifactsTest do
                {"proposal.md", "text/markdown; charset=utf-8"},
                {"sources.json", "application/json"}
              ]
+    end
+
+    test "stores sources.json and targets.json together", %{run: run} = context do
+      id = destination!(context)
+
+      assert {:ok, version} =
+               Artifacts.push({:run, run}, context.work_item, "proposal", [
+                 proposal(),
+                 sources_json(),
+                 targets_json(id)
+               ])
+
+      assert Enum.map(version.files, &{&1.filename, &1.content_type}) == [
+               {"proposal.md", "text/markdown; charset=utf-8"},
+               {"sources.json", "application/json"},
+               {"targets.json", "application/json"}
+             ]
+    end
+
+    test "refuses a target that is no destination of the run, and keeps nothing",
+         %{run: run, root: root} = context do
+      destination!(context)
+      other = destination_fixture(context.scope).public_id
+
+      assert {:error, {:invalid, {:schema, 1, detail}}} =
+               Artifacts.push({:run, run}, context.work_item, "proposal", [
+                 proposal(),
+                 targets_json(other)
+               ])
+
+      assert detail ==
+               Apiary.Artifacts.SchemaError.detail(
+                 "#/targets/0/id",
+                 "give target 1 the id of a destination of the run: #{other} is none"
+               )
+
+      assert stored_paths(root) == []
+      assert staging_files(root) == []
+      assert count(Version) == 0
     end
 
     test "refuses two Markdown files, none, or sources.json twice, and keeps nothing",

@@ -11,7 +11,7 @@ defmodule Apiary.Stages.SharedRunTest do
   import Apiary.WorkItemsFixtures
   import Apiary.StagesFixtures
 
-  alias Apiary.{Findings, Processes, Repo, Stages, WorkItems}
+  alias Apiary.{Processes, Repo, Stages, WorkItems}
   alias Apiary.Dispatches.{DispatchRun, WritePlace}
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Runs.{Run, Target}
@@ -697,6 +697,7 @@ defmodule Apiary.Stages.SharedRunTest do
         assert {:session, %{workflow: "review-changes"}} = report(run, session)
       end
 
+      blocking_finding!(run, "The total is wrong")
       :ok = verdict!(run, "changes-requested")
       assert report(run, 8) == :end
 
@@ -2146,136 +2147,6 @@ defmodule Apiary.Stages.SharedRunTest do
     assert length(sessions(run)) == 2
   end
 
-  test "at a gate none, a run that closes the last open blocking finding after its last " <>
-         "session lets the stage go on",
-       %{scope: scope} do
-    save!(scope, [
-      build(workflows(~w(implement-changes review-changes)), %{"gate" => %{"kind" => "none"}}),
-      stage(@verify, "Verify", workflows(["verify-a-ticket"]))
-    ])
-
-    {work_item, run} = taken_in!(scope)
-    registered = registered!(scope, run)
-    run |> Ecto.Changeset.change(state: :handed_over) |> Repo.update!()
-
-    :ok =
-      Target.insert_new(work_item.organisation_id, work_item.workspace_id, [
-        WorkItem.target(work_item)
-      ])
-
-    target_id = Target.dispatched_id(run.workspace_id, run.id)
-
-    post = fn event ->
-      Findings.post(
-        reload(work_item),
-        %{run_id: registered.id, dispatch_run_id: run.id},
-        %{bases: [], events: [Map.merge(%{by: "code-reviewer", target_id: target_id}, event)]}
-      )
-    end
-
-    :ok = verdict!(run, "passed")
-    assert {:session, %{workflow: "review-changes"}} = report(run, 1)
-
-    # review-changes raises a blocking finding: the run's last session ends at the gate.
-    {:ok, _answer} =
-      post.(%{
-        kind: "raise",
-        ref: "r1",
-        stage_id: @build,
-        source_kind: "reviewer",
-        source_name: "code-reviewer",
-        severity: "blocking",
-        place: %{"quote" => "total = price + tax - discount"},
-        point: "The total is wrong",
-        problem: "The tax is charged on the full price.",
-        fix: "Subtract the discount first.",
-        proof: "An order of 100.00 totals 110.00."
-      })
-
-    :ok = verdict!(run, "changes-requested")
-    assert report(run, 2) == :end
-    assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
-    assert approvals(work_item, @build) == 0
-
-    # The run, still open, closes the finding: the gate none passes, with no member.
-    {:ok, _answer} = post.(%{kind: "close_fixed", number: 1, reason: "Fixed."})
-
-    assert %WorkItem{stage_id: @verify, stage_state: :running} = reload(work_item)
-    assert approvals(work_item, @build) == 1
-    assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
-  end
-
-  test "at a gate none, a close from a run of other processes alone, or a named one, " <>
-         "moves nothing",
-       %{scope: scope} do
-    save!(scope, [
-      build(workflows(~w(implement-changes review-changes)), %{"gate" => %{"kind" => "none"}}),
-      stage(@verify, "Verify", workflows(["verify-a-ticket"]))
-    ])
-
-    for named? <- [false, true] do
-      {work_item, run} = taken_in!(scope)
-      registered = registered!(scope, run)
-      run |> Ecto.Changeset.change(state: :handed_over) |> Repo.update!()
-
-      :ok =
-        Target.insert_new(work_item.organisation_id, work_item.workspace_id, [
-          WorkItem.target(work_item)
-        ])
-
-      target_id = Target.dispatched_id(run.workspace_id, run.id)
-
-      post = fn event ->
-        Findings.post(
-          reload(work_item),
-          %{run_id: registered.id, dispatch_run_id: run.id},
-          %{bases: [], events: [Map.merge(%{by: "code-reviewer", target_id: target_id}, event)]}
-        )
-      end
-
-      :ok = verdict!(run, "passed")
-      assert {:session, %{workflow: "review-changes"}} = report(run, 1)
-
-      {:ok, _answer} =
-        post.(%{
-          kind: "raise",
-          ref: "r1",
-          stage_id: @build,
-          source_kind: "reviewer",
-          source_name: "code-reviewer",
-          severity: "blocking",
-          place: %{"quote" => "total = price + tax - discount"},
-          point: "The total is wrong",
-          problem: "The tax is charged on the full price.",
-          fix: "Subtract the discount first.",
-          proof: "An order of 100.00 totals 110.00."
-        })
-
-      :ok = verdict!(run, "changes-requested")
-      assert report(run, 2) == :end
-      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
-
-      # The run as one of other processes alone, which may name a change request.
-      named =
-        if named?,
-          do:
-            Apiary.DeliveryFixtures.seen_change_request_fixture(work_item.organisation_id,
-              write_path: "fix-total"
-            ).id
-
-      {1, _rows} =
-        Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
-          set: [list_entry_id: "fix-checks", named_change_request_id: named]
-        )
-
-      # The close is recorded, and the gate none waits.
-      {:ok, _answer} = post.(%{kind: "close_fixed", number: 1, reason: "Fixed."})
-      assert Findings.open_blocking(reload(work_item), @build) == []
-      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
-      assert approvals(work_item, @build) == 0
-    end
-  end
-
   describe "loops, reruns and feedback in a shared run" do
     # Build with triage-review on new feedback, plan-the-build, then a loop of
     # implement-changes and review-changes, as one shared run.
@@ -2304,8 +2175,9 @@ defmodule Apiary.Stages.SharedRunTest do
     end
 
     # The sessions of the loop from implement-changes in session `from`, round 1: each
-    # round's review requests changes, and round 3's stores `last`, which ends the run at
-    # the round limit.
+    # round's review requests changes, and round 3's raises f1, a blocking finding, and
+    # stores `last`, which ends the run at the round limit. The finding is closed after, as
+    # a run that fixed it would close it, so that a later run of Build may pass.
     defp to_round_limit!(run, from, last) do
       for round <- 1..3 do
         implement = from + (round - 1) * 2
@@ -2318,8 +2190,14 @@ defmodule Apiary.Stages.SharedRunTest do
           assert {:session, %{session: ^next, workflow: "implement-changes"}} =
                    report(run, implement + 1)
         else
+          blocking_finding!(run, "The total is wrong")
           :ok = verdict_document!(run, last)
           assert report(run, implement + 1) == :end
+
+          Repo.update_all(
+            from(f in Apiary.Findings.Finding, where: f.work_item_id == ^run.work_item_id),
+            set: [state: "fixed"]
+          )
         end
       end
 
@@ -2342,7 +2220,7 @@ defmodule Apiary.Stages.SharedRunTest do
       work_item
     end
 
-    test "changes requested start the loop's next round in the same run; round 3 with open findings escalates with them",
+    test "changes requested start the loop's next round in the same run; round 3 with an open blocking finding escalates with it",
          %{scope: scope} do
       save!(scope, [feedback_build()])
 
@@ -2379,14 +2257,14 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert point == %{
                "text" =>
-                 "The agent used 3 of 3 review rounds, and 2 review findings are still open. " <>
-                   "The export has no title. The list does not sort by date.",
+                 "The agent used 3 of 3 review rounds, and 1 blocking finding is still open.",
                "action" => "run_again",
-               "fix" => "Read the 2 open findings, then pick Accept as it is or Run Build again.",
-               "without_accept" => %{
-                 "fix" => "Read the 2 open findings, then pick Run Build again."
-               },
-               "open_findings" => 2
+               "findings" => [
+                 %{
+                   "severity" => "blocking",
+                   "text" => "f1: The total is wrong. Subtract the discount first."
+                 }
+               ]
              }
     end
 
@@ -3694,8 +3572,7 @@ defmodule Apiary.Stages.SharedRunTest do
       assert [%Escalation{cause: :round_limit} = escalation] = escalations(ctx.work_item)
 
       assert texts(escalation) == [
-               "The change needs work. This is still so after 1 round of resolve-conflicts." <>
-                 " Run Build again."
+               "The change needs work. This is still so after 1 round of resolve-conflicts."
              ]
     end
 
@@ -3735,6 +3612,7 @@ defmodule Apiary.Stages.SharedRunTest do
       ctx = at_build_listing!(scope, [], [@conflicts], sequence: [loop])
       assert {:session, %{session: 1}} = before_first(ctx.run)
       fact = fact!(ctx.change_request, "change.conflicted")
+      blocking_finding!(ctx.run, "The total is wrong")
       :ok = verdict!(ctx.run, "changes-requested")
       assert report(ctx.run, 1) == :end
       assert [%Escalation{cause: :round_limit}] = escalations(ctx.work_item)
@@ -3779,7 +3657,7 @@ defmodule Apiary.Stages.SharedRunTest do
 
   describe "a question of a conflict or of a process's round limit" do
     @once Map.put(@conflicts, "round_limit", 1)
-    @conflicted "Resolve the conflicts with the base. Run Build again."
+    @conflicted "Resolve the conflicts with the base."
     @entries ~w(write-acceptance-checks implement-changes)
 
     # A member's Run another round.
@@ -3916,7 +3794,7 @@ defmodule Apiary.Stages.SharedRunTest do
       work_item = reload(ctx.work_item)
       opts = [expect_stage: @build]
 
-      for act <- [:accept, {:move_back, @plan}, {:switch, "any"}] do
+      for act <- [:accept, {:move_back, @plan}, {:move_back, @build}, {:switch, "any"}] do
         assert Stages.resolve_escalation(scope, work_item, act, nil, opts) == {:error, :invalid}
         assert Stages.starts_in(work_item, act) == :none
       end
@@ -3964,10 +3842,8 @@ defmodule Apiary.Stages.SharedRunTest do
       assert Stages.next_session(ctx.run, conflict) == :end
 
       assert texts(open(ctx.work_item)) == [
-               "The change needs work. This is still so after 3 rounds of resolve-conflicts." <>
-                 " Run Build again.",
-               "Merging the base still conflicts after 3 rounds of resolve-conflicts." <>
-                 " Run Build again."
+               "The change needs work. This is still so after 3 rounds of resolve-conflicts.",
+               "Merging the base still conflicts after 3 rounds of resolve-conflicts."
              ]
     end
 
@@ -3987,8 +3863,7 @@ defmodule Apiary.Stages.SharedRunTest do
       exited!(ctx.run, Repo.reload!(ctx.registered))
 
       assert texts(open(ctx.work_item)) == [
-               "The change needs work. This is still so after 1 round of Fix conflicts." <>
-                 " Run Build again."
+               "The change needs work. This is still so after 1 round of Fix conflicts."
              ]
     end
 
@@ -4040,7 +3915,7 @@ defmodule Apiary.Stages.SharedRunTest do
 
           assert texts(open(ctx.work_item)) == [
                    "The change needs work. This is still so after 2 rounds of" <>
-                     " resolve-conflicts. Run Build again."
+                     " resolve-conflicts."
                  ]
         end
       end
@@ -4634,6 +4509,118 @@ defmodule Apiary.Stages.SharedRunTest do
 
       {:ok, %WorkItem{state: :closed}} = WorkItems.close(scope, reload(ctx.work_item))
       assert start.("fix-checks") == {:error, :not_live}
+    end
+
+    # A target of the work item's workspace other than the work item's first: the
+    # collection R_web.
+    defp web_target(work_item) do
+      Target.id_of(work_item.organisation_id, work_item.workspace_id, %{
+        adapter_id: work_item.adapter_id,
+        collection_external_ref: "R_web",
+        system: "forge.example.com",
+        path: "acme/web"
+      })
+    end
+
+    test "a start of a process joins its run in the same target, and runs apart in another", %{
+      scope: scope
+    } do
+      ctx = scope |> at_gate!([@checks]) |> then(&list_run!(scope, &1, "fix-checks"))
+      work_item = reload(ctx.work_item)
+      web = web_target(work_item)
+
+      start = fn opts ->
+        Repo.transact(fn -> Stages.queue_fact_run(reload(work_item), @checks_id, opts) end)
+      end
+
+      assert start.([]) == {:error, :run_active}
+      assert Stages.process_live_run(work_item, @checks_id, ctx.run.target_id).id == ctx.run.id
+      assert Stages.process_live_run(work_item, @checks_id, web) == nil
+
+      assert {:ok, %DispatchRun{list_entry_id: @checks_id, target_id: ^web} = run} =
+               start.(target: web)
+
+      assert start.(target: web) == {:error, :run_active}
+      assert Stages.process_live_run(work_item, @checks_id, web).id == run.id
+    end
+
+    test "a run that an adapter's record starts runs in its change request's target, and joins the run there",
+         %{scope: scope} do
+      ctx = at_gate!(scope, [@checks])
+      work_item = reload(ctx.work_item)
+      connection = Repo.get!(Apiary.Adapters.Connection, work_item.connection_id)
+
+      source_collection_fixture(scope, connection, %{
+        external_ref: "R_web",
+        target_system: "forge.example.com",
+        target_path: "acme/web"
+      })
+
+      change_request =
+        Apiary.DeliveryFixtures.change_request_fixture(work_item,
+          adapter_id: work_item.adapter_id,
+          collection: "R_web"
+        )
+
+      opened = fn change_request, key ->
+        fact!(change_request, "change.checks_failed", key)
+
+        Repo.transact(fn ->
+          {:ok,
+           Apiary.Facts.Starter.opened(
+             work_item.id,
+             change_request.id,
+             {"change.checks_failed", key}
+           )}
+        end)
+      end
+
+      checks_runs = fn ->
+        Repo.all(
+          from d in DispatchRun,
+            where: d.work_item_id == ^work_item.id and d.list_entry_id == @checks_id,
+            order_by: d.inserted_at,
+            select: d.target_id
+        )
+      end
+
+      web = web_target(work_item)
+      assert {:ok, :ok} = opened.(change_request, "1")
+      assert checks_runs.() == [web]
+
+      # A second record of that change request joins its run.
+      assert {:ok, :ok} = opened.(change_request, "2")
+      assert checks_runs.() == [web]
+
+      # A record of a change request of the work item's target starts a run there.
+      first = Repo.get!(Target, ctx.run.target_id)
+
+      ctx.change_request
+      |> Ecto.Changeset.change(
+        adapter_id: first.adapter_id,
+        collection: first.collection_external_ref
+      )
+      |> Repo.update!()
+
+      assert {:ok, :ok} = opened.(ctx.change_request, "3")
+      assert checks_runs.() == [web, first.id]
+
+      # A run reads the records of the change requests in its target alone.
+      keys = fn target_id ->
+        run =
+          Repo.one!(
+            from d in DispatchRun,
+              where: d.work_item_id == ^work_item.id and d.list_entry_id == @checks_id,
+              where: d.target_id == ^target_id
+          )
+
+        for %{kind: "change.checks_failed", key: key} <-
+              Apiary.Facts.Reader.open(reload(work_item), run: run),
+            do: key
+      end
+
+      assert Enum.sort(keys.(web)) == ["1", "2"]
+      assert keys.(first.id) == ["3"]
     end
 
     test "no run for a fact starts while a person is asked, or for a merge with no conflict process",
@@ -6445,6 +6432,38 @@ defmodule Apiary.Stages.SharedRunTest do
       assert {:session, %{workflow: "implement-changes"}} = before_first(ctx.run)
     end
 
+    test "a process's then starts the process in the target of the run that ended", %{
+      scope: scope
+    } do
+      event = %{"event" => "change.checks_failed"}
+      then = %{"then" => %{"passed" => %{"process" => @fix_b, "stage" => @fix_b_stage}}}
+
+      ctx =
+        at_build_v2!(scope, [
+          side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", event, then),
+          side(@fix_b, @fix_b_stage, "Resolve conflicts", "resolve-conflicts", %{
+            "member" => true
+          })
+        ])
+
+      %{work_item: work_item} = ctx
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      {fix, fix_registered} = side_run!(scope, ctx)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(fix)
+
+      # The run of Fix checks runs in a target other than the work item's first.
+      web = web_target(work_item)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^fix.id), set: [target_id: web])
+
+      :ok = verdict!(fix, "passed")
+      assert report(fix, 1) == :end
+      exited!(fix, Repo.reload!(fix_registered))
+
+      assert %DispatchRun{list_entry_id: @fix_b, target_id: ^web} = newest_run(work_item)
+    end
+
     test "an event start and a member start of a process join its run that goes on", %{
       scope: scope
     } do
@@ -7923,6 +7942,26 @@ defmodule Apiary.Stages.SharedRunTest do
       assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
       assert [%{stage_id: @two_review, stage_state: :running}] = process_rows(work_item, @two)
       assert %{state: :waiting} = Repo.reload!(review)
+    end
+
+    test "another process's run at its next stage runs in the target of its start", %{
+      scope: scope
+    } do
+      ctx = at_build_v2!(scope, [two_stages()])
+      %{work_item: work_item} = ctx
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      {fix, _registered} = side_run!(scope, ctx)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(fix)
+
+      # The start runs in a target other than the work item's first.
+      web = web_target(work_item)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^fix.id), set: [target_id: web])
+
+      :ok = verdict!(fix, "passed")
+      assert report(fix, 1) == :end
+      assert %{stage_id: @two_review, target_id: ^web} = newest_run(work_item)
     end
 
     test "a start of a process whose row goes on waits, and runs once an approval ends the row",

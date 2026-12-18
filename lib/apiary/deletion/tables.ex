@@ -57,8 +57,8 @@ defmodule Apiary.Deletion.Tables do
   # to; the rules of grants before the grants
   # and the workspaces they name; an adapter's collections, the
   # bookkeeping of their listings, the grants and the linked passes before the connections
-  # they name; a work item's events, answers, confirmations, comments and facts before the
-  # work item, the facts before the change requests and the
+  # they name; a work item's events, answers, confirmations, comments, facts and targets
+  # before the work item, its targets before the targets they name, the facts before the change requests and the
   # collections they name, a work item's links to change requests before the change
   # requests and the work item, the work items before the change requests they were taken
   # in from, so the change requests that a work item's runs opened go with it
@@ -120,6 +120,7 @@ defmodule Apiary.Deletion.Tables do
     {"work_item_comments", :workspace},
     {"change_request_links", :workspace},
     {"work_item_processes", :workspace},
+    {"work_item_targets", :workspace},
     {"model_choice_fallbacks", :organisation},
     {"model_choices", :workspace},
     {"time_limits", :workspace},

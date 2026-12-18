@@ -117,7 +117,11 @@ defmodule Apiary.Artifacts do
   #      `{:invalid, {:schema, index, detail}}` for its `screens.json`. Its files are
   #      `screens.json`, `application/json`, and pages, `text/html; charset=utf-8`; a
   #      file of another name is `{:invalid, {{:mockup, message}, index}}` at check 6.
-  #      Every other version of `mockup` is pictures, an image type's.
+  #      Every other version of `mockup` is pictures, an image type's;
+  #   8. each target of a run's `targets.json` in a version of `proposal` is a
+  #      destination of the run, the `destinations` of the explore inputs its claim gave
+  #      it, which it keeps while it is live (`runs.run_documents`), else
+  #      `{:invalid, {:schema, index, detail}}` at the first other one.
   #
   # In the transaction, under the work item's lock, a version a run pushes of the
   # questions or the review comments keeps what members wrote in the artifact's newest
@@ -735,7 +739,8 @@ defmodule Apiary.Artifacts do
          {:ok, files} <- files(type, files),
          checked = checked_type(writer, type, files),
          {:ok, staged} <- stage_all(checked, files),
-         :ok <- complete(checked, staged) do
+         :ok <- complete(checked, staged),
+         :ok <- destinations(writer, checked, staged) do
       written = write(writer, work_item, type, fields, staged)
       if Keyword.get(opts, :broadcast, true), do: broadcast(written), else: version_of(written)
     end
@@ -1273,6 +1278,53 @@ defmodule Apiary.Artifacts do
 
   defp complete(_type, _staged), do: :ok
 
+  # A run's `targets.json` names only destinations of the run (check 8 of `push/5`).
+  defp destinations(%{actor: :run, run: run}, %Type{standard: true, name: "proposal"}, staged) do
+    case Enum.find_index(staged, &(&1.filename == "targets.json")) do
+      nil ->
+        :ok
+
+      index ->
+        %{staged: %{path: path}} = Enum.at(staged, index)
+        ids = run_destinations(run)
+
+        path
+        |> File.read!()
+        |> Jason.decode!()
+        |> Map.fetch!("targets")
+        |> Enum.with_index()
+        |> Enum.find_value(:ok, fn {%{"id" => id}, n} ->
+          if id not in ids do
+            detail =
+              Apiary.Artifacts.SchemaError.detail(
+                "#/targets/#{n}/id",
+                "give target #{n + 1} the id of a destination of the run: #{id} is none"
+              )
+
+            incomplete(staged, {:schema, index, detail})
+          end
+        end)
+    end
+  end
+
+  defp destinations(_writer, _type, _staged), do: :ok
+
+  # The ids of the destinations in the explore inputs of the run of the queue `run`, as
+  # its claim stored its documents; [] for none. The documents are bytes, as
+  # `Apiary.Dispatches.WritableChanges` reads them.
+  defp run_destinations(%DispatchRun{id: id}) do
+    documents =
+      Repo.one(from r in Run, where: r.dispatch_run_id == ^id, select: r.run_documents)
+
+    with documents when is_binary(documents) <- documents,
+         {:ok, %{"inputs" => %{"destinations" => destinations}}} when is_list(destinations) <-
+           Jason.decode(documents) do
+      for %{"id" => id} <- destinations, do: id
+    else
+      _none -> []
+    end
+  end
+
   defp incomplete(staged, reason) do
     store = Store.impl()
     Enum.each(staged, &store.discard(&1.staged))
@@ -1412,7 +1464,7 @@ defmodule Apiary.Artifacts do
   #
   # shortcut: the check reads `runs.target_id`, which the run projector writes again on
   # each pass and which is nil before its first, and takes this run's adapter from the
-  # work item's target now (`Target.dispatched/1`); replace when a version keeps the
+  # run's target (`Target.dispatched/1`); replace when a version keeps the
   # target it was pushed for.
   defp collection_kept(
          %{actor: :run, run: %DispatchRun{} = run},

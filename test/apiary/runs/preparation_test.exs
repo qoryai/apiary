@@ -24,6 +24,9 @@ defmodule Apiary.Runs.PreparationTest do
     %{scope: scope, pool: pool, key: key}
   end
 
+  # The text of a step's output end: its lines joined by line feeds.
+  defp output_text(%{lines: lines}), do: Enum.map_join(lines, "\n", & &1.text)
+
   defp project!(run, events) do
     events_fixture(run, events)
     {:ok, run} = Projector.project(run)
@@ -185,9 +188,10 @@ defmodule Apiary.Runs.PreparationTest do
                  started_at: fetch_at,
                  duration_ms: 100,
                  output: %{
+                   start: [],
                    lines: [%{number: 1, text: "Cloning into 'shop'..."}],
-                   truncated: false,
-                   lines_cut: false
+                   hidden: 0,
+                   truncated: false
                  }
                },
                %{
@@ -374,6 +378,19 @@ defmodule Apiary.Runs.PreparationTest do
 
       assert preparation.after_session == []
       assert Preparation.row_name(step) == "Run the checks"
+      assert preparation.stopped == nil
+      assert Preparation.stopped_step(preparation) == nil
+    end
+
+    test "a failed app start stays in `steps` as Start the app, and is no stop", ctx do
+      run = after_session!(ctx, "app", "failed", 1)
+      preparation = Preparation.read(ctx.scope, run)
+
+      assert [_fetch, _build, %{number: 3, kind: "app", state: "failed"} = step] =
+               preparation.steps
+
+      assert preparation.after_session == []
+      assert Preparation.row_name(step) == "Start the app"
       assert preparation.stopped == nil
       assert Preparation.stopped_step(preparation) == nil
     end
@@ -1649,8 +1666,20 @@ defmodule Apiary.Runs.PreparationTest do
 
       assert text == what <> " " <> missing
 
-      # A run with no target stored names its work item's target; a run with neither has
-      # no sentence about one.
+      # A run with no target stored names the target its run of the queue runs in, also
+      # where its work item's targets are its target rows; a run with neither has no
+      # sentence about one.
+      assert %{stopped: %{fix: ^missing}} =
+               Preparation.read(ctx.scope, %{
+                 run
+                 | reason: "environment_image_missing",
+                   target_path: nil
+               })
+
+      Apiary.WorkItems.WorkItem
+      |> Repo.get!(Repo.get!(DispatchRun, run.dispatch_run_id).work_item_id)
+      |> Apiary.WorkItemsFixtures.target_in_rows!()
+
       assert %{stopped: %{fix: ^missing}} =
                Preparation.read(ctx.scope, %{
                  run
@@ -1907,10 +1936,10 @@ defmodule Apiary.Runs.PreparationTest do
 
       run = ctx.scope |> run_fixture() |> project!(events)
 
-      assert %{steps: [%{output: %{truncated: true, lines_cut: false} = output}]} =
+      assert %{steps: [%{output: %{truncated: true} = output}]} =
                Preparation.read(ctx.scope, run)
 
-      text = Preparation.output_text(output)
+      text = output_text(output)
       assert byte_size(text) <= Preparation.output_bytes()
       assert String.ends_with?(text, "\n" <> String.duplicate("x", 99) <> "\nthe last line")
       assert text |> String.split("\n") |> hd() == String.duplicate("x", 99)
@@ -1946,10 +1975,10 @@ defmodule Apiary.Runs.PreparationTest do
           step_exited(3, 1)
         ])
 
-      assert %{steps: [%{output: %{truncated: true, lines_cut: false} = output}]} =
+      assert %{steps: [%{output: %{truncated: true} = output}]} =
                Preparation.read(ctx.scope, run)
 
-      assert byte_size(Preparation.output_text(output)) <= Preparation.output_bytes()
+      assert byte_size(output_text(output)) <= Preparation.output_bytes()
       assert %{number: 300} = List.last(output.lines)
     end
 
@@ -1964,7 +1993,7 @@ defmodule Apiary.Runs.PreparationTest do
             for(n <- 2..5, do: {n, "run.log", step_log_data(1, chunk)}) ++ [step_exited(6, 1)]
         )
 
-      assert %{steps: [%{output: %{truncated: true, lines_cut: true, lines: lines}}]} =
+      assert %{steps: [%{output: %{truncated: true, lines: lines}}]} =
                Preparation.read(ctx.scope, run)
 
       assert length(lines) == Preparation.output_lines()
@@ -2002,7 +2031,7 @@ defmodule Apiary.Runs.PreparationTest do
                %{number: 5, at: later.(36_100), text: "found 0 vulnerabilities"}
              ]
 
-      assert Preparation.output_text(output) ==
+      assert output_text(output) ==
                "Reading devcontainer.json\n> npm ci\nadded 1184 packages\n\nfound 0 vulnerabilities"
     end
 
@@ -2015,6 +2044,126 @@ defmodule Apiary.Runs.PreparationTest do
 
       assert [%{number: 1, at: ^at, text: "boot  14.8 s"} | _] = lines
       assert length(lines) == 5
+    end
+
+    test "that fits in 64 KiB to the byte is whole, with no start", ctx do
+      # 655 lines of 100 bytes and one of 36: 65,536 bytes.
+      line = String.duplicate("x", 99) <> "\n"
+
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!([
+          step_started(1, 1, "setup", "setup"),
+          {2, "run.log",
+           step_log_data(1, String.duplicate(line, 655) <> String.duplicate("y", 36))},
+          step_exited(3, 1)
+        ])
+
+      assert %{steps: [%{output: %{start: [], hidden: 0, truncated: false, lines: lines}}]} =
+               Preparation.read(ctx.scope, run)
+
+      assert length(lines) == 656
+    end
+
+    test "one byte over 64 KiB has its first line as the start, with no line hidden", ctx do
+      line = String.duplicate("x", 99) <> "\n"
+
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!([
+          step_started(1, 1, "setup", "setup"),
+          {2, "run.log",
+           step_log_data(1, String.duplicate(line, 655) <> String.duplicate("y", 37))},
+          step_exited(3, 1)
+        ])
+
+      assert %{steps: [%{output: %{start: [first], hidden: 0, truncated: true, lines: lines}}]} =
+               Preparation.read(ctx.scope, run)
+
+      assert %{number: 1, text: "xxxx" <> _} = first
+      assert %{number: 2} = hd(lines)
+      assert %{number: 656, text: "yyyy" <> _} = List.last(lines)
+    end
+
+    test "cut to its end has its first 100 lines and the number of lines between", ctx do
+      line = String.duplicate("x", 95)
+
+      events =
+        [step_started(1, 1, "setup", "setup")] ++
+          for(n <- 1..1_000, do: {n + 1, "run.log", step_log_data(1, "#{n} #{line}\n")}) ++
+          [step_exited(1_002, 1)]
+
+      run = ctx.scope |> run_fixture() |> project!(events)
+
+      assert %{steps: [%{output: %{start: start, lines: lines, hidden: hidden}}]} =
+               Preparation.read(ctx.scope, run)
+
+      assert Enum.map(start, & &1.number) == Enum.to_list(1..100)
+      assert %{text: "1 " <> _, at: at} = hd(start)
+      assert DateTime.compare(at, at(2)) == :eq
+      assert %{text: "100 " <> _} = List.last(start)
+      assert hidden == hd(lines).number - 101
+      assert hidden > 0
+    end
+
+    test "of long lines has as many first lines as fit in 16 KiB", ctx do
+      line = String.duplicate("x", 999) <> "\n"
+
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!([
+          step_started(1, 1, "setup", "setup"),
+          {2, "run.log", step_log_data(1, String.duplicate(line, 100))},
+          step_exited(3, 1)
+        ])
+
+      assert %{steps: [%{output: %{start: start, lines: lines, hidden: hidden}}]} =
+               Preparation.read(ctx.scope, run)
+
+      # 16 whole lines of 1,000 bytes in 16,384.
+      assert Enum.map(start, & &1.number) == Enum.to_list(1..16)
+      assert hidden == hd(lines).number - 17
+    end
+
+    test "of 2,601 short lines hides 1 line between the first 100 and the last 2,500", ctx do
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!([
+          step_started(1, 1, "setup", "setup"),
+          {2, "run.log", step_log_data(1, :binary.copy(".\n", 2_601))},
+          step_exited(3, 1)
+        ])
+
+      assert %{steps: [%{output: %{start: start, lines: lines, hidden: 1}}]} =
+               Preparation.read(ctx.scope, run)
+
+      assert %{number: 100} = List.last(start)
+      assert %{number: 102} = hd(lines)
+      assert %{number: 2_601} = List.last(lines)
+    end
+
+    test "while the step runs keeps its start, and its end moves on", ctx do
+      # Lines of one length, so the end keeps as many lines at each read.
+      line = String.duplicate("x", 99) <> "\n"
+      log = fn range -> for n <- range, do: {n + 1, "run.log", step_log_data(1, line)} end
+
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!([step_started(1, 1, "setup", "setup") | log.(1..1_000)])
+
+      assert %{steps: [%{state: "running", output: first}]} = Preparation.read(ctx.scope, run)
+
+      run = project!(run, log.(1_001..1_500))
+      assert %{steps: [%{state: "running", output: later}]} = Preparation.read(ctx.scope, run)
+
+      assert later.start == first.start
+      assert %{number: 1_500} = List.last(later.lines)
+      assert later.hidden == first.hidden + 500
     end
 
     test "cut to its end keeps each line's number in the whole output", ctx do

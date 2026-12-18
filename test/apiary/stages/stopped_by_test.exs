@@ -320,14 +320,14 @@ defmodule Apiary.Stages.StoppedByTest do
 
       assert point(dispatch_run, work_item) ==
                {"The branch of this work item in #{t} has commits that Qory Apiary has no record of, so nothing was pushed.",
-                "Set the branch back to the commit that the push step shows, then run Explore again."}
+                "Set the branch back to the commit that the push step shows."}
 
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_refused")
       t = work_item.target_path
 
       assert point(dispatch_run, work_item) ==
                {"#{t} did not allow the push.",
-                "Check that the integration for #{t} may push to branches named qory/…, for example that no branch rule protects them, then run Explore again."}
+                "Check that the integration for #{t} may push to branches whose names start with qory/, for example that no branch rule protects them."}
     end
 
     test "a harness that stopped the run: the workspace's, or the one built in", ctx do
@@ -518,14 +518,16 @@ defmodule Apiary.Stages.StoppedByTest do
         )
 
       assert %{runs: 2, ended_badly: 1} = Apiary.Targets.summary(scope, target, now).window
-      assert %{rows: [row]} = Apiary.Targets.page(scope, %{}, now)
-      assert %{runs: 2, ended_badly: 1} = row
+      # Each run's queue made the row of its work item's target, with no run of its own.
+      assert %{rows: rows} = Apiary.Targets.page(scope, %{}, now)
+      assert %{runs: 2, ended_badly: 1} = Enum.find(rows, &(&1.target.id == target.id))
     end
 
     test "a cause that names the target reads as no result for a work item with no target",
          ctx do
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_refused")
       work_item = %{work_item | target_path: nil}
+      dispatch_run = %{dispatch_run | target_id: nil}
 
       assert StopCause.parts(dispatch_run, work_item) ==
                {"The stage ended without a result.", nil}
@@ -545,7 +547,7 @@ defmodule Apiary.Stages.StoppedByTest do
                  StopCause.end_code_words("push_refused", nil, facts)
 
         assert fix ==
-                 "Check that the connection for acme/shop may change it, for example that no rule in acme/shop blocks the change, then run Build again."
+                 "Check that the connection for acme/shop may change it, for example that no rule in acme/shop blocks the change."
 
         assert %{cause: "A step on the files of acme/shop failed on the machine."} =
                  StopCause.end_code_words("repository_check_failed", nil, facts)
@@ -606,5 +608,141 @@ defmodule Apiary.Stages.StoppedByTest do
 
     assert StopCause.stopped_by(Repo.get!(Run, run.id), dispatch_run) ==
              {:agent_did_not_start, :agent, :instance}
+  end
+
+  describe "what each reader does about an end code, on every page" do
+    # The readers of the scope's workspace: a member, an owner (an admin of the
+    # organisation and of the workspace) and a member who is an instance admin.
+    defp readers(ctx) do
+      %{scope: member} = member_fixture(ctx.scope)
+      %{scope: instance_admin} = member_fixture(ctx.scope)
+      {:ok, _grant} = Apiary.Organisations.grant_instance_admin(instance_admin.user)
+      in_workspace = &%{&1 | organisation: ctx.scope.organisation, workspace: ctx.scope.workspace}
+
+      [
+        member: in_workspace.(member),
+        owner: ctx.scope,
+        instance_admin: in_workspace.(instance_admin)
+      ]
+    end
+
+    # What `scope`'s person reads below the cause of the run: on the work item, as its
+    # escalation's point takes it (`Apiary.Stages.status/3`), on Explore's tab and on the
+    # run page; one text, nil for none.
+    defp read(scope, run, dispatch_run, work_item) do
+      work_item_line = StopCause.action(:read, dispatch_run, work_item, StopCause.reader(scope))
+      run_page = Preparation.read(scope, Repo.get!(Run, run.id)).action
+
+      %{run: %{action: explore}} = Apiary.WorkItems.explore(scope, work_item)
+
+      assert run_page == work_item_line
+      assert explore == work_item_line
+      work_item_line
+    end
+
+    test "each code, at each place, for each reader", ctx do
+      readers = readers(ctx)
+      ws = ctx.scope.workspace.name
+      org = ctx.scope.organisation.name
+
+      for {code, place} <- [
+            {"push_refused", :workspace},
+            {"target_fetch_failed", :workspace},
+            {"forge_unreachable", :workspace},
+            {"repository_check_failed", :workspace},
+            {"run_api_failed", :workspace},
+            {"machine_setup_invalid", :workspace},
+            {"forge_unreachable", :instance},
+            {"repository_check_failed", :instance},
+            {"run_api_failed", :instance},
+            {"machine_setup_invalid", :instance},
+            {"harness_invalid", :workspace},
+            {"history_rewritten", :workspace},
+            {"prebuilt_image_too_large", :workspace},
+            {"push_head_changed", :workspace}
+          ] do
+        {run, dispatch_run, work_item} = ended!(ctx, place, code)
+        t = work_item.target_path
+        n = "##{run.number}"
+
+        expected =
+          case {code, place} do
+            {"push_refused", _place} ->
+              ask =
+                "Ask an admin of #{org} to check that the integration for #{t} may push to branches whose names start with qory/."
+
+              %{
+                member: ask,
+                owner:
+                  "Check that the integration for #{t} may push to branches whose names start with qory/, for example that no branch rule protects them.",
+                instance_admin: ask
+              }
+
+            {"target_fetch_failed", _place} ->
+              ask =
+                "Ask an admin of #{org} to check that the connection for #{t} still reaches it."
+
+              %{
+                member: ask,
+                owner: "Check that the connection for #{t} still reaches it.",
+                instance_admin: ask
+              }
+
+            {"machine_setup_invalid", :workspace} ->
+              ask = "Ask an admin of #{ws} to see the cause on the page of run #{n}."
+              %{member: ask, owner: "See the cause on the page of run #{n}.", instance_admin: ask}
+
+            {_code, :workspace}
+            when code in ~w(forge_unreachable repository_check_failed run_api_failed) ->
+              ask =
+                "If it fails again, ask an admin of #{ws} to see the cause on the page of run #{n}."
+
+              %{
+                member: ask,
+                owner: "If it fails again, see the cause on the page of run #{n}.",
+                instance_admin: ask
+              }
+
+            {_code, :instance} ->
+              %{member: nil, owner: nil, instance_admin: "See the cause on the page of run #{n}."}
+
+            {"harness_invalid", _place} ->
+              ask = "Ask an admin of #{ws} to correct the harness."
+
+              %{
+                member: ask,
+                owner:
+                  "Correct the harness on the set-up step Harness or in the harness file of #{t}.",
+                instance_admin: ask
+              }
+
+            {"history_rewritten", _place} ->
+              ask = "If it happens again, ask an admin of #{ws} to check the harness's workflow."
+
+              %{
+                member: ask,
+                owner:
+                  "If it happens again, check that the harness's workflow does not rebase, amend or reset commits.",
+                instance_admin: ask
+              }
+
+            {"prebuilt_image_too_large", _place} ->
+              %{
+                member: nil,
+                owner: nil,
+                instance_admin:
+                  "Make the image smaller, or raise Largest environment image in Instance settings › Configuration."
+              }
+
+            {"push_head_changed", _place} ->
+              %{member: nil, owner: nil, instance_admin: nil}
+          end
+
+        for {name, scope} <- readers do
+          assert read(scope, run, dispatch_run, work_item) == expected[name],
+                 "#{code} #{place} #{name}"
+        end
+      end
+    end
   end
 end

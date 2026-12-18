@@ -13,24 +13,26 @@ defmodule Apiary.Stages.Points do
   # `return_limit`), this module writes `run_again` points in the default locale's words
   # (`ApiaryWeb.Lingo.default_locale/0`) whatever the calling process's locale. A stopped
   # run's point has `fix`, the stop cause's fix line, where the cause has one, and the
-  # point of a return limit has `fix` with the count of returns. The text of a
-  # `round_limit` point with open findings is its sentence followed by the text of each
-  # finding, up to 20, each followed by its fix where it has one, so it is longer than one
-  # sentence. A point of
+  # point of a return limit has `fix` with the count of returns. A `round_limit` point
+  # with open blocking findings has `findings`, up to 20 of them, each
+  # `%{"severity", "text"}`, its text followed by its fix where it has one; the page
+  # lists them under the point's sentence, and for a reader who may not decide, adds who
+  # decides. A point of
   # a failed check states the fact only, as Run <stage> again is the button under the
   # points, and has `missing_type`, the output type that the agent wrote no version of: for
-  # a reader who may not decide, the page adds who decides. A round limit's point with
-  # the words "pick Accept as it is" has `without_accept`, the fields that replace them
+  # a reader who may not decide, the page adds who decides. A round limit's point stored
+  # before `findings` has the open findings in its text and the words "pick Accept as it
+  # is" in its fix, `without_accept`, the fields that replace them
   # where the card shows no Accept as it is, and `open_findings`, the count of open
   # findings, with which the page writes the fix where the card shows the entry's name
-  # in place of Accept as it is (`start_fix/2`). The page reads
+  # in place of Accept as it is (`start_fix/1`). The page reads
   # `ApiaryWeb.WorkItemLive.Workflow.accept?/2` when it shows the point, not when the
   # stage escalates: a process version made current while it is escalated can change which
   # outputs are required. The page also reads the entry's name when it shows the point, so
   # a stored round limit's point contains no workflow name. A point of a question that a
   # run of a process that starts besides at take in asks names that process's workflow
   # as the workspace named it when
-  # the stage escalated (`list_question/5`), as a stopped run's lines do. The point of a
+  # the stage escalated (`list_question/4`), as a stopped run's lines do. The point of a
   # return limit is the count of returns alone, with `return_stage`, the name of the stage
   # the return goes to, which Move back offers first. A point of a question that such a
   # run asks (`side_workflow/2`) has `side_workflow`, the id of the process it
@@ -41,38 +43,35 @@ defmodule Apiary.Stages.Points do
   use Gettext, backend: ApiaryWeb.Gettext
 
   alias Apiary.Artifacts.Type
+  alias ApiaryWeb.Format
 
   @typedoc "A point of an escalation."
   @type t :: %{
-          required(String.t()) => String.t() | true | pos_integer | %{String.t() => String.t()}
+          required(String.t()) =>
+            String.t() | true | pos_integer | %{String.t() => String.t()} | [map]
         }
+
+  @typedoc "An open finding as a stop lists it: its severity and its text."
+  @type finding :: %{severity: String.t(), text: String.t()}
 
   # The most findings whose text an escalation's points have, as many as a verdict's points.
   @max_findings 20
 
-  # round_limit/4 is the point of a loop of the stage named `stage` that ran `ran` of its
-  # `rounds` rounds, with
-  # `findings`, the text of each finding still open: the work item's findings
-  # (`Apiary.Findings.texts/2`), else a verdict's points, each followed by its fix line
-  # where it has one (`Apiary.Stages.Runner`), in their order. The point's text
-  # has their number, then each text, of at most @max_findings. Its `fix` is to read them and pick
-  # Accept as it is or Run <stage> again; its `without_accept` fix is to read them and
-  # pick Run <stage> again; `open_findings` is their number. With no open finding, the
-  # point has the sentence alone and no `fix`.
+  # round_limit/3 is the point of a loop that ran `ran` of its `rounds` rounds, with
+  # `findings`, the open blocking findings of its stage (`Apiary.Stages.Runner`): its
+  # sentence has their number, and `findings` has the first @max_findings of them. A stage
+  # outside a loop counts as a loop of one round. With no open finding, the point has the
+  # sentence alone.
   @doc false
-  @spec round_limit(pos_integer, pos_integer, [String.t()], String.t()) :: [t]
-  def round_limit(ran, rounds, [_ | _] = texts, stage) do
-    count = length(texts)
-    sentence = default(fn -> open_findings(ran, rounds, count) end)
+  @spec round_limit(pos_integer, pos_integer, [finding]) :: [t]
+  def round_limit(ran, rounds, [_ | _] = findings) do
+    sentence = default(fn -> open_findings(ran, rounds, length(findings)) end)
+    listed = for f <- Enum.take(findings, @max_findings), do: finding(f)
 
-    run_again(Enum.join([sentence | Enum.take(texts, @max_findings)], " "))
-    |> Map.put("fix", default(fn -> findings_fix(count, true, stage) end))
-    |> Map.put("without_accept", %{"fix" => default(fn -> findings_fix(count, false, stage) end)})
-    |> Map.put("open_findings", count)
-    |> List.wrap()
+    [sentence |> run_again() |> Map.put("findings", listed)]
   end
 
-  def round_limit(ran, rounds, _findings, _stage) do
+  def round_limit(ran, rounds, _findings) do
     [
       run_again(
         default(fn ->
@@ -95,57 +94,40 @@ defmodule Apiary.Stages.Points do
     ]
   end
 
-  defp findings_fix(count, true, stage),
-    do:
-      ngettext(
-        "Read the open finding, then pick Accept as it is or Run %{stage} again.",
-        "Read the %{count} open findings, then pick Accept as it is or Run %{stage} again.",
-        count,
-        stage: stage
-      )
+  defp finding(%{severity: severity, text: text}),
+    do: %{"severity" => severity, "text" => text}
 
-  defp findings_fix(count, false, stage),
-    do:
-      ngettext(
-        "Read the open finding, then pick Run %{stage} again.",
-        "Read the %{count} open findings, then pick Run %{stage} again.",
-        count,
-        stage: stage
-      )
-
-  # start_fix/3 is the fix of a round limit's point with `count` open findings where the
-  # escalation card of the stage named `stage` shows the name of the entry `workflow` in
-  # place of Accept as it is, in the calling process's locale.
+  # start_fix/1 is the fix of a round limit's point with `count` open findings where the
+  # escalation card shows the name of an entry in place of Accept as it is, in the calling
+  # process's locale. It names no button: the card's buttons say what each starts.
   @doc false
-  @spec start_fix(pos_integer, String.t(), String.t()) :: String.t()
-  def start_fix(count, workflow, stage),
+  @spec start_fix(pos_integer) :: String.t()
+  def start_fix(count),
     do:
-      ngettext(
-        "Read the open finding, then pick %{workflow} or Run %{stage} again.",
-        "Read the %{count} open findings, then pick %{workflow} or Run %{stage} again.",
-        count,
-        workflow: workflow,
-        stage: stage
+      ngettext("Read the open finding.", "Read the %{number} open findings.", count,
+        number: Format.number(count)
       )
 
-  # The sentence of the rounds that ran with `count` open findings. Its count is the
+  # The sentence of the rounds that ran with `count` open blocking findings. Its count is the
   # findings', so the word for the rounds is chosen by `rounds` here. Past the limit, which
   # a round after a plain answer can reach, the sentence leaves the limit out.
   defp open_findings(ran, rounds, count) when ran > rounds,
     do:
       ngettext(
-        "The agent used %{ran} review rounds, and 1 review finding is still open.",
-        "The agent used %{ran} review rounds, and %{count} review findings are still open.",
+        "The agent used %{ran} review rounds, and 1 blocking finding is still open.",
+        "The agent used %{ran} review rounds, and %{number} blocking findings are still open.",
         count,
+        number: Format.number(count),
         ran: ran
       )
 
   defp open_findings(ran, 1, count),
     do:
       ngettext(
-        "The agent used %{ran} of %{limit} review round, and 1 review finding is still open.",
-        "The agent used %{ran} of %{limit} review round, and %{count} review findings are still open.",
+        "The agent used %{ran} of %{limit} review round, and 1 blocking finding is still open.",
+        "The agent used %{ran} of %{limit} review round, and %{number} blocking findings are still open.",
         count,
+        number: Format.number(count),
         ran: ran,
         limit: 1
       )
@@ -153,9 +135,10 @@ defmodule Apiary.Stages.Points do
   defp open_findings(ran, rounds, count),
     do:
       ngettext(
-        "The agent used %{ran} of %{limit} review rounds, and 1 review finding is still open.",
-        "The agent used %{ran} of %{limit} review rounds, and %{count} review findings are still open.",
+        "The agent used %{ran} of %{limit} review rounds, and 1 blocking finding is still open.",
+        "The agent used %{ran} of %{limit} review rounds, and %{number} blocking findings are still open.",
         count,
+        number: Format.number(count),
         ran: ran,
         limit: rounds
       )
@@ -201,11 +184,16 @@ defmodule Apiary.Stages.Points do
     |> List.wrap()
   end
 
-  # findings/1 is one point for each of the first @max_findings of `texts`, the open findings
-  # of a stage at its return limit (`Apiary.Findings.texts/2`).
+  # findings/1 is one point for each of the first @max_findings of `findings`, the open
+  # blocking findings of a stage at its return limit, each with its `severity`.
   @doc false
-  @spec findings([String.t()]) :: [t]
-  def findings(texts), do: texts |> Enum.take(@max_findings) |> Enum.map(&run_again/1)
+  @spec findings([finding]) :: [t]
+  def findings(findings),
+    do:
+      for(
+        %{severity: severity, text: text} <- Enum.take(findings, @max_findings),
+        do: text |> run_again() |> Map.put("severity", severity)
+      )
 
   # no_verdict/0 is the point of a run outside a loop that ended with no verdict
   # (`Apiary.Stages.Runner`).
@@ -235,22 +223,13 @@ defmodule Apiary.Stages.Points do
   # the process `entry` reached its round limit after `count`
   # sessions in a row, or no entry can run for the run's conflict with the base (`entry`
   # nil). The entry's workflow is its name in `names` (`Apiary.Stages.workflow_name/2`).
-  # Each has the fix Run <stage> again, `stage` the name of the stage.
+  # None has a fix: the block's another-round button names what runs.
   @doc false
-  @spec list_question(
-          map | nil,
-          [map],
-          non_neg_integer,
-          %{String.t() => String.t()},
-          String.t()
-        ) :: [t]
-  def list_question(entry, facts, count, names, stage) do
-    fix = default(fn -> gettext("Run %{stage} again.", stage: stage) end)
-
+  @spec list_question(map | nil, [map], non_neg_integer, %{String.t() => String.t()}) :: [t]
+  def list_question(entry, facts, count, names) do
     for fact <- facts do
       default(fn -> list_text(entry, fact, count, names) end)
       |> run_again()
-      |> Map.put("fix", fix)
     end
     |> side_workflow(entry && entry["id"])
   end
@@ -290,8 +269,9 @@ defmodule Apiary.Stages.Points do
     default(fn ->
       ngettext(
         "%{process} started 1 run in a row.",
-        "%{process} started %{count} runs in a row.",
+        "%{process} started %{number} runs in a row.",
         count,
+        number: Format.number(count),
         process: process
       )
     end)

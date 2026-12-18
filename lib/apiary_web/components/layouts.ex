@@ -2787,7 +2787,10 @@ defmodule ApiaryWeb.Layouts do
   # What a count beside an entry counts, where the number alone does not say: the work
   # items that wait for the reader.
   defp nav_count_title(%Entry{key: :work_items}, count),
-    do: ngettext("Work items: %{count} waits for you", "Work items: %{count} wait for you", count)
+    do:
+      ngettext("Work items: %{number} waits for you", "Work items: %{number} wait for you", count,
+        number: Format.number(count)
+      )
 
   defp nav_count_title(_entry, _count), do: nil
 

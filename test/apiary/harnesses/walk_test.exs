@@ -3697,7 +3697,7 @@ defmodule Apiary.Harnesses.WalkTest do
           set: [reason: "workflow_not_in_harness"]
         )
 
-      assert WorkflowGap.of_dispatch_run(run, nil) ==
+      assert WorkflowGap.of_dispatch_run(run) ==
                %{workflow: "explore-a-ticket", source: :qory}
     end
 

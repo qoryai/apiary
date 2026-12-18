@@ -75,7 +75,13 @@ defmodule ApiaryWeb.RunCancelComponents do
         )}
       <% end %>
       <span :if={@write}>
-        {gettext("Its changes are not pushed, unless the run had already started pushing them.")}
+        {if @stage,
+          do:
+            gettext("Its changes are not pushed, unless %{stage} had already started pushing them.",
+              stage: @stage
+            ),
+          else:
+            gettext("Its changes are not pushed, unless the run had already started pushing them.")}
       </span>
       <:action>
         <.button

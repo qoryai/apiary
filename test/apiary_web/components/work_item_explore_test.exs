@@ -3436,6 +3436,134 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
+    test "a run with no target that ended with an end code: the cause and who acts, no target named" do
+      by = fn code, place ->
+        %{cause: {:end_code, code, place}, target: nil, workspace: "Main", run: "#12"}
+      end
+
+      for {stopped_by, body} <- [
+            {by.("run_documents_invalid", nil), "The machine could not read the run's settings."},
+            {by.("machine_setup_invalid", :workspace),
+             "The machine was not set up for this run. An admin of Main can see the cause on the page of run #12."},
+            {by.("harness_invalid", :instance), "The harness stopped this run."},
+            # A cause that names the target has no words without one: the tab says the run
+            # has no result.
+            {by.("forge_unreachable", nil), "There is nothing to show or approve."}
+          ] do
+        r =
+          run(%{
+            proposal: nil,
+            ended_at: ago(3600),
+            duration: "4 minutes",
+            state: :failed,
+            outcome: :none,
+            stopped_by: stopped_by
+          })
+
+        html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+        heading = "Explore ended without a result."
+        assert Enum.take(texts(html, "#work-item-explore-none p"), 2) == [heading, body]
+        refute html =~ "Nothing in"
+      end
+    end
+
+    test "a run that ended with an end code: the cause, then the reader's action in place of who acts" do
+      by = fn code, place ->
+        %{cause: {:end_code, code, place}, target: "acme/shop", workspace: "Main", run: "#12"}
+      end
+
+      for {stopped_by, action, body} <- [
+            {by.("push_refused", nil),
+             "Ask an admin of Acme to check that the connection for acme/shop may change it.",
+             "acme/shop did not allow the push. Ask an admin of Acme to check that the connection for acme/shop may change it."},
+            {by.("machine_setup_invalid", :workspace), "See the cause on the page of run #12.",
+             "The machine was not set up for this run. See the cause on the page of run #12."},
+            {by.("machine_setup_invalid", :instance), "See the cause on the page of run #12.",
+             "The machine was not set up for this run. See the cause on the page of run #12."},
+            {by.("harness_invalid", :workspace), "Ask an admin of Main to correct the harness.",
+             "The harness stopped this run. Ask an admin of Main to correct the harness."},
+            # No action for the reader: who acts, as before.
+            {by.("machine_setup_invalid", :instance), nil,
+             "The machine was not set up for this run. Nothing in acme/shop needs to change."}
+          ] do
+        r =
+          run(%{
+            proposal: nil,
+            ended_at: ago(3600),
+            duration: "4 minutes",
+            state: :failed,
+            outcome: :none,
+            stopped_by: stopped_by,
+            action: action
+          })
+
+        html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+        assert Enum.at(texts(html, "#work-item-explore-none p"), 1) == body
+
+        earlier =
+          tab(work_item(%{number: 97, status: :no_result, run: r}), proposal: proposal_v(1))
+
+        assert Enum.at(texts(earlier, "#work-item-explore-none p"), 1) ==
+                 body <> " The proposal below is from an earlier attempt."
+      end
+    end
+
+    test "a run whose call to Qory Apiary failed: its line, then the reader's action" do
+      line = "Explore stopped: a call from qory to Qory Apiary failed."
+
+      for action <- [
+            "If it fails again, see the cause on the page of run #12.",
+            "If it fails again, ask an admin of Main to see the cause on the page of run #12."
+          ] do
+        r =
+          run(%{
+            proposal: nil,
+            ended_at: ago(3600),
+            duration: "4 minutes",
+            state: :failed,
+            outcome: :none,
+            api_failed: line,
+            action: action
+          })
+
+        html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+        assert Enum.at(texts(html, "#work-item-explore-none p"), 1) == line <> " " <> action
+      end
+    end
+
+    test "a held run on a build whose image was too large: the build line, then the instance admin's action" do
+      action =
+        "Make the image smaller, or raise Largest environment image in Instance settings › Configuration."
+
+      r =
+        run(%{
+          id: nil,
+          path: nil,
+          state: :failed,
+          outcome: :error,
+          end_cause: :build_failed,
+          build: %{
+            number: 15,
+            workspace_id: nil,
+            target: "acme/shop",
+            path: nil,
+            exit_state: "failed",
+            exit_reason: "prebuilt_image_too_large"
+          },
+          action: action,
+          proposal: nil,
+          started_at: nil,
+          ended_at: ago(3600),
+          duration: nil
+        })
+
+      html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+
+      assert Enum.at(texts(html, "#work-item-explore-none p"), 1) ==
+               "The environment image of acme/shop is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image. " <>
+                 action
+    end
+
     test "above a proposal of an earlier round: the banner says so, and so does the proposal" do
       earlier = "The proposal below is from an earlier attempt."
 

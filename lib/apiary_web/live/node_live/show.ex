@@ -449,8 +449,9 @@ defmodule ApiaryWeb.NodeLive.Show do
     do:
       ngettext(
         "%{instance} is cleared: its open run is marked lost.",
-        "%{instance} is cleared: its %{count} open runs are marked lost.",
+        "%{instance} is cleared: its %{number} open runs are marked lost.",
         runs,
+        number: Format.number(runs),
         instance: instance_label(clearing)
       )
 
@@ -881,7 +882,12 @@ defmodule ApiaryWeb.NodeLive.Show do
             navigate={@paths.runs}
             class="text-[13px] text-accent hover:underline"
           >
-            {ngettext("The run on the runs list", "All %{count} runs on the runs list", @recent.total)}<.icon
+            {ngettext(
+              "The run on the runs list",
+              "All %{number} runs on the runs list",
+              @recent.total,
+              number: Format.number(@recent.total)
+            )}<.icon
               name="hero-arrow-right-micro"
               class="size-3.5"
             />

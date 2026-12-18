@@ -55,12 +55,13 @@ defmodule ApiaryWeb.SpendDialog do
   the act starts no run, the id of the action's button (`return_to`), the action's note,
   or nil for none, and the box's distance from the top of the page in px (`top`).
   `lines` is nil, or the line with no note (`plain`) and the line with a note (`noted`),
-  where the note changes what starts: the dialog then shows the one for the note typed
-  (`noted/2`). `criteria` is nil, or the acceptance criteria a note can tick
-  (`options`, each `%{id:, text:}`) with the ids ticked (`ticked`) and the first locked
-  stage from where the run starts, or nil where the run starts in a locked stage
-  (`locked_from`). `versions` and `version` are the process versions to pick from and the
-  picked one (`choose/2`).
+  where the note changes what starts, with the confirm button's words (`actions`) and the
+  title (`titles`) for each: the dialog then shows the ones for the note typed
+  (`noted/2`). `criteria` is nil, or the acceptance criteria a note can tick (`options`,
+  each `%{id:, text:}`) with the ids ticked (`ticked`) and the first locked stage from
+  where the run starts, or nil where the run starts in a locked stage (`locked_from`).
+  `versions` and `version` are the process versions to pick from and the picked one
+  (`choose/2`).
   """
   @type t :: %{
           optional(:versions) => [%{value: String.t(), label: String.t(), spend: t}],
@@ -73,7 +74,14 @@ defmodule ApiaryWeb.SpendDialog do
           return_to: String.t() | nil,
           top: pos_integer,
           note: nil | %{value: String.t(), optional: boolean, hint: String.t() | nil},
-          lines: nil | %{plain: term, noted: term},
+          lines:
+            nil
+            | %{
+                plain: term,
+                noted: term,
+                actions: %{plain: String.t(), noted: String.t()},
+                titles: %{plain: String.t(), noted: String.t()}
+              },
           criteria: nil | %{options: [map], ticked: [String.t()], locked_from: String.t() | nil}
         }
 
@@ -83,10 +91,14 @@ defmodule ApiaryWeb.SpendDialog do
   # as set in `:note`; `:top` for a box at another distance from the top than 170 px;
   # `:noted_line`, with `:note`, for the line where the note is not blank, `:line` then
   # being the line with no note; either is nil where that act starts no run, and the
-  # dialog then shows no line. `:criteria`, with `:note`, is the acceptance criteria the
-  # note can tick (`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`), shown under
-  # the note with the ids of `params["criteria"]` ticked; none for []. `:locked_from` is
-  # the stage the boxes' hint names (`locked_from` of that component), nil by default.
+  # dialog then shows no line. `:noted_action`, with `:noted_line`, is the confirm button's
+  # words where the note is not blank, `:action` then being those with no note; `:action`
+  # by default. `:noted_title`, with `:noted_line`, is the title where the note is not
+  # blank, as `:noted_action` is the button's words; `:title` by default. `:criteria`,
+  # with `:note`, is the acceptance criteria the note can tick
+  # (`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`), shown under the note with
+  # the ids of `params["criteria"]` ticked; none for []. `:locked_from` is the stage the
+  # boxes' hint names (`locked_from` of that component), nil by default.
   @doc false
   @spec ask(String.t(), map, keyword) :: t
   def ask(event, params, opts) do
@@ -118,7 +130,18 @@ defmodule ApiaryWeb.SpendDialog do
 
     lines =
       if note && Keyword.has_key?(opts, :noted_line),
-        do: %{plain: Keyword.fetch!(opts, :line), noted: Keyword.fetch!(opts, :noted_line)},
+        do: %{
+          plain: Keyword.fetch!(opts, :line),
+          noted: Keyword.fetch!(opts, :noted_line),
+          actions: %{
+            plain: Keyword.fetch!(opts, :action),
+            noted: Keyword.get(opts, :noted_action, Keyword.fetch!(opts, :action))
+          },
+          titles: %{
+            plain: Keyword.fetch!(opts, :title),
+            noted: Keyword.get(opts, :noted_title, Keyword.fetch!(opts, :title))
+          }
+        },
         else: nil
 
     noted(
@@ -190,9 +213,9 @@ defmodule ApiaryWeb.SpendDialog do
   @spec trial_label(pos_integer) :: String.t()
   def trial_label(number), do: gettext("Trial %{number}", number: number)
 
-  # noted/2 is the confirmation with the note `value` typed in the dialog, and the line for
-  # it where the confirmation has `lines`: `noted` for a note that is not blank, else
-  # `plain`.
+  # noted/2 is the confirmation with the note `value` typed in the dialog, and the line,
+  # the confirm button's words and the title for it where the confirmation has `lines`:
+  # `noted` for a note that is not blank, else `plain`.
   @doc false
   @spec noted(t, term) :: t
   def noted(%{note: nil} = spend, _value), do: spend
@@ -202,8 +225,11 @@ defmodule ApiaryWeb.SpendDialog do
 
   def noted(%{lines: lines} = spend, value) do
     value = note_value(value)
-    line = if String.trim(value) == "", do: lines.plain, else: lines.noted
-    %{spend | note: %{spend.note | value: value}, line: line}
+    noted? = String.trim(value) != ""
+    line = if noted?, do: lines.noted, else: lines.plain
+    action = if noted?, do: lines.actions.noted, else: lines.actions.plain
+    title = if noted?, do: lines.titles.noted, else: lines.titles.plain
+    %{spend | note: %{spend.note | value: value}, line: line, action: action, title: title}
   end
 
   # ticked/2 is the confirmation with the criteria ticked in the dialog, `ids`.

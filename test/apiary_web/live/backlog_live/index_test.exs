@@ -253,7 +253,8 @@ defmodule ApiaryWeb.BacklogLive.IndexTest do
       {:ok, view, _html} = live(ctx.conn, page(ctx.scope))
 
       assert words(view, "#page-header-description") ==
-               "Tickets from the 3 collections assigned to #{ctx.scope.workspace.name}."
+               "Tickets from the 3 collections assigned to #{ctx.scope.workspace.name}. " <>
+                 "Take one in to make it a work item."
 
       refute has_element?(view, "#page-header-description a")
     end

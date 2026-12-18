@@ -5942,6 +5942,10 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       %{dispatch_run: dispatch_run} =
         Apiary.WorkItemsFixtures.explore_run_fixture(work_item, registered: false)
 
+      # Its targets in its target rows, as a confirmation keeps them: the harness file is
+      # the one of the target the run runs in.
+      Apiary.WorkItemsFixtures.target_in_rows!(work_item)
+
       Repo.insert!(%Apiary.Harnesses.RunHarness{
         dispatch_run_id: dispatch_run.id,
         state: :resolved,

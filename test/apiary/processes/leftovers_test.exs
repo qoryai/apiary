@@ -11,7 +11,9 @@ defmodule Apiary.Processes.LeftoversTest do
 
   import Apiary.DispatchedRunsFixtures, only: [handed_over: 4, handover_place_fixture: 2]
   import Apiary.OrganisationsFixtures
-  import Apiary.WorkItemsFixtures, only: [backlog_ticket_fixture: 1, work_item_fixture: 1]
+
+  import Apiary.WorkItemsFixtures,
+    only: [backlog_ticket_fixture: 1, confirmed_target!: 1, work_item_fixture: 1]
 
   alias Apiary.{Connections, Dispatches, ModelChoices, Processes, Stages}
   alias Apiary.{TimeLimits, WorkItems}
@@ -109,6 +111,8 @@ defmodule Apiary.Processes.LeftoversTest do
 
     {:ok, work_item} =
       Stages.in_version(trial, fn -> WorkItems.take_in(scope, ticket.public_id) end)
+
+    work_item = confirmed_target!(work_item)
 
     assert [%DispatchRun{state: :waiting, workflow: workflow} = run] = runs(work_item)
     assert run.process_version_id == trial.id

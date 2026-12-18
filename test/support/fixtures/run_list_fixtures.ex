@@ -109,7 +109,12 @@ defmodule Apiary.RunListFixtures do
               Apiary.WorkItemsFixtures.work_item_fixture(scope)
             end)
 
-          %DispatchRun{organisation_id: run.organisation_id, workspace_id: run.workspace_id}
+          # In the target its queue gives it (`Apiary.Dispatches.queue_stage/3`).
+          %DispatchRun{
+            organisation_id: run.organisation_id,
+            workspace_id: run.workspace_id,
+            target_id: hd(Apiary.WorkItems.WorkItemTarget.run_targets(work_item))
+          }
           |> DispatchRun.queue_changeset(%{
             work_item_id: work_item.id,
             step: step,

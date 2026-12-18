@@ -701,7 +701,7 @@ defmodule ApiaryWeb.WorkItemLive.OutputFrameTest do
       assert has_element?(
                view,
                "#{@frame}-#{version.public_id}-delivered",
-               "Not delivered. Run Shape again: Description does not meet the delivery rules. If it fails again,"
+               "Not delivered: Description does not meet the delivery rules. If it fails again,"
              )
     end
 
@@ -719,7 +719,7 @@ defmodule ApiaryWeb.WorkItemLive.OutputFrameTest do
       assert has_element?(
                view,
                "#{@frame}-#{version.public_id}-delivered",
-               "Not delivered. Run Shape again: the version does not meet the delivery rules. If it fails again,"
+               "Not delivered: the version does not meet the delivery rules. If it fails again,"
              )
     end
 

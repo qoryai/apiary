@@ -289,6 +289,22 @@ defmodule ApiaryWeb.IntegrationLive.ShowTest do
       assert html =~ "The argument doesn&#39;t match"
     end
 
+    test "an argument over its limit shows the limit with separators", %{
+      conn: conn,
+      scope: scope
+    } do
+      release = ready_release!(scope, github_description())
+      {:ok, integration} = Connections.create_integration(scope, release.id, %{})
+      {:ok, lv, _html} = live(conn, ipath(scope, integration, "/settings"))
+
+      html =
+        lv
+        |> form("#connection-form", connection: %{argument: String.duplicate("a", 4097)})
+        |> render_submit()
+
+      assert html =~ "should be at most 4,096 byte(s)"
+    end
+
     test "removing asks in place, then removes it", %{conn: conn, scope: scope} do
       {:ok, runtime} = Connections.create_runtime(scope, %{runtime: "claude"})
       {:ok, lv, _html} = live(conn, ipath(scope, runtime, "/settings"))

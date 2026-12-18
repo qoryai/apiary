@@ -331,13 +331,55 @@ defmodule Apiary.Runs.StepsTest do
     end
   end
 
+  describe "Record.step_head/4" do
+    test "reads a step's first bytes, the last chunk cut, each with its event's time", %{
+      scope: scope,
+      run: run
+    } do
+      t = ~U[2026-11-06 00:33:07.600000Z]
+      later = &DateTime.add(t, &1, :second)
+
+      project!(run, [
+        {1, "run.started", started_data()},
+        started(2, 1),
+        {3, "run.log", step_log_data(1, "line 1\n"), time: t},
+        {4, "run.log", step_log_data(2, "another step\n")},
+        {5, "run.log", step_log_data(1, "line 2\n"), time: later.(1)},
+        {6, "run.log", step_log_data(1, "line 3\n"), time: later.(2)}
+      ])
+
+      assert Record.step_head(scope, run, 1, 10) == [
+               %{bytes: "line 1\n", time: t},
+               %{bytes: "lin", time: later.(1)}
+             ]
+
+      assert Enum.map(Record.step_head(scope, run, 1, 100), & &1.bytes) ==
+               ["line 1\n", "line 2\n", "line 3\n"]
+
+      for step <- [3, 0, -1, 2_147_483_648],
+          do: assert(Record.step_head(scope, run, step, 10) == [])
+    end
+
+    test "reads past a page of 500 chunks", %{scope: scope, run: run} do
+      lines = for n <- 1..600, do: {n + 2, "run.log", step_log_data(1, "#{rem(n, 10)}\n")}
+      project!(run, [{1, "run.started", started_data()}, started(2, 1) | lines])
+
+      head = Record.step_head(scope, run, 1, 1_101)
+
+      assert length(head) == 551
+      assert List.last(head).bytes == "1"
+      assert head |> Enum.map(& &1.bytes) |> IO.iodata_length() == 1_101
+    end
+  end
+
   describe "with a run of another workspace handed in" do
-    test "steps/2 and step_log/4 read nothing", %{scope: scope, run: run} do
+    test "steps/2, step_log/4 and step_head/4 read nothing", %{scope: scope, run: run} do
       project!(run, steps_record())
       other = scope_fixture()
 
       assert Record.steps(other, run) == []
       assert Record.step_log(other, run, 1) == []
+      assert Record.step_head(other, run, 1, 100) == []
       assert length(Record.steps(scope, run)) == 3
     end
   end

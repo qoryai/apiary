@@ -170,7 +170,7 @@ defmodule ApiaryWeb.BacklogLive.TakeInTest do
       assert_redirect(view, work_path(ctx.scope, number))
     end
 
-    test "a ticket with no target: why, in the workspace's words", ctx do
+    test "a ticket with no target: taken in, as the take in sets none", ctx do
       collection = Repo.get!(Collection, ctx.ticket.collection_id)
 
       collection
@@ -185,14 +185,8 @@ defmodule ApiaryWeb.BacklogLive.TakeInTest do
       view |> element("#backlog-ticket-take-in-button") |> render_click()
       confirm_take_in(view)
 
-      adapter = Repo.get!(Apiary.Nodes.Node, ctx.ticket.adapter_id)
-
-      assert flash(view) =~
-               "Ask an admin to check #{adapter.name} in Organisation settings › Integrations. " <>
-                 "It sent no repository for this ticket, so it was not taken in."
-
-      refute Repo.get_by(WorkItem, item_id: ctx.ticket.id)
-      assert has_element?(view, "#backlog-ticket-take-in-button")
+      %WorkItem{number: number} = Repo.get_by!(WorkItem, item_id: ctx.ticket.id)
+      assert_redirect(view, work_path(ctx.scope, number))
     end
 
     test "a ticket no longer in the Backlog: says so, and the panel closes", ctx do

@@ -403,6 +403,73 @@ defmodule Apiary.FindingsTest do
     end
   end
 
+  describe "unfixed/2" do
+    test "has the open findings and the accepted ones, accepted first", ctx do
+      {:ok, _} =
+        post(ctx, [
+          raise_event(ctx, "r1", %{severity: "non-blocking", point: "One"}),
+          raise_event(ctx, "r2", %{point: "Two"}),
+          raise_event(ctx, "r3", %{severity: "non-blocking", point: "Three"})
+        ])
+
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+      user_id = ctx.scope.user.id
+      :ok = Findings.accept_open(work_item, @build, user_id)
+
+      # Raised after the accept: an open blocking finding, an open non-blocking one and
+      # one a run closed as fixed.
+      {:ok, _} =
+        post(ctx, [
+          raise_event(ctx, "r4", %{point: "Four"}),
+          raise_event(ctx, "r5", %{severity: "non-blocking", point: "Five"}),
+          raise_event(ctx, "r6", %{severity: "non-blocking", point: "Six"}),
+          event(ctx, "close_fixed", 6)
+        ])
+
+      at = Repo.one!(from e in Event, where: e.kind == "accepted", select: max(e.inserted_at))
+      [first, second, third, blocking, open] = Findings.unfixed(work_item, [@build])
+
+      assert Enum.map([first, second, third, blocking, open], &{&1.number, &1.severity, &1.point}) ==
+               [
+                 {1, "non-blocking", "One"},
+                 {2, "blocking", "Two"},
+                 {3, "non-blocking", "Three"},
+                 {4, "blocking", "Four"},
+                 {5, "non-blocking", "Five"}
+               ]
+
+      assert %{stage_id: @build, fix: "Subtract the discount first."} = first
+      assert %{by: ^user_id, at: %DateTime{}} = first.accepted
+      assert third.accepted.at == at
+      assert blocking.accepted == nil
+      assert open.accepted == nil
+    end
+
+    test "is by stage, in the order of the stage ids, and has only the stages given", ctx do
+      {:ok, _} =
+        post(ctx, [
+          raise_event(ctx, "r1", %{severity: "non-blocking"}),
+          raise_event(ctx, "r2", %{stage_id: @verify, severity: "non-blocking"}),
+          raise_event(ctx, "r3", %{stage_id: @explore, severity: "non-blocking"})
+        ])
+
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+
+      assert Enum.map(Findings.unfixed(work_item, [@verify, @build]), & &1.stage_id) ==
+               [@verify, @build]
+
+      assert Findings.unfixed(work_item, []) == []
+    end
+
+    test "has none of another take in", ctx do
+      {:ok, _} = post(ctx, [raise_event(ctx, "r1", %{severity: "non-blocking"})])
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+
+      assert [_finding] = Findings.unfixed(work_item, [@build])
+      assert Findings.unfixed(%{work_item | take_in: work_item.take_in + 1}, [@build]) == []
+    end
+  end
+
   describe "the gate and Accept as it is" do
     setup ctx do
       {:ok, _} =
@@ -447,6 +514,9 @@ defmodule Apiary.FindingsTest do
 
         assert Findings.refusal_lines(2, "Build", action) ==
                  ["Click #{button}. 2 blocking findings are open.", rule]
+
+        assert Findings.refusal_lines(1_234, "Build", action) ==
+                 ["Click #{button}. 1,234 blocking findings are open.", rule]
       end
     end
 
@@ -460,115 +530,6 @@ defmodule Apiary.FindingsTest do
 
       assert Findings.gate(ctx.work_item, %{"id" => @verify, "name" => "Verify"}) == :ok
       assert Findings.gate(ctx.work_item, %{"id" => @explore, "name" => "Explore"}) == :ok
-    end
-  end
-
-  describe "findings that need approval" do
-    setup ctx do
-      approval = %{severity: "needs-approval", point: "The change edits CLAUDE.md"}
-      file = %{"quote" => "CLAUDE.md", "file" => "CLAUDE.md"}
-
-      {:ok, _} =
-        post(ctx, [
-          raise_event(ctx, "r1", %{severity: "non-blocking"}),
-          raise_event(ctx, "r2", Map.put(approval, :place, file)),
-          raise_event(ctx, "r3", %{approval | point: "The change edits .mcp.json"}),
-          raise_event(ctx, "r4", Map.put(approval, :stage_id, @verify))
-        ])
-
-      %{work_item: Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))}
-    end
-
-    test "open_approval/2 lists the stage's open ones, with the file where the place has one",
-         ctx do
-      assert Findings.open_approval(ctx.work_item, @build) == [
-               %{number: 2, point: "The change edits CLAUDE.md", file: "CLAUDE.md"},
-               %{number: 3, point: "The change edits .mcp.json", file: nil}
-             ]
-
-      assert [%{number: 4}] = Findings.open_approval(ctx.work_item, @verify)
-      assert Findings.open_approval(ctx.work_item, nil) == []
-    end
-
-    test "gate/2 lets the stage pass a run's verdict; approval_refusal/2 refuses a pass", ctx do
-      stage = %{"id" => @build, "name" => "Build"}
-      assert Findings.gate(ctx.work_item, stage) == :ok
-      assert Findings.open_blocking(ctx.work_item, @build) == []
-
-      assert Findings.approval_refusal(ctx.work_item, stage) ==
-               {:error,
-                {:open_approval_findings,
-                 %{stage_id: @build, stage: "Build", findings: ["f2", "f3"], count: 2}}}
-
-      assert Findings.approval_refusal(ctx.work_item, %{"id" => @explore, "name" => "Explore"}) ==
-               :ok
-    end
-
-    test "accept_approval/3 accepts only those, as the person", ctx do
-      user_id = ctx.scope.user.id
-      assert Findings.accept_approval(ctx.work_item, @build, user_id) == :ok
-      assert Findings.open_approval(ctx.work_item, @build) == []
-
-      for number <- [2, 3] do
-        assert %Finding{state: "accepted", closed_by_person: true} = finding(ctx, number)
-        assert kinds(ctx, number) == ~w(raised accepted)
-
-        assert [%Event{actor_kind: "person", user_id: ^user_id}] =
-                 Repo.all(
-                   from e in Event,
-                     where: e.finding_id == ^finding(ctx, number).id and e.kind == "accepted"
-                 )
-      end
-
-      # The non-blocking finding and Verify's are left open.
-      assert %Finding{state: "open"} = finding(ctx, 1)
-      assert %Finding{state: "open"} = finding(ctx, 4)
-      assert Findings.approval_refusal(ctx.work_item, %{"id" => @build, "name" => "Build"}) == :ok
-    end
-
-    test "a run's repeat after the person's acceptance leaves it closed", ctx do
-      :ok = Findings.accept_approval(ctx.work_item, @build, ctx.scope.user.id)
-
-      assert {:ok, _} = post(ctx, [event(ctx, "repeat", 2)])
-
-      assert %Finding{state: "accepted", closed_by_person: true} = finding(ctx, 2)
-      assert kinds(ctx, 2) == ~w(raised accepted repeated_after_person_close)
-    end
-
-    test "a run's close is refused, the whole batch with it; a blocking one still closes", ctx do
-      for kind <- ["close_fixed", "close_dismissed"] do
-        assert post(ctx, [event(ctx, "repeat", 3), event(ctx, kind, 3)]) ==
-                 {:error, {:needs_approval, 1}}
-
-        assert %Finding{state: "open", closed_by_person: false} = finding(ctx, 3)
-        assert kinds(ctx, 3) == ~w(raised)
-      end
-
-      # The same refusal after the person's acceptance: only a person closes it.
-      :ok = Findings.accept_approval(ctx.work_item, @build, ctx.scope.user.id)
-      assert post(ctx, [event(ctx, "close_fixed", 2)]) == {:error, {:needs_approval, 0}}
-
-      {:ok, _} = post(ctx, [raise_event(ctx, "r5")])
-      assert {:ok, _} = post(ctx, [event(ctx, "close_dismissed", 5)])
-      assert %Finding{state: "dismissed"} = finding(ctx, 5)
-    end
-
-    test "a run's reply is kept, and a disputed one stays open", ctx do
-      assert {:ok, _} = post(ctx, [event(ctx, "reply_disputed", 3)])
-      assert %Finding{state: "open", disputed: true} = finding(ctx, 3)
-      assert [%{number: 2}, %{number: 3}] = Findings.open_approval(ctx.work_item, @build)
-    end
-
-    test "approval_lines/2 has the action, then the rule" do
-      rule = "Build passes only when none is open."
-
-      assert Findings.approval_lines(1, "Build") == [
-               "Click Approve. 1 finding needs your approval.",
-               rule
-             ]
-
-      assert Findings.approval_lines(2, "Build") ==
-               ["Click Approve. 2 findings need your approval.", rule]
     end
   end
 

@@ -12,6 +12,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+- A long step output on the run page shows its first lines too, with the number of lines
+  hidden between. Show all opens the step's whole output as plain text.
+- A run page names the start of the app container between sessions, with the pulls of
+  its images, Start the app. A failed one no longer shows as a failed preparation.
 - A run's diagnostics name the versions of qory and Forager it ran, as `qory_version` and
   `forager_version` of `run`.
 
@@ -69,7 +73,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   allows that branch and the branches of its change requests alone. A run that a member
   starts from a work item's "..." menu has the trigger `member`, and every run with access
   `write` at a stage has `shared_run`. The run, provisioner and diagnostics contracts are
-  copies of integrations main at `1792b009`.
+  copies of integrations main at `1c7685fb`.
 
 <!-- feature: workflow_model -->
 - A run can name one change request that no run opened, which a member chose for it. Its
@@ -452,12 +456,6 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   a stage's entry stays on its stage. A click on a workflow that ran lists each of its
   runs, such as “Run 10 · round 1”, with a link to its place on the run page.
 <!-- /feature -->
-<!-- feature: workflow_model -->
-- A finding can have the severity `needs-approval`. It never refuses a run's `passed`
-  verdict; the gate card lists the open ones above Approve, and Approve, Confirm or Accept
-  as it is accepts them as the member. A run cannot close one (400 `invalid_request`).
-  While one is open, a move forward is refused and a gate `none` waits.
-<!-- /feature -->
 <!-- feature: factory -->
 - A run that composes a harness from private sources gets a read-only token for each linked
   account, from that account's integration. The run's gateway sets the token only while it
@@ -799,13 +797,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Request changes needs a note in every stage: with no note, or a note of only spaces,
   it fails with "Add a note that says what to change." and changes nothing. The page
   asked for the note before too.
-- When a verdict `changes-requested` with points ends a loop's last round, the
-  round-limit point's text is "3 of 3 rounds ran, and 2 review findings are still open."
-  followed by the text of each of the verdict's points, and its fix is "Read the 2 open
-  findings, then pick Accept as it is or Run another round." With 1 point: "3 of 3 rounds
-  ran, and 1 review finding is still open." and "Read the open finding, then pick Accept
-  as it is or Run another round." With no points the point is "3 of 3 rounds ran." as
-  before.
+- When a loop's last round ends with open blocking findings, the round-limit point reads
+  "The agent used 3 of 3 review rounds, and 2 blocking findings are still open." and
+  lists each of those findings with its fix, marked **Blocking**. With 1 finding: "The
+  agent used 3 of 3 review rounds, and 1 blocking finding is still open." The points of
+  the run's verdict are not part of it.
 <!-- /feature -->
 - With the `registry` feature, Instance settings › Configuration has a part Environment
   images, between Retention and Deletion, with the setting Largest environment image: how
@@ -1395,9 +1391,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   that stage and starts at its first entry; in a shared run, the run ends and a new run starts there.
   After `limit` returns of the entry's runs in one take in, the next run that asks for
   changes escalates to a member, with the count of returns, "Went back 2 times, the
-  limit.", then the run's points; the escalation's **Move back** offers the return's
-  stage first: an earlier stage, or the entry's stage, which the list names "Build, from
-  the start" and which a Move back enters again at its first entry. A return goes ahead
+  limit.", then the run's points; the escalation's **Move back** stands for the return's
+  stage: an earlier stage, or the entry's stage, which the list names "Build, from its
+  first step" and which a Move back enters again at its first entry. A return goes ahead
   whatever a member approved or accepted.
   **Request changes** at the gate of the entry's stage also returns the work item to that
   stage's first entry, where it is an earlier stage, and is not counted. The stage editor
@@ -1516,7 +1512,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   step after it runs; **Stop machine** still shows its result. The step that copies the
   run's work back, and the join and wall steps of the helper session it starts, have no
   row.
-  Owners, admins and members open a step's row to read its output, the last 64 KiB. A
+  Owners, admins and members open a step's row to read its output. A
   failed step's row is open, with what happened and no advice, such as “Start the wall
   failed with exit code 125.” “How it ended” in the header shows the same line, or the
   line of a failed push; when the copy of the run's work back fails, it reads “The run's
@@ -2750,26 +2746,96 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- Counts of 1,000 and more show thousands separators, as in "at most 4,096".
+- A run's diagnostics give each step's whole output. A step's output is cut, keeping its
+  last part, only when the document would pass 8 MiB, after the log and the machine logs.
+<!-- feature: factory -->
+- A run whose agent stopped without finishing its work, with the verdict `escalate`, reads
+  Failed, with the agent's first point as why it ended. A run that waits on the answer to
+  a question it asked or reopened still reads Completed.
+<!-- /feature -->
+
+<!-- feature: workflow_model -->
+- A stage stops for you only while blocking findings are still open: at a loop's round
+  limit, and at the end of a stage outside a loop, which no longer waits at its gate. The
+  stop lists those findings, each marked Blocking.
+- An artifact type's name, and an artifact's type and name, start with a letter: 1 to 64
+  lowercase letters, digits and single hyphens, with no hyphen last, such as
+  `demo-findings`. The Artifact types form says “Use 1 to 64 lowercase letters, digits
+  and single hyphens, with a letter first and no hyphen last.”, and a process refuses an
+  input or output type of another form.
+<!-- /feature -->
+
+<!-- feature: factory -->
+- A workspace has at most 250 destinations. A save in Destinations, in Work sources or on
+  an adapter's page that would give it more changes nothing and says “Remove destinations
+  until the workspace has at most 250. This save would give it 251.” A save also refuses
+  a destination whose path a run's access rules do not take, and says what to pick
+  instead. A run's claim now also refuses a target path with a backslash, `%`, a `.`
+  segment, a `/` at the start or end, or a segment that starts with `;` or `.;`, the forms
+  that the integrations contract refuses in an apply path. A target with no address, such
+  as a queue, counts as a destination.
+- Every run's explore inputs have `destinations`: each destination of the workspace, by
+  its target's id and its target, as the explore contract at `850c9b80` requires. The
+  contract's objects are now open: a member it does not name is taken. A workspace with no
+  destination gives an empty list, which the contract refuses.
+- An Explore run reads every destination of its workspace: in place of its target's
+  `work-1`, it gets one read entry for each connection of the destinations, `work-1` on,
+  whose call lists each destination's collection and whose apply items are filled for each
+  destination, a covered path dropped and the paths split into items of at most 32, as the
+  integrations contract at `850c9b80` says for a run with no target. A destination that
+  ended or is on a connection that is not connected gets no read access, as a connection
+  whose entry would need more than the 16 apply items an entry takes does. A destination
+  whose path the templates refuse ends the run `target_access_gone`, and the work item
+  says which path and sends owners and admins to the set-up step Destinations. A
+  credential's renewal refuses an entry one of whose collections ended or left the run's
+  workspace since the claim (`connection_gone`). A write Explore run's push entry still
+  comes from its target. The adapter call reader takes 1 to 250 resources in a read work
+  call.
+- Explore's tab shows why a run with no target stopped and who acts, as for a run with a
+  target, without "Nothing in … needs to change.". A stop whose cause names the target
+  says only that the run ended without a result.
+- A proposal can have a `targets.json`: 1 to 20 targets, each the id of a destination of
+  the run, `tg_…`, and why, as `priv/schemas/artifacts/proposal-targets.schema.json` says.
+  A push refuses a repeated id, and an id that is no destination of the run's explore
+  inputs. Confirming the proposal sets the work item's targets in its order, and each
+  stage after Explore runs once for each of them. The work item's page and Activity call
+  its change request by the word of the target's integration. A proposal with no
+  `targets.json` keeps the work item's target.
+- A take in of a ticket sets no target on its work item and refuses no ticket for its
+  target, as its Explore run reads every destination of the workspace. A run of Explore
+  needs no target in any domain; a run of a later stage still needs one where the domain
+  requires it. A take in again keeps the work item's targets from its last confirmation.
+  The Backlog offers Take in for every open ticket.
+- A run that ended with an end code shows each reader the action their role allows, below
+  the same cause for everyone, on the work item, on Explore's tab and on the run page.
+  Whoever may change the organisation's connections checks the connection to the target;
+  whoever may save the workspace's harness corrects it; a workspace admin sees the cause of
+  a machine of the workspace's pool; an instance admin sees the cause of a machine of the
+  Qory Pool, or raises Largest environment image. Anyone else reads whom to ask.
+<!-- /feature -->
+
 - The work item page, the Backlog and Take in speak of the stage, not the run: "The stage
   did not start, because …", "Explore failed", "Build wrote no acceptance criteria." Each
   button names its action: **Send answers** on the questions form, **Ask for a new
-  proposal** at Explore's gate, and **Run Build again** on an escalation and at a later
-  stage's gate. A stop cause is the whole point, with no "The run stopped:" before it,
-  except `next_session_failed` before the first session, and `outputs_invalid` unless the
-  run's end has exactly one output name. The page counts attempts, not run numbers ("Asked
+  proposal** at Explore's gate, **Run Build again** at a later stage's gate, and on an
+  escalation the workflow it starts again, such as **Write acceptance checks again**, in a
+  dialog titled "Write acceptance checks again?". A stop cause is the whole point, with
+  no "The run stopped:" before it, except `next_session_failed` before the first session,
+  and `outputs_invalid` unless the run's end has exactly one output name. The page counts attempts, not run numbers ("Asked
   in Build, attempt 2"), and a fix for a machine asks the admin of your machines to make
   it.
 - A run that qory closes with `next_session_failed` after a session reads on its work
   item "Build stopped after the session Plan implementation (2): Qory Apiary refused or
-  did not answer the request to start the next session. Run Build again.", with the
-  session's name on the run page.
+  did not answer the request to start the next session.", with the session's name on the
+  run page.
 - A run that qory closes with `run_api_failed` reads on its work item "Build stopped: a
-  call from qory to Qory Apiary failed. Run Build again." Before, it read "The run
-  stopped: its machine lost its connection during the run."
+  call from qory to Qory Apiary failed." Before, it read "The run stopped: its machine
+  lost its connection during the run."
 - A run that qory closes with `outputs_invalid` reads on its work item "Build stopped
   before sending its work: the output release-notes is missing or does not match its
-  type. Run Build again.", with the output that failed as qory reports it. Before, the
-  line listed the stage's outputs.
+  type.", with the output that failed as qory reports it. Before, the line listed the
+  stage's outputs.
 - The Forager contract is vendored at a later commit. Its `dev.qory.run.exited` has
   `outputs`, the outputs that failed qory's check, with the reason `outputs_invalid`.
 - A stop cause on the work item opens with the stage, not the run: "The stage's work could
@@ -2845,11 +2911,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Every screen shows a workflow by the name its harness gives it, in `name` of its
   entry in `qory-stack.yaml`, where it showed the workflow's id. A workflow the harness
   does not name, or whose name is not read yet, shows its id. The accept button of an
-  escalation reads the entry's name, such as **Record demos**, where it read **Start** and
-  the workflow.
-- The card of a stage that waits for a person has two controls: Accept as it is or the
-  name of the workflow it starts, and one Move back, a menu of the earlier stages. Close
-  work item… is in the work item's More menu.
+  escalation reads **Go on to** and the entry's name, such as **Go on to Record demos**,
+  where it read **Start** and the workflow. Its dialog's title reads "Go on to Record
+  demos?".
+- The card of a stage that waits for a person has two controls: Accept as it is or Go on
+  to the workflow it starts, and one Move back, a menu of the earlier stages and last the
+  stage itself, "Build, from its first step", which starts Build again at its first step
+  with your note and ticked criteria; earlier stages keep their results. Close work item…
+  is in the work item's More menu.
 - A member who cannot edit a workspace's process sees the editor's stage panel on
   Workspace settings › Workflows, with the same boxes, rows, folds and values, every field
   disabled and no button that changes anything, where the member saw a separate panel
@@ -3143,6 +3212,29 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   tracks. Before, the card had no **Move back** beside a switch, and the server refused a
   move back. Every other move there is still refused.
 <!-- /feature -->
+- A run's verdict may have a kind or a point action that a later verdict format adds: a
+  kind of a lower-case letter, then lower-case letters, digits and `-`, an action of a
+  lower-case letter, then lower-case letters, digits and `_`, each at most 64 characters.
+  Qory Apiary stores it, and reads such a kind as `escalate`: the stage waits for a
+  person, with the verdict's points. Before, `POST verdict` refused such a kind with
+  `400` `invalid_request`, and the review's points were lost. The verdict schema is the
+  copy of qory's at `c37c7922`; with `escalate`, a `go_back` point is still refused.
+<!-- feature: workflow_model -->
+- On the work item page, the points of such a verdict show under "Your decision on
+  Verify": "The review of Verify found 2 problems outside the acceptance criteria.", each
+  point with "To fix: …" or "Needs your answer: question 1", and the small line "The review
+  sent the result `approve-with-conditions`, which this Qory Apiary does not know, so
+  Verify waits for you." A line under **Accept as it is** and one under **Move back** say
+  what happens to the problems. A verdict `escalate` keeps its block.
+<!-- /feature -->
+- A runtime of Forager's `runtimes.json` may have a member that Qory Apiary does not read,
+  and Qory Apiary ignores it, at any depth. The build fails for a runtime, or an `auth` of
+  it, whose `must_understand` lists a member Qory Apiary does not read, and for a `scheme`
+  or a `format` that the contract's lists do not have.
+- A run's `dev.qory.run.exited` whose `must_understand` lists a member Qory Apiary does not
+  read ends the run failed, “events refused”, and nothing else of the exit is read. Before,
+  Qory Apiary read the exit whatever its `must_understand` listed. A member Qory Apiary
+  does not read is still ignored.
 <!-- feature: factory -->
 - A node pool's starter may send a member that the provisioner contract does not define.
   Qory Apiary ignores it, at any depth, unless the request's `must_understand` lists it. A
@@ -3151,13 +3243,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - An adapter, a source or a run may send a member its contract does not define in these
   bodies: an adapter's declaration, listing of collections, sources disconnect, grant
   report, grant end, secrets upload and the secrets sealed in it, connect return token and
-  answer to `resolve`; a source's items, comments and failure reports; and a run's
-  next-session request. Qory Apiary ignores the member, at any depth. A request whose
-  `must_understand` lists a member Qory Apiary does not read gets `400` `invalid_request`;
-  a connect return token or an answer to `resolve` with such a list is refused. An
-  adapter's answers to `run-credential`, `read` and `read-public`, and a run's push,
-  verdict and repositories bodies, still refuse a member they do not define. Of a run
-  credential, Qory Apiary keeps and passes on to the run only the members it reads.
+  answers to `resolve`, `run-credential`, `read` and `read-public`; a source's items,
+  comments and failure reports; and a run's next-session request. Qory Apiary ignores the
+  member, at any depth. A request whose `must_understand` lists a member Qory Apiary does
+  not read gets `400` `invalid_request`; a connect return token or an answer with such a
+  list is refused, and so is a run credential whose `must_understand`, or an apply
+  item's, lists one. A run's push, verdict and repositories bodies still refuse a member
+  they do not define. Of a run credential, Qory Apiary keeps and passes on to the run only
+  the members it reads, an apply item's `methods` among them.
 - A description whose top-level `must_understand` lists a member Qory Apiary does not
   read, such as `/links`, is refused.
 - An API's `auth` in an integration's description may have a member that the contract
@@ -3384,10 +3477,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   approvers in Workspace settings › Workflows." where it lists no workspace member. For
   that member, the point of a missing output is followed by that sentence.
 - Where an accept of an escalation starts a run of the stage, or an entry whose workflow
-  the stage then waits for, the escalation card's button reads Start and the name of that
-  entry, in place of **Accept as it is**: "Start %{workflow}", such as **Start
-  capture-demo**. Its dialog's title reads "Start %{workflow}?" in place of "Accept as it
-  is?", and its button "Start %{workflow}". The dialog's line names the stage: "Starts
+  the stage then waits for, the escalation card's button reads Go on to and the name of
+  that entry, in place of **Accept as it is**: "Go on to %{workflow}", such as **Go on to
+  capture-demo**. Its dialog's title reads "Go on to %{workflow}?" in place of "Accept as
+  it is?", and its button "Go on to %{workflow}". The dialog's line names the stage: "Starts
   %{stage} on %{machine}.", such as "Starts Build on the Qory Pool." The
   entry's name is its `name` in the stage's `sequence` in the process version, else its
   workflow, read when the page is drawn and again at the click, after loops and
@@ -3399,13 +3492,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the stage to its gate, the button reads **Accept as it is**, as before, while every
   required output has a version; where the stage escalates again, as when its checks fail
   at a loop's round limit, the button stays **Accept as it is**. Where the button reads
-  Start and the entry's name, the round limit's fix reads "Read the open finding, then
-  pick Start %{workflow} or Run another round." or "Read the %{count} open findings, then
-  pick Start %{workflow} or Run another round." The
-  Accepted findings frame ("Accepted as it is in Build by …") and the activity log line
-  are as before. A round limit's point stored before this change has no count of its open
-  findings: where the button reads Start and the entry's name, its fix reads "Read the 2
-  open findings, then pick Run another round."
+  **Go on to** and the entry's name, the fix of a round limit's point stored with its
+  count of open findings reads "Read the open finding." or "Read the 2 open findings."
+  The activity log line is as before. A round limit's point stored before that count has
+  none: where the button reads **Go on to** and the entry's name, its fix reads "Read the
+  2 open findings, then pick Run another round."
 - On the tab of a stage with `shared_run: true`, each run of the stage is a fold in the
   runs fold: "Attempt 3 (Run 3) · 4 workflows · round 2 of 3 · passed · 2 minutes ago", or
   "round 1" for a run with no loop. Inside it, one row for each session in the order it
@@ -3478,12 +3569,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - While a run runs, an option's proposed wording shows as a quote under its explanation.
   An answered question shows the proposed wording of the option chosen as a quote under
   the answer.
-- Under **Not verified**, **Accepted findings** lists the findings that a member accepted
-  as they are at an earlier stage's round limit in this take in: "Accepted as it is in
-  Build by dana, 18 Nov 2026, 10:42.", then each finding. Where Verify's tab shows no
-  verification frame, such as while its run has pushed none, the findings show in a
-  separate frame, **Accepted findings**, open, after the stage's outputs, with that line
-  as its caption.
+- **Findings left unfixed** on the gate card, and on Explore's card at its Confirm, lists
+  the stage's open findings and those a person accepted as they are, each marked
+  **Blocking** or **Not blocking**. Each later
+  stage's tab lists, in a frame after the stage's outputs, the open findings of the
+  stages before it that the work item has left, and those a person accepted. The
+  findings a person accepted follow a line such as "Accepted as it is in Build by dana,
+  18 Nov 2026, 10:42." Approve at a person's gate with an open blocking
+  finding, which a run of another process can raise while the stage waits there, reads
+  "Click Request changes. 1 blocking finding is open."
 <!-- /feature -->
 - A run's cost, the **Cost** on the run page that every spend total reads, is the sum, over
   the run's sessions, of the `cost_usd` of each session's last result line. It was the sum of
@@ -4370,6 +4464,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Removed
 
+<!-- feature: workflow_model -->
+- The finding severity `needs-approval`, and the list of findings that need your approval
+  on the gate card. A run that raises such a finding gets `400` `invalid_request`, and a
+  finding stored with it becomes `non-blocking`.
+<!-- /feature -->
+
 - The verdict's `full_suite` member in the run API, and the full test suite's line on a
   work item that showed it. A verdict with `full_suite` gets `400` `invalid_request`. The
   workspace type setting `full_suite`, which says when the suite runs, stays.
@@ -4643,9 +4743,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   picker leaves such a track out and says why, and an approval with no track chosen does
   not take it from the run's verdict. An escalation offers no switch to it. A work item
   taken in again chooses its track afresh.
-- At a loop's round limit, each point of the run's verdict, and each open review finding
-  that takes its place, keeps its fix after its text. Before, the round limit's point
-  showed the text alone.
+- At a loop's round limit, each open finding keeps its fix after its text. Before, the
+  round limit's point showed the text alone.
 - At a gate, a demo script that a run changed after a person's answer, comment or request
   shows its title and steps under its line, as a changed acceptance criterion shows its
   texts. Before, the line showed only the mark, so the person approved a scenario they
@@ -4791,9 +4890,6 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   its entry for `{input: <type>, changed: true}`. Before, only the run's first session
   counted, so an entry of a later session, such as write-acceptance-checks, ran again
   although its input had not changed.
-- At a gate `none`, a stage that waits at its gate with an open blocking finding passes the
-  gate when a run closes the last one, once each required output passes its check. Before,
-  the stage waited for a member's **Approve**.
 <!-- /feature -->
 <!-- feature: factory -->
 - **Take in again** on a Backlog row brings the work item back and opens its page, or
@@ -4974,6 +5070,35 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `findings` (20261224130000): each finding with the severity `needs-approval` becomes
+  `non-blocking`, and the check `findings_severity_check` takes only `blocking` and
+  `non-blocking`. The new check scans the table as it is added, under a lock that blocks
+  reads and writes. Rolling back puts back the check that takes `needs-approval`; the
+  findings stay `non-blocking`.
+- `run_steps` (20261224120600 and 20261224120700): the check on `kind` also allows `app`.
+  The first migration adds the check without a scan, and the second validates it with a
+  scan that does not block writes. It changes no row. A rollback sets `kind` to NULL on
+  each row of kind `app`.
+- `work_items` (20261224120300 and 20261224120500): the first migration adds a nullable
+  column `target_adapter_id`, and the second drops it, so the table ends as before. It
+  changes no row. Rolling back the second adds the column back empty.
+- `dispatch_runs` and `targets` (20261224120400 to 20261224120430): a nullable column
+  `dispatch_runs.target_id`, the target a run of the queue runs in, filled in batches of
+  1,000 runs; a `targets` row is added where the run's workspace has none. The foreign
+  key to `targets` is added `NOT VALID` and validated by the migration after the fill.
+  The fill and the concurrent index run without the migration lock. Rolled back, the
+  column goes; the added targets stay.
+- `work_item_targets` (20261224120200): a new table, the targets a confirmation sets on a
+  work item, in order, each with why. A take in again that moves the work item to another
+  workspace keeps only the first, made there where that workspace has none. It changes no
+  row. Rolling back drops the table.
+- `run_credentials` (20261224120100): an entry lists 1 to 250 resources, in place of 1 to
+  64. Every row passes the wider check. Rolling back puts back 1 to 64, and fails while a
+  row lists more.
+- `artifact_types` and `artifacts` (20261224120000): the checks of a type's name and of an
+  artifact's type and name take only a name with a letter first. They are added NOT
+  VALID: a row written before with a digit first stays, and every row inserted or
+  updated is checked. Rolling back puts back the checks that took a digit first.
 - `run_steps` (20261224110000 and 20261224110100): the check on `kind` also allows
   `after`. The first migration adds the check without a scan, and the second validates
   it with a scan that does not block writes. It changes no row. A rollback sets `kind` to

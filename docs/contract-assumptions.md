@@ -499,8 +499,9 @@ run of the queue and its dispatch in the claim's transaction and claims the next
 that waits: run variables that break their rules for the target, or more variables of
 its workspace and target than a run takes, 126 names or 64 KiB (`variables_invalid`), a
 work item whose ticket is no longer kept (`ticket_gone`), or an input that breaks the
-explore contract's rules for it, or a work item with no target in a domain that requires
-one (`inputs_invalid`).
+explore contract's rules for it, or a run of a stage after Explore whose work item has
+no target in a domain that requires one (`inputs_invalid`). A run of Explore needs no
+target.
 
 **A run that builds its environment image.** No run is queued to build an image ahead of
 the runs that need it: a listing, an assign, a new node pool and a Rebuild queue no run.
@@ -1744,10 +1745,14 @@ What the projection reads:
   before the run's `dev.qory.run.started`.
 - `name` is cut to 1024 bytes on a character boundary. `kind` is `fetch`, `compose`,
   `image`, `build`, `setup`, `join`, `wall`, `push`, `machine`, `copy`, `build_join`,
-  `merge`, `commit` or `after`, and any other value is absent
+  `merge`, `commit`, `after` or `app`, and any other value is absent
   (`Apiary.Runs.Step.kinds/0`). `after` is a session's After, the command that runs
   once the agent's runtime exits, such as the full test suite; its step ends before the
   session's `dev.qory.session.exited`, and a failed one is no failed preparation.
+  `app` is the start of the run's app container between sessions, with the pulls of its
+  images; a failed one is no failed preparation, as qory goes on to the next pass.
+  Forager's contract has a fixture of it (`link-batch-app-step.json`), which
+  `Apiary.Contract.RecordedRunStepsTest` projects with its kind kept.
   `machine` is the start of the run's machine, which `qory run` sends after it redeems
   the run's code, one log line per part of the start; Forager's contract has a fixture
   of it (`link-batch-machine-step.json`), which no test here reads, and the tests use a
@@ -1923,6 +1928,15 @@ The fold maps an exit to a state by the first rule that applies
    An exit came, so the state is final, and `lost_at` is the exit's time: no start or
    heartbeat folded after it revives the run.
 3. `state` decides: `succeeded` is Completed, `failed` Failed and `cancelled` Cancelled.
+
+   A run of a workspace's queue that exited `succeeded` is Failed instead, with no reason,
+   when the newest verdict of its run of the queue was posted with the kind `escalate`:
+   its agent stopped without finishing its work (`Apiary.Runs.Fold.settle/1`,
+   `Apiary.Stages.escalated_at_exit?/1`). A verdict of a kind Qory Apiary does not know
+   does not count. The run stays Completed when a question it asked or reopened is open
+   in the questions it pushed, as it waits on the answer, when a member cancelled it, and
+   when its run of the queue ended another way before its exit. Its exit stays as
+   recorded, and its end reason is the verdict's first point.
 4. Without a `state`, which the contract requires, `session_lost` and `gateway_lost` are
    Lost, and any other reason, or none, Failed.
 
@@ -2285,9 +2299,9 @@ These readers of Qory Apiary ignore a member that their schema does not define, 
 depth: a node pool's requests (A run of the queue), the next-session request
 ([run-api.md](contract/run-api.md)), an adapter's declaration, listing of collections,
 sources disconnect, grant report, grant end and secrets upload, the plaintext of its
-sealed secrets, its connect return token, its answer to `resolve`, its reply to a
-change request, its work item events and its reports of change requests, and a source's
-items, comments and failure reports. A sender that needs a member acted on lists the
+sealed secrets, its connect return token, its answers to `resolve`, `run-credential`,
+`read` and `read-public`, its reply to a change request, its work item events and its
+reports of change requests, and a source's items, comments and failure reports. A sender that needs a member acted on lists the
 member's JSON Pointer in the document's `must_understand`, above all a member that
 narrows something, such as an expiry, a limit or a restriction, since a reader that
 ignored it would allow more than the sender meant. The reader refuses a document whose
@@ -2295,6 +2309,27 @@ ignored it would allow more than the sender meant. The reader refuses a document
 a document of the wrong form, `400` `invalid_request` for a request. It refuses a list that
 breaks the bounds too: at most 32 pointers, none twice, each at most 256 characters (and
 1,024 bytes), with no line feed, and with `~` only as `~0` or `~1`.
+
+The credential of an answer to `run-credential`, the Forager contract's credential
+document, and each of its apply items may have a `must_understand` too, counted from the
+credential or the item. Qory Apiary refuses the answer when one lists a member it does not
+read. It reads a credential's `version`, `token`, `expires_at` and `apply`, and an item's
+`hosts`, `scheme`, `username`, `header`, `methods` and `paths`. It still refuses a
+credential with `placeholders` and an item with `token`, `push_refs` or `push_ref`. It
+keeps, seals to the gateway and records only the members it reads: no other member of the
+answer is stored, logged or passed on to the run.
+
+A run's `dev.qory.run.exited` follows the same rule. Qory Apiary reads its `state`,
+`exit_code`, `signal`, `reason`, `duration_ms` and `outputs`, and ignores any other
+member. An exit whose `must_understand` lists any other member is stored, as every event
+is, and read for none of them: the run ends `failed` with the reason `batch_refused`, at
+the exit's time, so it does not wait for its backstop.
+
+The Forager contract's `runtimes.json` is read when Qory Apiary is built
+(`Apiary.Kinds.Runtime.read!/1`). A member of a runtime that Qory Apiary does not read is
+ignored. The build fails for a runtime, or an `auth` of it, whose `must_understand` lists
+a member Qory Apiary does not read, and for a `scheme` or a `format` outside the
+contract's lists.
 
 The `auth` of a model provider's API in an integration's description is the Forager
 contract's `auth.schema.json`, open at its root. Qory Apiary reads a description whose

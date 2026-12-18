@@ -300,6 +300,41 @@ defmodule ApiaryWeb.CollectionsLiveTest do
     assert has_element?(lv, "#choose-all[checked]")
   end
 
+  test "Destinations: Save of a collection whose path is not clean shows the text, and assigns nothing",
+       ctx do
+    %{grant: grant, connection: connection} = listed!(ctx.scope, ["acme/;api"], targets: true)
+    {:ok, lv, _html} = live(ctx.conn, chooser(ctx, :destinations, grant))
+    bad = collection!(connection, "acme/;api")
+    pick(lv, bad)
+    save(lv)
+
+    # The flash shows the first sentence as its title and the rest below it.
+    assert words(lv, "#flash-error") =~
+             "Pick a destination whose path has no .. anywhere, no . segment, no //, no backslash, %, space, *, ?, #, { or }, no / at the start or end, and no segment that starts with ; or .;."
+
+    assert words(lv, "#flash-error") =~ "The path is: acme/;api"
+
+    assert row(bad) == {nil, true}
+  end
+
+  test "Destinations: Save of All with a collection whose path is not clean shows it, and assigns nothing",
+       ctx do
+    %{grant: grant, connection: connection} =
+      listed!(ctx.scope, ["acme/b", "acme/;api"], targets: true)
+
+    {:ok, lv, _html} = live(ctx.conn, chooser(ctx, :destinations, grant))
+    render_change(lv, "mode", %{"mode" => "all"})
+    save(lv)
+
+    assert words(lv, "#flash-error") =~ "Pick Only selected and leave out acme/;api."
+
+    assert words(lv, "#flash-error") =~
+             "Its path acme/;api has a form a path cannot have: .. anywhere, a . segment, //, a backslash, %, a space, *, ?, #, { or }, a / at the start or end, or a segment that starts with ; or .;."
+
+    assert row(collection!(connection, "acme/;api")) == {nil, true}
+    assert row(collection!(connection, "acme/b")) == {nil, true}
+  end
+
   test "another workspace's All: Only selected alone, with the line", ctx do
     %{grant: grant} = listed!(ctx.scope, ["acme/api"])
     {:ok, 1} = Collections.choose(ctx.scope, grant, ctx.second, :sources, :all)

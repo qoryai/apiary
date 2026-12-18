@@ -295,7 +295,7 @@ defmodule Apiary.Stages.FindingsTest do
   end
 
   describe "the escalation at a limit" do
-    test "lists the open findings of the stage, each with its fix, in place of the verdict's points",
+    test "lists the open blocking findings of the stage, each with its severity and fix",
          %{scope: scope} do
       work_item =
         at_limit!(scope, [
@@ -304,30 +304,37 @@ defmodule Apiary.Stages.FindingsTest do
           {@verify, "blocking", "The page is blank"}
         ])
 
-      assert [
+      assert escalation(work_item).points == [
                %{
                  "text" =>
-                   "The agent used 2 of 2 review rounds, and 2 review findings are still open. " <>
-                     "f2: The total is wrong. Subtract the discount first. " <>
-                     "f1: A name is too long. Subtract the discount first.",
-                 "open_findings" => 2,
-                 "fix" =>
-                   "Read the 2 open findings, then pick Accept as it is or Run Build again."
+                   "The agent used 2 of 2 review rounds, and 1 blocking finding is still open.",
+                 "action" => "run_again",
+                 "findings" => [
+                   %{
+                     "severity" => "blocking",
+                     "text" => "f2: The total is wrong. Subtract the discount first."
+                   }
+                 ]
                }
-             ] = escalation(work_item).points
+             ]
     end
 
-    test "lists the open findings at a return limit", %{scope: scope} do
+    test "lists the open blocking findings at a return limit", %{scope: scope} do
       work_item = return_limit!(scope)
 
       assert [
                %{"return_stage" => "Build"},
-               %{"text" => "f1: The page is blank.", "action" => "run_again"}
+               %{
+                 "text" => "f1: The page is blank.",
+                 "action" => "run_again",
+                 "severity" => "blocking"
+               }
              ] =
                escalation(work_item).points
     end
 
-    test "has the verdict's points where the stage has no finding", %{scope: scope} do
+    test "is not reached with no open blocking finding: the loop is left as passed leaves it",
+         %{scope: scope} do
       loop_process!(scope)
 
       ended = fn run, _registered ->
@@ -337,18 +344,15 @@ defmodule Apiary.Stages.FindingsTest do
           ])
       end
 
-      work_item = take_in!(scope) |> end_run!(ended) |> end_run!(ended)
+      work_item =
+        take_in!(scope)
+        |> end_run!(
+          raising([{@build, "non-blocking", "A name is too long"}], "changes-requested")
+        )
+        |> end_run!(ended)
 
-      assert [
-               %{
-                 "text" =>
-                   "The agent used 2 of 2 review rounds, and 1 review finding is still open. " <>
-                     text
-               }
-             ] =
-               escalation(work_item).points
-
-      assert text == "The demo has no card."
+      assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+      assert escalation(work_item) == nil
     end
   end
 
@@ -440,83 +444,87 @@ defmodule Apiary.Stages.FindingsTest do
     assert {:ok, %WorkItem{stage_id: @build}} = resolve(scope, work_item, {:move_back, @build})
   end
 
-  describe "a person's gate" do
-    test "is not approved while the stage owns an open blocking finding", %{scope: scope} do
-      entry_process!(scope, "person")
+  test "a stage that ends with an open blocking finding stops as a loop of one round", %{
+    scope: scope
+  } do
+    for build_gate <- ["person", "none"] do
+      %{scope: scope} = if build_gate == "person", do: %{scope: scope}, else: sign_up_fixture()
+      entry_process!(scope, build_gate)
 
       work_item =
         take_in!(scope)
         |> end_run!(raising([{@build, "blocking", "The total is wrong"}], "changes-requested"))
 
-      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
 
-      assert {:error, {:open_blocking_findings, %{findings: ["f1"]}}} = approve(scope, work_item)
-      assert Stages.starts_in(work_item, :approve) == :none
-      assert reload(work_item).stage_state == :at_gate
+      assert %Escalation{cause: :round_limit, points: [point]} = escalation(work_item)
 
-      # Request changes starts the run that closes the finding.
-      {:ok, work_item} =
-        Stages.request_changes(scope, work_item, "Fix the total.", nil, expect_stage: @build)
+      assert point == %{
+               "text" =>
+                 "The agent used 1 of 1 review round, and 1 blocking finding is still open.",
+               "action" => "run_again",
+               "findings" => [
+                 %{
+                   "severity" => "blocking",
+                   "text" => "f1: The total is wrong. Subtract the discount first."
+                 }
+               ]
+             }
 
+      refute Repo.exists?(
+               from d in GateDecision,
+                 where: d.work_item_id == ^work_item.id and d.stage_id == ^@build
+             )
+
+      # Run Build again starts the run that closes the finding.
+      assert {:ok, work_item} = resolve(scope, work_item, :another_round)
       work_item = end_run!(work_item, closing([1], "passed"))
-      assert {:run, "release-a-change", "Release"} = Stages.starts_in(work_item, :approve)
-      assert {:ok, %WorkItem{stage_id: @release}} = approve(scope, work_item)
-    end
 
-    test "is not confirmed while Explore owns an open blocking finding", %{scope: scope} do
-      work_item =
-        take_in!(scope)
-        |> end_run!(fn run, registered ->
-          push_result!(run, registered, understood_result())
-          event = raise_event(run, {@explore, "blocking", "The proposal is too wide"})
-          {:ok, _answer} = post(run, registered.id, [event])
-        end)
-
-      assert %WorkItem{stage_state: :at_gate} = work_item
-
-      assert {:error, {:open_blocking_findings, %{stage: "Explore"}}} =
-               WorkItems.confirm(scope, work_item, 1)
-
-      assert reload(work_item).stage_id == @explore
-      fixed!(work_item)
-      assert {:ok, _} = WorkItems.confirm(scope, work_item, 1)
+      if build_gate == "person" do
+        assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+        assert {:ok, %WorkItem{stage_id: @release}} = approve(scope, work_item)
+      else
+        assert %WorkItem{stage_id: @release} = work_item
+      end
     end
   end
 
-  test "a gate none with an open blocking finding waits for a member's approval", %{scope: scope} do
-    entry_process!(scope, "none")
+  test "Approve is refused for a blocking finding raised while the stage waits at its gate", %{
+    scope: scope
+  } do
+    entry_process!(scope, "person")
 
     work_item =
       take_in!(scope)
-      |> end_run!(raising([{@build, "blocking", "The total is wrong"}], "changes-requested"))
+      |> end_run!(fn run, _registered -> {:ok, _version} = push_verdict(run, "passed") end)
 
     assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
 
-    refute Repo.exists?(
-             from d in GateDecision,
-               where: d.work_item_id == ^work_item.id and d.stage_id == ^@build
-           )
+    # A run of another process raises it while Build waits at its gate.
+    live = live_stage_run!(work_item, @build)
+    event = raise_event(live, {@build, "blocking", "The total is wrong"})
+    assert {:ok, _answer} = post(live, Ecto.UUID.generate(), [event])
+    end_runs!(work_item)
 
     assert {:error, {:open_blocking_findings, %{findings: ["f1"]}}} = approve(scope, work_item)
+    assert reload(work_item).stage_state == :at_gate
     fixed!(work_item)
     assert {:ok, %WorkItem{stage_id: @release}} = approve(scope, work_item)
   end
 
-  test "at a gate none, Run another round starts the run that closes the finding", ctx do
-    entry_process!(ctx.scope, "none")
-
+  test "Explore with an open blocking finding stops in place of waiting for Confirm", %{
+    scope: scope
+  } do
     work_item =
-      take_in!(ctx.scope)
-      |> end_run!(raising([{@build, "blocking", "The total is wrong"}], "changes-requested"))
+      take_in!(scope)
+      |> end_run!(fn run, registered ->
+        push_result!(run, registered, understood_result())
+        event = raise_event(run, {@explore, "blocking", "The proposal is too wide"})
+        {:ok, _answer} = post(run, registered.id, [event])
+      end)
 
-    assert {:ok, work_item} =
-             WorkItems.another_round(ctx.scope, work_item, newest_run(work_item).attempt, %{
-               comment: "Fix the total."
-             })
-
-    assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
-    work_item = end_run!(work_item, closing([1], "passed"))
-    assert %WorkItem{stage_id: @release} = work_item
+    assert %WorkItem{stage_id: @explore, stage_state: :escalated} = work_item
+    assert %Escalation{cause: :round_limit} = escalation(work_item)
   end
 
   describe "a move" do
@@ -560,149 +568,6 @@ defmodule Apiary.Stages.FindingsTest do
 
       assert {:ok, %WorkItem{stage_id: @build}} =
                Stages.move(scope, item, @build, nil, expect_stage: @verify)
-    end
-  end
-
-  describe "a finding that needs approval" do
-    @approval {@build, "needs-approval", "The change edits CLAUDE.md"}
-
-    # A work item at Build's gate of `gate`, whose run raised one finding that needs approval
-    # and passed.
-    defp needs_approval!(scope, gate) do
-      entry_process!(scope, gate)
-      work_item = take_in!(scope) |> end_run!(raising([@approval], "passed"))
-      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
-      assert %Finding{state: "open"} = finding(work_item, 1)
-      work_item
-    end
-
-    test "keeps no run's passed verdict from being stored", %{scope: scope} do
-      loop_process!(scope, "person")
-
-      work_item =
-        take_in!(scope)
-        |> end_run!(fn run, registered ->
-          {:ok, _} = post(run, registered.id, [raise_event(run, @approval)])
-          assert {:ok, _version} = push_verdict(run, "passed")
-        end)
-
-      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
-    end
-
-    test "Approve accepts it as the member, then passes", %{scope: scope} do
-      work_item = needs_approval!(scope, "person")
-      user_id = scope.user.id
-
-      assert {:run, "release-a-change", "Release"} = Stages.starts_in(work_item, :approve)
-      assert {:ok, %WorkItem{stage_id: @release}} = approve(scope, work_item)
-
-      assert %Finding{state: "accepted", closed_by_person: true} = finding(work_item, 1)
-      assert [{"accepted", ^user_id, 1}] = person_events(work_item, 1)
-    end
-
-    test "an Approve refused for an open blocking finding leaves it open", %{scope: scope} do
-      entry_process!(scope, "person")
-
-      work_item =
-        take_in!(scope)
-        |> end_run!(
-          raising([{@build, "blocking", "The total is wrong"}, @approval], "changes-requested")
-        )
-
-      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
-
-      assert {:error, {:open_blocking_findings, %{findings: ["f1"]}}} = approve(scope, work_item)
-      assert %Finding{state: "open"} = finding(work_item, 2)
-      assert person_events(work_item, 2) == []
-    end
-
-    test "an Approve refused for a missing output leaves it open", %{scope: scope} do
-      work_item = needs_approval!(scope, "person")
-
-      # A version whose Build also requires a walkthrough, which no run of Build wrote; the
-      # work item keeps its gate in it.
-      save!(scope, [
-        explore_stage(),
-        stage(@build, "Build", [%{"workflow" => "implement-changes"}], %{
-          "gate" => gate("person"),
-          "outputs" => [%{"type" => "walkthrough", "required" => true}]
-        }),
-        stage(@release, "Release", [%{"workflow" => "release-a-change"}], %{})
-      ])
-
-      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
-
-      assert {:error, {:outputs_not_written, ["walkthrough"]}} = approve(scope, work_item)
-      assert %Finding{state: "open"} = finding(work_item, 1)
-      assert person_events(work_item, 1) == []
-    end
-
-    test "Request changes leaves it open", %{scope: scope} do
-      work_item = needs_approval!(scope, "person")
-
-      assert {:ok, %WorkItem{stage_id: @build, stage_state: :running}} =
-               Stages.request_changes(scope, work_item, "Undo the change.", nil,
-                 expect_stage: @build
-               )
-
-      assert %Finding{state: "open"} = finding(work_item, 1)
-      assert person_events(work_item, 1) == []
-    end
-
-    test "a gate none waits for a member's approval", %{scope: scope} do
-      work_item = needs_approval!(scope, "none")
-
-      refute Repo.exists?(
-               from d in GateDecision,
-                 where: d.work_item_id == ^work_item.id and d.stage_id == ^@build
-             )
-
-      assert {:ok, %WorkItem{stage_id: @release}} = approve(scope, work_item)
-      assert %Finding{state: "accepted"} = finding(work_item, 1)
-    end
-
-    test "a move forward is refused while it is open", %{scope: scope} do
-      loop_process!(scope, "person")
-      work_item = take_in!(scope) |> end_run!(raising([@approval], "passed"))
-      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
-
-      assert Stages.move(scope, work_item, @verify, nil, expect_stage: @build) ==
-               {:error,
-                {:open_approval_findings,
-                 %{stage_id: @build, stage: "Build", findings: ["f1"], count: 1}}}
-
-      assert Stages.starts_in(work_item, {:move, @verify}) == :none
-      assert reload(work_item).stage_id == @build
-      assert %Finding{state: "open"} = finding(work_item, 1)
-    end
-
-    test "Confirm at Explore accepts it as the member", %{scope: scope} do
-      work_item =
-        take_in!(scope)
-        |> end_run!(fn run, registered ->
-          push_result!(run, registered, understood_result())
-          event = raise_event(run, {@explore, "needs-approval", "The change edits CLAUDE.md"})
-          {:ok, _answer} = post(run, registered.id, [event])
-        end)
-
-      assert %WorkItem{stage_id: @explore, stage_state: :at_gate} = work_item
-      user_id = scope.user.id
-
-      assert {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
-      assert reload(work_item).stage_id != @explore
-      assert %Finding{state: "accepted", closed_by_person: true} = finding(work_item, 1)
-      assert [{"accepted", ^user_id, _round}] = person_events(work_item, 1)
-    end
-
-    test "Accept as it is accepts it with the others", %{scope: scope} do
-      work_item =
-        at_limit!(scope, [
-          {@build, "blocking", "The total is wrong"},
-          {@build, "needs-approval", "The change edits CLAUDE.md"}
-        ])
-
-      assert {:ok, %WorkItem{stage_id: @verify}} = resolve(scope, work_item, :accept)
-      assert %Finding{state: "accepted"} = finding(work_item, 2)
     end
   end
 

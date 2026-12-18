@@ -45,6 +45,9 @@ defmodule Apiary.Artifacts.Format do
   #     `:format`, valid against the proposal sources format, copied from qory
   #     (`priv/schemas/artifacts/proposal-sources.schema.json`); `application/json`. Qory
   #     Apiary reads none of its members;
+  #   * `targets.json`: the same size and JSON checks, valid against the proposal targets
+  #     format (`priv/schemas/artifacts/proposal-targets.schema.json`), with each `id`
+  #     once, else `{:schema, detail}` at the second; `application/json`;
   #   * a filename that ends in `.png`, `.jpg` or `.jpeg`, `.gif`, `.webp` or `.svg`
   #     (any case): the image check, where the type the bytes show is the one the
   #     extension names, else `:image_type`. An SVG is at most 512 KiB, else
@@ -89,8 +92,8 @@ defmodule Apiary.Artifacts.Format do
   #   * any other filename: `:extension`.
   #
   # A version of `proposal` has exactly one Markdown file and at most one `sources.json`
-  # (`stored?/2`, `Apiary.Artifacts.push/5`); its type bounds all files together, 5 MiB,
-  # and their count, 10 (`Apiary.Artifacts.Type`).
+  # and one `targets.json` (`stored?/2`, `Apiary.Artifacts.push/5`); its type bounds all
+  # files together, 5 MiB, and their count, 10 (`Apiary.Artifacts.Type`).
   #
   # A refusal is `{:error, reason}`: `:format` for bytes the base view does not take,
   # `:extension` for a document whose filename does not end in `.md` (for a proposal, in
@@ -140,11 +143,14 @@ defmodule Apiary.Artifacts.Format do
   # the acceptance criteria and the verification formats, copied from qory, bound a
   # document by its size, 1 MiB. Their lists are bounded here by the values in all, and
   # their objects by the most members one has, a question's 11, a review comment's 7, a
-  # criterion's 4 and the verification's 6.
+  # criterion's 4 and the verification's 6. The targets list is here too, so that 21
+  # targets are refused by the schema's `maxItems`, at the list, not as a document with
+  # too many values.
   @unbounded_lists %{
     "questions" => [list: 65_536, members: 11],
     "review-comments" => [list: 65_536, members: 7],
     "proposal-sources" => [list: 65_536, members: 6],
+    "proposal-targets" => [list: 65_536, members: 2],
     "acceptance-criteria" => [list: 65_536, members: 4],
     "verification" => [list: 65_536, members: 6]
   }
@@ -159,11 +165,13 @@ defmodule Apiary.Artifacts.Format do
     ".svg" => "image/svg+xml"
   }
 
-  # A proposal's Markdown file, its sources and the schema of its sources.
+  # A proposal's Markdown file, its sources and targets, and the schema of each.
   @proposal_markdown 262_144
   @sources "sources.json"
-  @sources_bytes 1_048_576
   @sources_schema ["schemas", "artifacts", "proposal-sources.schema.json"]
+  @targets "targets.json"
+  @targets_schema ["schemas", "artifacts", "proposal-targets.schema.json"]
+  @json_bytes 1_048_576
 
   # The strict check of a proposal's SVG is an allowlist, the one `docs/contract/run-api.md`
   # lists: the elements a wireframe needs, in the SVG namespace with no prefix, and the
@@ -266,7 +274,10 @@ defmodule Apiary.Artifacts.Format do
         end
 
       filename == @sources ->
-        sources(path)
+        json(path, @sources, "proposal-sources", @sources_schema)
+
+      filename == @targets ->
+        json(path, @targets, "proposal-targets", @targets_schema)
 
       Map.has_key?(@proposal_images, extension) ->
         proposal_image(Map.fetch!(@proposal_images, extension), path)
@@ -322,11 +333,11 @@ defmodule Apiary.Artifacts.Format do
   end
 
   # proposal_bytes/1 is the most bytes of a proposal's file named `filename`, past which
-  # `check/3` refuses it as `:document_size`: its `sources.json`'s, an SVG's, else its
-  # Markdown file's.
+  # `check/3` refuses it as `:document_size`: its `sources.json`'s or `targets.json`'s,
+  # an SVG's, else its Markdown file's.
   @doc false
   @spec proposal_bytes(String.t()) :: pos_integer
-  def proposal_bytes(@sources), do: @sources_bytes
+  def proposal_bytes(filename) when filename in [@sources, @targets], do: @json_bytes
 
   def proposal_bytes(filename) do
     if String.downcase(Path.extname(filename)) == ".svg",
@@ -346,7 +357,8 @@ defmodule Apiary.Artifacts.Format do
   # stored?/2 is whether the content types of a version's files, as `check/3` returned
   # them at the push, are a version `type` takes: one file or more, each of a content
   # type of the type's base view, and, for a structured view, exactly one. A version of
-  # `proposal` has exactly one Markdown file, at most one JSON file (its `sources.json`),
+  # `proposal` has exactly one Markdown file, at most two JSON files (its `sources.json`
+  # and `targets.json`, each once, which `Apiary.Artifacts.push/5` checks by filename),
   # and images. The files of a version never change after its push, so the Exists check
   # of a stage's output reads these (`Apiary.Artifacts.exists?/3`) and reads no file
   # again. A base view in place of a type is that view's rule.
@@ -357,7 +369,7 @@ defmodule Apiary.Artifacts.Format do
     images = Map.fetch!(@content_types, :image)
 
     Enum.count(content_types, &(&1 == @markdown)) == 1 and
-      Enum.count(content_types, &(&1 == @json)) <= 1 and
+      Enum.count(content_types, &(&1 == @json)) <= 2 and
       Enum.all?(content_types, &(&1 in [@markdown, @json | images]))
   end
 
@@ -825,21 +837,17 @@ defmodule Apiary.Artifacts.Format do
   defp blank?(rest) when is_list(rest), do: rest |> List.to_string() |> blank?()
   defp blank?(_rest), do: false
 
-  ## A proposal's sources
+  ## A proposal's sources and targets
 
-  # `sources.json`: at most `@sources_bytes`, then the structured check, against the
-  # proposal sources format, within the bounds of a standard type's document.
-  defp sources(path) do
+  # `sources.json` and `targets.json`: at most `@json_bytes`, then the structured check,
+  # against the format `name` and `schema_path` give, within the bounds of a standard
+  # type's document.
+  defp json(path, filename, name, schema_path) do
     with {:ok, %File.Stat{size: size}} <- stat(path),
-         true <- size <= @sources_bytes || {:error, :document_size} do
+         true <- size <= @json_bytes || {:error, :document_size} do
       check(
-        %Type{
-          standard: true,
-          name: "proposal-sources",
-          base_view: :structured,
-          schema_path: @sources_schema
-        },
-        @sources,
+        %Type{standard: true, name: name, base_view: :structured, schema_path: schema_path},
+        filename,
         path
       )
     end
@@ -912,6 +920,7 @@ defmodule Apiary.Artifacts.Format do
 
   # How `Apiary.Artifacts.SchemaError.first/2` reads an `allOf`, by standard type.
   defp unwrap("mockup"), do: true
+  defp unwrap("verdict"), do: true
   defp unwrap("questions"), do: :conditions
   defp unwrap(_name), do: false
 
@@ -965,6 +974,18 @@ defmodule Apiary.Artifacts.Format do
         "criteria",
         fn id, index ->
           "give criterion #{index + 1} an id that no earlier criterion has: #{id} is taken"
+        end
+      )
+
+  # A destination's id is once in the targets: a second is refused at its place, the fix
+  # first, with the target counted from 1.
+  defp once("proposal-targets", %{"targets" => targets}),
+    do:
+      once(
+        targets,
+        "targets",
+        fn id, index ->
+          "give target #{index + 1} an id that no earlier target has: #{id} is taken"
         end
       )
 

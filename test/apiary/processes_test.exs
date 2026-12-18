@@ -275,6 +275,21 @@ defmodule Apiary.ProcessesTest do
                [{"#/stages/1/outputs/0/when/input", :condition_input}]
     end
 
+    test "takes an output type with a letter first, and refuses another form at the schema" do
+      with_output = fn type ->
+        output = %{"type" => type, "required" => true}
+        edit(&if(&1["id"] == @shape, do: Map.put(&1, "outputs", [output]), else: &1))
+      end
+
+      for type <- ["demo-findings", "a1"] do
+        assert Processes.validate(with_output.(type)) == :ok, type
+      end
+
+      for type <- ["2fa-check", "a--b", "a-", "a" <> String.duplicate("b", 64)] do
+        assert {"#/stages/1/outputs/0/type", :schema} in errors(with_output.(type)), type
+      end
+    end
+
     test "refuses an output of a type that Qory Apiary alone writes, and takes it as an input" do
       with_types = fn key, types ->
         items = for type <- types, do: %{"type" => type, "required" => true}

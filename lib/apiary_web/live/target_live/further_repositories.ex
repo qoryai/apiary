@@ -172,9 +172,10 @@ defmodule ApiaryWeb.TargetLive.FurtherRepositories do
   defp saved_words(%Target{further_repositories: paths} = target, shared),
     do:
       ngettext(
-        "%{target} now also reads %{count} target.",
-        "%{target} now also reads %{count} targets.",
+        "%{target} now also reads %{number} target.",
+        "%{target} now also reads %{number} targets.",
         length(paths),
+        number: Format.number(length(paths)),
         target: name(target, shared)
       )
 

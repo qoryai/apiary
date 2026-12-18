@@ -254,10 +254,43 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
           do: assert(refused(answer(%{"placeholders" => names})) == :placeholders_present)
     end
 
-    test "a member the contract does not define is refused" do
-      assert refused(answer(%{"refresh" => "x"})) == :unknown_member
-      assert refused(answer(%{revision: 1})) == :unknown_member
-      assert refused(items([Map.put(@api, "expires_at", "x")])) == :unknown_member
+    test "a member the check does not read is left out, at any depth" do
+      unknown = items([@code, Map.merge(@api, %{"expires_at" => "x", "zz" => 1}), @files])
+
+      for answer <- [answer(%{"refresh" => "x"}), answer(%{revision: 1}), unknown] do
+        assert {:ok, issue} = check(answer)
+        assert issue.apply == [@code, @api, @files]
+      end
+    end
+
+    test "a must_understand that lists only members the check reads is read" do
+      item = Map.put(@api, "must_understand", ["/hosts/1", "/paths", "/methods/0"])
+      list = ["/token", "/expires_at", "/apply/1/scheme", "/apply/0/username"]
+
+      assert {:ok, issue} =
+               check(items([@code, item, @files]) |> Map.put("must_understand", list))
+
+      assert issue.apply == [@code, @api, @files]
+    end
+
+    test "a must_understand that lists a member the check does not read is refused" do
+      for list <- [
+            ["/refresh"],
+            ["/placeholders"],
+            ["/apply/0/push_refs"],
+            ["/apply/01"],
+            "/token"
+          ],
+          do:
+            assert(
+              refused(answer(%{"must_understand" => list})) == :unknown_member,
+              inspect(list)
+            )
+
+      for list <- [["/push_refs"], ["/token"], ["/zz"], ["/must_understand"]] do
+        item = Map.put(@api, "must_understand", list)
+        assert refused(items([@code, item])) == :unknown_member, inspect(list)
+      end
     end
 
     test "a version other than 1, or none, is refused" do
@@ -642,7 +675,7 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
         now_invalid: refused_with(entry(), answer(), nil),
         entry_invalid: refused_with(nil, answer(), @now),
         answer_invalid: refused(nil),
-        unknown_member: refused(answer(%{"other" => 1})),
+        unknown_member: refused(answer(%{"must_understand" => ["/other"]})),
         version_unsupported: refused(answer(%{"version" => 2})),
         placeholders_present: refused(answer(%{"placeholders" => ["EXAMPLE_TOKEN"]})),
         token_missing: refused(Map.delete(answer(), "token")),
@@ -697,7 +730,7 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
         answer(%{"token" => @secret <> " "}),
         answer(%{"token" => @secret <> "\0"}),
         answer(%{"token" => @secret, "placeholders" => [@secret]}),
-        answer(%{"token" => @secret, @secret => @secret}),
+        answer(%{"token" => @secret, "must_understand" => ["/" <> @secret]}),
         answer(%{"token" => @secret, "version" => @secret}),
         answer(%{"token" => @secret, "expires_at" => @secret}),
         answer(%{"token" => @secret, "apply" => @secret}),
@@ -705,7 +738,7 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
         items([%{@api | "hosts" => [@secret]}]),
         items([%{@api | "paths" => ["/" <> @secret]}]),
         items([%{@api | "scheme" => @secret}]),
-        items([Map.put(@api, @secret, @secret)]),
+        items([Map.put(@api, "must_understand", ["/" <> @secret])]),
         [answer(%{"token" => @secret})]
       ]
 

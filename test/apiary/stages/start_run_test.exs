@@ -253,7 +253,14 @@ defmodule Apiary.Stages.StartRunTest do
   describe "the input of a work item taken in from a change request" do
     test "has no ticket and no comments", ctx do
       run = start!(ctx)
-      about = %{domain: "software", target: WorkItem.target(ctx.work_item)}
+      destination_fixture(ctx.scope)
+
+      about = %{
+        domain: "software",
+        target: WorkItem.target(ctx.work_item),
+        destinations: Apiary.Targets.destinations(ctx.scope.workspace.id)
+      }
+
       assert {:ok, inputs} = Inputs.explore(reload(ctx.work_item), run, about)
       inputs = inputs |> Jason.encode!() |> Jason.decode!()
       refute Map.has_key?(inputs, "ticket")

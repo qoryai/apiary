@@ -354,8 +354,8 @@ defmodule Apiary.WorkItems.Explore do
   # steps/3 is the runs of the take ins `take_ins` of the work item `work_item_id`, or of
   # every take in for `:all`, each where it stands, by take in, then attempt. `now` is not
   # read: it is kept for the callers that give it. One query for the runs with their
-  # registered runs; then the adapters of the runs that stopped at a call to one, and the
-  # walks of the runs whose harness walk failed.
+  # registered runs, and one for their targets; then the adapters of the runs that stopped
+  # at a call to one, and the walks of the runs whose harness walk failed.
   @doc false
   @spec steps(Ecto.UUID.t(), [pos_integer] | :all, DateTime.t()) :: [step]
   def steps(work_item_id, take_ins, %DateTime{} = _now) when is_binary(work_item_id) do
@@ -376,7 +376,10 @@ defmodule Apiary.WorkItems.Explore do
     gaps = for {d, %Run{reason: reason}} <- rows, reason == WorkflowGap.code(), do: d.id
 
     dispatch_runs =
-      rows |> Enum.map(&elem(&1, 0)) |> Repo.preload(:failed_adapter) |> failed_walks(gaps)
+      rows
+      |> Enum.map(&elem(&1, 0))
+      |> Repo.preload([:failed_adapter, :target])
+      |> failed_walks(gaps)
 
     rows = Enum.zip_with(dispatch_runs, rows, fn d, {_d, r} -> {d, r} end)
 

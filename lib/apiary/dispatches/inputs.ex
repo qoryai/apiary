@@ -34,6 +34,12 @@ defmodule Apiary.Dispatches.Inputs do
   #     (`Apiary.Sources.Item`, `Apiary.Sources.Comment`);
   #   - `comments_omitted`: how many of the oldest were left out to keep the input within
   #     `max_bytes/0`, 768 KiB encoded, 0 for none;
+  #   - `destinations`: every live destination of the run's workspace, its id and its
+  #     target (`Apiary.Targets.destinations/1`), which the claim gives; never cut. The
+  #     contract takes 1 to 250; a save keeps a workspace at 250 at most
+  #     (`Apiary.Adapters.Collections`), and a workspace with none gets an empty list,
+  #     which the contract's schema refuses. The software domain's set-up has the step
+  #     Destinations;
   #   - `target`: the run's target, the documents' `target`, `{collection, address?}`
   #     (`Apiary.Runs.Target.document/1`), left out where the work item has none;
   #   - `domain`: the name of the workspace's domain, the documents' `domain`;
@@ -48,7 +54,7 @@ defmodule Apiary.Dispatches.Inputs do
   #   `Apiary.Explore.ReviewComments`) through the run API.
   #
   #   The claim gives the target and the domain (`Apiary.Dispatches.Handover`), the same
-  #   values it writes into the documents, and the track.
+  #   values it writes into the documents, the destinations and the track.
   #
   #   Every time is in UTC to the whole second, and every length is counted in code
   #   points, as the contract counts it. The answer is `{:ok, inputs}`, a
@@ -77,7 +83,8 @@ defmodule Apiary.Dispatches.Inputs do
   @max_bytes 786_432
   # The words for a person whose account is deleted, as the input names them.
   @former_member "former member"
-  # explore/v1 inputs.schema.json: `$defs/member` name, 1 to 160 characters on one line.
+  # explore/v1 inputs.schema.json: `$defs/member` name, 1 to 160 characters by the
+  # character rule of the integration contract's prose line (`Apiary.Names.refused?/2`).
   @max_name 160
   @max_instruction 4000
 
@@ -92,7 +99,8 @@ defmodule Apiary.Dispatches.Inputs do
   def former_member, do: @former_member
 
   # explore/4 is the input of the explore run `dispatch_run` of `work_item`, for the run's
-  # `target`, nil for none, the name of its workspace's `domain`, and the optional
+  # `target`, nil for none, the name of its workspace's `domain`, its workspace's
+  # `destinations` (`Apiary.Targets.destinations/1`), and the optional
   # `track`, nil or left out for none (the moduledoc), within
   # `budget` bytes encoded, `max_bytes/0` at most: the claim gives the budget the
   # documents' limit leaves (`Apiary.Dispatches.Handover`). An input that cannot be
@@ -105,6 +113,7 @@ defmodule Apiary.Dispatches.Inputs do
           %{
             required(:domain) => String.t(),
             required(:target) => Apiary.Lingo.Domain.target() | nil,
+            required(:destinations) => [%{id: String.t(), target: Jason.OrderedObject.t()}],
             optional(:track) => String.t() | nil
           },
           pos_integer
@@ -114,11 +123,11 @@ defmodule Apiary.Dispatches.Inputs do
   def explore(
         %WorkItem{} = work_item,
         %DispatchRun{} = dispatch_run,
-        %{domain: domain, target: target} = run,
+        %{domain: domain, target: target, destinations: destinations} = run,
         budget \\ @max_bytes
       )
-      when is_binary(domain) and (is_nil(target) or is_map(target)) and is_integer(budget) and
-             budget > 0 do
+      when is_binary(domain) and (is_nil(target) or is_map(target)) and is_list(destinations) and
+             is_integer(budget) and budget > 0 do
     budget = min(budget, @max_bytes)
 
     with {:ok, item} <- ticket(work_item),
@@ -233,7 +242,8 @@ defmodule Apiary.Dispatches.Inputs do
              {"at", time(work_item.taken_in_at)}
            ])},
           {"comments", comments},
-          {"comments_omitted", omitted}
+          {"comments_omitted", omitted},
+          {"destinations", Enum.map(run.destinations, &destination/1)}
         ] ++ target(run.target) ++ [{"domain", run.domain}] ++ track(run[:track])
     )
   end
@@ -275,6 +285,9 @@ defmodule Apiary.Dispatches.Inputs do
        ])}
     ]
   end
+
+  defp destination(%{id: id, target: target}),
+    do: Jason.OrderedObject.new([{"id", id}, {"target", target}])
 
   defp target(nil), do: []
 

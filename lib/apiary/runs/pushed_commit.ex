@@ -161,7 +161,7 @@ defmodule Apiary.Runs.PushedCommit do
   The commits the earlier runs of the run's work item reported, each as an entry, with none
   that `run` reported: the runs of the work item (`work_item_id` of their run of the queue,
   whatever their stage) with a lower number than `run`'s, and the earlier runs of the
-  workspace that pushed to the work item's place, such as its group's runs
+  workspace that pushed to one of the work item's places, such as its group's runs
   (`Apiary.Dispatches.WritableChanges.grouped/1`), ordered by run number, then by the
   position in the run's list. `stage_id` is the stage of the run that reported the
   commit, nil for a run in no stage. `cancelled` is whether a member cancelled the run that
@@ -195,19 +195,17 @@ defmodule Apiary.Runs.PushedCommit do
       )
 
     # Two reads, each by its own index: the runs of the work item, and the commits of its
-    # place, which runs of another work item, such as its group's, may have pushed.
+    # places, one in each target, which runs of another work item, such as its group's,
+    # may have pushed.
     place =
-      case WritePlace.work_place(work_item) do
-        nil ->
-          []
-
-        place ->
-          Repo.all(
-            from [c] in query,
-              where: c.workspace_id == ^work_item.workspace_id,
-              where: c.collection == ^place.collection and c.write_path == ^place.path
-          )
-      end
+      for place <- WritePlace.work_places(work_item),
+          entry <-
+            Repo.all(
+              from [c] in query,
+                where: c.workspace_id == ^work_item.workspace_id,
+                where: c.collection == ^place.collection and c.write_path == ^place.path
+            ),
+          do: entry
 
     Repo.all(from [_c, _r, d] in query, where: d.work_item_id == ^work_item_id)
     |> Enum.concat(place)

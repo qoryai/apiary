@@ -21,7 +21,8 @@ defmodule Apiary.Runs.WorkCredential do
   # stops at the first refusal:
   #
   #   1. The entry's connection is connected, of the run's organisation and of the
-  #      entry's adapter (`:connection_gone`), and the adapter is not deleted and has an
+  #      entry's adapter, and each collection of its resources is live and assigned to
+  #      the run's workspace (`:connection_gone`), and the adapter is not deleted and has an
   #      access key in use (`:adapter_key_missing`). Otherwise no call is made. For a
   #      harness entry, its grant is of a connected connection of the entry's adapter
   #      (`:connection_gone`), and the run may use it now (`:harness_not_allowed`): the
@@ -29,9 +30,10 @@ defmodule Apiary.Runs.WorkCredential do
   #      organisation with an assignment still in force for each source of the entry,
   #      under an adapter whose `credential_scope` is `resource`.
   #   2. The call (`Apiary.Adapters.Calls.run_credential/3`), with the purpose `work`, also
-  #      for a push entry: the connection's public id, the one resource the entry has, the
-  #      collection's ref as the adapter listed it, and the entry's access, with no
-  #      `grant_ref`. A failed call
+  #      for a push entry: the connection's public id, the refs of the entry's resources,
+  #      each collection's ref as the adapter listed it (one, or an Explore run's
+  #      destinations of the connection), and the entry's access, with no `grant_ref`.
+  #      A failed call
   #      has the cause of `Apiary.Adapters.CallFailure`, and `:call_failed` for an
   #      exception on the call path, whose message is never read.
   #   3. The answer's check against the entry (`Apiary.Runs.RunCredentialIssue.check/3`),
@@ -575,12 +577,30 @@ defmodule Apiary.Runs.WorkCredential do
     end
   end
 
-  defp live(%{connection: connection, adapter: adapter} = place, %Run{} = run, _row) do
+  defp live(%{connection: connection, adapter: adapter} = place, %Run{} = run, row) do
     if not match?(%Connection{state: :connected}, connection) or
          connection.organisation_id != run.organisation_id or
-         connection.adapter_id != adapter_id(adapter),
+         connection.adapter_id != adapter_id(adapter) or
+         not collections_live?(run, row),
        do: {:error, :connection_gone, nil},
        else: adapter_live(place)
+  end
+
+  # Each collection the entry's resources name is live and assigned to the run's
+  # workspace, as when the claim formed the entry: a destination unlinked since gets no
+  # credential.
+  defp collections_live?(%Run{} = run, %RunCredential{resources: resources}) do
+    ids = resources |> Enum.map(& &1["collection_id"]) |> Enum.uniq()
+
+    Enum.all?(ids, &is_binary/1) and
+      Repo.aggregate(
+        from(c in Collection,
+          where:
+            c.id in ^ids and is_nil(c.ended_at) and c.organisation_id == ^run.organisation_id and
+              c.workspace_id == ^run.workspace_id
+        ),
+        :count
+      ) == length(ids)
   end
 
   defp harness_allowed?(%Grant{organisation_id: id}, _adapter, %Run{organisation_id: id}, _r),
@@ -623,8 +643,8 @@ defmodule Apiary.Runs.WorkCredential do
   end
 
   # A harness entry's call is under its grant, for the resources the entry has, read
-  # only, with no connection; a work or push entry's under its connection, for its one
-  # collection.
+  # only, with no connection; a work or push entry's under its connection, for its
+  # collections: one, or an Explore run's destinations of the connection.
   defp request(%{grant: %Grant{grant_ref: grant_ref}}, %RunCredential{purpose: :harness} = row),
     do: %{
       grant_ref: grant_ref,
@@ -633,10 +653,13 @@ defmodule Apiary.Runs.WorkCredential do
       purpose: :harness
     }
 
-  defp request(%{connection: connection}, %RunCredential{} = row) do
-    [%{"external_ref" => ref} | _] = row.resources
-    %{connection_id: connection.public_id, resources: [ref], access: row.access, purpose: :work}
-  end
+  defp request(%{connection: connection}, %RunCredential{} = row),
+    do: %{
+      connection_id: connection.public_id,
+      resources: Enum.map(row.resources, & &1["external_ref"]),
+      access: row.access,
+      purpose: :work
+    }
 
   ## The answer
 

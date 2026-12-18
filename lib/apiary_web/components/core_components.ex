@@ -2708,7 +2708,8 @@ defmodule ApiaryWeb.CoreComponents do
   end
 
   @doc """
-  Translates a changeset's error message, in the `errors` Gettext domain.
+  Translates a changeset's error message, in the `errors` Gettext domain, its count with the
+  language's separators: "should be at most 4,096 character(s)".
   """
   @spec translate_error({String.t(), keyword}) :: String.t()
   def translate_error({msg, opts}) do
@@ -2718,7 +2719,8 @@ defmodule ApiaryWeb.CoreComponents do
     backends = ApiaryWeb.Gettext.Backends.all()
 
     if count = opts[:count] do
-      ApiaryWeb.Gettext.Backends.dngettext(backends, "errors", msg, msg, count, opts)
+      bindings = Keyword.put(opts, :format_count, true)
+      ApiaryWeb.Gettext.Backends.dngettext(backends, "errors", msg, msg, count, bindings)
     else
       ApiaryWeb.Gettext.Backends.dgettext(backends, "errors", msg, opts)
     end

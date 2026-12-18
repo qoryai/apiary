@@ -7,7 +7,7 @@ defmodule Apiary.Artifacts.Type do
   # workspace. `view` is the dedicated view of a standard structured type (`:questions`
   # or `:verdict`), nil for every other type. A `proposal` is a document: one
   # Markdown file of up to 256 KiB, PNG, JPEG, GIF, WebP or SVG images beside it, and at
-  # most one `sources.json`, up to 10 files and 5 MiB together
+  # most one `sources.json` and one `targets.json`, up to 10 files and 5 MiB together
   # (`Apiary.Artifacts.Format`). A `mockup` is pictures, or, pushed by a run with a
   # `screens.json`, HTML pages of its screens (`Apiary.Artifacts.Mockup`). A
   # `questions` document holds every question of a work item and its answers, each
@@ -20,8 +20,8 @@ defmodule Apiary.Artifacts.Type do
   # hide a standard type unless it is always on (`always_on/0`); `shown` is whether the
   # workspace shows the type, as `Apiary.Artifacts.all_types/1` sets it.
   #
-  # `name` is lowercase letters and digits in groups joined by single hyphens, 1 to 64
-  # bytes; a custom type's name is none of the standard names. `base_view` is one of
+  # `name` is lowercase letters and digits in groups joined by single hyphens, with a
+  # letter first, 1 to 64 bytes; a custom type's name is none of the standard names. `base_view` is one of
   # `base_views/0`. `size_limit` is the most bytes of all files of one version, and
   # `max_files` the most files of one version; a structured type has exactly one file.
   # `json_schema` is the JSON Schema a structured type's file is validated against: a
@@ -59,7 +59,7 @@ defmodule Apiary.Artifacts.Type do
 
   @prefix "at"
   @base_views [:document, :image, :video, :file, :structured]
-  @name ~r/\A[a-z0-9]+(-[a-z0-9]+)*\z/
+  @name ~r/\A[a-z][a-z0-9]*(-[a-z0-9]+)*\z/
   @max_name 64
   @max_files 20
   @max_size 2_147_483_648
@@ -164,8 +164,8 @@ defmodule Apiary.Artifacts.Type do
   defp schema_path(name), do: ["schemas", "artifacts", name <> ".schema.json"]
 
   # name?/1 is whether `name` follows the rule of a type's name, which an artifact's name
-  # follows too: lowercase letters and digits in groups joined by single hyphens, 1 to 64
-  # bytes.
+  # follows too: lowercase letters and digits in groups joined by single hyphens, with a
+  # letter first, 1 to 64 bytes.
   @doc false
   @spec name?(term) :: boolean
   def name?(name) when is_binary(name),

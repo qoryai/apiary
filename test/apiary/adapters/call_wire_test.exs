@@ -41,13 +41,6 @@ defmodule Apiary.Adapters.CallWireTest do
   defp call("read"), do: fixture("read/at-a-name.json")
   defp call("read-public"), do: fixture("read-public/at-a-name.json")
 
-  # shortcut: the reader refuses a work credential call of more than 1 resource; replace
-  # when it takes 1 to 250 as the contract allows, and drop this list.
-  @refused_work_calls ~w(
-    run-credential/read-work-250-resources.json
-    run-credential/read-work-two-resources.json
-  )
-
   test "the valid calls are accepted as written" do
     for {dir, path} <- [
           {"run-credential", "run-credential"},
@@ -56,14 +49,8 @@ defmodule Apiary.Adapters.CallWireTest do
           {"read-public", "read-public"}
         ],
         file <- Path.wildcard(Path.join([@fixtures, dir, "*.json"])),
-        name = Path.relative_to(file, @fixtures),
-        name not in @refused_work_calls do
+        name = Path.relative_to(file, @fixtures) do
       assert CallWire.call?(path, fixture(name)), file
-    end
-
-    # A work credential call with 2 or 250 resources: the reader takes exactly 1.
-    for name <- @refused_work_calls do
-      refute CallWire.call?("run-credential", fixture(name)), name
     end
 
     refute CallWire.call?("other", fixture("resolve/two-addresses.json"))
@@ -163,8 +150,8 @@ defmodule Apiary.Adapters.CallWireTest do
   end
 
   # The contract's reader ignores a member that it does not define, so this fixture is under
-  # `closed/`: it fails only a closed copy of the schema. Qory Apiary still rejects the
-  # member.
+  # `closed/`: it fails only a closed copy of the schema. A call is Qory Apiary's, which
+  # sends only the members the call's schema defines, so the member is still refused.
   test "a public read with a grant_ref is refused" do
     name = "read-public-with-grant-ref.json"
     refute CallWire.call?(call_path(name), fixture("closed/" <> name))
@@ -240,13 +227,96 @@ defmodule Apiary.Adapters.CallWireTest do
             Map.put(item, "paths", ["/a/{}}"]),
             Map.put(item, "push_refs", ["refs/heads/qory/wi_0123456789abcdef"]),
             Map.put(item, "push_refs", ["refs/heads/main"]),
-            Map.put(item, "other", 1)
+            Map.put(item, "push_ref", "refs/heads/main"),
+            Map.put(item, "token", "another-token")
           ] do
         assert answer("run-credential", credential(%{"apply" => [bad]})) == :error, inspect(bad)
       end
 
       assert answer("run-credential", credential(%{"apply" => []})) == :error
-      assert answer("run-credential", credential(%{"other" => 1})) == :error
+      assert answer("run-credential", credential(%{"placeholders" => ["X"]})) == :error
+    end
+  end
+
+  describe "a run credential's answer's members" do
+    @schema Path.expand(
+              "../../fixtures/contract/integration/v1/run-credential-answer.schema.json",
+              __DIR__
+            )
+
+    test "the answer's are every member its schema's must_understand allows" do
+      assert Apiary.MustUnderstandPointers.reads(CallWire.answer_reads("run-credential")) ==
+               Apiary.MustUnderstandPointers.schema(@schema)
+    end
+
+    test "a member the contract does not define is ignored, at any depth" do
+      {:ok, read} = answer("run-credential", fixture("run-credential-answer/read.json"))
+
+      assert answer(
+               "run-credential",
+               fixture("closed/run-credential-answer-undefined-member.json")
+             ) ==
+               {:ok, read}
+
+      body = fixture("run-credential-answer/read.json")
+      [item] = body["credential"]["apply"]
+
+      assert {:ok, %{"zz" => 1, "apply" => [%{"zz" => 2}]}} =
+               answer(
+                 "run-credential",
+                 put_in(body, ["credential"], %{
+                   body["credential"]
+                   | "apply" => [Map.put(item, "zz", 2)]
+                 })
+                 |> put_in(["credential", "zz"], 1)
+               )
+    end
+
+    test "a must_understand that lists only members the reader reads is read" do
+      body = fixture("run-credential-answer/read.json")
+      [item] = body["credential"]["apply"]
+
+      for list <- [[], ["/credential/apply/0/hosts", "/credential/token", "/version"]],
+          do: assert({:ok, _} = answer("run-credential", Map.put(body, "must_understand", list)))
+
+      for list <- [["/expires_at", "/apply/0/paths/0", "/apply/0/methods"], []] do
+        assert {:ok, _} =
+                 answer("run-credential", put_in(body, ["credential", "must_understand"], list)),
+               inspect(list)
+      end
+
+      for list <- [["/hosts/0", "/scheme", "/username", "/header", "/paths", "/methods"]] do
+        item = Map.put(item, "must_understand", list)
+        assert {:ok, _} = answer("run-credential", credential(%{"apply" => [item]}))
+      end
+    end
+
+    test "a must_understand that lists a member the reader does not read is refused, at each level" do
+      body = fixture("closed/run-credential-answer-undefined-member.json")
+      [item] = body["credential"]["apply"]
+
+      for list <- [
+            ["/extra_member"],
+            ["/credential/expires_at"],
+            ["/credential/apply/0/push_refs"],
+            ["/must_understand"],
+            ["/credential/apply/01"],
+            "/version"
+          ] do
+        assert answer("run-credential", Map.put(body, "must_understand", list)) == :error,
+               inspect(list)
+      end
+
+      for list <- [["/zz"], ["/apply/0/push_refs"], ["/placeholders"], ["/must_understand"]] do
+        assert answer("run-credential", put_in(body, ["credential", "must_understand"], list)) ==
+                 :error,
+               inspect(list)
+      end
+
+      for list <- [["/push_refs"], ["/zz"], ["/token"], nil] do
+        item = Map.put(item, "must_understand", list)
+        assert answer("run-credential", credential(%{"apply" => [item]})) == :error, inspect(list)
+      end
     end
   end
 
@@ -302,7 +372,7 @@ defmodule Apiary.Adapters.CallWireTest do
             )
 
     test "are every member its schema defines" do
-      assert Apiary.MustUnderstandPointers.reads(CallWire.resolve_reads()) ==
+      assert Apiary.MustUnderstandPointers.reads(CallWire.answer_reads("resolve")) ==
                Apiary.MustUnderstandPointers.schema(@schema)
     end
 
@@ -417,7 +487,41 @@ defmodule Apiary.Adapters.CallWireTest do
       assert answer("read", %{body | "content" => String.duplicate("é", 131_073)}) == :error
       assert {:ok, %{content: ""}} = answer("read", %{body | "content" => ""})
       assert answer("read", %{body | "resolved_at" => "a b"}) == :error
-      assert answer("read", Map.put(body, "other", 1)) == :error
+    end
+  end
+
+  describe "a read answer's members" do
+    @schema Path.expand("../../fixtures/contract/integration/v1/read-answer.schema.json", __DIR__)
+
+    test "are every member its schema defines" do
+      for path <- ["read", "read-public"] do
+        assert Apiary.MustUnderstandPointers.reads(CallWire.answer_reads(path)) ==
+                 Apiary.MustUnderstandPointers.schema(@schema)
+      end
+    end
+
+    test "a member the schema does not define is ignored, as the closed fixture has it" do
+      {:ok, read} = answer("read", fixture("read-answer/at-a-fixed-version.json"))
+      undefined = fixture("closed/read-answer-undefined-member.json")
+
+      for path <- ["read", "read-public"], do: assert(answer(path, undefined) == {:ok, read})
+
+      {:ok, none} = answer("read", fixture("read-answer/no-document.json"))
+
+      assert answer("read", Map.put(fixture("read-answer/no-document.json"), "zz", 1)) ==
+               {:ok, none}
+    end
+
+    test "a must_understand that lists only members it reads is read, and any other is refused" do
+      body = fixture("closed/read-answer-undefined-member.json")
+
+      for list <- [[], ["/content", "/resolved_at"], ["/found", "/revision", "/version"]],
+          do: assert({:ok, _} = answer("read", Map.put(body, "must_understand", list)))
+
+      for list <- [["/extra_member"], ["/must_understand"], ["/content", "/content"], "/content"] do
+        assert answer("read", Map.put(body, "must_understand", list)) == :error, inspect(list)
+        assert answer("read-public", Map.put(body, "must_understand", list)) == :error
+      end
     end
   end
 

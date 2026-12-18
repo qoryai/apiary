@@ -14,8 +14,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   import Apiary.StagesFixtures
   import Apiary.WorkItemsFixtures
 
-  alias Apiary.{Artifacts, Processes, Repo, Stages, WorkItems}
+  alias Apiary.{Artifacts, Findings, Processes, Repo, Stages, WorkItems}
   alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Runs.Target
   alias Apiary.Stages.Escalation
   alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.ArtifactComponents
@@ -352,7 +353,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       # The verified version of the target is not shown.
       refute render(view) =~ @commit
-      refute has_element?(view, "#{parts}-accepted-findings")
+      refute has_element?(view, "#work-item-tab-unfixed")
 
       assert has_element?(
                view,
@@ -1239,18 +1240,15 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
     end
   end
 
-  describe "the findings accepted at an earlier stage's round limit" do
+  describe "the findings left unfixed of the stages before" do
     @build "st_6ns22c4pav"
 
-    @findings ["The total skips the voucher.", "The receipt shows no voucher line."]
+    @points ["The total skips the voucher", "The receipt shows no voucher line"]
 
-    # A work item whose Build reached its round limit with the open findings `findings`,
-    # 2 by default, which a member accepted as they are: Verify's run is queued, and has
-    # pushed nothing.
-    defp accepted_at_build!(scope, findings \\ @findings) do
+    # The process: Explore, then Build with `sequence` and a gate none, then Verify, whose
+    # outputs are `outputs`.
+    defp build_then_verify!(scope, sequence, outputs) do
       [explore | _rest] = Processes.default_document("software")["stages"]
-      gate = %{"kind" => "person", "approvers" => "members"}
-      review = %{"loop" => %{"rounds" => 1, "body" => [%{"workflow" => "review-changes"}]}}
 
       {:ok, _version} =
         Processes.save(scope, scope.workspace, %{
@@ -1260,7 +1258,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
             %{
               "id" => @build,
               "name" => "Build",
-              "sequence" => [review],
+              "sequence" => sequence,
               "outputs" => [],
               "gate" => %{"kind" => "none"}
             },
@@ -1268,39 +1266,84 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
               "id" => @verify,
               "name" => "Verify",
               "sequence" => [%{"workflow" => "verify-a-ticket"}],
-              "outputs" => [
-                %{"type" => "verification", "required" => false},
-                %{"type" => "walkthrough", "required" => false}
-              ],
-              "gate" => gate
+              "outputs" => outputs,
+              "gate" => %{"kind" => "person", "approvers" => "members"}
             }
           ]
         })
+    end
 
-      points = for text <- findings, do: %{"text" => text, "action" => "run_again"}
-      verdict = %{"verdict" => "changes-requested"}
-      verdict = if points == [], do: verdict, else: Map.put(verdict, "points", points)
+    # A taken in and confirmed work item at Build, whose run raises a finding of `severity`
+    # for each of `points`, pushes `verdict` and ends.
+    defp build_raised!(scope, severity, points, verdict) do
+      taken_in = taken_in_fixture(scope)
 
-      {:ok, work_item} = WorkItems.take_in(scope, backlog_ticket_fixture(scope).public_id)
+      :ok =
+        Target.insert_new(taken_in.organisation_id, taken_in.workspace_id, [
+          WorkItem.target(taken_in)
+        ])
 
       work_item =
-        Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)) |> end_run!(understood_result())
+        Apiary.Stages.at_row(Repo.get!(WorkItem, taken_in.id)) |> end_run!(understood_result())
 
       {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
 
+      raised_in_build!(Repo.get!(WorkItem, work_item.id), severity, points, verdict)
+    end
+
+    # The work item's run of Build raises a finding of `severity` for each of `points`,
+    # pushes `verdict` and ends.
+    defp raised_in_build!(work_item, severity, points, verdict) do
+      end_run!(work_item, fn run, registered ->
+        at_row = Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id))
+
+        events =
+          for {point, i} <- Enum.with_index(points, 1) do
+            %{
+              kind: "raise",
+              by: "code-reviewer",
+              ref: "r#{i}",
+              target_id: Target.dispatched_id(run.workspace_id, run.id),
+              stage_id: @build,
+              source_kind: "reviewer",
+              source_name: "code-reviewer",
+              severity: severity,
+              place: %{"quote" => "total = price - voucher"},
+              point: point,
+              problem: "The voucher is lost on a reload.",
+              fix: "Read the voucher from the stored basket.",
+              proof: "After a reload the total is 50.00, not 45.00."
+            }
+          end
+
+        {:ok, _answer} =
+          Findings.post(at_row, %{run_id: registered.id, dispatch_run_id: run.id}, %{
+            bases: [],
+            events: events
+          })
+
+        {:ok, _version} =
+          Stages.Artifacts.push_json({:run, run}, at_row, "verdict", verdict, stage_id: @build)
+      end)
+    end
+
+    # A work item whose Build reached its round limit with 2 open blocking findings, which
+    # a member accepted as they are: Verify's run is queued, and has pushed nothing.
+    defp accepted_at_build!(scope) do
+      review = %{"loop" => %{"rounds" => 1, "body" => [%{"workflow" => "review-changes"}]}}
+
+      build_then_verify!(scope, [review], [
+        %{"type" => "verification", "required" => false},
+        %{"type" => "walkthrough", "required" => false}
+      ])
+
+      points = for text <- @points, do: %{"text" => text, "action" => "run_again"}
+
       work_item =
-        WorkItem
-        |> Repo.get!(work_item.id)
-        |> end_run!(fn run, _registered ->
-          {:ok, _version} =
-            Stages.Artifacts.push_json(
-              {:run, run},
-              Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
-              "verdict",
-              verdict,
-              stage_id: run.stage_id
-            )
-        end)
+        build_raised!(scope, "blocking", @points, %{
+          "verdict" => "changes-requested",
+          "points" => points
+        })
 
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
 
@@ -1330,29 +1373,34 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       do:
         ~r/\AAccepted as it is in Build by #{Regex.escape(ApiaryWeb.People.short(scope.user.email))}, .+\.\z/
 
-    test "while Verify's run has pushed no verification, the accepted findings are a frame, open",
+    @accepted [
+      "Blocking The total skips the voucher.",
+      "Blocking The receipt shows no voucher line."
+    ]
+
+    test "while Verify's run has pushed nothing, they are a frame, open, with the accept's line",
          %{conn: conn, scope: scope} do
       work_item = accepted_at_build!(scope)
       assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
 
       view = tab(conn, scope, work_item)
-      frame = "#work-item-tab-accepted-findings"
+      frame = "#work-item-tab-unfixed"
 
       assert has_element?(view, "#{frame}-fold[open]")
-      assert texts(view, "#{frame}-h") == ["Accepted findings"]
-      assert has_element?(view, "#{frame}-by.q-xp-cap .hero-information-circle-micro")
-      assert [by] = texts(view, "#{frame}-by")
+      assert texts(view, "#{frame}-h") == ["Findings left unfixed"]
+      assert [by] = texts(view, "#{frame}-list-0-by")
       assert by =~ accepted_line(scope)
-      assert texts(view, "#{frame}-list li") == @findings
-      assert texts(view, "#{frame}-0") == [hd(@findings)]
+      assert texts(view, "#{frame}-list-0-list li") == @accepted
+      assert has_element?(view, "#{frame}-list-0-0 .badge.bg-error-soft", "Blocking")
+      refute has_element?(view, "#{frame}-list-1")
       refute has_element?(view, "#work-item-tab-output-verification")
 
       # With no output frame, it follows the run line and the running block, and comes
       # before the record of runs.
       html = render(view)
       at = &(:binary.match(html, ~s|id="#{&1}"|) |> elem(0))
-      assert at.("work-item-tab-run") < at.("work-item-tab-accepted-findings")
-      assert at.("work-item-tab-wait") < at.("work-item-tab-accepted-findings")
+      assert at.("work-item-tab-run") < at.("work-item-tab-unfixed")
+      assert at.("work-item-tab-wait") < at.("work-item-tab-unfixed")
     end
 
     test "where the workspace hides verification, the frame follows the last output frame",
@@ -1379,30 +1427,81 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       html = render(view)
       at = &(:binary.match(html, ~s|id="#{&1}"|) |> elem(0))
 
-      assert texts(view, "#work-item-tab-accepted-findings-list li") == @findings
-      assert at.("work-item-tab-output-walkthrough") < at.("work-item-tab-accepted-findings")
-      assert at.("work-item-tab-accepted-findings") < at.("work-item-record")
+      assert texts(view, "#work-item-tab-unfixed-list-0-list li") == @accepted
+      assert at.("work-item-tab-output-walkthrough") < at.("work-item-tab-unfixed")
+      assert at.("work-item-tab-unfixed") < at.("work-item-record")
     end
 
-    test "an accept with no findings shows no frame, heading or line", %{
-      conn: conn,
-      scope: scope
-    } do
-      work_item = accepted_at_build!(scope, [])
-      assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+    test "after Verify's run pushed a verification, they stay a frame of their own",
+         %{conn: conn, scope: scope} do
+      work_item = scope |> accepted_at_build!() |> verify_passes!(&verification!/2)
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
 
-      view = tab(conn, scope, work_item)
-      refute has_element?(view, "#work-item-tab-accepted-findings")
-      refute render(view) =~ "Accepted as it is in"
-
-      work_item = verify_passes!(work_item, &verification!/2)
       view = tab(conn, scope, work_item)
       assert has_element?(view, "#work-item-tab-output-verification-parts-not-verified")
-      refute has_element?(view, "#work-item-tab-output-verification-parts-accepted-findings")
+      assert texts(view, "#work-item-tab-unfixed-list-0-list li") == @accepted
+
+      html = render(view)
+      at = &(:binary.match(html, ~s|id="#{&1}"|) |> elem(0))
+      assert at.("work-item-tab-output-verification") < at.("work-item-tab-unfixed")
+    end
+
+    test "on a stage with no verification output, an open non-blocking finding has no line",
+         %{conn: conn, scope: scope} do
+      build_then_verify!(scope, [%{"workflow" => "review-changes"}], [])
+
+      work_item =
+        build_raised!(scope, "non-blocking", ["The total rounds the voucher down"], %{
+          "verdict" => "passed"
+        })
+
+      assert %WorkItem{stage_id: @verify} = work_item
+
+      view = tab(conn, scope, work_item)
+      frame = "#work-item-tab-unfixed"
+
+      assert texts(view, "#{frame}-h") == ["Findings left unfixed"]
+      refute has_element?(view, "#{frame}-list-0-by")
+
+      assert texts(view, "#{frame}-list-0-list li") == [
+               "Not blocking The total rounds the voucher down."
+             ]
+
       refute render(view) =~ "Accepted as it is in"
     end
 
-    test "with no accepted findings, Verify's tab has no frame for them", %{
+    test "while Build loops again, Verify's tab lists none of Build's open findings; after, it does",
+         %{conn: conn, scope: scope} do
+      review = %{"loop" => %{"rounds" => 2, "body" => [%{"workflow" => "review-changes"}]}}
+      build_then_verify!(scope, [review], [])
+
+      work_item =
+        scope
+        |> build_raised!("non-blocking", [], %{"verdict" => "passed"})
+        |> verify_passes!(fn _run, _work_item -> :ok end)
+
+      # A member moves the work item back to Build, whose first round asks for changes.
+      {:ok, work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @verify)
+      point = "The total rounds the voucher down"
+
+      work_item =
+        raised_in_build!(work_item, "non-blocking", [point], %{
+          "verdict" => "changes-requested",
+          "points" => [%{"text" => point, "action" => "run_again"}]
+        })
+
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      refute has_element?(tab(conn, scope, work_item), "#work-item-tab-unfixed")
+
+      work_item = raised_in_build!(work_item, "non-blocking", [], %{"verdict" => "passed"})
+      assert %WorkItem{stage_id: @verify} = work_item
+
+      assert texts(tab(conn, scope, work_item), "#work-item-tab-unfixed-list-0-list li") == [
+               "Not blocking The total rounds the voucher down."
+             ]
+    end
+
+    test "with no findings left unfixed, Verify's tab has no frame for them", %{
       conn: conn,
       scope: scope
     } do
@@ -1410,130 +1509,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       view = tab(conn, scope, work_item)
 
       refute has_element?(view, "#work-item-tab-output-verification")
-      refute has_element?(view, "#work-item-tab-accepted-findings")
-    end
-
-    test "after a member accepts at Build's round limit with 2 open findings, Verify lists them",
-         %{conn: conn, scope: scope} do
-      findings = @findings
-      work_item = scope |> accepted_at_build!() |> verify_passes!(&verification!/2)
-      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
-
-      view = tab(conn, scope, work_item)
-      section = "#work-item-tab-output-verification-parts-accepted-findings"
-
-      assert texts(view, "#{section}-h") == ["Accepted findings"]
-
-      assert [by] = texts(view, "#{section}-0-by")
-      assert by =~ accepted_line(scope)
-
-      # The verification frame shows them, so the separate frame is absent.
-      refute has_element?(view, "#work-item-tab-accepted-findings")
-
-      assert texts(view, "#{section}-0 li") == findings
-
-      # The section follows Not verified.
-      html = render(view)
-      at = &(:binary.match(html, ~s|id="#{&1}"|) |> elem(0))
-
-      assert at.("work-item-tab-output-verification-parts-not-verified") <
-               at.(String.trim_leading(section, "#"))
-
-      refute has_element?(view, "#{section}-1-by")
-    end
-
-    test "two accepts in one take in each have their line and list, in the order of the accepts",
-         %{conn: conn, scope: scope} do
-      later = ["The voucher field takes a used code.", "The total rounds the voucher down."]
-      work_item = accepted_at_build!(scope)
-      first = Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
-      verify = newest_run(work_item)
-
-      # A second Build run asks for other changes and a member accepts them too; Verify's
-      # run comes after it.
-      run =
-        %DispatchRun{organisation_id: verify.organisation_id, workspace_id: verify.workspace_id}
-        |> DispatchRun.queue_changeset(%{
-          work_item_id: work_item.id,
-          step: Repo.get!(DispatchRun, first.run_id).step,
-          take_in: verify.take_in,
-          attempt: verify.attempt + 1,
-          of: verify.attempt + 1,
-          queued_at: DateTime.utc_now()
-        })
-        |> Ecto.Changeset.put_change(:stage_id, @build)
-        |> Repo.insert!()
-
-      points = for text <- later, do: %{"text" => text, "action" => "run_again"}
-
-      {:ok, _version} =
-        Stages.Artifacts.push_json(
-          {:run, run},
-          work_item,
-          "verdict",
-          %{"verdict" => "changes-requested", "points" => points},
-          stage_id: @build
-        )
-
-      now = DateTime.utc_now()
-
-      Repo.insert!(%Escalation{
-        organisation_id: first.organisation_id,
-        workspace_id: first.workspace_id,
-        work_item_id: first.work_item_id,
-        process_version_id: first.process_version_id,
-        run_id: run.id,
-        stage_id: @build,
-        round: 1,
-        cause: :round_limit,
-        points: [],
-        resolution: :accept,
-        resolved_by_id: scope.user.id,
-        resolved_at: now,
-        inserted_at: now
-      })
-
-      {1, _rows} =
-        Repo.update_all(from(r in DispatchRun, where: r.id == ^verify.id),
-          set: [attempt: verify.attempt + 2, of: verify.attempt + 2]
-        )
-
-      # While Verify's run has pushed no verification: the separate frame.
-      view = tab(conn, scope, work_item)
-      frame = "work-item-tab-accepted-findings"
-
-      assert [by] = texts(view, "##{frame}-by")
-      assert by =~ accepted_line(scope)
-      assert [by] = texts(view, "##{frame}-1-by")
-      assert by =~ accepted_line(scope)
-      assert texts(view, "##{frame}-list li") == @findings
-      assert texts(view, "##{frame}-1-list li") == later
-
-      html = render(view)
-      at = &(:binary.match(html, ~s|id="#{&1}"|) |> elem(0))
-      ids = for id <- ["by", "list", "1-by", "1-list"], do: "#{frame}-#{id}"
-      assert Enum.map(ids, at) == Enum.sort(Enum.map(ids, at))
-
-      # After the verification: the section in the verification frame.
-      work_item = verify_passes!(work_item, &verification!/2)
-      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
-
-      view = tab(conn, scope, work_item)
-      section = "work-item-tab-output-verification-parts-accepted-findings"
-      refute has_element?(view, "##{frame}")
-
-      for k <- [0, 1] do
-        assert [by] = texts(view, "##{section}-#{k}-by")
-        assert by =~ accepted_line(scope)
-      end
-
-      assert texts(view, "##{section}-0 li") == @findings
-      assert texts(view, "##{section}-1 li") == later
-
-      html = render(view)
-      at = &(:binary.match(html, ~s|id="#{&1}"|) |> elem(0))
-      ids = for id <- ["0-by", "0", "1-by", "1"], do: "#{section}-#{id}"
-      assert Enum.map(ids, at) == Enum.sort(Enum.map(ids, at))
+      refute has_element?(view, "#work-item-tab-unfixed")
     end
   end
 

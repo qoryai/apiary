@@ -58,7 +58,9 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
         criteria and a mockup image that Shape's run made;
       * Remove the old promotion banner: acceptance criteria that Shape's run made,
         then Shape approved by Dana, Build at its gate;
-      * Show the size guide in German: Explore escalated, as a run that stopped. The
+      * Show the size guide in German: Explore escalated, as a run that stopped. Its
+        work item has `acme/web-shop` as its target, as an earlier confirmation of a
+        proposal sets it. The
         harness file at the root of `acme/web-shop` has no skill for Explore's workflow,
         so qory closed the run failed with the reason
         `workflow_not_in_harness`, which the run's page and the work item show with
@@ -94,10 +96,10 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
   alias Apiary.Explore.{Questions, ReviewComments}
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Organisations.{Organisation, Workspace}
-  alias Apiary.Runs.{Batch, Ingest, Run}
+  alias Apiary.Runs.{Batch, Ingest, Run, Target}
   alias Apiary.Sources.Backlog
   alias Apiary.Sources.Wire, as: SourceWire
-  alias Apiary.WorkItems.{Explore, WorkItem}
+  alias Apiary.WorkItems.{Explore, WorkItem, WorkItemTarget}
   alias Mix.Tasks.Apiary.Demo.Shell
 
   @owner {"dana@example.com", "demo-workflow-dana"}
@@ -814,11 +816,14 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
     current(ctx.dana, work_item)
   end
 
-  # The run's harness walk read the repository's root harness file, and qory found no
-  # skill for Explore's workflow in the harness it composed from it: the run
-  # ends failed with `workflow_not_in_harness` before its runtime starts, and Explore
-  # escalates.
+  # The work item has the repository as its target, as a confirmation of a proposal
+  # whose `targets.json` names it sets it, and a take in again keeps it
+  # (`Apiary.WorkItems.WorkItemTarget`). The run's harness walk read the repository's
+  # root harness file, and qory found no skill for Explore's workflow in the harness it
+  # composed from it: the run ends failed with `workflow_not_in_harness` before its
+  # runtime starts, and Explore escalates.
   defp drive!(:workflow_missing, ctx, work_item) do
+    work_item = targeted!(work_item)
     record_result!(ctx, work_item, :workflow_not_in_harness)
     current(ctx.dana, work_item)
   end
@@ -1085,6 +1090,40 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
       end)
 
     run
+  end
+
+  # `work_item` with the repository, its ticket's collection's target, as its one target,
+  # set as a confirmation sets it (`Apiary.WorkItems.WorkItemTarget.set/2`): the
+  # repository is a destination of the workspace first. Its waiting run runs in that
+  # target, as a take in again queues it (`Apiary.WorkItems.WorkItemTarget.run_targets/1`).
+  defp targeted!(%WorkItem{} = work_item) do
+    collection =
+      Repo.one!(
+        from c in Apiary.Adapters.Collection,
+          join: i in Apiary.Sources.Item,
+          on: i.collection_id == c.id,
+          where: i.id == ^work_item.item_id
+      )
+
+    target = Apiary.Adapters.Collection.target(collection)
+    :ok = Target.insert_new(work_item.organisation_id, work_item.workspace_id, [target])
+    destination = Repo.one!(Target.by_key(work_item.workspace_id, target))
+
+    Repo.transact(fn ->
+      held = Repo.one!(from w in WorkItem, where: w.id == ^work_item.id, lock: "FOR UPDATE")
+
+      {:ok, held} =
+        WorkItemTarget.set(held, [{destination, "The size guide is on the product page."}])
+
+      {1, _rows} =
+        Repo.update_all(
+          from(d in DispatchRun, where: d.work_item_id == ^held.id and d.state == :waiting),
+          set: [target_id: destination.id]
+        )
+
+      {:ok, held}
+    end)
+    |> ok!("a target")
   end
 
   # The run's harness walk as the walk's job leaves it for a target with a root harness

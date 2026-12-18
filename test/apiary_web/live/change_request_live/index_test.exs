@@ -69,16 +69,22 @@ defmodule ApiaryWeb.ChangeRequestLive.IndexTest do
     )
   end
 
-  defp run!(ctx, work_item) do
+  defp run!(ctx, work_item, opened_at \\ two_hours_ago()) do
     change_request_fixture(work_item,
       adapter_id: ctx.connection.adapter_id,
       collection: "R_shop",
       path: "example/shop",
       url: "https://code.example.com/example/shop/pull/31",
       external_ref: "#31",
-      opened_at: DateTime.add(DateTime.utc_now(), -2, :hour)
+      opened_at: opened_at
     )
   end
+
+  defp two_hours_ago, do: DateTime.add(DateTime.utc_now(), -2, :hour)
+
+  # How the page says when a change request opened at `at`: "2 hours ago", or "yesterday,
+  # 22:10" when two hours back is yesterday, as `ApiaryWeb.Format.time_ago/3` says it.
+  defp ago(at), do: ApiaryWeb.Format.time_ago(at, DateTime.utc_now(), case: :inline)
 
   defp link!(work_item, row) do
     Repo.insert!(%Link{
@@ -196,27 +202,30 @@ defmodule ApiaryWeb.ChangeRequestLive.IndexTest do
 
     test "a run's has when it opened and no Take in, with a link to its work item", ctx do
       work_item = work_item!(ctx)
-      run = run!(ctx, work_item)
+      opened_at = two_hours_ago()
+      run = run!(ctx, work_item, opened_at)
       {:ok, view, _html} = live(ctx.conn, page(ctx.scope))
 
       assert text(view, "#change-requests-match") == "1 change request"
-      assert text(view, "#{row(run)} .q-crl-sub") == "example/shop · opened 2 hours ago"
+      assert text(view, "#{row(run)} .q-crl-sub") == "example/shop · opened #{ago(opened_at)}"
       assert text(view, "#{row(run)} .q-crl-links") =~ "##{work_item.number}"
       assert text(view, "#{row(run)} .q-crl-links") =~ "Opened by its run"
       assert text(view, "#{row(run)} .q-crl-act") == ""
     end
 
     test "a seen one has who opened it and when, as text", ctx do
+      created_at = DateTime.truncate(two_hours_ago(), :second)
+
       seen =
         seen!(ctx,
           author_name: "Riley <b>Example</b>",
-          created_at: DateTime.add(DateTime.utc_now(:second), -2, :hour)
+          created_at: created_at
         )
 
       {:ok, view, _html} = live(ctx.conn, page(ctx.scope))
 
       assert text(view, "#{row(seen)} .q-crl-sub") ==
-               "example/shop · Riley <b>Example</b> opened it 2 hours ago"
+               "example/shop · Riley <b>Example</b> opened it #{ago(created_at)}"
     end
 
     test "one that a run cannot write to can't be taken in, with the reason", ctx do

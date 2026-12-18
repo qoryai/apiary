@@ -45,7 +45,7 @@ defmodule ApiaryWeb.RunLogController do
 
   def show(conn, %{"run_id" => run_id} = params) do
     with {:ok, scope} <- scope(conn),
-         {:ok, run} <- Record.fetch_run(scope, run_id),
+         {:ok, run} <- Record.fetch_run(scope, run_id, escalate_point: false),
          # The pipeline loaded the scope from the database for this request, as fresh as
          # `authorize/3` would read it: `can?/3` asks it without a second read.
          true <- Access.can?(scope, :"run.read_log", run) || :error,

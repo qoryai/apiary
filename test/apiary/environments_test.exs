@@ -408,6 +408,28 @@ defmodule Apiary.EnvironmentsTest do
       assert registered.configured_image == shop_image(ctx.scope.organisation.id, "1")
     end
 
+    test "a run is held on the build of the target it runs in, not of its work item's", ctx do
+      list(ctx, 1, %{environment_ref: "env-1"})
+      first = explore!(ctx)
+      assert %{run: %DispatchRun{} = build} = claim(ctx, ctx.pool)
+      assert build.id == first.id
+
+      # A stage run after Explore runs in one of its work item's targets.
+      shop_target_id = Repo.get!(DispatchRun, first.id).target_id
+      in_shop = explore!(ctx, %{system: "code.example.com", path: "acme/other"})
+      not_in_shop = explore!(ctx)
+      other_target_id = Repo.get!(DispatchRun, in_shop.id).target_id
+
+      for {run, target_id} <- [{in_shop, shop_target_id}, {not_in_shop, other_target_id}] do
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id),
+          set: [target_id: target_id]
+        )
+      end
+
+      assert held?(in_shop, "amd64")
+      refute held?(not_in_shop, "amd64")
+    end
+
     test "a key change while a run builds the old ref: the next claim gives a waiting run the new ref's build",
          ctx do
       shop = list(ctx, 1, %{environment_ref: "env-1"})

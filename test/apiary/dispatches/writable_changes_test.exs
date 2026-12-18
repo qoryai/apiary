@@ -7,7 +7,10 @@ defmodule Apiary.Dispatches.WritableChangesTest do
   use Apiary.DataCase, async: false
 
   import Ecto.Query, only: [from: 2]
-  import Apiary.DeliveryFixtures, only: [seen_change_request_fixture: 2]
+
+  import Apiary.DeliveryFixtures,
+    only: [change_request_fixture: 2, seen_change_request_fixture: 2]
+
   import Apiary.DispatchedRunsFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.StagesFixtures, only: [newest_run: 1]
@@ -377,64 +380,27 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       end
     end
 
-    test "has the change request's collection that is not the run's target, for that run alone",
+    test "is in the change request's collection, which is the target of that run alone",
          ctx do
       named = queued!(ctx, seen!(ctx, collection: "R_web"))
       {run, documents} = documents!(ctx, named)
       branch = "refs/heads/qory/" <> ctx.work_item.public_id
 
-      assert documents["target"]["collection"] == "R_shop"
+      assert documents["target"]["collection"] == "R_web"
       assert [%{"collection" => "R_web", "why" => "named"}] = documents["change_requests"]
-
-      assert documents["read_targets"] == [
-               %{
-                 "collection" => "R_web",
-                 "address" => %{"system" => "forge.example.com", "path" => "acme/web"}
-               }
-             ]
-
+      refute Map.has_key?(documents, "read_targets")
       assert DocumentsCheck.check(documents) == :ok
       assert {:ok, _} = JSV.validate(documents, validator())
 
-      assert [push, other_push, work, other_work] = entries(run)
-
-      assert Enum.map([push, other_push, work, other_work], &{&1.name, &1.purpose, &1.access}) ==
-               [
-                 {"push-1", :push, :write},
-                 {"push-2", :push, :write},
-                 {"work-1", :work, :read},
-                 {"work-2", :work, :read}
-               ]
-
-      # Each push entry has the refs of its place alone.
       name = RunCredentials.folder_name(%{collection: "R_web", ref: "#44"})
-      assert refs(push) == [[branch]]
-      assert refs(other_push) == [["refs/heads/fix-total", branch <> "-" <> name]]
-      assert refs(other_work) == [nil]
-
-      for entry <- [other_push, other_work] do
-        assert entry.connection_id == ctx.connection.id
-
-        assert [%{"collection_id" => id, "external_ref" => "R_web", "path" => "acme/web"}] =
-                 entry.resources
-
-        assert id == ctx.web.id
-        assert Enum.flat_map(entry.apply, & &1["paths"]) |> Enum.all?(&(&1 =~ "acme/web"))
-      end
-
-      # The run configuration lists the entries in this order, and Forager's schema takes it.
-      {:ok, members} = ComposedConfiguration.members(run)
-
-      assert {:composed, bytes, _image} =
-               ComposedConfiguration.shape(nil, nil, false, false, members)
-
-      names = for entry <- Jason.decode!(bytes)["credentials"], do: entry["name"]
-      assert names -- ["registry"] == ["work-1", "push-1", "work-2", "push-2"]
-      assert Apiary.Policy.Schema.validate(bytes) == :ok
+      assert [push, work] = entries(run)
+      assert refs(push) == [[branch, "refs/heads/fix-total", branch <> "-" <> name]]
+      assert [%{"collection_id" => id, "external_ref" => "R_web"}] = work.resources
+      assert id == ctx.web.id
 
       ended!(Repo.get!(DispatchRun, named.id))
       {next, documents} = documents!(ctx, queued!(ctx, nil))
-      refute Map.has_key?(documents, "read_targets")
+      assert documents["target"]["collection"] == "R_shop"
       assert Enum.map(entries(next), & &1.name) == ["push-1", "work-1"]
     end
 
@@ -591,22 +557,35 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       refused!(ctx, queued)
     end
 
+    # The work item's target moved to the collection ref `ref`, at the work item's address,
+    # and the run in it.
+    defp retarget!(ctx, queued, ref) do
+      set!(WorkItem, ctx.work_item.id, target_collection_external_ref: ref)
+      moved = Repo.get!(WorkItem, ctx.work_item.id)
+      target = WorkItem.target(moved)
+      target_id = Apiary.Runs.Target.id_of(moved.organisation_id, moved.workspace_id, target)
+      set!(Apiary.Runs.Target, target_id, system: target.system, path: target.path)
+      set!(DispatchRun, queued.id, target_id: target_id)
+    end
+
     test "where its collection and the target are one place by the ref alone", ctx do
       queued = queued!(ctx, seen!(ctx, collection: "R_web"))
-      set!(WorkItem, ctx.work_item.id, target_collection_external_ref: "R_web")
+      retarget!(ctx, queued, "R_web")
       refused!(ctx, queued)
     end
 
     test "where its collection and the target are one place by the address alone", ctx do
       queued = queued!(ctx, seen!(ctx))
-      set!(WorkItem, ctx.work_item.id, target_collection_external_ref: "R_old")
+      retarget!(ctx, queued, "R_old")
       refused!(ctx, queued)
     end
 
     test "where the two places' credentials would overlap on a host", ctx do
       shared = [%{"hosts" => ["git.example.com"], "scheme" => "basic", "username" => "u"}]
       set!(Node, ctx.connection.adapter_id, source_apply: shared)
-      refused!(ctx, queued!(ctx, seen!(ctx, collection: "R_web")))
+      queued = queued!(ctx, seen!(ctx, collection: "R_web"))
+      retarget!(ctx, queued, "R_shop")
+      refused!(ctx, queued)
     end
 
     for level <- [:read, :write_no_push] do
@@ -914,6 +893,35 @@ defmodule Apiary.Dispatches.WritableChangesTest do
     end
   end
 
+  describe "the further repositories of the run's target" do
+    test "are in the documents to read, and get no credential entry", ctx do
+      target =
+        Apiary.Runs.Target.id_of(
+          ctx.scope.organisation.id,
+          ctx.scope.workspace.id,
+          WorkItem.target(Repo.get!(WorkItem, ctx.work_item.id))
+        )
+
+      set!(Apiary.Runs.Target, target, further_repositories: ["acme/web"])
+      {run, documents} = documents!(ctx, queued!(ctx, nil))
+
+      assert documents["read_targets"] == [
+               %{
+                 "collection" => "R_web",
+                 "address" => %{"system" => "forge.example.com", "path" => "acme/web"}
+               }
+             ]
+
+      assert DocumentsCheck.check(documents) == :ok
+      assert {:ok, _} = JSV.validate(documents, validator())
+
+      assert [%{name: "push-1"} = push, %{name: "work-1"} = work] = entries(run)
+
+      for entry <- [push, work],
+          do: assert([%{"external_ref" => "R_shop"}] = entry.resources)
+    end
+  end
+
   describe "a group run" do
     # A work item of shop that the run's work item groups.
     defp member!(ctx) do
@@ -929,6 +937,29 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       member
     end
 
+    # The public id of the adapter `id`, as a grouped place's documents list it.
+    defp adapter(id), do: Repo.get!(Node, id).public_id
+
+    # Sets the targets of `member` to its target rows of `targets`, the adapter and
+    # collection ref of each, in order.
+    defp targets!(ctx, member, targets) do
+      rows =
+        for {adapter_id, ref, path} <- targets do
+          target = %{
+            adapter_id: adapter_id,
+            collection_external_ref: ref,
+            system: "forge.example.com",
+            path: path
+          }
+
+          id = Apiary.Runs.Target.id_of(ctx.scope.organisation.id, ctx.scope.workspace.id, target)
+          {Repo.get!(Apiary.Runs.Target, id), "a change here"}
+        end
+
+      {:ok, _member} = Apiary.WorkItems.WorkItemTarget.set(Repo.get!(WorkItem, member.id), rows)
+      Enum.map(rows, fn {target, _why} -> target end)
+    end
+
     test "writes the place of a grouped work item with no change request", ctx do
       member = member!(ctx)
       queued = queued!(ctx, nil)
@@ -936,7 +967,12 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       place = "qory/" <> member.public_id
 
       assert documents["change_requests"] == [
-               %{"collection" => "R_shop", "write_path" => place, "why" => "grouped"}
+               %{
+                 "collection" => "R_shop",
+                 "write_path" => place,
+                 "why" => "grouped",
+                 "adapter" => adapter(ctx.connection.adapter_id)
+               }
              ]
 
       assert DocumentsCheck.check(documents) == :ok
@@ -946,10 +982,9 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       assert [%RunCredential{name: "push-1"} = push, _work] = entries(run)
       assert refs(push) == [[branch, "refs/heads/" <> place]]
 
-      assert %{collection: "R_shop", path: ^place} = WritePlace.work_place(member)
-
-      assert WritePlace.holder(ctx.scope.organisation.id, [WritePlace.work_place(member)], nil).id ==
-               queued.id
+      work_place = WritePlace.work_place(member, WorkItem.target(member))
+      assert %{collection: "R_shop", path: ^place} = work_place
+      assert WritePlace.holder(ctx.scope.organisation.id, [work_place], nil).id == queued.id
 
       name = RunCredentials.folder_name(%{collection: "R_shop", ref: place})
 
@@ -959,6 +994,17 @@ defmodule Apiary.Dispatches.WritableChangesTest do
           ctx.scope.workspace.id,
           WorkItem.target(member)
         )
+
+      assert [%{name: ^name, collection: "R_shop", target_id: ^id}] =
+               WritableChanges.folders(Repo.get!(DispatchRun, queued.id))
+
+      # Documents stored before they listed the adapter read the run's work item's.
+      before =
+        update_in(documents["change_requests"], fn changes ->
+          Enum.map(changes, &Map.delete(&1, "adapter"))
+        end)
+
+      set!(Run, run.id, run_documents: Jason.encode!(before))
 
       assert [%{name: ^name, collection: "R_shop", target_id: ^id}] =
                WritableChanges.folders(Repo.get!(DispatchRun, queued.id))
@@ -977,7 +1023,8 @@ defmodule Apiary.Dispatches.WritableChangesTest do
                  "collection" => "R_shop",
                  "ref" => "#44",
                  "write_path" => "fix-total",
-                 "why" => "grouped"
+                 "why" => "grouped",
+                 "adapter" => adapter(ctx.connection.adapter_id)
                }
              ]
 
@@ -1024,7 +1071,12 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       place = "qory/" <> member.public_id
 
       assert documents["change_requests"] == [
-               %{"collection" => "R_shop", "write_path" => place, "why" => "grouped"}
+               %{
+                 "collection" => "R_shop",
+                 "write_path" => place,
+                 "why" => "grouped",
+                 "adapter" => adapter(ctx.connection.adapter_id)
+               }
              ]
 
       assert [%RunCredential{name: "push-1"} = push, _work] = entries(run)
@@ -1032,6 +1084,131 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       assert refs(push) == [
                ["refs/heads/qory/" <> ctx.work_item.public_id, "refs/heads/" <> place]
              ]
+    end
+
+    test "writes a grouped work item's place in each of its targets", ctx do
+      member = member!(ctx)
+
+      [shop, web] =
+        targets!(ctx, member, [
+          {ctx.connection.adapter_id, "R_shop", "acme/shop"},
+          {ctx.connection.adapter_id, "R_web", "acme/web"}
+        ])
+
+      {run, documents} = documents!(ctx, queued!(ctx, nil))
+      place = "qory/" <> member.public_id
+      adapter = adapter(ctx.connection.adapter_id)
+
+      assert documents["change_requests"] == [
+               %{
+                 "collection" => "R_shop",
+                 "write_path" => place,
+                 "why" => "grouped",
+                 "adapter" => adapter
+               },
+               %{
+                 "collection" => "R_web",
+                 "write_path" => place,
+                 "why" => "grouped",
+                 "adapter" => adapter
+               }
+             ]
+
+      assert DocumentsCheck.check(documents) == :ok
+      assert {:ok, _} = JSV.validate(documents, validator())
+
+      branch = "refs/heads/qory/" <> ctx.work_item.public_id
+      assert [push, other_push, _work, _other_work] = entries(run)
+      assert refs(push) == [[branch, "refs/heads/" <> place]]
+      assert refs(other_push) == [["refs/heads/" <> place]]
+
+      assert [
+               %{collection: "R_shop", target_id: shop_id},
+               %{collection: "R_web", target_id: web_id}
+             ] =
+               WritableChanges.folders(Repo.get!(DispatchRun, run.dispatch_run_id))
+
+      assert {shop_id, web_id} == {shop.id, web.id}
+    end
+
+    test "writes the change request that a run of the grouped work item opened in a target",
+         ctx do
+      member = member!(ctx)
+
+      targets!(ctx, member, [
+        {ctx.connection.adapter_id, "R_shop", "acme/shop"},
+        {ctx.connection.adapter_id, "R_web", "acme/web"}
+      ])
+
+      change_request_fixture(member,
+        adapter_id: ctx.connection.adapter_id,
+        collection: "R_web",
+        path: "acme/web",
+        external_ref: "#7",
+        write_path: "qory/web-fix"
+      )
+
+      {_run, documents} = documents!(ctx, queued!(ctx, nil))
+      adapter = adapter(ctx.connection.adapter_id)
+
+      assert documents["change_requests"] == [
+               %{
+                 "collection" => "R_shop",
+                 "write_path" => "qory/" <> member.public_id,
+                 "why" => "grouped",
+                 "adapter" => adapter
+               },
+               %{
+                 "collection" => "R_web",
+                 "ref" => "#7",
+                 "write_path" => "qory/web-fix",
+                 "why" => "grouped",
+                 "adapter" => adapter
+               }
+             ]
+
+      assert DocumentsCheck.check(documents) == :ok
+      assert {:ok, _} = JSV.validate(documents, validator())
+    end
+
+    test "writes a grouped work item's place in a target of another adapter, with its adapter",
+         ctx do
+      other = ticket_connection_fixture(ctx.scope)
+      set!(Node, other.adapter_id, source_apply: @apply, targets: true)
+      collection!(ctx.scope, other, "R_web", "acme/web")
+      member = member!(ctx)
+      [web] = targets!(ctx, member, [{other.adapter_id, "R_web", "acme/web"}])
+      {run, documents} = documents!(ctx, queued!(ctx, nil))
+      place = "qory/" <> member.public_id
+
+      assert documents["change_requests"] == [
+               %{
+                 "collection" => "R_web",
+                 "write_path" => place,
+                 "why" => "grouped",
+                 "adapter" => adapter(other.adapter_id)
+               }
+             ]
+
+      assert [push, other_push, _work, other_work] = entries(run)
+      assert refs(push) == [["refs/heads/qory/" <> ctx.work_item.public_id]]
+      assert refs(other_push) == [["refs/heads/" <> place]]
+      assert other_push.connection_id == other.id and other_work.connection_id == other.id
+
+      web_id = web.id
+
+      assert [%{collection: "R_web", target_id: ^web_id}] =
+               WritableChanges.folders(Repo.get!(DispatchRun, run.dispatch_run_id))
+
+      # The run configuration lists the entries in this order, and Forager's schema takes it.
+      {:ok, members} = ComposedConfiguration.members(run)
+
+      assert {:composed, bytes, _image} =
+               ComposedConfiguration.shape(nil, nil, false, false, members)
+
+      names = for entry <- Jason.decode!(bytes)["credentials"], do: entry["name"]
+      assert names -- ["registry"] == ["work-1", "push-1", "work-2", "push-2"]
+      assert Apiary.Policy.Schema.validate(bytes) == :ok
     end
 
     test "lists no grouped place where it does not push", ctx do

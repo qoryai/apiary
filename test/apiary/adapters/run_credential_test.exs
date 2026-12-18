@@ -16,7 +16,12 @@ defmodule Apiary.Adapters.RunCredentialTest do
         "username" => "x-access-token",
         "paths" => ["/acme/shop"]
       },
-      %{"hosts" => ["api.example.com"], "scheme" => "header", "header" => "X-Token"}
+      %{
+        "hosts" => ["api.example.com"],
+        "scheme" => "header",
+        "header" => "X-Token",
+        "methods" => ["GET", "HEAD"]
+      }
     ]
   }
 
@@ -35,7 +40,10 @@ defmodule Apiary.Adapters.RunCredentialTest do
       Map.merge(@document, %{
         "extra" => "x",
         "must_understand" => ["/token"],
-        "apply" => [Map.put(first, "extra", %{"a" => 1}), second]
+        "apply" => [
+          Map.put(first, "extra", %{"a" => 1}),
+          Map.merge(second, %{"push_refs" => ["refs/heads/main"], "must_understand" => []})
+        ]
       })
 
     %RunCredential{document: document} = RunCredential.new(answer)
@@ -43,5 +51,6 @@ defmodule Apiary.Adapters.RunCredentialTest do
     refute Map.has_key?(document, "extra")
     refute Map.has_key?(document, "must_understand")
     refute Enum.any?(document["apply"], &Map.has_key?(&1, "extra"))
+    refute Enum.any?(document["apply"], &Map.has_key?(&1, "push_refs"))
   end
 end

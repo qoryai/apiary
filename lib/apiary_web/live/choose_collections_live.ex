@@ -348,6 +348,13 @@ defmodule ApiaryWeb.ChooseCollectionsLive do
         {:noreply,
          socket |> assign(:may, false) |> put_flash(:error, socket.assigns.who_may) |> reload()}
 
+      {:error, {reason, _detail} = refusal}
+      when reason in [:too_many_destinations, :unclean_path] ->
+        {:noreply, socket |> put_flash(:error, Collections.refusal_text(refusal)) |> reload()}
+
+      {:error, {:unclean_path_all, _title, _path} = refusal} ->
+        {:noreply, socket |> put_flash(:error, Collections.refusal_text(refusal)) |> reload()}
+
       {:error, _reason} ->
         {:noreply,
          socket |> put_flash(:error, gettext("Nothing was changed. Try again.")) |> reload()}

@@ -189,7 +189,7 @@ defmodule Apiary.Stages do
   alias Apiary.Stages.{Runner, Session, Skip, Withdrawals}
   alias Apiary.Stages.StopCause
   alias Apiary.WorkItems
-  alias Apiary.WorkItems.{Explore, Moves, WorkItem, WorkItemProcess}
+  alias Apiary.WorkItems.{Explore, Moves, WorkItem, WorkItemProcess, WorkItemTarget}
 
   # The runs a workflow outside a loop may have in one round of its entry: its first,
   # and one after each set of answers, as today's Explore has in one take in.
@@ -908,32 +908,6 @@ defmodule Apiary.Stages do
 
   defp escalation_answer?(_event, _escalation), do: false
 
-  # findings_closed/1 checks the gate again of the stage of the work item `id`, inside the
-  # caller's transaction (`Apiary.Findings.post/3`), once a run closed a finding: a stage
-  # that waits at its gate `none` and owns no open blocking finding passes it, as at the end
-  # of its sequence (`Runner.step/4` with `:findings_closed`), unless it owns an open
-  # finding that needs approval, which only a member's approval accepts. The work items to
-  # tell once the transaction commits (`Apiary.Dispatches.broadcast/1`); none for a stage in
-  # any other state, at a person's gate, or with an open blocking finding.
-  @doc false
-  @spec findings_closed(Ecto.UUID.t()) :: [Apiary.Dispatches.Settle.told()]
-  def findings_closed(id) when is_binary(id) do
-    in_transaction!()
-    work_item = lock!(id)
-
-    with :ok <- live(work_item),
-         :at_gate <- work_item.stage_state,
-         {:ok, version, stage} <- placed(work_item),
-         "none" <- get_in(stage, ["gate", "kind"]),
-         [] <- Findings.open_blocking(work_item, stage["id"]) do
-      {work_item, _run} = apply_event(work_item, version, stage, :findings_closed)
-      tell_now(work_item)
-      told(work_item)
-    else
-      _other -> []
-    end
-  end
-
   # hold_work_item/1 locks the work item of the run of the queue `dispatch_run_id`
   # `FOR UPDATE`, before the run is locked, in the order every path keeps.
   @doc false
@@ -1017,14 +991,90 @@ defmodule Apiary.Stages do
   end
 
   defp step_ended(work_item, run, context) do
-    case run_result(work_item, run, context) do
-      {:ok, result, run_facts} ->
-        work_item |> ended({:run, result}, run.id, run_facts) |> told()
-
-      _unsettled ->
-        []
+    with {:ok, result, run_facts} <- run_result(work_item, run, context),
+         {:ok, run_id, result, run_facts} <- with_targets(work_item, run, result, run_facts) do
+      work_item |> ended({:run, result}, run_id, run_facts) |> told()
+    else
+      _unsettled -> []
     end
   end
+
+  # What steps the stage once `run`, a run of a stage after Explore, gave `result`: the
+  # result of the run of each target that the stage runs in now (`stage_targets/3`) at
+  # the entry of `run`, once each has one, as `{:ok, run_id, result, facts}`; `:wait`
+  # while one has none. The result that steps is the one that stops the stage first: a
+  # stop, questions or `escalate`, then `changes-requested`, then no verdict, then
+  # `passed`, in the order of the targets. `facts` lists as `:returned_runs` the other
+  # runs that did not pass, which return with it (`returned!/5`), so a target whose run
+  # gave no verdict runs again too. Any other run steps the stage alone.
+  defp with_targets(work_item, run, result, facts) do
+    with true <- target_run?(run),
+         {:ok, version, stage} <- placed(work_item),
+         [_ | _] = others <- other_targets(work_item, version, stage, run) do
+      results =
+        for other <- others do
+          case other_result(work_item, other) do
+            {:ok, result, facts} -> {other, result, facts}
+            _none -> :wait
+          end
+        end
+
+      if :wait in results do
+        :wait
+      else
+        all = [{run, result, facts} | results]
+
+        {first, result, facts} =
+          Enum.min_by(all, fn {r, result, _} -> {stops(result), r.attempt} end)
+
+        returned =
+          for {r, result, _} <- all,
+              r.id != first.id and not match?({:verdict, :passed, _}, result),
+              do: r.id
+
+        {:ok, first.id, result, Map.put(facts, :returned_runs, returned)}
+      end
+    else
+      _one -> {:ok, run.id, result, facts}
+    end
+  end
+
+  # The newest run, at the entry of `run`, of each other target that the stage runs in now,
+  # in any round: a target whose run did not ask the questions that the answers answer
+  # keeps its run's result while the run that asked runs again (`asked_place/2`).
+  defp other_targets(work_item, version, stage, run) do
+    targets = stage_targets(work_item, version, stage) -- [run.target_id]
+
+    from(d in DispatchRun,
+      where: d.work_item_id == ^run.work_item_id and d.take_in == ^run.take_in,
+      where: is_nil(d.work_item_process_id) and not is_nil(d.stage_entry),
+      where: d.target_id in ^Enum.reject(targets, &is_nil/1),
+      distinct: d.target_id,
+      order_by: [asc: d.target_id, desc: d.attempt]
+    )
+    |> Repo.all()
+    |> Enum.filter(
+      &({&1.stage_id, &1.stage_entry, &1.loop_entry, &1.workflow} ==
+          {run.stage_id, run.stage_entry, run.loop_entry, run.workflow})
+    )
+  end
+
+  # What the run of another target gave: once it ended, or once its entry ended while it
+  # goes on (`entry_ended?/1`).
+  defp other_result(work_item, %DispatchRun{state: :ended} = run),
+    do: run_result(work_item, run, %{})
+
+  defp other_result(work_item, run) do
+    if entry_ended?(run),
+      do: read_result(work_item, %{run | explore: explore_run?(run)}, %{}),
+      else: :wait
+  end
+
+  # How soon a run's result stops the stage, lowest first (`with_targets/4`).
+  defp stops({:verdict, :passed, _points}), do: 3
+  defp stops({:verdict, nil, _points}), do: 2
+  defp stops({:verdict, :changes_requested, _points}), do: 1
+  defp stops(_stop_questions_or_escalate), do: 0
 
   # Where a comment from outside that a member ran another round on starts no run of a
   # process that starts besides at take in: the stage runs, or waits for a person's
@@ -1170,9 +1220,11 @@ defmodule Apiary.Stages do
     :ok
   end
 
+  # Every waiting run of the row on a past or dropped version, one for each target the
+  # stage runs in, is renewed in one pass (`renew_waiting/2`).
   defp renew_row(work_item) do
-    run =
-      Repo.one(
+    runs =
+      Repo.all(
         from r in DispatchRun,
           join: v in Processes.Version,
           on: v.id == r.process_version_id,
@@ -1181,20 +1233,50 @@ defmodule Apiary.Stages do
           where: ^row_runs(work_item),
           where: v.status in [:past, :dropped],
           order_by: [desc: r.attempt],
-          limit: 1,
           lock: fragment("FOR UPDATE OF ?", r)
       )
 
-    if run, do: renew_waiting(work_item, run), else: :ok
+    if runs == [], do: :ok, else: renew_waiting(work_item, runs)
   end
 
-  # The work item is placed at its run's place only while its stage runs that run: a run
+  # The work item is placed at its runs' place only while its stage runs them: a run
   # that waits beside a stage that waits for a person, such as the continuation of a
   # paused run, moves only itself, and where the version does not run its workflow it is
-  # superseded, with the stage left as it is.
-  defp renew_waiting(work_item, run) do
+  # superseded, with the stage left as it is. While the stage runs, a run whose workflow
+  # the version does not run supersedes them all, and the stage starts again once
+  # (`restart/4`), which queues each target's run again.
+  defp renew_waiting(work_item, runs) do
     running? = work_item.stage_state == :running
+    placed = for run <- runs, do: {run, renew_place(work_item, run)}
 
+    cond do
+      Enum.any?(placed, &match?({_run, {:removed, _version}}, &1)) ->
+        Enum.each(runs, &(:ok = Dispatches.supersede(&1)))
+        {_run, {:removed, version}} = Enum.find(placed, &match?({_run, {:removed, _}}, &1))
+        work_item |> wait_removed!(version) |> tell_now()
+
+      running? and Enum.any?(placed, &match?({_run, {:dropped, _at_run}}, &1)) ->
+        {_run, {:dropped, at_run}} = Enum.find(placed, &match?({_run, {:dropped, _}}, &1))
+        {:ok, version, stage} = place(at_run)
+        restart(at_run, runs, version, stage)
+
+      true ->
+        for {run, at} <- placed do
+          case at do
+            {:kept, at_run, version, stage} -> renew!(at_run, run, version, stage, running?)
+            {:dropped, _at_run} -> :ok = Dispatches.supersede(run)
+          end
+        end
+    end
+
+    :ok
+  end
+
+  # Where `run` stands in the workspace's current version: `{:kept, at_run, version,
+  # stage}` where its stage runs its workflow there, `{:dropped, at_run}` where it does
+  # not, `{:removed, version}` where the version has no such stage; `at_run` the work
+  # item at the run's place.
+  defp renew_place(work_item, run) do
     at_run = %{
       work_item
       | stage_entry: run.stage_entry,
@@ -1204,49 +1286,43 @@ defmodule Apiary.Stages do
 
     with {:ok, version, stage} <- place(at_run),
          true <- kept_place?(at_run, stage) do
-      %{entry: entry, loop_entry: loop_entry, round: round} =
-        position = position(at_run, stage)
-
-      machine = Runner.entry_at(stage, position)["machine"]
-      if running?, do: place!(at_run, version, stage, at_run.stage_state, position)
-
-      Dispatches.renew_stage(run, %{
-        process_version_id: version.id,
-        stage_entry: entry,
-        loop_entry: loop_entry,
-        round: round,
-        machine_type:
-          MachineTypes.run_key(
-            machine || version.document["machine"] || "default",
-            version.document["machine"]
-          )
-      })
+      {:kept, at_run, version, stage}
     else
-      false when running? ->
-        {:ok, version, stage} = place(at_run)
-        restart(at_run, run, version, stage)
-
-      false ->
-        :ok = Dispatches.supersede(run)
-
-      {:removed, version, _stage} ->
-        :ok = Dispatches.supersede(run)
-        work_item |> wait_removed!(version) |> tell_now()
+      false -> {:dropped, at_run}
+      {:removed, version, _stage} -> {:removed, version}
     end
-
-    :ok
   end
 
-  # The stage again, in place of `run`, whose workflow it runs no more. The facts are read
-  # before anything is written: where a questions file cannot be read, the run waits on,
-  # and the next claim renews it (`renew_run/1`).
-  defp restart(work_item, run, version, stage) do
+  defp renew!(at_run, run, version, stage, running?) do
+    %{entry: entry, loop_entry: loop_entry, round: round} =
+      position = position(at_run, stage)
+
+    machine = Runner.entry_at(stage, position)["machine"]
+    if running?, do: place!(at_run, version, stage, at_run.stage_state, position)
+
+    Dispatches.renew_stage(run, %{
+      process_version_id: version.id,
+      stage_entry: entry,
+      loop_entry: loop_entry,
+      round: round,
+      machine_type:
+        MachineTypes.run_key(
+          machine || version.document["machine"] || "default",
+          version.document["machine"]
+        )
+    })
+  end
+
+  # The stage again, in place of `runs`, one of whose workflows it runs no more. The facts
+  # are read before anything is written: where a questions file cannot be read, the runs
+  # wait on, and the next claim renews them (`renew_run/1`).
+  defp restart(work_item, runs, version, stage) do
     case readable_facts(work_item, version, stage) do
       nil ->
         :ok
 
       facts ->
-        :ok = Dispatches.supersede(run)
+        Enum.each(runs, &(:ok = Dispatches.supersede(&1)))
         {work_item, _run} = apply_event(work_item, version, stage, :resume, nil, facts)
         tell_now(work_item)
     end
@@ -2751,7 +2827,7 @@ defmodule Apiary.Stages do
   defp conflict_run!(%{work_item: work_item, run: run, version: version}, entry, ended, waiting) do
     cause = {:event, %{"event" => "change.conflicted"}}
 
-    case queue_fact_run(work_item, entry["id"], cause: cause) do
+    case queue_fact_run(work_item, entry["id"], cause: cause, target: run.target_id) do
       {:ok, _run} ->
         again!(work_item, run, version, ended, waiting)
 
@@ -2782,7 +2858,8 @@ defmodule Apiary.Stages do
         start = %{"id" => run.list_entry_id, "workflow" => run.workflow}
 
         queue_entry!(work_item, version, run.stage_id, start,
-          cause: {run.trigger, run.started_by}
+          cause: {run.trigger, run.started_by},
+          target: run.target_id
         )
 
       true ->
@@ -2995,7 +3072,7 @@ defmodule Apiary.Stages do
   defp ask_locked!(work_item, question, run_id) do
     with %WorkItem{state: :exploring} <- work_item,
          {:ok, work_item_version, stage} <- placed(work_item) do
-      question = asked(question, work_item, stage)
+      question = asked(question, work_item)
       waits? = question.questions? or work_item.stage_state == :waiting_answers
 
       case {open_escalation(work_item), question} do
@@ -3022,9 +3099,9 @@ defmodule Apiary.Stages do
 
   # The answer order's question as `ask!/2` writes it, with the entry's workflow by the
   # name the workspace gives it now (`workflow_names/1`); a session's as it is.
-  defp asked(%{points: _points} = question, _work_item, _stage), do: question
+  defp asked(%{points: _points} = question, _work_item), do: question
 
-  defp asked(%{entry: entry, facts: facts, count: count}, work_item, stage) do
+  defp asked(%{entry: entry, facts: facts, count: count}, work_item) do
     %{
       cause: :round_limit,
       points:
@@ -3032,8 +3109,7 @@ defmodule Apiary.Stages do
           entry,
           facts,
           count,
-          workflow_names(Repo.get!(Workspace, work_item.workspace_id)),
-          stage["name"]
+          workflow_names(Repo.get!(Workspace, work_item.workspace_id))
         ),
       questions?: false
     }
@@ -3050,10 +3126,16 @@ defmodule Apiary.Stages do
       run = %{run | explore: explore_run?(run)}
       {:ok, result, facts} = read_result(work_item, run, %{})
 
-      {_work_item, _run} =
-        apply_event(work_item, version, stage, {:run, result}, run.id, facts)
+      case with_targets(work_item, run, result, facts) do
+        {:ok, run_id, result, facts} ->
+          {_work_item, _run} =
+            apply_event(work_item, version, stage, {:run, result}, run_id, facts)
 
-      lock!(work_item.id)
+          lock!(work_item.id)
+
+        :wait ->
+          work_item
+      end
     else
       _other -> work_item
     end
@@ -3342,7 +3424,7 @@ defmodule Apiary.Stages do
   # process closes it, which the answer order reads, and the process's row with `chain`,
   # the starts in a row up to it; its run starts once `run` ends
   # (`Apiary.Facts.Starter.run_ended/1`), or joins a run of that process
-  # (`queue_fact_run/3`). Where that passes the file's `chain_limit`, 5 where it has none,
+  # (`queue_fact_run/3`), in the target of `run`. Where that passes the file's `chain_limit`, 5 where it has none,
   # it asks a person instead: the question, nil for none. Where the work item is in a live
   # row of it, it moves that row to the stage that `then` names (`then_move!/5`): the one
   # move across processes, such as the taken-in process back to Build.
@@ -3354,7 +3436,7 @@ defmodule Apiary.Stages do
       target = Enum.find(entries, &(&1["id"] == id))
 
       row = live_row(work_item, id)
-      joins? = target != nil and process_live_run(work_item, id) != nil
+      joins? = target != nil and process_live_run(work_item, id, run.target_id) != nil
 
       cond do
         is_nil(target) and is_nil(row) ->
@@ -3401,7 +3483,7 @@ defmodule Apiary.Stages do
     with nil <- run.named_change_request_id,
          %{} = stage <- Processes.stage(version, stage_id) do
       moved = at_row(lock!(work_item.id), row)
-      :ok = returned!(run.id, stage_id, version, nil, nil)
+      :ok = returned!([run.id], stage_id, version, nil, nil)
       :ok = runner_move!(moved, version, moved.stage_id, stage_id)
       {_work_item, _run} = enter_locked(moved, version, stage)
     end
@@ -4133,7 +4215,7 @@ defmodule Apiary.Stages do
   defp session_answer(work_item, run, session, entry, red) do
     workspace = Repo.get!(Workspace, work_item.workspace_id)
 
-    target = WorkItem.target(work_item)
+    target = Apiary.Runs.Target.dispatched(run.id)
 
     stored = %{
       "next" => "session",
@@ -4156,6 +4238,7 @@ defmodule Apiary.Stages do
            %{
              domain: Apiary.Lingo.Domain.name(workspace),
              target: target,
+             destinations: Apiary.Targets.destinations(workspace.id),
              track: input_track(run, work_item)
            },
            max(session_answer_limit() - rest, 1)
@@ -4505,7 +4588,7 @@ defmodule Apiary.Stages do
   # (`Apiary.Stacks.recorded_access/3`).
   defp harness_levels(%DispatchRun{id: id, workflow: own} = run, stage, walk) do
     workspace = Repo.get!(Workspace, run.workspace_id)
-    target = WorkItem.target(Repo.get!(WorkItem, run.work_item_id))
+    target = Apiary.Runs.Target.dispatched(id)
 
     table =
       Repo.one(
@@ -4654,9 +4737,11 @@ defmodule Apiary.Stages do
   # item, which Take in again and Take in here bring back, or of a new one with no
   # artifacts. `{:run, workflow}`, or `:none` where
   # the stage waits, as for a required input with no version. Without it, a run of the
-  # workflow the run's walk reads (`Apiary.Stacks.workflow_for/2`), at the ticket's
-  # target: the one row with a workflow at the workspace and that target, else the first
-  # workflow of the current version, nil for none.
+  # workflow the run's walk reads (`Apiary.Stacks.workflow_for/2`), at the first target of
+  # the ticket's work item (`WorkItemTarget.targets/1`), which a take in again keeps and a
+  # take in sets none of: the one
+  # row with a workflow at the workspace and that target, else the first workflow of the
+  # current version, nil for none.
   @doc false
   @spec take_in_starts(Workspace.t(), String.t()) :: {:run, String.t() | nil} | :none
   def take_in_starts(%Workspace{} = workspace, item_id) when is_binary(item_id) do
@@ -4673,40 +4758,13 @@ defmodule Apiary.Stages do
           :none
       end
     else
-      {:run, Apiary.Stacks.workflow_for(workspace, ticket_target(workspace, item_id))}
+      target = workspace |> taken_in(item_id) |> WorkItemTarget.targets() |> List.first()
+      {:run, Apiary.Stacks.workflow_for(workspace, target)}
     end
   end
 
   defp without_stage({:run, workflow, _stage}), do: {:run, workflow}
   defp without_stage(:none), do: :none
-
-  # The target that a take in of the ticket `item_id` sets on its work item, as
-  # `Apiary.WorkItems.Moves` reads it: the ticket's, else its collection's; nil for none.
-  # It reads only the adapter and the ref, which is all a target's row is found by
-  # (`Apiary.Stacks.workflow_for/2`), and writes no target row.
-  defp ticket_target(%Workspace{organisation_id: organisation_id}, item_id) do
-    Repo.one(
-      from i in Apiary.Sources.Item,
-        join: c in Apiary.Adapters.Collection,
-        on: c.id == i.collection_id and c.organisation_id == i.organisation_id,
-        where: i.public_id == ^item_id and i.organisation_id == ^organisation_id,
-        select: %{
-          adapter_id: c.adapter_id,
-          item_ref: i.target_collection_external_ref,
-          collection_ref: c.target_collection_external_ref
-        }
-    )
-    |> case do
-      %{adapter_id: adapter_id, item_ref: ref} when is_binary(ref) ->
-        %{adapter_id: adapter_id, collection_external_ref: ref}
-
-      %{adapter_id: adapter_id, collection_ref: ref} when is_binary(ref) ->
-        %{adapter_id: adapter_id, collection_external_ref: ref}
-
-      _none ->
-        nil
-    end
-  end
 
   # The work item of the ticket `item_id` in the organisation of `workspace`, in any of
   # its workspaces and states; for a ticket with none, a work item whose id no row has, so
@@ -5135,23 +5193,24 @@ defmodule Apiary.Stages do
   end
 
   # The run that holds Approve at the gate of the work item: the run, of any work item,
-  # that holds the work item's draft, its work place (`Apiary.Dispatches.WritePlace`),
-  # else its newest run that has not ended and writes that place, but for one that a red
-  # base, or a start of the process that starts on a conflict, holds in the queue
-  # (`WritePlace.conflict_held?/2`): that start may wait for this gate. A work item with no work place has no draft there: its run
+  # that holds the work item's draft, one of its work places, one in each target
+  # (`Apiary.Dispatches.WritePlace.work_places/1`), else its newest run that has not ended
+  # and writes one of them, but for one that a red base, or a start of the process that
+  # starts on a conflict, holds in the queue (`WritePlace.conflict_held?/2`): that start
+  # may wait for this gate. A work item with no work place has no draft there: its run
   # that has not ended holds Approve (`gate_run/1`). Nil for none.
   defp approve_run(work_item) do
-    case WritePlace.work_place(work_item) do
-      nil ->
+    case WritePlace.work_places(work_item) do
+      [] ->
         gate_run(work_item)
 
-      place ->
-        WritePlace.holder(work_item.organisation_id, [place], nil) ||
-          draft_writer(work_item, place)
+      places ->
+        WritePlace.holder(work_item.organisation_id, places, nil) ||
+          draft_writer(work_item, places)
     end
   end
 
-  defp draft_writer(work_item, place) do
+  defp draft_writer(work_item, places) do
     from(r in DispatchRun,
       where: r.work_item_id == ^work_item.id and r.state != :ended,
       order_by: [desc: r.take_in, desc: r.attempt]
@@ -5159,7 +5218,7 @@ defmodule Apiary.Stages do
     |> Repo.all()
     |> Enum.find(fn run ->
       (run.state != :waiting or not (Base.held?(run) or WritePlace.conflict_held?(run))) and
-        place in WritePlace.of_run(run)
+        writes_any?(run, places)
     end)
   end
 
@@ -5168,14 +5227,16 @@ defmodule Apiary.Stages do
   # that a start of the process that starts on a conflict holds, which may wait for this
   # gate (`WritePlace.conflict_held?/2`).
   defp draft_held(work_item) do
-    place = WritePlace.work_place(work_item)
+    places = WritePlace.work_places(work_item)
 
     work_item
     |> active_runs()
-    |> Enum.reject(&(place && place not in WritePlace.of_run(&1)))
+    |> Enum.reject(&(places != [] and not writes_any?(&1, places)))
     |> Enum.reject(&(&1.state == :waiting and WritePlace.conflict_held?(&1)))
     |> end_held()
   end
+
+  defp writes_any?(run, places), do: Enum.any?(WritePlace.of_run(run), &(&1 in places))
 
   # The run that holds the gate of the work item: its newest run that has not ended, but
   # for one that a red base holds in the queue (`Apiary.Facts.Base`); nil for none.
@@ -5372,8 +5433,6 @@ defmodule Apiary.Stages do
   # `{:error, :store_unavailable}`, and nothing is written; so is a questions file that
   # cannot be read, as its change records say which versions count (`links_read/1`). It
   # is refused while the stage owns an open blocking finding (`Apiary.Findings.gate/2`).
-  # It accepts the stage's open findings that need approval as the member
-  # (`Apiary.Findings.accept_approval/3`).
   defp approve_locked(scope, work_item, version, stage, note, audit?, track) do
     artifacts = Artifacts.list(work_item)
     approvals = approvals_by_version(work_item)
@@ -5384,7 +5443,6 @@ defmodule Apiary.Stages do
 
     with :ok <- links_read(artifacts),
          :ok <- Findings.gate(work_item, stage),
-         :ok <- Findings.accept_approval(work_item, stage["id"], scope.user.id),
          {:ok, _decision} <-
            decide(scope, work_item, version, stage, :approve, covered, nil, note, track: track),
          {:ok, _entry} <-
@@ -5585,7 +5643,12 @@ defmodule Apiary.Stages do
   def named_wait(%WorkItem{} = work_item, change_request_id) do
     waits_for =
       if v2?(work_item),
-        do: process_wait(work_item, named_entry(work_item, change_request_id)),
+        do:
+          process_wait(
+            work_item,
+            named_entry(work_item, change_request_id),
+            change_request_target(work_item, change_request_id)
+          ),
         else: active_run(work_item)
 
     case {named_join(work_item, change_request_id), waits_for, placed(work_item)} do
@@ -5606,14 +5669,14 @@ defmodule Apiary.Stages do
     end
   end
 
-  # What a start of the process `entry_id` of a `qory.process/v2` file waits for
-  # (`named_wait/2`): its run that goes on (`process_live_run/2`), else the run of its row
-  # that goes on, else `{:process, name}` for its row, which waits for a person or is at
-  # its gate; nil for none.
-  defp process_wait(_work_item, nil), do: nil
+  # What a start of the process `entry_id` of a `qory.process/v2` file in the target
+  # `target_id` waits for (`named_wait/2`): its run that goes on (`process_live_run/3`),
+  # else the run of its row that goes on, else `{:process, name}` for its row, which waits
+  # for a person or is at its gate; nil for none.
+  defp process_wait(_work_item, nil, _target_id), do: nil
 
-  defp process_wait(work_item, entry_id) do
-    with nil <- process_live_run(work_item, entry_id),
+  defp process_wait(work_item, entry_id, target_id) do
+    with nil <- process_live_run(work_item, entry_id, target_id),
          %WorkItemProcess{} <- live_row(work_item, entry_id) do
       row_live_run(work_item, entry_id) || {:process, process_title(work_item, entry_id)}
     end
@@ -5643,13 +5706,15 @@ defmodule Apiary.Stages do
   end
 
   # The run of the start of the process that a Start a run on a comment of the change
-  # request `change_request_id` runs (`named_entry/2`), of a `qory.process/v2` file, that
-  # names that change request and goes on (`process_live_run/2`): the start joins it. Nil
-  # for none.
+  # request `change_request_id` runs (`named_entry/2`), of a `qory.process/v2` file, in the
+  # change request's target (`change_request_target/2`), that names that change request
+  # and goes on (`process_live_run/3`): the start joins it. Nil for none.
   defp named_join(work_item, change_request_id) do
+    target_id = change_request_target(work_item, change_request_id)
+
     with id when is_binary(id) <- named_entry(work_item, change_request_id),
          %DispatchRun{named_change_request_id: ^change_request_id} = run <-
-           process_live_run(work_item, id),
+           process_live_run(work_item, id, target_id),
          true <- process_run?(run) do
       run
     else
@@ -6125,10 +6190,11 @@ defmodule Apiary.Stages do
   end
 
   # resolve_escalation/5 acts on the work item's open escalation: accept it as it is, run
-  # another round with the person's note, move the work item back to an earlier stage,
-  # or switch it to another track of the gate that recorded its track (`{:switch, track}`,
-  # `switch_tracks/1`). A close is the work item's (`close_escalation/2`). A work item that is offered a switch (`switch_tracks/1`
-  # is not empty) is offered no accept: it is refused with `:invalid`.
+  # another round with the person's note, move the work item back to an earlier stage or
+  # to the escalated stage's first entry (`back_target/5`), or switch it to another track
+  # of the gate that recorded its track (`{:switch, track}`, `switch_tracks/1`). A close is
+  # the work item's (`close_escalation/2`). A work item that is offered a switch
+  # (`switch_tracks/1` is not empty) is offered no accept: it is refused with `:invalid`.
   # A switch to a track that skips a stage the work item already entered in its take in is
   # refused with `{:track_skips_entered, track_name, stage_name}`.
   # An accept that would take the stage to its gate returns `{:error, :invalid}` too while
@@ -6440,21 +6506,29 @@ defmodule Apiary.Stages do
   # outside the organisation wrote decides it. Its entry is `named_entry/2`'s. Inside the
   # run, the change request's open records are the run's facts (`Apiary.Facts.Reader`), a
   # red base of its collection holds the run (`Apiary.Facts.Base`), and no result of the
-  # run moves the work item. Inside the caller's transaction. Refused:
+  # run moves the work item. The run runs in the target `target:`, the place of the event
+  # that started it, where given and not nil; else in the target of the change request
+  # `named:` (`change_request_target/2`); else in the work item's first target
+  # (`first_target/1`). Inside the caller's transaction. Refused:
   #
   #   * `:not_live`, `:not_placed` - the work item ended, or is in no stage;
   #   * `:run_active` - a run of it has not ended, or its stage still acts on one's end;
-  #     for a process of a `qory.process/v2` file, a run of the start of that process has
-  #     not ended, and the start joins it (`process_live_run/2`): the run reads it at its
-  #     next session, or its end starts a run for it (`Apiary.Facts.Starter`). A run of
-  #     another process waits for no run: runs that write one place go one after another
+  #     for a process of a `qory.process/v2` file, a run of the start of that process in
+  #     that target has not ended, and the start joins it (`process_live_run/3`): the run
+  #     reads it at its next session, or its end starts a run for it
+  #     (`Apiary.Facts.Starter`). A run of another process, or in another target, waits
+  #     for no run: runs that write one place go one after another
   #     (`Apiary.Dispatches.WritePlace.take/1`);
   #   * `:waits_for_person` - it waits for a person's answer (`waits_for_person?/1`);
   #   * `:row_active` - of a `qory.process/v2` file, the process's row is past its start:
   #     the start joins that row (`not_running/2`);
   #   * `:no_entry` - no such process in force can run (`list_run_entry/2`).
   @doc false
-  @spec queue_fact_run(WorkItem.t(), String.t(), named: Ecto.UUID.t(), cause: cause) ::
+  @spec queue_fact_run(WorkItem.t(), String.t(),
+          named: Ecto.UUID.t(),
+          cause: cause,
+          target: Ecto.UUID.t() | nil
+        ) ::
           {:ok, DispatchRun.t()}
           | {:error,
              :not_live | :not_placed | :run_active | :row_active | :waits_for_person | :no_entry}
@@ -6465,9 +6539,11 @@ defmodule Apiary.Stages do
     with :ok <- live(work_item),
          {:ok, version, stage} <- placed(work_item) do
       v2? = Processes.start_entries(version) != nil
+      target_id = fact_target(work_item, opts)
+      opts = Keyword.put(opts, :target, target_id)
 
       cond do
-        v2? and process_live_run(work_item, entry_id) != nil ->
+        v2? and process_live_run(work_item, entry_id, target_id) != nil ->
           {:error, :run_active}
 
         v2? and not_running([%{"start" => true, "id" => entry_id}], work_item) == [] ->
@@ -6491,16 +6567,59 @@ defmodule Apiary.Stages do
     end
   end
 
-  # process_live_run/2 is the run of the start of the process `entry_id`, of a
-  # `qory.process/v2` file, on the work item, that has not ended and that no member
-  # cancelled (`process_run?/1`): a start of that process joins it. Nil for none.
+  # The target that a run of `queue_fact_run/3` runs in, by its `opts` (`queue_fact_run/3`).
+  defp fact_target(work_item, opts) do
+    cond do
+      opts[:target] -> opts[:target]
+      opts[:named] -> change_request_target(work_item, opts[:named])
+      true -> first_target(work_item)
+    end
+  end
+
+  # The work item's first target (`WorkItemTarget.run_targets/1`), where a run that no
+  # event and no change request started runs.
+  defp first_target(work_item), do: hd(WorkItemTarget.run_targets(work_item))
+
+  # change_request_target/2 is the id of the target that a run started by the change
+  # request `change_request_id` runs in: the target of its live collection that the work
+  # item's workspace has (`Apiary.Adapters.Collection.target/1`), else the work item's
+  # first target.
   @doc false
-  @spec process_live_run(WorkItem.t(), String.t()) :: DispatchRun.t() | nil
-  def process_live_run(%WorkItem{id: id, take_in: take_in}, entry_id) do
+  @spec change_request_target(WorkItem.t(), Ecto.UUID.t()) :: Ecto.UUID.t() | nil
+  def change_request_target(%WorkItem{} = work_item, change_request_id) do
+    collection =
+      Repo.one(
+        from c in Apiary.ChangeRequests.ChangeRequest,
+          join: s in Apiary.Adapters.Collection,
+          on:
+            s.organisation_id == c.organisation_id and s.adapter_id == c.adapter_id and
+              s.external_ref == c.collection and is_nil(s.ended_at),
+          where: c.id == ^change_request_id and s.workspace_id == ^work_item.workspace_id,
+          select: s
+      )
+
+    case collection && Apiary.Adapters.Collection.target(collection) do
+      nil ->
+        first_target(work_item)
+
+      target ->
+        Apiary.Runs.Target.id_of(work_item.organisation_id, work_item.workspace_id, target)
+    end
+  end
+
+  # process_live_run/3 is the run of the start of the process `entry_id`, of a
+  # `qory.process/v2` file, on the work item, in the target `target_id`, that has not
+  # ended and that no member cancelled (`process_run?/1`): a start of that process in that
+  # target joins it. Nil for none.
+  @doc false
+  @spec process_live_run(WorkItem.t(), String.t(), Ecto.UUID.t() | nil) ::
+          DispatchRun.t() | nil
+  def process_live_run(%WorkItem{id: id, take_in: take_in}, entry_id, target_id) do
     from(r in DispatchRun,
       where: r.work_item_id == ^id and r.take_in == ^take_in,
       where: r.list_entry_id == ^entry_id and is_nil(r.work_item_process_id),
       where: r.state != :ended,
+      where: ^in_target(target_id),
       order_by: [desc: r.attempt]
     )
     |> Repo.all()
@@ -6568,26 +6687,31 @@ defmodule Apiary.Stages do
 
   # A run of the process `entry`, queued at the stage
   # `stage_id`, nil for a start run (`start_run/3`), with the change request `named:` that
-  # a member named for it, and what started its process, `cause:` (`t:cause/0`), none for
-  # either where left out.
+  # a member named for it, what started its process, `cause:` (`t:cause/0`), and the
+  # target it runs in, `target:`, none for either where left out: then it runs in the
+  # work item's first target.
   defp queue_entry!(work_item, version, stage_id, entry, opts \\ []) do
     {trigger, started_by} = opts[:cause] || {nil, nil}
 
+    stage = %{
+      process_version_id: version.id,
+      stage_id: stage_id,
+      round: max(work_item.stage_round || 1, 1),
+      list_entry_id: entry["id"],
+      named_change_request_id: opts[:named],
+      trigger: trigger,
+      started_by: started_by,
+      workflow: entry["workflow"],
+      machine_type: MachineTypes.run_key(entry["machine"], version.document["machine"])
+    }
+
+    stage =
+      if Keyword.has_key?(opts, :target),
+        do: Map.put(stage, :target_id, opts[:target]),
+        else: stage
+
     {:ok, run} =
-      Dispatches.queue_stage(work_item.id, work_item.take_in, %{
-        rounds_left: 0,
-        stage: %{
-          process_version_id: version.id,
-          stage_id: stage_id,
-          round: max(work_item.stage_round || 1, 1),
-          list_entry_id: entry["id"],
-          named_change_request_id: opts[:named],
-          trigger: trigger,
-          started_by: started_by,
-          workflow: entry["workflow"],
-          machine_type: MachineTypes.run_key(entry["machine"], version.document["machine"])
-        }
-      })
+      Dispatches.queue_stage(work_item.id, work_item.take_in, %{rounds_left: 0, stage: stage})
 
     run
   end
@@ -6868,15 +6992,13 @@ defmodule Apiary.Stages do
   defp back_on_switch(_work_item, _version, _stage, _target), do: :ok
 
   # A move forward passes the stage, so it is refused while the stage owns an open blocking
-  # finding, or one that needs approval: a move skips the gate card, so no member sees it.
-  # It is refused too while a run of the work item holds the gate it would pass
+  # finding. It is refused too while a run of the work item holds the gate it would pass
   # (`no_gate_run/1`).
   # A move back is not refused.
   defp moved_forward(work_item, version, stage, target) do
     if forward?(version, stage, target) do
       with :ok <- if(work_item.stage_state == :at_gate, do: no_gate_run(work_item), else: :ok),
-           :ok <- Findings.gate(work_item, stage),
-           do: Findings.approval_refusal(work_item, stage)
+           do: Findings.gate(work_item, stage)
     else
       :ok
     end
@@ -6917,8 +7039,8 @@ defmodule Apiary.Stages do
   #   * `:accept`, `:another_round` - the open escalation resolved so
   #     (`resolve_escalation/5`);
   #   * `{:move, stage_id}` - that stage of the version entered (`move/5`);
-  #   * `{:move_back, stage_id}` - that earlier stage entered by the Move back of the open
-  #     escalation (`resolve_escalation/5`);
+  #   * `{:move_back, stage_id}` - that earlier stage, or the escalated stage at its first
+  #     entry, entered by the Move back of the open escalation (`resolve_escalation/5`);
   #   * `{:switch, track}` - the stage after the gate that recorded the work item's
   #     track entered on `track` (`resolve_escalation/5`);
   #   * `:found` - a stage that waits for a workflow, once the harness lists it
@@ -7171,8 +7293,8 @@ defmodule Apiary.Stages do
   # The Move back and a switch resolve the open escalation (`escalation_checks/4`).
   defp moved_starts(work_item, version, stage, {:move_back, stage_id} = act, read)
        when is_binary(stage_id) do
-    with {:ok, _escalation} <- escalation_checks(work_item, version, stage, act),
-         {:ok, target} <- earlier(version, stage, stage_id) do
+    with {:ok, escalation} <- escalation_checks(work_item, version, stage, act),
+         {:ok, target} <- back_target(work_item, version, stage, escalation, stage_id) do
       moved_in(work_item, version, target, withdrawn_by(read, stage_id))
     else
       _refused -> :none
@@ -7246,7 +7368,6 @@ defmodule Apiary.Stages do
     do:
       Map.merge(facts, %{
         open_blocking: [],
-        open_approval: [],
         open_findings: [],
         limit_findings: []
       })
@@ -7413,19 +7534,23 @@ defmodule Apiary.Stages do
   # in a loop of its stage: `rounds` is that loop's limit, or, past the last loop, the
   # limit of the loop it left, which a later entry's runs do not count by.
   # `escalation` is the open escalation, also while the stage waits for answers, with its
-  # `points` (`shown_points/5`) and `paused`, true for a `run_stopped` whose run stopped on
-  # a fault in Qory (`Apiary.Stages.StopCause.paused?/1`); `gaps` is why a stage waits for
+  # `points` (`shown_points/5`), a run's stop with the action of the scope's person in
+  # place of its fix (`with_reader_action/5`), and `paused`, true for a `run_stopped`
+  # whose run stopped on a fault in Qory (`Apiary.Stages.StopCause.paused?/1`); `gaps`
+  # is why a stage waits for
   # a workflow, else the failed checks that started its round, nil with an escalation.
   # `version_id` is the process version to read the stage in, a run's, where it has the
-  # stage; else the workspace's current one.
+  # stage; else the workspace's current one. `target` is the target of the run that reads
+  # it, nil for none: of a delivered type, it reads only that target's versions
+  # (`of_target/3`).
   @doc false
-  @spec status(WorkItem.t(), Scope.t() | nil, Ecto.UUID.t() | nil) :: map | nil
-  def status(%WorkItem{} = work_item, scope \\ nil, version_id \\ nil) do
+  @spec status(WorkItem.t(), Scope.t() | nil, Ecto.UUID.t() | nil, map | nil) :: map | nil
+  def status(%WorkItem{} = work_item, scope \\ nil, version_id \\ nil, target \\ nil) do
     work_item = at_row(Repo.get(WorkItem, work_item.id))
 
     with %WorkItem{} <- work_item,
          {found, version, stage} <- place(work_item, version_id) do
-      artifacts = Artifacts.list(work_item)
+      artifacts = work_item |> Artifacts.list() |> of_target(version, target)
       escalation = open_escalation(work_item) || placed_escalation(work_item, version, stage)
       # Read once: the shown state, the inputs and the condition inputs that count use them.
       approvals = approvals_by_version(work_item)
@@ -7466,7 +7591,7 @@ defmodule Apiary.Stages do
             conditions: facts
           ),
         inputs: inputs(work_item, version, stage, artifacts, facts, approvals),
-        escalation: escalation_map(escalation, work_item, stage, outputs, artifacts),
+        escalation: escalation_map(escalation, work_item, stage, outputs, artifacts, scope),
         waiting_workflow: waiting_workflow(work_item, stage, facts),
         gate: %{
           kind: get_in(stage, ["gate", "kind"]) || "person",
@@ -7474,9 +7599,8 @@ defmodule Apiary.Stages do
           approvable?:
             state == :at_gate and Approvers.listed?(scope, acted || stage) and missing == [],
           approvals: approvals(work_item, stage, artifacts),
-          # The open findings that Approve accepts (`Apiary.Findings.open_approval/2`).
-          approval:
-            if(state == :at_gate, do: Findings.open_approval(work_item, stage["id"]), else: [])
+          # The findings left unfixed (`Apiary.Findings.unfixed/2`).
+          unfixed: if(state == :at_gate, do: Findings.unfixed(work_item, [stage["id"]]), else: [])
         }
       }
     else
@@ -7521,15 +7645,15 @@ defmodule Apiary.Stages do
   # has `from`, and the entries `status/1` and the stage's checks read are the unmarked ones.
   # A questions file that cannot be read raises `Apiary.Stages.QuestionsUnreadable`
   # (`links_read!/1`), so a run never reads the version before a change as its input.
-  # `version_id` is as `status/3` has it.
+  # `version_id` and `target` are as `status/4` has them.
   @doc false
-  @spec inputs(WorkItem.t(), Ecto.UUID.t() | nil) :: [map]
-  def inputs(%WorkItem{} = work_item, version_id \\ nil) do
+  @spec inputs(WorkItem.t(), Ecto.UUID.t() | nil, map | nil) :: [map]
+  def inputs(%WorkItem{} = work_item, version_id \\ nil, target \\ nil) do
     work_item = at_row(Repo.get!(WorkItem, work_item.id))
 
     case place(work_item, version_id) do
       {:ok, version, stage} ->
-        artifacts = work_item |> Artifacts.list() |> links_read!()
+        artifacts = work_item |> Artifacts.list() |> of_target(version, target) |> links_read!()
         approvals = approvals_by_version(work_item)
         facts = condition_facts(work_item, version, stage, artifacts, false, approvals)
         read = inputs(work_item, version, stage, artifacts, facts, approvals)
@@ -8195,14 +8319,12 @@ defmodule Apiary.Stages do
   end
 
   # The verdict a version of `verdict` stores: `:passed`, `:failed` for changes-requested,
-  # or `:escalate`; nil for none, and for a file the store cannot read. A page shows
-  # escalate as `:failed` (`shown_verdict/3`).
+  # or `:escalate`, also for a kind `verdict/1` reads as escalate; nil for none, and for a
+  # file the store cannot read. A page shows escalate as `:failed` (`shown_verdict/3`).
   defp stored_verdict(version) do
-    case (Artifacts.read_json(version) || %{})["verdict"] do
-      "passed" -> :passed
-      "changes-requested" -> :failed
-      "escalate" -> :escalate
-      _none -> nil
+    case verdict((Artifacts.read_json(version) || %{})["verdict"]) do
+      :changes_requested -> :failed
+      verdict -> verdict
     end
   end
 
@@ -8965,11 +9087,67 @@ defmodule Apiary.Stages do
 
   # `more` is facts of the run that ended, beside the stage's (`facts/3`). `by` is the
   # member who accepted an escalation, for the approval at a gate `none`; nil for none.
+  # `:returned_runs` in `more` are the runs of other targets that return with `run_id`
+  # (`with_targets/4`).
   defp apply_event(work_item, version, stage, event, run_id \\ nil, more \\ %{}, by \\ nil) do
+    {returned, more} = Map.pop(more, :returned_runs, [])
     facts = Map.merge(facts(work_item, version, stage), more)
     delete_first_attempt_skips(work_item, stage, event, facts)
     outcome = step(work_item, stage, event, facts)
-    apply_outcome(work_item, version, stage, outcome, run_id, by)
+
+    asked =
+      if event == :answered and not Runner.feedback_entry?(stage, event, facts),
+        do: asked_place(work_item, stage)
+
+    apply_outcome(
+      work_item,
+      version,
+      stage,
+      Map.merge(outcome, %{returned_runs: returned, asked: asked}),
+      run_id,
+      by
+    )
+  end
+
+  # The place `{entry, loop_entry}` of the stage of `work_item`, which waits for answers,
+  # with the targets whose newest run there asked or reopened a question
+  # (`Apiary.Explore.Questions.asking_runs/1`): the answers run that place again in those
+  # targets alone (`queue!/5`). Nil where no run there asked one.
+  defp asked_place(%WorkItem{stage_entry: entry, loop_entry: loop_entry} = work_item, stage)
+       when is_integer(entry) do
+    with {:ok, {_version, document}} <- Apiary.Explore.Questions.current(work_item),
+         numbers = document |> Apiary.Explore.Questions.asking_runs() |> MapSet.to_list(),
+         newest = newest_at(work_item, stage, entry, loop_entry),
+         asked =
+           Repo.all(
+             from r in Run,
+               where: r.dispatch_run_id in ^Map.keys(newest) and r.number in ^numbers,
+               select: r.dispatch_run_id
+           ),
+         asked = newest |> Map.take(asked) |> Map.values(),
+         [_ | _] = targets <- Enum.filter(WorkItemTarget.run_targets(work_item), &(&1 in asked)) do
+      {{entry, loop_entry}, targets}
+    else
+      _none -> nil
+    end
+  end
+
+  defp asked_place(_work_item, _stage), do: nil
+
+  # The newest run of each target of the taken-in row at the place `entry`, `loop_entry`
+  # of `stage` in the take in, `%{run id => target id}`.
+  defp newest_at(work_item, stage, entry, loop_entry) do
+    from(d in DispatchRun,
+      where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
+      where: is_nil(d.work_item_process_id) and d.stage_id == ^stage["id"],
+      where: d.stage_entry == ^entry,
+      where: fragment("? IS NOT DISTINCT FROM ?", d.loop_entry, type(^loop_entry, :integer)),
+      distinct: d.target_id,
+      order_by: [asc: d.target_id, desc: d.attempt],
+      select: {d.id, d.target_id}
+    )
+    |> Repo.all()
+    |> Map.new()
   end
 
   # `mode` `:session`, for a step on a session of a shared run (`next_session/2`): a
@@ -8984,7 +9162,7 @@ defmodule Apiary.Stages do
         {work_item, {:session, spec}}
 
       {:queue, spec}, {work_item, _run} ->
-        {:ok, run} = queue!(work_item, version, stage, spec)
+        {:ok, run} = queue!(work_item, version, stage, spec, Map.get(outcome, :asked))
         {work_item, run}
 
       {:skip, spec}, {work_item, run} ->
@@ -9030,7 +9208,8 @@ defmodule Apiary.Stages do
         {work_item, run}
 
       {:return, stage_id}, {work_item, _run} ->
-        returned!(run_id, stage_id, version, stage, position)
+        returned = [run_id | Map.get(outcome, :returned_runs, [])]
+        returned!(returned, stage_id, version, stage, position)
         :ok = runner_move!(work_item, version, stage["id"], stage_id)
         enter_locked(work_item, version, Processes.stage(version, stage_id))
 
@@ -9087,19 +9266,25 @@ defmodule Apiary.Stages do
   # entry, which is not the run's `stage_entry`. A return from a loop's body keeps the
   # loop's position; the body's entry is read from the run (`returned_places/1`). A
   # person's Request changes has no run, and counts none. A `:list` session has no
-  # `position`, nil, and counts for none.
-  defp returned!(nil, _stage_id, _version, _stage, _position), do: :ok
+  # `position`, nil, and counts for none. The runs of other targets that did not pass with
+  # it (`with_targets/4`) return with it, at the same time: one return
+  # (`stage_targets/3`).
+  defp returned!([nil | _others], _stage_id, _version, _stage, _position), do: :ok
 
-  defp returned!(run_id, stage_id, version, stage, position) do
-    run = Repo.get!(DispatchRun, run_id)
-    entry = position && entry_in_run(run, version, stage, position)
+  defp returned!(run_ids, stage_id, version, stage, position) do
+    now = DateTime.utc_now()
 
-    run
-    |> Ecto.Changeset.change(
-      if(entry, do: [returned_entry: entry], else: []) ++
-        [returned_to: stage_id, returned_at: DateTime.utc_now()]
-    )
-    |> Repo.update!()
+    for run_id <- run_ids do
+      run = Repo.get!(DispatchRun, run_id)
+      entry = position && entry_in_run(run, version, stage, position)
+
+      run
+      |> Ecto.Changeset.change(
+        if(entry, do: [returned_entry: entry], else: []) ++
+          [returned_to: stage_id, returned_at: now]
+      )
+      |> Repo.update!()
+    end
 
     :ok
   end
@@ -9781,7 +9966,9 @@ defmodule Apiary.Stages do
     # that cannot be read, as it refuses an unreadable verdict.
     if strict?, do: links_read!(artifacts)
 
-    findings = Findings.open(work_item, stage["id"])
+    blocking =
+      for %{severity: "blocking"} = finding <- Findings.open(work_item, stage["id"]),
+          do: finding
 
     conditions =
       Keyword.get_lazy(read, :conditions, fn ->
@@ -9807,13 +9994,17 @@ defmodule Apiary.Stages do
       test: work_item.test,
       earlier: Map.new(earlier_stages(version, stage), &{&1["id"], &1["name"]}),
       returns: returns(work_item, version, stage),
-      open_blocking: for(%{severity: "blocking", number: number} <- findings, do: number),
-      open_approval: for(%{severity: "needs-approval", number: number} <- findings, do: number),
-      open_findings: Findings.texts(findings),
-      limit_findings: Findings.texts(findings, true),
+      open_blocking: for(%{number: number} <- blocking, do: number),
+      open_findings: with_severity(blocking, Findings.texts(blocking)),
+      limit_findings: with_severity(blocking, Findings.texts(blocking, true)),
       shared_run: newest_run_shared?(work_item, stage)
     })
   end
+
+  # Each of `findings` as a stop lists it (`Apiary.Stages.Points.finding/0`): its severity
+  # and its text in `texts` (`Apiary.Findings.texts/2`), in their order.
+  defp with_severity(findings, texts),
+    do: for({f, text} <- Enum.zip(findings, texts), do: %{severity: f.severity, text: text})
 
   # Whether the newest run of `stage` in the work item's take in ran the stage's workflows
   # as sessions of one run (`shared_stage/1`): false for a stage without `shared_run:
@@ -9849,22 +10040,31 @@ defmodule Apiary.Stages do
   # entries of one loop count apart (`returned_places/1`). Only the returns after the
   # newest escalation of the stage
   # that a member resolved in the take in count (`answered_at/2`): after an answer, the
-  # entry has its full limit again.
+  # entry has its full limit again. Each target counts its runs' returns: the count is
+  # that of the target with the most.
   defp returns(work_item, version, stage) do
     with %{entry: entry, loop_entry: loop_entry} <- position(work_item, stage),
          true <- work_item.stage_id == stage["id"],
          %{"return" => %{}, "workflow" => workflow} <- placed_entry(stage, entry, loop_entry) do
-      from(d in DispatchRun,
-        where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
-        where: d.stage_id == ^stage["id"] and not is_nil(d.returned_entry),
-        select: {d.id, d.process_version_id, d.returned_entry, d.loop_entry}
-      )
-      |> after_answer(answered_at(work_item, stage))
-      |> Repo.all()
+      rows =
+        from(d in DispatchRun,
+          where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
+          where: d.stage_id == ^stage["id"] and not is_nil(d.returned_entry),
+          select: {{d.id, d.process_version_id, d.returned_entry, d.loop_entry}, d.target_id}
+        )
+        |> after_answer(answered_at(work_item, stage))
+        |> Repo.all()
+
+      rows
+      |> Enum.map(&elem(&1, 0))
       |> returned_places()
-      |> Enum.count(fn {version_id, at, loop_at} ->
+      |> Enum.zip(rows)
+      |> Enum.filter(fn {{version_id, at, loop_at}, _row} ->
         returned_from?(version_id, {at, loop_at}, version, stage, {entry, loop_entry}, workflow)
       end)
+      |> Enum.frequencies_by(fn {_place, {_run, target_id}} -> target_id end)
+      |> Map.values()
+      |> Enum.max(fn -> 0 end)
     else
       _other -> 0
     end
@@ -10035,41 +10235,179 @@ defmodule Apiary.Stages do
     work_item
   end
 
-  # A run's `of`: in a loop, the attempt plus the rounds left; outside a loop, the runs
-  # its entry may have in one round, as many as a take in of today's Explore
-  # (`@question_runs`), so a workflow may ask questions and run again with the answers.
-  defp queue!(work_item, version, stage, spec) do
-    rounds_left =
-      case Runner.rounds(stage, spec.entry) do
-        nil -> @question_runs - 1 - runs_of_entry(work_item, stage, spec)
-        rounds -> rounds - spec.round
+  # The runs of the entry of `spec`, one for each target the stage runs in now
+  # (`stage_targets/3`) for a stage after Explore of the taken-in row (`per_target?/2`),
+  # but for answers to questions, only in the targets whose run of the entry asked
+  # (`asked`, `asked_place/2`); else one, in the target of the row of another process
+  # (`row_target/1`) or in the work item's first target; the first run queued. A run's `of`: in a
+  # loop, the attempt plus the rounds left; outside a loop, the runs its entry may have in
+  # one round in its target, as many as a take in of today's Explore (`@question_runs`),
+  # so a workflow may ask questions and run again with the answers.
+  defp queue!(work_item, version, stage, spec, asked) do
+    per_target? = not side?(work_item) and per_target?(version, stage)
+
+    targets =
+      cond do
+        per_target? -> asked_targets(asked, spec) || stage_targets(work_item, version, stage)
+        side?(work_item) -> [row_target(work_item)]
+        true -> [first_target(work_item)]
       end
 
-    Dispatches.queue_stage(work_item.id, work_item.take_in, %{
-      rounds_left: rounds_left,
-      stage: %{
-        process_version_id: version.id,
-        stage_id: stage["id"],
-        round: spec.round,
-        stage_entry: spec.entry,
-        loop_entry: spec.loop_entry,
-        workflow: spec.workflow,
-        work_item_process_id: if(side?(work_item), do: work_item.process_row_id),
-        machine_type: MachineTypes.run_key(spec.machine_type, version.document["machine"])
-      }
-    })
+    runs =
+      for target_id <- targets do
+        rounds_left =
+          case Runner.rounds(stage, spec.entry) do
+            nil ->
+              @question_runs - 1 - runs_of_entry(work_item, stage, spec, per_target?, target_id)
+
+            rounds ->
+              rounds - spec.round
+          end
+
+        {:ok, run} =
+          Dispatches.queue_stage(work_item.id, work_item.take_in, %{
+            rounds_left: rounds_left,
+            stage: %{
+              process_version_id: version.id,
+              stage_id: stage["id"],
+              round: spec.round,
+              stage_entry: spec.entry,
+              loop_entry: spec.loop_entry,
+              workflow: spec.workflow,
+              work_item_process_id: if(side?(work_item), do: work_item.process_row_id),
+              machine_type: MachineTypes.run_key(spec.machine_type, version.document["machine"]),
+              target_id: target_id
+            }
+          })
+
+        run
+      end
+
+    {:ok, hd(runs)}
   end
 
-  # The runs queued before for the entry of `spec`, in its round, in the take in. A run
-  # that continues a paused run (`Apiary.Dispatches.requeue_for_pause/2`) is no new run.
-  defp runs_of_entry(work_item, stage, spec) do
+  defp asked_targets({{entry, loop_entry}, targets}, %{entry: entry, loop_entry: loop_entry}),
+    do: targets
+
+  defp asked_targets(_asked, _spec), do: nil
+
+  # The target of the runs of the row of another process that `work_item` carries: that of
+  # the run of the start that started the row (`start_run_id`), else of the newest run of
+  # the start of its process, which a `then` or a start that waited queued
+  # (`Apiary.Facts.Starter`); else the work item's first target.
+  defp row_target(work_item) do
+    row = Repo.get!(WorkItemProcess, work_item.process_row_id)
+
+    started =
+      if row.start_run_id do
+        Repo.get(DispatchRun, row.start_run_id)
+      else
+        Repo.one(
+          from r in DispatchRun,
+            where: r.work_item_id == ^work_item.id and r.take_in == ^work_item.take_in,
+            where: r.list_entry_id == ^row.process_id and is_nil(r.work_item_process_id),
+            order_by: [desc: r.attempt],
+            limit: 1
+        )
+      end
+
+    case started do
+      %DispatchRun{target_id: target_id} -> target_id
+      nil -> first_target(work_item)
+    end
+  end
+
+  # The runs queued before for the entry of `spec`, in its round, in the take in, and,
+  # with `per_target?`, in the target `target_id`. A run that continues a paused run
+  # (`Apiary.Dispatches.requeue_for_pause/2`) is no new run.
+  defp runs_of_entry(work_item, stage, spec, per_target?, target_id) do
     from(d in DispatchRun,
       where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
       where: d.stage_id == ^stage["id"] and d.workflow == ^spec.workflow,
       where: d.round == ^spec.round and is_nil(d.continues_id) and not is_nil(d.stage_entry)
     )
+    |> then(&if(per_target?, do: from(d in &1, where: ^in_target(target_id)), else: &1))
     |> Repo.all()
     |> Enum.count(&(entry_key(stage, &1) == {spec.entry, spec.loop_entry, spec.workflow}))
+  end
+
+  # The runs in the target `target_id`, those with no target for nil.
+  defp in_target(target_id),
+    do:
+      dynamic(
+        [d],
+        fragment("? IS NOT DISTINCT FROM ?", d.target_id, type(^target_id, :binary_id))
+      )
+
+  # per_target?/2 is whether the runs of `stage` of `version` run once for each target of
+  # the work item: a stage after Explore, the process's first stage.
+  defp per_target?(version, stage) do
+    case process_stages(version, stage) do
+      [%{"id" => first} | _rest] -> is_map(stage) and stage["id"] != first
+      [] -> false
+    end
+  end
+
+  # The targets that the runs of `stage` run in now, in the order of the work item's
+  # targets (`WorkItemTarget.run_targets/1`): each target, but after a return to an
+  # earlier stage that only some targets' runs asked for, only those targets, from the
+  # stage they returned to up to the stage they returned from. A target whose run passed
+  # keeps its version and runs nothing there. Once a run of another target is queued
+  # after the return, as when the work item passes the stage it returned from, each
+  # target runs again.
+  defp stage_targets(work_item, version, stage) do
+    all = WorkItemTarget.run_targets(work_item)
+
+    case returned_targets(work_item, version, stage) do
+      nil -> all
+      returned -> Enum.filter(all, &(&1 in returned)) |> then(&if(&1 == [], do: all, else: &1))
+    end
+  end
+
+  # The targets of the newest return of the take in, where it narrows the runs at
+  # `stage` (`stage_targets/3`); nil where it does not, and after a person's Request
+  # changes or move since that return (`moved_since?/2`).
+  defp returned_targets(work_item, version, stage) do
+    runs =
+      Repo.all(
+        from d in DispatchRun,
+          where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
+          where: is_nil(d.work_item_process_id) and not is_nil(d.stage_entry),
+          select: struct(d, [:target_id, :stage_id, :returned_to, :returned_at, :inserted_at])
+      )
+
+    index =
+      version
+      |> process_stages(stage)
+      |> Enum.with_index()
+      |> Map.new(&{elem(&1, 0)["id"], elem(&1, 1)})
+
+    with [_ | _] = returning <- Enum.filter(runs, & &1.returned_at),
+         at = Enum.max(Enum.map(returning, & &1.returned_at), DateTime),
+         [%{stage_id: from, returned_to: to} | _] = newest <-
+           Enum.filter(returning, &(DateTime.compare(&1.returned_at, at) == :eq)),
+         ids = Enum.map(newest, & &1.target_id),
+         [back, here, ahead] = [index[to], index[stage["id"]], index[from]],
+         true <- Enum.all?([back, here, ahead], &is_integer/1),
+         true <- back < ahead and back <= here and here <= ahead,
+         false <-
+           Enum.any?(runs, &(&1.target_id not in ids and DateTime.after?(&1.inserted_at, at))),
+         false <- moved_since?(work_item, at) do
+      ids
+    else
+      _none -> nil
+    end
+  end
+
+  # Whether a person asked for changes at a gate of the take in, or moved the work item,
+  # after `at`: every target runs again from there.
+  defp moved_since?(work_item, at) do
+    Repo.exists?(
+      from g in GateDecision,
+        where: g.work_item_id == ^work_item.id and g.take_in == ^work_item.take_in,
+        where: g.kind in [:request_changes, :move] and not g.automatic,
+        where: g.inserted_at > ^at
+    )
   end
 
   # The records of the entries a first attempt passed over (`Runner`), in the stage and the
@@ -10163,9 +10501,10 @@ defmodule Apiary.Stages do
 
   ## A run's end
 
-  # The run is the newest of the work item's take in, of its stage, while that stage runs.
-  # A run with no stage is one queued before the work item was placed (the migration that
-  # placed the open work items): it counts for the stage the work item is in. A start run
+  # The run is the newest of the work item's take in, of its stage, while that stage runs;
+  # a run of a stage after Explore, the newest in its target (`newest_run?/1`). A run with
+  # no stage is one queued before the work item was placed (the migration that placed the
+  # open work items): it counts for the stage the work item is in. A start run
   # (`start_run/3`) is no stage's.
   defp current_run?(work_item, run) do
     work_item.state == :exploring and work_item.stage_state == :running and
@@ -10176,7 +10515,9 @@ defmodule Apiary.Stages do
   # Whether `run` is the newest of its work item's take in, of its process row: the
   # taken-in row's runs have none (`dispatch_runs.work_item_process_id`). A run of
   # the start of a process (`process_run?/1`) is the newest of the runs of that start
-  # alone, and no run of the taken-in row.
+  # alone, and no run of the taken-in row. A run of a stage after Explore is the newest of
+  # the runs in its target (`target_run?/1`): each target's run of an entry runs beside
+  # the others.
   defp newest_run?(%DispatchRun{work_item_id: id, take_in: take_in} = run) do
     row =
       case run.work_item_process_id do
@@ -10184,11 +10525,14 @@ defmodule Apiary.Stages do
         row_id -> dynamic([r], r.work_item_process_id == ^row_id)
       end
 
+    target = if target_run?(run), do: in_target(run.target_id), else: dynamic(true)
+
     runs =
       Repo.all(
         from r in DispatchRun,
           where: r.work_item_id == ^id and r.take_in == ^take_in,
           where: ^row,
+          where: ^target,
           select:
             struct(r, [
               :attempt,
@@ -10207,6 +10551,21 @@ defmodule Apiary.Stages do
 
     run.attempt == runs |> Enum.filter(same) |> Enum.map(& &1.attempt) |> Enum.max(fn -> nil end)
   end
+
+  # target_run?/1 is whether `run` is a run of a stage after Explore of the taken-in row:
+  # its entry has one run in each target (`queue!/4`).
+  defp target_run?(%DispatchRun{
+         stage_id: stage_id,
+         process_version_id: version_id,
+         work_item_process_id: nil,
+         list_entry_id: nil
+       })
+       when is_binary(stage_id) and is_binary(version_id) do
+    version = Processes.get_version!(version_id)
+    per_target?(version, Processes.stage(version, stage_id))
+  end
+
+  defp target_run?(%DispatchRun{}), do: false
 
   # place_order/1 is what decides between runs that write one place
   # (`Apiary.Dispatches.WritePlace.take/1`) in the workspace `workspace_id` with a current
@@ -10871,8 +11230,9 @@ defmodule Apiary.Stages do
   # reported_verdict/1 is the newest version of the `verdict` named `main` that `run`
   # pushed, where `run` ended by its exit, as the stage runner reads it, which counts none
   # that a `:list` session pushed:
-  # `{:verdict, verdict, points}`, with a nil verdict for a value other than `passed`,
-  # `changes-requested` or `escalate`, or for a file that is not a JSON object;
+  # `{:verdict, verdict, points}`, where a kind that a later format adds reads as
+  # `escalate`, with a nil verdict for a kind that is missing or not text, or for a file
+  # that is not a JSON object;
   # `{:error, :store_unavailable}` when the store cannot read its file; nil where the run
   # pushed none, ended another way, or a member cancelled it (`Apiary.Runs.Cancel`),
   # whose verdict does not count. `Apiary.Explore.Outcome` reads it for Explore's
@@ -10885,6 +11245,70 @@ defmodule Apiary.Stages do
   end
 
   def reported_verdict(%DispatchRun{}), do: nil
+
+  # escalated_at_exit?/1 is whether the registered run `run`, as the projection folds its
+  # exit, ends with the verdict `escalate`: the newest verdict of its run of the queue,
+  # posted with that kind (`posted_escalate/1`), before that run of the queue has ended or
+  # as it ended by its run's end (`run_ended`). False where a member cancelled `run`, where
+  # the newest questions its run of the queue pushed have a question open that `run` asked
+  # or reopened (`Apiary.Explore.Questions.open_in_take_in/2`), and where the store cannot
+  # read a file: the run then reads as its exit says (`Apiary.Runs.Fold.settle/1`). The
+  # questions as the run pushed them, not as members answered them since, so a rebuild
+  # reads the same.
+  @doc false
+  @spec escalated_at_exit?(Run.t()) :: boolean
+  def escalated_at_exit?(%Run{dispatch_run_id: id, cancel_requested_at: nil} = run)
+      when is_binary(id) do
+    with %DispatchRun{end_cause: cause} = dispatch_run when cause in [nil, :run_ended] <-
+           Repo.get(DispatchRun, id),
+         {:ok, _points} <- posted_escalate(dispatch_run),
+         {:ok, questions} <- pushed_questions(dispatch_run) do
+      Apiary.Explore.Questions.open_in_take_in(questions, MapSet.new([run.number])) == []
+    else
+      _other -> false
+    end
+  end
+
+  def escalated_at_exit?(%Run{}), do: false
+
+  defp pushed_questions(dispatch_run) do
+    case Artifacts.newest_of_run(dispatch_run, "questions", "main") do
+      nil -> {:ok, nil}
+      version -> Apiary.Explore.Questions.loaded(version)
+    end
+  end
+
+  # escalate_point/1 is the text of the first point of the verdict `escalate` that failed
+  # the registered run `run` (`escalated_at_exit?/1`), as `posted_escalate/1` reads it: a
+  # run that failed so (`Run.escalated_end?/1`). Nil for any other run, and where the
+  # store cannot read the verdict.
+  @doc false
+  @spec escalate_point(Run.t()) :: String.t() | nil
+  def escalate_point(%Run{dispatch_run_id: id} = run) when is_binary(id) do
+    with true <- Run.escalated_end?(run),
+         %DispatchRun{} = dispatch_run <- Repo.get(DispatchRun, id),
+         {:ok, [%{"text" => text} | _points]} when is_binary(text) <-
+           posted_escalate(dispatch_run) do
+      text
+    else
+      _other -> nil
+    end
+  end
+
+  def escalate_point(%Run{}), do: nil
+
+  # The points of the newest verdict of the run of the queue `run`, where its kind is
+  # `escalate` as posted, `{:ok, points}`; nil for any other kind, a kind a later format
+  # adds among them, which `verdict/1` reads as escalate, for none, and where the store
+  # cannot read its file.
+  defp posted_escalate(run) do
+    with %{} = version <- newest_verdict_version(run),
+         {:ok, %{"verdict" => "escalate"} = document} <- Artifacts.stored_json(version) do
+      {:ok, points(document["points"])}
+    else
+      _other -> nil
+    end
+  end
 
   defp newest_verdict(run) do
     case newest_verdict_version(run) do
@@ -10959,10 +11383,20 @@ defmodule Apiary.Stages do
 
   defp points(_none), do: nil
 
+  # A kind that a later verdict format adds reads as `escalate`: a person decides
+  # (`unknown_kind/1`).
   defp verdict("passed"), do: :passed
   defp verdict("changes-requested"), do: :changes_requested
   defp verdict("escalate"), do: :escalate
+  defp verdict(kind) when is_binary(kind) and kind != "", do: :escalate
   defp verdict(_none), do: nil
+
+  # unknown_kind/1 is the kind of a verdict's `document` where it is none of passed,
+  # changes-requested and escalate, which `verdict/1` reads as escalate; nil otherwise.
+  defp unknown_kind(%{"verdict" => kind}) when is_binary(kind) and kind != "",
+    do: if(kind in ["passed", "changes-requested", "escalate"], do: nil, else: kind)
+
+  defp unknown_kind(_document), do: nil
 
   # The point of why `run` stopped, with its fix where it has one
   # (`Apiary.Stages.StopCause.parts/3`, `Apiary.Stages.Points.stopped/1`).
@@ -11224,13 +11658,16 @@ defmodule Apiary.Stages do
   defp version_of(_work_item, _id), do: {:error, :not_found}
 
   # The stage a Move back of `escalation` enters: an earlier stage (`earlier/3`), or the
-  # escalated stage where the return of the entry at the work item's position names it
-  # (`return_to/3`), which starts that stage again at its first entry. Any other stage is
-  # `:not_earlier`.
+  # escalated stage, which starts again at its first entry, where the stage has an earlier
+  # stage or the return of the entry at the work item's position names it (`return_to/3`).
+  # Any other stage is `:not_earlier`.
   defp back_target(work_item, version, stage, escalation, stage_id) do
-    if stage_id == stage["id"] and return_to(escalation, work_item, stage) == stage_id,
-      do: {:ok, stage},
-      else: earlier(version, stage, stage_id)
+    restart? =
+      stage_id == stage["id"] and
+        (stage_index(version, stage) != 0 or
+           return_to(escalation, work_item, stage) == stage_id)
+
+    if restart?, do: {:ok, stage}, else: earlier(version, stage, stage_id)
   end
 
   defp earlier(version, stage, stage_id) do
@@ -11258,74 +11695,6 @@ defmodule Apiary.Stages do
         limit: 1,
         select: %{by: e.resolved_by_id, at: e.resolved_at}
     )
-  end
-
-  # accepted_findings/2 is each escalation of the work item at a stage of `stage_ids` that
-  # it reached at the round limit and that a member accepted as it is in the current take in
-  # (`resolved_at` at or after the work item's `taken_in_at`), oldest first:
-  # `%{stage_id:, by:, at:, findings:}`, `by` the member's account id, `at` when the member
-  # accepted it, and `findings` the `text` of each point of the verdict that the
-  # escalation's run pushed last before the escalation, in the verdict's order, where that
-  # verdict is `changes-requested`, a `go_back` point included, as the round limit's point
-  # counts it (`Apiary.Stages.Runner`). A shared run pushes a verdict each round, so the
-  # newest before the escalation is the one that reached the limit. `findings` is empty
-  # where that verdict is missing, cannot be read, or is another verdict: a round limit
-  # reached by failed checks after a `passed` verdict has no findings to accept.
-  @doc false
-  @spec accepted_findings(WorkItem.t(), [String.t()]) :: [
-          %{
-            stage_id: String.t(),
-            by: Ecto.UUID.t() | nil,
-            at: DateTime.t(),
-            findings: [String.t()]
-          }
-        ]
-  def accepted_findings(%WorkItem{id: id, taken_in_at: since}, stage_ids)
-      when is_list(stage_ids) do
-    query =
-      from e in Escalation,
-        where:
-          e.work_item_id == ^id and e.stage_id in ^stage_ids and e.cause == :round_limit and
-            e.resolution == :accept and not is_nil(e.resolved_at),
-        order_by: [asc: e.resolved_at]
-
-    accepts =
-      if since,
-        do: Repo.all(from e in query, where: e.resolved_at >= ^since),
-        else: Repo.all(query)
-
-    for escalation <- accepts do
-      %{
-        stage_id: escalation.stage_id,
-        by: escalation.resolved_by_id,
-        at: escalation.resolved_at,
-        findings: findings(escalation)
-      }
-    end
-  end
-
-  defp findings(%Escalation{run_id: nil}), do: []
-
-  defp findings(%Escalation{run_id: run_id, inserted_at: at}) do
-    verdict =
-      Repo.all(
-        from v in Apiary.Artifacts.Version,
-          join: a in assoc(v, :artifact),
-          where: v.run_id == ^run_id and a.type == "verdict" and a.name == "main",
-          where: v.inserted_at <= ^at,
-          order_by: [desc: v.number]
-      )
-      |> unlisted()
-      |> List.first()
-      |> Repo.preload(files: from(f in Apiary.Artifacts.ArtifactFile, order_by: f.filename))
-
-    case verdict && Artifacts.stored_json(verdict) do
-      {:ok, %{"verdict" => "changes-requested", "points" => points}} when is_list(points) ->
-        for %{"text" => text} <- points, is_binary(text), do: text
-
-      _none ->
-        []
-    end
   end
 
   # The open escalation of the row whose place `work_item` carries; one with no row
@@ -11426,9 +11795,9 @@ defmodule Apiary.Stages do
     :ok
   end
 
-  defp escalation_map(nil, _work_item, _stage, _outputs, _artifacts), do: nil
+  defp escalation_map(nil, _work_item, _stage, _outputs, _artifacts, _scope), do: nil
 
-  defp escalation_map(%Escalation{} = escalation, work_item, stage, outputs, artifacts) do
+  defp escalation_map(%Escalation{} = escalation, work_item, stage, outputs, artifacts, scope) do
     run = escalation.run_id && Repo.get(DispatchRun, escalation.run_id)
     # A run whose record keeps no answer reads whether it is a run of Explore as
     # `explore_run?/1` does, with nothing written.
@@ -11437,7 +11806,10 @@ defmodule Apiary.Stages do
 
     %{
       cause: escalation.cause,
-      points: shown_points(escalation, run, stopped, work_item, stage, outputs),
+      points:
+        escalation
+        |> shown_points(run, stopped, work_item, stage, outputs)
+        |> with_reader_action(escalation, run, work_item, scope),
       no_verdict: escalation.cause == :run_stopped and is_struct(run) and not stopped,
       paused: escalation.cause == :run_stopped and StopCause.paused?(run),
       round: escalation.round,
@@ -11449,13 +11821,28 @@ defmodule Apiary.Stages do
       side_workflow: Points.side_workflow?(escalation.points || []),
       # Whether it asks at a file's chain limit (`Apiary.Stages.Points.chain_limit/4`).
       chain: Enum.any?(escalation.points || [], &match?(%{"chain" => _}, &1)),
+      unknown_kind: escalated_kind(escalation, run),
       inserted_at: escalation.inserted_at
     }
   end
 
+  # The kind of the verdict that escalated, where Qory Apiary does not know it
+  # (`unknown_kind/1`): the newest verdict of the escalation's run, for cause `escalate`;
+  # nil otherwise, and for a file the store cannot read.
+  defp escalated_kind(%Escalation{cause: :escalate}, %DispatchRun{} = run) do
+    with %{} = version <- Artifacts.newest_of_run(run, "verdict", "main"),
+         {:ok, document} <- Artifacts.stored_json(version) do
+      unknown_kind(document)
+    else
+      _none -> nil
+    end
+  end
+
+  defp escalated_kind(_escalation, _run), do: nil
+
   # The stage that the return key at the work item's entry, outside a loop or in a loop's
   # body, is set to (choice 10), for an
-  # escalation at the return limit, so Move back offers that stage first; nil otherwise.
+  # escalation at the return limit, so Move back stands for that stage; nil otherwise.
   defp return_to(%Escalation{cause: :return_limit}, work_item, stage) do
     with %{entry: entry, loop_entry: loop_entry} <- position(work_item, stage),
          %{"return" => %{"stage" => stage_id}} <- placed_entry(stage, entry, loop_entry) do
@@ -11496,7 +11883,7 @@ defmodule Apiary.Stages do
     rounds = shown_rounds(stage, entry(work_item, stage)) || round
     checks = if past_end?(stage, work_item), do: missing(outputs), else: []
 
-    Points.round_limit(round, rounds, [], stage["name"]) ++
+    Points.round_limit(round, rounds, []) ++
       Points.check_failed(checks, stage["name"])
   end
 
@@ -11526,6 +11913,41 @@ defmodule Apiary.Stages do
   end
 
   defp shown_points(_escalation, _run, _stopped, _work_item, _stage, _outputs), do: []
+
+  # The point of a run that stopped with the action of the page's reader in place of its
+  # stored fix (`StopCause.action/4`), read from the run's end code as the page is shown:
+  # the stored fix is the same for every reader. An action that says what to do if the run
+  # fails again keeps the stored fix before it, and marks the point `after_round`, so that
+  # Run another round stays the first thing to do (`StopCause.follows_fix?/1`). A point
+  # whose reader's action is the same as everyone's, and a page with no scope, keep the
+  # stored fix.
+  defp with_reader_action(
+         [%{} = point],
+         %Escalation{cause: :run_stopped},
+         %DispatchRun{} = run,
+         work_item,
+         %Scope{} = scope
+       ) do
+    case StopCause.action(:read, run, work_item, StopCause.reader(scope)) do
+      nil ->
+        [point]
+
+      action ->
+        if StopCause.follows_fix?(run) do
+          fix =
+            case point["fix"] do
+              stored when is_binary(stored) and stored != "" -> stored <> " " <> action
+              _none -> action
+            end
+
+          [point |> Map.put("fix", fix) |> Map.put("after_round", true)]
+        else
+          [Map.put(point, "fix", action)]
+        end
+    end
+  end
+
+  defp with_reader_action(points, _escalation, _run, _work_item, _scope), do: points
 
   # Whether the work item is past its sequence's last entry, where the stage runner runs
   # the checks (`Runner.at_end?/2`): a loop that reaches its round limit there writes the
@@ -11773,6 +12195,17 @@ defmodule Apiary.Stages do
       newest_outputs(stage, artifacts) ++
         delivered_versions(work_item, version, stage, artifacts)
     )
+  end
+
+  # The artifacts that a run in `target` reads: of a type that `version` delivers
+  # (`delivered_types/1`), only the one named for the target's collection
+  # (`Apiary.Artifacts.Delivery.name/1`); all of them for no target.
+  defp of_target(artifacts, _version, nil), do: artifacts
+
+  defp of_target(artifacts, version, %{collection_external_ref: collection}) do
+    types = delivered_types(version)
+    name = Delivery.name(collection)
+    Enum.reject(artifacts, &(&1.type in types and &1.name != name))
   end
 
   # The types the process delivers, as the harness of `version` declares them.

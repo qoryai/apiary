@@ -70,8 +70,8 @@ defmodule Apiary.Dispatches.Handover do
   #      work item's ticket is no longer kept, `ticket_gone`; one whose input cannot be
   #      formed (`Apiary.Dispatches.Inputs`), or
   #      whose work item has no target in a domain that requires one
-  #      (`Apiary.Lingo.Domain.target_required?/1`) and is no test work item,
-  #      `inputs_invalid`; a run of a stage whose workflows share one run, whose
+  #      (`Apiary.Lingo.Domain.target_required?/1`), is no test work item and is not
+  #      at Explore, `inputs_invalid`; a run of a stage whose workflows share one run, whose
   #      workflows would run with access levels that one run cannot have, with the levels
   #      their harness declares now (`Apiary.Stages.shared_access/1`),
   #      `shared_access_differs`; a run
@@ -946,15 +946,20 @@ defmodule Apiary.Dispatches.Handover do
   # run's `write_place` (`Apiary.Runs.RunCredentials.push_from/3`), and the change requests
   # it lists add to them (`change_request_entries/7`): their refs to push only for a run
   # that pushes.
-  # An explore run's entry
+  # A run's entry
   # comes from the collection the claim read once (`work_collection/3`), which
-  # `with_collection/2` puts in the formed run.
+  # `with_collection/2` puts in the formed run. A run of Explore has, in its place, a read
+  # entry over the workspace's destinations of each connection
+  # (`Apiary.Runs.RunCredentials.form_destinations/1`), the first `work-1`; a push entry
+  # still comes from its target's collection.
   defp with_work({:ok, %{answer: answer, work_collection: collection} = formed}) do
     level = Map.get(answer, :access, :read)
     place = answer.write_place
     paths = place && Domain.write_paths(formed.workspace, place.ref)
+    explore? = Apiary.Stages.explore_run?(answer.dispatch_run)
+    pushes? = level == :write and not Apiary.Stages.start_run?(answer.dispatch_run)
 
-    work =
+    target_work = fn ->
       RunCredentials.work_from(
         answer.dispatch_run,
         answer.work_item,
@@ -962,22 +967,34 @@ defmodule Apiary.Dispatches.Handover do
         answer.target,
         level
       )
+    end
 
-    pushes? = level == :write and not Apiary.Stages.start_run?(answer.dispatch_run)
+    works =
+      if explore? do
+        case RunCredentials.form_destinations(answer.dispatch_run) do
+          {:end, _cause} = ended -> ended
+          entries -> {:ok, entries}
+        end
+      else
+        with {:ok, work} <- target_work.(), do: {:ok, List.wrap(work)}
+      end
 
-    with {:ok, work} <- work,
-         push = if(pushes?, do: RunCredentials.push_from(work, level, paths)),
+    with {:ok, works} <- works,
+         {:ok, pushed} <-
+           if(explore? and pushes?, do: target_work.(), else: {:ok, List.first(works)}),
+         push = if(pushes?, do: RunCredentials.push_from(pushed, level, paths)),
          {:ok, push, others} <-
            RunCredentials.change_request_entries(
              answer.dispatch_run,
              formed.workspace,
              place,
-             work,
+             works,
              push,
              answer.change_requests,
              pushes?
            ) do
-      {:ok, Map.merge(formed, %{work: work, push: push, others: others})}
+      work = List.first(works)
+      {:ok, Map.merge(formed, %{work: work, push: push, others: Enum.drop(works, 1) ++ others})}
     end
   end
 
@@ -996,10 +1013,11 @@ defmodule Apiary.Dispatches.Handover do
 
   defp with_packages(not_formed, _dispatch_run), do: not_formed
 
-  # An explore run has its work item's target, nil for none; a work item without one in
-  # a domain that requires a target ends `inputs_invalid`, except a test work item
-  # (`Apiary.WorkItems.WorkItem.test_changeset/2`), which has no target in any domain and
-  # so no run variables, labels, prebuilt image or work credential. Its harness members
+  # A run has the target it runs in (`Target.dispatched/1`), nil for none; a
+  # run of a work item without one in a domain that requires a target ends `inputs_invalid` (`untargeted?/4`), except
+  # a run of Explore, which reads the workspace's destinations, and a run of a test work
+  # item (`Apiary.WorkItems.WorkItem.test_changeset/2`). Those have no target in any
+  # domain and so no run variables, labels, prebuilt image or work credential of one. Its harness members
   # come from its harness walk (`harness/4`). Its run settings come next
   # (`Apiary.Dispatches.RunSettings`), which can end it with one of the causes
   # `RunSettings.causes/0` lists, or refuse the claim. The run's documents and the input
@@ -1008,9 +1026,9 @@ defmodule Apiary.Dispatches.Handover do
   # Explore's has the work item's track (`Apiary.Stages.input_track/2`).
   defp formed(%{run: %DispatchRun{} = dispatch_run, held: held} = locked, workspace) do
     work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id))
-    target = WorkItem.target(work_item)
+    target = Target.dispatched(dispatch_run.id)
 
-    with false <- is_nil(target) and not test?(work_item) and Domain.target_required?(workspace),
+    with false <- untargeted?(dispatch_run, work_item, target, workspace),
          :ok <- shared_access(dispatch_run),
          :ok <- shared_models(dispatch_run),
          {:ok, harness} <- harness(dispatch_run, target, locked.harness_read, locked.now),
@@ -1026,13 +1044,14 @@ defmodule Apiary.Dispatches.Handover do
       members = run_members(dispatch_run, workspace, work_item, target)
 
       dispatch_run
-      |> formed(workspace, target, work_item, {settings, session}, harness, fn domain ->
+      |> formed(workspace, target, work_item, {settings, session}, harness, fn domain, read ->
         rest =
           Map.merge(members, %{
             dispatch_run: dispatch_run,
             documents_limit: locked.documents_limit,
             domain: domain,
             target: target,
+            read_targets: read,
             work_item: work_item,
             run_settings: settings && settings.wire,
             session: session,
@@ -1045,6 +1064,7 @@ defmodule Apiary.Dispatches.Handover do
         run = %{
           domain: domain,
           target: target,
+          destinations: Apiary.Targets.destinations(work_item.workspace_id),
           track: Apiary.Stages.input_track(dispatch_run, work_item)
         }
 
@@ -1507,17 +1527,18 @@ defmodule Apiary.Dispatches.Handover do
   defp answer_level(not_formed, _level), do: not_formed
 
   # `target` is nil for a run without one: no run variables, labels or further paths.
-  # `inputs` is given the name of the workspace's domain. `session` is the members of the
+  # `inputs` is given the name of the workspace's domain and the targets of the further
+  # paths, which the documents' `read_targets` list. `session` is the members of the
   # documents about the run's first session (`session_members/3`).
   defp formed(dispatch_run, workspace, target, work_item, {settings, session}, harness, inputs) do
     domain = Domain.name(workspace)
 
-    with {:further, {:ok, picked}} <- {:further, further_repositories(workspace, target)},
+    with {:further, {:ok, picked, read}} <- {:further, further_repositories(workspace, target)},
          {:variables, {:ok, own}} <-
            {:variables, Domain.run_variables(workspace, target, picked)},
          {:resolved, {:ok, variables}} <-
            {:resolved, resolved(dispatch_run, workspace, target, own)},
-         {:inputs, {:ok, inputs}} <- {:inputs, inputs.(domain)} do
+         {:inputs, {:ok, inputs}} <- {:inputs, inputs.(domain, read)} do
       about = about(dispatch_run, harness, work_item)
       :ok = About.validate(about)
 
@@ -1533,6 +1554,7 @@ defmodule Apiary.Dispatches.Handover do
            step: dispatch_run.step,
            domain: domain,
            target: target,
+           read_targets: read,
            work_item: work_item,
            run_settings: settings && settings.wire,
            session: session,
@@ -1603,9 +1625,10 @@ defmodule Apiary.Dispatches.Handover do
   # and then `environment_destination` or `environment_image`, the names its tokens
   # grant, read for its target row (`Apiary.Registry.RunAccess.destinations/1`); and
   # `largest_prebuilt_image_bytes` (`largest_prebuilt_image/0`). The target image's name
-  # is made from the target's public id, so the target is made in the workspace first
-  # where the workspace has no row of it (`Apiary.Runs.Target.id_of/3`). The instance's
-  # registry name is made here where it is not yet
+  # is made from the target's public id. A run of a work item runs in a target row its
+  # queue made (`dispatch_runs.target_id`); a prebuild's target is made in the workspace
+  # first where the workspace has no row of it (`Apiary.Runs.Target.id_of/3`). The
+  # instance's registry name is made here where it is not yet
   # (`Apiary.InstanceConfig.registry_instance/0`). Where it cannot be, on a schema whose
   # migration of it has not run, or where the run builds no image for its target as the
   # rights read it, `:no_destination`, and the claim is refused, rolled back. The
@@ -1662,6 +1685,14 @@ defmodule Apiary.Dispatches.Handover do
 
   # Whether the work item is a test work item: `test` set and no connection, as the
   # database holds them together (`work_items_test_check`).
+  # Whether the run of the queue `dispatch_run` needs a target its work item lacks: a
+  # run of a stage after Explore in a domain that requires one, of a work item that is no
+  # test work item.
+  defp untargeted?(dispatch_run, work_item, target, workspace),
+    do:
+      is_nil(target) and not test?(work_item) and Domain.target_required?(workspace) and
+        not Apiary.Stages.explore_run?(dispatch_run)
+
   defp test?(%WorkItem{test: true, connection_id: nil}), do: true
   defp test?(%WorkItem{}), do: false
 
@@ -1684,13 +1715,14 @@ defmodule Apiary.Dispatches.Handover do
   end
 
   # The further paths the run's target's runs also read, in order
-  # (`Apiary.Targets.further_repositories/1`), read without a lock: none where the
+  # (`Apiary.Targets.further_repositories/1`), with the target of each
+  # (`Apiary.Targets.further_targets/2`), read without a lock: none where the
   # workspace has no row of the target yet, where the run has no target, or where the
   # workspace's domain has no label for them (`Apiary.Lingo.Domain.paths_label/1`).
   # `{:error, :not_a_collection}` where one of them is no longer one of the collections of
   # the target's adapter, `{:error, :itself}` where one is the target's collection
   # (`Apiary.Targets.further_collections/2`): the rule is logged.
-  defp further_repositories(_workspace, nil), do: {:ok, []}
+  defp further_repositories(_workspace, nil), do: {:ok, [], []}
 
   defp further_repositories(workspace, %{} = target) do
     found = target_row(workspace, target)
@@ -1699,10 +1731,10 @@ defmodule Apiary.Dispatches.Handover do
          label when is_binary(label) <- Domain.paths_label(workspace),
          paths = Targets.further_repositories(found),
          :ok <- Targets.further_collections(found, paths) do
-      {:ok, paths}
+      {:ok, paths, Targets.further_targets(found, paths)}
     else
       {:error, {rule, _n}} -> {:error, rule}
-      _none -> {:ok, []}
+      _none -> {:ok, [], []}
     end
   end
 

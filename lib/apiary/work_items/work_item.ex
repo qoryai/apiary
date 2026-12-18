@@ -13,7 +13,9 @@ defmodule Apiary.WorkItems.WorkItem do
   # of one of its adapter's collections, `target_collection_external_ref`, 1 to 200
   # characters, and, when the place has one, its address, both or neither:
   # `target_system`, a host name to the contract's pattern, and `target_path`, 1 to 200
-  # characters. A work item without a ref has no target, and no address either. Whether
+  # characters. A confirmation sets the targets of a work item in its target rows
+  # (`Apiary.WorkItems.WorkItemTarget`), not here. A work item without a ref has no
+  # target, and no address either. Whether
   # it needs a target is its workspace's domain's rule
   # (`Apiary.Lingo.Domain.target_required?/1`). A later change at the source does not change it until a take in again,
   # which takes the ticket's current record, its connection, its title, its address and

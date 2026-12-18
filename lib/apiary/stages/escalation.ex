@@ -2,12 +2,13 @@ defmodule Apiary.Stages.Escalation do
   # A stage of a work item that waits for a person (`Apiary.Stages`): at `round`, for
   # `cause`, with the `points` a person reads, from the run of the queue `run_id` (nil for
   # the output checks). Each point is `%{"text", "action", "question"?, "fix"?,
-  # "missing_type"?, "without_accept"?, "open_findings"?, "return_stage"?,
-  # "side_workflow"?}`
-  # (`Apiary.Stages.Points`): the run's verdict writes them for `escalate`, and the stage
-  # runner writes them for the causes it sets (`Apiary.Stages.Runner`); `return_limit`
-  # has the runner's point, then the points of the verdict of the run that reached the
-  # limit. The points of a question that a run of a process that starts besides at take
+  # "missing_type"?, "without_accept"?, "open_findings"?, "findings"?, "severity"?,
+  # "return_stage"?, "side_workflow"?}` (`Apiary.Stages.Points`): the run's verdict writes
+  # them for `escalate`, and the stage runner writes them for the causes it sets
+  # (`Apiary.Stages.Runner`); `return_limit` has the runner's point, then the points of the
+  # verdict of the run that reached the limit, or a point for each open blocking finding of
+  # the stage, with its `severity`. A `round_limit` point lists those findings in
+  # `findings`. The points of a question that a run of a process that starts besides at take
   # in asks have `side_workflow`: it is an escalation `round_limit`, or `escalate` for a
   # session of such a run that ended with that verdict, or its points join those of the
   # escalation that is open (`Apiary.Stages`).

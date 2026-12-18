@@ -172,6 +172,11 @@ defmodule Apiary.Runs.WaitingTest do
              reason(second)
 
     assert path == collection.target_path
+
+    # A work item whose targets are its target rows has empty target columns: the run
+    # waits on the build of the target it runs in.
+    target_in_rows!(Repo.get!(Apiary.WorkItems.WorkItem, second.work_item_id))
+    assert {:image, ^path, {:running, %{number: ^number}}} = reason(second)
   end
 
   test "while another run that writes its place is claimed, that run by its number; once it ends, not",
