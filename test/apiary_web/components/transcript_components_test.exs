@@ -183,6 +183,27 @@ defmodule ApiaryWeb.TranscriptComponentsTest do
            ]
   end
 
+  test "a denial's reason keeps its line breaks, and a control character is still marked" do
+    denied = fn message ->
+      [
+        started(1, "a"),
+        event(2, "tool_denied", %{"tool" => "Bash", "tool_use_id" => "a", "message" => message})
+      ]
+      |> items()
+      |> html()
+      |> texts(".q-tr-warn .q-tr-ln")
+    end
+
+    # A line feed, and a CR LF pair read as one break.
+    assert denied.("Blocked by policy\nUse the safe command") ==
+             ["Denied: Blocked by policy\nUse the safe command"]
+
+    assert denied.("Blocked by policy\r\nUse the safe command") ==
+             ["Denied: Blocked by policy\nUse the safe command"]
+
+    assert denied.("Blocked\a by\u202E policy") == ["Denied: Blocked\u{FFFD} by policy"]
+  end
+
   test "a failed call shows its error in the failure colour" do
     html =
       [

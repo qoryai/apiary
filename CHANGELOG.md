@@ -4501,6 +4501,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- A hook's reason with several lines shows its line breaks on the run page.
 - A run page shows the checks after a session as their own step, Run the checks, under
   Save the outputs. Failed checks no longer show as a failed preparation.
 

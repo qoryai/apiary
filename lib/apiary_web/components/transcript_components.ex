@@ -761,7 +761,10 @@ defmodule ApiaryWeb.TranscriptComponents do
     """
   end
 
-  defp shown(text) when is_binary(text) and text != "", do: Apiary.ExternalText.present(text)
+  # A hook's reason may run over several lines: its line breaks stay (`.q-tr-ln` keeps them).
+  defp shown(text) when is_binary(text) and text != "",
+    do: Apiary.ExternalText.present_lines(text)
+
   defp shown(_text), do: nil
 
   defp split_lines(nil), do: []
