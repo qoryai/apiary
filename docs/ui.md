@@ -2390,7 +2390,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   result. The first Main session row has the id `main-session`, a later one
   `main-session-2` and so on. Each subagent is one row, its start, which opens to the
   subagent's rows. The agent's id is in the run's diagnostics, as `agent_id` of its
-  `dev.qory.runtime.subagent_started` event. A **Pushed** row is a version the run pushed
+  events, such as `dev.qory.runtime.subagent_started`. A **Pushed** row is a version the run pushed
   (`Pushed proposal/main version 2`: the artifact's type and name, and the version's
   number), placed by the time it was pushed among the rows, before the first or after Run
   ended too, with its time and no link; a version pushed while the page is open shows with no

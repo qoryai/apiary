@@ -714,9 +714,8 @@ defmodule ApiaryWeb.RunPageComponents do
       </div>
       <div class={["q-b", connection?(@item) && "q-b-cx"]}>
         <span :if={@item.lane.id != "main"} class="sr-only">
-          {gettext("in %{agent} %{id}:",
-            agent: sent(@item.lane[:name]) || sent(@item.lane.type) || gettext("subagent"),
-            id: short_agent(sent(@item.lane.id))
+          {gettext("in %{agent}:",
+            agent: sent(@item.lane[:name]) || sent(@item.lane.type) || gettext("subagent")
           )}
         </span>
         <.item_body
@@ -731,10 +730,6 @@ defmodule ApiaryWeb.RunPageComponents do
     </li>
     """
   end
-
-  # Enough of an agent's id to tell two agents of one type apart when read aloud.
-  defp short_agent(id) when is_binary(id), do: String.slice(id, -8, 8)
-  defp short_agent(_id), do: ""
 
   defp connection?(item), do: item.kind in [:connection, :connection_group]
 

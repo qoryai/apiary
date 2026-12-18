@@ -627,8 +627,11 @@ defmodule Apiary.Runs.Record.Timeline do
      }}
   end
 
-  # The type without its namespace, - and _ as spaces, and a capital first letter.
-  defp plain_name(type) when is_binary(type) do
+  @doc """
+  An agent's type in plain words: without its namespace, - and _ as spaces, and a capital
+  first letter. "harness:proposal-writer" is "Proposal writer"; nil for no type.
+  """
+  def plain_name(type) when is_binary(type) do
     words = type |> String.split(":") |> List.last() |> String.replace(["-", "_"], " ")
 
     case String.next_grapheme(words) do
@@ -637,7 +640,7 @@ defmodule Apiary.Runs.Record.Timeline do
     end
   end
 
-  defp plain_name(_type), do: nil
+  def plain_name(_type), do: nil
 
   defp end_call(state, seq, event) do
     state
@@ -758,17 +761,21 @@ defmodule Apiary.Runs.Record.Timeline do
       agent_id ->
         case state.open_lanes[agent_id] do
           nil ->
-            # An agent the record opened no lane for: the item says who in words.
-            %{
-              index: nil,
-              id: agent_id,
-              type: event[:agent_type],
-              kind: kind_of(state, agent_id),
-              rail: shared_rail(state),
-              color: :main,
-              overflow: false,
-              unknown: true
-            }
+            # An agent whose lane is closed, or the record opened none for: the item says
+            # who in words.
+            Map.merge(
+              %{
+                index: nil,
+                id: agent_id,
+                type: event[:agent_type],
+                kind: nil,
+                rail: shared_rail(state),
+                color: :main,
+                overflow: false,
+                unknown: true
+              },
+              kind_of(state, agent_id)
+            )
 
           index ->
             lane = state.lanes[index]
@@ -778,11 +785,12 @@ defmodule Apiary.Runs.Record.Timeline do
     end
   end
 
-  # The kind of the agent with this id, nil for an agent the record opened no lane for.
+  # The kind and `nth` of the agent with this id, none for an agent the record opened no
+  # lane for.
   defp kind_of(state, agent_id) do
     case state.lane_by_id[agent_id] do
-      nil -> nil
-      index -> state.lanes[index].kind
+      nil -> %{}
+      index -> Map.take(state.lanes[index], [:kind, :nth])
     end
   end
 

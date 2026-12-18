@@ -13590,11 +13590,6 @@ msgctxt "ticket"
 msgid "Labels"
 msgstr ""
 
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Lanes"
-msgstr ""
-
 #: lib/apiary_web/live/user_live/settings.ex
 #, elixir-autogen, elixir-format
 msgid "Language"
@@ -28745,7 +28740,7 @@ msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "in %{agent} %{id}:"
+msgid "in %{agent}:"
 msgstr ""
 
 #: lib/apiary_web/live/activity_live.ex

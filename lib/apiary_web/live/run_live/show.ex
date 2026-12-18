@@ -663,7 +663,7 @@ defmodule ApiaryWeb.RunLive.Show do
       class="q-run-tl grid gap-4"
       data-live={to_string(alive?(@run))}
     >
-      <div class="q-tl-bar" role="group" aria-label={gettext("Lanes")}>
+      <div class="q-tl-bar" role="group" aria-label={gettext("All agents")}>
         <%!-- One choice of the agents to keep: choosing it again keeps them all, as a
         list's Filter does. A kind goes to its first agent's first step. --%>
         <.filter_menu
@@ -2589,13 +2589,17 @@ defmodule ApiaryWeb.RunLive.Show do
     |> Enum.map(&Map.put(&1, :open, MapSet.member?(opened, &1.seq)))
   end
 
-  # The items with their agent's name in their lane (`agent_name/2`), which the steps show.
+  # The items with their agent's name in their lane (`agent_name/2`), which the steps show:
+  # an agent the record opened no lane for has no kind, and its type in plain words.
   defp named(items, index) do
     kinds = Map.new(Timeline.kinds(index), &{&1.kind, &1})
 
     Enum.map(items, fn
       %{lane: %{kind: kind} = lane} = item when is_map_key(kinds, kind) ->
         %{item | lane: Map.put(lane, :name, agent_name(kinds[kind], lane[:nth]))}
+
+      %{lane: %{kind: nil} = lane} = item ->
+        %{item | lane: Map.put(lane, :name, Timeline.plain_name(lane.type))}
 
       item ->
         item

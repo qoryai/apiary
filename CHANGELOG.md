@@ -2749,8 +2749,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Changed
 
 - On a run's Steps tab, one menu, All agents, replaces the agent chips: Main session and
-  each kind of agent with its count. Each step shows its agent in plain words, numbered
-  when several of its kind ran: "Proposal writer 2".
+  each kind of agent with its count. Choosing one goes to its first step. Each step shows
+  its agent in plain words, numbered when several of its kind ran: "Proposal writer 2".
 - A node pool's claim may send `prebuild_image`, the prebuild image of the pool's
   machines, pinned by its digest. A target's environment image built from another prebuild image is built
   again. A claim without `prebuild_image` is given no build.
@@ -3918,9 +3918,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   that it is running, its calls, and the first line of its last message. A finished
   subagent is closed and a running one is open. The row's chevron shows or hides the
   subagent's events, which stay in time order among the other agents' events. A link to
-  one of those events, or the subagent's lane button, opens the subagent. The x and
-  Shift+x keys move to the next and previous denied call, including one inside a closed
-  subagent, and open that subagent.
+  one of those events opens the subagent. The x and Shift+x keys move to the next and
+  previous denied call, including one inside a closed subagent, and open that subagent.
 - A run's page loads more rows only through **Load earlier** and **Load newer**, so j,
   k and x work on a run with more than 300 items. The buttons count only events, and show
   no count of 0. The window drops rows only past 600 rows on the page, so **Load newer**
@@ -4504,8 +4503,6 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
-- On a run's Steps tab, pressing an agent's chip goes to the agent's first step, and opens
-  the row it is in.
 - The day tooltip of the workspace overview's Activity chart shows whole, with its date.
 - A hook's reason with several lines shows its line breaks on the run page.
 - A run page shows the checks after a session as their own step, Run the checks, under
@@ -4817,7 +4814,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The built-in harness uses qory's hello example at a commit that allows extending it.
   With the earlier commit, composing the built-in harness failed, so every test run
   failed.
-- Clicking a lane on a run page, or opening a run page's address with `?lane=`, keeps the
+- Choosing in All agents on a run page, or opening its address with `?lane=`, keeps the
   browser tab working. Before, the tab stopped responding.
 - A password change after a sign-in that is no longer recent leads to the log-in page with
   “You must re-authenticate to access this page.”, and changes nothing. Before, it failed

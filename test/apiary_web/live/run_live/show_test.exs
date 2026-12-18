@@ -3496,6 +3496,33 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute_push_event(lv, "timeline:lane", _)
     end
 
+    test "a step of an agent with no open lane shows the agent by name, read aloud too",
+         %{conn: conn, scope: scope} do
+      w1 = agent("w1", "harness:proposal-writer")
+      w2 = agent("w2", "harness:proposal-writer")
+      # An agent whose start is not in the record.
+      ghost = agent("g1", "harness:code-explorer")
+
+      run =
+        projected(scope, [
+          {1, "run.started", started_data()},
+          {2, "session.started", session_started_data()},
+          {3, "runtime.subagent_started", w1},
+          {4, "runtime.subagent_started", w2},
+          {5, "runtime.subagent_finished", Map.put(w1, "message", "Done.")},
+          {6, "runtime.text", Map.merge(w1, %{"kind" => "text", "text" => "Late."})},
+          {7, "runtime.text", Map.merge(ghost, %{"kind" => "text", "text" => "Found."})}
+        ])
+
+      {:ok, lv, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
+
+      assert said(lv, "#e-6 .q-who") == ["Proposal writer 1"]
+      assert said(lv, "#e-6 .sr-only") == ["in Proposal writer 1:"]
+      assert said(lv, "#e-7 .q-who") == ["Code explorer"]
+      assert said(lv, "#e-7 .sr-only") == ["in Code explorer:"]
+    end
+
     test "the first agent of a kind is numbered once a second one starts",
          %{conn: conn, scope: scope} do
       main = %{"session_id" => "s"}
@@ -4748,8 +4775,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
 
       open_subagents(lv, [22, 23])
-      assert has_element?(lv, "#e-37 .sr-only", "in Explore -demo-a1")
-      assert has_element?(lv, "#e-50 .sr-only", "in General purpose -demo-a2")
+      assert said(lv, "#e-37 .sr-only") == ["in Explore:"]
+      assert said(lv, "#e-50 .sr-only") == ["in General purpose:"]
       refute has_element?(lv, "#e-59 .sr-only", "in ")
     end
 

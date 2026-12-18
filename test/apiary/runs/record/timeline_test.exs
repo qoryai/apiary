@@ -434,10 +434,30 @@ defmodule Apiary.Runs.Record.TimelineTest do
     end
 
     test "an agent the record opened no lane for sits on the main rail and says who" do
-      assert [%{who: true, lane: %{rail: 0, id: "ghost"}}] =
+      assert [%{who: true, lane: %{rail: 0, id: "ghost", kind: nil}}] =
                index([
                  tool(1, "started", "t", %{"agent_id" => "ghost", "agent_type" => "Explore"})
                ]).items
+    end
+
+    test "an item of an agent whose lane closed keeps the agent's kind and place in it" do
+      index =
+        index([
+          subagent(1, "started", "w1", "harness:proposal-writer"),
+          subagent(2, "started", "w2", "harness:proposal-writer"),
+          subagent(3, "finished", "w1", "harness:proposal-writer"),
+          tool(4, "started", "t", %{"agent_id" => "w1", "agent_type" => "harness:proposal-writer"})
+        ])
+
+      assert %{who: true, lane: %{id: "w1", unknown: true, kind: 1, nth: 1}} =
+               List.last(index.items)
+    end
+
+    test "an agent's type in plain words" do
+      assert Timeline.plain_name("harness:proposal-writer") == "Proposal writer"
+      assert Timeline.plain_name("code_explorer") == "Code explorer"
+      assert Timeline.plain_name("API-reviewer") == "API reviewer"
+      assert Timeline.plain_name(nil) == nil
     end
 
     test "the last item's rails fade while the record is still being written" do
