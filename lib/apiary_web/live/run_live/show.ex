@@ -2192,8 +2192,10 @@ defmodule ApiaryWeb.RunLive.Show do
   end
 
   # What a tab shows is read when the tab opens, and only then.
-  defp read_tab(socket, :timeline, _decision, _page),
-    do: socket |> open_for_params() |> ensure_window() |> assign_window_counts()
+  defp read_tab(socket, :timeline, _decision, _page) do
+    {socket, lane_start} = open_for_params(socket)
+    socket |> ensure_window(lane_start) |> go_to_lane(lane_start) |> assign_window_counts()
+  end
 
   # The Transcript is the window of the Terminal tab, as the Timeline's is of its tab.
   defp read_tab(socket, :terminal, _decision, _page) do
@@ -2362,6 +2364,10 @@ defmodule ApiaryWeb.RunLive.Show do
   defp configuration_digest(run),
     do: shown_sent(run.run_configuration_digest || run.reported_run_configuration_digest)
 
+  # The `LiveEnd` hook opens the rows around the lane's first item and scrolls to it.
+  defp go_to_lane(socket, nil), do: socket
+  defp go_to_lane(socket, seq), do: push_event(socket, "timeline:lane", %{focus: "e-#{seq}"})
+
   # The chips of the lane key: the first dozen, and the isolated one wherever it is.
   defp lane_chips(index, isolated) do
     if is_nil(isolated) or Enum.any?(index.lanes, &(&1.id == isolated)),
@@ -2373,9 +2379,11 @@ defmodule ApiaryWeb.RunLive.Show do
 
   # The stream holds a window of the tab's items (`tab_items/2`): the Timeline's, or the
   # Transcript's on the Terminal tab. It is loaded when the tab opens and when the focused
-  # item is outside it; a parameter that only toggles a lane leaves it alone.
-  defp ensure_window(socket) do
+  # item, else `around`, is outside it: the first item of a lane a chip isolates. Another
+  # parameter leaves it alone.
+  defp ensure_window(socket, around \\ nil) do
     %{focused: focused, window_loaded: loaded?, tab: tab} = socket.assigns
+    focused = focused || around
 
     cond do
       not loaded? or socket.assigns.window_tab != tab ->
@@ -4708,7 +4716,9 @@ defmodule ApiaryWeb.RunLive.Show do
   # A `?seq=` that points at an item of a closed subagent, or a `?lane=` that keeps a closed
   # subagent's lane, opens that subagent on the Timeline. Only a new `?seq=` or `?lane=`
   # does (`opened_for`, what the last address had): a subagent the reader closed stays
-  # closed while another parameter changes.
+  # closed while another parameter changes. With the socket comes the sequence of the
+  # first item of a new `?lane=` without `?seq=` (a lane's chip), which the page goes to,
+  # else nil.
   defp open_for_params(socket) do
     %{index: index, focused: focused, lane: lane, timeline_choices: choices} = socket.assigns
     {was_focused, was_lane} = socket.assigns.opened_for
@@ -4733,11 +4743,35 @@ defmodule ApiaryWeb.RunLive.Show do
           into: choices,
           do: {head, true}
 
-    cond do
-      opened == choices -> socket
-      socket.assigns.window_tab == :timeline -> refold(socket, opened, focused)
-      true -> assign(socket, timeline_choices: opened)
-    end
+    # Only on a Timeline already on the page: a load or a reconnect moves no reader.
+    on_page = socket.assigns.window_loaded and socket.assigns.window_tab == :timeline
+
+    start =
+      (on_page && is_nil(focused) && lane != was_lane && lane &&
+         lane_start(index, lane, %{socket.assigns | timeline_choices: opened})) || nil
+
+    socket =
+      cond do
+        opened == choices -> socket
+        socket.assigns.window_tab == :timeline -> refold(socket, opened, focused || start)
+        true -> assign(socket, timeline_choices: opened)
+      end
+
+    {socket, start}
+  end
+
+  # The sequence of a lane's first item on the Timeline, nil for none. The run's own events
+  # are on the main lane, but the Main session's first item is the session's.
+  defp lane_start(index, lane, assigns) do
+    index
+    |> tab_items(:timeline, assigns)
+    |> Enum.find_value(fn
+      %{seq: seq, kind: kind, lane: %{id: ^lane}} when is_integer(seq) ->
+        if not Timeline.run_kind?(kind), do: seq
+
+      _item ->
+        nil
+    end)
   end
 
   # The lines that arrived inside the window, each at its place: a subagent's line under
