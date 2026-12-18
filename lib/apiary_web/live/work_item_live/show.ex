@@ -342,6 +342,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             pick_first={pick_first?(@flow, @track, @tab)}
             open={unread(@can, @flow, @review_comments)}
             error={@confirm_error}
+            unfixed={if one_card?(@flow, @item), do: @flow.unfixed, else: []}
           >
             <:badge :if={one_card?(@flow, @item)}>
               <StageComponents.stage_badge page={@flow} quiet={@item[:run][:liveness] == :quiet} />
@@ -636,7 +637,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 criteria={elem(output.read, 1).criteria}
                 answers={matrix_answers(@questions, @current_scope, @number, @flow)}
                 accepted={output[:accepted]}
-                findings={output[:findings] || []}
                 anchors={output[:anchors] || %{}}
               >
                 <ArtifactComponents.list
@@ -1724,30 +1724,40 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # A paused escalation's Run <stage> again carries no note (`paused?/1`): its dialog has
-  # no note field and no boxes.
+  # no note field and no boxes. Its button and its title name the workflow that the
+  # another round starts, with a note or without (`again_label/2`, `again_title/2`). What
+  # it starts is read once for each (`again_run/2`).
   defp stage_spend("stage_resolve", %{"how" => "another_round"} = params, socket) do
-    run = Stages.starts_in(socket.assigns.row, :another_round, note(params) != nil)
+    noted? = note(params) != nil
+    paused = paused?(socket.assigns.flow)
+    plain = again_run(socket, false)
+    noted = if not paused or noted?, do: again_run(socket, true)
+    run = if noted?, do: noted, else: plain
 
-    noted =
-      if paused?(socket.assigns.flow),
+    noted_opts =
+      if paused,
         do: [],
         else: [
-          noted_line: run_line(socket, :another_round, true),
+          noted_line: run_words(socket, noted),
+          noted_action: again_label(socket, noted),
+          noted_title: again_title(socket, noted),
           note: escalation_note(),
           criteria: socket.assigns.note_criteria,
           locked_from: run_locked_from(socket.assigns.flow, run)
         ]
 
-    if not no_run?(socket, :another_round, note(params) != nil) do
+    # A question of a process that starts besides at take in that starts no run acts at
+    # once, as `no_run?/3` says.
+    if not (run == :none and Stages.list_question?(socket.assigns.row)) do
       SpendDialog.ask(
         "stage_resolve",
         params,
         [
-          title: rerun_title({:stage, stage_now(socket.assigns.flow)}),
-          action: rerun_label({:stage, stage_now(socket.assigns.flow)}),
-          line: run_line(socket, :another_round),
+          title: again_title(socket, plain),
+          action: again_label(socket, plain),
+          line: run_words(socket, plain),
           return_to: "work-item-stage-escalation-another"
-        ] ++ noted
+        ] ++ noted_opts
       )
     end
   end
@@ -1879,15 +1889,42 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # What `act` starts, with a note or a comment for `noted` (`Apiary.Stages.starts_in/4`):
   # a run of its workflow in its stage where the stage runner finds it, else the next run
   # of the work item's stage, or of Explore with no stage.
-  defp run_line(socket, act, noted \\ false) do
+  defp run_line(socket, act, noted \\ false),
+    do: run_words(socket, Stages.starts_in(socket.assigns.row, act, noted))
+
+  # The line of `run`, what an act starts (`Apiary.Stages.starts_in/4`).
+  defp run_words(socket, run) do
     what =
-      case Stages.starts_in(socket.assigns.row, act, noted) do
+      case run do
         {:run, workflow, stage} -> {:workflow, workflow, stage}
         :none -> {:stage, stage_now(socket.assigns.flow)}
       end
 
     SpendDialog.run_line(what, scope(socket).workspace)
   end
+
+  # What Run another round starts, with a note for `noted`: as the card read it, where it
+  # did (`runs` of the escalation's `again`, `ApiaryWeb.WorkItemLive.Workflow`), else read
+  # now (`Apiary.Stages.starts_in/4`).
+  defp again_run(socket, noted) do
+    case socket.assigns.flow do
+      %{escalation: %{again: %{runs: %{^noted => run}}}} -> run
+      _flow -> Stages.starts_in(socket.assigns.row, :another_round, noted)
+    end
+  end
+
+  # The label of Run another round and the title of its dialog, for `run`, what it starts
+  # (`again_run/2`): the workflow, as the card's button names it.
+  defp again_label(socket, run),
+    do: StageComponents.again_label(again_workflow(socket, run), stage_now(socket.assigns.flow))
+
+  defp again_title(socket, run),
+    do: StageComponents.again_title(again_workflow(socket, run), stage_now(socket.assigns.flow))
+
+  defp again_workflow(socket, {:run, workflow, _stage}),
+    do: Stages.workflow_name(page_names(socket), workflow)
+
+  defp again_workflow(_socket, :none), do: nil
 
   # The workflow names the page read with its flow (`Apiary.Stages.workflow_names/1`).
   defp page_names(socket), do: Map.get(socket.assigns.flow || %{}, :workflow_names, %{})
@@ -2479,15 +2516,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     )
   end
 
-  # A gate `none` has no Request changes.
+  # At a gate `none`, the action is the button that runs the stage again.
   def refused({:open_blocking_findings, %{stage: stage} = refusal}, %{gate_kind: "none"}),
     do: open_findings(refusal, {:another_round, rerun_label({:stage, stage})})
 
   def refused({:open_blocking_findings, refusal}, _flow),
     do: open_findings(refusal, :request_changes)
-
-  def refused({:open_approval_findings, %{count: count, stage: stage}}, _flow),
-    do: count |> Findings.approval_lines(stage) |> Enum.join(" ")
 
   def refused(:store_unavailable, _flow), do: store_error()
 
@@ -3679,12 +3713,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     frames = anchored(frames)
     {output_lists, output_reads} = output_lists(socket, frames)
-    {findings, reads} = loose_findings(stage, frames, socket, reads)
 
     assign(socket,
       frames: frames,
       output_frames: outputs != [],
-      findings: findings,
+      findings: unfixed(socket, stage),
       frame_texts: texts,
       stored_reads: reads,
       output_lists: output_lists,
@@ -3701,19 +3734,26 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         output_lists: []
       )
 
-  # The findings accepted at an earlier stage's round limit (`accepted_findings/3`), for the
-  # frame Accepted findings on the tab of a stage with a `verification` output where no
-  # frame shows a verification read as its parts, which would show them: while the run
-  # has pushed none, where the workspace hides the type, or for a verification in an
-  # earlier form. `[]` on any other tab.
-  defp loose_findings(stage, frames, socket, reads) do
-    if "verification" in stage.outputs and not Enum.any?(frames, &(&1[:kind] == :verification)) do
-      {%{findings: findings}, reads} = accepted_findings(%{version: nil}, socket, reads)
-      {findings, reads}
-    else
-      {[], reads}
-    end
+  # The findings left unfixed of the stages before `stage` in the current take in
+  # (`Apiary.Findings.unfixed/2`), for the frame Findings left unfixed on its tab: the open
+  # ones of the stages the work item has left, and those a person accepted, so a stage
+  # not reached yet does not list the open findings of the stage the work item is in. Read
+  # on each page build, as a run of another process can raise or close one while the work
+  # item stays where it is.
+  defp unfixed(%{assigns: %{flow: %{stages: stages}, row: row}} = socket, stage) do
+    earlier = Enum.take_while(stages, &(&1.id != stage.id))
+    left = for s <- Enum.take_while(earlier, &(&1.id != row.stage_id)), do: s.id
+
+    Workflow.unfixed(
+      scope(socket),
+      row
+      |> Findings.unfixed(Enum.map(earlier, & &1.id))
+      |> Enum.filter(&(&1.accepted != nil or &1.stage_id in left)),
+      Map.new(earlier, &{&1.id, &1.name})
+    )
   end
+
+  defp unfixed(_socket, _stage), do: []
 
   # The output list of each delivered type that the stage outputs and the tab has a frame
   # of, in place of the frames of the type, in the order of the harness record:
@@ -3976,9 +4016,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     caption =
       ngettext(
-        "Version %{version} · %{count} scenario",
-        "Version %{version} · %{count} scenarios",
+        "Version %{version} · %{number} scenario",
+        "Version %{version} · %{number} scenarios",
         count,
+        number: Format.number(count),
         version: ApiaryWeb.Format.number(frame.version)
       )
 
@@ -4000,7 +4041,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     {frame, reads} =
       %{frame | kind: :verification} |> Map.put(:caption, caption) |> accepted(socket, reads)
 
-    {frame, reads} = accepted_findings(frame, socket, reads)
     {[frame], reads}
   end
 
@@ -4039,56 +4079,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         {Map.put(frame, :accepted, name), reads}
     end
   end
-
-  # The findings that members accepted as they are at the round limit of a stage before
-  # this one, in the current take in (`Apiary.Stages.accepted_findings/2`): each with the
-  # stage's name and the member as the page shows a person, Former member for one whose
-  # account is gone. Read again only when the stage's place or the take in changes, as an
-  # accept changes the place.
-  defp accepted_findings(%{version: number} = frame, %{assigns: assigns} = socket, reads) do
-    %{row: row, view: %{stage: stage}} = assigns
-
-    key =
-      {:findings, stage.id, number,
-       {row.take_in, row.stage_id, row.stage_state, row.stage_round, row.stage_entry}}
-
-    case reads do
-      %{^key => findings} ->
-        {Map.put(frame, :findings, findings), reads}
-
-      _unread ->
-        findings = read_findings(socket, stage)
-
-        reads =
-          reads
-          |> Map.reject(fn {read, _findings} -> match?({:findings, _, _, _}, read) end)
-          |> Map.put(key, findings)
-
-        {Map.put(frame, :findings, findings), reads}
-    end
-  end
-
-  defp read_findings(%{assigns: %{flow: %{stages: stages}, row: row}} = socket, stage) do
-    names = Map.new(stages, &{&1.id, &1.name})
-    earlier = stages |> Enum.take_while(&(&1.id != stage.id)) |> Enum.map(& &1.id)
-    # An accept with no findings, such as at a round limit that failed checks reached,
-    # shows nothing: no heading or line without a finding under it.
-    accepts =
-      for accept <- Stages.accepted_findings(row, earlier), accept.findings != [], do: accept
-
-    people = socket |> scope() |> View.people(Enum.map(accepts, & &1.by))
-
-    for accept <- accepts do
-      %{
-        stage: names[accept.stage_id],
-        member: View.person(people, accept.by).name,
-        at: accept.at,
-        findings: accept.findings
-      }
-    end
-  end
-
-  defp read_findings(_socket, _stage), do: []
 
   defp accepted_name(%{type: type, version: number}, %{assigns: assigns} = socket) do
     pushed =

@@ -11,6 +11,7 @@ defmodule Apiary.Stages.StopCauseTest do
   alias Apiary.Connections.Connection
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Nodes.Node
+  alias Apiary.Runs.Target
   alias Apiary.Stages.StopCause
   alias Apiary.WorkItems.WorkItem
 
@@ -33,6 +34,17 @@ defmodule Apiary.Stages.StopCauseTest do
     %{work_item: work_item, ws: workspace.name, org: organisation.name, scope: scope}
   end
 
+  # The target a run of `work_item` runs in: the work item's target, none for none.
+  defp run_target(%WorkItem{target_collection_external_ref: nil}), do: nil
+
+  defp run_target(%WorkItem{} = work_item),
+    do: %Target{
+      adapter_id: work_item.adapter_id,
+      collection_external_ref: work_item.target_collection_external_ref,
+      system: work_item.target_system,
+      path: work_item.target_path
+    }
+
   defp text(cause, work_item, fields \\ [], context \\ %{}) do
     run =
       struct(
@@ -41,7 +53,8 @@ defmodule Apiary.Stages.StopCauseTest do
           workspace_id: work_item.workspace_id,
           organisation_id: work_item.organisation_id,
           state: :ended,
-          end_cause: cause
+          end_cause: cause,
+          target: run_target(work_item)
         },
         fields
       )
@@ -995,14 +1008,14 @@ defmodule Apiary.Stages.StopCauseTest do
       ran_sessions!(run, [{1, 1}, {2, 2}])
 
       assert page_line(run, work_item) ==
-               "Build stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session. Run Build again."
+               "Build stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session."
 
       # A run placed in no stage or no version: the line opens with a capital.
       run = %{run | stage_id: nil, process_version_id: nil}
       work_item = %{work_item | stage_id: nil}
 
       assert page_line(run, work_item) ==
-               "The stage stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session. Run the stage again."
+               "The stage stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session."
     end
 
     test "next_session_failed: a session whose answer the run did not get is not counted", %{
@@ -1021,7 +1034,7 @@ defmodule Apiary.Stages.StopCauseTest do
       ])
 
       assert page_line(run, work_item) ==
-               "Build stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session. Run Build again."
+               "Build stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session."
     end
 
     test "next_session_failed: after a gap, the place of the last session the run page lists",
@@ -1042,7 +1055,7 @@ defmodule Apiary.Stages.StopCauseTest do
       )
 
       assert page_line(run, work_item) ==
-               "Build stopped after the session capture-demo (4): Qory Apiary refused or did not answer the request to start the next session. Run Build again."
+               "Build stopped after the session capture-demo (4): Qory Apiary refused or did not answer the request to start the next session."
     end
 
     test "next_session_failed: names the session as the run page does, with its count", %{
@@ -1073,7 +1086,7 @@ defmodule Apiary.Stages.StopCauseTest do
       )
 
       assert page_line(run, work_item) ==
-               "Build stopped after the session Plan implementation (2): Qory Apiary refused or did not answer the request to start the next session. Run Build again."
+               "Build stopped after the session Plan implementation (2): Qory Apiary refused or did not answer the request to start the next session."
     end
 
     test "next_session_failed: with no events, names the session from its records", %{
@@ -1097,7 +1110,7 @@ defmodule Apiary.Stages.StopCauseTest do
       end
 
       assert page_line(run, work_item) ==
-               "Build stopped after the session write-checks (2): Qory Apiary refused or did not answer the request to start the next session. Run Build again."
+               "Build stopped after the session write-checks (2): Qory Apiary refused or did not answer the request to start the next session."
     end
 
     test "ticket_gone and inputs_invalid, of a work item taken in from a change request: the session it ended after",
@@ -1129,7 +1142,7 @@ defmodule Apiary.Stages.StopCauseTest do
       })
 
       assert page_line(run, work_item) ==
-               "Build stopped after session 1: Qory Apiary refused or did not answer the request to start session 2. Run Build again."
+               "Build stopped after session 1: Qory Apiary refused or did not answer the request to start session 2."
 
       work_item = %{work_item | source_change_request_id: Ecto.UUID.generate()}
 
@@ -1151,7 +1164,7 @@ defmodule Apiary.Stages.StopCauseTest do
       ran_sessions!(run, [{1, 1}])
 
       assert page_line(%{run | explore: false}, work_item) ==
-               "Build stopped after the session capture-demo: Qory Apiary refused or did not answer the request to start the next session. Run Build again."
+               "Build stopped after the session capture-demo: Qory Apiary refused or did not answer the request to start the next session."
     end
 
     for shared? <- [true, false] do
@@ -1224,14 +1237,14 @@ defmodule Apiary.Stages.StopCauseTest do
       assert Repo.get!(Apiary.Runs.Run, registered.id).exit_outputs == ["release-notes"]
 
       assert page_line(run, work_item) ==
-               "Build stopped before sending its work: the output release-notes is missing or does not match its type. Run Build again."
+               "Build stopped before sending its work: the output release-notes is missing or does not match its type."
 
       # A run placed in no stage or no version: the line opens with a capital.
       run = %{run | stage_id: nil, process_version_id: nil}
       work_item = %{work_item | stage_id: nil}
 
       assert page_line(run, work_item) ==
-               "The stage stopped before sending its work: the output release-notes is missing or does not match its type. Run the stage again."
+               "The stage stopped before sending its work: the output release-notes is missing or does not match its type."
     end
 
     test "outputs_invalid: lists the stage's outputs, in their order", %{scope: scope} do
@@ -1264,14 +1277,14 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, work_item} = closed(scope, "run_api_failed")
 
       assert page_line(run, work_item) ==
-               "Build stopped: a call from qory to Qory Apiary failed. Run Build again."
+               "Build stopped: a call from qory to Qory Apiary failed."
 
       # A run placed in no stage or no version: the line opens with a capital.
       run = %{run | stage_id: nil, process_version_id: nil}
       work_item = %{work_item | stage_id: nil}
 
       assert page_line(run, work_item) ==
-               "The stage stopped: a call from qory to Qory Apiary failed. Run the stage again."
+               "The stage stopped: a call from qory to Qory Apiary failed."
     end
   end
 
@@ -1303,8 +1316,9 @@ defmodule Apiary.Stages.StopCauseTest do
       |> Ecto.Changeset.change()
       |> Apiary.RunEventsFixtures.insert_run!()
 
+      # The words name the target the run runs in, the work item's at its queue.
       run = %{run | state: :ended, end_cause: :run_ended, result_outcome: :none}
-      {run, %{work_item | target_path: "acme/web-shop"}}
+      {run, work_item}
     end
 
     test "names the workflow and where the harness comes from, by the walk's origin" do
@@ -1316,7 +1330,7 @@ defmodule Apiary.Stages.StopCauseTest do
 
       assert StopCause.text(run, work_item) ==
                missing <>
-                 " The harness comes from the harness file at the root of repository acme/web-shop."
+                 " The harness comes from the harness file at the root of repository acme/shop."
 
       base = %{"git" => "https://code.example.com/acme/harness", "ref" => "main"}
 
@@ -1368,13 +1382,209 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, work_item} = gap(scope, origin: :file)
 
       assert StopCause.text(run, work_item) ==
-               "The harness has no skill for workflow explore-a-ticket. The harness comes from the harness file at the root of account acme/web-shop."
+               "The harness has no skill for workflow explore-a-ticket. The harness comes from the harness file at the root of account acme/shop."
     end
 
     test "any other reason is a run that ended without a result" do
       %{scope: scope} = sign_up_fixture()
       {run, work_item} = gap(scope, [origin: :file], "no_session")
       assert StopCause.text(run, work_item) == "The stage ended without a result."
+    end
+  end
+
+  describe "what each reader does about an end code (end_code_action/4)" do
+    # A member may do none of what a reader's role allows; an admin of the workspace saves
+    # its harness and changes its machines and pools; an admin of the organisation changes
+    # its connections too.
+    @member %{
+      instance_admin: false,
+      connection_write: false,
+      harness_save: false,
+      node_edit: false
+    }
+    @workspace_admin %{@member | harness_save: true, node_edit: true}
+    @organisation_admin %{@workspace_admin | connection_write: true}
+    @instance_admin %{@member | instance_admin: true}
+    @readers [
+      member: @member,
+      workspace_admin: @workspace_admin,
+      organisation_admin: @organisation_admin,
+      instance_admin: @instance_admin
+    ]
+
+    @names %{
+      target: "acme/shop",
+      organisation: "Acme",
+      workspace: "Main",
+      stage: "Build",
+      run: "#12"
+    }
+
+    # Each reader's action for `code` at `place`, in `locale`, by the reader's name.
+    defp actions(code, place, locale \\ "en", names \\ @names) do
+      Gettext.with_locale(ApiaryWeb.Gettext, locale, fn ->
+        Map.new(@readers, fn {name, reader} ->
+          {name, StopCause.end_code_action(code, place, names, reader)}
+        end)
+      end)
+    end
+
+    test "push_refused: an admin of the organisation checks the connection; anyone else asks them" do
+      check =
+        "Check that the connection for acme/shop may change it, for example that no rule in acme/shop blocks the change."
+
+      ask =
+        "Ask an admin of Acme to check that the connection for acme/shop may change it."
+
+      assert actions("push_refused", nil) == %{
+               member: ask,
+               workspace_admin: ask,
+               organisation_admin: check,
+               instance_admin: ask
+             }
+
+      assert actions("push_refused", nil, "en@software").member ==
+               "Ask an admin of Acme to check that the integration for acme/shop may push to branches whose names start with qory/."
+
+      assert actions("push_refused", nil, "en@software").organisation_admin ==
+               "Check that the integration for acme/shop may push to branches whose names start with qory/, for example that no branch rule protects them."
+    end
+
+    test "target_fetch_failed: an admin of the organisation checks the connection; anyone else asks them" do
+      ask = "Ask an admin of Acme to check that the connection for acme/shop still reaches it."
+
+      assert actions("target_fetch_failed", nil) == %{
+               member: ask,
+               workspace_admin: ask,
+               organisation_admin: "Check that the connection for acme/shop still reaches it.",
+               instance_admin: ask
+             }
+    end
+
+    test "a cause on the machine of a pool of the workspace: its admin sees the cause on the run's page" do
+      for code <- ~w(forge_unreachable repository_check_failed run_api_failed) do
+        ask = "If it fails again, ask an admin of Main to see the cause on the page of run #12."
+        sees = "If it fails again, see the cause on the page of run #12."
+
+        assert actions(code, :workspace) == %{
+                 member: ask,
+                 workspace_admin: sees,
+                 organisation_admin: sees,
+                 instance_admin: ask
+               },
+               code
+      end
+
+      ask = "Ask an admin of Main to see the cause on the page of run #12."
+      sees = "See the cause on the page of run #12."
+
+      assert actions("machine_setup_invalid", :workspace) == %{
+               member: ask,
+               workspace_admin: sees,
+               organisation_admin: sees,
+               instance_admin: ask
+             }
+    end
+
+    test "a cause on the machine of the shared pool: only an instance admin has an action" do
+      for code <-
+            ~w(machine_setup_invalid forge_unreachable repository_check_failed run_api_failed) do
+        assert actions(code, :instance) == %{
+                 member: nil,
+                 workspace_admin: nil,
+                 organisation_admin: nil,
+                 instance_admin: "See the cause on the page of run #12."
+               },
+               code
+      end
+    end
+
+    test "harness_invalid: an admin of the workspace corrects its harness; anyone else asks them" do
+      correct = "Correct the harness on the set-up step Harness."
+      ask = "Ask an admin of Main to correct the harness."
+
+      assert actions("harness_invalid", :workspace) == %{
+               member: ask,
+               workspace_admin: correct,
+               organisation_admin: correct,
+               instance_admin: ask
+             }
+
+      assert actions("harness_invalid", :workspace, "en@software").workspace_admin ==
+               "Correct the harness on the set-up step Harness or in the harness file of acme/shop."
+
+      # With no target, the line names no harness file.
+      assert actions("harness_invalid", :workspace, "en@software", %{@names | target: nil}).workspace_admin ==
+               correct
+
+      # The harness shared with every workspace pauses the run: nobody acts.
+      assert actions("harness_invalid", :instance) |> Map.values() |> Enum.uniq() == [nil]
+    end
+
+    test "history_rewritten: an admin of the workspace checks the harness's workflow; anyone else asks them" do
+      check =
+        "If it happens again, check that the harness's workflow does not change the work that the run started from."
+
+      ask = "If it happens again, ask an admin of Main to check the harness's workflow."
+
+      assert actions("history_rewritten", nil) == %{
+               member: ask,
+               workspace_admin: check,
+               organisation_admin: check,
+               instance_admin: ask
+             }
+
+      assert actions("history_rewritten", nil, "en@software").workspace_admin ==
+               "If it happens again, check that the harness's workflow does not rebase, amend or reset commits."
+    end
+
+    test "prebuilt_image_too_large: only an instance admin has an action" do
+      assert actions("prebuilt_image_too_large", nil) == %{
+               member: nil,
+               workspace_admin: nil,
+               organisation_admin: nil,
+               instance_admin:
+                 "Make the image smaller, or raise Largest environment image in Instance settings › Configuration."
+             }
+    end
+
+    test "the codes whose cause, or stored fix, is the same for every reader have no action" do
+      for code <-
+            ~w(push_head_changed push_scope_refused push_key_found push_credential_missing
+               push_not_recorded run_documents_invalid environment_image_missing prebuild_failed
+               a_code_with_no_description),
+          place <- [nil, :instance, :workspace] do
+        assert actions(code, place) |> Map.values() |> Enum.uniq() == [nil], code
+      end
+    end
+
+    test "a cause that names the target has no action for a work item with no target" do
+      for code <- ~w(push_refused target_fetch_failed forge_unreachable repository_check_failed) do
+        assert actions(code, :workspace, "en", %{@names | target: nil})
+               |> Map.values()
+               |> Enum.uniq() == [nil],
+               code
+      end
+    end
+
+    test "a run that gave an error result, and an unknown code, keep their line and have no action",
+         %{work_item: work_item} do
+      run = %DispatchRun{
+        id: Ecto.UUID.generate(),
+        end_cause: :run_ended,
+        result_outcome: :error,
+        attempt: 1
+      }
+
+      assert StopCause.text(run, work_item) == "The stage ended with an error."
+
+      registered = %{exit_state: "failed", exit_reason: "push_refused", number: 12}
+      assert StopCause.action(registered, run, work_item, @organisation_admin) == nil
+
+      unknown = %{registered | exit_reason: "a_code_with_no_description"}
+
+      assert StopCause.action(unknown, %{run | result_outcome: :none}, work_item, @instance_admin) ==
+               nil
     end
   end
 end

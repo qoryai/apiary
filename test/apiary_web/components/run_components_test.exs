@@ -302,7 +302,7 @@ defmodule ApiaryWeb.RunComponentsTest do
           dispatch_run: %DispatchRun{
             workflow: "explore-a-ticket",
             harness_walk: walk && struct(%RunHarness{state: :resolved, workflow: "triage"}, walk),
-            work_item: %Apiary.WorkItems.WorkItem{target_path: "acme/web-shop"}
+            target: %Apiary.Runs.Target{path: "acme/web-shop"}
           }
         }
       end

@@ -1571,7 +1571,7 @@ defmodule Apiary.Runs.FoldTest do
       assert %{3 => %{state: "failed"}} = steps
 
       for kind <-
-            ~w(fetch compose image build setup join wall push machine copy build_join merge commit after) do
+            ~w(fetch compose image build setup join wall push machine copy build_join merge commit after app) do
         assert %{1 => %{kind: ^kind}} =
                  Fold.fold(@run, [step_started(2, 1, %{"kind" => kind})]).steps
       end
@@ -2245,6 +2245,87 @@ defmodule Apiary.Runs.FoldTest do
 
         %{run: run} = Fold.fold(%{@run | state: "running"}, [event(18, "run.exited", data)])
         assert {run.state, run.reason} == {state, reason}, file
+      end
+    end
+
+    test "a member the fold does not read is ignored" do
+      data = %{"state" => "failed", "exit_code" => 2, "zz" => %{"a" => 1}, "quiet_seconds" => 5}
+      %{run: run} = Fold.fold(%{@run | state: "running"}, [exited(18, data)])
+
+      assert {run.state, run.exit_code, run.duration_ms, run.reason} ==
+               {"failed", 2, 1200, nil}
+    end
+
+    test "an exit whose must_understand lists only members the fold reads is read" do
+      for list <- [
+            [],
+            ["/state", "/reason"],
+            ["/exit_code", "/signal", "/duration_ms"]
+          ] do
+        data = %{"state" => "cancelled", "signal" => "SIGTERM", "must_understand" => list}
+        %{run: run} = Fold.fold(%{@run | state: "running"}, [exited(18, data)])
+
+        assert {run.state, run.signal, run.duration_ms} == {"cancelled", "SIGTERM", 1200},
+               inspect(list)
+      end
+    end
+
+    test "an outputs_invalid exit whose must_understand lists its outputs is read whole" do
+      for list <- [["/outputs"], ["/outputs/0"], ["/state", "/reason", "/outputs", "/outputs/1"]] do
+        data = %{
+          "state" => "failed",
+          "reason" => "outputs_invalid",
+          "exit_code" => 1,
+          "outputs" => ["release-notes", "walkthrough"],
+          "must_understand" => list
+        }
+
+        %{run: run} = Fold.fold(%{@run | state: "running"}, [exited(18, data)])
+
+        assert {run.state, run.reason, run.exit_reason, run.exit_code} ==
+                 {"failed", "outputs_invalid", "outputs_invalid", 1},
+               inspect(list)
+
+        assert run.exit_outputs == ["release-notes", "walkthrough"], inspect(list)
+      end
+    end
+
+    test "an exit whose must_understand lists another member ends the run failed, batch_refused" do
+      for list <- [
+            ["/zz"],
+            ["/quiet_seconds"],
+            ["/must_understand"],
+            ["/state", "/state"],
+            ["/state/0"],
+            "/state",
+            nil
+          ] do
+        data = %{
+          "state" => "succeeded",
+          "signal" => "SIGTERM",
+          "reason" => "outputs_invalid",
+          "outputs" => ["release-notes"],
+          "must_understand" => list
+        }
+
+        {%{run: run}, log} =
+          ExUnit.CaptureLog.with_log(fn ->
+            Fold.fold(%{@run | state: "running"}, [exited(18, data)])
+          end)
+
+        assert log =~ "must_understand"
+        refute log =~ "SIGTERM"
+
+        # The run has its end, so it does not wait for its backstop
+        # (`Apiary.Dispatches.RunEnd` reads `exited_at` and `exit_state`).
+        assert {run.state, run.exit_state, run.exited_at} == {"failed", "failed", at(18)},
+               inspect(list)
+
+        assert {run.reason, run.exit_reason, run.exit_code, run.signal, run.duration_ms} ==
+                 {"batch_refused", "batch_refused", nil, nil, nil},
+               inspect(list)
+
+        assert run.exit_outputs == nil, inspect(list)
       end
     end
   end

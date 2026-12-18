@@ -32,7 +32,7 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
 
   # documents/1 is a run's documents (the run contract's `documents.schema.json`), in
   # this order: the run's `step`, the workspace's `domain`, the run's `access` and
-  # `target` (none for a run without a target), its `read_targets` (`read_targets/1`), its
+  # `target` (none for a run without a target), its `read_targets` (`read_targets/2`), its
   # `target_version`, its `subject`, the
   # run's work item (none for a run with no work item), its `trigger` (`trigger/1`), its
   # `process` and its `write_place` (`process/1`, `write_place/1`), its
@@ -64,6 +64,7 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
           optional(:change_requests) => [WritableChanges.change()],
           optional(:write_place) => %{collection: String.t(), kind: String.t(), ref: String.t()},
           optional(:process) => %{id: String.t(), stage: String.t()},
+          optional(:read_targets) => [Apiary.Lingo.Domain.target()],
           optional(atom) => term
         }) :: Jason.OrderedObject.t()
   def documents(%{step: step} = run) do
@@ -77,7 +78,7 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
     Jason.OrderedObject.new(
       [{"step", step}, {"domain", run.domain}] ++
         reach(run.harness, run.target) ++
-        read_targets(changes) ++
+        read_targets(changes, Map.get(run, :read_targets, [])) ++
         target_version(run.harness) ++
         subject ++
         trigger(run) ++
@@ -95,7 +96,8 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
 
   # The `change_requests` of a run's documents, the change requests that the run may write
   # to (`Apiary.Dispatches.WritableChanges`), with no `ref` for a grouped work item's place
-  # with none; no member for none.
+  # with none, and with `adapter`, the public id of its adapter, for a grouped work item's;
+  # no member for none.
   defp change_requests([]), do: []
 
   defp change_requests(changes) do
@@ -103,11 +105,13 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
       for change <- changes do
         ref = if change.ref, do: [{"ref", change.ref}], else: []
         base = if change.base_ref, do: [{"base_ref", change.base_ref}], else: []
+        adapter = if change[:adapter], do: [{"adapter", change.adapter}], else: []
 
         Jason.OrderedObject.new(
           [{"collection", change.collection}] ++
             ref ++
-            [{"write_path", change.write_path}] ++ base ++ [{"why", Atom.to_string(change.why)}]
+            [{"write_path", change.write_path}] ++
+            base ++ [{"why", Atom.to_string(change.why)}] ++ adapter
         )
       end
 
@@ -115,15 +119,17 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
   end
 
   # The `read_targets` of a run's documents: the places of its change requests that are
-  # not its target, each once, as qory finds a change request's place among the target and
-  # these; no member for none.
-  defp read_targets(changes) do
+  # not its target, as qory finds a change request's place among the target and these,
+  # then `further`, the targets of the further repositories of the run's target; each
+  # collection once; no member for none.
+  defp read_targets(changes, further) do
     places =
       for(
         %{place: {collection, _connection, _adapter}} <- changes,
         do: Collection.target(collection)
       )
-      |> Enum.uniq()
+      |> Enum.concat(further)
+      |> Enum.uniq_by(& &1.collection_external_ref)
 
     if places == [],
       do: [],

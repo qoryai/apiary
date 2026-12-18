@@ -68,7 +68,6 @@ defmodule Apiary.Dispatches.HarnessReads do
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Processes.{HarnessUpdate, Version}
   alias Apiary.{Processes, Repo}
-  alias Apiary.WorkItems.WorkItem
 
   require Logger
 
@@ -327,8 +326,7 @@ defmodule Apiary.Dispatches.HarnessReads do
   end
 
   defp walk_again(run) do
-    target = Repo.one!(from w in WorkItem, where: w.id == ^run.work_item_id)
-    {:ok, _row} = WalkJob.queue_again(run, WorkItem.target(target))
+    {:ok, _row} = WalkJob.queue_again(run, Apiary.Runs.Target.dispatched(run.id))
     :wait
   end
 

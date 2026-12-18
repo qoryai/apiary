@@ -38,13 +38,32 @@
     }
   ],
   "comments_omitted": 12,
-  "changes": [
+  "answers": [
     {
-      "text": "Offer a replacement first.",
+      "question": "Which refund applies to **this order**?",
+      "answer": "Full refund",
+      "custom": false,
       "by": {
         "name": "Sam Example"
       },
-      "at": "2026-10-17T11:45:00Z"
+      "at": "2026-10-17T10:05:00Z"
+    },
+    {
+      "question": "When did the parcel arrive? The carrier's record shows no date.",
+      "answer": "It arrived on 2026-10-14, as the customer wrote.",
+      "custom": true,
+      "by": {
+        "name": "Sam Example"
+      },
+      "at": "2026-10-17T10:06:00Z"
+    }
+  ],
+  "destinations": [
+    {
+      "id": "tg_0123456789abcdef",
+      "target": {
+        "collection": "SQ_1001"
+      }
     }
   ],
   "target": {

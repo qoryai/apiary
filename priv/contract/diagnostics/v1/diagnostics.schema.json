@@ -234,6 +234,16 @@
             "type": "string",
             "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
           }
+        },
+        "qory_version": {
+          "description": "The qory version the run reported.",
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "forager_version": {
+          "description": "The Forager version the run reported.",
+          "type": ["string", "null"],
+          "minLength": 1
         }
       }
     },
@@ -513,13 +523,12 @@
           ],
           "properties": {
             "text": {
-              "description": "The step's output, or its last part when Qory Apiary cut it, at most 64 KiB as UTF-8. This schema checks the bound in characters, at most 65536.",
+              "description": "The step's output, or its last part when Qory Apiary cut it to fit the document.",
               "type": "string",
-              "maxLength": 65536,
               "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/text"
             },
             "truncated": {
-              "description": "true when Qory Apiary cut the output, and text is its last part; false when text is the whole output.",
+              "description": "true when Qory Apiary cut the output to fit the document, and text is its last part; false when text is the whole output.",
               "type": "boolean"
             }
           }

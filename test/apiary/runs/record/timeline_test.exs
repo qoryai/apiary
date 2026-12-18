@@ -880,6 +880,51 @@ defmodule Apiary.Runs.Record.TimelineTest do
                build(events, run: %{state: "paused"})
     end
 
+    test "an exit the fold refused for its must_understand reads as the run ended" do
+      events = [
+        event(1, "run.started"),
+        event(2, "run.exited", %{
+          "state" => "succeeded",
+          "exit_code" => 0,
+          "duration_ms" => 1200,
+          "must_understand" => ["/zz"]
+        })
+      ]
+
+      assert [
+               _started,
+               %{
+                 kind: :run_exited,
+                 state: "failed",
+                 reason: "batch_refused",
+                 exit_code: nil,
+                 duration_ms: nil
+               }
+             ] = build(events, run: %{state: "failed", exit_reason: "batch_refused"})
+
+      # A gateway's exit that says batch_refused itself keeps its code and duration.
+      gateway = [
+        event(1, "run.started"),
+        event(2, "run.exited", %{
+          "state" => "failed",
+          "reason" => "batch_refused",
+          "exit_code" => -1,
+          "duration_ms" => 1200
+        })
+      ]
+
+      assert [
+               _started,
+               %{
+                 kind: :run_exited,
+                 state: "failed",
+                 reason: "batch_refused",
+                 exit_code: -1,
+                 duration_ms: 1200
+               }
+             ] = build(gateway, run: %{state: "failed", exit_reason: "batch_refused"})
+    end
+
     test "a tool: the summary is Forager's, the wells are its input and its response" do
       input = %{
         "command" => "npm test",

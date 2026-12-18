@@ -103,11 +103,22 @@ defmodule Apiary.WorkItems.MemberActionsTest do
 
   defp proposed!(work_item), do: explore_run_fixture(work_item, result: understood_result())
 
+  # The targets a confirmation set on `work_item`: `{position, target id, why}`.
+  defp set_targets(work_item),
+    do:
+      Repo.all(
+        from t in Apiary.WorkItems.WorkItemTarget,
+          where: t.work_item_id == ^work_item.id,
+          order_by: t.position,
+          select: {t.position, t.target_id, t.why}
+      )
+
   # The domain and the target a handover gives the input of a run of `work_item`.
   defp run(work_item),
     do: %{
       domain: "software",
-      target: WorkItem.target(work_item)
+      target: WorkItem.target(work_item),
+      destinations: Apiary.Targets.destinations(work_item.workspace_id)
     }
 
   describe "answer" do
@@ -321,6 +332,7 @@ defmodule Apiary.WorkItems.MemberActionsTest do
       second = Repo.one!(from r in DispatchRun, where: r.attempt == 2)
 
       work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+      destination_fixture(ctx.scope)
       {:ok, inputs} = Inputs.explore(work_item, second, run(work_item))
       inputs = inputs |> Jason.encode!() |> Jason.decode!()
 
@@ -826,6 +838,86 @@ defmodule Apiary.WorkItems.MemberActionsTest do
 
       assert WorkItems.confirm(ctx.scope, ctx.work_item, 1) == {:error, :not_waiting}
       assert Repo.aggregate(Confirmation, :count) == 1
+    end
+
+    test "sets the work item's targets from the proposal, the first its runs' first target",
+         ctx do
+      connection = Repo.get!(Apiary.Adapters.Connection, ctx.work_item.connection_id)
+      first = destination_fixture(ctx.scope, path: "acme/blog")
+      second = destination_fixture(ctx.scope, path: "acme/docs", connection: connection)
+
+      targets = [
+        %{"id" => second.public_id, "why" => "The docs."},
+        %{"id" => first.public_id, "why" => "The blog."}
+      ]
+
+      explore_run_fixture(ctx.work_item, result: understood_result(), targets: targets)
+
+      assert {:ok, %WorkItem{} = confirmed} = WorkItems.confirm(ctx.scope, ctx.work_item, 1)
+      assert hd(Apiary.WorkItems.WorkItemTarget.run_targets(confirmed)) == second.id
+
+      assert set_targets(ctx.work_item) == [
+               {1, second.id, "The docs."},
+               {2, first.id, "The blog."}
+             ]
+    end
+
+    test "refused while the store cannot give the proposal's targets.json", ctx do
+      target = destination_fixture(ctx.scope)
+      targets = [%{"id" => target.public_id, "why" => "The shop."}]
+      explore_run_fixture(ctx.work_item, result: understood_result(), targets: targets)
+
+      file = Repo.get_by!(Apiary.Artifacts.ArtifactFile, filename: "targets.json")
+      {:ok, path} = Apiary.Artifacts.open_file(file)
+      File.rm!(path)
+
+      assert WorkItems.confirm(ctx.scope, ctx.work_item, 1) == {:error, :store_unavailable}
+      assert Repo.aggregate(Confirmation, :count) == 0
+      assert set_targets(ctx.work_item) == []
+    end
+
+    test "a first target of another adapter is the work item's target, for the stages after",
+         ctx do
+      other = destination_fixture(ctx.scope, path: "acme/blog")
+      assert other.adapter_id != ctx.work_item.adapter_id
+      targets = [%{"id" => other.public_id, "why" => "The blog."}]
+      explore_run_fixture(ctx.work_item, result: understood_result(), targets: targets)
+      before = Repo.get!(WorkItem, ctx.work_item.id)
+
+      assert {:ok, %WorkItem{}} = WorkItems.confirm(ctx.scope, ctx.work_item, 1)
+      held = Repo.get!(WorkItem, ctx.work_item.id)
+      assert held.adapter_id == ctx.work_item.adapter_id
+
+      # The target columns stay as they were: the target rows have the targets.
+      assert WorkItem.target(held) == WorkItem.target(before)
+
+      assert [%Apiary.Runs.Target{id: id} = target] =
+               Apiary.WorkItems.WorkItemTarget.targets(held)
+
+      assert id == other.id
+      assert Apiary.WorkItems.WorkItemTarget.run_targets(held) == [other.id]
+      assert set_targets(ctx.work_item) == [{1, other.id, "The blog."}]
+
+      # A run of a stage after Explore takes its work entry from the target's collection.
+      run = %Apiary.Dispatches.DispatchRun{
+        organisation_id: held.organisation_id,
+        workspace_id: held.workspace_id
+      }
+
+      assert {collection, _connection, adapter} =
+               Apiary.Runs.RunCredentials.work_collection(run, held, target)
+
+      assert {adapter.id, collection.external_ref} ==
+               {other.adapter_id, other.collection_external_ref}
+    end
+
+    test "with no targets.json, keeps the work item's target", ctx do
+      before = WorkItem.target(Repo.get!(WorkItem, ctx.work_item.id))
+      proposed!(ctx.work_item)
+
+      assert {:ok, %WorkItem{} = confirmed} = WorkItems.confirm(ctx.scope, ctx.work_item, 1)
+      assert WorkItem.target(confirmed) == before
+      assert set_targets(ctx.work_item) == []
     end
 
     test "where no proposal waits, or another run is latest, refused", ctx do

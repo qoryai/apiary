@@ -6,8 +6,7 @@
     "url": "https://control.example.com/work-items/wi_8kx2mq4vt9ab3c5d"
   },
   "run": {
-    "attempt": 1,
-    "of": 3
+    "attempt": 1
   },
   "ticket": {
     "external_ref": "TRK-77",
@@ -19,7 +18,8 @@
       "kind": "person"
     },
     "filed_at": "2026-10-17T09:12:00Z",
-    "collection": "Example service"
+    "collection": "Example service",
+    "collection_ref": "EXS"
   },
   "instruction": {
     "text": "Look at the date parser first.",
@@ -47,6 +47,18 @@
     }
   ],
   "comments_omitted": 0,
+  "destinations": [
+    {
+      "id": "tg_0123456789abcdef",
+      "target": {
+        "collection": "R_2001",
+        "address": {
+          "system": "code.example.com",
+          "path": "example/service"
+        }
+      }
+    }
+  ],
   "target": {
     "collection": "R_2001",
     "address": {

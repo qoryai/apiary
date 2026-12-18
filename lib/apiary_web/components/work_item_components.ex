@@ -108,6 +108,9 @@ defmodule ApiaryWeb.WorkItemComponents do
   @ended [:closed, :undone]
   @exploring [:queued, :running, :questions, :used_up, :no_result, :lost, :time_limit, :cancelled]
   @no_result [:no_result, :lost, :time_limit, :cancelled]
+  # The end codes whose cause names the work item's target
+  # (`Apiary.Stages.StopCause.end_code_words/3`).
+  @end_codes_of_target Apiary.Stages.StopCause.target_codes()
   # The end causes of a run that ended before it started: at its claim, because the claim
   # could not form what the run is made from (`Apiary.Dispatches.Handover`), or because
   # its harness walk failed (`Apiary.Harnesses.WalkJob`). A run held on a failed build of
@@ -709,7 +712,8 @@ defmodule ApiaryWeb.WorkItemComponents do
     * Explore, the run limit (`:used_up`, and questions or no result at the take in's
       last run): that the take in used its runs, and why Qory cannot explore again; with
       `can_act`, the way on and, with `can_close`, Close work item… (`"ask_close"`).
-    * Confirm: the proposal waits; with `can_act`, what to do, on Explore's tab the tracks
+    * Confirm: the proposal waits; Explore's findings left unfixed (`unfixed`), for every
+      reader; with `can_act`, what to do, on Explore's tab the tracks
       the gate offers (`track_offer`), Approve (`"confirm"`), and Read the proposal
       (`explore_path`), where the comment and Ask for a new proposal are, under the proposal
       (`explore_tab/1`). Approve is disabled while a
@@ -831,6 +835,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: false,
     doc: "whether its filled button is plain: while a red confirmation on the page is open"
 
+  attr :unfixed, :list,
+    default: [],
+    doc:
+      "at Confirm, Explore's findings left unfixed (`ApiaryWeb.WorkItemLive.Workflow.unfixed/3`), listed above Approve"
+
   def step_card(%{work_item: %{status: status}} = assigns) when status in @ended, do: ~H""
 
   def step_card(assigns) do
@@ -899,6 +908,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         open={@open}
         error={@error}
         plain={@plain}
+        unfixed={@unfixed}
       />
     </section>
     """
@@ -917,8 +927,8 @@ defmodule ApiaryWeb.WorkItemComponents do
     ~H"""
     <p :if={not String.starts_with?(@path, "#")} id={@id}>
       <.link href={@path} class="q-link">
-        {ngettext("Waits for you: %{count} point", "Waits for you: %{count} points", @count,
-          count: Format.number(@count)
+        {ngettext("Waits for you: %{number} point", "Waits for you: %{number} points", @count,
+          number: Format.number(@count)
         )}
       </.link>
     </p>
@@ -1002,6 +1012,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :open, :integer, default: 0
   attr :error, :string, default: nil
   attr :plain, :boolean, default: false
+  attr :unfixed, :list, default: []
 
   # A later run of the take in: what it reads, with whose answers, and which run is
   # queued, or that no pool can take it. Undo is only until the first run of a take in
@@ -1297,6 +1308,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     <p :if={@refused} id={"#{@id}-refused"}>
       {gettext("You are listed as an approver, but you may not approve in this workspace.")}
     </p>
+    <.unfixed_block :if={@unfixed != []} id={"#{@id}-unfixed"} findings={@unfixed} />
     <.track_picker
       :if={@can_act and @track_offer}
       id={"#{@id}-track"}
@@ -1329,8 +1341,9 @@ defmodule ApiaryWeb.WorkItemComponents do
     <p :if={@can_act and @open > 0 and !@changed} id={"#{@id}-unread"} class="q-wi-hint">
       {ngettext(
         "Approve leaves 1 comment unread.",
-        "Approve leaves %{count} comments unread.",
-        @open
+        "Approve leaves %{number} comments unread.",
+        @open,
+        number: Format.number(@open)
       )}
     </p>
     <p :if={@can_act and @error} id={"#{@id}-error"} class="q-xp-err" role="alert">
@@ -2339,9 +2352,10 @@ defmodule ApiaryWeb.WorkItemComponents do
       end
 
     rich_ngettext(
-      "%{count} attempt · latest %{attempt}, %{state}",
-      "%{count} attempts · latest %{attempt}, %{state}",
+      "%{number} attempt · latest %{attempt}, %{state}",
+      "%{number} attempts · latest %{attempt}, %{state}",
       count,
+      number: Format.number(count),
       attempt: attempt_words(latest),
       state: state
     )
@@ -2820,8 +2834,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   @doc """
   The tab of a stage that runs a workflow, other than Explore's (`explore_tab/1`), top to
   bottom: while a run is queued or runs, its line and what it does next; the review comments
-  below 1007 px; one frame for each of `outputs`; the frame Accepted findings, open, where
-  `findings` has an accept (`accepted_findings_frame/1`); the run's decisions, in the Decisions
+  below 1007 px; one frame for each of `outputs`; the frame Findings left unfixed, open,
+  where `findings` has one (`unfixed_frame/1`); the run's decisions, in the Decisions
   frame, unless a question is open; on the current stage's tab at its gate (`round_gate`),
   the gate's Run <stage> again, with the comment, for a reader who may change the
   decisions (`can_change`) or send it (`can_send`); Confirm where the stage has a
@@ -2898,8 +2912,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :findings, :list,
     default: [],
     doc:
-      "the findings accepted at an earlier stage's round limit, on Verify's tab where no " <>
-        "verification frame shows them: `%{stage:, member:, at:, findings:}` each"
+      "the findings left unfixed of the stages before this one, " <>
+        "`ApiaryWeb.WorkItemLive.Workflow.unfixed/3`"
 
   attr :wrote, :list,
     default: [],
@@ -3150,11 +3164,7 @@ defmodule ApiaryWeb.WorkItemComponents do
           </div>
         </details>
       </section>
-      <.accepted_findings_frame
-        :if={@findings != []}
-        id={"#{@id}-accepted-findings"}
-        findings={@findings}
-      />
+      <.unfixed_frame :if={@findings != []} id={"#{@id}-unfixed"} findings={@findings} />
       <.decisions_frame
         :if={@decisions_frame != []}
         id={"#{@id}-decisions"}
@@ -3459,16 +3469,11 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   attr :id, :string, required: true
-  attr :findings, :list, required: true, doc: "`%{stage:, member:, at:, findings:}` each"
+  attr :findings, :list, required: true, doc: "`ApiaryWeb.WorkItemLive.Workflow.unfixed/3`"
 
-  # The frame Accepted findings, on Verify's tab where no verification frame shows them:
-  # the markup of an output frame, open, with the first accept's line in the caption's
-  # place and its findings in the body; each later accept's line and findings follow in the
-  # body, as in the verification frame's section (`ApiaryWeb.WorkItemLive.VerifyTab`).
-  defp accepted_findings_frame(assigns) do
-    [first | rest] = assigns.findings
-    assigns = assign(assigns, first: first, rest: Enum.with_index(rest, 1))
-
+  # The frame Findings left unfixed, on a stage's tab, of the stages before it: the markup
+  # of an output frame, open, with the list in the body (`unfixed_findings/1`).
+  defp unfixed_frame(assigns) do
     ~H"""
     <section id={@id} class="q-xp-frame" aria-labelledby={"#{@id}-h"}>
       <details
@@ -3480,54 +3485,89 @@ defmodule ApiaryWeb.WorkItemComponents do
         <summary id={"#{@id}-s"}>
           <div class="q-xp-frame-h">
             <.icon name="hero-chevron-right-micro" class="q-xp-chev q-xp-frame-i size-4" />
-            <h2 id={"#{@id}-h"} class="q-xp-frame-t">{gettext("Accepted findings")}</h2>
+            <h2 id={"#{@id}-h"} class="q-xp-frame-t">{gettext("Findings left unfixed")}</h2>
           </div>
-          <p id={"#{@id}-by"} class="q-xp-cap">
-            <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
-            <span>{accepted_line(@first)}</span>
-          </p>
         </summary>
-        <div class="q-xp-body">
-          <.findings_list
-            :if={@first.findings != []}
-            id={"#{@id}-list"}
-            item={@id}
-            findings={@first.findings}
-          />
-          <%= for {accepted, k} <- @rest do %>
-            <p id={"#{@id}-#{k}-by"} class="my-2 text-[12.5px]/5 text-muted">
-              {accepted_line(accepted)}
-            </p>
-            <.findings_list
-              :if={accepted.findings != []}
-              id={"#{@id}-#{k}-list"}
-              item={"#{@id}-#{k}"}
-              findings={accepted.findings}
-            />
-          <% end %>
+        <div class="q-xp-body pt-3">
+          <.unfixed_findings id={"#{@id}-list"} findings={@findings} />
         </div>
       </details>
     </section>
     """
   end
 
+  @doc """
+  The heading Findings left unfixed and the list under it (`unfixed_findings/1`), on the
+  gate card and on the step card at Explore's Confirm.
+  """
   attr :id, :string, required: true
-  attr :item, :string, required: true, doc: "the id before `-N` of each finding's item"
-  attr :findings, :list, required: true
+  attr :findings, :list, required: true, doc: "`ApiaryWeb.WorkItemLive.Workflow.unfixed/3`"
 
-  defp findings_list(assigns) do
+  def unfixed_block(assigns) do
     ~H"""
-    <ul id={@id} class="grid gap-2 text-[13px]/5">
-      <li
-        :for={{finding, i} <- Enum.with_index(@findings)}
-        id={"#{@item}-#{i}"}
-        class="grid gap-0.5 border-b border-base-300 pb-2 last:border-b-0"
-      >
-        <span>{finding}</span>
-      </li>
-    </ul>
+    <div id={@id} class="flex flex-col gap-1">
+      <h3 class="text-sm font-semibold">{gettext("Findings left unfixed")}</h3>
+      <.unfixed_findings id={"#{@id}-list"} findings={@findings} class="flex flex-col gap-2" />
+    </div>
     """
   end
+
+  @doc """
+  The findings left unfixed, read-only (`ApiaryWeb.WorkItemLive.Workflow.unfixed/3`), on
+  a later stage's tab, on the gate card and on the step card at Explore's Confirm: each with its severity and its point. The
+  findings a person accepted follow the line of who accepted them as they are, in which
+  stage and when; one line for each run of findings with the same line. The open ones
+  have no line.
+  """
+  attr :id, :string, required: true
+  attr :findings, :list, required: true, doc: "`ApiaryWeb.WorkItemLive.Workflow.unfixed/3`"
+  attr :class, :string, default: "grid gap-2 text-[13px]/5", doc: "each list's classes"
+
+  def unfixed_findings(assigns) do
+    groups =
+      assigns.findings
+      |> Enum.map(&Map.put(&1, :line, accepted_line(&1.accepted)))
+      |> Enum.chunk_by(& &1.line)
+      |> Enum.with_index()
+
+    assigns = assign(assigns, groups: groups)
+
+    ~H"""
+    <div id={@id} class="grid gap-3">
+      <div :for={{[%{line: line} | _rest] = findings, k} <- @groups} id={"#{@id}-#{k}"}>
+        <p :if={line} id={"#{@id}-#{k}-by"} class="mb-2 text-[12.5px]/5 text-muted">{line}</p>
+        <ul id={"#{@id}-#{k}-list"} class={@class}>
+          <li
+            :for={{finding, i} <- Enum.with_index(findings)}
+            id={"#{@id}-#{k}-#{i}"}
+            class="flex items-start gap-2 border-b border-base-300 pb-2 last:border-b-0"
+          >
+            <.finding_severity severity={finding.severity} />
+            <span>{Apiary.Findings.sentence(finding.point)}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+    """
+  end
+
+  @doc """
+  A finding's severity as a badge: Blocking or Not blocking.
+  """
+  attr :severity, :string, required: true
+
+  def finding_severity(assigns) do
+    ~H"""
+    <.badge :if={@severity == "blocking"} color="error" class="shrink-0">
+      {gettext("Blocking")}
+    </.badge>
+    <.badge :if={@severity != "blocking"} class="shrink-0">
+      {gettext("Not blocking")}
+    </.badge>
+    """
+  end
+
+  defp accepted_line(nil), do: nil
 
   defp accepted_line(accepted),
     do:
@@ -4394,8 +4434,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   @doc false
   # image_files/1 is the images of a proposal version, by the extension of each filename:
   # PNG, JPEG, GIF, WebP and SVG only, so another file of the version, such as
-  # sources.json, is never shown as an image, whatever the caller passes; nil for nil, the
-  # version's files not known.
+  # sources.json or targets.json, is never shown as an image, whatever the caller passes;
+  # nil for nil, the version's files not known.
   @spec image_files([{String.t(), String.t()}] | nil) :: [{String.t(), String.t()}] | nil
   def image_files(nil), do: nil
 
@@ -4628,8 +4668,9 @@ defmodule ApiaryWeb.WorkItemComponents do
         <p :if={@can_confirm and @approve and @open > 0 and !@changed} id={"#{@id}-unread"}>
           {ngettext(
             "Approve leaves 1 comment unread.",
-            "Approve leaves %{count} comments unread.",
-            @open
+            "Approve leaves %{number} comments unread.",
+            @open,
+            number: Format.number(@open)
           )}
         </p>
       </div>
@@ -4774,9 +4815,10 @@ defmodule ApiaryWeb.WorkItemComponents do
   rerun_label/1 is the label of a button that runs a stage again, by what its click sends:
   the answers of the questions form (`:answers`), "Send answers"; the comment and the
   changed decisions at Explore's gate (`:proposal`), "Ask for a new proposal"; and at a
-  later stage's gate or on its escalation (`{:stage, name}`), "Run Build again". Its
-  confirmation dialog (`rerun_title/1`) and every line that quotes the button use the
-  same words.
+  later stage's gate (`{:stage, name}`), "Run Build again", which an escalation's button
+  reads too where its round starts no run
+  (`ApiaryWeb.WorkItemLive.StageComponents.again_label/2`). Its confirmation dialog
+  (`rerun_title/1`) and every line that quotes the button use the same words.
   """
   @spec rerun_label(:answers | :proposal | {:stage, String.t()}) :: String.t()
   def rerun_label(:answers), do: gettext("Send answers")
@@ -6709,7 +6751,9 @@ defmodule ApiaryWeb.WorkItemComponents do
         <summary>
           <.icon name="hero-chevron-right-micro" class="q-xp-chev size-3.5" />
           <span class="q-xp-parts">
-            <span class="q-xp-it"><b>{ngettext("1 attempt", "%{count} attempts", @count)}</b></span>
+            <span class="q-xp-it"><b>{ngettext("1 attempt", "%{number} attempts", @count,
+              number: Format.number(@count)
+            )}</b></span>
             <%= for piece <- @pieces do %>
               <span class="q-xp-it">{piece}</span>
             <% end %>
@@ -6852,8 +6896,8 @@ defmodule ApiaryWeb.WorkItemComponents do
     workflows = rows |> Enum.map(fn {_kind, row} -> row.workflow end) |> Enum.uniq() |> length()
 
     count =
-      ngettext("%{count} workflow", "%{count} workflows", workflows,
-        count: Format.number(workflows)
+      ngettext("%{number} workflow", "%{number} workflows", workflows,
+        number: Format.number(workflows)
       )
 
     sessions = for {:session, session} <- rows, do: session
@@ -7029,12 +7073,14 @@ defmodule ApiaryWeb.WorkItemComponents do
     pictures = Map.get(recorded, :pictures, 0)
 
     video_words =
-      ngettext("%{count} demo video", "%{count} demo videos", videos,
-        count: Format.number(videos)
+      ngettext("%{number} demo video", "%{number} demo videos", videos,
+        number: Format.number(videos)
       )
 
     picture_words =
-      ngettext("%{count} picture", "%{count} pictures", pictures, count: Format.number(pictures))
+      ngettext("%{number} picture", "%{number} pictures", pictures,
+        number: Format.number(pictures)
+      )
 
     cond do
       videos > 0 and pictures > 0 ->
@@ -7612,15 +7658,22 @@ defmodule ApiaryWeb.WorkItemComponents do
   # A run held on the build of its target's environment, which failed, and the run that
   # built, whose build failed: why, by how the build ended, as the work item's stop cause
   # has it (`Apiary.Stages.StopCause.build_failure/1`), with the number of the run that
-  # built linked to its page where the reader may read runs. A held run did not start;
-  # the run that built did, and ended without a result.
+  # built linked to its page where the reader may read runs, then the reader's action
+  # (`Apiary.Stages.StopCause.action/4`). A held run did not start; the run that built
+  # did, and ended without a result.
   defp no_result_words(%{build: %{} = build} = run, _earlier) do
     heading =
       if run[:end_cause] == :build_failed,
         do: gettext("Explore did not start."),
         else: gettext("Explore ended without a result.")
 
-    {"hero-exclamation-triangle-micro", heading, build_failed_words(build)}
+    body =
+      case run[:action] do
+        nil -> build_failed_words(build)
+        action -> [build_failed_words(build), " ", action]
+      end
+
+    {"hero-exclamation-triangle-micro", heading, body}
   end
 
   # A run that may not write to the change request a member named for it.
@@ -7651,16 +7704,24 @@ defmodule ApiaryWeb.WorkItemComponents do
       {"hero-exclamation-triangle-micro", gettext("Explore ended without a result."),
        write_needs_words(facts)}
 
+  defp no_result_words(%{api_failed: line} = run, earlier) when is_binary(line),
+    do:
+      {"hero-exclamation-triangle-micro", gettext("Explore ended without a result."),
+       sentences([line | List.wrap(run[:action])], earlier)}
+
+  # An end code whose cause names the work item's target says it only for a work item
+  # with one, such as an Explore run's taken in with none; another end code's cause needs
+  # none.
   defp no_result_words(
-         %{stopped_by: %{cause: {:end_code, code, place}, target: target} = by},
+         %{stopped_by: %{cause: {:end_code, code, place}, target: target} = by} = run,
          earlier
        )
-       when is_binary(target) do
+       when is_binary(target) or code not in @end_codes_of_target do
     words =
       Apiary.Stages.StopCause.end_code_words(code, place, Map.put(by, :stage, gettext("Explore")))
 
     {"hero-exclamation-triangle-micro", gettext("Explore ended without a result."),
-     end_code_body(words, by, earlier)}
+     end_code_body(words, by, run[:action], earlier)}
   end
 
   defp no_result_words(
@@ -7714,14 +7775,18 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp stopped_by_body(cause, by, earlier), do: sentences([cause | who_acts(by)], earlier)
 
   # What Explore's tab says under a run that ended with an end code
-  # (`Apiary.Stages.StopCause.end_code_words/3`): the cause, then who acts as the work
-  # item says it.
-  defp end_code_body(words, by, earlier) do
+  # (`Apiary.Stages.StopCause.end_code_words/3`): the cause, then the reader's action
+  # (`Apiary.Stages.StopCause.action/4`), else who acts as the work item says it; for a
+  # work item with no target, the cause alone where nothing needs to change, as
+  # `Apiary.Stages.StopCause` says it.
+  defp end_code_body(words, by, action, earlier) do
     who =
-      case words.who do
-        :nothing -> nothing_to_change(by.target)
-        :admin -> admin_reads(by)
-        nil -> []
+      case {action, words.who} do
+        {action, _who} when is_binary(action) -> [action]
+        {nil, :nothing} when is_binary(by.target) -> nothing_to_change(by.target)
+        {nil, :nothing} -> []
+        {nil, :admin} -> admin_reads(by)
+        {nil, nil} -> []
       end
 
     sentences([words.cause | who], earlier)
@@ -8359,9 +8424,10 @@ defmodule ApiaryWeb.WorkItemComponents do
             <span class="q-xp-it"><b><.rich text={taken_in_words(take_in, @now)} /></b></span>
             <span :if={ended_words(take_in, @now)} class="q-xp-it" phx-no-format><.rich text={ended_words(take_in, @now)} /></span>
             <span class="q-xp-it">{ngettext(
-              "%{count} attempt",
-              "%{count} attempts",
-              length(take_in.runs)
+              "%{number} attempt",
+              "%{number} attempts",
+              length(take_in.runs),
+              number: Format.number(length(take_in.runs))
             )}</span>
           </span>
         </summary>
@@ -8584,7 +8650,8 @@ defmodule ApiaryWeb.WorkItemComponents do
         aria-labelledby={"#{@id}-comments-h"}
       >
         <h3 id={"#{@id}-comments-h"}>
-          {ngettext("%{count} comment on the %{item}", "%{count} comments on the %{item}", @count,
+          {ngettext("%{number} comment on the %{item}", "%{number} comments on the %{item}", @count,
+            number: Format.number(@count),
             item: SourceComponents.item(@item_noun)
           )}
         </h3>
@@ -8596,7 +8663,9 @@ defmodule ApiaryWeb.WorkItemComponents do
           class="q-wi-earlier"
           phx-click="show_earlier_comments"
         >
-          {ngettext("Show %{count} earlier comment", "Show %{count} earlier comments", @earlier)}
+          {ngettext("Show %{number} earlier comment", "Show %{number} earlier comments", @earlier,
+            number: Format.number(@earlier)
+          )}
         </.button>
         <div
           :for={comment <- @comments}

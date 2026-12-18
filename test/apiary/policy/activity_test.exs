@@ -8,7 +8,16 @@ defmodule Apiary.Policy.ActivityTest do
   import Apiary.ConnectionsFixtures, only: [ready_release!: 3]
   import Apiary.DescriptionFixtures, only: [tracker_description: 1]
   import Apiary.OrganisationsFixtures
-  import Apiary.RunEventsFixtures, only: [tool_invocation_data: 1]
+
+  import Apiary.RunEventsFixtures,
+    only: [
+      egress_data: 1,
+      event_fixture: 5,
+      run_fixture: 1,
+      started_data: 1,
+      tool_invocation_data: 1
+    ]
+
   import Apiary.RunListFixtures
 
   alias Apiary.{Connections, ModelChoicesFixtures, Policy}
@@ -448,6 +457,26 @@ defmodule Apiary.Policy.ActivityTest do
                 %{host: "new.example"}
               ]} =
                Policy.uncovered(ctx.scope, ctx.target, since())
+    end
+
+    @tag needs: [:security, :factory]
+    test "a run of the queue counts in the target it runs in, whatever its labels say", ctx do
+      # A stage run after Explore runs in one of its work item's targets: acme/docs here.
+      run = run_fixture(ctx.scope)
+      queue_run!(ctx.scope, run, queued: [target_id: ctx.docs.id])
+      run = Repo.get!(Apiary.Runs.Run, run.id)
+      time = DateTime.add(DateTime.utc_now(), -60, :second)
+
+      event_fixture(run, 2, "run.started", started_data(%{"labels" => @site}), time: time)
+      event_fixture(run, 4, "run.egress", egress_data(allowed("docs-only.example")), time: time)
+
+      {:ok, _run} = Apiary.Runs.Projector.project(run)
+
+      assert {:ok, uncovered} = Policy.uncovered(ctx.scope, ctx.docs, since())
+      assert %{runs: 1} = Enum.find(uncovered, &(&1.host == "docs-only.example"))
+
+      assert {:ok, uncovered} = Policy.uncovered(ctx.scope, ctx.target, since())
+      refute Enum.any?(uncovered, &(&1.host == "docs-only.example"))
     end
 
     test "another workspace's target has nothing", ctx do

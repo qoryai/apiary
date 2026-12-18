@@ -1,9 +1,8 @@
 defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # The parts of the tab of a stage with a `verification` output, as a run's
   # `verification.json` and its demo scenarios have them: the verification frame (the matrix
-  # of the acceptance criteria, the "not verified" list, the model families, after a member
-  # accepted an escalation, who accepted it, and the findings a member accepted at an
-  # earlier stage's round limit) and the Scenarios frame (each scenario's film, or its
+  # of the acceptance criteria, the "not verified" list, the model families, and after a
+  # member accepted an escalation, who accepted it) and the Scenarios frame (each scenario's film, or its
   # pictures, in scenario order, with its title and steps); and the table of the acceptance
   # criteria, on the tab of the stage that wrote them.
   #
@@ -464,10 +463,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   attr :accepted, :string, default: nil, doc: "the member who accepted the escalation"
 
-  attr :findings, :list,
-    default: [],
-    doc: "the findings accepted at an earlier stage's round limit, `accepted_findings`"
-
   attr :anchors, :map,
     default: %{},
     doc: "the DOM id of each scenario of the Scenarios frame, by its number"
@@ -476,10 +471,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   @doc false
   # verification_body/1 is the verification frame's body: who accepted the escalation, the
-  # matrix, the "not verified" list, the findings accepted at an earlier stage's round
-  # limit, and the artifact row. A matrix row and an item of Not verified show the
-  # criterion's id in upper case and its text from the newest acceptance criteria; a row
-  # whose criterion has an open question links to it ("Answer question 4.").
+  # matrix, the "not verified" list, and the artifact row. A matrix row and an item of Not
+  # verified show the criterion's id in upper case and its text from the newest acceptance
+  # criteria; a row whose criterion has an open question links to it ("Answer question 4.").
   def verification_body(assigns) do
     ~H"""
     <div id={@id} class="grid gap-4">
@@ -544,38 +538,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
             <span class="text-[12.5px]/5 text-muted">{item.reason}</span>
           </li>
         </ul>
-      </section>
-      <section
-        :if={@findings != []}
-        id={"#{@id}-accepted-findings"}
-        class="q-xp-sec"
-        aria-labelledby={"#{@id}-accepted-findings-h"}
-      >
-        <h3 id={"#{@id}-accepted-findings-h"} class="q-xp-sec-t">
-          {gettext("Accepted findings")}
-        </h3>
-        <%= for {accepted, k} <- Enum.with_index(@findings) do %>
-          <p id={"#{@id}-accepted-findings-#{k}-by"} class="mb-2 text-[12.5px]/5 text-muted">
-            {gettext("Accepted as it is in %{stage} by %{member}, %{when}.",
-              stage: accepted.stage,
-              member: accepted.member,
-              when: ApiaryWeb.Format.datetime(accepted.at)
-            )}
-          </p>
-          <ul
-            :if={accepted.findings != []}
-            id={"#{@id}-accepted-findings-#{k}"}
-            class="grid gap-2 text-[13px]/5"
-          >
-            <li
-              :for={{finding, i} <- Enum.with_index(accepted.findings)}
-              id={"#{@id}-accepted-findings-#{k}-#{i}"}
-              class="grid gap-0.5 border-b border-base-300 pb-2 last:border-b-0"
-            >
-              <span>{finding}</span>
-            </li>
-          </ul>
-        <% end %>
       </section>
       {render_slot(@inner_block)}
     </div>

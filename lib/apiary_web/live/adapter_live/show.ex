@@ -1248,6 +1248,12 @@ defmodule ApiaryWeb.AdapterLive.Show do
     )
   end
 
+  # A workspace's destinations past 250, or a path that is not clean: the text shows
+  # what to change, and nothing was assigned.
+  defp refused(_assigns, {reason, _detail} = refusal)
+       when reason in [:too_many_destinations, :unclean_path],
+       do: Collections.refusal_text(refusal)
+
   defp shown_name(name), do: Apiary.ExternalText.present(name) || Apiary.ExternalText.marked(name)
 
   defp join_names([name]), do: name

@@ -13,9 +13,12 @@ defmodule Apiary.Kinds.Runtimes do
   reads a model key from (`keys`), and its `egress_hosts`, the exact hosts it needs to
   reach, `[]` for none. The loader keeps `model` as it is and reads its
   `keys`, its run's effort values and its endpoint's variable into the fields of
-  `Apiary.Kinds.Runtime`; a `model` without a list of `formats`, or with a key that has
-  no `format`, `auth` and `variable`, fails the compile. A test compares the file with
-  Forager's contract directory.
+  `Apiary.Kinds.Runtime` (`Apiary.Kinds.Runtime.read!/1`). It ignores a member that it
+  does not read. The compile fails for a `model` without a list of `formats`, a key
+  without `format`, `auth` and `variable`, a `scheme` or a `format` outside the
+  contract's closed lists, and a `must_understand`, of a runtime or of an `auth`, that
+  lists a member Qory Apiary does not read. A test compares the file with Forager's
+  contract directory.
 
   The catalogue is read when the application is compiled: a runtime is added by a
   release. Every list of a runtime is read with `Map.fetch!/2`, since Forager always
@@ -37,38 +40,7 @@ defmodule Apiary.Kinds.Runtimes do
                %{"version" => 1, "runtimes" => runtimes} =
                  @path |> File.read!() |> Jason.decode!()
 
-               # A key without its three members raises a CaseClauseError here, which
-               # stops the compile.
-               key = fn key ->
-                 case key do
-                   %{"format" => format, "auth" => %{} = auth, "variable" => variable}
-                   when is_binary(format) and is_binary(variable) ->
-                     %{"format" => format, "auth" => auth, "variable" => variable}
-                 end
-               end
-
-               for runtime <- runtimes do
-                 model =
-                   case Map.get(runtime, "model") do
-                     nil -> nil
-                     %{"formats" => formats} = model when is_list(formats) -> model
-                   end
-
-                 %Runtime{
-                   name: Map.fetch!(runtime, "name"),
-                   title: Map.fetch!(runtime, "title"),
-                   reserves: Map.fetch!(runtime, "reserves"),
-                   denies: Map.fetch!(runtime, "denies"),
-                   credential_files: Map.fetch!(runtime, "credential_files"),
-                   declares: Map.fetch!(runtime, "declares"),
-                   one_of: Map.fetch!(runtime, "one_of"),
-                   model: model,
-                   model_keys: Enum.map(get_in(model || %{}, ["keys"]) || [], key),
-                   effort_values: get_in(model || %{}, ["effort", "run", "values"]) || [],
-                   endpoint_variable: get_in(model || %{}, ["endpoint", "variable"]),
-                   egress_hosts: Map.fetch!(runtime, "egress_hosts")
-                 }
-               end
+               Enum.map(runtimes, &Runtime.read!/1)
              end).()
 
   # Whether the build has `put_test_list/1`: set in `config/test.exs` only, so a

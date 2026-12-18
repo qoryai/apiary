@@ -487,14 +487,14 @@ defmodule ApiaryWeb.OutputComponents do
 
   defp sent_words, do: gettext("Sent, waiting for the destination")
 
-  defp failed_words(:invalid, %{member: member}, row, assigns) when is_binary(member),
-    do: invalid_words(member, row, assigns)
+  defp failed_words(:invalid, %{member: member}, _row, assigns) when is_binary(member),
+    do: invalid_words(member, assigns)
 
-  defp failed_words(:invalid, %{member: nil, title_pointer: true}, row, assigns),
-    do: invalid_words(gettext("the ticket's title"), row, assigns)
+  defp failed_words(:invalid, %{member: nil, title_pointer: true}, _row, assigns),
+    do: invalid_words(gettext("the ticket's title"), assigns)
 
-  defp failed_words(:invalid, _failure, row, assigns),
-    do: invalid_words(gettext("the version"), row, assigns)
+  defp failed_words(:invalid, _failure, _row, assigns),
+    do: invalid_words(gettext("the version"), assigns)
 
   defp failed_words(:refused, failure, _row, _assigns),
     do: cause_words(gettext("Not delivered: the destination refused it"), failure)
@@ -540,22 +540,20 @@ defmodule ApiaryWeb.OutputComponents do
 
   defp failed_words(_reason, _failure, _row, _assigns), do: nil
 
-  # An invalid version: run the stage again, and where a second failure sends the reader
-  # depends on the harness that holds the output type.
-  defp invalid_words(member, row, %{qory: true} = assigns) do
+  # An invalid version: where a second failure sends the reader depends on the harness that
+  # holds the output type.
+  defp invalid_words(member, %{qory: true}) do
     {:text,
      gettext(
-       "Not delivered. Run %{stage} again: %{member} does not meet the delivery rules. If it fails again, contact support.",
-       stage: stage_words(row, assigns),
+       "Not delivered: %{member} does not meet the delivery rules. If it fails again, contact support.",
        member: member
      )}
   end
 
-  defp invalid_words(member, row, assigns) do
+  defp invalid_words(member, _assigns) do
     {:text,
      gettext(
-       "Not delivered. Run %{stage} again: %{member} does not meet the delivery rules. If it fails again, ask whoever manages the workspace's harness to fix the output type.",
-       stage: stage_words(row, assigns),
+       "Not delivered: %{member} does not meet the delivery rules. If it fails again, ask whoever manages the workspace's harness to fix the output type.",
        member: member
      )}
   end

@@ -1093,9 +1093,10 @@ defmodule ApiaryWeb.SetUpComponents do
     if more > 0 do
       text =
         ngettext(
-          "%{repository} lists %{count} more module. New workspace reads the first 20.",
-          "%{repository} lists %{count} more modules. New workspace reads the first 20.",
+          "%{repository} lists %{number} more module. New workspace reads the first 20.",
+          "%{repository} lists %{number} more modules. New workspace reads the first 20.",
           more,
+          number: Format.number(more),
           repository: source.label
         )
 

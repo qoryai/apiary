@@ -328,8 +328,9 @@ defmodule ApiaryWeb.InstanceLive.Features do
     do:
       ngettext(
         "1 run is running. It finishes with the features it started with.",
-        "%{count} runs are running. They finish with the features they started with.",
-        count
+        "%{number} runs are running. They finish with the features they started with.",
+        count,
+        number: Format.number(count)
       )
 
   @doc """

@@ -16,7 +16,7 @@ defmodule Apiary.Dispatches.QueuedTest do
   alias Apiary.{Dispatches, Retention}
   alias Apiary.Dispatches.{Dispatch, DispatchRun}
   alias Apiary.Runs.{Liveness, Projector, Run}
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
 
   @moduletag needs: :factory
 
@@ -108,6 +108,53 @@ defmodule Apiary.Dispatches.QueuedTest do
         end)
 
       assert_queued(run, 1)
+    end
+
+    @tag needs: [:factory, :workflow_model]
+    test "queue_stage/3 queues the run in the target it gives, else the work item's first", ctx do
+      workflow_stack!(ctx.scope)
+      work_item = work_item_fixture(ctx.scope)
+      [first, second] = for _n <- 1..2, do: destination_fixture(ctx.scope)
+
+      {:ok, _work_item} =
+        WorkItemTarget.set(work_item, [{first, "The page."}, {second, "The API."}])
+
+      queue = fn stage ->
+        {:ok, run} =
+          Repo.transact(fn ->
+            Dispatches.queue_stage(work_item.id, 1, %{rounds_left: 0, stage: stage})
+          end)
+
+        run
+      end
+
+      assert queue.(%{target_id: second.id}).target_id == second.id
+      assert queue.(%{}).target_id == first.id
+    end
+
+    @tag needs: [:factory, :workflow_model]
+    test "requeue_for_image/1 keeps the target of the run before it", ctx do
+      workflow_stack!(ctx.scope)
+      work_item = work_item_fixture(ctx.scope)
+      [first, second] = for _n <- 1..2, do: destination_fixture(ctx.scope)
+
+      {:ok, _work_item} =
+        WorkItemTarget.set(work_item, [{first, "The page."}, {second, "The API."}])
+
+      {:ok, run} =
+        Repo.transact(fn ->
+          Dispatches.queue_stage(work_item.id, 1, %{
+            rounds_left: 1,
+            stage: %{target_id: second.id}
+          })
+        end)
+
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id),
+        set: [state: :ended, end_cause: :run_ended]
+      )
+
+      {:ok, requeued} = Repo.transact(fn -> Dispatches.requeue_for_image(run!(run)) end)
+      assert requeued.target_id == second.id
     end
 
     test "requeue_for_image/1 writes the requeued run's record with the next number", ctx do

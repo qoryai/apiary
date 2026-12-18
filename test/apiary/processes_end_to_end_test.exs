@@ -489,7 +489,7 @@ defmodule Apiary.ProcessesEndToEndTest do
       })
 
     {:ok, taken} = WorkItems.take_in(scope, ticket.public_id)
-    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, taken.id))
+    work_item = Apiary.WorkItemsFixtures.confirmed_target!(taken)
     ctx = Map.put(ctx, :work_item, work_item)
     assert_place(work_item, @build, :running, 1)
 

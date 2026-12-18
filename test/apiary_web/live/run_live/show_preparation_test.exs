@@ -544,7 +544,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-prepare[data-state='succeeded']")
     end
 
-    test "a step of 5,000 lines shows its last 2,500, numbered, in one scrolled box", ctx do
+    test "a step of 5,000 lines shows its first 100 and its last 2,500, numbered, in one scrolled box",
+         ctx do
       %{run: run} = claimed_run(ctx.scope)
 
       lines = for n <- 1..5_000, do: {n + 2, "run.log", step_log_data(1, "line #{n}\n")}
@@ -568,16 +569,24 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       box = "#prepare-machine-step-1-output-lines"
 
       assert has_element?(lv, "#prepare-machine-step-1[open]")
-      assert has_element?(lv, "#{box}.q-log .q-log-ln:first-child .q-log-n", "2501")
-      assert has_element?(lv, "#{box}.q-log .q-log-ln:first-child .q-log-x", "line 2501")
+      assert has_element?(lv, "#{box}.q-log .q-log-ln:first-child .q-log-n", "1")
+      assert has_element?(lv, "#{box}.q-log .q-log-ln:first-child .q-log-x", "line 1")
+      assert has_element?(lv, "#{box} .q-log-gap + .q-log-ln .q-log-x", "line 2501")
       assert has_element?(lv, "#{box} .q-log-ln:last-child .q-log-n", "5000")
       assert has_element?(lv, "#{box} .q-log-ln:last-child .q-log-x", "line 5000")
 
-      assert has_element?(
-               lv,
-               "#prepare-machine-step-1-output > p",
-               "The output is cut: these are its last 2,500 lines."
-             )
+      doc = lv |> render() |> LazyHTML.from_document()
+      gap = LazyHTML.query(doc, "#{box} > .q-log-gap")
+      assert gap |> LazyHTML.text() |> String.split() |> Enum.take(3) == ~w(2,400 lines hidden)
+      assert gap |> LazyHTML.query("a") |> LazyHTML.text() == "Show all"
+      assert doc |> LazyHTML.query("#{box} > .q-log-ln") |> Enum.count() == 2_600
+
+      assert gap |> LazyHTML.query("a") |> LazyHTML.attribute("href") == [
+               ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{run}/steps/1/output"
+             ]
+
+      assert gap |> LazyHTML.query("a") |> LazyHTML.attribute("target") == ["_blank"]
+      refute has_element?(lv, "#prepare-machine-step-1-output > p")
     end
 
     test "a machine step: its lines under Start machine, after create machine", ctx do

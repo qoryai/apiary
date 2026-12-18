@@ -62,6 +62,7 @@ defmodule Apiary.WorkItems.DocsTest do
                Apiary.WorkItems.WorkItem,
                Apiary.WorkItems.WorkItemEvent,
                Apiary.WorkItems.WorkItemProcess,
+               Apiary.WorkItems.WorkItemTarget,
                Apiary.WorkItems.WorkList
              ])
 

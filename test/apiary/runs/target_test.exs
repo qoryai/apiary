@@ -103,6 +103,39 @@ defmodule Apiary.Runs.TargetTest do
            ]
   end
 
+  @tag needs: :factory
+  test "dispatched/1 and dispatched_id/2 read the target the run runs in, not its work item's",
+       ctx do
+    work_item = Apiary.WorkItemsFixtures.work_item_fixture(ctx.scope)
+    insert_new!(ctx.scope, [target(ctx.adapter, "C_9", "code.example.com", "acme/api")])
+    other = Repo.one!(from t in Target, where: t.collection_external_ref == "C_9")
+
+    run =
+      %Apiary.Dispatches.DispatchRun{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id
+      }
+      |> Apiary.Dispatches.DispatchRun.queue_changeset(%{
+        work_item_id: work_item.id,
+        step: "workflow",
+        take_in: 1,
+        attempt: 1,
+        of: 1,
+        queued_at: DateTime.utc_now()
+      })
+      |> Ecto.Changeset.change(target_id: other.id)
+      |> Repo.insert!()
+
+    assert Target.dispatched(run.id) == target(ctx.adapter, "C_9", "code.example.com", "acme/api")
+    assert Target.dispatched_id(ctx.scope.workspace.id, run.id) == other.id
+
+    Repo.update_all(from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^run.id),
+      set: [target_id: nil]
+    )
+
+    assert Target.dispatched(run.id) == nil
+  end
+
   test "the same ref of two adapters is two rows", ctx do
     other = bare_adapter_fixture()
 

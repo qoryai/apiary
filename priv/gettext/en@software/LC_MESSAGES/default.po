@@ -416,77 +416,20 @@ msgstr ""
 msgid "%{contact_support}: some machines of this pool were not recorded."
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} attempt"
-msgid_plural "%{count} attempts"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} attempt · latest %{attempt}, %{state}"
-msgid_plural "%{count} attempts · latest %{attempt}, %{state}"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/integration_live/common.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} chosen workspace"
-msgid_plural "%{count} chosen workspaces"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} comment on the %{item}"
-msgid_plural "%{count} comments on the %{item}"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} demo video"
-msgid_plural "%{count} demo videos"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{count} exploring"
 msgstr ""
-
-#: lib/apiary_web/live/instance_live/machine_types.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} file in %{organisation}'s harness"
-msgid_plural "%{count} files in %{organisation}'s harness"
-msgstr[0] ""
-msgstr[1] ""
 
 #: lib/apiary_web/components/integration_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{count} of %{total} %{collections}"
 msgstr ""
 
-#: lib/apiary_web/live/instance_live/machine_types.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} organisation"
-msgid_plural "%{count} organisations"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/components/layouts.ex
 #, elixir-autogen, elixir-format
 msgid "%{count} organisations match."
 msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#: lib/apiary_web/live/artifact_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} picture"
-msgid_plural "%{count} pictures"
-msgstr[0] ""
-msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
@@ -497,84 +440,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "%{count} running"
 msgstr ""
-
-#: lib/apiary_web/live/instance_live/machine_types.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} vCPU, %{memory}"
-msgid_plural "%{count} vCPUs, %{memory}"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/instance_live/machine_types.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} waiting run"
-msgid_plural "%{count} waiting runs"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_list_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} waits for %{name}"
-msgid_plural "%{count} wait for %{name}"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_list_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} waits for a member"
-msgid_plural "%{count} wait for a member"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_list_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} waits for you"
-msgid_plural "%{count} wait for you"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_list_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} work item matches"
-msgid_plural "%{count} work items match"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#: lib/apiary_web/live/instance_live/machine_types.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} workflow"
-msgid_plural "%{count} workflows"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/instance_live/machine_types.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} workflow in %{organisations} uses it"
-msgid_plural "%{count} workflows in %{organisations} use it"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/instance_live/machine_types.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} workspace"
-msgid_plural "%{count} workspaces"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/instance_live/machine_types.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} workspace in %{organisations} has it as its default machine type"
-msgid_plural "%{count} workspaces in %{organisations} have it as their default machine type"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/instance_live/machine_types.ex
-#, elixir-autogen, elixir-format
-msgid "%{count} workspace type"
-msgid_plural "%{count} workspace types"
-msgstr[0] ""
-msgstr[1] ""
 
 #: lib/apiary_web/components/layouts.ex
 #, elixir-autogen, elixir-format
@@ -1073,7 +938,7 @@ msgstr ""
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{instance} is cleared: its open run is marked lost."
-msgid_plural "%{instance} is cleared: its %{count} open runs are marked lost."
+msgid_plural "%{instance} is cleared: its %{number} open runs are marked lost."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -1280,29 +1145,29 @@ msgstr[1] ""
 
 #: lib/apiary_web/machine_type_words.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} (%{count} vCPU, %{memory}, %{disk} disk)"
-msgid_plural "%{name} (%{count} vCPUs, %{memory}, %{disk} disk)"
+msgid "%{name} (%{key}: %{number} vCPU, %{memory}, %{disk} disk)"
+msgid_plural "%{name} (%{key}: %{number} vCPUs, %{memory}, %{disk} disk)"
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/machine_type_words.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} (%{count} vCPU, %{memory}, %{disk} disk, virtualization)"
-msgid_plural "%{name} (%{count} vCPUs, %{memory}, %{disk} disk, virtualization)"
+msgid "%{name} (%{key}: %{number} vCPU, %{memory}, %{disk} disk, virtualization)"
+msgid_plural "%{name} (%{key}: %{number} vCPUs, %{memory}, %{disk} disk, virtualization)"
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/machine_type_words.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} (%{key}: %{count} vCPU, %{memory}, %{disk} disk)"
-msgid_plural "%{name} (%{key}: %{count} vCPUs, %{memory}, %{disk} disk)"
+msgid "%{name} (%{number} vCPU, %{memory}, %{disk} disk)"
+msgid_plural "%{name} (%{number} vCPUs, %{memory}, %{disk} disk)"
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/machine_type_words.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} (%{key}: %{count} vCPU, %{memory}, %{disk} disk, virtualization)"
-msgid_plural "%{name} (%{key}: %{count} vCPUs, %{memory}, %{disk} disk, virtualization)"
+msgid "%{name} (%{number} vCPU, %{memory}, %{disk} disk, virtualization)"
+msgid_plural "%{name} (%{number} vCPUs, %{memory}, %{disk} disk, virtualization)"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -1891,15 +1756,15 @@ msgstr ""
 
 #: lib/apiary_web/machine_type_words.ex
 #, elixir-autogen, elixir-format
-msgid "%{name}: %{count} vCPU, %{memory}"
-msgid_plural "%{name}: %{count} vCPUs, %{memory}"
+msgid "%{name}: %{number} vCPU, %{memory}"
+msgid_plural "%{name}: %{number} vCPUs, %{memory}"
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/machine_type_words.ex
 #, elixir-autogen, elixir-format
-msgid "%{name}: %{count} vCPU, %{memory}, virtualization"
-msgid_plural "%{name}: %{count} vCPUs, %{memory}, virtualization"
+msgid "%{name}: %{number} vCPU, %{memory}, virtualization"
+msgid_plural "%{name}: %{number} vCPUs, %{memory}, virtualization"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2049,6 +1914,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/components/policy_components.ex
+#: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/policy_live/target.ex
 #: lib/apiary_web/live/run_live/show.ex
@@ -2056,6 +1922,13 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "%{number} attempt"
 msgid_plural "%{number} attempts"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} attempt · latest %{attempt}, %{state}"
+msgid_plural "%{number} attempts · latest %{attempt}, %{state}"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2096,6 +1969,13 @@ msgid_plural "%{number} change requests"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/live/integration_live/common.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} chosen workspace"
+msgid_plural "%{number} chosen workspaces"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/live/settings_live.ex
 #, elixir-autogen, elixir-format
@@ -2108,6 +1988,13 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "%{number} comment"
 msgid_plural "%{number} comments"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} comment on the %{item}"
+msgid_plural "%{number} comments on the %{item}"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2144,6 +2031,13 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "%{number} declared host to review in %{targets}."
 msgid_plural "%{number} declared hosts to review in %{targets}."
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} demo video"
+msgid_plural "%{number} demo videos"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2267,6 +2161,13 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "%{number} file"
 msgid_plural "%{number} files"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/live/instance_live/machine_types.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} file in %{organisation}'s harness"
+msgid_plural "%{number} files in %{organisation}'s harness"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2557,6 +2458,13 @@ msgid_plural "%{number} open runs marked lost"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/live/instance_live/machine_types.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} organisation"
+msgid_plural "%{number} organisations"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/live/policy_live/common.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} other rule: unchanged"
@@ -2598,6 +2506,14 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "%{number} person matches"
 msgid_plural "%{number} people match"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/artifact_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} picture"
+msgid_plural "%{number} pictures"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2888,6 +2804,13 @@ msgid_plural "%{number} turns"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/live/instance_live/machine_types.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} vCPU, %{memory}"
+msgid_plural "%{number} vCPUs, %{memory}"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} value"
@@ -2909,10 +2832,38 @@ msgid_plural "%{number} versions"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/live/instance_live/machine_types.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} waiting run"
+msgid_plural "%{number} waiting runs"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} waits for %{name}"
+msgid_plural "%{number} wait for %{name}"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} waits for a member"
+msgid_plural "%{number} wait for a member"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} waits for answers"
 msgid_plural "%{number} wait for answers"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} waits for you"
+msgid_plural "%{number} wait for you"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2937,10 +2888,47 @@ msgid_plural "%{number} without a result"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/work_item_list_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} work item matches"
+msgid_plural "%{number} work items match"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/instance_live/machine_types.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} workflow"
+msgid_plural "%{number} workflows"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/live/instance_live/machine_types.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} workflow in %{organisations} uses it"
+msgid_plural "%{number} workflows in %{organisations} use it"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/components/node_components.ex
+#: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} workspace"
 msgid_plural "%{number} workspaces"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/live/instance_live/machine_types.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} workspace in %{organisations} has it as its default machine type"
+msgid_plural "%{number} workspaces in %{organisations} have it as their default machine type"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/live/instance_live/machine_types.ex
+#, elixir-autogen, elixir-format
+msgid "%{number} workspace type"
+msgid_plural "%{number} workspace types"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -3139,7 +3127,7 @@ msgstr ""
 #: lib/apiary/stages/points.ex
 #, elixir-autogen, elixir-format
 msgid "%{process} started 1 run in a row."
-msgid_plural "%{process} started %{count} runs in a row."
+msgid_plural "%{process} started %{number} runs in a row."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -3186,8 +3174,8 @@ msgstr ""
 
 #: lib/apiary_web/components/set_up_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{repository} lists %{count} more module. New workspace reads the first 20."
-msgid_plural "%{repository} lists %{count} more modules. New workspace reads the first 20."
+msgid "%{repository} lists %{number} more module. New workspace reads the first 20."
+msgid_plural "%{repository} lists %{number} more modules. New workspace reads the first 20."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -3373,6 +3361,13 @@ msgstr ""
 msgid "%{stack} · %{harness} · %{version}"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} counts as passed, and this problem stays open."
+msgid_plural "%{stage} counts as passed, and these %{number} problems stay open."
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{stage} did not run"
@@ -3553,22 +3548,22 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} stopped after session %{n}: Qory Apiary refused or did not answer the request to start session %{next}. Run %{stage} again."
+msgid "%{stage} stopped after session %{n}: Qory Apiary refused or did not answer the request to start session %{next}."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} stopped after the session %{session}: Qory Apiary refused or did not answer the request to start the next session. Run %{stage} again."
+msgid "%{stage} stopped after the session %{session}: Qory Apiary refused or did not answer the request to start the next session."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} stopped before sending its work: the output %{name} is missing or does not match its type. Run %{stage} again."
+msgid "%{stage} stopped before sending its work: the output %{name} is missing or does not match its type."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} stopped: a call from qory to Qory Apiary failed. Run %{stage} again."
+msgid "%{stage} stopped: a call from qory to Qory Apiary failed."
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
@@ -3622,7 +3617,7 @@ msgstr ""
 
 #: lib/apiary_web/live/work_item_live/workflow.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage}, from the start"
+msgid "%{stage}, from its first step"
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
@@ -3736,10 +3731,10 @@ msgstr "%{target} has no development container configuration. Add one on its def
 
 #: lib/apiary_web/live/target_live/further_repositories.ex
 #, elixir-autogen, elixir-format
-msgid "%{target} now also reads %{count} target."
-msgid_plural "%{target} now also reads %{count} targets."
-msgstr[0] "%{target} now also reads %{count} repository."
-msgstr[1] "%{target} now also reads %{count} repositories."
+msgid "%{target} now also reads %{number} target."
+msgid_plural "%{target} now also reads %{number} targets."
+msgstr[0] "%{target} now also reads %{number} repository."
+msgstr[1] "%{target} now also reads %{number} repositories."
 
 #: lib/apiary_web/live/policy_live/target.ex
 #, elixir-autogen, elixir-format
@@ -4117,6 +4112,16 @@ msgid_plural "%{words} could not be read, so they are not applied."
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{workflow} again"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{workflow} again?"
+msgstr ""
+
 #: lib/apiary_web/live/change_request_live/take_in.ex
 #, elixir-autogen, elixir-format
 msgid "%{workflow} picks the start: %{stages}."
@@ -4148,11 +4153,6 @@ msgid "%{workflow}: returns to this stage, from the start, at most %{count} time
 msgid_plural "%{workflow}: returns to this stage, from the start, at most %{count} times"
 msgstr[0] ""
 msgstr[1] ""
-
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{workflow}?"
-msgstr ""
 
 #: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
@@ -4241,14 +4241,14 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "1 attempt"
-msgid_plural "%{count} attempts"
+msgid_plural "%{number} attempts"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/live/work_item_live/stage_components.ex
+#: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
-msgid "1 finding needs your approval"
-msgid_plural "%{count} findings need your approval"
+msgid "1 line hidden"
+msgid_plural "%{number} lines hidden"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -4270,7 +4270,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/features.ex
 #, elixir-autogen, elixir-format
 msgid "1 run is running. It finishes with the features it started with."
-msgid_plural "%{count} runs are running. They finish with the features they started with."
+msgid_plural "%{number} runs are running. They finish with the features they started with."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -4517,6 +4517,11 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "A key nobody uses is a key to revoke."
+msgstr ""
+
+#: lib/apiary_web/live/artifact_live/types.ex
+#, elixir-autogen, elixir-format
+msgid "A letter first, then lowercase letters, digits and single hyphens, such as demo-findings. It cannot change later."
 msgstr ""
 
 #: lib/apiary_web/live/user_live/settings.ex
@@ -5021,15 +5026,8 @@ msgid "Accepted as it is by %{member}"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Accepted as it is in %{stage} by %{member}, %{when}."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
-#, elixir-autogen, elixir-format
-msgid "Accepted findings"
 msgstr ""
 
 #: lib/apiary_web/components/adapter_components.ex
@@ -6228,6 +6226,11 @@ msgstr ""
 msgid "Answer %{question}."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Answer question %{n}, then click Send answers: %{stage} runs again on both."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Answer the question"
@@ -6267,14 +6270,14 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Answered 1 question and wrote a comment on a work item"
-msgid_plural "Answered %{count} questions and wrote a comment on a work item"
+msgid_plural "Answered %{number} questions and wrote a comment on a work item"
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Answered 1 question on a work item"
-msgid_plural "Answered %{count} questions on a work item"
+msgid_plural "Answered %{number} questions on a work item"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -6340,13 +6343,6 @@ msgstr ""
 msgid "Approve"
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "Approve accepts this finding. If you do not accept it, click Request changes."
-msgid_plural "Approve accepts these findings. If you do not accept them, click Request changes."
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Approve also covers the change."
@@ -6355,7 +6351,7 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Approve leaves 1 comment unread."
-msgid_plural "Approve leaves %{count} comments unread."
+msgid_plural "Approve leaves %{number} comments unread."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -6487,9 +6483,29 @@ msgstr ""
 msgid "Ask %{names} to install one."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an admin of %{organisation} to check that the connection for %{target} may change it."
+msgstr "Ask an admin of %{organisation} to check that the integration for %{target} may push to branches whose names start with qory/."
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an admin of %{organisation} to check that the connection for %{target} still reaches it."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an admin of %{workspace} to correct the harness."
+msgstr ""
+
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "Ask an admin of %{workspace} to rebuild %{target}."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an admin of %{workspace} to see the cause on the page of run %{run}."
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -6713,13 +6729,6 @@ msgstr ""
 msgid "Assigned %{collections}"
 msgstr ""
 
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "Assigned %{count} %{collection} to a workspace"
-msgid_plural "Assigned %{count} %{collections} to a workspace"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/live/adapter_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Assigned %{names} to %{workspace}."
@@ -6729,6 +6738,13 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Assigned %{number} %{collection} to %{workspace}."
 msgid_plural "Assigned %{number} %{collections} to %{workspace}."
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Assigned %{number} %{collection} to a workspace"
+msgid_plural "Assigned %{number} %{collections} to a workspace"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -7059,6 +7075,11 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Behind v%{n}"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Blocking"
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -7909,133 +7930,138 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Check that the connection for %{target} may change it, for example that no rule in %{target} blocks the change, then run %{stage} again."
+msgid "Check that the connection for %{target} may change it, for example that no rule in %{target} blocks the change."
 msgstr ""
-"Check that the integration for %{target} may push to branches named qory/…, for example that no branch rule protects them, then run %{stage} again."
+"Check that the integration for %{target} may push to branches whose names start with qory/, for example that no branch rule protects them."
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Check that the connection for %{target} still reaches it."
+msgstr ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches %{name}'s answer, then pick %{approve} or %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match %{name}'s answer, then pick %{approve} or %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match %{name}'s answer, then pick %{approve} or %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches %{name}'s answer. If it does not, pick %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match %{name}'s answer. If they do not, pick %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match %{name}'s answer. If they do not, pick %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches %{name}'s comment, then pick %{approve} or %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match %{name}'s comment, then pick %{approve} or %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match %{name}'s comment, then pick %{approve} or %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches %{name}'s comment. If it does not, pick %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match %{name}'s comment. If they do not, pick %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match %{name}'s comment. If they do not, pick %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches %{name}'s request, then pick %{approve} or %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match %{name}'s request, then pick %{approve} or %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match %{name}'s request, then pick %{approve} or %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches %{name}'s request. If it does not, pick %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match %{name}'s request. If they do not, pick %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match %{name}'s request. If they do not, pick %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches a member's answer, then pick %{approve} or %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match a member's answer, then pick %{approve} or %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match a member's answer, then pick %{approve} or %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches a member's answer. If it does not, pick %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match a member's answer. If they do not, pick %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match a member's answer. If they do not, pick %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches a member's comment, then pick %{approve} or %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match a member's comment, then pick %{approve} or %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match a member's comment, then pick %{approve} or %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches a member's comment. If it does not, pick %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match a member's comment. If they do not, pick %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match a member's comment. If they do not, pick %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches a member's request, then pick %{approve} or %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match a member's request, then pick %{approve} or %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match a member's request, then pick %{approve} or %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches a member's request. If it does not, pick %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match a member's request. If they do not, pick %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match a member's request. If they do not, pick %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches your answer, then pick %{approve} or %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match your answer, then pick %{approve} or %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match your answer, then pick %{approve} or %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches your answer. If it does not, pick %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match your answer. If they do not, pick %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match your answer. If they do not, pick %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches your comment, then pick %{approve} or %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match your comment, then pick %{approve} or %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match your comment, then pick %{approve} or %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches your comment. If it does not, pick %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match your comment. If they do not, pick %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match your comment. If they do not, pick %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches your request, then pick %{approve} or %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match your request, then pick %{approve} or %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match your request, then pick %{approve} or %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "Check that this change to the acceptance criteria matches your request. If it does not, pick %{changes}."
-msgid_plural "Check that these %{count} changes to the acceptance criteria match your request. If they do not, pick %{changes}."
+msgid_plural "Check that these %{number} changes to the acceptance criteria match your request. If they do not, pick %{changes}."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -8469,7 +8495,7 @@ msgstr ""
 #: lib/apiary/findings.ex
 #, elixir-autogen, elixir-format
 msgid "Click %{button}. 1 blocking finding is open."
-msgid_plural "Click %{button}. %{count} blocking findings are open."
+msgid_plural "Click %{button}. %{number} blocking findings are open."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -8480,15 +8506,8 @@ msgstr ""
 
 #: lib/apiary/findings.ex
 #, elixir-autogen, elixir-format
-msgid "Click Approve. 1 finding needs your approval."
-msgid_plural "Click Approve. %{count} findings need your approval."
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary/findings.ex
-#, elixir-autogen, elixir-format
 msgid "Click Request changes. 1 blocking finding is open."
-msgid_plural "Click Request changes. %{count} blocking findings are open."
+msgid_plural "Click Request changes. %{number} blocking findings are open."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -9203,6 +9222,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Correct the harness in %{source}: take its private harness sources from at most %{n} accounts and assigned targets."
 msgstr "Correct the harness in %{source}: take its private harness sources from at most %{n} accounts and assigned repositories."
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Correct the harness on the set-up step Harness."
+msgstr "Correct the harness on the set-up step Harness or in the harness file of %{target}."
 
 #: lib/apiary_web/components/harness_update_components.ex
 #, elixir-autogen, elixir-format
@@ -11458,6 +11482,11 @@ msgstr ""
 msgid "Find an organisation or workspace…"
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Findings left unfixed"
+msgstr ""
+
 #: lib/apiary_web/live/adapter_live/access_key.ex
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
@@ -12070,6 +12099,16 @@ msgstr ""
 msgid "Go"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Go on to %{workflow}"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Go on to %{workflow}?"
+msgstr ""
+
 #: lib/apiary_web/controllers/jump_controller.ex
 #, elixir-autogen, elixir-format
 msgid "Go to"
@@ -12461,6 +12500,26 @@ msgstr ""
 msgctxt "plain"
 msgid "If an integration serves %{host}, owners and admins of %{org} link the repository through its connection in Organisation settings › Integrations; otherwise, %{contact_support}. %{host} resolves to a private, loopback or link-local address, and Qory Apiary reads public repositories from public addresses only."
 msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "If it fails again, ask an admin of %{workspace} to see the cause on the page of run %{run}."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "If it fails again, see the cause on the page of run %{run}."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "If it happens again, ask an admin of %{workspace} to check the harness's workflow."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "If it happens again, check that the harness's workflow does not change the work that the run started from."
+msgstr "If it happens again, check that the harness's workflow does not rebase, amend or reset commits."
 
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
@@ -13179,6 +13238,11 @@ msgstr[1] "All %{number} repositories follow it."
 
 #: lib/apiary_web/components/run_cancel_components.ex
 #, elixir-autogen, elixir-format
+msgid "Its changes are not pushed, unless %{stage} had already started pushing them."
+msgstr ""
+
+#: lib/apiary_web/components/run_cancel_components.ex
+#, elixir-autogen, elixir-format
 msgid "Its changes are not pushed, unless the run had already started pushing them."
 msgstr ""
 
@@ -13206,7 +13270,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "Its key is now %{key}. Fix the file that still uses %{old}."
-msgid_plural "Its key is now %{key}. Fix the %{count} files that still use %{old}."
+msgid_plural "Its key is now %{key}. Fix the %{number} files that still use %{old}."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -14128,11 +14192,6 @@ msgstr ""
 msgid "Lost. Last heard %{time}"
 msgstr ""
 
-#: lib/apiary_web/live/artifact_live/types.ex
-#, elixir-autogen, elixir-format
-msgid "Lowercase letters and digits joined by hyphens, such as demo-findings. It cannot change later."
-msgstr ""
-
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Lowercase letters, digits, ., _ and -."
@@ -14475,6 +14534,11 @@ msgstr ""
 msgid "Make default"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Make the image smaller, or raise Largest environment image in Instance settings › Configuration."
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Make the trial current, or drop it, before you save another trial."
@@ -14789,11 +14853,6 @@ msgstr ""
 msgid "Move back to"
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "Move back to %{stage}"
-msgstr ""
-
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Move back?"
@@ -14973,6 +15032,11 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "Needs virtualization"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Needs your answer: %{question}"
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
@@ -16085,6 +16149,11 @@ msgstr ""
 msgid "Not allowed"
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not blocking"
+msgstr ""
+
 #: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
@@ -16120,12 +16189,12 @@ msgstr ""
 
 #: lib/apiary_web/components/output_components.ex
 #, elixir-autogen, elixir-format
-msgid "Not delivered. Run %{stage} again: %{member} does not meet the delivery rules. If it fails again, ask whoever manages the workspace's harness to fix the output type."
+msgid "Not delivered: %{member} does not meet the delivery rules. If it fails again, ask whoever manages the workspace's harness to fix the output type."
 msgstr ""
 
 #: lib/apiary_web/components/output_components.ex
 #, elixir-autogen, elixir-format
-msgid "Not delivered. Run %{stage} again: %{member} does not meet the delivery rules. If it fails again, contact support."
+msgid "Not delivered: %{member} does not meet the delivery rules. If it fails again, contact support."
 msgstr ""
 
 #: lib/apiary_web/components/output_components.ex
@@ -17836,6 +17905,11 @@ msgstr ""
 msgid "Per version, 1 to %{number}."
 msgstr ""
 
+#: lib/apiary/adapters/collections.ex
+#, elixir-autogen, elixir-format
+msgid "Pick Only selected and leave out %{collection}. Its path %{path} has a form a path cannot have: .. anywhere, a . segment, //, a backslash, %, a space, *, ?, #, { or }, a / at the start or end, or a segment that starts with ; or .;."
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Pick Request changes to send the work item back to %{to}. Approve needs %{outputs}."
@@ -17844,6 +17918,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Pick Request changes to write %{outputs}. Approve needs %{outputs}."
+msgstr ""
+
+#: lib/apiary/adapters/collections.ex
+#, elixir-autogen, elixir-format
+msgid "Pick a destination whose path has no .. anywhere, no . segment, no //, no backslash, %, space, *, ?, #, { or }, no / at the start or end, and no segment that starts with ; or .;. The path is: %{path}"
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
@@ -18739,22 +18818,8 @@ msgstr ""
 
 #: lib/apiary/stages/points.ex
 #, elixir-autogen, elixir-format
-msgid "Read the open finding, then pick %{workflow} or Run %{stage} again."
-msgid_plural "Read the %{count} open findings, then pick %{workflow} or Run %{stage} again."
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary/stages/points.ex
-#, elixir-autogen, elixir-format
-msgid "Read the open finding, then pick Accept as it is or Run %{stage} again."
-msgid_plural "Read the %{count} open findings, then pick Accept as it is or Run %{stage} again."
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary/stages/points.ex
-#, elixir-autogen, elixir-format
-msgid "Read the open finding, then pick Run %{stage} again."
-msgid_plural "Read the %{count} open findings, then pick Run %{stage} again."
+msgid "Read the open finding."
+msgid_plural "Read the %{number} open findings."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -19103,6 +19168,11 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/adapter.ex
 #, elixir-autogen, elixir-format
 msgid "Remove adapter…"
+msgstr ""
+
+#: lib/apiary/adapters/collections.ex
+#, elixir-autogen, elixir-format
+msgid "Remove destinations until the workspace has at most 250. This save would give it %{count}."
 msgstr ""
 
 #: lib/apiary_web/live/model_choice_live.ex
@@ -19892,7 +19962,6 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/comments.ex
 #: lib/apiary_web/live/work_item_live/show.ex
-#: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Run %{stage} again"
 msgstr ""
@@ -19901,11 +19970,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgctxt "plain"
 msgid "Run %{stage} again to apply your change."
-msgstr ""
-
-#: lib/apiary/stages/points.ex
-#, elixir-autogen, elixir-format
-msgid "Run %{stage} again."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -20733,6 +20797,11 @@ msgstr ""
 msgid "See runs here"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "See the cause on the page of run %{run}."
+msgstr ""
+
 #: lib/apiary_web/live/organisation_live.ex
 #, elixir-autogen, elixir-format
 msgid "See the owners and admins"
@@ -20912,7 +20981,7 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Sent 1 comment on a work item's proposal"
-msgid_plural "Sent %{count} comments on a work item's proposal"
+msgid_plural "Sent %{number} comments on a work item's proposal"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -21330,17 +21399,17 @@ msgstr ""
 msgid "Shorten the reply to 2,000 characters or fewer."
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Show %{count} earlier comment"
-msgid_plural "Show %{count} earlier comments"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/components/transcript_components.ex
 #, elixir-autogen, elixir-format
 msgid "Show %{number} call"
 msgid_plural "Show %{number} calls"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Show %{number} earlier comment"
+msgid_plural "Show %{number} earlier comments"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -21352,6 +21421,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/components/backlog_components.ex
+#: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Show all"
@@ -21801,6 +21871,11 @@ msgstr ""
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "Start the agent"
+msgstr ""
+
+#: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "Start the app"
 msgstr ""
 
 #: lib/apiary/runs/preparation.ex
@@ -23050,22 +23125,22 @@ msgstr[1] ""
 
 #: lib/apiary/stages/points.ex
 #, elixir-autogen, elixir-format
-msgid "The agent used %{ran} of %{limit} review round, and 1 review finding is still open."
-msgid_plural "The agent used %{ran} of %{limit} review round, and %{count} review findings are still open."
+msgid "The agent used %{ran} of %{limit} review round, and 1 blocking finding is still open."
+msgid_plural "The agent used %{ran} of %{limit} review round, and %{number} blocking findings are still open."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary/stages/points.ex
 #, elixir-autogen, elixir-format
-msgid "The agent used %{ran} of %{limit} review rounds, and 1 review finding is still open."
-msgid_plural "The agent used %{ran} of %{limit} review rounds, and %{count} review findings are still open."
+msgid "The agent used %{ran} of %{limit} review rounds, and 1 blocking finding is still open."
+msgid_plural "The agent used %{ran} of %{limit} review rounds, and %{number} blocking findings are still open."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary/stages/points.ex
 #, elixir-autogen, elixir-format
-msgid "The agent used %{ran} review rounds, and 1 review finding is still open."
-msgid_plural "The agent used %{ran} review rounds, and %{count} review findings are still open."
+msgid "The agent used %{ran} review rounds, and 1 blocking finding is still open."
+msgid_plural "The agent used %{ran} review rounds, and %{number} blocking findings are still open."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -23879,16 +23954,6 @@ msgstr ""
 msgid "The outcome is that of the last attempt across the runs shown."
 msgstr ""
 
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "The output is cut: these are its last %{lines} lines."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "The output is cut: this is its last 64 KiB."
-msgstr ""
-
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "The package paths on these hosts, one per line, such as /npm/*. Leave out the sign-in and token paths."
@@ -24075,6 +24140,18 @@ msgctxt "plain"
 msgid "The repository's address, without a password or token in it."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "The review of %{stage} found %{number} problem outside the acceptance criteria."
+msgid_plural "The review of %{stage} found %{number} problems outside the acceptance criteria."
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "The review sent the result %{kind}, which this Qory Apiary does not know, so %{stage} waits for you."
+msgstr ""
+
 #: lib/apiary_web/live/policy_live/common.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/policy_live/target.ex
@@ -24135,7 +24212,7 @@ msgstr ""
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "The run on the runs list"
-msgid_plural "All %{count} runs on the runs list"
+msgid_plural "All %{number} runs on the runs list"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -24352,6 +24429,13 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "The stage stopped: it was lost, because its machine stopped responding. Nothing in %{target} needs to change."
 msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "The stage you pick starts again, and the agent gets this problem."
+msgid_plural "The stage you pick starts again, and the agent gets these %{number} problems."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
@@ -25321,6 +25405,11 @@ msgstr ""
 msgid "To explore again, close the work item and use Take in again in the Backlog: the attempt count starts again, without this take in's answers."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "To fix: %{fix}"
+msgstr ""
+
 #: lib/apiary_web/live/instance_live/mail_form.ex
 #, elixir-autogen, elixir-format
 msgid "To get a test link at your address, save the settings."
@@ -25696,13 +25785,6 @@ msgstr ""
 msgid "Unassigned"
 msgstr ""
 
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "Unassigned %{count} %{collection} from its workspace"
-msgid_plural "Unassigned %{count} %{collections} from their workspaces"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/live/adapter_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Unassigned %{name} from %{workspace}."
@@ -25712,6 +25794,13 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Unassigned %{name} from %{workspace}. Its %{items} reach no backlog until you assign it to a workspace."
 msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Unassigned %{number} %{collection} from its workspace"
+msgid_plural "Unassigned %{number} %{collections} from their workspaces"
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary/policy/export.ex
 #, elixir-autogen, elixir-format
@@ -25730,8 +25819,8 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Undo those changes in %{target}, then run %{stage} again."
-msgstr "Set the branch back to the commit that the push step shows, then run %{stage} again."
+msgid "Undo those changes in %{target}."
+msgstr "Set the branch back to the commit that the push step shows."
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -25905,6 +25994,11 @@ msgstr ""
 msgid "Use %{name} in this workspace"
 msgstr ""
 
+#: lib/apiary/artifacts/type_rules.ex
+#, elixir-autogen, elixir-format
+msgid "Use 1 to 64 lowercase letters, digits and single hyphens, with a letter first and no hyphen last."
+msgstr ""
+
 #: lib/apiary_web/components/core_components.ex
 #, elixir-autogen, elixir-format
 msgid "Use a different email"
@@ -25919,11 +26013,6 @@ msgstr ""
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "Use at most 6 model providers in one stage. Its workflows use %{count}: %{providers}."
-msgstr ""
-
-#: lib/apiary/artifacts/type_rules.ex
-#, elixir-autogen, elixir-format
-msgid "Use lowercase letters and digits, in groups joined by single hyphens, at most 64 characters."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/machine_types.ex
@@ -26131,8 +26220,8 @@ msgstr "Version %{version} of this repository's policy; until now it was served 
 
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
-msgid "Version %{version} · %{count} scenario"
-msgid_plural "Version %{version} · %{count} scenarios"
+msgid "Version %{version} · %{number} scenario"
+msgid_plural "Version %{version} · %{number} scenarios"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -26290,15 +26379,15 @@ msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
-msgid "Waiting for a machine: %{count} run was queued before this one."
-msgid_plural "Waiting for a machine: %{count} runs were queued before this one."
+msgid "Waiting for a machine: %{number} run was queued before this one."
+msgid_plural "Waiting for a machine: %{number} runs were queued before this one."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
-msgid "Waiting for a machine: %{pool} runs %{in_use} of its %{count} machine."
-msgid_plural "Waiting for a machine: %{pool} runs %{in_use} of its %{count} machines."
+msgid "Waiting for a machine: %{pool} runs %{in_use} of its %{number} machine."
+msgid_plural "Waiting for a machine: %{pool} runs %{in_use} of its %{number} machines."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -26406,8 +26495,8 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Waits for you: %{count} point"
-msgid_plural "Waits for you: %{count} points"
+msgid "Waits for you: %{number} point"
+msgid_plural "Waits for you: %{number} points"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -26938,8 +27027,8 @@ msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
 #, elixir-autogen, elixir-format
-msgid "Work items: %{count} waits for you"
-msgid_plural "Work items: %{count} wait for you"
+msgid "Work items: %{number} waits for you"
+msgid_plural "Work items: %{number} wait for you"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -29195,6 +29284,7 @@ msgstr ""
 #: lib/apiary_web/controllers/artifact_file_controller.ex
 #: lib/apiary_web/controllers/run_diagnostics_controller.ex
 #: lib/apiary_web/controllers/run_log_controller.ex
+#: lib/apiary_web/controllers/step_output_controller.ex
 #, elixir-autogen, elixir-format
 msgid "not found"
 msgstr ""

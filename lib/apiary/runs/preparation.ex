@@ -31,10 +31,11 @@ defmodule Apiary.Runs.Preparation do
     * `steps`: the run's steps of every kind but `commit`, `merge`, `push` and `copy`, by
       number, each with its output:
       its last log lines as plain text (`Apiary.Runs.Record.plain_line/1`), at most 64 KiB
-      and 2,500 lines, each with its number in the step and its time, and whether that is
-      cut (`t:output/0`). The output is nil for a reader who may not read the run's log
-      (`run.read_log`), and empty once retention deleted the run's log lines. A run that
-      builds its environment image has its `build_join` step among them. When the run
+      and 2,500 lines, each with its number in the step and its time, and, when that is
+      cut, its first lines and the number of lines between (`t:output/0`). The output is
+      nil for a reader who may not read the run's log (`run.read_log`), and empty once
+      retention deleted the run's log lines. A run that builds its environment image has
+      its `build_join` step among them. When the run
       ended failed with a code of the build, such as `build_commands_failed`, while
       nothing ran after the build, no step with a row failed and no agent session
       started, that step is failed with no exit code.
@@ -43,8 +44,9 @@ defmodule Apiary.Runs.Preparation do
       and the push of its merge commit, a commit, a merge and a push after each, and the
       copy after the last; no merge or push follows a failed commit. They are no part of
       the preparation: `machine` and `stopped` are read from `steps` alone, and a failed
-      one is no failed preparation. Nor is a failed `after` step, a session's After, which
-      is in `steps`: `stopped` leaves it out.
+      one is no failed preparation. Nor is a failed `after` step, a session's After, or
+      `app` step, the start of the app container, which are in `steps`: `stopped` leaves
+      them out.
     * `log_pruned_at`: when retention deleted the run's log lines (`runs.log_pruned_at`),
       nil while they are kept.
     * `sessions`: the run's agent sessions in the order they started, each with how it
@@ -79,6 +81,8 @@ defmodule Apiary.Runs.Preparation do
       Only a prebuild has the `:not_sent`, `:lost` and `:cancelled` cases: a run that
       builds does so before its agent session, and fails with its own code when the
       build does.
+    * `action`: what the reader of `scope` does about the end code the run ended with,
+      where it differs by reader, as the run's work item shows it; nil otherwise.
 
   Every read is scoped as `Apiary.Runs.Record` scopes it: the scope's organisation and
   workspace, and the run's row id.
@@ -96,11 +100,13 @@ defmodule Apiary.Runs.Preparation do
   alias Apiary.Organisations.Workspace
   alias Apiary.Runs.{Record, Run, Step, Waiting}
 
-  # The most of a step's output that is kept, in bytes of UTF-8, and in lines: the page
-  # draws about 330 bytes of markup for each line, so 2,500 lines and their 64 KiB stay
-  # under 1 MB.
+  # The most of a step's output that is kept, in bytes of UTF-8, and in lines: its end,
+  # and, when the end is cut, its start. The page draws about 330 bytes of markup for each
+  # line, so the 2,600 lines and their 80 KiB stay under 1 MB.
   @output_bytes 65_536
   @output_lines 2_500
+  @start_bytes 16_384
+  @start_lines 100
 
   # The kinds of step whose failure lies on the pool's machine. A failure of any other step
   # lies in the workspace: its targets, harness, build and set-up, and a kind outside the
@@ -112,10 +118,12 @@ defmodule Apiary.Runs.Preparation do
   # the wall.
   @after_kinds ~w(commit merge push copy)
 
-  # The kind of a session's After, the command that runs once the agent's runtime exits,
-  # such as the full test suite. It stays in `steps`, where the run page puts it under
-  # Save the outputs, but a failed one is no failed preparation, as for `@after_kinds`.
-  @after_command "after"
+  # The kinds of step that stay in `steps` but whose failure is no failed preparation, as
+  # for `@after_kinds`: a session's After, the command that runs once the agent's runtime
+  # exits, such as the full test suite, which the run page puts under Save the outputs;
+  # and the start of the app container between sessions, as qory goes on to the next pass
+  # after a failed one.
+  @no_stop_kinds ~w(after app)
 
   # The build codes whose fix `build_fix/2` gives in place of the step's.
   @build_fix_reasons ~w(build_config_missing build_config_refused build_commands_failed
@@ -202,9 +210,16 @@ defmodule Apiary.Runs.Preparation do
   @typedoc """
   A step's output: `lines`, the last lines with their numbers and times, at most 64 KiB
   joined by line feeds and at most 2,500 lines; `truncated`, whether the start of the
-  output is cut; and `lines_cut`, whether the cut is the one of 2,500 lines.
+  output is cut from `lines`; `start`, when it is, the first lines before `lines`, at most
+  16 KiB and 100 lines; and `hidden`, the number of lines between `start` and `lines`.
+  With `hidden` 0, `start` and `lines` are the whole output.
   """
-  @type output :: %{lines: [line], truncated: boolean, lines_cut: boolean}
+  @type output :: %{
+          start: [line],
+          lines: [line],
+          hidden: non_neg_integer,
+          truncated: boolean
+        }
 
   @typedoc """
   One step. `name` is qory's name with its first letter in upper case, and an `image`
@@ -319,7 +334,8 @@ defmodule Apiary.Runs.Preparation do
           outputs: [output_version],
           stopped: stopped | nil,
           prebuild: boolean,
-          built: built | nil
+          built: built | nil,
+          action: String.t() | nil
         }
 
   @type built :: %{
@@ -358,8 +374,8 @@ defmodule Apiary.Runs.Preparation do
   The preparation of `run` for the reader of `scope`: the moduledoc. `opts`:
 
     * `log`, whether the steps' output is read, by default whether `scope` may read the
-      run's log (`run.read_log`). `Apiary.Runs.Diagnostics` sets it for a diagnostics
-      key, which reads every run's log and has no scope in the run's workspace.
+      run's log (`run.read_log`). `Apiary.Runs.Diagnostics` sets it to false and reads
+      each step's whole output itself.
     * `release_reason`, how `stopped`'s text has the pool's release reason: `:filtered`,
       by default, through the secret filter (`Apiary.SecretLogFilter.filter_text/1`), as
       the run page's header has it; `:as_stored` for the diagnostics document, which
@@ -408,14 +424,41 @@ defmodule Apiary.Runs.Preparation do
           run,
           attempt,
           machine,
-          Enum.reject(steps, &(&1.helper or &1.kind == @after_command)),
+          Enum.reject(steps, &(&1.helper or &1.kind in @no_stop_kinds)),
           Keyword.get(opts, :release_reason, :filtered)
         ),
       prebuild: prebuild,
       built: built(scope, run, prebuild, session_end, machine),
-      queued: if(is_nil(machine), do: queued(scope, run))
+      queued: if(is_nil(machine), do: queued(scope, run)),
+      action: action(scope, run)
     }
   end
+
+  # The reader's action for the run's end code, read only for a code that has one, from
+  # the run's run of the queue and work item, in the scope's organisation and workspace.
+  defp action(scope, %Run{exit_state: "failed", dispatch_run_id: id} = run)
+       when is_binary(id) do
+    with true <- Apiary.Stages.StopCause.action_code?(run.exit_reason),
+         %DispatchRun{} = queued <-
+           Repo.one(
+             from d in DispatchRun,
+               where:
+                 d.id == ^id and d.organisation_id == ^run.organisation_id and
+                   d.workspace_id == ^run.workspace_id
+           ),
+         %{} = work_item <- work_item(scope, run) do
+      Apiary.Stages.StopCause.action(
+        run,
+        queued,
+        work_item,
+        Apiary.Stages.StopCause.reader(scope)
+      )
+    else
+      _none -> nil
+    end
+  end
+
+  defp action(_scope, _run), do: nil
 
   # A queued run (`Apiary.Runs.Run.queued?/1`): when it began to wait, its record's
   # `inserted_at` (`Apiary.Dispatches.Queued`), the machine type it was queued on, and why
@@ -1079,17 +1122,29 @@ defmodule Apiary.Runs.Preparation do
     end
   end
 
-  @doc "The text of a step's `output`: its lines joined by line feeds."
-  @spec output_text(output) :: String.t()
-  def output_text(%{lines: lines}), do: Enum.map_join(lines, "\n", & &1.text)
-
-  # The step's output as plain lines, at most #{@output_bytes} bytes and #{@output_lines}
-  # lines: the end of it when it is longer, without the line the cut fell in, unless that
-  # line is all there is. Each line has its number in the whole output and the time of the
-  # chunk it began in.
-  defp output(_scope, _run, _number, false), do: %{lines: [], truncated: false, lines_cut: false}
+  # The step's output as plain lines (`t:output/0`): its end, and its start when the end is
+  # cut. Each line has its number in the whole output and the time of the chunk it began
+  # in.
+  defp output(_scope, _run, _number, false),
+    do: %{start: [], lines: [], hidden: 0, truncated: false}
 
   defp output(scope, run, number, true) do
+    %{lines: lines, truncated: truncated} = output_end(scope, run, number)
+
+    case {truncated, lines} do
+      {true, [%{number: first} | _]} ->
+        start = Enum.filter(output_start(scope, run, number), &(&1.number < first))
+        last = start |> List.last(%{number: 0}) |> Map.fetch!(:number)
+        %{start: start, lines: lines, hidden: first - last - 1, truncated: true}
+
+      _whole ->
+        %{start: [], lines: lines, hidden: 0, truncated: truncated}
+    end
+  end
+
+  # The end of the step's output, at most #{@output_bytes} bytes and #{@output_lines}
+  # lines: without the line the cut fell in, unless that line is all there is.
+  defp output_end(scope, run, number) do
     %{chunks: chunks, total: total, line_feeds: feeds} =
       Record.step_tail(scope, run, number, @output_bytes)
 
@@ -1111,7 +1166,25 @@ defmodule Apiary.Runs.Preparation do
     {lines, budget_cut?} = within_bytes(lines, @output_bytes)
     lines_cut? = length(lines) > @output_lines
     lines = if lines_cut?, do: Enum.take(lines, -@output_lines), else: lines
-    %{lines: lines, truncated: cut? or budget_cut? or lines_cut?, lines_cut: lines_cut?}
+    %{lines: lines, truncated: cut? or budget_cut? or lines_cut?}
+  end
+
+  # The start of the step's output, read only when its end is cut: the first
+  # #{@start_lines} whole lines, at most #{@start_bytes} bytes; the line the cut fell in
+  # only when it is all there is.
+  defp output_start(scope, run, number) do
+    raw = scope |> Record.step_head(run, number, @start_bytes) |> raw_lines()
+    raw = if length(raw) > 1, do: Enum.drop(raw, -1), else: raw
+
+    lines =
+      raw
+      |> Enum.take(@start_lines)
+      |> Enum.with_index(1)
+      |> Enum.map(fn {{bytes, at}, n} -> %{number: n, at: at, text: Record.plain_line(bytes)} end)
+
+    # `within_bytes/2` keeps the last lines: reversed twice, the first.
+    {kept, _cut?} = within_bytes(Enum.reverse(lines), @start_bytes)
+    Enum.reverse(kept)
   end
 
   # The chunks' bytes as raw lines split at each line feed, in order, each with the time of
@@ -1302,7 +1375,7 @@ defmodule Apiary.Runs.Preparation do
   # keeps the step's fix. Once retention deleted the run's log lines, a line that points
   # to the log is not shown: the step's fix says the output was deleted. The target is
   # the run's, as `run_target/2` reads it, so a run that stopped before its start event
-  # names its work item's.
+  # names the one its run of the queue runs in.
   defp build_fix(scope, %Run{reason: reason} = run) when reason in @build_fix_reasons,
     do: build_fix(reason, run_target(scope, run), run)
 
@@ -1386,9 +1459,9 @@ defmodule Apiary.Runs.Preparation do
   or Start the build for the join of a prebuild from before, whose step has
   `prebuild: true`, Start the wall for `wall`, Start machine for `machine`, Build the
   environment image for `build_join`, the build of a run's environment image, Record the
-  changes for `commit`, Update from the base for `merge` and Run the checks for `after`,
-  a session's After; nil for any other kind, whose row has the step's name
-  (`step_name/1`).
+  changes for `commit`, Update from the base for `merge`, Run the checks for `after`, a
+  session's After, and Start the app for `app`, the start of the app container between
+  sessions; nil for any other kind, whose row has the step's name (`step_name/1`).
   """
   @spec step_label(map) :: String.t() | nil
   # A fetch clones a repository in a workspace of any domain, so the label is the same in
@@ -1406,6 +1479,7 @@ defmodule Apiary.Runs.Preparation do
   def step_label(%{kind: "commit"}), do: gettext("Record the changes")
   def step_label(%{kind: "merge"}), do: gettext("Update from the base")
   def step_label(%{kind: "after"}), do: gettext("Run the checks")
+  def step_label(%{kind: "app"}), do: gettext("Start the app")
   def step_label(_step), do: nil
 
   @doc "The name of a step's row: its label (`step_label/1`), else its name (`step_name/1`)."
@@ -1537,16 +1611,26 @@ defmodule Apiary.Runs.Preparation do
 
   defp pool_fixer(scope, _pool, _run), do: workspace_fixer(scope)
 
-  # The run's target as its labels named it, else its work item's: a run that stopped
-  # before its start event has no labels.
+  # The run's target as its labels named it, else the one its run of the queue runs in
+  # (`dispatch_runs.target_id`), scoped as `work_item/2` is: a run that stopped before its
+  # start event has no labels.
   defp run_target(_scope, %Run{target_path: target}) when is_binary(target), do: target
 
-  defp run_target(scope, run) do
-    case work_item(scope, run) do
-      %{target_path: target} -> target
-      nil -> nil
-    end
+  defp run_target(%Scope{organisation: organisation, workspace: workspace}, %Run{
+         dispatch_run_id: id
+       })
+       when is_binary(id) do
+    Repo.one(
+      from d in DispatchRun,
+        join: t in Apiary.Runs.Target,
+        on: t.id == d.target_id,
+        where: d.id == ^id,
+        where: d.organisation_id == ^organisation.id and d.workspace_id == ^workspace.id,
+        select: t.path
+    )
   end
+
+  defp run_target(_scope, _run), do: nil
 
   defp workspace_fixer(%Scope{workspace: workspace}),
     do: {:workspace_admin, gettext("An admin of %{workspace}", workspace: workspace.name)}

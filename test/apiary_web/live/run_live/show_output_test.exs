@@ -174,7 +174,7 @@ defmodule ApiaryWeb.RunLive.ShowOutputTest do
         |> LazyHTML.from_fragment()
         |> LazyHTML.text()
 
-    test "names the stage to run again and sends the reader to the harness's owner", ctx do
+    test "names the member and sends the reader to the harness's owner", ctx do
       run_ctx = handed_over!(ctx, [pull_request_entry()])
       version = store!(run_ctx, pull_request())
       fail!(run_ctx, version, delivery_failure: :invalid, delivery_detail: "#")
@@ -182,8 +182,8 @@ defmodule ApiaryWeb.RunLive.ShowOutputTest do
       {:ok, lv, _html} = live(ctx.conn, run_path(ctx.scope, run_ctx.run))
 
       words = delivered_words(lv, version)
-      assert words =~ ~r/Not delivered\. Run Explore again: the version does not meet/
-      refute words =~ "Run the stage again"
+      assert words =~ "Not delivered: the version does not meet the delivery rules."
+      refute words =~ ~r/Run .* again/
       assert words =~ "ask whoever manages the workspace's harness to fix the output type."
     end
 

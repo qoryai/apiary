@@ -2,8 +2,8 @@ defmodule ApiaryProWeb.RunCancelReaderTest do
   # Cancel run shows only to a person who may cancel the run (`run.cancel`): a person of
   # the operator of a workspace, who reads the workspace and changes nothing there, has no
   # Cancel run on the page of a running run, or of a lost run that may still attach again
-  # (`ApiaryWeb.RunLive.Show`), or on its work item (`ApiaryWeb.WorkItemLive.Show`). The
-  # organisation's owner has it on both.
+  # (`ApiaryWeb.RunLive.Show`), and no Cancel Explore on its work item
+  # (`ApiaryWeb.WorkItemLive.Show`). The organisation's owner has both.
   # Not async: the features are the node's.
   use ApiaryWeb.ConnCase, async: false
 
@@ -75,7 +75,7 @@ defmodule ApiaryProWeb.RunCancelReaderTest do
     refute has_element?(open(ctx.conn, ctx.people.reader, ctx.work_item_page), button)
   end
 
-  test "the work item has Cancel run for the owner and none for the reader", ctx do
+  test "the work item has Cancel Explore for the owner and none for the reader", ctx do
     button = "#work-item-explore-run-cancel"
     assert has_element?(open(ctx.conn, ctx.people.owner, ctx.work_item_page), button)
     refute has_element?(open(ctx.conn, ctx.people.reader, ctx.work_item_page), button)

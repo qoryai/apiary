@@ -43,7 +43,8 @@ defmodule Apiary.WorkspaceSetup do
   #     a model provider that has at least one key and reaches the workspace;
   #   * `test_passed?/1`: a run of one of the workspace's test work items
   #     (`Apiary.WorkItems.take_in_test/2`) that ended by its exit, `run_ended`, with its
-  #     registered run `completed`.
+  #     registered run `completed`, or failed only as its agent ended it with the verdict
+  #     `escalate` (`Apiary.Runs.Run.escalated_end?/1`): the test checks that a run works.
   #
   # `test_run/2` is the state of the latest test work item's latest run, for the step's
   # line. `collections/3` is the rows of the tick lists of Work sources and Destinations,
@@ -816,7 +817,8 @@ defmodule Apiary.WorkspaceSetup do
 
   @doc false
   # test_passed?/1 is whether a run of a test work item of `workspace` ended by its exit
-  # with its registered run completed.
+  # with its registered run completed, or failed only as its agent escalated
+  # (`Run.escalated_end?/1`).
   @spec test_passed?(Workspace.t()) :: boolean
   def test_passed?(%Workspace{id: workspace_id, organisation_id: organisation_id}) do
     Repo.exists?(
@@ -827,7 +829,10 @@ defmodule Apiary.WorkspaceSetup do
         on: r.dispatch_run_id == d.id,
         where: w.organisation_id == ^organisation_id and w.workspace_id == ^workspace_id,
         where: w.test and d.state == :ended and d.end_cause == :run_ended,
-        where: r.state == "completed"
+        where:
+          r.state == "completed" or
+            (r.state == "failed" and r.exit_state == "completed" and is_nil(r.reason) and
+               is_nil(r.outcome_state))
     )
   end
 
@@ -878,6 +883,9 @@ defmodule Apiary.WorkspaceSetup do
 
   defp test_state(%DispatchRun{end_cause: :run_ended}, %Run{state: "completed"}, _now),
     do: :passed
+
+  defp test_state(%DispatchRun{end_cause: :run_ended}, %Run{} = run, _now),
+    do: if(Run.escalated_end?(run), do: :passed, else: {:failed, :ended})
 
   defp test_state(%DispatchRun{end_cause: :run_refused, end_detail: "model_key_missing"}, _, _),
     do: {:failed, :model_key_missing}

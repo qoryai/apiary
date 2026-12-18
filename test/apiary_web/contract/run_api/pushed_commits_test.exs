@@ -119,6 +119,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
             workspace_id: ctx.dispatch_run.workspace_id,
             work_item_id: ctx.work_item.id,
             run_id: Ecto.UUID.generate(),
+            target_id: ctx.dispatch_run.target_id,
             step: ctx.dispatch_run.step,
             take_in: ctx.dispatch_run.take_in,
             attempt: ctx.dispatch_run.attempt + 1 + System.unique_integer([:positive]),
@@ -226,8 +227,8 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
 
     test "a run with no target is 409 not_writable, and nothing is stored", ctx do
       {1, _rows} =
-        Repo.update_all(from(w in Apiary.WorkItems.WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [target_id: nil]
         )
 
       conn = write(ctx, report([repo(@a)]))
@@ -643,6 +644,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
           workspace_id: ctx.dispatch_run.workspace_id,
           work_item_id: other_item.id,
           run_id: Ecto.UUID.generate(),
+          target_id: hd(Apiary.WorkItems.WorkItemTarget.run_targets(other_item)),
           step: ctx.dispatch_run.step,
           take_in: 1,
           attempt: 1,

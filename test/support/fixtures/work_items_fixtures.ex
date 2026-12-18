@@ -8,9 +8,9 @@ defmodule Apiary.WorkItemsFixtures do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Nodes.Node
   alias Apiary.Repo
-  alias Apiary.Runs.{Event, Run}
+  alias Apiary.Runs.{Event, Run, Target}
   alias Apiary.Sources.Item
-  alias Apiary.WorkItems.{Number, WorkItem, WorkItemEvent}
+  alias Apiary.WorkItems.{Number, WorkItem, WorkItemEvent, WorkItemTarget}
 
   @doc """
   A work item of the scope's workspace, taken in by the scope's person, who owns it,
@@ -149,6 +149,112 @@ defmodule Apiary.WorkItemsFixtures do
         fields
       )
     )
+  end
+
+  @doc """
+  A destination of the scope's workspace, as an assign makes one: a collection of a new
+  connection whose adapter's collections have targets, linked to the workspace, with a
+  target at `system` and `path` (forge.example.com and a unique path unless `attrs` sets
+  them, `:no_address` as the system for a target with no address), and that target made
+  in the workspace (`Apiary.Runs.Target.insert_new/3`). Returns the target's row.
+  """
+  def destination_fixture(%Scope{} = scope, attrs \\ %{}) do
+    attrs = Map.new(attrs)
+    connection = Map.get_lazy(attrs, :connection, fn -> ticket_connection_fixture(scope) end)
+    unique = System.unique_integer([:positive])
+    path = Map.get(attrs, :path, "acme/service-#{unique}")
+    ref = Map.get(attrs, :ref, "R_#{unique}")
+
+    {system, path} =
+      case Map.get(attrs, :system, "forge.example.com") do
+        :no_address -> {nil, nil}
+        system -> {system, path}
+      end
+
+    {1, _rows} =
+      Repo.update_all(from(n in Node, where: n.id == ^connection.adapter_id),
+        set: [targets: true]
+      )
+
+    collection =
+      source_collection_fixture(scope, connection, %{
+        external_ref: ref,
+        title: path || ref,
+        target_collection_external_ref: ref,
+        target_system: system,
+        target_path: path
+      })
+
+    target = %{
+      adapter_id: collection.adapter_id,
+      collection_external_ref: ref,
+      system: system,
+      path: path
+    }
+
+    :ok = Target.insert_new(scope.organisation.id, scope.workspace.id, [target])
+    Repo.one!(Target.by_key(scope.workspace.id, target))
+  end
+
+  @doc """
+  Sets on `work_item`, which a take in left with no target, the target its ticket names,
+  else its ticket's collection, in its target columns, which a work item with no target
+  rows runs in (`Apiary.WorkItems.WorkItemTarget.run_targets/1`): for a test that runs a
+  stage after Explore. Its runs queued with no target run in that target, as a run queued
+  after a confirmation does. Returns the work item read again.
+  """
+  def confirmed_target!(%WorkItem{item_id: item_id} = work_item) when is_binary(item_id) do
+    item = Repo.get!(Item, item_id)
+    collection = Repo.get!(Collection, item.collection_id)
+    row = if item.target_collection_external_ref, do: item, else: collection
+
+    {1, _rows} =
+      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+        set: [
+          target_collection_external_ref: row.target_collection_external_ref,
+          target_system: row.target_system,
+          target_path: row.target_path
+        ]
+      )
+
+    confirmed = Repo.get!(WorkItem, work_item.id)
+
+    if target = WorkItem.target(confirmed) do
+      target_id = Target.id_of(confirmed.organisation_id, confirmed.workspace_id, target)
+
+      Repo.update_all(
+        from(d in DispatchRun,
+          where: d.work_item_id == ^work_item.id and is_nil(d.target_id)
+        ),
+        set: [target_id: target_id]
+      )
+    end
+
+    Apiary.Stages.at_row(confirmed)
+  end
+
+  @doc """
+  `work_item`, whose target columns hold its target, with that target in its target rows
+  and its target columns empty, as a confirmation leaves it
+  (`Apiary.WorkItems.WorkItemTarget.set/2`). Its runs keep the target they run in.
+  Returns the work item read again.
+  """
+  def target_in_rows!(%WorkItem{id: id} = work_item) do
+    target_id =
+      Target.id_of(work_item.organisation_id, work_item.workspace_id, WorkItem.target(work_item))
+
+    {:ok, _held} =
+      Repo.transact(fn ->
+        held = Repo.one!(from w in WorkItem, where: w.id == ^id, lock: "FOR UPDATE")
+        WorkItemTarget.set(held, [{Repo.get!(Target, target_id), "The change is there."}])
+      end)
+
+    {1, _rows} =
+      Repo.update_all(from(w in WorkItem, where: w.id == ^id),
+        set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
+      )
+
+    Apiary.Stages.at_row(Repo.get!(WorkItem, id))
   end
 
   @doc """
@@ -382,7 +488,9 @@ defmodule Apiary.WorkItemsFixtures do
   `released`, has a registered run (`registered: false` leaves it out): completed, its
   exit folded and its outcome a minute old unless `run:` changes it. `result:` is what the
   run pushed during the run (`push_result!/3`): `understood_result/1` a proposal,
-  `questions_result/1` questions; nil, the default, is nothing. With a `result:`,
+  `questions_result/1` questions; nil, the default, is nothing. `targets:`,
+  `[%{"id" => id, "why" => why}]`, lists each target's id among the run's destinations
+  and adds them as the proposal's `targets.json`. With a `result:`,
   `decisions:` are the questions whose option the run chose, pushed after it
   (`push_decided!/3`). A run ended `run_ended` or `lost` is then settled as its end
   settles it (`Apiary.Dispatches.Settle.settle_locked/1`, unless `settle: false`). A run
@@ -432,6 +540,8 @@ defmodule Apiary.WorkItemsFixtures do
         of: 3,
         queued_at: DateTime.add(now, -120, :second)
       })
+      # In the target its queue gives it (`Apiary.Dispatches.queue_stage/3`).
+      |> Ecto.Changeset.change(target_id: hd(WorkItemTarget.run_targets(work_item)))
       |> Ecto.Changeset.change(
         if(pushes?,
           do: [state: :handed_over, end_cause: nil],
@@ -483,8 +593,14 @@ defmodule Apiary.WorkItemsFixtures do
       end
 
     case {run, Keyword.get(opts, :result)} do
-      {%Run{} = run, %{} = result} -> push_result!(dispatch_run, run, result)
-      _none -> nil
+      {%Run{} = run, %{} = result} ->
+        targets = Keyword.get(opts, :targets)
+        destinations!(run, targets)
+        result = if targets, do: Map.put(result, "targets", targets), else: result
+        push_result!(dispatch_run, run, result)
+
+      _none ->
+        nil
     end
 
     case {run, Keyword.get(opts, :decisions, [])} do
@@ -552,11 +668,18 @@ defmodule Apiary.WorkItemsFixtures do
 
     case verdict do
       "understood" ->
-        push_as_run!(dispatch_run, work_item, "proposal", %{
-          filename: "proposal.md",
-          content_type: "text/markdown",
-          binary: result["message"] || "A proposal."
-        })
+        push_as_run!(
+          dispatch_run,
+          work_item,
+          "proposal",
+          [
+            %{
+              filename: "proposal.md",
+              content_type: "text/markdown",
+              binary: result["message"] || "A proposal."
+            }
+          ] ++ targets_file(result["targets"])
+        )
 
       "not_understood" ->
         earlier =
@@ -689,9 +812,37 @@ defmodule Apiary.WorkItemsFixtures do
     )
   end
 
+  # The run's explore inputs list each target of `targets`, `[%{"id", "why"}]`, as
+  # destinations, as its claim stores them (`runs.run_documents`), so the run's proposal
+  # can name them in a `targets.json`; nothing for nil.
+  defp destinations!(_run, nil), do: :ok
+
+  defp destinations!(%Run{id: id}, targets) do
+    documents = %{"inputs" => %{"destinations" => for(t <- targets, do: %{"id" => t["id"]})}}
+
+    {1, _rows} =
+      Repo.update_all(from(r in Run, where: r.id == ^id),
+        set: [run_documents: Jason.encode!(documents)]
+      )
+
+    :ok
+  end
+
+  # The proposal's `targets.json` for `targets`, in a list; [] for nil.
+  defp targets_file(nil), do: []
+
+  defp targets_file(targets),
+    do: [
+      %{
+        filename: "targets.json",
+        content_type: "application/json",
+        binary: Jason.encode!(%{"targets" => targets})
+      }
+    ]
+
   defp push_as_run!(dispatch_run, work_item, type, file) do
     {:ok, version} =
-      Apiary.Artifacts.push({:run, dispatch_run}, work_item, type, [file],
+      Apiary.Artifacts.push({:run, dispatch_run}, work_item, type, List.wrap(file),
         name: "main",
         stage_id: dispatch_run.stage_id
       )

@@ -304,31 +304,25 @@ defmodule ApiaryWeb.OutputComponentsTest do
 
     test "invalid names the member, or the ticket's title for a pointer at the title" do
       assert failed(:invalid, %{member: "Reason"}) =~
-               "Not delivered. Run Answer again: Reason does not meet the delivery rules. " <>
-                 @invalid_other
+               "Not delivered: Reason does not meet the delivery rules. " <> @invalid_other
 
       assert failed(:invalid, %{title_pointer: true}) =~
-               "Run Answer again: the ticket's title does not meet the delivery rules. " <>
+               "Not delivered: the ticket's title does not meet the delivery rules. " <>
                  @invalid_other
     end
 
     test "invalid with no titled member says the version does not meet the rules" do
       assert failed(:invalid, %{}) =~
-               "Not delivered. Run Answer again: the version does not meet the delivery rules."
+               "Not delivered: the version does not meet the delivery rules."
     end
 
     test "invalid on the Qory harness sends the reader to support" do
       words = failed(:invalid, %{member: "Reason"}, qory: true)
 
       assert words =~
-               "Not delivered. Run Answer again: Reason does not meet the delivery rules. If it fails again, contact support."
+               "Not delivered: Reason does not meet the delivery rules. If it fails again, contact support."
 
       refute words =~ "harness"
-    end
-
-    test "invalid says the stage in words where the page has no name for it" do
-      assert failed(:invalid, %{member: "Reason"}, stage_names: %{}) =~
-               "Run the stage again: Reason does not meet"
     end
 
     test "refused and too long show the reason the destination gave under the cause" do
@@ -465,7 +459,7 @@ defmodule ApiaryWeb.OutputComponentsTest do
     stages = %{"st_1" => "Answer"}
 
     assert text(block(row, stage_names: stages, qory: true)) =~
-             "Run Answer again: Reason does not meet the delivery rules. If it fails again, contact support."
+             "Not delivered: Reason does not meet the delivery rules. If it fails again, contact support."
 
     assert text(block(row, stage_names: stages)) =~ "ask whoever manages the workspace's harness"
   end

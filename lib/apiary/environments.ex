@@ -347,8 +347,8 @@ defmodule Apiary.Environments do
   # workspace `workspace_id` that builds for the collection `collection_id` and the CPU
   # architecture `arch` holds before its run of the queue (the moduledoc): the
   # connections of the target's collections `FOR SHARE`, then those collections
-  # `FOR SHARE`, by id (`hold_named/1`); then the work items in Explore with the
-  # collection's target and a waiting run, in that workspace, read without a lock, with
+  # `FOR SHARE`, by id (`hold_named/1`); then the work items in Explore with a waiting
+  # run in the collection's target, in that workspace, read without a lock, with
   # the run's work item `FOR UPDATE`, by id; then the record of that workspace
   # `FOR UPDATE` (`lock_record/3`): `{:build, record, collections, work_item_ids}`. A
   # collection with no target, or no longer in that workspace, holds its record alone.
@@ -374,8 +374,11 @@ defmodule Apiary.Environments do
 
         waiting =
           from r in DispatchRun,
+            join: t in Target,
+            on: t.id == r.target_id,
             where: r.work_item_id == parent_as(:work_item).id,
             where: r.step != ^DispatchRun.prebuild() and fragment("? = 'waiting'", r.state),
+            where: t.system == ^system and t.path == ^path,
             select: 1
 
         work_item_ids =
@@ -383,7 +386,6 @@ defmodule Apiary.Environments do
             from w in WorkItem,
               as: :work_item,
               where: w.workspace_id == ^workspace_id and w.state == :exploring,
-              where: w.target_system == ^system and w.target_path == ^path,
               where: exists(waiting),
               select: w.id
           )
@@ -634,8 +636,9 @@ defmodule Apiary.Environments do
       where: c.target_system == ^system and c.target_path == ^path
   end
 
-  # claim_image/3 is the image a claim gives a run of `work_item` on the CPU architecture
-  # `arch` (the moduledoc): `{:ok, image}` for the image `image_for/3` reads for its
+  # claim_image/3 is the image a claim gives a run of `work_item`, whose target columns
+  # the claim sets to the target the run runs in, on the CPU architecture `arch` (the
+  # moduledoc): `{:ok, image}` for the image `image_for/3` reads for its
   # target, `{:ok, nil}` for a run that starts in the pool's default, `:held` for a run
   # held on a run that builds its target's image for `arch` (`held/1`), and
   # `{:build, collection}` for a run that builds it, the first one a claim of any pool of
@@ -1360,7 +1363,7 @@ defmodule Apiary.Environments do
   # `exists/1`, when the run is held for its CPU architecture: its machine spec's `arch`,
   # else `default_arch`, the default machine type's, nil for none
   # (`Apiary.Dispatches.DispatchRun.arch/2`). The run's workspace has a domain that
-  # builds environment images, its work item's target has a live collection assigned to
+  # builds environment images, the run's target has a live collection assigned to
   # the run's workspace with an `environment_ref`, no such collection has a record for
   # that architecture whose image was built for the target from that `environment_ref`,
   # and a run claimed or handed over whose build is not over builds that
@@ -1376,11 +1379,13 @@ defmodule Apiary.Environments do
       join: s in Workspace,
       as: :workspace,
       on: s.id == parent_as(:run).workspace_id,
+      join: t in Target,
+      on: t.id == parent_as(:run).target_id,
       join: c in Collection,
       on:
         c.workspace_id == s.id and is_nil(c.ended_at) and
-          not is_nil(c.environment_ref) and c.target_system == w.target_system and
-          c.target_path == w.target_path,
+          not is_nil(c.environment_ref) and c.target_system == t.system and
+          c.target_path == t.path,
       left_join: e in Record,
       on:
         e.workspace_id == s.id and e.source_collection_id == c.id and
@@ -1391,7 +1396,7 @@ defmodule Apiary.Environments do
             type(^default_arch, :string)
           ) and not is_nil(e.image) and
           is_nil(e.stale_at) and e.built_ref == c.environment_ref and
-          e.built_target_system == w.target_system and e.built_target_path == w.target_path,
+          e.built_target_system == t.system and e.built_target_path == t.path,
       left_join: b in DispatchRun,
       on:
         b.workspace_id == s.id and b.source_collection_id == c.id and

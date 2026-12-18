@@ -75,9 +75,8 @@ defmodule Apiary.Runs.Waiting do
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Workspace
-  alias Apiary.Runs.ProviderCredential
+  alias Apiary.Runs.{ProviderCredential, Target}
   alias Apiary.Secrets.Value
-  alias Apiary.WorkItems.WorkItem
 
   @typedoc "Why a queued run waits (the moduledoc)."
   @type reason ::
@@ -309,12 +308,12 @@ defmodule Apiary.Runs.Waiting do
         )
 
     if held? do
-      item = Repo.get!(WorkItem, queued.work_item_id)
-      {:image, item.target_path, build(queued, item, DispatchRun.arch(queued, default))}
+      target = Repo.get!(Target, queued.target_id)
+      {:image, target.path, build(queued, target, DispatchRun.arch(queued, default))}
     end
   end
 
-  defp build(queued, item, arch) do
+  defp build(queued, target, arch) do
     building =
       Repo.one(
         from r in DispatchRun,
@@ -326,7 +325,7 @@ defmodule Apiary.Runs.Waiting do
           where: fragment("? IS NOT DISTINCT FROM ?", r.environment_arch, type(^arch, :string)),
           where: r.state in [:claimed, :handed_over],
           where: is_nil(r.build_over_at) and r.environment_ref == c.environment_ref,
-          where: c.target_system == ^item.target_system and c.target_path == ^item.target_path,
+          where: c.target_system == ^target.system and c.target_path == ^target.path,
           order_by: [desc: r.environment_ref_at, desc: r.id],
           limit: 1,
           select: %{number: g.number, public_id: g.public_id}

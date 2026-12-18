@@ -113,7 +113,11 @@ defmodule Apiary.Runs.Fold do
   exit with the reason `outputs_invalid` may name the outputs that failed qory's check:
   `exit_outputs`, 1 to 32 names, each a lower-case letter then lower-case letters and
   digits in groups joined by single hyphens, up to 64 characters, kept whole or not at
-  all.
+  all. The fold reads an exit's `state`, `exit_code`, `signal`, `reason`, `duration_ms`
+  and `outputs`, and ignores its other members. An exit whose `must_understand` lists any
+  other member, or breaks the contract's bounds, is read for none of them: the run ended
+  `failed` at the exit's time, with the reason `batch_refused`, as when the gateway
+  refuses a batch.
 
   The run's starter's outcome (`Apiary.Runs.Outcome`), stored on the run and not folded,
   decides over all of them whenever it arrives (`outcome/1`): the last step of every fold
@@ -162,6 +166,7 @@ defmodule Apiary.Runs.Fold do
 
   require Logger
 
+  alias Apiary.Contract.MustUnderstand
   alias Apiary.Runs.{About, Batch, Liveness, Run, Sessions, Target, TargetWrite, Transcript}
 
   @ping "dev.qory.ping"
@@ -249,6 +254,11 @@ defmodule Apiary.Runs.Fold do
   @paused_reason "model_key_limit"
   @switch_reason "model_key_switch"
   @paused_reasons [@paused_reason, @switch_reason]
+  # The members of an exit's data that the fold reads, as a `must_understand` names them,
+  # and the reason of a run whose exit lists any other.
+  @exit_reads Enum.map(~w(state exit_code signal reason duration_ms), &[&1]) ++
+                [["outputs"], ["outputs", :index]]
+  @exit_refused "batch_refused"
   # An output's name in an exit's `outputs`: an artifact type's name, up to 64 characters.
   @output_name ~r/\A[a-z][a-z0-9]*(-[a-z0-9]+)*\z/
   @max_outputs 32
@@ -345,10 +355,14 @@ defmodule Apiary.Runs.Fold do
   # its reason that cause, and not lost, before both. A run that paused after it pushed
   # its questions or a proposal in this run (`result_pushed`, which the projector reads)
   # is completed, with no reason, between the release and the outcome: it finished, and
-  # no run continues it. Every other run is `outcome/1` alone.
+  # no run continues it. A completed run whose run of the queue ended it with the verdict
+  # `escalate` (`escalated`, which the projector reads) is failed after that, with no
+  # reason: its agent stopped without finishing its work. Its exit stays as it was. Every
+  # other run is `outcome/1` alone.
   @doc false
   @spec settle(map()) :: map()
-  def settle(run), do: run |> start_failed() |> released() |> finished() |> outcome()
+  def settle(run),
+    do: run |> start_failed() |> released() |> finished() |> escalated() |> outcome()
 
   defp start_failed(%{start_failure: failure} = run) when is_binary(failure),
     do: Map.merge(run, %{state: "failed", reason: failure, lost_at: nil})
@@ -367,6 +381,11 @@ defmodule Apiary.Runs.Fold do
     do: Map.merge(run, %{state: "completed", reason: nil})
 
   defp finished(run), do: run
+
+  defp escalated(%{state: "completed", escalated: true} = run),
+    do: Map.merge(run, %{state: "failed", reason: nil})
+
+  defp escalated(run), do: run
 
   @doc """
   `run` with its starter's outcome applied: given an outcome (`outcome_state`, from
@@ -532,40 +551,9 @@ defmodule Apiary.Runs.Fold do
 
   defp event(acc, %{type: @exited, data: data} = event) do
     ranked(acc, event, fn run ->
-      reason = code(data, "reason")
-      given = string(data, "state")
-      state = exit_state(given, reason)
-
-      cond do
-        reason in @paused_reasons and state != "paused" ->
-          Logger.warning(
-            "a run's exit has the reason #{reason} with a state other than paused; " <>
-              "the run ends #{state}, without a pause"
-          )
-
-        given == "paused" and state != "paused" ->
-          Logger.warning(
-            "a run's exit has the state paused without the reason model_key_limit or " <>
-              "model_key_switch; the run ends #{state}, without a pause"
-          )
-
-        true ->
-          :ok
-      end
-
-      Map.merge(run, %{
-        state: state,
-        exit_state: state,
-        exited_at: event.time,
-        exit_code: integer(data, "exit_code", -@int4..@int4),
-        signal: string(data, "signal", 64),
-        reason: reason,
-        exit_reason: reason,
-        exit_outputs: outputs(data, reason),
-        refused_at: nil,
-        duration_ms: integer(data, "duration_ms", 0..@int8),
-        lost_at: if(state == "lost", do: event.time)
-      })
+      if MustUnderstand.check(Map.get(data, "must_understand", :absent), @exit_reads) == :ok,
+        do: exited(run, data, event.time),
+        else: exit_refused(run, event.time)
     end)
   end
 
@@ -807,6 +795,68 @@ defmodule Apiary.Runs.Fold do
   def exit_state("cancelled", _reason), do: "cancelled"
   def exit_state(_state, reason) when reason in @lost_reasons, do: "lost"
   def exit_state(_state, _reason), do: "failed"
+
+  # The run as its exit, `data` at `time`, says it ended (`exit_state/2`).
+  defp exited(run, data, time) do
+    reason = code(data, "reason")
+    given = string(data, "state")
+    state = exit_state(given, reason)
+
+    cond do
+      reason in @paused_reasons and state != "paused" ->
+        Logger.warning(
+          "a run's exit has the reason #{reason} with a state other than paused; " <>
+            "the run ends #{state}, without a pause"
+        )
+
+      given == "paused" and state != "paused" ->
+        Logger.warning(
+          "a run's exit has the state paused without the reason model_key_limit or " <>
+            "model_key_switch; the run ends #{state}, without a pause"
+        )
+
+      true ->
+        :ok
+    end
+
+    Map.merge(run, %{
+      state: state,
+      exit_state: state,
+      exited_at: time,
+      exit_code: integer(data, "exit_code", -@int4..@int4),
+      signal: string(data, "signal", 64),
+      reason: reason,
+      exit_reason: reason,
+      exit_outputs: outputs(data, reason),
+      refused_at: nil,
+      duration_ms: integer(data, "duration_ms", 0..@int8),
+      lost_at: if(state == "lost", do: time)
+    })
+  end
+
+  # The run of an exit at `time` whose `must_understand` lists a member the fold does not
+  # read: nothing of the exit is read, and the run ended failed, `batch_refused`, so it
+  # does not wait for its backstop.
+  defp exit_refused(run, time) do
+    Logger.warning(
+      "a run's exit lists in must_understand a member Qory Apiary does not read; " <>
+        "the run ends failed, #{@exit_refused}"
+    )
+
+    Map.merge(run, %{
+      state: "failed",
+      exit_state: "failed",
+      exited_at: time,
+      exit_code: nil,
+      signal: nil,
+      reason: @exit_refused,
+      exit_reason: @exit_refused,
+      exit_outputs: nil,
+      refused_at: nil,
+      duration_ms: nil,
+      lost_at: nil
+    })
+  end
 
   # A start revives the run as a heartbeat does, from the attaching instance alone, not
   # past the run's backstop, and not once its silence ended it.

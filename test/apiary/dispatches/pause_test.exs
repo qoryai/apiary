@@ -522,7 +522,11 @@ defmodule Apiary.Dispatches.PauseTest do
 
     attempt = fn queued ->
       {:ok, inputs} =
-        Apiary.Dispatches.Inputs.explore(work_item, queued, %{domain: "software", target: target})
+        Apiary.Dispatches.Inputs.explore(work_item, queued, %{
+          domain: "software",
+          target: target,
+          destinations: []
+        })
 
       (inputs |> Jason.encode!() |> Jason.decode!())["run"]
     end
@@ -830,11 +834,13 @@ defmodule Apiary.Dispatches.PauseTest do
         # Runs 1 <- 2 <- 3, with run 2 moved there, and run 4 continues run 3.
         [_one, two, three] = chain_of(dispatch_run, 3, take_in)
 
+        # A target is a target of one workspace: the run moved there has none.
         Repo.update_all(from(d in DispatchRun, where: d.id == ^two.id),
           set: [
             organisation_id: there.organisation.id,
             workspace_id: there.workspace.id,
-            work_item_id: work_item_fixture(there).id
+            work_item_id: work_item_fixture(there).id,
+            target_id: nil
           ]
         )
 

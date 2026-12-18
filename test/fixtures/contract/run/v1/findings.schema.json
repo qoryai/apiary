@@ -116,12 +116,11 @@
       }
     },
     "severity": {
-      "description": "blocking, a finding that refuses the verdict passed of its stage while it is open; non-blocking, a finding that stays visible in later rounds and never refuses the verdict passed; or needs-approval, a finding that never refuses the verdict passed: a person accepts it when they approve its stage, and the stage waits for that approval while the finding is open.",
+      "description": "blocking, a finding that refuses the verdict passed of its stage while it is open; or non-blocking, a finding that stays visible in later rounds and never refuses the verdict passed.",
       "type": "string",
       "enum": [
         "blocking",
-        "non-blocking",
-        "needs-approval"
+        "non-blocking"
       ]
     },
     "place": {

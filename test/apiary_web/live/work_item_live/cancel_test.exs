@@ -229,7 +229,7 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
     assert has_element?(
              lv,
              "#work-item-explore-run-cancel-confirm-sub",
-             "Its changes are not pushed, unless the run had already started pushing them."
+             "Its changes are not pushed, unless Explore had already started pushing them."
            )
   end
 

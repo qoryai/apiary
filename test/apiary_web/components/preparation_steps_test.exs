@@ -60,7 +60,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
         started_sequence: sequence(started),
         exited_sequence: sequence(started + took),
         duration_ms: round(took * 1000),
-        output: %{lines: [], truncated: false, lines_cut: false}
+        output: %{lines: [], truncated: false}
       },
       changes
     )
@@ -261,7 +261,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       %{number: 3, at: nil, text: "a line with no time"}
     ]
 
-    output = %{lines: lines, truncated: false, lines_cut: false}
+    output = %{lines: lines, truncated: false}
     steps = List.update_at(steps(), 3, &%{&1 | output: output})
     html = section(preparation(%{steps: steps}))
     log = LazyHTML.query(html, "#prepare-machine-step-4-output-lines.q-log.q-log-timed")
@@ -331,7 +331,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
         end)
 
       step(1, "machine", "Start machine", 14.8, 19.6, %{
-        output: %{lines: lines, truncated: false, lines_cut: false}
+        output: %{lines: lines, truncated: false}
       })
     end
 
@@ -480,19 +480,33 @@ defmodule ApiaryWeb.PreparationStepsTest do
       refute LazyHTML.text(html) =~ "create machine"
     end
 
-    test "cut to its last 2,500 lines, the note counts the step's lines alone" do
-      parts = for n <- 2_501..5_000, do: {"part #{n}", 0.1, at(14.8)}
+    test "cut, create machine heads the start, and the row counts the step's lines alone" do
+      parts = for n <- 1..5_000, do: {"part #{n}", 0.1, at(14.8)}
+      %{output: %{lines: lines}} = step = machine_step(parts)
 
-      step =
-        machine_step(parts)
-        |> update_in([:output], &%{&1 | truncated: true, lines_cut: true})
+      step = %{
+        step
+        | output: %{
+            start: Enum.take(lines, 100),
+            lines: Enum.drop(lines, 2_500),
+            hidden: 2_400,
+            truncated: true
+          }
+      }
 
       html = section(with_machine_step(step))
+      shown = LazyHTML.query(html, @start_lines)
 
-      assert html |> LazyHTML.query("#{@start_lines} .q-log-ln") |> Enum.count() == 2_501
+      assert shown |> LazyHTML.query(".q-log-ln") |> Enum.count() == 2_601
+      assert shown |> names(".q-log-n") |> Enum.take(2) == ["1", "2"]
 
-      assert text(LazyHTML.query(html, "#prepare-machine-start-machine-output > p")) ==
-               "The output is cut: these are its last 2,500 lines."
+      assert shown |> names(".q-log-x") |> Enum.take(2) == [
+               "create machine  14.8 s",
+               "part 1  0.1 s"
+             ]
+
+      assert shown |> names(".q-log-n") |> Enum.slice(100, 2) == ["101", "2502"]
+      assert text(LazyHTML.query(shown, ".q-log-gap")) == "2,400 lines hidden"
     end
 
     test "64 lines, the most qory sends, are all shown after create machine" do
@@ -819,10 +833,16 @@ defmodule ApiaryWeb.PreparationStepsTest do
     end
   end
 
-  describe "a step of 2,500 lines, the most a step keeps" do
-    test "of one character each takes under 1 MB of markup, with the cut note" do
-      lines = for n <- 37_501..40_000, do: %{number: n, at: at(50 + n / 1000), text: "."}
-      output = %{lines: lines, truncated: true, lines_cut: true}
+  describe "a step of 2,600 lines, the most a step keeps" do
+    test "of one character each, after its first 100, takes under 1 MB of markup" do
+      line = &%{number: &1, at: at(50 + &1 / 1000), text: "."}
+
+      output = %{
+        start: Enum.map(1..100, line),
+        lines: Enum.map(37_501..40_000, line),
+        hidden: 37_400,
+        truncated: true
+      }
 
       html =
         section_html(
@@ -834,10 +854,31 @@ defmodule ApiaryWeb.PreparationStepsTest do
 
       assert doc
              |> LazyHTML.query("#prepare-machine-step-1-output-lines .q-log-ln")
-             |> Enum.count() == 2_500
+             |> Enum.count() == 2_600
 
-      assert text(LazyHTML.query(doc, "#prepare-machine-step-1-output > p")) ==
-               "The output is cut: these are its last 2,500 lines."
+      assert text(LazyHTML.query(doc, "#prepare-machine-step-1-output-lines .q-log-gap")) ==
+               "37,400 lines hidden"
+    end
+
+    test "with 1 line hidden has the row in the singular, and Show all to the step's output" do
+      line = &%{number: &1, at: at(50), text: "."}
+      output = %{start: Enum.map(1..100, line), lines: [line.(102)], hidden: 1, truncated: true}
+      step = step(1, "setup", "Setup", 50, 40, %{output: output})
+
+      html =
+        render_component(&PreparationComponents.run_list/1,
+          preparation: preparation(%{steps: [step]}),
+          alive: false,
+          run_path: "/acme/shop/runs/7"
+        )
+
+      gap = html |> LazyHTML.from_fragment() |> LazyHTML.query(".q-log-gap")
+
+      assert gap |> LazyHTML.text() |> String.split() |> Enum.take(3) == ~w(1 line hidden)
+
+      assert gap |> LazyHTML.query("a") |> LazyHTML.attribute("href") == [
+               "/acme/shop/runs/7/steps/1/output"
+             ]
     end
 
     test "of 64 KiB takes under 1 MB of markup" do
@@ -845,7 +886,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
         for n <- 1..2_500,
             do: %{number: n, at: at(50 + n / 1000), text: String.duplicate("x", 25)}
 
-      output = %{lines: lines, truncated: false, lines_cut: false}
+      output = %{lines: lines, truncated: false}
 
       html =
         section_html(

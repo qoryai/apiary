@@ -36,11 +36,10 @@ defmodule Apiary.WorkItems.Moves do
   # its collection live and assigned to that workspace, the record not disconnected; else
   # `:not_found`. A collection assigned there that is not linked, its Backlog switch off or
   # with no items, it or its adapter (`Apiary.Adapters.Collection.linked?/1`), is
-  # `:not_linked`. A ticket closed at its source is `:ticket_closed`. The work item's
-  # target is the ticket's target, else its collection's, as the workspace's domain checks
-  # it (`Apiary.Lingo.Domain.check_target/2`): with neither, `:no_target` where the domain
-  # needs a target, else a work item without one; one that breaks the domain's rules,
-  # `:target_invalid`. Its owner is the person the page names, the one taking it in
+  # `:not_linked`. A ticket closed at its source is `:ticket_closed`. The take in starts
+  # Explore, which reads every destination of the workspace, so the work item has no
+  # target; confirming its proposal sets its targets
+  # (`Apiary.WorkItems.WorkItemTarget.confirmed/2`). Its owner is the person the page names, the one taking it in
   # unless named, who must act in the workspace
   # (`Apiary.Organisations.list_workspace_members/1`), else `:owner`. With the workflow
   # model, a take in where the first stage of the current process version has no workflow
@@ -141,8 +140,10 @@ defmodule Apiary.WorkItems.Moves do
   # closed or undone, becomes `:exploring` again, its take in counted one more, pointed at
   # the ticket's
   # current record and its connection, with the ticket's title and address and its
-  # collection's title as they are now, and the target, the owner, the first instruction,
-  # who took it in and when of this take in. A work item of another workspace moves to the
+  # collection's title as they are now, and the owner, the first instruction, who took it
+  # in and when of this take in. It keeps its targets from its last confirmation, except
+  # on a move to another workspace, which drops them, and refuses no ticket for its
+  # target. A work item of another workspace moves to the
   # scope's, numbered next there; its old number is never given again, and its runs stay
   # in the workspace they were queued in. Its `:taken_in` event keeps how it had ended,
   # `before` (its state, when and by whom it ended, who had taken it in and when, its
@@ -404,12 +405,12 @@ defmodule Apiary.WorkItems.Moves do
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.Number, as: RunNumber
-  alias Apiary.Runs.Run
+  alias Apiary.Runs.{Run, Target}
   alias Apiary.Sources.{Item, Topic}
   alias Apiary.Sources.Comment, as: SourceComment
   alias Apiary.Explore.{Questions, ReviewComments}
   alias Apiary.WorkItems.{Comment, Confirmation, Explore, Finished, Number, Proposal}
-  alias Apiary.WorkItems.{State, WorkItem}
+  alias Apiary.WorkItems.{State, WorkItem, WorkItemTarget}
   alias Apiary.WorkItems.WorkItemEvent
 
   @typedoc "Why a take in, or a take in again, is refused."
@@ -452,11 +453,10 @@ defmodule Apiary.WorkItems.Moves do
              {:ok, ticket} <- hold_ticket(scope, workspace, item_id),
              :ok <- none_yet(scope, ticket),
              :ok <- open(ticket),
-             {:ok, target} <- target(workspace, ticket),
              {:ok, version} <- Apiary.Stages.take_in_version(workspace),
              {:ok, owner_id} <- owner(scope, attrs),
              {:ok, comment} <- take_in_comment(attrs) do
-          make(scope, workspace, ticket, target, owner_id, attrs, comment, version)
+          make(scope, workspace, ticket, owner_id, attrs, comment, version)
         end
       end)
 
@@ -476,7 +476,7 @@ defmodule Apiary.WorkItems.Moves do
 
   # A new work item of the ticket, its event, its first run, its feed entry and its entry
   # in the trail.
-  defp make(scope, workspace, ticket, target, owner_id, attrs, comment, version) do
+  defp make(scope, workspace, ticket, owner_id, attrs, comment, version) do
     %{item: item, collection: collection, adapter: adapter} = ticket
     now = DateTime.utc_now()
 
@@ -496,9 +496,6 @@ defmodule Apiary.WorkItems.Moves do
         url: item.url,
         title: item.title,
         collection_title: collection.title,
-        target_collection_external_ref: target && target.collection_external_ref,
-        target_system: target && target.system,
-        target_path: target && target.path,
         owner_id: owner_id,
         first_instruction: instruction(attrs)
       })
@@ -705,11 +702,10 @@ defmodule Apiary.WorkItems.Moves do
              {:ok, ended} <- ended(scope, ticket),
              :ok <- open(ticket),
              :ok <- not_finished(scope, ended, ticket),
-             {:ok, target} <- target(workspace, ticket),
              {:ok, version} <- Apiary.Stages.take_in_version(workspace),
              {:ok, owner_id} <- owner(scope, attrs),
              {:ok, comment} <- take_in_comment(attrs) do
-          again(scope, workspace, ended, ticket, target, owner_id, attrs, comment, version)
+          again(scope, workspace, ended, ticket, owner_id, attrs, comment, version)
         end
       end)
 
@@ -746,7 +742,7 @@ defmodule Apiary.WorkItems.Moves do
       else: :ok
   end
 
-  defp again(scope, workspace, ended, ticket, target, owner_id, attrs, comment, version) do
+  defp again(scope, workspace, ended, ticket, owner_id, attrs, comment, version) do
     %{item: item, collection: collection, adapter: adapter} = ticket
     now = DateTime.utc_now()
     take_in = ended.take_in + 1
@@ -759,9 +755,6 @@ defmodule Apiary.WorkItems.Moves do
         url: item.url,
         title: item.title,
         collection_title: collection.title,
-        target_collection_external_ref: target && target.collection_external_ref,
-        target_system: target && target.system,
-        target_path: target && target.path,
         owner_id: owner_id,
         first_instruction: instruction(attrs)
       })
@@ -774,7 +767,9 @@ defmodule Apiary.WorkItems.Moves do
       )
 
     with {:ok, changeset} <- valid(changeset),
+         {:ok, first} <- drop_targets(ended, workspace),
          {:ok, work_item} <- changeset |> move(ended, workspace) |> Repo.update(),
+         :ok <- keep_target(work_item, first),
          :ok <- left_process(ended, work_item),
          :ok <-
            event(work_item, :taken_in, scope, now, %{
@@ -824,6 +819,46 @@ defmodule Apiary.WorkItems.Moves do
         loop_entry: nil,
         stage_workflow: nil
       )
+
+  # A work item that moves to another workspace leaves its targets, which are targets of
+  # the workspace it leaves (`Apiary.WorkItems.WorkItemTarget`): `{:ok, first}`, its first
+  # target with why, nil for none, which it keeps in the workspace it moves to
+  # (`keep_target/2`). Its target columns stay as they are.
+  defp drop_targets(%WorkItem{workspace_id: workspace_id}, %Workspace{id: workspace_id}),
+    do: {:ok, nil}
+
+  defp drop_targets(%WorkItem{id: id}, %Workspace{}) do
+    first =
+      Repo.one(
+        from w in WorkItemTarget,
+          join: t in Target,
+          on: t.id == w.target_id,
+          where: w.work_item_id == ^id,
+          order_by: w.position,
+          limit: 1,
+          select: {t, w.why}
+      )
+
+    {_count, _rows} = Repo.delete_all(from t in WorkItemTarget, where: t.work_item_id == ^id)
+    {:ok, first}
+  end
+
+  # The first target of a work item that moved is its one target in its new workspace,
+  # made there where that workspace has none (`Apiary.Runs.Target.id_of/3`), so its runs
+  # there run in it.
+  defp keep_target(_work_item, nil), do: :ok
+
+  defp keep_target(%WorkItem{} = work_item, {%Target{} = target, why}) do
+    id =
+      Target.id_of(
+        work_item.organisation_id,
+        work_item.workspace_id,
+        Map.take(target, [:adapter_id, :collection_external_ref, :system, :path])
+      )
+
+    {:ok, _work_item} = WorkItemTarget.set(work_item, [{%Target{id: id}, why}])
+    :ok
+  end
 
   # A work item that moved to another workspace is in no process of it until its take in
   # enters one (`Apiary.Stages.process_row!/2`).
@@ -2094,6 +2129,7 @@ defmodule Apiary.WorkItems.Moves do
              :ok <- not_escalated(held),
              :ok <- Apiary.Stages.confirmable(held, attempt),
              :ok <- keep_confirmation(held, scope, current.step, now),
+             {:ok, held} <- Apiary.WorkItems.WorkItemTarget.confirmed(held, attempt),
              data = %{"take_in" => held.take_in, "attempt" => attempt},
              :ok <- event(held, :confirmed, scope, now, data),
              {:ok, work_item} <- touch(held, now),
@@ -2388,21 +2424,7 @@ defmodule Apiary.WorkItems.Moves do
   defp open(%{item: %Item{state: :open}}), do: :ok
   defp open(_ticket), do: {:error, :ticket_closed}
 
-  # The work item's target: the ticket's target, else its collection's, nil for neither,
-  # of the collection's adapter, as the workspace's domain allows it
-  # (`Apiary.Lingo.Domain.check_target/2`). A target has a collection ref, and an
-  # address or none.
-  defp target(workspace, %{item: item, collection: collection}) do
-    target =
-      cond do
-        is_binary(item.target_collection_external_ref) -> target_of(collection, item)
-        is_binary(collection.target_collection_external_ref) -> target_of(collection, collection)
-        true -> nil
-      end
-
-    with :ok <- Domain.check_target(workspace, target), do: {:ok, target}
-  end
-
+  # The target of `collection`'s adapter that the target columns of `row` name.
   defp target_of(collection, row) do
     %{
       adapter_id: collection.adapter_id,

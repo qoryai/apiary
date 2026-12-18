@@ -10,7 +10,7 @@ defmodule Apiary.StagesFixtures do
   alias Apiary.Accounts.Scope
   alias Apiary.Dispatches.{DispatchRun, Settle}
   alias Apiary.Runs.Run
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
 
   @doc """
   `document`, a process document of either schema, with the stage `id` changed by `fun`:
@@ -138,11 +138,15 @@ defmodule Apiary.StagesFixtures do
     :ok
   end
 
-  @doc "A ticket of the scope's Backlog taken in: the work item as it is after the take in."
+  @doc """
+  A ticket of the scope's Backlog taken in: the work item as it is after the take in,
+  with the target of its ticket's collection, as a confirmation of a proposal that names
+  it sets it (`Apiary.WorkItemsFixtures.confirmed_target!/1`).
+  """
   def taken_in_fixture(%Scope{} = scope) do
     ticket = Apiary.WorkItemsFixtures.backlog_ticket_fixture(scope)
     {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
-    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+    Apiary.WorkItemsFixtures.confirmed_target!(work_item)
   end
 
   @doc """
@@ -420,7 +424,11 @@ defmodule Apiary.StagesFixtures do
           of: attempt,
           queued_at: DateTime.utc_now()
         })
-        |> Ecto.Changeset.change(stage_id: stage_id)
+        # In the target its queue gives it (`Apiary.Dispatches.queue_stage/3`).
+        |> Ecto.Changeset.change(
+          stage_id: stage_id,
+          target_id: hd(WorkItemTarget.run_targets(work_item))
+        )
         |> Repo.insert!()
         |> hand_over!()
     end
@@ -480,14 +488,62 @@ defmodule Apiary.StagesFixtures do
   end
 
   @doc """
+  Raises an open blocking finding of the stage of the run of the queue `run`, with the
+  point `point` and the fix "Subtract the discount first.", as a reviewer's run posts it
+  (`Apiary.Findings.post/3`), on the run's target. Its number, such as 1 for `f1`.
+  """
+  def blocking_finding!(%DispatchRun{} = run, point) do
+    work_item = Repo.get!(WorkItem, run.work_item_id)
+
+    :ok =
+      Apiary.Runs.Target.insert_new(
+        run.organisation_id,
+        run.workspace_id,
+        [Apiary.Runs.Target.dispatched(run.id)],
+        on_conflict: :nothing
+      )
+
+    event = %{
+      kind: "raise",
+      by: "code-reviewer",
+      ref: "r#{System.unique_integer([:positive])}",
+      target_id: Apiary.Runs.Target.dispatched_id(run.workspace_id, run.id),
+      stage_id: run.stage_id,
+      source_kind: "reviewer",
+      source_name: "code-reviewer",
+      severity: "blocking",
+      place: %{"quote" => "total = price + tax - discount"},
+      point: point,
+      problem: "The tax is charged on the full price.",
+      fix: "Subtract the discount first.",
+      proof: "An order of 100.00 totals 110.00."
+    }
+
+    {:ok, %{created: [{_ref, "f" <> number}]}} =
+      Apiary.Findings.post(
+        Apiary.Stages.at_row(work_item),
+        %{run_id: Ecto.UUID.generate(), dispatch_run_id: run.id},
+        %{bases: [], events: [event]}
+      )
+
+    String.to_integer(number)
+  end
+
+  @doc """
   Ends the newest run of the work item by its exit, with `result` what the run pushed
   during the run, before it ended (`Apiary.WorkItemsFixtures.push_result!/3`, nil for
   nothing, or a function of the run of the queue and the registered run that pushes it), and the
   registered run's columns `run_changes` changes, settles it as the projection does (`Apiary.Dispatches.Settle.settle/1`)
   and tells what changed. The work item as it is after.
   """
-  def end_run!(%WorkItem{} = work_item, result, run_changes \\ %{}) do
-    run = newest_run(work_item)
+  def end_run!(%WorkItem{} = work_item, result, run_changes \\ %{}),
+    do: end_run_of_queue!(newest_run(work_item), result, run_changes)
+
+  @doc """
+  `end_run!/3` for the run of the queue `run`, such as one target's run of a stage whose
+  entry runs once for each target. The run's work item as it is after.
+  """
+  def end_run_of_queue!(%DispatchRun{} = run, result, run_changes \\ %{}) do
     now = DateTime.utc_now()
 
     # A run that a claim registered or `live_stage_run!/2` handed over has its registered
@@ -538,7 +594,7 @@ defmodule Apiary.StagesFixtures do
     |> Repo.update!()
 
     run.id |> Settle.settle() |> Apiary.Dispatches.broadcast()
-    Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+    Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id))
   end
 
   defp saved_run!(%Ecto.Changeset{data: %Run{id: nil}} = changeset),

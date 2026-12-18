@@ -29,7 +29,6 @@ defmodule Apiary.Runs.Target do
   alias Apiary.{PublicId, Repo}
   alias Apiary.Adapters.Collection
   alias Apiary.Dispatches.DispatchRun
-  alias Apiary.WorkItems.WorkItem
 
   @label_max 256
   # C0 and DEL, C1 (U+0085, the next line, among them), and the line and paragraph
@@ -187,28 +186,29 @@ defmodule Apiary.Runs.Target do
   end
 
   @doc """
-  The target of the run of a workspace's queue `dispatch_run_id`: its work item's target,
-  else its prebuild's collection's; nil for none. Read without a lock, and kept out of
-  the query log (`log: false`), since the address may be event data.
+  The target of the run of a workspace's queue `dispatch_run_id`: the target it runs in
+  (`dispatch_runs.target_id`), else, for a prebuild, its collection's; nil for none. Read
+  without a lock, and kept out of the query log (`log: false`), since the address may be
+  event data.
   """
   @spec dispatched(Ecto.UUID.t()) :: Apiary.Lingo.Domain.target() | nil
   def dispatched(dispatch_run_id) do
     Repo.one(
       from(d in DispatchRun,
-        left_join: w in WorkItem,
-        on: w.id == d.work_item_id,
+        left_join: t in __MODULE__,
+        on: t.id == d.target_id,
         left_join: c in Collection,
         on: c.id == d.source_collection_id,
         where: d.id == ^dispatch_run_id,
-        select: {w, c}
+        select: {t, c, d.work_item_id}
       ),
       log: false
     )
     |> case do
-      {%WorkItem{} = work_item, _collection} ->
-        WorkItem.target(work_item)
+      {%__MODULE__{} = target, _collection, _work_item_id} ->
+        Map.take(target, [:adapter_id, :collection_external_ref, :system, :path])
 
-      {nil, %Collection{} = collection} ->
+      {nil, %Collection{} = collection, nil} ->
         Collection.target(collection)
 
       _none ->

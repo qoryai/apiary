@@ -67,7 +67,8 @@ defmodule Apiary.Facts.Starter do
             select: f.id
         )
 
-      work_item |> facts() |> Enum.filter(&(&1.id == id)) |> start(work_item)
+      for(fact <- facts(work_item), fact.id == id, do: {fact, target(work_item, fact)})
+      |> start(work_item)
     end
 
     :ok
@@ -101,7 +102,9 @@ defmodule Apiary.Facts.Starter do
         |> Stages.at_row()
 
       for work_item <- work_items,
-          do: work_item |> facts() |> Enum.filter(&event?/1) |> start(work_item)
+          do:
+            for(fact <- facts(work_item), event?(fact), do: {fact, target(work_item, fact)})
+            |> start(work_item)
     end
 
     :ok
@@ -126,11 +129,7 @@ defmodule Apiary.Facts.Starter do
     with true <- work_item.take_in == take_in,
          [_ | _] = facts <- facts(work_item),
          false <- Cancel.dispatch_run_cancelled?(run) do
-      started = started(work_item)
-
-      facts
-      |> Enum.reject(&tried?(&1, Stages.fact_run_entry(work_item, &1.entry_id), started))
-      |> start(work_item)
+      work_item |> untried(facts) |> start(work_item)
     else
       _none -> :none
     end
@@ -150,12 +149,20 @@ defmodule Apiary.Facts.Starter do
         :none
 
       facts ->
-        started = started(work_item)
-
-        facts
-        |> Enum.reject(&tried?(&1, Stages.fact_run_entry(work_item, &1.entry_id), started))
-        |> start(work_item)
+        work_item |> untried(facts) |> start(work_item)
     end
+  end
+
+  # Each of `facts` with its target (`target/2`) for which no run of its entry started
+  # while it was open, in that target for an adapter's record (`tried?/4`).
+  defp untried(work_item, facts) do
+    started = started(work_item)
+
+    facts
+    |> Enum.map(&{&1, target(work_item, &1)})
+    |> Enum.reject(fn {fact, target} ->
+      tried?(fact, Stages.fact_run_entry(work_item, fact.entry_id), target, started)
+    end)
   end
 
   defp facts(work_item) do
@@ -165,15 +172,35 @@ defmodule Apiary.Facts.Starter do
   end
 
   # Each fact tries to start its run, as one event starts each process whose start it
-  # matches; while a run that reads it goes on, it waits for that run and its end.
+  # matches; while a run that reads it goes on, it waits for that run and its end. The run
+  # of an adapter's record runs in the target of its change request (`target/2`).
   defp start(facts, work_item) do
-    Enum.reduce(facts, :none, fn fact, started ->
-      case Stages.queue_fact_run(work_item, fact.entry_id, cause: cause(fact)) do
+    Enum.reduce(facts, :none, fn {fact, target}, started ->
+      opts = [cause: cause(fact), target: target]
+
+      case Stages.queue_fact_run(work_item, fact.entry_id, opts) do
         {:ok, run} when started == :none -> {:ok, run}
         _queued_or_refused -> started
       end
     end)
   end
+
+  # The target of the change request of an adapter's record
+  # (`Apiary.Stages.change_request_target/2`); for a start by another process's run, the
+  # target of that run; nil for a member's start and for feedback, which have none: their
+  # run runs in the work item's first target.
+  defp target(_work_item, %{kind: "process.start", started_by: %{"run" => run_id}})
+       when is_binary(run_id),
+       do: Repo.one(from d in DispatchRun, where: d.run_id == ^run_id, select: d.target_id)
+
+  defp target(work_item, %{id: id}) when is_binary(id) do
+    change_request_id =
+      Repo.one(from f in Fact, where: f.id == ^id, select: f.change_request_id)
+
+    change_request_id && Stages.change_request_target(work_item, change_request_id)
+  end
+
+  defp target(_work_item, _fact), do: nil
 
   # What started the process of a fact's run, as its documents have it.
   defp cause(%{kind: "feedback"}), do: {:feedback, nil}
@@ -182,15 +209,17 @@ defmodule Apiary.Facts.Starter do
   defp cause(%{kind: kind}), do: {:event, %{"event" => kind}}
 
   # Whether a run started for the fact's entry, `entry_id` as a run has it, while the fact
-  # was open.
-  defp tried?(fact, entry_id, started) do
-    Enum.any?(started, fn {id, at} ->
-      id == entry_id and DateTime.compare(fact.opened_at, at) != :gt
+  # was open: in `target`, the target of its change request, for an adapter's record, and
+  # in any target for a fact with none.
+  defp tried?(fact, entry_id, target, started) do
+    Enum.any?(started, fn {id, target_id, at} ->
+      id == entry_id and (is_nil(target) or target_id == target) and
+        DateTime.compare(fact.opened_at, at) != :gt
     end)
   end
 
   # The runs of a process that starts besides at take in, in the work item's take in, that
-  # ended, each `{process id, when it started}`: when a claim registered it, or when it
+  # ended, each `{process id, target id, when it started}`: when a claim registered it, or when it
   # ended for one that ended before a claim did.
   defp started(%WorkItem{id: id, take_in: take_in}) do
     rows =
@@ -202,9 +231,10 @@ defmodule Apiary.Facts.Starter do
           where: d.state == :ended and not is_nil(d.list_entry_id),
           where: d.end_cause not in @taken_out and not d.held_by_base,
           group_by: d.id,
-          select: {d.list_entry_id, max(r.registered_at), d.updated_at}
+          select: {d.list_entry_id, d.target_id, max(r.registered_at), d.updated_at}
       )
 
-    for {entry_id, registered_at, ended_at} <- rows, do: {entry_id, registered_at || ended_at}
+    for {entry_id, target_id, registered_at, ended_at} <- rows,
+        do: {entry_id, target_id, registered_at || ended_at}
   end
 end

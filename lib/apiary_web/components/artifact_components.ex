@@ -109,7 +109,8 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   @doc """
   documents/2 is the files of `version` that its document view shows: of a `proposal`,
-  its Markdown files (`text/markdown`), so an image or `sources.json` of the version is
+  its Markdown files (`text/markdown`), so an image, `sources.json` or `targets.json` of
+  the version is
   never shown as a document; of any other type, every file.
   """
   @spec documents(Type.t(), Version.t()) :: [ArtifactFile.t()]

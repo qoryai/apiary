@@ -6,8 +6,8 @@ defmodule Apiary.Harnesses.WorkflowGap do
   # where the run's harness came from, read from the run's harness walk
   # (`Apiary.Harnesses.RunHarness`):
   #
-  #   * `{:target, path}`: origin `:file`, the harness file at the root of the work
-  #     item's target;
+  #   * `{:target, path}`: origin `:file`, the harness file at the root of the target
+  #     the run runs in;
   #   * `{:repository, address, narrowing}`: origin `:setting` with a section that extends
   #     a harness repository, its address as `Apiary.Stacks.Document.shown/1` writes it,
   #     and `{:stack, name}`, `{:path, path}` or nil;
@@ -24,9 +24,8 @@ defmodule Apiary.Harnesses.WorkflowGap do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Repo
-  alias Apiary.Runs.Run
+  alias Apiary.Runs.{Run, Target}
   alias Apiary.Stacks.Document
-  alias Apiary.WorkItems.WorkItem
 
   @code "workflow_not_in_harness"
 
@@ -47,13 +46,13 @@ defmodule Apiary.Harnesses.WorkflowGap do
   def code, do: @code
 
   @doc false
-  # preload/1 is `run` with its run of the queue, that run's harness walk and work item
+  # preload/1 is `run` with its run of the queue, that run's harness walk and target
   # loaded, where its reason is `workflow_not_in_harness`; any other run as it is, with no
   # read. Every page that shows a run's end reason (`ApiaryWeb.RunComponents.reason_words/1`)
   # loads its run through this.
   @spec preload(Run.t()) :: Run.t()
   def preload(%Run{reason: @code, dispatch_run_id: id} = run) when is_binary(id),
-    do: Repo.preload(run, dispatch_run: [:harness_walk, :work_item])
+    do: Repo.preload(run, dispatch_run: [:harness_walk, :target])
 
   def preload(%Run{} = run), do: run
 
@@ -63,30 +62,38 @@ defmodule Apiary.Harnesses.WorkflowGap do
   # queue is not loaded.
   @spec of_run(map) :: facts | nil
   def of_run(%{reason: @code, dispatch_run: %DispatchRun{} = dispatch_run}),
-    do: facts(dispatch_run, loaded(dispatch_run.harness_walk), loaded(dispatch_run.work_item))
+    do: facts(dispatch_run, loaded(dispatch_run.harness_walk))
 
   def of_run(_run), do: nil
 
   @doc false
-  # of_dispatch_run/2 is the facts of the run of the queue `dispatch_run` of `work_item`,
-  # read from the database: nil unless its registered run's reason is
-  # `workflow_not_in_harness`.
-  @spec of_dispatch_run(DispatchRun.t(), WorkItem.t() | nil) :: facts | nil
-  def of_dispatch_run(%DispatchRun{id: id} = dispatch_run, work_item) do
+  # of_dispatch_run/1 is the facts of the run of the queue `dispatch_run`, read from the
+  # database: nil unless its registered run's reason is `workflow_not_in_harness`.
+  @spec of_dispatch_run(DispatchRun.t()) :: facts | nil
+  def of_dispatch_run(%DispatchRun{id: id} = dispatch_run) do
     if Repo.exists?(
          from r in Run.registered(), where: r.dispatch_run_id == ^id and r.reason == @code
        ) do
       walk = Repo.one(from h in RunHarness, where: h.dispatch_run_id == ^id)
-      facts(dispatch_run, walk, work_item)
+      facts(dispatch_run, walk)
     end
   end
 
-  defp facts(dispatch_run, walk, work_item) do
+  defp facts(dispatch_run, walk) do
     %{
       workflow: (walk && walk.workflow) || dispatch_run.workflow,
-      source: source(walk, work_item && work_item.target_path)
+      source: source(walk, target_path(dispatch_run))
     }
   end
+
+  # The path of the target `dispatch_run` runs in (`dispatch_runs.target_id`), loaded or
+  # read; nil for a run with no target.
+  defp target_path(%DispatchRun{target: %Target{path: path}}), do: path
+
+  defp target_path(%DispatchRun{target_id: id}) when is_binary(id),
+    do: Repo.one(from t in Target, where: t.id == ^id, select: t.path)
+
+  defp target_path(%DispatchRun{}), do: nil
 
   defp loaded(%Ecto.Association.NotLoaded{}), do: nil
   defp loaded(value), do: value

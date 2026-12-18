@@ -135,7 +135,7 @@ defmodule Apiary.WorkflowEndToEndTest do
       })
 
     {:ok, taken} = WorkItems.take_in(ctx.scope, ticket.public_id)
-    work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, taken.id))
+    work_item = Apiary.WorkItemsFixtures.confirmed_target!(taken)
     assert Processes.version_for(work_item).id == first.id
     assert_place(work_item, @explore, :running, 1)
 

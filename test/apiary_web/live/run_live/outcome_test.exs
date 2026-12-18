@@ -72,6 +72,29 @@ defmodule ApiaryWeb.RunLive.OutcomeTest do
     refute has_element?(lv, "#run-outcome")
   end
 
+  test "a run its starter said failed, whose exit was 0, keeps its exit item and its end", %{
+    conn: conn,
+    scope: scope
+  } do
+    run =
+      projected(
+        scope,
+        [
+          {1, "run.started", started_data()},
+          {2, "runtime.tool_started", %{"tool" => "Bash", "tool_use_id" => "t"}},
+          {3, "runtime.tool_failed", %{"tool" => "Bash", "tool_use_id" => "t"}},
+          {4, "run.exited", %{"state" => "succeeded", "exit_code" => 0}}
+        ],
+        given("failed")
+      )
+
+    assert %Run{state: "failed", exit_state: "completed", exit_code: 0} = run
+
+    {:ok, lv, _html} = page(conn, scope, run)
+    assert has_element?(lv, "#e-4 .hero-check-micro")
+    assert has_element?(lv, "#run-why", "Bash failed")
+  end
+
   test "the sentence's variants: a signal, no exit yet, an exit not recorded" do
     base = %{state: "failed", outcome_state: "failed", exit_state: "completed"}
     exited = Map.put(base, :exited_at, DateTime.utc_now())

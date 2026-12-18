@@ -10,7 +10,7 @@ defmodule Apiary.Runs.ListFactsTest do
 
   alias Apiary.{Processes, Repo, Runs}
   alias Apiary.Runs.SessionRecord
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
 
   @moduletag needs: [:observability, :factory]
 
@@ -427,6 +427,81 @@ defmodule Apiary.Runs.ListFactsTest do
                target_system: nil,
                target_path: nil
              }
+    end
+
+    test "a run with no target of its own: its work item's first target row, else its target columns",
+         %{scope: scope} do
+      work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope)
+      run = started_run(scope)
+      queue_run!(scope, run, work_item: work_item, queued: [target_id: nil])
+
+      assert %{target_system: "forge.example.com", target_path: "acme/shop"} =
+               facts(scope, run).work_item
+
+      # A confirmed work item has its targets in rows and none in its target columns.
+      web = Apiary.WorkItemsFixtures.destination_fixture(scope, %{path: "acme/web"})
+      api = Apiary.WorkItemsFixtures.destination_fixture(scope, %{path: "acme/api"})
+
+      {:ok, _work_item} =
+        WorkItemTarget.set(Repo.get!(WorkItem, work_item.id), [
+          {web, "The page."},
+          {api, "The API."}
+        ])
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
+        )
+
+      assert %{target_system: "forge.example.com", target_path: "acme/web"} =
+               facts = facts(scope, run).work_item
+
+      assert Runs.work_item(scope, run) == facts
+    end
+
+    test "each stage run after Explore: its own target, the run's before its run of the queue's",
+         %{scope: scope} do
+      work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope)
+      web = Apiary.WorkItemsFixtures.destination_fixture(scope, %{path: "acme/web"})
+      api = Apiary.WorkItemsFixtures.destination_fixture(scope, %{path: "acme/api"})
+
+      {:ok, work_item} =
+        WorkItemTarget.set(Repo.get!(WorkItem, work_item.id), [
+          {web, "The page."},
+          {api, "The API."}
+        ])
+
+      [web_id, api_id] = WorkItemTarget.run_targets(work_item)
+
+      builds =
+        for {target_id, attempt} <- [{web_id, 1}, {api_id, 2}] do
+          run = started_run(scope)
+
+          queue_run!(scope, run,
+            work_item: work_item,
+            attempt: attempt,
+            queued: [target_id: target_id]
+          )
+
+          run
+        end
+
+      facts = Runs.list_facts(scope, builds)
+
+      assert [%{target_path: "acme/web"}, %{target_path: "acme/api"}] =
+               Enum.map(builds, &facts[&1.id].work_item)
+
+      for run <- builds, do: assert(Runs.work_item(scope, run) == facts[run.id].work_item)
+
+      [web_run, _api_run] = builds
+
+      {1, _rows} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^web_run.id),
+          set: [target_id: api_id]
+        )
+
+      assert %{target_system: "forge.example.com", target_path: "acme/api"} =
+               facts(scope, web_run).work_item
     end
 
     test "another workspace's run has no facts", %{scope: scope} do

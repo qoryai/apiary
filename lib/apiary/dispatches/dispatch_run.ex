@@ -275,6 +275,12 @@ defmodule Apiary.Dispatches.DispatchRun do
     # run only once it has passed (`Apiary.Dispatches.requeue_for_pause/3`). Nil for every
     # other run. No changeset casts it.
     field :report_wait_until, :utc_datetime_usec
+    # The target the run runs in, set at its queue (`Apiary.Dispatches.queue_stage/3`):
+    # for a stage run after Explore, one target of its work item, as each target gets a
+    # run (`Apiary.Stages`); for any other run, its work item's first target. A requeued
+    # run keeps the target of the run before it. Nil for a run with no target. No
+    # changeset casts it.
+    belongs_to :target, Apiary.Runs.Target
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace

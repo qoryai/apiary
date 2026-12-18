@@ -381,7 +381,12 @@ defmodule Apiary.Runs.Projector do
 
       fold =
         fold_module().fold(
-          %{run | workspace: workspace, result_pushed: result_pushed?(run, events)},
+          %{
+            run
+            | workspace: workspace,
+              result_pushed: result_pushed?(run, events),
+              escalated: escalated?(run, events)
+          },
           events,
           latest(run, events),
           projected
@@ -453,6 +458,15 @@ defmodule Apiary.Runs.Projector do
   end
 
   defp result_pushed?(_run, _events), do: false
+
+  # Whether the run of the queue of `run` ended it with the verdict `escalate`, for a pass
+  # that folds the run's exit (`Apiary.Runs.Run`, `escalated`); false for any other pass.
+  defp escalated?(%Run{dispatch_run_id: id} = run, events) when is_binary(id),
+    do:
+      Enum.any?(events, &(&1.type in @settling)) and
+        Apiary.Stages.escalated_at_exit?(run)
+
+  defp escalated?(_run, _events), do: false
 
   # The fold is replaceable so that a test can make a pass raise; nothing else sets it.
   defp fold_module, do: Application.get_env(:apiary, __MODULE__, [])[:fold] || Fold
@@ -755,7 +769,7 @@ defmodule Apiary.Runs.Projector do
     connections |> Map.values() |> Enum.map(& &1.denied) |> Enum.sum()
   end
 
-  # The run's target. A run of a workspace's queue has its work item's target, or a run of
+  # The run's target. A run of a workspace's queue has the target it runs in, or a run of
   # the step `prebuild` from before its collection's, by adapter and collection ref (`Target.dispatched/1`),
   # made in the run's workspace where it has no row yet (`Target.id_of/3`). A target seen
   # before keeps its row, its public id and its address. Any other run has the one target

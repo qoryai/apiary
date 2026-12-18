@@ -238,7 +238,7 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
       |> render_submit()
 
     assert html =~
-             "Use lowercase letters and digits, in groups joined by single hyphens, at most 64 characters."
+             "Use 1 to 64 lowercase letters, digits and single hyphens, with a letter first and no hyphen last."
 
     html =
       view
@@ -269,6 +269,31 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
     assert render(view) =~ "demo-findings added."
     type = Artifacts.type(ctx.scope.workspace, "demo-findings")
     assert {type.size_limit, type.max_files, type.base_view} == {2 * 1_048_576, 3, :document}
+  end
+
+  test "adds a type whose name starts with a letter, and refuses another name with the line",
+       ctx do
+    {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope, "/new"))
+
+    submit = fn name ->
+      view
+      |> form("#artifact-type-form",
+        artifact_type: %{name: name, base_view: "document", size_mib: "2", max_files: "1"}
+      )
+      |> render_submit()
+    end
+
+    for name <- ["2fa-check", "a--b", "a-", "a" <> String.duplicate("b", 64)] do
+      assert submit.(name) =~
+               "Use 1 to 64 lowercase letters, digits and single hyphens, with a letter first and no hyphen last.",
+             name
+
+      assert Artifacts.type(ctx.scope.workspace, name) == nil
+    end
+
+    submit.("a1")
+    assert_patch(view, types_path(ctx.scope))
+    assert %Type{} = Artifacts.type(ctx.scope.workspace, "a1")
   end
 
   test "shows the size line for a size too large to read", ctx do

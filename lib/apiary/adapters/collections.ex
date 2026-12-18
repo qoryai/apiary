@@ -64,7 +64,10 @@ defmodule Apiary.Adapters.Collections do
   # workspace, in the same transaction, as an assign makes it
   # (`Apiary.Runs.Target.insert_new/3`), so the target is there before its first run. A
   # new collection of a grant with no rule is linked to no workspace until a person
-  # assigns it. `choose/5` makes and removes a rule; the end of its grant
+  # assigns it.
+  # shortcut: a part assigns by the rule with no check of the workspace's destinations
+  # (`check_destinations/4`), so it may link a collection whose path is not clean, or a
+  # 251st destination; check there when a workspace under an All rule nears 250. `choose/5` makes and removes a rule; the end of its grant
   # (`end_for_grant/2`, `end_for_connections/2`) and the purge of its workspace
   # (`Apiary.Deletion`) delete it.
   #
@@ -237,6 +240,8 @@ defmodule Apiary.Adapters.Collections do
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
 
+  use Gettext, backend: ApiaryWeb.Gettext
+
   import Ecto.Query, warn: false
 
   alias Apiary.{Access, Adapters, Audit, ChangeRequests, PublicId, Repo}
@@ -253,6 +258,7 @@ defmodule Apiary.Adapters.Collections do
     Wire
   }
 
+  alias Apiary.Integrations.ApplyTemplates
   alias Apiary.Lingo.Domain
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
@@ -288,6 +294,9 @@ defmodule Apiary.Adapters.Collections do
   @page_size 50
   @max_search 1024
   @max_assign 10_000
+  # The most live destinations (collections with a target) one workspace has; the text of
+  # `refusal_text/1` shows 250.
+  @max_destinations 250
 
   @typedoc """
   A live collection a connection reaches, as a page lists it: its id and public id, its
@@ -307,6 +316,18 @@ defmodule Apiary.Adapters.Collections do
           open_tickets: non_neg_integer,
           backlog: %{on: boolean} | nil
         }
+
+  @typedoc """
+  Why a save of a workspace's destinations (the collections linked to it) is stopped: the
+  workspace would have `count` of them, more than 250 (`:too_many_destinations`); or the
+  path of a collection to link to it is not clean (`:unclean_path`). A choice of all
+  returns the title of the first such collection too, as the chooser lists them
+  (`:unclean_path_all`).
+  """
+  @type destinations_refusal ::
+          {:too_many_destinations, pos_integer}
+          | {:unclean_path, String.t()}
+          | {:unclean_path_all, String.t(), String.t()}
 
   @typedoc """
   How many live collections a connection reaches: all, unassigned, by workspace id; and
@@ -1418,7 +1439,7 @@ defmodule Apiary.Adapters.Collections do
 
   defp in_list(query, nil), do: query
   defp in_list(query, :sources), do: where(query, [c], c.items)
-  defp in_list(query, :destinations), do: where(query, [c], not is_nil(c.target_system))
+  defp in_list(query, :destinations), do: where(query, ^destination())
 
   defp in_list(_query, _list),
     do: raise(ArgumentError, "a list is :sources or :destinations")
@@ -1648,14 +1669,14 @@ defmodule Apiary.Adapters.Collections do
 
   @doc false
   # targets?/1 says whether any live collection of `connection` has a target
-  # (`target_system`); the target of an ended collection counts not. It asks no scope: its
+  # (`destination/0`); the target of an ended collection counts not. It asks no scope: its
   # caller loads `connection` under the reader's scope first.
   @spec targets?(Connection.t()) :: boolean
   def targets?(%Connection{id: connection_id}) do
     Repo.exists?(
       from c in Collection,
         where: c.connection_id == ^connection_id and is_nil(c.ended_at),
-        where: not is_nil(c.target_system)
+        where: ^destination()
     )
   end
 
@@ -1714,6 +1735,9 @@ defmodule Apiary.Adapters.Collections do
   # the organisation's, is about the workspace, or the organisation when it unlinks, with
   # the count, the connection's public id and the workspace's id (nil when it unlinks);
   # none when nothing changed. After the commit, the collections changed are broadcast.
+  # A save that links to the workspace a collection with a path that is not clean, or
+  # that leaves it more than 250 destinations, returns `{:error, {:unclean_path, path}}` or
+  # `{:error, {:too_many_destinations, count}}` and changes nothing.
   @spec assign_collections(
           Scope.t(),
           Connection.t(),
@@ -1722,7 +1746,8 @@ defmodule Apiary.Adapters.Collections do
           [{:from, Ecto.UUID.t()}]
         ) ::
           {:ok, non_neg_integer}
-          | {:error, :invalid | :ended | :other_domain | :moved | Access.reason()}
+          | {:error,
+             :invalid | :ended | :other_domain | :moved | destinations_refusal | Access.reason()}
   def assign_collections(%Scope{} = scope, %Connection{} = connection, ids, workspace, opts \\ [])
       when is_list(ids) and (is_nil(workspace) or is_struct(workspace, Workspace)) and
              is_list(opts) do
@@ -1735,8 +1760,9 @@ defmodule Apiary.Adapters.Collections do
            :ok <- served(held, workspace),
            true <- every_id? || {:error, :not_found},
            {:ok, collections} <- lock_collections(organisation_id, connection, ids),
-           :ok <- linked_to(collections, Keyword.fetch(opts, :from)) do
-        changed = Enum.reject(collections, &(&1.workspace_id == workspace_id))
+           :ok <- linked_to(collections, Keyword.fetch(opts, :from)),
+           changed = Enum.reject(collections, &(&1.workspace_id == workspace_id)),
+           :ok <- check_destinations(workspace_id, changed, 0) do
         :ok = insert_targets(organisation_id, workspace, collections)
         :ok = relink(scope, connection, changed, workspace, workspace_id)
         {:ok, Enum.map(changed, & &1.id)}
@@ -1750,6 +1776,107 @@ defmodule Apiary.Adapters.Collections do
       {:error, _reason} = refused ->
         refused
     end
+  end
+
+  @doc """
+  The text of a refusal of `destinations_refusal` for a person, with its fix first.
+  """
+  @spec refusal_text(destinations_refusal) :: String.t()
+  def refusal_text({:too_many_destinations, count}) do
+    gettext(
+      "Remove destinations until the workspace has at most 250. This save would give it %{count}.",
+      count: count
+    )
+  end
+
+  def refusal_text({:unclean_path_all, title, path}) do
+    gettext(
+      "Pick Only selected and leave out %{collection}. Its path %{path} has a form a path cannot have: .. anywhere, a . segment, //, a backslash, %, a space, *, ?, #, { or }, a / at the start or end, or a segment that starts with ; or .;.",
+      collection: Apiary.ExternalText.present(title) || Apiary.ExternalText.marked(title),
+      path: Apiary.ExternalText.present(path) || Apiary.ExternalText.marked(path)
+    )
+  end
+
+  def refusal_text({:unclean_path, path}) do
+    gettext(
+      "Pick a destination whose path has no .. anywhere, no . segment, no //, no backslash, %, space, *, ?, #, { or }, no / at the start or end, and no segment that starts with ; or .;. The path is: %{path}",
+      path: Apiary.ExternalText.present(path) || Apiary.ExternalText.marked(path)
+    )
+  end
+
+  # The rules of a workspace's destinations, kept by `assign_collections/5` and `choose/5`:
+  # the live collections `arriving` in the workspace `workspace_id` have clean paths, and,
+  # with `leaving` of its destinations going out, it has at most 250 destinations
+  # (collections with a target; one with no target, such as a ticket source, is not
+  # counted). None for nil, and none for no arriving destination: a save that removes
+  # destinations, saves the same ones or brings only collections with no target is never
+  # refused, even for a workspace that a race left over 250.
+  # shortcut: two saves of one workspace, or a save and a listing part, can each pass the
+  # count and leave it over 250; replace with a lock that orders them when this is seen
+  # in use.
+  defp check_destinations(workspace_id, arriving, leaving, all? \\ false)
+  defp check_destinations(nil, _arriving, _leaving, _all?), do: :ok
+  defp check_destinations(_workspace_id, [], _leaving, _all?), do: :ok
+
+  defp check_destinations(workspace_id, arriving, leaving, all?) do
+    with :ok <- check_paths(arriving, all?) do
+      case Enum.count(arriving, &destination?/1) do
+        0 ->
+          :ok
+
+        new ->
+          count = live_in_workspace(workspace_id) - leaving + new
+          if count > @max_destinations, do: {:error, {:too_many_destinations, count}}, else: :ok
+      end
+    end
+  end
+
+  # A collection is a destination when it has a target collection ref
+  # (`Apiary.Adapters.Collection.target/1`); its address, `target_system` and
+  # `target_path`, is optional. destination?/1 tests a loaded collection, and
+  # destination/0 is the same test in a query.
+  defp destination?(collection), do: not is_nil(collection.target_collection_external_ref)
+  defp destination, do: dynamic([c], not is_nil(c.target_collection_external_ref))
+
+  # A collection with no target has no path (nil), which is clean, so it is never refused
+  # here. A choice of all returns the first unclean collection by title, then id, as the
+  # chooser lists them; any other save, the first by ref.
+  # shortcut: the title order is Elixir's byte order, the chooser's is the database's
+  # collation; replace with one query when they differ for a title seen in use.
+  defp check_paths(collections, false) do
+    case Enum.find(
+           Enum.sort_by(collections, & &1.external_ref),
+           &(not clean_path?(&1.target_path))
+         ) do
+      nil -> :ok
+      %{target_path: path} -> {:error, {:unclean_path, path}}
+    end
+  end
+
+  defp check_paths(collections, true) do
+    case collections
+         |> Enum.reject(&clean_path?(&1.target_path))
+         |> Enum.min_by(&{&1.title, &1.id}, fn -> nil end) do
+      nil -> :ok
+      %{title: title, target_path: path} -> {:error, {:unclean_path_all, title, path}}
+    end
+  end
+
+  # A path is clean when a run's claim takes it as a target path
+  # (`Apiary.Integrations.ApplyTemplates.target_path?/1`, which has the forms of the
+  # integrations contract's description.schema.json, `$defs.apply.paths`). A collection
+  # with no path, so no target, is clean.
+  defp clean_path?(nil), do: true
+  defp clean_path?(path), do: ApplyTemplates.target_path?(path)
+
+  defp live_in_workspace(workspace_id) do
+    Repo.aggregate(
+      from(c in Collection,
+        where: c.workspace_id == ^workspace_id and is_nil(c.ended_at),
+        where: ^destination()
+      ),
+      :count
+    )
   end
 
   # With `from:`, whether every collection, as locked, is linked to that workspace.
@@ -2270,6 +2397,11 @@ defmodule Apiary.Adapters.Collections do
   #   * `{:error, :taken}` for All while another workspace has the grant's rule;
   #   * `{:error, :locked}` for Only selected in Destinations while the workspace's rule
   #     was chosen in Work sources;
+  #   * `{:error, {:unclean_path, path}}` for a collection to assign whose path is not
+  #     clean (`{:error, {:unclean_path_all, title, path}}` for the first such one, as the
+  #     chooser lists them, under All), and `{:error, {:too_many_destinations, count}}` for
+  #     a choice that leaves the workspace more than 250 destinations, as an assign does,
+  #     before anything is written (the rule is rolled back too);
   #   * `{:ok, count}`, how many collections changed.
   #
   # It holds the connection `FOR SHARE`, the workspace `FOR SHARE`, the rule `FOR UPDATE`,
@@ -2283,7 +2415,14 @@ defmodule Apiary.Adapters.Collections do
   # changed are broadcast.
   @spec choose(Scope.t(), Grant.t(), Workspace.t(), :sources | :destinations, term) ::
           {:ok, non_neg_integer}
-          | {:error, :invalid | :ended | :other_domain | :taken | :locked | Access.reason()}
+          | {:error,
+             :invalid
+             | :ended
+             | :other_domain
+             | :taken
+             | :locked
+             | destinations_refusal
+             | Access.reason()}
   def choose(%Scope{} = scope, %Grant{} = grant, %Workspace{} = workspace, list, choice)
       when list in [:sources, :destinations] do
     Repo.transact(fn ->
@@ -2302,8 +2441,21 @@ defmodule Apiary.Adapters.Collections do
               {to, backlog} != {collection.workspace_id, collection.backlog},
               do: {collection, to, backlog}
 
-        :ok = apply_choice(scope, connection, workspace, changes)
-        {:ok, {connection, Enum.map(changes, &elem(&1, 0).id)}}
+        arriving =
+          for {c, ^workspace_id, _backlog} <- changes, c.workspace_id != workspace_id, do: c
+
+        leaving =
+          for {c, to, _backlog} <- changes,
+              c.workspace_id == workspace_id,
+              to != workspace_id,
+              do: c
+
+        leaving = Enum.count(leaving, &destination?/1)
+
+        with :ok <- check_destinations(workspace_id, arriving, leaving, choice == :all) do
+          :ok = apply_choice(scope, connection, workspace, changes)
+          {:ok, {connection, Enum.map(changes, &elem(&1, 0).id)}}
+        end
       end
     end)
     |> case do
@@ -2455,7 +2607,7 @@ defmodule Apiary.Adapters.Collections do
         listed? =
           if list == :sources,
             do: collection.items,
-            else: not is_nil(collection.target_system)
+            else: destination?(collection)
 
         ticked? = here? and (list == :destinations or collection.backlog)
         wanted? = MapSet.member?(ids, collection.id)
@@ -2486,7 +2638,7 @@ defmodule Apiary.Adapters.Collections do
   # Backlog off, and is unassigned unless it is a destination; a destination turns its
   # Backlog off and is unassigned.
   defp untick(collection, adapter, :sources, workspace_id, switch?) do
-    destination? = adapter.targets == true and not is_nil(collection.target_system)
+    destination? = adapter.targets == true and destination?(collection)
 
     {if(destination?, do: workspace_id), if(switch?, do: false, else: collection.backlog)}
   end

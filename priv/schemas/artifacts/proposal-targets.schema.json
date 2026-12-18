@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qory.dev/schemas/artifacts/proposal-targets.schema.json",
+  "title": "The proposal targets format, version 1",
+  "description": "The destinations that the work item of a proposal is for, with the reason for each: the file targets.json of each version of the artifact type proposal, beside proposal.md, optional. A destination is a place the work item would change, such as a repository. The file is at most 1 MiB (1,048,576 bytes), which a JSON Schema cannot check. No id comes twice in the list, which a JSON Schema cannot check either. No object has a member this schema does not define.",
+  "type": "object",
+  "required": ["targets"],
+  "additionalProperties": false,
+  "properties": {
+    "targets": {
+      "description": "The destinations of the work item: 1 to 20, each id once.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {"$ref": "#/$defs/target"}
+    }
+  },
+  "$defs": {
+    "target": {
+      "description": "One destination.",
+      "type": "object",
+      "required": ["id", "why"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"description": "The id of the destination, as the explore inputs list it: tg_ followed by 16 characters, each a digit or a lower-case letter other than i, l, o and u.", "type": "string", "pattern": "^tg_[0-9a-hjkmnp-tv-z]{16}$"},
+        "why": {"description": "Why the work item is for the destination, plain text on one line, 1 to 500 characters.", "$ref": "#/$defs/line", "minLength": 1, "maxLength": 500}
+      }
+    },
+    "line": {
+      "description": "Text on one line. It has no control character: none of U+0000 to U+001F, U+007F and U+0080 to U+009F, so no tab, line feed or carriage return. It has none of the bidirectional controls, the marks U+061C, U+200E and U+200F, the embeddings and overrides U+202A to U+202E and the isolates U+2066 to U+2069; the separators U+2028 and U+2029; and the format characters U+00AD, U+180E, U+200B, U+2060 to U+2064, U+FEFF and U+FFF9 to U+FFFB.",
+      "type": "string",
+      "pattern": "^[^\u0000-\u001f\u007f\u0080-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\ufffb]*$"
+    }
+  }
+}

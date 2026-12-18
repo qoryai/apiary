@@ -774,6 +774,38 @@ defmodule Apiary.Targets do
   defp to_integer(n) when is_integer(n), do: n
   defp to_integer(nil), do: 0
 
+  ## The places a run reads
+
+  # destinations/1 is each live destination of the workspace `workspace_id`, as a run's
+  # explore inputs list it (`Apiary.Dispatches.Inputs`): the target of each live collection
+  # assigned to the workspace that has a target, `%{id: public_id, target: document}`,
+  # with the target as `Apiary.Runs.Target.document/1` writes it, by path, then collection
+  # ref, then id. It takes the workspace's id, not a scope: a run's claim reads it, with no
+  # person. Of the `factory` feature, and left out of the module reference.
+  @doc false
+  @spec destinations(Ecto.UUID.t()) :: [%{id: String.t(), target: Jason.OrderedObject.t()}]
+  def destinations(workspace_id) do
+    Repo.all(
+      from(t in Target,
+        as: :target,
+        where: t.workspace_id == ^workspace_id,
+        where:
+          exists(
+            from c in Collection,
+              where: c.workspace_id == parent_as(:target).workspace_id,
+              where: c.adapter_id == parent_as(:target).adapter_id,
+              where:
+                c.target_collection_external_ref ==
+                  parent_as(:target).collection_external_ref,
+              where: is_nil(c.ended_at)
+          ),
+        order_by: [asc: t.path, asc: t.collection_external_ref, asc: t.id]
+      ),
+      log: false
+    )
+    |> Enum.map(&%{id: &1.public_id, target: Target.document(&1)})
+  end
+
   ## What its runs also read
 
   # further_repositories/1 is the further repositories of `target`: the paths in its system
@@ -878,6 +910,43 @@ defmodule Apiary.Targets do
   def further_collections(%Target{system: nil}, _paths), do: {:error, {:not_a_collection, 1}}
 
   def further_collections(%Target{} = target, paths) do
+    refs = further_refs(target, paths)
+
+    cond do
+      index = Enum.find_index(refs, &is_nil/1) ->
+        {:error, {:not_a_collection, index + 1}}
+
+      index = Enum.find_index(refs, &(&1 == target.collection_external_ref)) ->
+        {:error, {:itself, index + 1}}
+
+      true ->
+        :ok
+    end
+  end
+
+  # further_targets/2 is the target of each of `paths`, further repositories of `target`
+  # that `further_collections/2` checked, in order: the collection ref of the live
+  # collection of the target's adapter at the target's system and that path, the system
+  # and the path. A path with no such collection has none.
+  # Of the `factory` feature, and left out of the module reference.
+  @doc false
+  @spec further_targets(Target.t(), [String.t()]) :: [Apiary.Lingo.Domain.target()]
+  def further_targets(%Target{}, []), do: []
+
+  def further_targets(%Target{} = target, paths) do
+    for {path, ref} <- Enum.zip(paths, further_refs(target, paths)), ref != nil do
+      %{
+        adapter_id: target.adapter_id,
+        collection_external_ref: ref,
+        system: target.system,
+        path: path
+      }
+    end
+  end
+
+  # The collection ref of each of `paths`, in order, as `further_collections/2` reads it;
+  # nil for a path with none.
+  defp further_refs(%Target{} = target, paths) do
     lowered = Enum.map(paths, &String.downcase/1)
 
     found =
@@ -895,18 +964,7 @@ defmodule Apiary.Targets do
       )
       |> Map.new()
 
-    refs = Enum.map(lowered, &Map.get(found, &1))
-
-    cond do
-      index = Enum.find_index(refs, &is_nil/1) ->
-        {:error, {:not_a_collection, index + 1}}
-
-      index = Enum.find_index(refs, &(&1 == target.collection_external_ref)) ->
-        {:error, {:itself, index + 1}}
-
-      true ->
-        :ok
-    end
+    Enum.map(lowered, &Map.get(found, &1))
   end
 
   defp write_further(_scope, %Target{further_repositories: paths} = target, paths),

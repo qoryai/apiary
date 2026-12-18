@@ -28,7 +28,10 @@ defmodule Apiary.Runs.ListFacts do
   #     (`loop_entry` set), nil outside one. Nil otherwise.
   #   * `work_item`: `%{number: n, public_id: id, title: title, here: boolean,
   #     target_system: system, target_path: path}` for the work item of the run of the
-  #     queue, the target nil for a work item with none. Where the work item moved to
+  #     queue. The target is the run's own: its target (`target_id`), else its run of the
+  #     queue's, as each stage run after Explore runs in one target of the work item; for a
+  #     run with neither, the work item's first target row, else its target columns, nil
+  #     for a work item with none. Where the work item moved to
   #     another workspace since, `here` is false and the number and the target are nil,
   #     since they are the other workspace's; its public id stays, made once with it. Nil
   #     for no work item.
@@ -43,8 +46,8 @@ defmodule Apiary.Runs.ListFacts do
   alias Apiary.Processes
   alias Apiary.Processes.Version
   alias Apiary.Repo
-  alias Apiary.Runs.{Run, SessionRecord}
-  alias Apiary.WorkItems.{WorkItem, WorkItemEvent}
+  alias Apiary.Runs.{Run, SessionRecord, Target}
+  alias Apiary.WorkItems.{WorkItem, WorkItemEvent, WorkItemTarget}
 
   @handed_over [:file, :setting, :builtin]
   @starts [:taken_in, :answered, :explore_again]
@@ -90,7 +93,7 @@ defmodule Apiary.Runs.ListFacts do
           on: h.dispatch_run_id == d.id,
           left_lateral_join: s in subquery(newest_session()),
           on: true,
-          select: %{
+          select_merge: %{
             run_id: r.id,
             dispatch_run_id: d.id,
             step: d.step,
@@ -112,8 +115,6 @@ defmodule Apiary.Runs.ListFacts do
             public_id: w.public_id,
             title: w.title,
             test: w.test,
-            target_system: w.target_system,
-            target_path: w.target_path,
             here: w.workspace_id == ^workspace.id
           }
       )
@@ -153,13 +154,11 @@ defmodule Apiary.Runs.ListFacts do
       Repo.one(
         from [work_item: w] in runs_with_work_item(organisation, workspace, [id]),
           where: not is_nil(w.id),
-          select: %{
+          select_merge: %{
             work_item_id: w.id,
             number: w.number,
             public_id: w.public_id,
             title: w.title,
-            target_system: w.target_system,
-            target_path: w.target_path,
             here: w.workspace_id == ^workspace.id
           }
       )
@@ -168,7 +167,9 @@ defmodule Apiary.Runs.ListFacts do
   end
 
   # The runs of `ids` in the workspace, each with its run of the queue (`:queued`) and that
-  # run's work item (`:work_item`), both nil for a run of none.
+  # run's work item (`:work_item`), both nil for a run of none, selecting the run's target:
+  # its own target row (`target_id`, else its run of the queue's), else its work item's
+  # first target row, else its work item's target columns.
   defp runs_with_work_item(organisation, workspace, ids) do
     from r in Run,
       as: :run,
@@ -182,7 +183,43 @@ defmodule Apiary.Runs.ListFacts do
       on: d.id == coalesce(r.dispatch_run_id, x.dispatch_run_id),
       left_join: w in WorkItem,
       as: :work_item,
-      on: w.id == d.work_item_id
+      on: w.id == d.work_item_id,
+      left_join: o in Target,
+      on: o.id == coalesce(r.target_id, d.target_id),
+      left_lateral_join: t in subquery(first_target()),
+      on: true,
+      select: %{
+        target_system:
+          fragment(
+            "CASE WHEN ? IS NOT NULL THEN ? WHEN ? IS NOT NULL THEN ? ELSE ? END",
+            o.id,
+            o.system,
+            t.id,
+            t.system,
+            w.target_system
+          ),
+        target_path:
+          fragment(
+            "CASE WHEN ? IS NOT NULL THEN ? WHEN ? IS NOT NULL THEN ? ELSE ? END",
+            o.id,
+            o.path,
+            t.id,
+            t.path,
+            w.target_path
+          )
+      }
+  end
+
+  # The first target of the work item in the query around it (`:work_item`), by its target
+  # rows (`Apiary.WorkItems.WorkItemTarget`): its system and path.
+  defp first_target do
+    from w in WorkItemTarget,
+      join: t in Target,
+      on: t.id == w.target_id,
+      where: w.work_item_id == parent_as(:work_item).id,
+      order_by: w.position,
+      limit: 1,
+      select: %{id: t.id, system: t.system, path: t.path}
   end
 
   # The newest session record of the run in the query around it (`:run`).

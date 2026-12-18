@@ -1077,6 +1077,41 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       refute log =~ @token
     end
 
+    test "an answer's members the contract does not define are neither sealed nor kept", ctx do
+      unknown = "member-the-contract-does-not-define"
+      credential = WorkCredentialStub.credential(@token, @entry_apply)
+
+      credential =
+        Map.merge(credential, %{
+          "zz" => unknown,
+          "apply" => Enum.map(@entry_apply, &Map.put(&1, "zz", unknown))
+        })
+
+      body = %{"version" => 1, "revision" => 1, "credential" => credential, "zz" => unknown}
+      WorkCredentialStub.answer(ctx.adapter_seed, 200, Jason.encode!(body))
+
+      {conn, log} = with_log(fn -> post_secrets(ctx, request(ctx, credentials: names(ctx))) end)
+
+      assert conn.status == 200, conn.resp_body
+      {bytes, plaintext} = opened(ctx, conn)
+      assert %{"value" => @token, "apply" => @entry_apply} = value(plaintext, "work-1")
+      refute bytes =~ unknown
+      assert work_row(ctx).issued_apply == @entry_apply
+      refute log =~ unknown
+    end
+
+    test "an answer item's methods are sealed and kept", ctx do
+      apply = Enum.map(@entry_apply, &Map.put(&1, "methods", ["GET", "HEAD"]))
+      WorkCredentialStub.issue(ctx.adapter_seed, WorkCredentialStub.credential(@token, apply))
+
+      {conn, _log} = with_log(fn -> post_secrets(ctx, request(ctx, credentials: names(ctx))) end)
+
+      assert conn.status == 200, conn.resp_body
+      {_bytes, plaintext} = opened(ctx, conn)
+      assert %{"apply" => ^apply} = value(plaintext, "work-1")
+      assert work_row(ctx).issued_apply == apply
+    end
+
     test "for a write run, is answered a read work-1 and a push-1 with the entry's push_refs",
          ctx do
       {ctx, pushing} = push_entry!(ctx, @branch)
@@ -1854,6 +1889,40 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       assert [%Entry{details: %{"outcome" => "connection_gone"}}] = issues()
     end
 
+    test "409 credential_unavailable, with no call, for a collection unlinked mid-run",
+         ctx do
+      row = work_row(ctx)
+      [%{"collection_id" => collection_id} | _] = row.resources
+
+      {1, _rows} =
+        Repo.update_all(from(c in Apiary.Adapters.Collection, where: c.id == ^collection_id),
+          set: [ended_at: DateTime.utc_now(), ended_reason: :not_listed]
+        )
+
+      conn = post_secrets(ctx, request(ctx, credentials: names(ctx)))
+      assert conn.status == 409
+      assert code(conn) == "credential_unavailable"
+      assert WorkCredentialStub.calls() == []
+      assert [%Entry{details: %{"outcome" => "connection_gone"}}] = issues()
+    end
+
+    test "409 credential_unavailable, with no call, for a collection moved to another workspace",
+         ctx do
+      row = work_row(ctx)
+      [%{"collection_id" => collection_id} | _] = row.resources
+      other = Apiary.OrganisationsFixtures.workspace_fixture(ctx.scope.organisation)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Apiary.Adapters.Collection, where: c.id == ^collection_id),
+          set: [workspace_id: other.id]
+        )
+
+      conn = post_secrets(ctx, request(ctx, credentials: names(ctx)))
+      assert conn.status == 409
+      assert WorkCredentialStub.calls() == []
+      assert [%Entry{details: %{"outcome" => "connection_gone"}}] = issues()
+    end
+
     test "409 credential_unavailable, with no call, for an adapter with no key in use", ctx do
       {_count, _rows} =
         Repo.update_all(
@@ -1879,8 +1948,11 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       answers = [
         # Issued and sealed.
         {200, fn -> WorkCredentialStub.issue(seed, issued) end},
-        # A member the answer's schema does not define, beside the token.
-        {409, fn -> WorkCredentialStub.issue(seed, Map.put(issued, "note", @token)) end},
+        # A must_understand that lists a member the reader does not read, the token.
+        {409,
+         fn ->
+           WorkCredentialStub.issue(seed, Map.put(issued, "must_understand", ["/" <> @token]))
+         end},
         # A token outside the check's form, which the call's schema takes: a control
         # character in it.
         {409,
@@ -1889,7 +1961,10 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
         {409,
          fn ->
            WorkCredentialStub.answer(seed, 200, ~s({"version":1,"credential":{"token":"#{@token}))
-         end}
+         end},
+        # A member the answer's schema does not define, beside the token: ignored, and
+        # neither kept nor logged.
+        {200, fn -> WorkCredentialStub.issue(seed, Map.put(issued, "note", @token)) end}
       ]
 
       for {status, stub} <- answers do
@@ -1905,7 +1980,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       end
 
       assert Enum.map(issues(), & &1.details["outcome"]) ==
-               ["issued", "invalid_answer", "token_control_character", "invalid_answer"]
+               ["issued", "invalid_answer", "token_control_character", "invalid_answer", "issued"]
 
       refute inspect(Repo.all(Entry)) =~ @token
       # The scan's queries have the token as a parameter: their log lines are left out.

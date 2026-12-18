@@ -1270,9 +1270,7 @@ defmodule Apiary.Sources.Backlog do
   #     title, each with how many tickets of the Backlog are open in it (`t:linked/0`);
   #   * `open_tickets`, how many tickets the Backlog holds open at their source, whatever
   #     their work item; `take_in?`, whether Take in may take an open ticket of the Open
-  #     view: any, where the workspace's domain needs no target
-  #     (`Apiary.Lingo.Domain.target_required?/1`), else one with a target, the ticket's,
-  #     else its collection's;
+  #     view: any;
   #   * `offered`, the instance's adapters with items that no connected connection of the
   #     organisation goes through and that serve the workspace's domain
   #     (`Apiary.Lingo.Domain.serves?/2`), by name (`t:offered/0`), as
@@ -1499,22 +1497,10 @@ defmodule Apiary.Sources.Backlog do
     |> Repo.one()
   end
 
-  # Whether Take in may take a ticket of the Open view: any, where the workspace's domain
-  # needs no target, else one with a target, the ticket's, else its collection's, as Take
-  # in reads it (`Apiary.WorkItems.Moves`).
-  defp take_in?(organisation_id, %Workspace{id: workspace_id} = workspace) do
-    open = organisation_id |> backlog(workspace_id) |> view(:open)
-
-    if Domain.target_required?(workspace) do
-      open
-      |> where(
-        [item: i, collection: c],
-        not is_nil(i.target_system) or not is_nil(c.target_system)
-      )
-      |> Repo.exists?()
-    else
-      Repo.exists?(open)
-    end
+  # Whether Take in may take a ticket of the Open view: any, as a take in sets no target
+  # (`Apiary.WorkItems.Moves`).
+  defp take_in?(organisation_id, %Workspace{id: workspace_id}) do
+    organisation_id |> backlog(workspace_id) |> view(:open) |> Repo.exists?()
   end
 
   # The instance's adapters with items that no connected connection of the organisation

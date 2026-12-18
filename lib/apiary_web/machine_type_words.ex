@@ -10,6 +10,7 @@ defmodule ApiaryWeb.MachineTypeWords do
 
   alias Apiary.MachineTypes.MachineType
   alias ApiaryWeb.ArtifactComponents
+  alias ApiaryWeb.Format
 
   # A key beside a name, as the Machine types list shows it; in a run's facts, at the
   # size of the text around it.
@@ -35,9 +36,10 @@ defmodule ApiaryWeb.MachineTypeWords do
   def option(%MachineType{virtualization: true} = type),
     do:
       ngettext(
-        "%{name}: %{count} vCPU, %{memory}, virtualization",
-        "%{name}: %{count} vCPUs, %{memory}, virtualization",
+        "%{name}: %{number} vCPU, %{memory}, virtualization",
+        "%{name}: %{number} vCPUs, %{memory}, virtualization",
         type.vcpus,
+        number: Format.number(type.vcpus),
         name: type.name,
         memory: memory(type.memory_mib)
       )
@@ -45,9 +47,10 @@ defmodule ApiaryWeb.MachineTypeWords do
   def option(%MachineType{} = type),
     do:
       ngettext(
-        "%{name}: %{count} vCPU, %{memory}",
-        "%{name}: %{count} vCPUs, %{memory}",
+        "%{name}: %{number} vCPU, %{memory}",
+        "%{name}: %{number} vCPUs, %{memory}",
         type.vcpus,
+        number: Format.number(type.vcpus),
         name: type.name,
         memory: memory(type.memory_mib)
       )
@@ -183,18 +186,20 @@ defmodule ApiaryWeb.MachineTypeWords do
     if spec["virtualization"] == true,
       do:
         rich_ngettext(
-          "%{name} (%{count} vCPU, %{memory}, %{disk} disk, virtualization)",
-          "%{name} (%{count} vCPUs, %{memory}, %{disk} disk, virtualization)",
+          "%{name} (%{number} vCPU, %{memory}, %{disk} disk, virtualization)",
+          "%{name} (%{number} vCPUs, %{memory}, %{disk} disk, virtualization)",
           spec["vcpus"],
+          number: Format.number(spec["vcpus"]),
           name: name,
           memory: memory,
           disk: disk
         ),
       else:
         rich_ngettext(
-          "%{name} (%{count} vCPU, %{memory}, %{disk} disk)",
-          "%{name} (%{count} vCPUs, %{memory}, %{disk} disk)",
+          "%{name} (%{number} vCPU, %{memory}, %{disk} disk)",
+          "%{name} (%{number} vCPUs, %{memory}, %{disk} disk)",
           spec["vcpus"],
+          number: Format.number(spec["vcpus"]),
           name: name,
           memory: memory,
           disk: disk
@@ -215,9 +220,10 @@ defmodule ApiaryWeb.MachineTypeWords do
     if spec["virtualization"] == true,
       do:
         rich_ngettext(
-          "%{name} (%{key}: %{count} vCPU, %{memory}, %{disk} disk, virtualization)",
-          "%{name} (%{key}: %{count} vCPUs, %{memory}, %{disk} disk, virtualization)",
+          "%{name} (%{key}: %{number} vCPU, %{memory}, %{disk} disk, virtualization)",
+          "%{name} (%{key}: %{number} vCPUs, %{memory}, %{disk} disk, virtualization)",
           spec["vcpus"],
+          number: Format.number(spec["vcpus"]),
           name: name,
           key: key,
           memory: memory,
@@ -225,9 +231,10 @@ defmodule ApiaryWeb.MachineTypeWords do
         ),
       else:
         rich_ngettext(
-          "%{name} (%{key}: %{count} vCPU, %{memory}, %{disk} disk)",
-          "%{name} (%{key}: %{count} vCPUs, %{memory}, %{disk} disk)",
+          "%{name} (%{key}: %{number} vCPU, %{memory}, %{disk} disk)",
+          "%{name} (%{key}: %{number} vCPUs, %{memory}, %{disk} disk)",
           spec["vcpus"],
+          number: Format.number(spec["vcpus"]),
           name: name,
           key: key,
           memory: memory,

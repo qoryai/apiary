@@ -163,7 +163,7 @@ defmodule Apiary.Harnesses.WalkJob do
         input = %{
           organisation: scope.organisation,
           workspace: scope.workspace,
-          target: WorkItem.target(work_item),
+          target: Apiary.Runs.Target.dispatched(run.id),
           work_item: work_item,
           workflow: row.workflow,
           # Hand-over: with the workflow model, a run that `queue/2` gave its stage entry's

@@ -255,8 +255,13 @@ defmodule ApiaryWeb.IntegrationLive.Common do
   def applies_word(%Connection{applies_to: "selected", workspaces: workspaces})
       when is_list(workspaces) do
     case length(workspaces) do
-      0 -> gettext("No workspace")
-      n -> ngettext("%{count} chosen workspace", "%{count} chosen workspaces", n)
+      0 ->
+        gettext("No workspace")
+
+      n ->
+        ngettext("%{number} chosen workspace", "%{number} chosen workspaces", n,
+          number: Format.number(n)
+        )
     end
   end
 

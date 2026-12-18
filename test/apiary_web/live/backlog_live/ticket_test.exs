@@ -94,19 +94,12 @@ defmodule ApiaryWeb.BacklogLive.TicketTest do
   end
 
   test "a refused Take in says why", ctx do
-    Repo.get!(Collection, ctx.ticket.collection_id)
-    |> Ecto.Changeset.change(
-      target_collection_external_ref: nil,
-      target_system: nil,
-      target_path: nil
-    )
-    |> Repo.update!()
-
     {:ok, view, _html} = live(ctx.conn, ticket_path(ctx.scope, ctx.ticket.public_id))
+    ctx.ticket |> Ecto.Changeset.change(state: :closed) |> Repo.update!()
     view |> element("#ticket-take-in-button") |> render_click()
     confirm_take_in(view)
 
-    assert render(view) =~ "sent no repository for this ticket"
+    assert render(view) =~ "is closed at"
     refute Repo.get_by(WorkItem, item_id: ctx.ticket.id)
   end
 

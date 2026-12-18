@@ -52,6 +52,25 @@ defmodule Apiary.Stages.StopCause do
   @target_codes ~w(push_not_recorded target_fetch_failed forge_unreachable
                    repository_check_failed push_head_changed push_refused)
 
+  @doc false
+  # target_codes/0 is the end codes whose cause names the work item's target.
+  @spec target_codes() :: [String.t()]
+  def target_codes, do: @target_codes
+
+  # The end codes whose cause lies on the machine of the run's pool, so that who acts
+  # depends on where the pool is (`end_code_place/4`).
+  @pooled_codes ~w(machine_setup_invalid forge_unreachable repository_check_failed
+                   run_api_failed)
+
+  # The end codes, and the code of a build, whose action differs by the reader
+  # (`end_code_action/4`).
+  @action_codes ~w(push_refused target_fetch_failed history_rewritten harness_invalid
+                   prebuilt_image_too_large) ++ @pooled_codes
+
+  # The end codes of the pool whose action says what to do if the run fails again, so that
+  # it follows the point's stored fix (`follows_fix?/1`).
+  @follows_fix_codes ~w(forge_unreachable repository_check_failed run_api_failed)
+
   # The walk failures whose fix is on the set-up step Harness.
   @harness_step_failures ~w(no_harness scp_form credential_in_address too_many ref_missing)
 
@@ -104,6 +123,8 @@ defmodule Apiary.Stages.StopCause do
   # A run a member cancelled (`Apiary.Runs.Cancel`) stopped because they did, whatever it
   # ended by: "<person> cancelled <stage>.".
   defp split(%DispatchRun{} = run, work_item, context) do
+    work_item = at_run_target(work_item, run)
+
     case Apiary.Runs.Cancel.cancelled_run(run) do
       nil -> stopped_split(run, work_item, context)
       cancelled -> {:one, cancelled(cancelled, cancelled_stage(run, work_item))}
@@ -139,7 +160,7 @@ defmodule Apiary.Stages.StopCause do
   # (`Apiary.Runs.WriteNeeds`), or `timeout` when it reached its time limit; or with
   # `next_session_failed`, `outputs_invalid` or `run_api_failed` (`end_code/3`).
   defp stopped_split(%DispatchRun{end_cause: :run_ended} = run, %WorkItem{} = work_item, _context) do
-    case WorkflowGap.of_dispatch_run(run, work_item) do
+    case WorkflowGap.of_dispatch_run(run) do
       %{} = facts -> workflow_gap(facts, work_item)
       nil -> no_gap(run, work_item)
     end
@@ -194,7 +215,8 @@ defmodule Apiary.Stages.StopCause do
   #     the workspace and for none found;
   #   * `{:end_code, code, place}`, its exit is `failed` with one of the end codes qory
   #     closes a run with for a cause it knows (`end_code_words/3`). `place` says the side
-  #     where the code does not: for `machine_setup_invalid`, the pool as above; for
+  #     where the code does not: for a cause on the pool's machine, `machine_setup_invalid`,
+  #     `forge_unreachable` or `repository_check_failed`, the pool as above; for
   #     `harness_invalid`, `:instance` for a harness shared with every workspace, the one
   #     built into Qory Apiary (`Apiary.Harnesses.Builtin`) or the Qory harness of the
   #     workspace's type, and `:workspace` for the workspace's; nil for the others.
@@ -374,7 +396,7 @@ defmodule Apiary.Stages.StopCause do
 
   defp stopped_by(_registered, _run, _facts), do: nil
 
-  defp end_code_place("machine_setup_invalid", registered, run, facts),
+  defp end_code_place(code, registered, run, facts) when code in @pooled_codes,
     do: pool_place(registered, run, facts)
 
   # The harness shared with every workspace: the one built into Qory Apiary, or the Qory
@@ -419,7 +441,7 @@ defmodule Apiary.Stages.StopCause do
 
     pooled =
       for {reason, registered, run} <- failed,
-          reason in @image_reasons or reason in ["no_session", "machine_setup_invalid"],
+          reason in @image_reasons or reason == "no_session" or reason in @pooled_codes,
           do: place_key(registered, run)
 
     %{
@@ -516,7 +538,12 @@ defmodule Apiary.Stages.StopCause do
 
   def set_up_step(%DispatchRun{end_cause: :target_access_gone, work_item_id: id} = run)
       when is_binary(id) do
-    case Repo.get(WorkItem, id) do
+    case at_run_target(Repo.get(WorkItem, id), run) do
+      # A work item with no target: its Explore run ended for a destination whose path
+      # the templates refuse (`Apiary.Runs.RunCredentials.form_destinations/1`).
+      %WorkItem{target_path: nil} ->
+        if Apiary.Runs.RunCredentials.refused_destination(run), do: :destinations
+
       %WorkItem{} = work_item ->
         case reach(run, %{work_item: work_item}) do
           {:path_refused, _integration} ->
@@ -543,7 +570,7 @@ defmodule Apiary.Stages.StopCause do
   def set_up_step(_run), do: nil
 
   # build_run/2 is the registered run whose end ended `run`, a run held on the build of its
-  # work item's target that ended `build_failed`: the run that built that target's
+  # target that ended `build_failed`: the run that built that target's
   # environment in the work item's workspace, and failed, ended at the held run's end
   # (`Apiary.Dispatches.RunEnd` ends both with one time, and a dispatch keeps its
   # `ended_at`). Its page has the build's log. Its public id, number and exit; nil for none.
@@ -560,11 +587,16 @@ defmodule Apiary.Stages.StopCause do
             exit_reason: String.t() | nil
           }
           | nil
-  def build_run(
-        %DispatchRun{end_cause: :build_failed, updated_at: %DateTime{} = ended_at},
-        %WorkItem{target_system: system, target_path: path} = work_item
-      )
-      when is_binary(system) and is_binary(path) do
+  def build_run(%DispatchRun{} = run, %WorkItem{} = work_item),
+    do: build_run_at(run, at_run_target(work_item, run))
+
+  def build_run(_run, _work_item), do: nil
+
+  defp build_run_at(
+         %DispatchRun{end_cause: :build_failed, updated_at: %DateTime{} = ended_at},
+         %WorkItem{target_system: system, target_path: path} = work_item
+       )
+       when is_binary(system) and is_binary(path) do
     Repo.one(
       from d in DispatchRun,
         as: :build,
@@ -592,7 +624,243 @@ defmodule Apiary.Stages.StopCause do
     )
   end
 
-  def build_run(_run, _work_item), do: nil
+  defp build_run_at(_run, _work_item), do: nil
+
+  ## The reader's action
+
+  @typedoc """
+  The reader of a stop cause, by what their role lets them do (`reader/1`): an instance
+  admin; whether they may change the organisation's connections (`connection_write`),
+  save the workspace's harness (`harness_save`), and change the workspace's machines and
+  pools (`node_edit`). A member may do none of them.
+  """
+  @type reader :: %{
+          instance_admin: boolean,
+          connection_write: boolean,
+          harness_save: boolean,
+          node_edit: boolean
+        }
+
+  @doc false
+  # reader/1 is the person of `scope` as `end_code_action/4` reads them, in the scope's
+  # organisation and workspace. With no scope, a member.
+  @spec reader(Apiary.Accounts.Scope.t() | nil) :: reader
+  def reader(%Apiary.Accounts.Scope{organisation: organisation, workspace: workspace} = scope),
+    do: %{
+      instance_admin: Apiary.Access.instance_admin?(scope),
+      connection_write:
+        is_struct(organisation, Organisation) and
+          Apiary.Access.can?(scope, :"connection.write", organisation),
+      harness_save:
+        is_struct(workspace, Workspace) and
+          Apiary.Access.can?(scope, :"harness.save", workspace),
+      node_edit:
+        is_struct(workspace, Workspace) and
+          Apiary.Access.can?(scope, :"node.edit", workspace)
+    }
+
+  def reader(_scope),
+    do: %{
+      instance_admin: false,
+      connection_write: false,
+      harness_save: false,
+      node_edit: false
+    }
+
+  @doc false
+  # action/4 is what `reader` (`reader/1`) does about why the run of the queue `run`
+  # stopped, by the end code of its registered run `registered` (`end_code_action/4`),
+  # in the words of the workspace's domain: for a run that ended by its exit with no
+  # error result and that no member cancelled, or for a run held on the build of its
+  # target's environment, by the code of the run that built (`build_run/2`). `registered`
+  # has the columns `registered_run/1` selects, or is the registered run; `:read` reads
+  # it. Nil for any other run, and where the reader's action is the same as everyone's.
+  @spec action(map | :read | nil, DispatchRun.t(), WorkItem.t(), reader) :: String.t() | nil
+  def action(:read, %DispatchRun{} = run, work_item, reader),
+    do: action(registered_run(run), run, work_item, reader)
+
+  def action(registered, %DispatchRun{} = run, %WorkItem{} = work_item, reader),
+    do: action_at(registered, run, at_run_target(work_item, run), reader)
+
+  def action(_registered, _run, _work_item, _reader), do: nil
+
+  defp action_at(_registered, %DispatchRun{end_cause: :build_failed} = run, work_item, reader) do
+    case build_run_at(run, work_item) do
+      %{exit_state: "failed", exit_reason: "prebuilt_image_too_large"} ->
+        n = names(work_item)
+
+        in_domain_words(n, fn ->
+          end_code_action("prebuilt_image_too_large", nil, %{n | target: nil}, reader)
+        end)
+
+      _other ->
+        nil
+    end
+  end
+
+  defp action_at(
+         %{exit_state: "failed", exit_reason: code} = registered,
+         %DispatchRun{end_cause: :run_ended, result_outcome: outcome} = run,
+         %WorkItem{} = work_item,
+         reader
+       )
+       when code in @action_codes and outcome != :error do
+    if Run.cancel_requested?(registered) do
+      nil
+    else
+      place = end_code_place(code, registered, run, facts([{registered, run}]))
+
+      n =
+        work_item
+        |> names()
+        |> Map.merge(%{
+          target: work_item.target_path,
+          run: Run.number_ref(registered.number),
+          stage: stage_name(run, work_item)
+        })
+
+      in_domain_words(n, fn -> end_code_action(code, place, n, reader) end)
+    end
+  end
+
+  defp action_at(_registered, _run, _work_item, _reader), do: nil
+
+  @doc false
+  # action_code?/1 is whether a run that ended with the code `code` may have an action
+  # that differs by its reader (`action/4`).
+  @spec action_code?(String.t() | nil) :: boolean
+  def action_code?(code), do: code in @action_codes
+
+  # Whether the reader's action of `run` says what to do if the run fails again, so that
+  # it follows the point's stored fix rather than taking its place, and leaves Run another
+  # round the first thing to do: an end code of a pool of the workspace
+  # (`@follows_fix_codes`).
+  @doc false
+  @spec follows_fix?(DispatchRun.t()) :: boolean
+  def follows_fix?(%DispatchRun{} = run) do
+    case registered_run(run) do
+      %{exit_reason: code} = registered when code in @follows_fix_codes ->
+        end_code_place(code, registered, run, facts([{registered, run}])) == :workspace
+
+      _other ->
+        false
+    end
+  end
+
+  @doc false
+  # end_code_action/4 is what `reader` does about a run that ended with the code `code`,
+  # at `place` (`stopped_by/2`), in the calling process's locale; nil where the reader's
+  # action is the same as everyone's, which the cause, or its stored fix, says. `names`
+  # has the work item's `target`, nil for none, the names of the `organisation`, the
+  # `workspace` and the run's `stage`, and the run's number as `run`, "#19". A code whose
+  # cause names the target has no action for a work item with no target, whose cause is a
+  # run with no result.
+  #
+  #   * Whoever may change the organisation's connections checks its connection to the
+  #     target; anyone else asks an admin of the organisation to.
+  #   * Whoever may save the workspace's harness corrects it, or checks its workflow;
+  #     anyone else asks an admin of the workspace to.
+  #   * Whoever may change the workspace's machines and pools sees the cause of a failure
+  #     on the machine of a pool of the workspace on the run's page; anyone else asks an
+  #     admin of the workspace to.
+  #   * An instance admin sees the cause of a failure on the machine of the pool shared
+  #     with every workspace on the run's page, and changes the largest environment image
+  #     Qory Apiary keeps.
+  @spec end_code_action(String.t(), :instance | :workspace | nil, map, reader) ::
+          String.t() | nil
+  def end_code_action(code, _place, %{target: nil}, _reader) when code in @target_codes, do: nil
+
+  # Whoever may change the connections reads the fix that the work item stores for
+  # everyone.
+  def end_code_action("push_refused", place, n, %{connection_write: true}),
+    do: end_code_words("push_refused", place, n).fix
+
+  def end_code_action("push_refused", _place, n, _reader),
+    do:
+      gettext(
+        "Ask an admin of %{organisation} to check that the connection for %{target} may change it.",
+        organisation: n.organisation,
+        target: n.target
+      )
+
+  def end_code_action("target_fetch_failed", _place, n, %{connection_write: true}),
+    do:
+      gettext(
+        "Check that the connection for %{target} still reaches it.",
+        target: n.target
+      )
+
+  def end_code_action("target_fetch_failed", _place, n, _reader),
+    do:
+      gettext(
+        "Ask an admin of %{organisation} to check that the connection for %{target} still reaches it.",
+        organisation: n.organisation,
+        target: n.target
+      )
+
+  def end_code_action(code, :instance, n, %{instance_admin: true}) when code in @pooled_codes,
+    do: sees_cause(n)
+
+  def end_code_action("machine_setup_invalid", :workspace, n, %{node_edit: true}),
+    do: sees_cause(n)
+
+  def end_code_action("machine_setup_invalid", :workspace, n, _reader),
+    do:
+      gettext("Ask an admin of %{workspace} to see the cause on the page of run %{run}.",
+        workspace: n.workspace,
+        run: n.run
+      )
+
+  def end_code_action(code, :workspace, n, %{node_edit: true}) when code in @pooled_codes,
+    do: gettext("If it fails again, see the cause on the page of run %{run}.", run: n.run)
+
+  def end_code_action(code, :workspace, n, _reader) when code in @pooled_codes,
+    do:
+      gettext(
+        "If it fails again, ask an admin of %{workspace} to see the cause on the page of run %{run}.",
+        workspace: n.workspace,
+        run: n.run
+      )
+
+  def end_code_action("harness_invalid", :workspace, n, %{harness_save: true}),
+    do: correct_harness(n.target)
+
+  def end_code_action("harness_invalid", :workspace, n, _reader),
+    do: gettext("Ask an admin of %{workspace} to correct the harness.", workspace: n.workspace)
+
+  def end_code_action("history_rewritten", _place, _n, %{harness_save: true}),
+    do:
+      gettext(
+        "If it happens again, check that the harness's workflow does not change the work that the run started from."
+      )
+
+  def end_code_action("history_rewritten", _place, n, _reader),
+    do:
+      gettext(
+        "If it happens again, ask an admin of %{workspace} to check the harness's workflow.",
+        workspace: n.workspace
+      )
+
+  def end_code_action("prebuilt_image_too_large", _place, _n, %{instance_admin: true}),
+    do:
+      gettext(
+        "Make the image smaller, or raise Largest environment image in Instance settings › Configuration."
+      )
+
+  def end_code_action(_code, _place, _n, _reader), do: nil
+
+  defp sees_cause(n), do: gettext("See the cause on the page of run %{run}.", run: n.run)
+
+  # The admin's fix of the workspace's harness. A software workspace's words name the
+  # target's harness file, so with no target the line has the default domain's words.
+  defp correct_harness(nil),
+    do:
+      Gettext.with_locale(ApiaryWeb.Gettext, "en", fn ->
+        gettext("Correct the harness on the set-up step Harness.")
+      end)
+
+  defp correct_harness(target),
+    do: gettext("Correct the harness on the set-up step Harness.", target: target)
 
   ## The causes
 
@@ -656,7 +924,7 @@ defmodule Apiary.Stages.StopCause do
           in_default_locale(fn ->
             capitalised(
               gettext(
-                "%{stage} stopped before sending its work: the output %{name} is missing or does not match its type. Run %{stage} again.",
+                "%{stage} stopped before sending its work: the output %{name} is missing or does not match its type.",
                 stage: stage_name(run, work_item),
                 name: name
               )
@@ -845,19 +1113,14 @@ defmodule Apiary.Stages.StopCause do
       {gettext(
          "%{target} has changes to this work item that Qory Apiary has no record of, so the run's work was not sent.",
          target: facts.target
-       ), nil,
-       gettext("Undo those changes in %{target}, then run %{stage} again.",
-         target: facts.target,
-         stage: facts.stage
-       )}
+       ), nil, gettext("Undo those changes in %{target}.", target: facts.target)}
 
   defp end_code_parts("push_refused", _place, facts),
     do:
       {gettext("%{target} did not allow the run's work.", target: facts.target), nil,
        gettext(
-         "Check that the connection for %{target} may change it, for example that no rule in %{target} blocks the change, then run %{stage} again.",
-         target: facts.target,
-         stage: facts.stage
+         "Check that the connection for %{target} may change it, for example that no rule in %{target} blocks the change.",
+         target: facts.target
        )}
 
   # Every place that shows this cause also shows Run another round or Run Explore again,
@@ -969,7 +1232,7 @@ defmodule Apiary.Stages.StopCause do
          in_default_locale(fn ->
            capitalised(
              gettext(
-               "%{stage} stopped after session %{n}: Qory Apiary refused or did not answer the request to start session %{next}. Run %{stage} again.",
+               "%{stage} stopped after session %{n}: Qory Apiary refused or did not answer the request to start session %{next}.",
                stage: stage_name(run, work_item),
                n: n,
                next: n + 1
@@ -982,7 +1245,7 @@ defmodule Apiary.Stages.StopCause do
          in_default_locale(fn ->
            capitalised(
              gettext(
-               "%{stage} stopped after the session %{session}: Qory Apiary refused or did not answer the request to start the next session. Run %{stage} again.",
+               "%{stage} stopped after the session %{session}: Qory Apiary refused or did not answer the request to start the next session.",
                stage: stage_name(run, work_item),
                session: session
              )
@@ -1028,7 +1291,7 @@ defmodule Apiary.Stages.StopCause do
        in_default_locale(fn ->
          capitalised(
            gettext(
-             "%{stage} stopped: a call from qory to Qory Apiary failed. Run %{stage} again.",
+             "%{stage} stopped: a call from qory to Qory Apiary failed.",
              stage: stage_name(run, work_item)
            )
          )
@@ -1276,6 +1539,20 @@ defmodule Apiary.Stages.StopCause do
 
   defp lines(%DispatchRun{end_cause: :secrets_not_allowed}, n, ctx), do: secrets(n, ctx)
 
+  # An Explore run of a work item with no target ended for a destination whose path the
+  # templates refuse (`Apiary.Runs.RunCredentials.form_destinations/1`), as that
+  # destination is now; without one now, the run ended without a result.
+  defp lines(
+         %DispatchRun{end_cause: :target_access_gone} = run,
+         %{work_item: %WorkItem{target_path: nil}} = n,
+         _ctx
+       ) do
+    case Apiary.Runs.RunCredentials.refused_destination(run) do
+      {path, _adapter} -> path_refused(%{n | target: path}, nil)
+      nil -> {:one, @no_result}
+    end
+  end
+
   defp lines(%DispatchRun{end_cause: :target_access_gone} = run, n, _ctx) do
     case reach(run, n) do
       {:path_refused, title} ->
@@ -1429,6 +1706,12 @@ defmodule Apiary.Stages.StopCause do
         {"The stage did not start, because target #{path} has #{words} in its path, which Qory Apiary does not put in an access rule.",
          fix.(words)}
 
+      {:form, form} ->
+        words = refused_form(form)
+
+        {"The stage did not start, because target #{path} has #{words} in its path, which Qory Apiary does not put in an access rule.",
+         fix.(words)}
+
       # The path has no refused part, so the adapter's apply items made a path out of
       # the grammar, which the check of its description refuses at its start.
       nil ->
@@ -1436,6 +1719,12 @@ defmodule Apiary.Stages.StopCause do
          support(n)}
     end
   end
+
+  # The words for a form of a path the access rules do not take
+  # (`Apiary.Integrations.ApplyTemplates.refused_in/1`).
+  defp refused_form(:dot_segment), do: "a . segment"
+  defp refused_form(:edge_slash), do: "a / at the start or end"
+  defp refused_form(:semicolon_segment), do: "a segment that starts with ; or .;"
 
   # A character as a text shows it: in quotes, or a space character by its code point.
   defp shown(<<code::utf8>> = char) do
@@ -1514,7 +1803,7 @@ defmodule Apiary.Stages.StopCause do
     do: variables_over(bytes, n, &too_large/1)
 
   defp variables(run, n) do
-    case variable_rule(n) do
+    case variable_rule(run, n) do
       {:system_invalid, target} ->
         integration =
           case reach(run, n) do
@@ -1587,13 +1876,13 @@ defmodule Apiary.Stages.StopCause do
     do:
       "The stage did not start: its variables take #{div(bytes + 1023, 1024)} KiB, and a stage takes at most #{div(Resolution.max_bytes(), 1024)} KiB."
 
-  # The rule a run variable of the work item's target breaks, with the target row it was
-  # read from, nil for none: a work item without a target, or whose target has no
-  # address, has no run variables to break one. As the claim does, the further paths are
-  # checked first (`Apiary.Targets.further_collections/2`): `:not_a_collection` or
+  # The rule a run variable of the target `run` runs in breaks (`run_target/1`), with the
+  # target row it was read from, nil for none: a run without a target, or whose target has
+  # no address, has no run variables to break one. As the claim does, the further paths
+  # are checked first (`Apiary.Targets.further_collections/2`): `:not_a_collection` or
   # `:itself` where one of them breaks that check.
-  defp variable_rule(%{work_item: %WorkItem{} = work_item} = n) do
-    with %{} = target <- WorkItem.target(work_item) do
+  defp variable_rule(%DispatchRun{} = run, %{work_item: %WorkItem{}} = n) do
+    with %Target{} = target <- run_target(run) do
       found = Repo.one(Target.by_key(n.workspace_struct.id, target))
 
       picked =
@@ -1611,7 +1900,7 @@ defmodule Apiary.Stages.StopCause do
     end
   end
 
-  defp variable_rule(_n), do: nil
+  defp variable_rule(_run, _n), do: nil
 
   defp further_collections(_found, []), do: :ok
 
@@ -2242,6 +2531,29 @@ defmodule Apiary.Stages.StopCause do
   defp shared_access_fix(workflow, other, stage),
     do:
       "Move #{workflow} to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it #{other} access, then run #{stage} again."
+
+  # The work item with the target columns of the target `run` runs in
+  # (`dispatch_runs.target_id`, or the loaded `target`), none for a run with none: each
+  # run of a stage after Explore runs in one target of its work item, which the words
+  # name.
+  defp at_run_target(%WorkItem{} = work_item, %DispatchRun{} = run) do
+    target = run_target(run)
+
+    %{
+      work_item
+      | target_collection_external_ref: target && target.collection_external_ref,
+        target_system: target && target.system,
+        target_path: target && target.path
+    }
+  end
+
+  defp at_run_target(work_item, _run), do: work_item
+
+  # The target `run` runs in (`dispatch_runs.target_id`, or the loaded `target`), nil for
+  # none.
+  defp run_target(%DispatchRun{target: %Target{} = target}), do: target
+  defp run_target(%DispatchRun{target_id: id}) when is_binary(id), do: Repo.get(Target, id)
+  defp run_target(%DispatchRun{}), do: nil
 
   defp names(%WorkItem{} = work_item) do
     workspace = Repo.get!(Workspace, work_item.workspace_id)

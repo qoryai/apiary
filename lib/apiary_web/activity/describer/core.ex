@@ -282,6 +282,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     noun = names[:connection_collection_nouns][details["connection_id"]]
 
     words = [
+      number: Format.number(count),
       collection: SourceComponents.collection(noun),
       collections: SourceComponents.collections(noun)
     ]
@@ -289,16 +290,16 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     case workspace_id do
       id when is_binary(id) ->
         ngettext(
-          "Assigned %{count} %{collection} to a workspace",
-          "Assigned %{count} %{collections} to a workspace",
+          "Assigned %{number} %{collection} to a workspace",
+          "Assigned %{number} %{collections} to a workspace",
           count,
           words
         )
 
       nil ->
         ngettext(
-          "Unassigned %{count} %{collection} from its workspace",
-          "Unassigned %{count} %{collections} from their workspaces",
+          "Unassigned %{number} %{collection} from its workspace",
+          "Unassigned %{number} %{collections} from their workspaces",
           count,
           words
         )
@@ -859,8 +860,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
        do:
          ngettext(
            "Answered 1 question and wrote a comment on a work item",
-           "Answered %{count} questions and wrote a comment on a work item",
-           answered(details)
+           "Answered %{number} questions and wrote a comment on a work item",
+           answered(details),
+           number: Format.number(answered(details))
          )
 
   # Send answers, Ask for a new proposal or Run <stage> again with only the open review
@@ -870,8 +872,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     do:
       ngettext(
         "Sent 1 comment on a work item's proposal",
-        "Sent %{count} comments on a work item's proposal",
-        length(ids)
+        "Sent %{number} comments on a work item's proposal",
+        length(ids),
+        number: Format.number(length(ids))
       )
 
   # The questions answered.
@@ -879,8 +882,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     do:
       ngettext(
         "Answered 1 question on a work item",
-        "Answered %{count} questions on a work item",
-        answered(details)
+        "Answered %{number} questions on a work item",
+        answered(details),
+        number: Format.number(answered(details))
       )
 
   defp said(:"work_item.confirm", %{"changed" => [_ | _]}, _actor),

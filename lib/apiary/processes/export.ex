@@ -29,8 +29,9 @@ defmodule Apiary.Processes.Export do
     * `artifact_types` lists each standard type the workspace shows, by name alone, then
       each custom type's definition. The types no workspace can hide are shown, so they are
       listed: qory refuses a file with a stage output of a type that `artifact_types` does
-      not list. A custom type whose name starts with a digit, such as `3d-model`, is
-      written as it is, and `Apiary.Harnesses.Reader.template/1` refuses the file
+      not list. A custom type whose name starts with a digit, such as `3d-model`, which
+      only a type made before names had to start with a letter has, is written as it is,
+      and `Apiary.Harnesses.Reader.template/1` refuses the file
       (`{:invalid_artifact_type, "3d-model"}`). An entry of a type whose entry in the
       current version's harness record has `audience: agents`
       (`Apiary.Processes.agent_types/1`) ends with `audience: agents`; every other entry

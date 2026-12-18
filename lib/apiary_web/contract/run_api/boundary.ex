@@ -123,10 +123,16 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   ## Stages
 
   # The stage of `work_item` as its run `dispatch_run` reads it, in the run's process
-  # version.
+  # version and its target (`Apiary.Runs.Target.dispatched/1`).
   @spec status(WorkItem.t(), DispatchRun.t()) :: map | nil
   def status(work_item, dispatch_run),
-    do: Apiary.Stages.status(work_item, nil, dispatch_run.process_version_id)
+    do:
+      Apiary.Stages.status(
+        work_item,
+        nil,
+        dispatch_run.process_version_id,
+        Apiary.Runs.Target.dispatched(dispatch_run.id)
+      )
 
   # counted_verdict/1 is the work item's newest verdict that counts, with its files
   # (`Apiary.Stages.counted_verdict_version/1`).
@@ -149,9 +155,16 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   def criteria_locked?(document, stage_id),
     do: Apiary.Stages.NoteCriteria.locked?(document, stage_id)
 
+  # The inputs of `work_item` as its run `dispatch_run` reads them, as `status/2` reads
+  # the stage.
   @spec inputs(WorkItem.t(), DispatchRun.t()) :: [map]
   def inputs(work_item, dispatch_run),
-    do: Apiary.Stages.inputs(work_item, dispatch_run.process_version_id)
+    do:
+      Apiary.Stages.inputs(
+        work_item,
+        dispatch_run.process_version_id,
+        Apiary.Runs.Target.dispatched(dispatch_run.id)
+      )
 
   @spec artifact_index(WorkItem.t()) :: [map]
   def artifact_index(work_item), do: Apiary.Stages.artifact_index(work_item)

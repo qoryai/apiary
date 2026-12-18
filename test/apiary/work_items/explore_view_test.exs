@@ -379,6 +379,11 @@ defmodule Apiary.WorkItems.ExploreViewTest do
       assert target == ctx.work_item.target_path
       assert by.workspace == ctx.scope.workspace.name
 
+      # A work item whose targets are its target rows has empty target columns: the target
+      # is the one the run runs in.
+      assert %{run: %{stopped_by: %{target: ^target}}} =
+               WorkItems.explore(ctx.scope, target_in_rows!(ctx.work_item))
+
       run
       |> Ecto.Changeset.change(state: "lost", exit_state: "lost", exit_reason: "session_lost")
       |> Repo.update!()
@@ -395,7 +400,7 @@ defmodule Apiary.WorkItems.ExploreViewTest do
       )
       |> Repo.update!()
 
-      assert %{run: %{stopped_by: %{cause: {:end_code, "forge_unreachable", nil}}}} =
+      assert %{run: %{stopped_by: %{cause: {:end_code, "forge_unreachable", :workspace}}}} =
                WorkItems.explore(ctx.scope, ctx.work_item)
 
       run
@@ -488,6 +493,11 @@ defmodule Apiary.WorkItems.ExploreViewTest do
 
       assert %{run: %{workflow_gap: gap}} = WorkItems.explore(ctx.scope, ctx.work_item)
       assert gap == %{workflow: "explore-a-ticket", source: {:target, "acme/shop"}}
+
+      # A work item whose targets are its target rows has empty target columns: the harness
+      # file is the one of the target the run runs in.
+      assert %{run: %{workflow_gap: ^gap}} =
+               WorkItems.explore(ctx.scope, target_in_rows!(ctx.work_item))
 
       # Any other reason: no gap.
       Repo.update_all(from(r in Apiary.Runs.Run, where: r.dispatch_run_id == ^dispatch_run.id),

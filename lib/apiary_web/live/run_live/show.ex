@@ -274,6 +274,13 @@ defmodule ApiaryWeb.RunLive.Show do
                   class={["q-run-why-t", is_nil(@ending.seq) && "q-run-why-whole"]}
                   title={@ending.seq && @ending.text}
                 ><.rich text={@ending[:rich] || @ending.text} /></span>
+                <span
+                  :if={@ending[:action]}
+                  id="run-why-action"
+                  class="q-run-why-t q-run-why-whole"
+                >
+                  {@ending.action}
+                </span>
                 <.link
                   :if={@ending.seq}
                   id="run-why-jump"
@@ -469,6 +476,9 @@ defmodule ApiaryWeb.RunLive.Show do
                 cancelling={cancelling?(@run)}
                 wall={is_binary(@run.wall)}
                 workflows={@session_workflows}
+                run_path={
+                  ~p"/#{@current_scope.organisation}/#{@current_scope.workspace}/runs/#{@run}"
+                }
               />
             <% @run.state == "pending" and @index.items == [] -> %>
               <.limits
@@ -736,6 +746,7 @@ defmodule ApiaryWeb.RunLive.Show do
         run_started_at={run_started_at(@run, @overview)}
         run_exited_at={run_exited_at(@run, @overview)}
         run_refused={Run.refused?(@run)}
+        run_path={~p"/#{@current_scope.organisation}/#{@current_scope.workspace}/runs/#{@run}"}
       >
         <:session :let={session}>
           <.limits
@@ -2719,6 +2730,9 @@ defmodule ApiaryWeb.RunLive.Show do
   # its header has its state and why it ended. A run that ended in another state ends with
   # the image it did not save, as one that completed whose report failed its check, or a
   # prebuild from before cancelled before its image arrived. A step's ending has no `seq`.
+  # A run that ended badly has the reader's action for its end code after it. A run whose
+  # agent ended it with the verdict `escalate` (`Run.escalated_end?/1`) has no item that
+  # ended it: its header says why.
   defp assign_ending(socket, state, run, index) do
     preparation = socket.assigns.preparation
     scope = socket.assigns.current_scope
@@ -2729,11 +2743,11 @@ defmodule ApiaryWeb.RunLive.Show do
           step_ending(
             Preparation.stop_line(preparation) || PreparationComponents.built_line(preparation)
           ) ||
-            item_ending(scope, run, index, preparation) ||
+            (not Run.escalated_end?(run) and item_ending(scope, run, index, preparation)) ||
             step_ending(Preparation.push_line(preparation)) ||
             unsaved_ending(run, preparation)
 
-        assign(socket, ending: ending)
+        assign(socket, ending: with_action(ending, preparation[:action]))
 
       rich = paused_line(scope, run, &PauseWords.continues/2) ->
         assign(socket, ending: %{seq: nil, text: plain_text(rich), rich: rich})
@@ -2775,6 +2789,12 @@ defmodule ApiaryWeb.RunLive.Show do
 
   defp step_ending(nil), do: nil
   defp step_ending(line), do: %{seq: nil, text: line}
+
+  # The reader's action for the run's end code (`Apiary.Runs.Preparation`) after how it
+  # ended, whole; alone where nothing else says how it ended.
+  defp with_action(ending, nil), do: ending
+  defp with_action(nil, action), do: %{seq: nil, text: nil, action: action}
+  defp with_action(ending, action), do: Map.put(ending, :action, action)
 
   # Why a queued run waits, in the header, where a person fixes it: no pool offers a
   # machine that fits its type (`ApiaryWeb.PreparationComponents.waiting_words/2`); and,

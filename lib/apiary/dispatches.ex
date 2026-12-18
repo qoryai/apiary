@@ -259,8 +259,8 @@ defmodule Apiary.Dispatches do
   alias Apiary.Harnesses.{RunHarness, WalkJob}
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
-  alias Apiary.Runs.ProviderCredential
-  alias Apiary.WorkItems.{WorkItem, WorkItemProcess}
+  alias Apiary.Runs.{ProviderCredential, Target}
+  alias Apiary.WorkItems.{WorkItem, WorkItemProcess, WorkItemTarget}
 
   # The step every run of a take in is queued for: the contract's `workflow`.
   @step "workflow"
@@ -348,8 +348,10 @@ defmodule Apiary.Dispatches do
   # a run of a process other than the taken-in one, and `list_entry_id`, the process's
   # id, for a run of a process that starts besides at take in, which has no
   # `stage_entry`, with
-  # `named_change_request_id` where a member named a change request for it). Every run of
-  # the stage runner is for the step `step/0`.
+  # `named_change_request_id` where a member named a change request for it, and
+  # `target_id`, the target it runs in, where the stage runner gives one: else the work
+  # item's first target, `insert_run/8`). Every run of the stage runner is for the step
+  # `step/0`.
   @doc false
   @spec queue_stage(Ecto.UUID.t(), pos_integer, map) ::
           {:ok, DispatchRun.t()} | {:error, Ecto.Changeset.t()}
@@ -387,7 +389,7 @@ defmodule Apiary.Dispatches do
       )
 
     work_item = lock_work_item!(run.work_item_id)
-    {:ok, walk} = WalkJob.queue_again(run, harness_place(work_item))
+    {:ok, walk} = WalkJob.queue_again(run, harness_place(work_item, run))
     if walk.state == :failed, do: Queued.ended([run.id], now())
     broadcast([run.workspace_id])
   end
@@ -494,7 +496,8 @@ defmodule Apiary.Dispatches do
   end
 
   # The work item `id` locked `FOR UPDATE`, as the transaction reads it: its id, its
-  # organisation, the workspace it is in now and its target (`WorkItem.target/1`).
+  # organisation, the workspace it is in now and its target columns (`WorkItem.target/1`),
+  # read for a work item with no target rows (`WorkItemTarget.run_targets/1`).
   defp lock_work_item!(id) do
     Repo.one!(
       from w in WorkItem,
@@ -520,7 +523,8 @@ defmodule Apiary.Dispatches do
   # `stage` is the run's place in the work item's process, empty for a run the stage
   # runner did not start. The run is queued on the machine type of its place, or on the
   # default type, with that type's spec (`machine_type/1`); a run requeued for its image
-  # keeps the type and spec of the run before it.
+  # keeps the type and spec of the run before it. It runs in the target `stage` gives,
+  # else in the work item's first target (`WorkItemTarget.run_targets/1`).
   # A continuation (`requeue_for_pause/3`) passes `continues`, the paused run: the new
   # run's `continues_id` is set to it, its `queued_at` and its `named_change_request_id`
   # to the paused run's; and
@@ -541,6 +545,8 @@ defmodule Apiary.Dispatches do
       %DispatchRun{
         organisation_id: organisation_id,
         workspace_id: workspace_id,
+        target_id:
+          Map.get_lazy(stage, :target_id, fn -> hd(WorkItemTarget.run_targets(work_item)) end),
         image_requeue: image_requeue,
         continues_id: continues && continues.id,
         named_change_request_id: continues && continues.named_change_request_id,
@@ -561,7 +567,7 @@ defmodule Apiary.Dispatches do
       |> Repo.insert()
 
     with {:ok, run} <- result,
-         {:ok, walk} <- WalkJob.queue(run, harness_place(work_item)) do
+         {:ok, walk} <- WalkJob.queue(run, harness_place(work_item, run)) do
       # A continuation's record is written at its own queue time, though the run keeps the
       # paused run's `queued_at` for its place in the queue: its page and the lists show
       # when it was made.
@@ -699,15 +705,15 @@ defmodule Apiary.Dispatches do
   defp with_workflow(%DispatchRun{} = run),
     do: %{run | explore: Apiary.Stages.explore_at_queue(@step, run.stage_id, run.workflow, nil)}
 
-  # What the run's harness walk is for: `:test` for a test work item, `test` set and no
+  # What the harness walk of `run` is for: `:test` for a test work item, `test` set and no
   # connection, as the database holds them together (`work_items_test_check`), which gets
-  # the built-in harness (`Apiary.Harnesses.Builtin`); else the work item's target.
-  defp harness_place(%{test: true, connection_id: nil}), do: :test
-  defp harness_place(work_item), do: WorkItem.target(work_item)
+  # the built-in harness (`Apiary.Harnesses.Builtin`); else the target the run runs in.
+  defp harness_place(%{test: true, connection_id: nil}, _run), do: :test
+  defp harness_place(_work_item, %DispatchRun{id: id}), do: Target.dispatched(id)
 
   # end_held/5 ends the waiting runs of the work items `work_item_ids`, which the caller
   # holds `FOR UPDATE` (`Apiary.Environments.hold_build/4`), in the workspace
-  # `workspace_id`, of work items with `target`, on the CPU architecture `arch` of the
+  # `workspace_id`, in `target`, on the CPU architecture `arch` of the
   # build that failed (`Apiary.Dispatches.DispatchRun.arch/2`, with the default machine
   # type read now), `build_failed`, with the outcome `error`, with any stale
   # dispatch of them (`run_ended`), inside the caller's transaction
@@ -740,12 +746,11 @@ defmodule Apiary.Dispatches do
       Repo.update_all(
         from(r in DispatchRun,
           as: :run,
-          join: w in WorkItem,
-          as: :work_item,
-          on: w.id == r.work_item_id,
+          join: t in Target,
+          on: t.id == r.target_id,
           where: r.work_item_id in ^work_item_ids and r.workspace_id == ^workspace_id,
           where: fragment("? = 'waiting'", r.state),
-          where: w.target_system == ^system and w.target_path == ^path,
+          where: t.system == ^system and t.path == ^path,
           where:
             fragment(
               "coalesce(?->>'arch', ?) IS NOT DISTINCT FROM ?",
@@ -827,7 +832,7 @@ defmodule Apiary.Dispatches do
   # attempt and its `of` one more each and `image_requeue` set, so the take in loses no
   # attempt. Only while `dispatch_run` is not such a run itself, its work item is in
   # Explore, in the run's workspace, at the run's take in, and every run of the take in
-  # in the run's process row (`same_row/1`) ended, `dispatch_run` the last; else
+  # in the run's process row (`same_row/1`) and target ended, `dispatch_run` the last; else
   # `{:error, :not_requeued}`. The next run takes the take in's next attempt.
   @doc false
   @spec requeue_for_image(DispatchRun.t()) ::
@@ -840,7 +845,8 @@ defmodule Apiary.Dispatches do
           take_in: take_in,
           attempt: attempt,
           of: of,
-          work_item_process_id: row
+          work_item_process_id: row,
+          target_id: target_id
         } = dispatch_run
       )
       when is_binary(id) and is_integer(take_in) do
@@ -870,6 +876,7 @@ defmodule Apiary.Dispatches do
         from r in DispatchRun,
           where: r.work_item_id == ^id and r.take_in == ^take_in,
           where: ^same_row(row),
+          where: ^same_target(target_id),
           select: {r.state, r.attempt}
       )
 
@@ -910,7 +917,8 @@ defmodule Apiary.Dispatches do
           take_in: take_in,
           attempt: attempt,
           of: of,
-          work_item_process_id: row
+          work_item_process_id: row,
+          target_id: target_id
         } = dispatch_run,
         paused_until,
         report_wait_until
@@ -947,6 +955,7 @@ defmodule Apiary.Dispatches do
         from r in DispatchRun,
           where: r.work_item_id == ^id and r.take_in == ^take_in,
           where: ^same_row(row),
+          where: ^same_target(target_id),
           select: {r.state, r.attempt}
       )
 
@@ -1006,6 +1015,15 @@ defmodule Apiary.Dispatches do
         fragment("? IS NOT DISTINCT FROM ?", r.work_item_process_id, type(^row, :binary_id))
       )
 
+  # The runs in the target `target_id`, those with no target for nil: each target of a
+  # stage runs apart (`DispatchRun`).
+  defp same_target(target_id),
+    do:
+      dynamic(
+        [r],
+        fragment("? IS NOT DISTINCT FROM ?", r.target_id, type(^target_id, :binary_id))
+      )
+
   # The next attempt of the take in `take_in` of the work item `id`, over every row.
   defp next_attempt(id, take_in) do
     Repo.one(
@@ -1057,7 +1075,8 @@ defmodule Apiary.Dispatches do
       :work_item_process_id,
       :machine_type,
       :machine_spec,
-      :machine_type_was_default
+      :machine_type_was_default,
+      :target_id
     ])
   end
 
@@ -1605,7 +1624,8 @@ defmodule Apiary.Dispatches do
   defp staged(%DispatchRun{id: id}),
     do: if(Apiary.Stages.on?(), do: [{:stage_run, id}], else: [])
 
-  # What the run is for: its work item, with the image kept for its target and the CPU
+  # What the run is for: its work item, with the image kept for the target the run runs
+  # in (`Apiary.Runs.Target.dispatched/1`), given to the claim as the work item's, and the CPU
   # architecture of its machine, read once with the default type `default`
   # (`Apiary.Dispatches.DispatchRun.arch/2`), or, for the run that builds that image, the
   # collection whose environment it builds, with that architecture
@@ -1618,8 +1638,10 @@ defmodule Apiary.Dispatches do
     with {:ok, work_item} <- work_item_of(run) do
       work_item = Apiary.Stages.at_row(work_item)
       arch = DispatchRun.arch(run, default)
+      target = Target.dispatched(run.id)
+      at_target = %{work_item | target_system: target[:system], target_path: target[:path]}
 
-      case Environments.claim_image(arch, work_item, not holds_record) do
+      case Environments.claim_image(arch, at_target, not holds_record) do
         {:ok, image} ->
           {:ok, %{work_item: work_item, image: image}}
 

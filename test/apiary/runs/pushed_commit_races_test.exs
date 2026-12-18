@@ -57,6 +57,7 @@ defmodule Apiary.Runs.PushedCommitRacesTest do
         workspace_id: scope.workspace.id,
         work_item_id: work_item.id,
         run_id: Ecto.UUID.generate(),
+        target_id: hd(Apiary.WorkItems.WorkItemTarget.run_targets(work_item)),
         step: "build",
         take_in: 1,
         attempt: 1,

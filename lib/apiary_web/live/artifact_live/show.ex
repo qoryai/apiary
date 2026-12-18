@@ -293,7 +293,9 @@ defmodule ApiaryWeb.ArtifactLive.Show do
             {gettext("Video")}
           </span>
           <span :if={@entry.kind == :pictures} class="text-[12.5px]/5 text-muted">
-            {ngettext("%{count} picture", "%{count} pictures", @pictures)}
+            {ngettext("%{number} picture", "%{number} pictures", @pictures,
+              number: Format.number(@pictures)
+            )}
           </span>
         </span>
       </.link>

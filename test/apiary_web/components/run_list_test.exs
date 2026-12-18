@@ -54,7 +54,7 @@ defmodule ApiaryWeb.RunListTest do
         started_sequence: round(started),
         exited_sequence: round(started + took),
         duration_ms: round(took * 1000),
-        output: %{lines: [], truncated: false, lines_cut: false}
+        output: %{lines: [], truncated: false}
       },
       changes
     )
@@ -721,6 +721,20 @@ defmodule ApiaryWeb.RunListTest do
 
       assert {"Model", "model-small-1"} in facts(html, "prepare-machine-session-agent")
       assert {"Model", "model-large-1"} in facts(html, "prepare-machine-session-2-agent")
+    end
+
+    test "an app start between the sessions is Start the app, in the first's Prepare the session" do
+      # The app starts from 200 s to 201 s, after the first session's exit and before the
+      # second join.
+      steps = two_sessions().steps ++ [step(3, "app", "app start/first", 200, 1)]
+      html = list(two_sessions(%{steps: steps}))
+
+      assert child_names(html, "prepare-machine-session-prepare") == [
+               "Start the agent",
+               "Start the app"
+             ]
+
+      assert child_names(html, "prepare-machine-session-2-prepare") == ["Start the agent"]
     end
 
     test "a wall that fails after the next join, before its session starts, is that session's" do
@@ -1444,9 +1458,12 @@ defmodule ApiaryWeb.RunListTest do
              "Waiting for a machine: build-pool runs 3 of its 3 machines."},
             {{:busy, "build-pool", 1, 1},
              "Waiting for a machine: build-pool runs 1 of its 1 machine."},
+            {{:busy, "build-pool", 1_200, 1_234},
+             "Waiting for a machine: build-pool runs 1,200 of its 1,234 machines."},
             {{:busy, :instance}, "Waiting for a machine: Qory Pool runs all of its machines."},
             {{:behind, 2}, "Waiting for a machine: 2 runs were queued before this one."},
             {{:behind, 1}, "Waiting for a machine: 1 run was queued before this one."},
+            {{:behind, 1_234}, "Waiting for a machine: 1,234 runs were queued before this one."},
             {{:pool, "Qory Pool"}, "Waiting for Qory Pool to run it."}
           ],
           do: assert(why(reason) == words, inspect(reason))

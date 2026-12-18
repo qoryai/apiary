@@ -26,7 +26,7 @@ defmodule ApiaryWeb.RunDiagnosticsController do
   def show(conn, %{"run_id" => run_id}) do
     with %{user: %{}, organisation: %{}, workspace: %{}} = scope <-
            conn.assigns[:current_scope] || :error,
-         {:ok, run} <- Record.fetch_run(scope, run_id),
+         {:ok, run} <- Record.fetch_run(scope, run_id, escalate_point: false),
          true <- Access.can?(scope, :"run.read", run) || :error,
          true <- Access.can?(scope, :"run.read_log", run) || :error,
          :numbered <- ApiaryWeb.RunAddress.numbered(conn, run_id, run) do

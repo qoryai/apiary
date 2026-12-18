@@ -117,14 +117,9 @@ defmodule Apiary.Dispatches.WireTest do
     "time" => "2026-10-15T12:02:00Z",
     "reason" => "The job could not start."
   }
-  # The vendored contracts are at two integrations commits. The explore contract is at
-  # 4ad23d9c, which gives a run of the step workflow a subject, in place of the work
-  # item, and a trigger. The provisioner, run, integration and diagnostics contracts are
-  # at @integrations_ref, and so is the run contract's documents.schema.json in
-  # lib/apiary/stacks/, which the harness save reads.
-  # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at f00e38ad
-  # require `destinations`, which the claim does not write; copy the explore contract at
-  # the run contract's commit when the claim writes the destinations of a run.
+  # The vendored contracts are at one integrations commit, @integrations_ref: the
+  # provisioner, run, explore, integration and diagnostics contracts, and the run
+  # contract's documents.schema.json in lib/apiary/stacks/, which the harness save reads.
   # At f00e38ad:
   # - The provisioner, run and integration contracts are open: a reader ignores a member
   #   that a schema does not define unless must_understand lists it. The fixtures with
@@ -143,7 +138,7 @@ defmodule Apiary.Dispatches.WireTest do
   #   whose tiers are light, balanced and thinking.
   # - A workflow of a stack that a harness section defines has before_session, judges,
   #   review_group, runs_locked_checks, plan and tier; time_limit is not one of its
-  #   members. A finding may have the severity needs-approval.
+  #   members.
   # - The run contract has the findings calls, the next-session request, its answer with
   #   model_provider_credential_name and a later session's runtime, and its refusals. A
   #   run's outcome has its end codes, next_session_failed and outputs_invalid among them.
@@ -258,15 +253,28 @@ defmodule Apiary.Dispatches.WireTest do
   # - shared_run is set for a run with access write at a stage.
   # At 850c9b80 (#133):
   # - Two workflows of the run's harness may have the same name.
-  # At @integrations_ref (#134 to #136):
+  # At 1792b009 (#134 to #136):
   # - A run's end has outputs, the outputs that failed qory's check, only with the reason
   #   outputs_invalid.
-  @integrations_ref "1792b009d2114f384180e21ed766e0795b252ac4"
+  # - The explore inputs require `destinations`, 1 to 250 places of the run's workspace,
+  #   and are open, as the run contract is: the fixtures with a member that the schema
+  #   does not define are under `closed/`. A member's name follows the character rule of
+  #   the integration contract's prose line.
+  # At b68cda3d (#137), for the diagnostics contract only:
+  # - The run diagnostics may have run.qory_version and run.forager_version, the
+  #   versions of qory and Forager the run reported, each a string or null.
+  # At a711e77e (#138), for the run contract only:
+  # - A finding's severity is blocking or non-blocking. A findings post that raises a
+  #   finding with the severity needs-approval is refused.
+  # At 1c7685f (#139), for the diagnostics contract only:
+  # - A step's output in the run diagnostics has no bound of its own: Qory Apiary cuts it,
+  #   keeping its last part, only to fit the document.
+  @integrations_ref "1c7685fb295c111e7037bdd8f6938e6df1df4f0f"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
           {"run/v1", @integrations_ref},
-          {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
+          {"explore/v1", @integrations_ref},
           {"diagnostics/v1", @integrations_ref},
           {"integration/v1", @integrations_ref}
         ] do
@@ -302,11 +310,11 @@ defmodule Apiary.Dispatches.WireTest do
       "next-session-answer" => 11,
       "next-session-refusal" => 9,
       "outcome" => 30,
-      "findings" => 6,
-      "findings-post" => 13,
+      "findings" => 5,
+      "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 342,
+      "invalid" => 343,
       "closed" => 54,
       "check" => 16
     }

@@ -18,8 +18,7 @@
       "kind": "person"
     },
     "filed_at": "2026-10-17T09:12:00Z",
-    "collection": "Example service",
-    "collection_ref": "EXS"
+    "collection": "Example service"
   },
   "instruction": {
     "text": "Look at the date parser first.",
@@ -47,6 +46,19 @@
     }
   ],
   "comments_omitted": 0,
+  "destinations": [
+    {
+      "id": "tg_0123456789abcdef",
+      "target": {
+        "collection": "R_2001",
+        "note": "x",
+        "address": {
+          "system": "code.example.com",
+          "path": "example/service"
+        }
+      }
+    }
+  ],
   "target": {
     "collection": "R_2001",
     "address": {

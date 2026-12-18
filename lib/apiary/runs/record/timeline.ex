@@ -912,6 +912,31 @@ defmodule Apiary.Runs.Record.Timeline do
   defp settled(%{kind: :run_exited, state: "paused"} = item, %{state: "completed"}),
     do: Map.merge(item, %{state: "completed", reason: nil})
 
+  # The end of a run whose exit the fold refused for its `must_understand` reads as the run
+  # ended, failed with `batch_refused`, with nothing the exit said (`Apiary.Runs.Fold`). A
+  # gateway's exit that says so itself keeps what it said.
+  defp settled(%{kind: :run_exited, state: "failed", reason: "batch_refused"} = item, _run),
+    do: item
+
+  defp settled(%{kind: :run_exited} = item, %{exit_reason: "batch_refused"}) do
+    Map.merge(item, %{
+      state: "failed",
+      reason: "batch_refused",
+      exit_code: nil,
+      signal: nil,
+      duration_ms: nil
+    })
+  end
+
+  # The end of a run that completed and ended failed, as its agent ended it with the
+  # verdict `escalate` (`Apiary.Runs.Run.escalated_end?/1`), reads as a failed run's end, with
+  # the first point of that verdict where the run has it loaded (`Apiary.Runs.Record`).
+  defp settled(%{kind: :run_exited, state: "completed"} = item, run) do
+    if Apiary.Runs.Run.escalated_end?(run),
+      do: Map.merge(item, %{state: "failed", escalate_point: Map.get(run, :escalate_point)}),
+      else: item
+  end
+
   defp settled(item, _run), do: item
 
   @doc "The sequences `build/3` needs for these light items: at most #{@max_inner + 2} each."

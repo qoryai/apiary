@@ -404,6 +404,19 @@ defmodule Apiary.WorkspaceSetupTest do
       assert Edition.test_run_passed?(ctx.workspace)
     end
 
+    test "passed: ended by its exit, its run failed only as its agent escalated", ctx do
+      {:ok, item} = WorkItems.take_in_test(ctx.scope, "Hi! Where are you running?")
+
+      end_test!(item, [end_cause: :run_ended], %{
+        state: "failed",
+        exit_state: "completed",
+        exit_code: 0
+      })
+
+      assert %{state: :passed} = WorkspaceSetup.test_run(ctx.workspace, DateTime.utc_now())
+      assert Edition.test_run_passed?(ctx.workspace)
+    end
+
     test "each failure, by its run's end", ctx do
       {:ok, item} = WorkItems.take_in_test(ctx.scope, "Hi! Where are you running?")
       read = fn -> WorkspaceSetup.test_run(ctx.workspace, DateTime.utc_now()).state end

@@ -1,6 +1,6 @@
 defmodule Apiary.WorkItems.TakeInTest do
   # A first take in of a ticket of the Backlog (`Apiary.WorkItems.take_in/3`): the work
-  # item it makes, numbered next in the workspace, with its snapshot of the ticket, its
+  # item it makes, numbered next in the workspace, with its snapshot of the ticket, no
   # target, its owner and its first instruction; its event, its first run, its feed entry,
   # its entry in the trail and what the pages are told; and each refusal, which changes
   # nothing. Then the lookups a page finds one work item by.
@@ -63,8 +63,7 @@ defmodule Apiary.WorkItems.TakeInTest do
       assert work_item.url == ticket.url
       assert work_item.title == ticket.title
       assert work_item.collection_title == collection.title
-      assert work_item.target_system == collection.target_system
-      assert work_item.target_path == collection.target_path
+      assert WorkItem.target(work_item) == nil
       assert work_item.owner_id == scope.user.id
       assert work_item.taken_in_by_id == scope.user.id
       assert %DateTime{} = work_item.taken_in_at
@@ -80,7 +79,7 @@ defmodule Apiary.WorkItems.TakeInTest do
       assert {first.number, second.number} == {1, 2}
     end
 
-    test "takes the ticket's target before its collection's", ctx do
+    test "sets no target, the ticket's or its collection's, as it starts Explore", ctx do
       ticket =
         backlog_ticket_fixture(ctx.scope,
           connection: ctx.connection,
@@ -89,9 +88,7 @@ defmodule Apiary.WorkItems.TakeInTest do
         )
 
       {:ok, work_item} = WorkItems.take_in(ctx.scope, ticket.public_id)
-
-      assert {work_item.target_system, work_item.target_path} ==
-               {"code.example.org", "acme/basket"}
+      assert WorkItem.target(Repo.reload!(work_item)) == nil
     end
 
     test "takes the owner and the first instruction under the string keys a form gives", ctx do
@@ -234,18 +231,15 @@ defmodule Apiary.WorkItems.TakeInTest do
       no_work_item!()
     end
 
-    test "with no target, the ticket's or its collection's", ctx do
+    test "not for a ticket with no target, or one a run's variables refuse", ctx do
       ticket =
         backlog_ticket_fixture(ctx.scope,
           connection: ctx.connection,
           collection: %{target_collection_external_ref: nil, target_system: nil, target_path: nil}
         )
 
-      assert WorkItems.take_in(ctx.scope, ticket.public_id) == {:error, :no_target}
-      no_work_item!()
-    end
+      assert {:ok, %WorkItem{}} = WorkItems.take_in(ctx.scope, ticket.public_id)
 
-    test "with a target a run's variables refuse", ctx do
       for {system, path} <- [
             {"forge.example.com.", "acme/shop"},
             {"forge.example.com", "acme"},
@@ -263,11 +257,11 @@ defmodule Apiary.WorkItems.TakeInTest do
             collection: %{target_system: system, target_path: path}
           )
 
-        assert WorkItems.take_in(ctx.scope, ticket.public_id) == {:error, :target_invalid},
+        assert {:ok, %WorkItem{} = work_item} = WorkItems.take_in(ctx.scope, ticket.public_id),
                inspect({system, path})
-      end
 
-      no_work_item!()
+        assert WorkItem.target(work_item) == nil
+      end
     end
 
     test "for an owner who does not act in the workspace", ctx do
@@ -329,26 +323,15 @@ defmodule Apiary.WorkItems.TakeInTest do
       assert [%DispatchRun{state: :waiting}] = runs(work_item)
     end
 
-    test "keeps the domain's rules for a target there is, and not the software ones", ctx do
+    test "sets no target for a ticket with one", ctx do
       ticket =
         backlog_ticket_fixture(ctx.scope,
           connection: ctx.connection,
-          collection: %{target_system: "ads.example.com", target_path: "accounts/1234/-a"}
+          collection: %{target_system: "ads..example.com", target_path: "accounts/1234"}
         )
 
-      assert {:ok, %WorkItem{target_system: "ads.example.com", target_path: "accounts/1234/-a"}} =
-               WorkItems.take_in(ctx.scope, ticket.public_id)
-
-      for system <- ["ads..example.com", ".example.com", "ads.example.com."] do
-        ticket =
-          backlog_ticket_fixture(ctx.scope,
-            connection: ctx.connection,
-            collection: %{target_system: system, target_path: "accounts/1234"}
-          )
-
-        assert WorkItems.take_in(ctx.scope, ticket.public_id) == {:error, :target_invalid},
-               system
-      end
+      assert {:ok, %WorkItem{} = work_item} = WorkItems.take_in(ctx.scope, ticket.public_id)
+      assert WorkItem.target(work_item) == nil
     end
   end
 

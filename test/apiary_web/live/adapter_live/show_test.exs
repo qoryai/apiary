@@ -1162,6 +1162,27 @@ defmodule ApiaryWeb.AdapterLive.ShowTest do
     assert words(lv, "#collections-view-unassigned") == "Unassigned 0"
   end
 
+  test "assigning a collection whose path is not clean: a flash shows what to pick instead", %{
+    conn: conn,
+    scope: scope,
+    adapter: adapter,
+    key: key
+  } do
+    {_connection, platform} = several(scope, adapter, key, [{"acme/;shop", :target}])
+    {:ok, lv, _html} = live(conn, page(scope, adapter))
+    pick(lv, "acme/;shop")
+    lv |> element("#collections-assign-#{platform.id}") |> render_click()
+
+    flash = words(lv, "#flash-error")
+
+    assert flash =~
+             "Pick a destination whose path has no .. anywhere, no . segment, no //, no backslash, %, space, *, ?, #, { or }, no / at the start or end, and no segment that starts with ; or .;."
+
+    assert flash =~ "The path is: acme/;shop"
+
+    refute has_element?(lv, "#flash-info")
+  end
+
   test "the assign menu lists only the workspaces whose domain the adapter serves", %{
     conn: conn,
     scope: scope,

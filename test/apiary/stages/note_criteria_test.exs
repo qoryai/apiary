@@ -429,6 +429,25 @@ defmodule Apiary.Stages.NoteCriteriaTest do
              ]
     end
 
+    test "a Move back to the escalated stage starts it again: its run reads the note and the ticks",
+         %{scope: scope} do
+      work_item =
+        scope |> taken_in_fixture() |> end_run!(build_run(criteria_document(), @escalate))
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+
+      {:ok, _work_item} =
+        Stages.resolve_escalation(scope, work_item, {:move_back, @build}, "Use the sale price.",
+          expect_stage: @build,
+          criteria: ["ac-3"]
+        )
+
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 0} =
+               reload(work_item)
+
+      assert sent(work_item) == [{:escalation, "Use the sale price.", ["ac-3"]}]
+    end
+
     test "never beyond the take in: after Take in again, the notes of the earlier take in have none",
          %{scope: scope} do
       ticket = backlog_ticket_fixture(scope)

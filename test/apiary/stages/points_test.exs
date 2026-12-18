@@ -44,91 +44,90 @@ defmodule Apiary.Stages.PointsTest do
   end
 
   test "a round limit is one point with the rounds that ran" do
-    assert Points.round_limit(3, 3, [], "Build") == [
+    assert Points.round_limit(3, 3, []) == [
              %{"text" => "The agent used 3 of 3 review rounds.", "action" => "run_again"}
            ]
   end
 
   test "a round limit of one round says round" do
-    assert Points.round_limit(1, 1, [], "Build") == [
+    assert Points.round_limit(1, 1, []) == [
              %{"text" => "The agent used 1 of 1 review round.", "action" => "run_again"}
            ]
+
+    assert [
+             %{
+               "text" =>
+                 "The agent used 1 of 1 review round, and 1 blocking finding is still open."
+             }
+           ] =
+             Points.round_limit(1, 1, [blocking("A.")])
   end
 
   test "past the limit, a round limit's point has the rounds that ran and no limit" do
-    assert Points.round_limit(4, 3, [], "Build") == [
+    assert Points.round_limit(4, 3, []) == [
              %{"text" => "The agent used 4 review rounds.", "action" => "run_again"}
            ]
 
-    assert Points.round_limit(2, 1, [], "Build") == [
+    assert Points.round_limit(2, 1, []) == [
              %{"text" => "The agent used 2 review rounds.", "action" => "run_again"}
            ]
 
     assert [
              %{
-               "text" =>
-                 "The agent used 4 review rounds, and 2 review findings are still open. A. B."
+               "text" => "The agent used 4 review rounds, and 2 blocking findings are still open."
              }
            ] =
-             Points.round_limit(4, 3, ["A.", "B."], "Build")
+             Points.round_limit(4, 3, [blocking("A."), blocking("B.")])
 
-    assert [
-             %{
-               "text" => "The agent used 2 review rounds, and 1 review finding is still open. A.",
-               "fix" => fix
-             }
-           ] =
-             Points.round_limit(2, 1, ["A."], "Build")
-
-    assert fix == "Read the open finding, then pick Accept as it is or Run Build again."
+    assert [%{"text" => "The agent used 2 review rounds, and 1 blocking finding is still open."}] =
+             Points.round_limit(2, 1, [blocking("A.")])
 
     # At the limit the sentence has it.
     assert [
              %{
                "text" =>
-                 "The agent used 3 of 3 review rounds, and 1 review finding is still open. A."
+                 "The agent used 3 of 3 review rounds, and 1 blocking finding is still open."
              }
            ] =
-             Points.round_limit(3, 3, ["A."], "Build")
+             Points.round_limit(3, 3, [blocking("A.")])
   end
 
-  test "a round limit's point has its fix without Accept as it is" do
-    assert [
-             %{
-               "fix" => "Read the 2 open findings, then pick Accept as it is or Run Build again.",
-               "without_accept" => %{
-                 "fix" => "Read the 2 open findings, then pick Run Build again."
-               }
-             }
-           ] = Points.round_limit(3, 3, ["A.", "B."], "Build")
+  test "a round limit's point lists its open blocking findings with their severity, and no fix" do
+    assert [point] = Points.round_limit(3, 3, [blocking("f2: A."), blocking("f3: B.")])
 
-    assert [
-             %{
-               "without_accept" => %{
-                 "fix" => "Read the open finding, then pick Run Build again."
-               }
-             }
-           ] =
-             Points.round_limit(3, 3, ["A."], "Build")
+    assert point == %{
+             "text" =>
+               "The agent used 3 of 3 review rounds, and 2 blocking findings are still open.",
+             "action" => "run_again",
+             "findings" => [
+               %{"severity" => "blocking", "text" => "f2: A."},
+               %{"severity" => "blocking", "text" => "f3: B."}
+             ]
+           }
 
-    assert [point] = Points.round_limit(3, 3, [], "Build")
-    refute Map.has_key?(point, "without_accept")
+    assert [point] = Points.round_limit(3, 3, [])
+    refute Map.has_key?(point, "findings")
   end
 
-  test "a round limit's point has the count of its open findings, and no workflow name" do
-    assert [%{"open_findings" => 2} = point] = Points.round_limit(3, 3, ["A.", "B."], "Build")
-    refute inspect(point) =~ "Start"
-    assert [%{"open_findings" => 1}] = Points.round_limit(3, 3, ["A."], "Build")
-    assert [point] = Points.round_limit(3, 3, [], "Build")
-    refute Map.has_key?(point, "open_findings")
+  test "a round limit's point lists 20 findings and counts them all" do
+    findings = for n <- 1..21, do: blocking("f#{n}: A.")
+
+    assert [%{"text" => text, "findings" => listed}] = Points.round_limit(3, 3, findings)
+    assert text =~ "21 blocking findings"
+    assert length(listed) == 20
   end
 
-  test "start_fix/3 names the entry in place of Accept as it is" do
-    assert Points.start_fix(1, "Acceptance test run", "Build") ==
-             "Read the open finding, then pick Acceptance test run or Run Build again."
+  test "a return limit's findings are one point each, with their severity" do
+    assert Points.findings([blocking("f1: A.")]) == [
+             %{"text" => "f1: A.", "action" => "run_again", "severity" => "blocking"}
+           ]
+  end
 
-    assert Points.start_fix(2, "verify-implementation", "Build") ==
-             "Read the 2 open findings, then pick verify-implementation or Run Build again."
+  defp blocking(text), do: %{severity: "blocking", text: text}
+
+  test "start_fix/1 has the count of open findings and names no button" do
+    assert Points.start_fix(1) == "Read the open finding."
+    assert Points.start_fix(2) == "Read the 2 open findings."
   end
 
   test "a return limit's point is the count alone, with its stage" do

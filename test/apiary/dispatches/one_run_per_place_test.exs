@@ -20,6 +20,7 @@ defmodule Apiary.Dispatches.OneRunPerPlaceTest do
 
   alias Apiary.Dispatches
   alias Apiary.Dispatches.{DispatchRun, WritePlace}
+  alias Apiary.WorkItems.WorkItemTarget
 
   @moduletag needs: :factory
 
@@ -75,6 +76,34 @@ defmodule Apiary.Dispatches.OneRunPerPlaceTest do
       assert {:ok, :none} = walked_claim(ctx.key, Dispatches.now())
       assert %DispatchRun{state: :waiting, end_cause: nil} = run!(waiting)
     end
+  end
+
+  test "runs of one work item in two targets write two places, side by side", ctx do
+    work_item = work_item_fixture(ctx.scope)
+    [first, second] = for _n <- 1..2, do: destination_fixture(ctx.scope)
+
+    {:ok, work_item} =
+      WorkItemTarget.set(work_item, [{first, "The page."}, {second, "The API."}])
+
+    active = queue!(work_item, 1)
+    waiting = queue!(work_item, 2)
+
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^waiting.id),
+        set: [target_id: second.id]
+      )
+
+    assert [%{collection: web} = web_place] = WritePlace.of_run(run!(active))
+    assert [%{collection: api} = api_place] = WritePlace.of_run(run!(waiting))
+    assert {web, api} == {first.collection_external_ref, second.collection_external_ref}
+
+    # The work item's places are both, in the order of its targets.
+    assert WritePlace.work_places(Repo.get!(Apiary.WorkItems.WorkItem, work_item.id)) ==
+             [web_place, api_place]
+
+    active!(ctx, active, :claimed)
+    assert {:ok, %{run: %{id: id}}} = walked_claim(ctx.key, Dispatches.now())
+    assert id == waiting.id
   end
 
   test "a run that reads takes no place and waits for none", ctx do

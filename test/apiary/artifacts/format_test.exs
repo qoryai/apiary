@@ -250,7 +250,7 @@ defmodule Apiary.Artifacts.FormatTest do
 
     test "an over-long question has the schema's message of the allOf around its limit",
          context do
-      # Only the type `mockup` reads the errors inside the `allOf`.
+      # Only the types `mockup` and `verdict` read every error inside an `allOf`.
       assert {:error,
               {:schema,
                %{
@@ -936,6 +936,90 @@ defmodule Apiary.Artifacts.FormatTest do
                check(context, "proposal", "sources.json", twice)
     end
 
+    defp targets(list), do: Jason.encode!(%{"targets" => list})
+    defp target(id \\ dest(1), why \\ "The checkout code."), do: %{"id" => id, "why" => why}
+    defp dest(n), do: "tg_" <> String.pad_leading(Integer.to_string(n), 16, "0")
+
+    test "takes targets.json of 1 to 20 targets", context do
+      assert {:ok, "application/json"} =
+               check(context, "proposal", "targets.json", targets([target()]))
+
+      twenty = for n <- 1..20, do: target(dest(n))
+
+      assert {:ok, "application/json"} =
+               check(context, "proposal", "targets.json", targets(twenty))
+    end
+
+    test "refuses a targets.json with no target or with 21", context do
+      assert {:error,
+              {:schema, %{path: "#/targets", error: "value should have at least 1 items, got 0"}}} =
+               check(context, "proposal", "targets.json", targets([]))
+
+      twenty_one = for n <- 1..21, do: target(dest(n))
+
+      assert {:error,
+              {:schema, %{path: "#/targets", error: "value should have at most 20 items, got 21"}}} =
+               check(context, "proposal", "targets.json", targets(twenty_one))
+    end
+
+    test "refuses a repeated id at the second target, the fix first", context do
+      list = [target(dest(1)), target(dest(2)), target(dest(1), "Another reason.")]
+
+      assert {:error,
+              {:schema,
+               %{
+                 path: "#/targets/2/id",
+                 error:
+                   "give target 3 an id that no earlier target has: tg_0000000000000001 is taken"
+               }}} = check(context, "proposal", "targets.json", targets(list))
+    end
+
+    test "takes a why of 1 to 500 characters on one line, plain text", context do
+      for why <- ["a", String.duplicate("é", 500)] do
+        assert {:ok, "application/json"} =
+                 check(context, "proposal", "targets.json", targets([target(dest(1), why)])),
+               why
+      end
+
+      for why <- ["", String.duplicate("a", 501), "a\nb", "a\u202eb", "a\u0000b"] do
+        assert {:error, {:schema, %{path: "#/targets/0/why"}}} =
+                 check(context, "proposal", "targets.json", targets([target(dest(1), why)])),
+               inspect(why)
+      end
+    end
+
+    test "refuses an unknown member, a missing member and a bad id in targets.json", context do
+      for document <- [
+            ~s({"targets": [{"id": "tg_0000000000000001", "why": "w", "extra": 1}]}),
+            ~s({"targets": [{"id": "tg_0000000000000001", "why": "w"}], "more": []}),
+            ~s({"targets": [{"id": "tg_0000000000000001"}]}),
+            ~s({"targets": [{"why": "w"}]}),
+            targets([target("", "w")]),
+            targets([target("dest-1", "w")]),
+            targets([target("tg_000000000000001", "w")]),
+            targets([target("tg_00000000000000001", "w")]),
+            targets([target("tg_000000000000000i", "w")]),
+            targets([target("TG_0000000000000001", "w")]),
+            targets([target(1, "w")]),
+            ~s({"sources": []}),
+            ~s([])
+          ] do
+        assert {:error, {:schema, %{path: "#" <> _, error: _}}} =
+                 check(context, "proposal", "targets.json", document),
+               document
+      end
+
+      assert {:error, :format} = check(context, "proposal", "targets.json", "{")
+
+      assert {:error, {:schema, %{path: "#", error: "the object has the key targets twice"}}} =
+               check(context, "proposal", "targets.json", ~s({"targets": [], "targets": []}))
+    end
+
+    test "refuses a targets.json over 1 MiB", context do
+      big = String.duplicate(" ", 1_048_577)
+      assert {:error, :document_size} = check(context, "proposal", "targets.json", big)
+    end
+
     test "takes a source's system only as host labels that neither start nor end with a hyphen",
          context do
       source = fn system ->
@@ -1510,6 +1594,7 @@ defmodule Apiary.Artifacts.FormatTest do
       assert Format.proposal_bytes("A.SVG") == 524_288
       assert Format.proposal_bytes("proposal.md") == 262_144
       assert Format.proposal_bytes("sources.json") == 1_048_576
+      assert Format.proposal_bytes("targets.json") == 1_048_576
     end
 
     test "names the element with more than 256 attributes, before the parse", context do
@@ -1593,18 +1678,26 @@ defmodule Apiary.Artifacts.FormatTest do
       refute Format.stored?(standard("mockup"), [])
     end
 
-    test "takes a proposal of one Markdown file, images and at most one JSON file" do
+    test "takes a proposal of one Markdown file, images and at most two JSON files" do
       proposal = standard("proposal")
       md = "text/markdown; charset=utf-8"
 
       assert Format.stored?(proposal, [md])
       assert Format.stored?(proposal, [md, "image/png", "image/svg+xml", "application/json"])
+      assert Format.stored?(proposal, [md, "application/json", "application/json"])
       assert Format.stored?(proposal, ["image/webp", md, "image/gif", "image/jpeg"])
 
       refute Format.stored?(proposal, [])
       refute Format.stored?(proposal, ["image/png"])
       refute Format.stored?(proposal, [md, md])
-      refute Format.stored?(proposal, [md, "application/json", "application/json"])
+
+      refute Format.stored?(proposal, [
+               md,
+               "application/json",
+               "application/json",
+               "application/json"
+             ])
+
       refute Format.stored?(proposal, [md, "application/octet-stream"])
       refute Format.stored?(proposal, [md, "video/mp4"])
     end

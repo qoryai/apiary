@@ -58,7 +58,7 @@ defmodule ApiaryWeb.PreparationHostStepsTest do
         exited_sequence: sequence(started + 0.5),
         duration_ms: 500,
         helper: false,
-        output: %{lines: [], truncated: false, lines_cut: false}
+        output: %{lines: [], truncated: false}
       },
       changes
     )
@@ -68,7 +68,7 @@ defmodule ApiaryWeb.PreparationHostStepsTest do
     lines =
       for {text, n} <- Enum.with_index(texts, 1), do: %{number: n, at: at(605), text: text}
 
-    %{lines: lines, truncated: false, lines_cut: false}
+    %{lines: lines, truncated: false}
   end
 
   defp session(n, started, ended) do

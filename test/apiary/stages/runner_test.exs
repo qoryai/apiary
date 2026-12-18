@@ -38,6 +38,26 @@ defmodule Apiary.Stages.RunnerTest do
 
   defp again(text), do: %{"text" => text, "action" => "run_again"}
 
+  # One open blocking finding of the stage, as `Apiary.Stages` reads it: for a return limit,
+  # and with its fix for a round limit.
+  @blocking %{
+    open_blocking: [1],
+    open_findings: [%{severity: "blocking", text: "f1: The total is wrong."}],
+    limit_findings: [
+      %{severity: "blocking", text: "f1: The total is wrong. Subtract the discount first."}
+    ]
+  }
+
+  # A round limit's point with the open blocking finding of @blocking.
+  defp limit(text),
+    do:
+      Map.put(again(text), "findings", [
+        %{
+          "severity" => "blocking",
+          "text" => "f1: The total is wrong. Subtract the discount first."
+        }
+      ])
+
   # The point of a failed Exists check of the output type `type`, with the type's words
   # (`Apiary.Stages.Points.check_failed/2`), in the stage Build.
   defp stored_no(type),
@@ -359,7 +379,9 @@ defmodule Apiary.Stages.RunnerTest do
         assert queued(Runner.step(seq, pos(0, 0, 1), no_verdict, facts)) == {"a", 0, 0, 2}
 
         assert %{actions: [{:escalate, :round_limit, _points}]} =
-                 Runner.step(seq, pos(0, 0, 3), no_verdict, facts)
+                 Runner.step(seq, pos(0, 0, 3), no_verdict, Map.merge(facts, @blocking))
+
+        assert %{state: :at_gate} = Runner.step(seq, pos(0, 0, 3), no_verdict, facts)
       end
     end
 
@@ -768,59 +790,46 @@ defmodule Apiary.Stages.RunnerTest do
     @none %{"kind" => "none"}
     @passed {:run, {:verdict, :passed, nil}}
 
-    test "waits at its gate, a gate none too" do
+    @changes {:run, {:verdict, :changes_requested, nil}}
+
+    test "escalates at the sequence's end as a loop of one round, a gate none too" do
       for gate <- [@none, @person] do
         seq = stage([wf("a")], gate: gate)
 
-        assert %{state: :at_gate, actions: []} =
-                 Runner.step(seq, pos(0, nil, 0), @passed, %{open_blocking: [1]})
+        assert %{
+                 state: :escalated,
+                 position: %{entry: 1},
+                 actions: [{:escalate, :round_limit, [point]}]
+               } = Runner.step(seq, pos(0, nil, 1), @changes, @blocking)
+
+        assert point ==
+                 limit(
+                   "The agent used 1 of 1 review round, and 1 blocking finding is still open."
+                 )
       end
 
       assert %{state: :done, actions: [:approve, :advance]} =
-               Runner.step(stage([wf("a")], gate: @none), pos(0, nil, 0), @passed, %{
-                 open_blocking: [],
-                 open_findings: ["f1: A name is too long."]
-               })
-    end
-
-    test "with an open finding that needs approval, a gate none waits for a member" do
-      for gate <- [@none, @person] do
-        seq = stage([wf("a")], gate: gate)
-
-        assert %{state: :at_gate, actions: []} =
-                 Runner.step(seq, pos(0, nil, 0), @passed, %{
-                   open_blocking: [],
-                   open_approval: [2]
-                 })
-      end
-    end
-
-    test "checks the gate again once a run closes the last one" do
-      at_gate = pos(1, nil, 1)
-
-      assert %{state: :done, position: ^at_gate, actions: [:approve, :advance]} =
-               Runner.step(stage([wf("a")], gate: @none), at_gate, :findings_closed, %{
+               Runner.step(stage([wf("a")], gate: @none), pos(0, nil, 1), @passed, %{
                  open_blocking: []
                })
+    end
 
-      # A person's gate waits for a member's approval.
-      assert %{state: :at_gate, actions: []} =
-               Runner.step(stage([wf("a")]), at_gate, :findings_closed, %{open_blocking: []})
+    test "its stop at the sequence's end is resolved as a stop at the end with no loop" do
+      for gate <- [@none, @person] do
+        seq = stage([wf("a")], gate: gate)
+        at_end = pos(1, nil, 1)
 
-      # A required output that fails its check keeps a gate none at its gate.
-      assert %{state: :at_gate, position: ^at_gate, actions: []} =
-               Runner.step(stage([wf("a")], gate: @none), at_gate, :findings_closed, %{
-                 open_blocking: [],
-                 failed_checks: ["spec"]
-               })
+        # Another round runs the sequence from its start.
+        assert queued(Runner.step(seq, at_end, {:another_round, :round_limit}, @blocking)) ==
+                 {"a", 0, nil, 1}
 
-      # An open finding that needs approval keeps a gate none at its gate: a run cannot
-      # close it.
-      assert %{state: :at_gate, position: ^at_gate, actions: []} =
-               Runner.step(stage([wf("a")], gate: @none), at_gate, :findings_closed, %{
-                 open_blocking: [],
-                 open_approval: [2]
-               })
+        # An accept accepts the open findings first (`Apiary.Stages`), then goes to the gate.
+        accepted = Runner.step(seq, at_end, {:accept, :round_limit}, %{open_blocking: []})
+
+        if gate == @none,
+          do: assert(%{state: :done, actions: [:approve, :advance]} = accepted),
+          else: assert(%{state: :at_gate, actions: []} = accepted)
+      end
     end
   end
 
@@ -857,7 +866,7 @@ defmodule Apiary.Stages.RunnerTest do
         assert Runner.step(seq, position, with_points) == Runner.step(seq, position, without)
       end
 
-      # At the round limit the point's text has the open findings.
+      # At the round limit with no open blocking finding, both leave the loop.
       limit_with = Runner.step(build(), pos(1, 1, 3), with_points)
       limit_without = Runner.step(build(), pos(1, 1, 3), without)
       assert Map.delete(limit_with, :actions) == Map.delete(limit_without, :actions)
@@ -874,31 +883,66 @@ defmodule Apiary.Stages.RunnerTest do
     end
 
     test "at the round limit the stage escalates with a point that says so" do
-      outcome = Runner.step(build(), pos(1, 1, 3), {:run, {:verdict, :changes_requested, nil}})
+      outcome =
+        Runner.step(build(), pos(1, 1, 3), {:run, {:verdict, :changes_requested, nil}}, @blocking)
 
       assert outcome.state == :escalated
 
       assert outcome.actions == [
-               {:escalate, :round_limit, [again("The agent used 3 of 3 review rounds.")]}
+               {:escalate, :round_limit,
+                [
+                  limit(
+                    "The agent used 3 of 3 review rounds, and 1 blocking finding is still open."
+                  )
+                ]}
              ]
 
       assert outcome.position == pos(1, 1, 3)
 
-      outcome = Runner.step(explore(), pos(0, 0, 3), {:run, {:verdict, nil, nil}})
+      outcome = Runner.step(explore(), pos(0, 0, 3), {:run, {:verdict, nil, nil}}, @blocking)
+
+      assert [{:escalate, :round_limit, [_point]}] = outcome.actions
+    end
+
+    test "at the round limit with no open blocking finding the loop is left as passed leaves it" do
+      points = [again("The demo has no card.")]
+
+      for verdict <- [{:verdict, :changes_requested, nil}, {:verdict, :changes_requested, points}] do
+        assert %{state: :at_gate, actions: []} =
+                 Runner.step(build(), pos(1, 1, 3), {:run, verdict})
+
+        seq = stage([loop([wf("a")]), wf("b")])
+
+        assert queued(Runner.step(seq, pos(0, 0, 3), {:run, verdict}, %{open_blocking: []})) ==
+                 {"b", 1, nil, 3}
+      end
+    end
+
+    test "at the round limit a failed required check still escalates, with no open finding" do
+      outcome =
+        Runner.step(build(), pos(1, 1, 3), {:run, {:verdict, :changes_requested, nil}}, %{
+          failed_checks: ["demo-video"]
+        })
 
       assert outcome.actions == [
-               {:escalate, :round_limit, [again("The agent used 3 of 3 review rounds.")]}
+               {:escalate, :round_limit,
+                [again("The agent used 3 of 3 review rounds."), stored_no("demo-video")]}
              ]
     end
 
     test "a loop of one round escalates at once" do
       seq = stage([loop([wf("a")], 1)])
 
-      outcome = Runner.step(seq, pos(0, 0, 1), {:run, {:verdict, nil, nil}})
+      outcome = Runner.step(seq, pos(0, 0, 1), {:run, {:verdict, nil, nil}}, @blocking)
       assert outcome.state == :escalated
 
       assert outcome.actions == [
-               {:escalate, :round_limit, [again("The agent used 1 of 1 review round.")]}
+               {:escalate, :round_limit,
+                [
+                  limit(
+                    "The agent used 1 of 1 review round, and 1 blocking finding is still open."
+                  )
+                ]}
              ]
     end
 
@@ -920,10 +964,11 @@ defmodule Apiary.Stages.RunnerTest do
       outcome = Runner.step(explore(), outcome.position, :answered)
       assert queued(outcome) == {"explore-a-ticket", 0, 0, 4}
 
-      outcome = Runner.step(explore(), outcome.position, {:run, {:verdict, nil, nil}})
+      outcome = Runner.step(explore(), outcome.position, {:run, {:verdict, nil, nil}}, @blocking)
 
       assert outcome.actions == [
-               {:escalate, :round_limit, [again("The agent used 4 review rounds.")]}
+               {:escalate, :round_limit,
+                [limit("The agent used 4 review rounds, and 1 blocking finding is still open.")]}
              ]
     end
 
@@ -1065,7 +1110,7 @@ defmodule Apiary.Stages.RunnerTest do
     end
 
     test "at the limit the stage's open findings take the place of the verdict's points" do
-      open = for i <- 1..25, do: "f#{i}: Point."
+      open = for i <- 1..25, do: %{severity: "blocking", text: "f#{i}: Point."}
 
       assert %{actions: [{:escalate, :return_limit, [_action | points]}]} =
                Runner.step(verify(), pos(1, nil, 1), changes([again("Of the verdict.")]), %{
@@ -1074,7 +1119,8 @@ defmodule Apiary.Stages.RunnerTest do
                  open_findings: open
                })
 
-      assert points == Enum.map(Enum.take(open, 20), &again/1)
+      assert points ==
+               for(f <- Enum.take(open, 20), do: Map.put(again(f.text), "severity", "blocking"))
     end
 
     test "the limit is the key's setting" do
@@ -1273,14 +1319,17 @@ defmodule Apiary.Stages.RunnerTest do
       assert %{actions: [{:escalate, :return_limit, points}]} =
                Runner.step(seq, pos(1, 1, 1), changes([again("A test fails."), asked]), %{
                  returns: 2,
-                 open_findings: ["f1: The total is wrong.", "f2: No PDF option."]
+                 open_findings: [
+                   %{severity: "blocking", text: "f1: The total is wrong."},
+                   %{severity: "blocking", text: "f2: No PDF option."}
+                 ]
                })
 
       assert points == [
                went_back(2),
                asked,
-               again("f1: The total is wrong."),
-               again("f2: No PDF option.")
+               Map.put(again("f1: The total is wrong."), "severity", "blocking"),
+               Map.put(again("f2: No PDF option."), "severity", "blocking")
              ]
     end
 
@@ -1307,39 +1356,46 @@ defmodule Apiary.Stages.RunnerTest do
       asked = back("Plan again.", %{"fix" => "Word criterion 2 again."})
       as_again = %{asked | "action" => "run_again"}
 
-      for first <- [again("A test fails."), back("A test fails.")] do
-        outcome = Runner.step(seq, pos(1, 2, 3), changes([first, asked]))
-        assert %{state: :escalated, actions: [{:escalate, :round_limit, [limit]}]} = outcome
+      for first <- [again("A test fails."), back("A test fails.")], facts <- [@blocking, %{}] do
+        outcome = Runner.step(seq, pos(1, 2, 3), changes([first, asked]), facts)
 
-        assert limit["text"] ==
-                 "The agent used 3 of 3 review rounds, and 2 review findings are still open. A test fails. " <>
-                   "Plan again. Word criterion 2 again."
-
-        assert limit["open_findings"] == 2
-        assert limit["action"] == "run_again"
+        if facts == @blocking,
+          do: assert(%{state: :escalated, actions: [{:escalate, :round_limit, [_]}]} = outcome),
+          else: assert(%{state: :at_gate} = outcome)
 
         assert outcome ==
-                 Runner.step(seq, pos(1, 2, 3), changes([again("A test fails."), as_again]))
+                 Runner.step(
+                   seq,
+                   pos(1, 2, 3),
+                   changes([again("A test fails."), as_again]),
+                   facts
+                 )
       end
     end
 
     test "at the round limit with open findings the verdict's go_back points are not listed" do
       seq = ring_stage(%{})
-      facts = %{open_findings: ["f1: The total is wrong."]}
       points = [again("Of the verdict."), back("Plan again.")]
 
-      assert %{actions: [{:escalate, :round_limit, [limit]}]} =
-               Runner.step(seq, pos(1, 2, 3), changes(points), facts)
+      assert %{actions: [{:escalate, :round_limit, [point]}]} =
+               Runner.step(seq, pos(1, 2, 3), changes(points), @blocking)
 
-      assert limit["text"] ==
-               "The agent used 3 of 3 review rounds, and 1 review finding is still open. f1: The total is wrong."
+      assert point ==
+               limit("The agent used 3 of 3 review rounds, and 1 blocking finding is still open.")
     end
 
     test "a keyed entry's changes-requested with no go_back point reaches the round limit" do
       seq = ring_stage(%{2 => %{"stage" => @stage_id}})
 
-      assert Runner.step(seq, pos(1, 2, 3), changes(), %{returns: 0}).actions ==
-               [{:escalate, :round_limit, [again("The agent used 3 of 3 review rounds.")]}]
+      assert Runner.step(seq, pos(1, 2, 3), changes(), Map.put(@blocking, :returns, 0)).actions ==
+               [
+                 {:escalate, :round_limit,
+                  [
+                    limit(
+                      "The agent used 3 of 3 review rounds, and 1 blocking finding is still open."
+                    )
+                  ]}
+               ]
     end
 
     test "outside a loop an entry with the key returns whatever the points' actions" do
@@ -1360,10 +1416,10 @@ defmodule Apiary.Stages.RunnerTest do
       assert %{actions: [{:escalate, :return_limit, [_count, finding]}]} =
                Runner.step(build, pos(1, nil, 1), changes(points), %{
                  returns: 2,
-                 open_findings: ["f1: The total is wrong."]
+                 open_findings: [%{severity: "blocking", text: "f1: The total is wrong."}]
                })
 
-      assert finding == again("f1: The total is wrong.")
+      assert finding == Map.put(again("f1: The total is wrong."), "severity", "blocking")
     end
   end
 
@@ -2550,166 +2606,69 @@ defmodule Apiary.Stages.RunnerTest do
              ) == [{1, 1, "c"}]
     end
 
-    test "the round limit's point has the open findings of the verdict that ended the round" do
+    test "a verdict's points with no open blocking finding do not stop the loop at its limit" do
       points = [again("The export has no title."), again("The list does not sort by date.")]
-      ended = {:run, {:verdict, :changes_requested, points}}
 
-      outcome = Runner.step(with_feedback(), pos(2, 1, 3), ended)
-
-      assert outcome.actions == [
-               {:escalate, :round_limit,
-                [
-                  %{
-                    "text" =>
-                      "The agent used 3 of 3 review rounds, and 2 review findings are still open. " <>
-                        "The export has no title. The list does not sort by date.",
-                    "action" => "run_again",
-                    "fix" =>
-                      "Read the 2 open findings, then pick Accept as it is or Run Build again.",
-                    "without_accept" => %{
-                      "fix" => "Read the 2 open findings, then pick Run Build again."
-                    },
-                    "open_findings" => 2
-                  }
-                ]}
-             ]
+      for result <- [
+            {:verdict, :changes_requested, points},
+            {:verdict, :changes_requested, nil},
+            {:verdict, :changes_requested, []},
+            {:verdict, nil, nil}
+          ] do
+        outcome = Runner.step(with_feedback(), pos(2, 1, 3), {:run, result})
+        refute Enum.any?(outcome.actions, &match?({:escalate, _cause, _points}, &1))
+      end
     end
 
-    test "a fix with no sentence end ends with a full stop in the round limit's point" do
-      points = [
-        Map.put(again("The plan and the code use two APIs."), "fix", "Move it back to Shape"),
-        Map.put(again("The export has no title."), "fix", "Is the title needed?")
-      ]
-
-      ended = {:run, {:verdict, :changes_requested, points}}
-
-      assert [{:escalate, :round_limit, [point]}] =
-               Runner.step(with_feedback(), pos(2, 1, 3), ended).actions
-
-      assert point["text"] ==
-               "The agent used 3 of 3 review rounds, and 2 review findings are still open. " <>
-                 "The plan and the code use two APIs. Move it back to Shape. " <>
-                 "The export has no title. Is the title needed?"
-    end
-
-    test "a verdict point's fix line follows its text in the round limit's point" do
-      points = [
-        Map.put(again("The plan and the code use two APIs."), "fix", "Move it back to Shape."),
-        again("The export has no title.")
-      ]
-
-      ended = {:run, {:verdict, :changes_requested, points}}
-
-      assert [{:escalate, :round_limit, [point]}] =
-               Runner.step(with_feedback(), pos(2, 1, 3), ended).actions
-
-      assert point["text"] ==
-               "The agent used 3 of 3 review rounds, and 2 review findings are still open. " <>
-                 "The plan and the code use two APIs. Move it back to Shape. " <>
-                 "The export has no title."
-
-      assert point["open_findings"] == 2
-    end
-
-    test "the stage's open findings take the place of the verdict's points at a limit" do
-      points = [again("The export has no title.")]
-      open = %{open_findings: ["f2: The total is wrong.", "f1: A name is too long."]}
-
+    test "at the round limit the point lists the open blocking findings, whatever the verdict" do
       for verdict <- [:changes_requested, nil] do
-        ended = {:run, {:verdict, verdict, points}}
-        outcome = Runner.step(with_feedback(), pos(2, 1, 3), ended, open)
-        assert [{:escalate, :round_limit, [point]}] = outcome.actions
+        ended = {:run, {:verdict, verdict, [again("Of the verdict.")]}}
 
-        assert point["text"] ==
-                 "The agent used 3 of 3 review rounds, and 2 review findings are still open. " <>
-                   "f2: The total is wrong. f1: A name is too long."
+        assert [{:escalate, :round_limit, [point]}] =
+                 Runner.step(with_feedback(), pos(2, 1, 3), ended, @blocking).actions
+
+        assert point ==
+                 limit(
+                   "The agent used 3 of 3 review rounds, and 1 blocking finding is still open."
+                 )
       end
 
-      many = %{open_findings: for(i <- 1..25, do: "f#{i}: Point.")}
-
-      outcome =
-        Runner.step(with_feedback(), pos(2, 1, 3), {:run, {:verdict, nil, nil}}, many)
-
-      assert [{:escalate, :round_limit, [point]}] = outcome.actions
-      assert point["open_findings"] == 25
-      assert point["text"] =~ "25 review findings are still open."
-      assert String.ends_with?(point["text"], "f20: Point.")
-    end
-
-    test "at the round limit the stage's open findings keep their fixes" do
-      facts = %{
-        open_findings: ["f1: The total is wrong."],
-        limit_findings: ["f1: The total is wrong. Subtract the discount first."]
+      many = %{
+        open_blocking: Enum.to_list(1..25),
+        limit_findings: for(i <- 1..25, do: %{severity: "blocking", text: "f#{i}: Point."})
       }
 
-      ended = {:run, {:verdict, :changes_requested, [again("Of the verdict.")]}}
+      outcome = Runner.step(with_feedback(), pos(2, 1, 3), {:run, {:verdict, nil, nil}}, many)
 
-      assert [{:escalate, :round_limit, [point]}] =
-               Runner.step(with_feedback(), pos(2, 1, 3), ended, facts).actions
+      assert [{:escalate, :round_limit, [%{"text" => text, "findings" => listed}]}] =
+               outcome.actions
 
-      assert point["text"] ==
-               "The agent used 3 of 3 review rounds, and 1 review finding is still open. " <>
-                 "f1: The total is wrong. Subtract the discount first."
-
-      # After failed checks at the round limit too.
-      checks = Map.put(facts, :failed_checks, ["criteria"])
-
-      assert [{:escalate, :round_limit, [point | _checks]}] =
-               Runner.step(build(), pos(1, 1, 3), {:run, {:verdict, :passed, nil}}, checks).actions
-
-      assert String.ends_with?(
-               point["text"],
-               "f1: The total is wrong. Subtract the discount first."
-             )
+      assert text =~ "25 blocking findings are still open."
+      assert length(listed) == 20
+      assert List.last(listed) == %{"severity" => "blocking", "text" => "f20: Point."}
     end
 
-    test "the stage's open findings are in the point of a failed check at the round limit" do
-      facts = %{failed_checks: ["criteria"], open_findings: ["f1: The total is wrong."]}
-      ended = {:run, {:verdict, :passed, nil}}
+    test "the open blocking findings are in the point of a failed check at the round limit" do
+      facts = Map.put(@blocking, :failed_checks, ["criteria"])
 
-      assert [{:escalate, :round_limit, [point | _checks]}] =
-               Runner.step(build(), pos(1, 1, 3), ended, facts).actions
+      assert [{:escalate, :round_limit, [point | checks]}] =
+               Runner.step(build(), pos(1, 1, 3), {:run, {:verdict, :passed, nil}}, facts).actions
 
-      assert point["open_findings"] == 1
-      assert String.ends_with?(point["text"], "f1: The total is wrong.")
+      assert point ==
+               limit("The agent used 3 of 3 review rounds, and 1 blocking finding is still open.")
+
+      assert checks == [stored_no("criteria")]
     end
 
-    test "20 findings of 500 characters each are all in the point's text" do
-      texts = for i <- 1..20, do: String.pad_trailing("Finding #{i} is open", 499, "x") <> "."
-      ended = {:run, {:verdict, :changes_requested, Enum.map(texts, &again/1)}}
-
-      outcome = Runner.step(with_feedback(), pos(2, 1, 3), ended)
-      assert [{:escalate, :round_limit, [%{"text" => text, "fix" => fix}]}] = outcome.actions
-
-      assert text ==
-               Enum.join(
-                 [
-                   "The agent used 3 of 3 review rounds, and 20 review findings are still open."
-                   | texts
-                 ],
-                 " "
-               )
-
-      assert String.length(text) == 75 + 20 * 501
-      assert fix == "Read the 20 open findings, then pick Accept as it is or Run Build again."
-    end
-
-    test "one open finding, and a loop of one round, use the singular words" do
+    test "one open blocking finding, and a loop of one round, use the singular words" do
       ended = {:run, {:verdict, :changes_requested, [again("The export has no title.")]}}
       seq = stage([loop([wf("review-changes")], 1)])
 
-      assert [{:escalate, :round_limit, [point]}] = Runner.step(seq, pos(0, 0, 1), ended).actions
+      assert [{:escalate, :round_limit, [point]}] =
+               Runner.step(seq, pos(0, 0, 1), ended, @blocking).actions
 
-      assert point == %{
-               "text" =>
-                 "The agent used 1 of 1 review round, and 1 review finding is still open. The export has no title.",
-               "action" => "run_again",
-               "fix" => "Read the open finding, then pick Accept as it is or Run Build again.",
-               "without_accept" => %{
-                 "fix" => "Read the open finding, then pick Run Build again."
-               },
-               "open_findings" => 1
-             }
+      assert point ==
+               limit("The agent used 1 of 1 review round, and 1 blocking finding is still open.")
     end
 
     test "accept_to_gate?/3 follows where an accept goes" do
@@ -2731,20 +2690,6 @@ defmodule Apiary.Stages.RunnerTest do
       assert Runner.entry_name(seq, pos(1, 0, 1)) == "implement"
       assert Runner.entry_name(seq, pos(1, 1, 1)) == "Review the change"
       assert Runner.entry_name(seq, pos(2, nil, 1)) == nil
-    end
-
-    test "with no open finding the point keeps its words" do
-      for result <- [
-            {:verdict, :changes_requested, nil},
-            {:verdict, :changes_requested, []},
-            {:verdict, nil, nil}
-          ] do
-        outcome = Runner.step(with_feedback(), pos(2, 1, 3), {:run, result})
-
-        assert outcome.actions == [
-                 {:escalate, :round_limit, [again("The agent used 3 of 3 review rounds.")]}
-               ]
-      end
     end
   end
 

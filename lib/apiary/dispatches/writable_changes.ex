@@ -14,13 +14,16 @@ defmodule Apiary.Dispatches.WritableChanges do
   # `grouped/1` is the change request of each live work item that the run's work item
   # groups (`Apiary.WorkItems.Group`), `:grouped`, which a run that pushes lists after its
   # sources: it writes the place of each. It is the change request that the grouped work
-  # item was taken in from while it is open, checked as a source is, else the open one
-  # that a run of that work item opened, else none: then the item has no `ref`, and its
-  # `write_path` is that work item's place (`Apiary.Dispatches.WritePlace.work_place/1`),
-  # as for a source that was accepted or closed. For a change request
-  # that a run opened, its `write_path` is the one the adapter reported, else that place.
-  # Such a place starts as every run's place does, and is the one place outside its own
-  # that a run pushes to.
+  # item was taken in from while it is open, checked as a source is; else, in each target
+  # of that work item (`Apiary.WorkItems.WorkItemTarget.targets/1`), the open one that a
+  # run of it opened in that target's collection, else none: then the item has no `ref`,
+  # and its `write_path` is that work item's place in the target
+  # (`Apiary.Dispatches.WritePlace.work_place/2`), as for a source that was accepted or
+  # closed. For a change request that a run opened, its `write_path` is the one the
+  # adapter reported, else that place. Such a place starts as every run's place does, and
+  # is the one place outside its own that a run pushes to. Each is read with the adapter
+  # of the grouped work item's change request or target, which can differ from the run's,
+  # and the run's documents list that adapter's public id (`adapter`).
   #
   # A run at any access level lists the source: it checks it out, and writes to it only
   # where it pushes, at level `write` and not as a start run
@@ -67,7 +70,7 @@ defmodule Apiary.Dispatches.WritableChanges do
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
 
-  import Ecto.Query, only: [from: 2]
+  import Ecto.Query, only: [from: 2, dynamic: 1, dynamic: 2]
 
   alias Apiary.Adapters.{Collection, Connection}
   alias Apiary.ChangeRequests
@@ -80,9 +83,11 @@ defmodule Apiary.Dispatches.WritableChanges do
   A change request that a run may write to: why, its collection's ref, its ref (nil for a
   grouped work item's place with no change request), where the run writes, the ref it
   merges into (nil for none), and its place: `:target`, the run's target, or the
-  collection of another place, with its connection and its adapter.
+  collection of another place, with its connection and its adapter. A grouped work
+  item's also has the public id of the adapter it was read with, `adapter`.
   """
   @type change :: %{
+          optional(:adapter) => String.t(),
           why: :source | :named | :grouped,
           collection: String.t(),
           ref: String.t() | nil,
@@ -141,11 +146,25 @@ defmodule Apiary.Dispatches.WritableChanges do
   defp with_grouped(ended, _dispatch_run, _target, _collection, _level), do: ended
 
   # A grouped work item's change request is checked as a source is; its place, as a
-  # change request of the run's target or of another of the workspace's collections.
-  defp grouped_change(dispatch_run, %{id: id}, target, collection, prefix) when is_binary(id),
-    do: change(dispatch_run, id, target, collection, prefix)
+  # change request of the run's target or of another of the workspace's collections. Both
+  # with the entry's adapter, whose public id the change keeps; none for a change request
+  # whose adapter is gone.
+  defp grouped_change(dispatch_run, entry, %{} = target, {_collection, _connection, _a}, prefix) do
+    with id when is_binary(id) <- entry.adapter_id,
+         %Node{} = adapter <- Repo.get(Node, id),
+         %{} = change <- adapter_change(dispatch_run, entry, target, adapter, prefix) do
+      Map.put(change, :adapter, adapter.public_id)
+    else
+      _none -> nil
+    end
+  end
 
-  defp grouped_change(dispatch_run, entry, %{} = target, {_collection, _connection, adapter}, _p) do
+  defp grouped_change(_dispatch_run, _entry, _target, _collection, _prefix), do: nil
+
+  defp adapter_change(dispatch_run, %{id: id}, target, adapter, prefix) when is_binary(id),
+    do: change(dispatch_run, id, target, {nil, nil, adapter}, prefix)
+
+  defp adapter_change(dispatch_run, entry, target, adapter, _prefix) do
     query =
       from [s, n] in workspace_collection(dispatch_run.workspace_id),
         where: s.organisation_id == ^dispatch_run.organisation_id,
@@ -154,62 +173,62 @@ defmodule Apiary.Dispatches.WritableChanges do
 
     with {collection, connection} <- Repo.one(query),
          place when place != nil <- place(target, {collection, connection, adapter}) do
-      entry |> Map.delete(:id) |> Map.put(:place, place)
+      entry |> Map.drop([:id, :adapter_id]) |> Map.put(:place, place)
     end
   end
-
-  defp grouped_change(_dispatch_run, _entry, _target, _collection, _prefix), do: nil
 
   @doc false
   # grouped/1 is the change request of each work item that the work item `work_item_id`
   # groups, as the moduledoc says, read without a lock: `%{id:, collection:, ref:,
-  # write_path:, base_ref:}`, `id` the id of the change request that the grouped work item
-  # was taken in from, nil for any other. A grouped work item with no place and no such
-  # change request has none; a run with no work item groups none.
+  # write_path:, base_ref:, adapter_id:}`, `id` the id of the change request that the
+  # grouped work item was taken in from, nil for any other, and `adapter_id` the adapter of
+  # the change request, else of the target of the place. A grouped work item with no place
+  # and no such change request has none; a run with no work item groups none.
   @spec grouped(Ecto.UUID.t() | nil) :: [map]
   def grouped(nil), do: []
 
   def grouped(work_item_id) do
     for member <- Apiary.WorkItems.Group.grouped(work_item_id),
-        entry = grouped_entry(member),
+        entry <- grouped_entries(member),
         do: entry
   end
 
-  defp grouped_entry(%WorkItem{source_change_request_id: id} = member) when is_binary(id) do
+  defp grouped_entries(%WorkItem{source_change_request_id: id} = member) when is_binary(id) do
     case Repo.get(ChangeRequests.ChangeRequest, id) do
       %{origin: :seen, state: :open, write_path: path} = row when is_binary(path) ->
-        %{entry(row) | id: id}
+        [%{entry(row) | id: id}]
 
       _ended ->
-        grouped_place(member)
+        grouped_places(member)
     end
   end
 
-  defp grouped_entry(member), do: grouped_place(member)
+  defp grouped_entries(member), do: grouped_places(member)
 
-  defp grouped_place(%WorkItem{} = member) do
-    opened =
-      Repo.one(
-        from c in ChangeRequests.ChangeRequest,
-          where: c.work_item_id == ^member.id and c.origin == :run and c.state == :open,
-          order_by: [desc: c.opened_at, desc: c.id],
-          limit: 1
-      )
+  # The place of `member` in each of its targets, else the open change request that a run
+  # of it opened there.
+  defp grouped_places(%WorkItem{} = member) do
+    for target <- Apiary.WorkItems.WorkItemTarget.targets(member),
+        place = Apiary.Dispatches.WritePlace.work_place(member, target) do
+      opened =
+        Repo.one(
+          from c in ChangeRequests.ChangeRequest,
+            where: c.work_item_id == ^member.id and c.origin == :run and c.state == :open,
+            where: c.adapter_id == ^target.adapter_id and c.collection == ^place.collection,
+            order_by: [desc: c.opened_at, desc: c.id],
+            limit: 1
+        )
 
-    case Apiary.Dispatches.WritePlace.work_place(member) do
-      nil ->
-        nil
-
-      place ->
-        if opened,
-          do: %{entry(opened) | write_path: opened.write_path || place.path},
-          else: %{
-            id: nil,
-            collection: place.collection,
-            ref: nil,
-            write_path: place.path,
-            base_ref: nil
-          }
+      if opened,
+        do: %{entry(opened) | write_path: opened.write_path || place.path},
+        else: %{
+          id: nil,
+          collection: place.collection,
+          ref: nil,
+          write_path: place.path,
+          base_ref: nil,
+          adapter_id: target.adapter_id
+        }
     end
   end
 
@@ -219,7 +238,8 @@ defmodule Apiary.Dispatches.WritableChanges do
       collection: row.collection,
       ref: row.external_ref,
       write_path: row.write_path,
-      base_ref: row.base_ref
+      base_ref: row.base_ref,
+      adapter_id: row.adapter_id
     }
 
   @doc false
@@ -227,7 +247,7 @@ defmodule Apiary.Dispatches.WritableChanges do
   # `dispatch_run` lists in its documents, as its claim stored them (`runs.run_documents`):
   # its name as qory gives it (`Apiary.Runs.RunCredentials.folder_name/1`), its
   # collection, and the id of the workspace's target of its adapter and collection, nil
-  # for none; a grouped work item's place has the adapter of the run's work item. A source
+  # for none; a grouped work item's place has the adapter that the documents list. A source
   # that the documents leave out has none. Read without a lock; a change request gone
   # since the claim has none. qory gives two change requests with one collection and
   # `write_path` one folder, and a run lists one.
@@ -251,15 +271,10 @@ defmodule Apiary.Dispatches.WritableChanges do
     do: Repo.exists?(from l in Apiary.WorkItems.Group, where: l.group_id == ^work_item_id)
 
   # The folder of each grouped work item's place that the documents list, with the target
-  # of the workspace of its collection and the run's work item's adapter.
+  # of the workspace of its collection and the adapter that they list for it, else, in
+  # documents stored before they listed one, the run's work item's adapter.
   defp grouped_folders(%DispatchRun{} = run, listed) do
-    grouped = for {"grouped", collection, ref, path} <- listed, do: {collection, ref, path}
-
-    adapter_id =
-      if grouped != [],
-        do: Repo.one(from w in WorkItem, where: w.id == ^run.work_item_id, select: w.adapter_id)
-
-    for {collection, ref, path} <- grouped do
+    for {"grouped", collection, ref, path, adapter} <- listed do
       %{
         name:
           Apiary.Runs.RunCredentials.folder_name(%{
@@ -271,7 +286,10 @@ defmodule Apiary.Dispatches.WritableChanges do
         target_id:
           Repo.one(
             from t in Apiary.Runs.Target,
-              where: t.workspace_id == ^run.workspace_id and t.adapter_id == ^adapter_id,
+              join: n in Node,
+              on: n.id == t.adapter_id,
+              where: t.workspace_id == ^run.workspace_id,
+              where: ^of_adapter(run, adapter),
               where: t.collection_external_ref == ^collection,
               select: t.id
           )
@@ -279,11 +297,19 @@ defmodule Apiary.Dispatches.WritableChanges do
     end
   end
 
+  defp of_adapter(_run, adapter) when is_binary(adapter),
+    do: dynamic([_t, n], n.public_id == ^adapter)
+
+  defp of_adapter(%DispatchRun{work_item_id: id}, nil) do
+    adapter_id = id && Repo.one(from w in WorkItem, where: w.id == ^id, select: w.adapter_id)
+    if adapter_id, do: dynamic([t], t.adapter_id == ^adapter_id), else: dynamic(false)
+  end
+
   defp listed_folders(_dispatch_run, [], _listed), do: []
   defp listed_folders(_dispatch_run, _sources, []), do: []
 
   defp listed_folders(%DispatchRun{organisation_id: organisation_id} = run, sources, listed) do
-    listed = for {why, collection, ref, _path} <- listed, do: {why, collection, ref}
+    listed = for {why, collection, ref, _path, _adapter} <- listed, do: {why, collection, ref}
     whys = Map.new(sources, fn {why, id} -> {id, Atom.to_string(why)} end)
     ids = Map.keys(whys)
 
@@ -304,9 +330,10 @@ defmodule Apiary.Dispatches.WritableChanges do
     end)
   end
 
-  # The `{why, collection, ref, write_path}` of each change request in the documents that
-  # the claim stored for the run of the queue `dispatch_run` (`runs.run_documents`), `ref`
-  # nil for a grouped work item's place with none; [] for none.
+  # The `{why, collection, ref, write_path, adapter}` of each change request in the
+  # documents that the claim stored for the run of the queue `dispatch_run`
+  # (`runs.run_documents`), `ref` nil for a grouped work item's place with none, `adapter`
+  # nil for any but a grouped work item's; [] for none.
   # A run's sources have one `why` each, so the `why` tells a listed source from another
   # with the same collection and ref, as of another adapter. The documents are bytes, and
   # Postgres refuses a JSON text with the escape of a NUL, so they are decoded here.
@@ -319,7 +346,7 @@ defmodule Apiary.Dispatches.WritableChanges do
     with documents when is_binary(documents) <- documents,
          {:ok, %{"change_requests" => changes}} when is_list(changes) <- Jason.decode(documents) do
       for %{"why" => why, "collection" => collection} = change <- changes,
-          do: {why, collection, change["ref"], change["write_path"]}
+          do: {why, collection, change["ref"], change["write_path"], change["adapter"]}
     else
       _none -> []
     end

@@ -38,6 +38,21 @@ defmodule Apiary.Runs.RunCredentials do
   #     whatever the run's access level: the run's sessions get a read credential. No item
   #     has `"push_refs"`: a list that the adapter's template has is dropped.
   #
+  # ## The entries of an Explore run
+  #
+  # `form_destinations/1` forms the work entries of an Explore run, in place of the
+  # target's `work-1`: one read entry for each connection through which a destination of
+  # the run's workspace came (`Apiary.Targets.destinations/1`), named `work-1`, `work-2`
+  # and on, in the order of each connection's oldest destination. A destination counts
+  # where its collection is live, its connection is connected, and its adapter said its
+  # collections have targets and declared apply items. The entry's resources are those
+  # destinations, by path, and its apply items are its adapter's, filled for every
+  # destination as the integration contract says for a run with no target
+  # (`explore_apply/2`). A destination whose path the templates refuse ends the run
+  # `target_access_gone`. A connection whose entry would need more than the 16 apply items
+  # an entry takes (`run-configuration.schema.json`) gets none. A write Explore run's
+  # push entry comes from its target's work entry, formed as for any run, and not stored.
+  #
   # ## The push entry
   #
   # `push_from/3` forms the run's push entry, `push-1`, from its work entry: the same
@@ -68,7 +83,8 @@ defmodule Apiary.Runs.RunCredentials do
   #     entry, `work-2` and `push-2`, formed as `work-1` and `push-1` are, through that
   #     collection's connection, the push entry with the refs of its change requests alone;
   #     the work entry alone where the run may not push. A third collection would have
-  #     `work-3` and `push-3`.
+  #     `work-3` and `push-3`. After an Explore run's work entries, the numbers go on from
+  #     the last of them.
   #
   # The run ends `change_request_unwritable` where a ref is one Forager does not take
   # (`Apiary.Secrets.Sealing.push_refs?/1`), where the templates refuse the collection's
@@ -327,6 +343,201 @@ defmodule Apiary.Runs.RunCredentials do
     }
   end
 
+  # The most apply items of an entry (`run-configuration.schema.json`, `host_credential`).
+  @max_items 16
+
+  @doc false
+  # form_destinations/1 is the work entries of the Explore run of the queue
+  # `dispatch_run`, not yet stored: one read entry for each connection through which a
+  # destination of its workspace came, `[]` for none (the moduledoc). A destination whose
+  # path the apply templates of its adapter refuse ends the run `target_access_gone`
+  # (`refused_destination/1`). Read once, without a lock, at the claim.
+  @spec form_destinations(DispatchRun.t()) :: [RunCredential.t()] | {:end, :target_access_gone}
+  def form_destinations(%DispatchRun{} = dispatch_run) do
+    rows = destination_rows(dispatch_run)
+
+    if Enum.any?(rows, &refused?/1) do
+      {:end, :target_access_gone}
+    else
+      rows
+      |> Enum.map(fn {_collection, connection, _adapter} -> connection.id end)
+      |> Enum.uniq()
+      |> Enum.map(fn id -> for {_c, %Connection{id: ^id}, _a} = row <- rows, do: row end)
+      |> Enum.flat_map(&destinations_entry(dispatch_run, &1))
+      |> Enum.with_index(1)
+      |> Enum.map(fn {entry, n} -> %{entry | name: "work-#{n}"} end)
+    end
+  end
+
+  @doc false
+  # refused_destination/1 is the first destination that `form_destinations/1` reads for
+  # the run of the queue `dispatch_run` whose path the apply templates of its adapter
+  # refuse: `{path, adapter}`; nil for none. Read without a lock, for the text of why an
+  # Explore run ended `target_access_gone` (`Apiary.Stages.StopCause`).
+  @spec refused_destination(DispatchRun.t()) :: {String.t(), Node.t()} | nil
+  def refused_destination(%DispatchRun{} = dispatch_run) do
+    case Enum.find(destination_rows(dispatch_run), &refused?/1) do
+      {collection, _connection, adapter} -> {collection.target_path, adapter}
+      nil -> nil
+    end
+  end
+
+  # The live destinations of the run's workspace on connected connections of adapters
+  # with apply templates, oldest first.
+  defp destination_rows(dispatch_run) do
+    from([c, n, a] in with_adapter(),
+      where:
+        c.organisation_id == ^dispatch_run.organisation_id and
+          c.workspace_id == ^dispatch_run.workspace_id,
+      where: not is_nil(c.target_collection_external_ref) and is_nil(c.ended_at),
+      where: n.state == :connected and a.targets == true and not is_nil(a.source_apply),
+      order_by: [asc: c.inserted_at, asc: c.id]
+    )
+    |> Repo.all()
+  end
+
+  defp refused?({%Collection{target_path: nil}, _connection, _adapter}), do: false
+
+  defp refused?({collection, _connection, adapter}),
+    do:
+      ApplyTemplates.fill(adapter.source_apply, collection.target_path) == {:error, :path_refused}
+
+  # The read entry over the destinations `rows` of one connection, in a list, `[]` where
+  # its apply items come to none or to more than an entry takes.
+  defp destinations_entry(dispatch_run, [{_collection, connection, adapter} | _] = rows) do
+    collections =
+      rows
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.sort_by(
+        &{is_nil(&1.target_path), &1.target_path, &1.target_collection_external_ref}
+      )
+
+    apply = explore_apply(adapter.source_apply, Enum.map(collections, & &1.target_path))
+
+    if apply == [] or length(apply) > @max_items do
+      []
+    else
+      [
+        %RunCredential{
+          organisation_id: dispatch_run.organisation_id,
+          workspace_id: dispatch_run.workspace_id,
+          connection_id: connection.id,
+          adapter_id: adapter.id,
+          name: nil,
+          purpose: :work,
+          access: :read,
+          resources:
+            for(
+              collection <- collections,
+              do: %{
+                "collection_id" => collection.id,
+                "external_ref" => collection.external_ref,
+                "path" => collection.target_path
+              }
+            ),
+          apply: Enum.map(apply, &(&1 |> ordered_map() |> Map.delete("push_refs"))),
+          placeholders: nil
+        }
+      ]
+    end
+  end
+
+  @doc false
+  # explore_apply/2 is the apply items of a read entry of an Explore run, from an
+  # adapter's apply items `items` and the paths `paths` of the destinations the entry
+  # covers, nil for one with no address, as the integration contract's `$defs/apply`
+  # (`description.schema.json`) fills them for a run with no target:
+  #
+  #   * each template of an item is filled for every path in turn, one template after
+  #     another; a template without `{target.path}` gives its one path, and a destination
+  #     with no address fills no other template;
+  #   * on each host of an item, the items that share the host, `scheme`, `username`,
+  #     `header` and `methods` (the same methods in any order, or none in both) are a
+  #     group. A path is dropped where, on every host of its item, another path of the
+  #     group covers it (`covers?/2`) or an equal path comes before it: of an earlier item,
+  #     else earlier in its item. Covered on some hosts only, it stays, and the adapter
+  #     refuses the call;
+  #   * the paths left of each item are put into items of at most 32, in their order. An
+  #     item whose paths are all dropped goes; an item with no `paths` stays as it is.
+  @spec explore_apply([map], [String.t() | nil]) :: [map]
+  def explore_apply(items, paths) when is_list(items) and is_list(paths) do
+    filled =
+      for item <- items do
+        case item do
+          %{"paths" => templates} ->
+            for template <- templates,
+                path <- paths,
+                filled = fill_one(template, path),
+                do: filled
+
+          _every_path ->
+            nil
+        end
+      end
+
+    groups =
+      for {item, i} <- Enum.with_index(items),
+          host <- item["hosts"],
+          {path, k} <- Enum.with_index(Enum.at(filled, i) || []),
+          reduce: %{} do
+        groups -> Map.update(groups, group(item, host), [{i, k, path}], &[{i, k, path} | &1])
+      end
+      |> Map.new(fn {key, entries} -> {key, Enum.reverse(entries)} end)
+
+    items
+    |> Enum.zip(filled)
+    |> Enum.with_index()
+    |> Enum.flat_map(fn
+      {{item, nil}, _i} ->
+        [item]
+
+      {{item, paths}, i} ->
+        paths
+        |> Enum.with_index()
+        |> Enum.reject(fn {path, k} ->
+          Enum.all?(item["hosts"], &dropped?(groups[group(item, &1)], i, k, path))
+        end)
+        |> Enum.map(&elem(&1, 0))
+        |> Enum.chunk_every(@max_paths)
+        |> Enum.map(&Map.put(item, "paths", &1))
+    end)
+  end
+
+  defp fill_one(template, path) do
+    cond do
+      not String.contains?(template, "{target.path}") -> template
+      is_binary(path) -> String.replace(template, "{target.path}", path)
+      true -> nil
+    end
+  end
+
+  defp group(item, host),
+    do:
+      {host, item["scheme"], item["username"], item["header"],
+       item["methods"] && Enum.sort(item["methods"])}
+
+  # Whether the path `path` at `k` of the item at `i` is dropped in its group `entries`
+  # on one host: another path covers it, or an equal path comes first.
+  defp dropped?(entries, i, k, path) do
+    Enum.any?(entries, fn {_i, _k, other} -> other != path and covers?(other, path) end) or
+      Enum.find(entries, fn {_i, _k, other} -> other == path end) != {i, k, path}
+  end
+
+  @doc false
+  # covers?/2 is whether the path pattern `entry` covers `other`: every request path that
+  # `other` matches, `entry` matches too, as Forager's `CoversPath` decides it for paths
+  # with no segment `{}`, which no filled path has (a target path has no `{` or `}`). That
+  # is an equal path, or an `entry` that ends with `*` whose part before it starts
+  # `other`, without its own `*`.
+  @spec covers?(String.t(), String.t()) :: boolean
+  def covers?(entry, other) do
+    case String.split_at(entry, -1) do
+      _equal when entry == other -> true
+      {prefix, "*"} -> String.starts_with?(String.trim_trailing(other, "*"), prefix)
+      _other -> false
+    end
+  end
+
   @doc false
   # push_from/3 is the push entry of a run whose work entry is `work` (`form_work/4`), whose
   # access level is `level` and which may write the paths `paths`, those of its
@@ -358,7 +569,8 @@ defmodule Apiary.Runs.RunCredentials do
   # `push-1` (`push_from/3`, nil for none) with the refs of the change requests
   # `changes` that are of the run's target, and the entries of those of other collections,
   # `work-2` and `push-2` on (the moduledoc): `{:ok, push, others}`, not yet stored, or
-  # `{:end, :change_request_unwritable}`. `work` is the run's work entry. `push?` is
+  # `{:end, :change_request_unwritable}`. `work` is the run's work entry, or an Explore
+  # run's work entries (`form_destinations/1`). `push?` is
   # whether the run may push to the change requests: false adds no ref and no push entry.
   # `workspace` gives the paths of a place, and `place` is the run's `write_place`.
   # A collection whose adapter declared no apply items has no entries, as a run's target
@@ -367,7 +579,7 @@ defmodule Apiary.Runs.RunCredentials do
           DispatchRun.t(),
           %Apiary.Organisations.Workspace{},
           %{ref: String.t()} | nil,
-          RunCredential.t() | nil,
+          RunCredential.t() | [RunCredential.t()] | nil,
           RunCredential.t() | nil,
           [WritableChanges.change()],
           boolean
@@ -386,7 +598,9 @@ defmodule Apiary.Runs.RunCredentials do
         do: push_entry(push, push.name, Enum.uniq(push_refs(push) ++ paths.(here))),
         else: push
 
-    with {:ok, others} <- other_entries(dispatch_run, paths, elsewhere, push?),
+    first = max(length(List.wrap(work)), 1) + 1
+
+    with {:ok, others} <- other_entries(dispatch_run, paths, elsewhere, push?, first),
          true <- Enum.all?(List.wrap(push) ++ others, &pushable?/1),
          works = for(%{purpose: :work} = entry <- List.wrap(work) ++ others, do: entry.apply),
          false <- overlap?(works) do
@@ -397,12 +611,12 @@ defmodule Apiary.Runs.RunCredentials do
   end
 
   # The entries of the change requests `changes`, one work entry for each collection, and
-  # one push entry where `push?`.
-  defp other_entries(dispatch_run, paths, changes, push?) do
+  # one push entry where `push?`, numbered from `first`.
+  defp other_entries(dispatch_run, paths, changes, push?, first) do
     changes
     |> Enum.group_by(fn %{place: {collection, _connection, _adapter}} -> collection.id end)
     |> Map.values()
-    |> Enum.with_index(2)
+    |> Enum.with_index(first)
     |> Enum.reduce_while({:ok, []}, fn {[%{place: place} | _] = changes, n}, {:ok, done} ->
       {%Collection{target_path: path}, _connection, adapter} = place
 
@@ -916,7 +1130,8 @@ defmodule Apiary.Runs.RunCredentials do
   # connection, and whose latest start said its collections have targets and declared apply
   # items (`form_work/4` takes such a collection). `[%{host:, adapter:}]`, the adapter as
   # `Apiary.Adapters.title/1` writes it, in the order of the collections' age. A run gains
-  # only the hosts of the one collection it takes. `[]` without the `factory` feature.
+  # only the hosts of the one collection it takes, an Explore run those of its
+  # destinations (`form_destinations/1`). `[]` without the `factory` feature.
   @spec workspace_hosts(Apiary.Organisations.Workspace.t()) :: [
           %{host: String.t(), adapter: String.t()}
         ]

@@ -65,7 +65,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
         |> Path.wildcard()
         |> Enum.reject(&String.starts_with?(Path.basename(&1), "runs-"))
 
-      assert length(valid) == 5 and length(invalid) == 28
+      assert length(valid) == 8 and length(invalid) == 29
 
       for file <- valid do
         assert DiagnosticsSchema.validate(schema, file |> File.read!() |> Jason.decode!()) ==
@@ -643,6 +643,77 @@ defmodule Apiary.Runs.DiagnosticsTest do
 
       assert %{"cause" => "step_failed", "step" => 2} = document["preparation"]["stopped"]
     end
+
+    test "has a step's whole output, longer than 65,536 characters, as the page shows its lines",
+         %{schema: schema} do
+      run = steps_run!([1])
+      lines = for n <- 1..5_000, do: "line #{n} of the step"
+
+      # 50 chunks of 100 lines, each line with colour codes that the text leaves out.
+      for {part, sequence} <- lines |> Enum.chunk_every(100) |> Enum.with_index(10) do
+        chunk!(run, sequence, Enum.map_join(part, &"\e[32m#{&1}\e[0m\n"), 1)
+      end
+
+      document = valid!(schema, Diagnostics.document(run, :instance))
+      [%{"output" => %{"text" => text, "truncated" => false}}] = document["preparation"]["steps"]
+
+      assert String.length(text) > 65_536
+      assert text == Enum.join(lines, "\n")
+    end
+
+    test "over its bound, cuts the log first, then the first step's start, and marks that step cut",
+         %{schema: schema} do
+      run = steps_run!([1, 2])
+      first = Enum.map_join(1..4_000, "\n", &"first #{&1}")
+      second = Enum.map_join(1..4_000, "\n", &"second #{&1}")
+      chunk!(run, 10, String.duplicate("a", 100_000))
+      chunk!(run, 11, first <> "\n", 1)
+      chunk!(run, 12, second <> "\n", 2)
+
+      # Cutting the log is enough: both steps are whole.
+      document = Diagnostics.document(run, :instance, max_bytes: 150_000)
+      assert byte_size(Jason.encode!(document)) <= 150_000
+      document = valid!(schema, document)
+      assert %{"text" => "a" <> _, "truncated" => true} = document["log"]
+
+      assert [
+               %{"output" => %{"text" => ^first, "truncated" => false}},
+               %{"output" => %{"text" => ^second, "truncated" => false}}
+             ] = document["preparation"]["steps"]
+
+      # The log goes whole, then the first step's start; the second step stays whole.
+      document = Diagnostics.document(run, :instance, max_bytes: 60_000)
+      assert byte_size(Jason.encode!(document)) <= 60_000
+      document = valid!(schema, document)
+      assert document["log"] == %{"text" => "", "truncated" => true}
+
+      assert [
+               %{"output" => %{"text" => kept, "truncated" => true}},
+               %{"output" => %{"text" => ^second, "truncated" => false}}
+             ] = document["preparation"]["steps"]
+
+      assert kept != "" and String.ends_with?(first, kept) and byte_size(kept) < byte_size(first)
+    end
+  end
+
+  # A run with a succeeded step of each number in `numbers`, and no output.
+  defp steps_run!(numbers) do
+    %{scope: scope} = sign_up_fixture()
+    run = run_fixture(scope, %{public_id: Run.new_public_id()})
+
+    steps =
+      Enum.flat_map(numbers, fn number ->
+        [
+          {2 * number, "run.step_started",
+           %{"step" => number, "name" => "step #{number}", "kind" => "setup"}},
+          {2 * number + 1, "run.step_exited",
+           %{"step" => number, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 100}}
+        ]
+      end)
+
+    events_fixture(run, [{1, "run.started", started_data()} | steps])
+    {:ok, run} = Apiary.Runs.Projector.project(run)
+    run
   end
 
   describe "a run's model keys" do

@@ -1035,6 +1035,10 @@ defmodule ApiaryWeb.Routes do
           # The raw bytes of a run's log, for the terminal of the run page. Not a page.
           get "/:org/:workspace/runs/:run_id/log", RunLogController, :show
 
+          # The whole output of a run's step as plain text, for Show all on the run page.
+          # Not a page.
+          get "/:org/:workspace/runs/:run_id/steps/:step/output", StepOutputController, :show
+
           # A file of a version of a work item's artifact, as an attachment, with the
           # `workflow_model` feature. Not a page.
           get "/:org/:workspace/work/:number/artifacts/:version_id/files/:filename",

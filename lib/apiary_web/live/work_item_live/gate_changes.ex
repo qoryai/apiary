@@ -187,8 +187,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp both(:answer, :you, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches your answer, then pick %{approve} or %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match your answer, then pick %{approve} or %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match your answer, then pick %{approve} or %{changes}.",
       count,
+      number: Format.number(count),
       approve: {:b, gettext("Approve")},
       changes: {:b, gettext("Request changes")}
     )
@@ -197,8 +198,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp both(:answer, {:name, name}, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches %{name}'s answer, then pick %{approve} or %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match %{name}'s answer, then pick %{approve} or %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match %{name}'s answer, then pick %{approve} or %{changes}.",
       count,
+      number: Format.number(count),
       name: name,
       approve: {:b, gettext("Approve")},
       changes: {:b, gettext("Request changes")}
@@ -208,8 +210,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp both(:answer, :member, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches a member's answer, then pick %{approve} or %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match a member's answer, then pick %{approve} or %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match a member's answer, then pick %{approve} or %{changes}.",
       count,
+      number: Format.number(count),
       approve: {:b, gettext("Approve")},
       changes: {:b, gettext("Request changes")}
     )
@@ -218,8 +221,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp both(:comment, :you, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches your comment, then pick %{approve} or %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match your comment, then pick %{approve} or %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match your comment, then pick %{approve} or %{changes}.",
       count,
+      number: Format.number(count),
       approve: {:b, gettext("Approve")},
       changes: {:b, gettext("Request changes")}
     )
@@ -228,8 +232,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp both(:comment, {:name, name}, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches %{name}'s comment, then pick %{approve} or %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match %{name}'s comment, then pick %{approve} or %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match %{name}'s comment, then pick %{approve} or %{changes}.",
       count,
+      number: Format.number(count),
       name: name,
       approve: {:b, gettext("Approve")},
       changes: {:b, gettext("Request changes")}
@@ -239,8 +244,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp both(:comment, :member, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches a member's comment, then pick %{approve} or %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match a member's comment, then pick %{approve} or %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match a member's comment, then pick %{approve} or %{changes}.",
       count,
+      number: Format.number(count),
       approve: {:b, gettext("Approve")},
       changes: {:b, gettext("Request changes")}
     )
@@ -251,8 +257,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp changes_only(:answer, :you, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches your answer. If it does not, pick %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match your answer. If they do not, pick %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match your answer. If they do not, pick %{changes}.",
       count,
+      number: Format.number(count),
       changes: {:b, gettext("Request changes")}
     )
   end
@@ -260,8 +267,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp changes_only(:answer, {:name, name}, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches %{name}'s answer. If it does not, pick %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match %{name}'s answer. If they do not, pick %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match %{name}'s answer. If they do not, pick %{changes}.",
       count,
+      number: Format.number(count),
       name: name,
       changes: {:b, gettext("Request changes")}
     )
@@ -270,8 +278,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp changes_only(:answer, :member, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches a member's answer. If it does not, pick %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match a member's answer. If they do not, pick %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match a member's answer. If they do not, pick %{changes}.",
       count,
+      number: Format.number(count),
       changes: {:b, gettext("Request changes")}
     )
   end
@@ -279,8 +288,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp changes_only(:comment, :you, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches your comment. If it does not, pick %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match your comment. If they do not, pick %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match your comment. If they do not, pick %{changes}.",
       count,
+      number: Format.number(count),
       changes: {:b, gettext("Request changes")}
     )
   end
@@ -288,8 +298,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp changes_only(:comment, {:name, name}, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches %{name}'s comment. If it does not, pick %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match %{name}'s comment. If they do not, pick %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match %{name}'s comment. If they do not, pick %{changes}.",
       count,
+      number: Format.number(count),
       name: name,
       changes: {:b, gettext("Request changes")}
     )
@@ -298,8 +309,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp changes_only(:comment, :member, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches a member's comment. If it does not, pick %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match a member's comment. If they do not, pick %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match a member's comment. If they do not, pick %{changes}.",
       count,
+      number: Format.number(count),
       changes: {:b, gettext("Request changes")}
     )
   end
@@ -309,8 +321,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp both(:you, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches your request, then pick %{approve} or %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match your request, then pick %{approve} or %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match your request, then pick %{approve} or %{changes}.",
       count,
+      number: Format.number(count),
       approve: {:b, gettext("Approve")},
       changes: {:b, gettext("Request changes")}
     )
@@ -319,8 +332,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp both({:name, name}, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches %{name}'s request, then pick %{approve} or %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match %{name}'s request, then pick %{approve} or %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match %{name}'s request, then pick %{approve} or %{changes}.",
       count,
+      number: Format.number(count),
       name: name,
       approve: {:b, gettext("Approve")},
       changes: {:b, gettext("Request changes")}
@@ -330,8 +344,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp both(:member, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches a member's request, then pick %{approve} or %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match a member's request, then pick %{approve} or %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match a member's request, then pick %{approve} or %{changes}.",
       count,
+      number: Format.number(count),
       approve: {:b, gettext("Approve")},
       changes: {:b, gettext("Request changes")}
     )
@@ -340,8 +355,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp changes_only(:you, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches your request. If it does not, pick %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match your request. If they do not, pick %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match your request. If they do not, pick %{changes}.",
       count,
+      number: Format.number(count),
       changes: {:b, gettext("Request changes")}
     )
   end
@@ -349,8 +365,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp changes_only({:name, name}, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches %{name}'s request. If it does not, pick %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match %{name}'s request. If they do not, pick %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match %{name}'s request. If they do not, pick %{changes}.",
       count,
+      number: Format.number(count),
       name: name,
       changes: {:b, gettext("Request changes")}
     )
@@ -359,8 +376,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp changes_only(:member, count) do
     rich_ngettext(
       "Check that this change to the acceptance criteria matches a member's request. If it does not, pick %{changes}.",
-      "Check that these %{count} changes to the acceptance criteria match a member's request. If they do not, pick %{changes}.",
+      "Check that these %{number} changes to the acceptance criteria match a member's request. If they do not, pick %{changes}.",
       count,
+      number: Format.number(count),
       changes: {:b, gettext("Request changes")}
     )
   end

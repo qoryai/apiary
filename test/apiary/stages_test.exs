@@ -188,6 +188,26 @@ defmodule Apiary.StagesTest do
 
   # The end of a run that pushes the verdict `verdict`, with `points` where given, as
   # `Apiary.StagesFixtures.end_run!/3` takes it.
+  # `result` (nil for nothing), after the run raised f1, a blocking finding of its stage
+  # that stays open: a loop's last round then stops at its limit.
+  defp raising(result) do
+    fn run, registered ->
+      blocking_finding!(run, "The total is wrong")
+      if result, do: result.(run, registered)
+    end
+  end
+
+  # Closes every open finding of the work item, as a run that fixed them would, so that a
+  # later run of its stage may pass.
+  defp findings_fixed!(work_item) do
+    Repo.update_all(
+      from(f in Apiary.Findings.Finding,
+        where: f.work_item_id == ^work_item.id and f.state == "open"
+      ),
+      set: [state: "fixed"]
+    )
+  end
+
   defp verdict(verdict, points \\ nil) do
     document =
       if points,
@@ -1314,13 +1334,20 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_state: :running, stage_round: 3} = work_item
       refute escalation(work_item)
 
-      work_item = end_run!(work_item, nil)
+      work_item = end_run!(work_item, raising(nil))
 
       assert %Escalation{
                cause: :round_limit,
                round: 3,
                points: [
-                 %{"text" => "The agent used 3 of 3 review rounds.", "action" => "run_again"}
+                 %{
+                   "text" =>
+                     "The agent used 3 of 3 review rounds, and 1 blocking finding is still open.",
+                   "action" => "run_again",
+                   "findings" => [
+                     %{"severity" => "blocking", "text" => "f1: The total is wrong." <> _}
+                   ]
+                 }
                ]
              } = escalation(work_item)
     end
@@ -1330,7 +1357,7 @@ defmodule Apiary.StagesTest do
       save!(scope, [looped_explore()])
 
       work_item =
-        take_in!(scope) |> end_run!(nil) |> end_run!(nil) |> end_run!(nil)
+        take_in!(scope) |> end_run!(nil) |> end_run!(nil) |> end_run!(raising(nil))
 
       assert %Escalation{cause: :round_limit, round: 3} = escalation = escalation(work_item)
 
@@ -2350,7 +2377,8 @@ defmodule Apiary.StagesTest do
       assert [%{kind: :check}, %{kind: :check}] = Stages.notes(work_item)
     end
 
-    test "at the round limit, a verdict point's fix line stays in the point", %{scope: scope} do
+    test "at the round limit, a verdict's points with no open blocking finding stop nothing",
+         %{scope: scope} do
       save!(scope, [
         passed_explore(),
         stage(@build, "Build", [
@@ -2362,12 +2390,8 @@ defmodule Apiary.StagesTest do
       point = Map.put(again("The plan and the code use two APIs."), "fix", fix)
       work_item = take_in!(scope) |> end_run!(verdict("changes-requested", [point]))
 
-      assert %Escalation{cause: :round_limit, points: [%{"text" => text}]} =
-               escalation(work_item)
-
-      assert text ==
-               "The agent used 1 of 1 review round, and 1 review finding is still open. " <>
-                 "The plan and the code use two APIs. " <> fix
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+      assert escalation(work_item) == nil
     end
 
     test "a workflow's report reads the questions named main alone", %{scope: scope} do
@@ -2593,8 +2617,7 @@ defmodule Apiary.StagesTest do
           "The branch of this work item in #{work_item.target_path} has commits that " <>
             "Qory Apiary has no record of, so nothing was pushed.",
         "action" => "run_again",
-        "fix" =>
-          "Set the branch back to the commit that the push step shows, then run Build again."
+        "fix" => "Set the branch back to the commit that the push step shows."
       }
 
       assert %Escalation{cause: :run_stopped, points: [^head_changed]} = escalation(work_item)
@@ -2625,8 +2648,7 @@ defmodule Apiary.StagesTest do
           "The branch of this work item in #{work_item.target_path} has commits that " <>
             "Qory Apiary has no record of, so nothing was pushed.",
         "action" => "run_again",
-        "fix" =>
-          "Set the branch back to the commit that the push step shows, then run Build again."
+        "fix" => "Set the branch back to the commit that the push step shows."
       }
 
       shown = points ++ [head_changed]
@@ -4011,15 +4033,18 @@ defmodule Apiary.StagesTest do
       work_item = end_run!(work_item, verdict("passed"))
 
       work_item =
-        Enum.reduce(1..3, work_item, fn _round, work_item ->
+        Enum.reduce(1..3, work_item, fn round, work_item ->
+          review = verdict("changes-requested", [again("The export has no title.")])
+
           # implement-changes stores no verdict, and the ring runs review-changes.
           work_item
           |> end_run!(nil)
-          |> end_run!(verdict("changes-requested", [again("The export has no title.")]))
+          |> end_run!(if round == 3, do: raising(review), else: review)
         end)
 
       assert %WorkItem{stage_state: :escalated, stage_round: 3} = work_item
       assert %Escalation{cause: :round_limit} = escalation(work_item)
+      findings_fixed!(work_item)
 
       # Run another round with a note is feedback: Build starts at its first entry.
       {:ok, again} =
@@ -4280,13 +4305,16 @@ defmodule Apiary.StagesTest do
         |> end_run!(verdict("passed"))
 
       work_item =
-        Enum.reduce(1..3, work_item, fn _round, work_item ->
+        Enum.reduce(1..3, work_item, fn round, work_item ->
+          review = verdict("changes-requested", [again("The export has no title.")])
+
           work_item
           |> end_run!(nil)
-          |> end_run!(verdict("changes-requested", [again("The export has no title.")]))
+          |> end_run!(if round == 3, do: raising(review), else: review)
         end)
 
       assert %WorkItem{stage_state: :escalated, stage_round: 3} = work_item
+      findings_fixed!(work_item)
       work_item
     end
 
@@ -4714,6 +4742,66 @@ defmodule Apiary.StagesTest do
 
       assert %DispatchRun{workflow: "triage-review", stage_id: @build} = newest_run(moved)
       assert starts == {:run, "triage-review", "Build"}
+    end
+
+    # The escalation's Move back to Build itself, at Build's second entry: Build starts
+    # again at its first entry, round 1, where triage-review reads the note. Explore and
+    # Shape keep their approvals, outputs and runs, and nothing runs there.
+    test "the escalation's Move back to the escalated stage starts it at its first entry, round 1",
+         %{scope: scope} do
+      work_item =
+        in_build_after_shape_none!(scope)
+        |> end_run!(verdict("escalate", [again("A server check reads it.")]))
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated, stage_entry: 1} = work_item
+      %Escalation{id: escalation_id} = escalation(work_item)
+
+      earlier = fn work_item ->
+        approvals =
+          from(d in GateDecision,
+            as: :decision,
+            where: d.work_item_id == ^work_item.id and d.stage_id in [@explore, @shape],
+            select: {d.stage_id, d.id}
+          )
+          |> Apiary.Stages.Withdrawals.counted(work_item)
+          |> Repo.all()
+          |> Enum.sort()
+
+        confirmations =
+          Repo.all(
+            from [confirmation: c] in Apiary.Stages.Withdrawals.confirmations(),
+              where: c.work_item_id == ^work_item.id,
+              select: c.id
+          )
+
+        runs = for r <- runs(work_item), r.stage_id in [@explore, @shape], do: r.id
+        {approvals, confirmations, runs, versions(work_item, "proposal")}
+      end
+
+      before = earlier.(work_item)
+
+      assert {[{@shape, _shape}, {@explore, _explore}], [_confirmed], [_explored], [_proposal]} =
+               before
+
+      starts = Stages.starts_in(work_item, {:move_back, @build}, true)
+
+      {:ok, moved} =
+        Stages.resolve_escalation(scope, work_item, {:move_back, @build}, "Check the server.",
+          expect_stage: @build
+        )
+
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 0, stage_round: 1} =
+               reload(moved)
+
+      assert %DispatchRun{workflow: "triage-review", stage_id: @build, round: 1} =
+               newest_run(moved)
+
+      assert starts == {:run, "triage-review", "Build"}
+
+      assert %Escalation{resolution: :move_back, note: "Check the server."} =
+               Repo.get!(Escalation, escalation_id)
+
+      assert earlier.(reload(moved)) == before
     end
   end
 
@@ -6316,7 +6404,7 @@ defmodule Apiary.StagesTest do
       work_item =
         take_in!(scope)
         |> end_run!(pushes(["walkthrough"], 1))
-        |> end_run!(verdict("changes-requested"))
+        |> end_run!(raising(verdict("changes-requested")))
 
       assert %Escalation{cause: :round_limit} = escalation(work_item)
       assert decisions(work_item) == []
@@ -7324,7 +7412,7 @@ defmodule Apiary.StagesTest do
       work_item = take_in!(scope) |> end_run!(proposal_only())
       assert %WorkItem{stage_state: :running, stage_entry: 1} = work_item
 
-      work_item = end_run!(work_item, verdict("changes-requested"))
+      work_item = end_run!(work_item, raising(verdict("changes-requested")))
       assert %Escalation{cause: :round_limit} = escalation(work_item)
 
       assert {:ok, %WorkItem{stage_state: :at_gate, stage_entry: 2}} =
@@ -7607,7 +7695,7 @@ defmodule Apiary.StagesTest do
       assert %{stage_id: @shape} = reload(work_item)
     end
 
-    test "move back to the stage itself, or a later one, is not earlier", %{scope: scope} do
+    test "move back to the first stage itself, or a later one, is not earlier", %{scope: scope} do
       work_item = take_in!(scope) |> end_run!(nil)
 
       for stage_id <- [@explore, @shape] do
@@ -8034,9 +8122,11 @@ defmodule Apiary.StagesTest do
           assert %DispatchRun{workflow: "implement-changes", round: ^round} =
                    newest_run(work_item)
 
+          review = verdict("changes-requested", [again("The export has no title.")])
+
           work_item
           |> end_run!(nil)
-          |> end_run!(verdict("changes-requested", [again("The export has no title.")]))
+          |> end_run!(if round == 3, do: raising(review), else: review)
         end)
       end
 
@@ -8338,29 +8428,15 @@ defmodule Apiary.StagesTest do
       assert returned(work_item) == []
 
       # At the round limit a go_back point that returned nothing counts as a run_again
-      # point, and an accept lists it among the findings the member accepted.
+      # point: with no open blocking finding, the loop is left as passed leaves it.
       work_item =
         Enum.reduce(1..6, work_item, fn _count, work_item -> changes!(work_item) end)
 
       assert %DispatchRun{workflow: "review-changes", round: 3} = newest_run(work_item)
       work_item = changes!(work_item, @go_back)
 
-      assert %Escalation{cause: :round_limit, points: [limit]} = escalation(work_item)
-
-      assert limit["text"] ==
-               "The agent used 3 of 3 review rounds, and 2 review findings are still open. A test fails. " <>
-                 "Criterion 2 cannot be met as worded. Word criterion 2 again."
-
-      assert limit["action"] == "run_again"
-      assert limit["open_findings"] == 2
+      assert escalation(work_item) == nil
       assert returned(work_item) == []
-
-      {:ok, _work_item} =
-        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build)
-
-      assert [%{findings: findings}] = Stages.accepted_findings(reload(work_item), [@build])
-      assert findings == Enum.map(@go_back, & &1["text"])
-      assert length(findings) == limit["open_findings"]
     end
 
     test "the entries of one loop count their returns apart, and another stage's stay as they are",
@@ -9450,141 +9526,6 @@ defmodule Apiary.StagesTest do
       # escalated run is Build's, so its verdict replaces the go-back's.
       assert from_return(reload(work_item)) == [escalated | from_verify]
     end
-  end
-
-  describe "accepted_findings/2" do
-    test "is the points of the verdict a member accepted at the round limit, in this take in",
-         %{scope: scope} do
-      review = %{"loop" => %{"rounds" => 1, "body" => [%{"workflow" => "review-changes"}]}}
-
-      save!(scope, [
-        stage(@build, "Build", [review], %{"gate" => %{"kind" => "none"}}),
-        stage(@verify, "Verify", [%{"workflow" => "verify-a-ticket"}])
-      ])
-
-      findings = ["The total skips the voucher.", "The receipt shows no voucher line."]
-
-      work_item =
-        take_in!(scope)
-        |> end_run!(verdict("changes-requested", Enum.map(findings, &again/1)))
-
-      assert %Escalation{cause: :round_limit} = escalation(work_item)
-      assert Stages.accepted_findings(reload(work_item), [@build]) == []
-
-      assert {:ok, %WorkItem{stage_id: @verify}} =
-               Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build)
-
-      user_id = scope.user.id
-
-      assert [%{stage_id: @build, by: ^user_id, at: %DateTime{}, findings: ^findings}] =
-               Stages.accepted_findings(reload(work_item), [@build])
-
-      # Only the stages asked for, and only the current take in.
-      assert Stages.accepted_findings(reload(work_item), [@verify]) == []
-
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [taken_in_at: DateTime.add(DateTime.utc_now(), 60, :second)]
-        )
-
-      assert Stages.accepted_findings(reload(work_item), [@build]) == []
-    end
-
-    test "is the points of the last round's verdict, at a limit of 2 rounds", %{scope: scope} do
-      review = %{"loop" => %{"rounds" => 2, "body" => [%{"workflow" => "review-changes"}]}}
-
-      save!(scope, [
-        stage(@build, "Build", [review], %{"gate" => %{"kind" => "none"}}),
-        stage(@verify, "Verify", [%{"workflow" => "verify-a-ticket"}])
-      ])
-
-      work_item =
-        take_in!(scope)
-        |> end_run!(verdict("changes-requested", [again("Round 1 finding.")]))
-
-      assert %WorkItem{stage_round: 2} = work_item
-      work_item = end_run!(work_item, verdict("changes-requested", [again("Round 2 finding.")]))
-      assert %Escalation{cause: :round_limit, round: 2} = escalation(work_item)
-
-      {:ok, _work_item} =
-        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build)
-
-      assert [%{findings: ["Round 2 finding."]}] =
-               Stages.accepted_findings(reload(work_item), [@build])
-    end
-
-    test "reads the verdict of the escalation's run that reached the limit", %{scope: scope} do
-      work_item = take_in!(scope)
-      since = reload(work_item).taken_in_at
-
-      # One run pushes a verdict each round, as a shared run does: the newest before the
-      # escalation is the one that reached the limit, and a later one is not read.
-      shared = live_run!(work_item)
-      push_verdict!(shared, "changes-requested", ["Round 1 finding."])
-      push_verdict!(shared, "changes-requested", ["Round 2 finding."])
-      accepted!(scope, work_item, shared, since)
-      push_verdict!(shared, "changes-requested", ["After the escalation."])
-
-      # The checks failed at the round limit after a `passed` verdict: no findings, though
-      # an older round's verdict of the run has points.
-      checked = live_run!(work_item)
-      push_verdict!(checked, "changes-requested", ["Round 1 finding."])
-      push_verdict!(checked, "passed")
-      accepted!(scope, work_item, checked, DateTime.add(since, 1, :second))
-
-      # Another verdict than changes-requested has no findings to accept.
-      escalated = live_run!(work_item)
-      push_verdict!(escalated, "escalate", ["Ask the owner."])
-      accepted!(scope, work_item, escalated, DateTime.add(since, 2, :second))
-
-      # An escalation with no run has none either. Each accept is listed, oldest first, and
-      # one resolved at the very moment of the take in counts.
-      accepted!(scope, work_item, nil, DateTime.add(since, 3, :second))
-
-      assert [
-               %{at: ^since, findings: ["Round 2 finding."]},
-               %{findings: []},
-               %{findings: []},
-               %{findings: []}
-             ] = Stages.accepted_findings(reload(work_item), [@build])
-    end
-  end
-
-  # A version of the verdict that the run of the queue `run` pushes at Build.
-  defp push_verdict!(run, verdict, points \\ nil) do
-    document =
-      if points,
-        do: %{"verdict" => verdict, "points" => Enum.map(points, &again/1)},
-        else: %{"verdict" => verdict}
-
-    {:ok, _version} =
-      Stages.Artifacts.push_json(
-        {:run, run},
-        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
-        "verdict",
-        document,
-        stage_id: @build
-      )
-  end
-
-  # An escalation of the run of the queue `run`, or none, at Build's round limit, that the
-  # scope's member accepted at `at`.
-  defp accepted!(scope, work_item, run, at) do
-    Repo.insert!(%Escalation{
-      organisation_id: work_item.organisation_id,
-      workspace_id: work_item.workspace_id,
-      work_item_id: work_item.id,
-      process_version_id: Processes.version_for(work_item).id,
-      run_id: run && run.id,
-      stage_id: @build,
-      round: 1,
-      cause: :round_limit,
-      points: [],
-      resolution: :accept,
-      resolved_by_id: scope.user.id,
-      resolved_at: at,
-      inserted_at: DateTime.utc_now()
-    })
   end
 
   describe "a work item that is not live" do

@@ -61,7 +61,11 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
       Inputs.explore(
         work_item,
         dispatch_run,
-        %{domain: Domain.name(work_item.workspace), target: nil},
+        %{
+          domain: Domain.name(work_item.workspace),
+          target: nil,
+          destinations: Apiary.Targets.destinations(work_item.workspace_id)
+        },
         Inputs.max_bytes()
       )
 

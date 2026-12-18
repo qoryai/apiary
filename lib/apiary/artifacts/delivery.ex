@@ -20,7 +20,7 @@ defmodule Apiary.Artifacts.Delivery do
   # (`stored/4`), whatever its `send`. A version of a run with a lower level gets no entry, and its
   # `delivery` stays nil: the run contract has `deliver` on a `write` run alone.
   #
-  # The run's target is its work item's target (`Apiary.Runs.Target.dispatched/1`). The
+  # The run's target is the target it runs in (`Apiary.Runs.Target.dispatched/1`). The
   # entry's `target` is that target as the contracts write it
   # (`Apiary.Runs.Target.document/1`), from the workspace's row of it where there is one,
   # never the stored text. A version whose stored `target.collection` is another
@@ -251,6 +251,16 @@ defmodule Apiary.Artifacts.Delivery do
         select: {c.adapter_id, c.collection}
 
     Repo.one(source) == {target.adapter_id, target.collection_external_ref}
+  end
+
+  @doc """
+  name/1 is the name of the artifact of a delivered type for the target collection ref
+  `collection`, as qory names it: `t-` and the first 32 lower-case hexadecimal digits of
+  the SHA-256 of `collection`.
+  """
+  @spec name(String.t()) :: String.t()
+  def name(collection) when is_binary(collection) do
+    "t-" <> binary_part(Base.encode16(:crypto.hash(:sha256, collection), case: :lower), 0, 32)
   end
 
   @doc """

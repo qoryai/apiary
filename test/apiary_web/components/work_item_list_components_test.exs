@@ -248,6 +248,15 @@ defmodule ApiaryWeb.WorkItemListComponentsTest do
 
       assert text(one, "#work-items-tokens-match") == "1 work item matches"
       assert attr(one, ".q-tok-x", "aria-label") == ["Remove Updated: Last 7 days"]
+
+      many =
+        render_component(&L.work_item_tokens/1,
+          collection_label: "Project",
+          filters: [%{key: :updated, value: "Last 7 days", patch: "/8wonders/main/work"}],
+          match: 1_234
+        )
+
+      assert text(many, "#work-items-tokens-match") == "1,234 work items match"
     end
 
     test "the views' notes" do

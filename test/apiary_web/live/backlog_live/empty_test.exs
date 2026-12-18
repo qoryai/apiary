@@ -557,24 +557,10 @@ defmodule ApiaryWeb.BacklogLive.EmptyTest do
       )
     end
 
-    test "says Take in while a ticket of Open has a target, its own or its collection's",
-         ctx do
+    test "says Take in while a ticket of Open has no target", ctx do
       bare = collection(ctx.scope, ctx.forge, %{title: "acme/bare"})
-      ticket = item(bare)
+      item(bare)
       workspace = ctx.scope.workspace.name
-
-      {:ok, view, _html} = live(ctx.conn, page(ctx.scope))
-
-      assert words(view, "#page-header-description") ==
-               "Issues from the 1 repository assigned to #{workspace}."
-
-      ticket
-      |> Ecto.Changeset.change(
-        target_collection_external_ref: "acme/bare",
-        target_system: "code.example.com",
-        target_path: "acme/bare"
-      )
-      |> Repo.update!()
 
       {:ok, view, _html} = live(ctx.conn, page(ctx.scope))
 

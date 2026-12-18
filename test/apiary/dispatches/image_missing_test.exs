@@ -45,6 +45,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
       collection_fixture(scope, target_system: @target.system, target_path: @target.path)
 
     record = Repo.insert!(built_record(scope, collection))
+    Apiary.WorkItemsFixtures.destination_fixture(scope)
 
     %{
       scope: scope,
@@ -280,7 +281,9 @@ defmodule Apiary.Dispatches.ImageMissingTest do
   defp input!(queued) do
     work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, queued.work_item_id))
     target = WorkItem.target(work_item)
-    {:ok, inputs} = Inputs.explore(work_item, queued, %{domain: "software", target: target})
+    destinations = Apiary.Targets.destinations(work_item.workspace_id)
+    run = %{domain: "software", target: target, destinations: destinations}
+    {:ok, inputs} = Inputs.explore(work_item, queued, run)
     inputs = inputs |> Jason.encode!() |> Jason.decode!()
     assert ExploreInputsSchema.validate(inputs) == :ok
     inputs

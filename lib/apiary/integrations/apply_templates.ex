@@ -14,13 +14,18 @@ defmodule Apiary.Integrations.ApplyTemplates do
   # (`fill/2`) could leave the grammar, and an item is refused when one of its hosts is
   # not an entry of the description's `egress_hosts`.
   #
-  # A target path is refused before any template is filled when it contains `..`, `//`,
-  # `*`, `?`, `#`, `{`, `}` or a space character, or is not UTF-8. Forager's grammar
-  # reads a segment written `{}` as a wildcard for one segment, and refuses any other
-  # brace, so a brace in a target path could widen a credential or fail late. No template
-  # produces a `{}` segment, so no path of an item has a brace. Filling replaces the
-  # placeholder with the path exactly as the adapter wrote it, with no case folding and no
-  # decoding, and leaves out a filled path equal to an earlier filled path of the same item.
+  # A target path is refused before any template is filled (`target_path?/1`) when it
+  # contains `..`, `//`, `*`, `?`, `#`, `{`, `}`, a backslash, a `%` or a space character,
+  # has a segment `.`, a first or a final `/`, or a segment that starts with `;` or `.;`,
+  # or is not UTF-8: the forms the integrations contract's description schema refuses in
+  # `$defs.apply.paths`. A save of a destination keeps the same rule
+  # (`Apiary.Adapters.Collections`), so a run's claim refuses no path that a save took.
+  # Forager's grammar reads a segment written `{}` as a wildcard for one segment, and
+  # refuses any other brace, so a brace in a target path could widen a credential or fail
+  # late. No template produces a `{}` segment, so no path of an item has a brace. Filling
+  # replaces the placeholder with the path exactly as the adapter wrote it, with no case
+  # folding and no decoding, and leaves out a filled path equal to an earlier filled path
+  # of the same item.
   #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
@@ -29,7 +34,7 @@ defmodule Apiary.Integrations.ApplyTemplates do
   @space "\\x{0}-\\x{20}\\x{7F}\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}" <>
            "\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}"
   @grammar Regex.compile!("\\A/[^*?\\#\\{\\}" <> @space <> "]*\\*?\\z", "u")
-  @refused_target Regex.compile!("\\.\\.|//|[*?\\#\\{\\}" <> @space <> "]", "u")
+  @refused_target Regex.compile!("\\.\\.|//|[*?\\#\\{\\}\\\\%" <> @space <> "]", "u")
   # The members of an item, in the order a run configuration writes them. `methods`, the
   # HTTP methods the value is set on, is copied unchanged. `push_refs` is not one an
   # adapter's item has (the description schema refuses it): a claim sets it on an item
@@ -93,26 +98,40 @@ defmodule Apiary.Integrations.ApplyTemplates do
   defp grammar?(path), do: String.valid?(path) and Regex.match?(@grammar, path)
 
   @doc false
-  # refused_in/1 is the first part of `path` that `target_path?/1` refuses, from the
-  # start: `{:character, char}` for `*`, `?`, `#`, `{`, `}` or a space character,
-  # `{:sequence, ".."}` or `{:sequence, "//"}`, or nil for a path with none (and for one
-  # that is not UTF-8).
-  @spec refused_in(String.t()) :: {:character | :sequence, String.t()} | nil
+  # refused_in/1 is the part of `path` that `target_path?/1` refuses: the first
+  # `{:character, char}` for `*`, `?`, `#`, `{`, `}`, a backslash, `%` or a space
+  # character, or `{:sequence, ".."}` or `{:sequence, "//"}`, from the start; else
+  # `{:form, form}` for a first or final `/` (`:edge_slash`), a segment `.`
+  # (`:dot_segment`) or a segment that starts with `;` or `.;` (`:semicolon_segment`), in
+  # that order; else nil, also for a path that is not UTF-8.
+  @spec refused_in(String.t()) ::
+          {:character | :sequence, String.t()}
+          | {:form, :edge_slash | :dot_segment | :semicolon_segment}
+          | nil
   def refused_in(path) when is_binary(path) do
     with true <- String.valid?(path),
-         [found] <- Regex.run(@refused_target, path) do
-      if found in ["..", "//"], do: {:sequence, found}, else: {:character, found}
+         nil <- Regex.run(@refused_target, path) do
+      segments = String.split(path, "/")
+
+      cond do
+        String.starts_with?(path, "/") or String.ends_with?(path, "/") -> {:form, :edge_slash}
+        "." in segments -> {:form, :dot_segment}
+        Enum.any?(segments, &String.starts_with?(&1, [";", ".;"])) -> {:form, :semicolon_segment}
+        true -> nil
+      end
     else
-      _none -> nil
+      false -> nil
+      [found] when found in ["..", "//"] -> {:sequence, found}
+      [found] -> {:character, found}
     end
   end
 
   @doc false
-  # target_path?/1 is whether a target path may fill a template: UTF-8 with no `..`, `//`,
-  # `*`, `?`, `#`, `{`, `}` and no space character.
+  # target_path?/1 is whether a target path may fill a template: UTF-8, not empty, and
+  # with no part that `refused_in/1` reports.
   @spec target_path?(term) :: boolean
   def target_path?(path) when is_binary(path) and path != "",
-    do: String.valid?(path) and not Regex.match?(@refused_target, path)
+    do: String.valid?(path) and refused_in(path) == nil
 
   def target_path?(_path), do: false
 
