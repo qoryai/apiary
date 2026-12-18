@@ -81,8 +81,16 @@ defmodule Apiary.Runs.Record.Timeline do
   @max_rails 4
   @colors [:a, :b, :c]
   @main %{index: 0, id: "main", type: nil, rail: 0, color: :main, overflow: false}
-  # The run's own events: on the main lane, but no agent's.
-  @run_kinds [:run_started, :policy_applied, :run_exited, :run_refused, :connection]
+  # The run's own events: on the main lane, but no agent's. A connection group is made from
+  # a connection after it is placed (`standalone/2`).
+  @run_kinds [
+    :run_started,
+    :policy_applied,
+    :run_exited,
+    :run_refused,
+    :connection,
+    :connection_group
+  ]
 
   @well_limit 8 * 1024
   @full_limit 512 * 1024

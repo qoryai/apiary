@@ -4501,8 +4501,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
-- On a run page's Steps tab, an agent's chip goes to the agent's first step, and opens
-  the step that holds it.
+- On a run's Steps tab, pressing an agent's chip goes to the agent's first step, and opens
+  the row it is in.
 - A hook's reason with several lines shows its line breaks on the run page.
 - A run page shows the checks after a session as their own step, Run the checks, under
   Save the outputs. Failed checks no longer show as a failed preparation.

@@ -3372,6 +3372,35 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute_push_event(lv, "timeline:lane", _)
     end
 
+    test "with Connections inline, Main session's chip skips the run's grouped connections",
+         %{conn: conn, scope: scope} do
+      main = %{"session_id" => "s"}
+      a1 = agent("a1", "Explore")
+
+      run =
+        projected(scope, [
+          {1, "run.started", started_data()},
+          {2, "run.egress", egress_data()},
+          {3, "run.egress", egress_data()},
+          {4, "runtime.text", Map.merge(main, %{"kind" => "text", "text" => "One."})},
+          call(5, main, "t1", "Task"),
+          {6, "runtime.subagent_started", a1},
+          {7, "runtime.text", Map.merge(a1, %{"kind" => "text", "text" => "Two."})},
+          {8, "runtime.subagent_finished", Map.put(a1, "message", "Done.")}
+        ])
+
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
+
+      {:ok, lv, _html} = live(conn, path <> "?cx=1&lane=a1")
+      # The two connections are one row, on the main lane.
+      assert has_element?(lv, ~s(#e-2[data-lane="main"]))
+      refute has_element?(lv, "#e-3")
+
+      lv |> element("button#lane-0") |> render_click()
+      assert_patch(lv, path <> "?cx=1&lane=main")
+      assert_push_event(lv, "timeline:lane", %{focus: "e-4"})
+    end
+
     test "an agent on a shared rail keeps the rail when the rail's subagent closes",
          %{conn: conn, scope: scope} do
       main = %{"session_id" => "s"}
