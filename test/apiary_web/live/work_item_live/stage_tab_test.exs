@@ -4987,7 +4987,12 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         |> Map.put("stages", stages)
         |> Map.put("tracks", [
           %{"id" => "standard", "name" => "Standard", "description" => "Shape writes a spec."},
-          %{"id" => "fast-track", "name" => "Fast track", "description" => "One session."}
+          %{
+            "id" => "fast-track",
+            "name" => "Fast track",
+            "description" => "One session.",
+            "hint" => "For a small change with no spec."
+          }
         ])
 
       {:ok, _version} = Processes.save(scope, scope.workspace, document)
@@ -5149,7 +5154,27 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert track_decisions(work_item) == [{@explore, "standard"}]
     end
 
-    test "the proposed track has the reason the run gave, and no other track has one", %{
+    test "the proposed track's badge has the reason the run gave behind its hint, and no other track has one",
+         %{conn: conn, scope: scope} do
+      work_item = at_explore_gate!(scope)
+
+      {:ok, view, html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(
+               view,
+               "#work-item-step-track-fast-track-proposed .badge button#work-item-step-track-fast-track-reason[type=button][aria-label='A small change.']"
+             )
+
+      assert has_element?(
+               view,
+               "#work-item-step-track-fast-track-proposed .tooltip[data-tip='A small change.']"
+             )
+
+      refute has_element?(view, "#work-item-step-track-standard-reason")
+      refute html =~ "reason:"
+    end
+
+    test "a track's hint is behind an icon beside its name; a track with no hint has none", %{
       conn: conn,
       scope: scope
     } do
@@ -5159,11 +5184,79 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       assert has_element?(
                view,
-               "#work-item-step-track-fast-track-reason",
-               "Explore's reason: A small change."
+               "#work-item-step-track-fast-track .tooltip[data-tip='For a small change with no spec.'] button#work-item-step-track-fast-track-hint[aria-label='For a small change with no spec.']"
              )
 
-      refute has_element?(view, "#work-item-step-track-standard-reason")
+      refute has_element?(view, "#work-item-step-track-standard-hint")
+      refute has_element?(view, "#work-item-step-track-standard .tooltip")
+    end
+
+    test "the proposal names a target by its name, never by its id", %{
+      conn: conn,
+      scope: scope
+    } do
+      screens!(scope)
+
+      target =
+        Apiary.NodesFixtures.target_fixture(%{
+          organisation_id: scope.organisation.id,
+          workspace_id: scope.workspace.id,
+          system: "github.com",
+          path: "example/shop"
+        })
+
+      id = target.public_id
+      message = "## Where\n\nDestination: `#{id}`\n\n- `#{id}: messages/en.json`\n"
+
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(fn run, registered ->
+          push_result!(run, registered, understood_result(%{"message" => message}))
+        end)
+
+      {:ok, view, html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      refute html =~ id
+      assert has_element?(view, "code .q-tname[title='github.com/example/shop']", "example/shop")
+
+      assert render(view) =~
+               ~r{<code><span[^>]* class="q-tname ?"[^>]*>example/shop</span>: messages/en.json</code>}
+    end
+
+    test "a question's context names a target by its name", %{
+      conn: conn,
+      scope: scope
+    } do
+      screens!(scope)
+
+      target =
+        Apiary.NodesFixtures.target_fixture(%{
+          organisation_id: scope.organisation.id,
+          workspace_id: scope.workspace.id,
+          system: "github.com",
+          path: "example/shop"
+        })
+
+      id = target.public_id
+
+      question = %{
+        "question" => "Change the label's colour?",
+        "context" => "The label is in `#{id}: assets/basket.css`.",
+        "options" => []
+      }
+
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(fn run, registered ->
+          push_result!(run, registered, questions_result([question]))
+        end)
+
+      {:ok, view, html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      refute html =~ id
+      assert has_element?(view, "code .q-tname", "example/shop")
     end
 
     test "a blank reason shows no line of reason", %{conn: conn, scope: scope} do

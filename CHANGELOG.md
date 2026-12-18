@@ -25,7 +25,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A process file can be `qory.process/v2`: it holds several processes, in rank order, each
   with its id, what starts it, its stages and what its result starts next. Qory Apiary
   reads, stores and exports such a file as read, and checks it against qory's schema of
-  `process.yaml` at `ca5050db`. A v1 file reads as one process that starts at take in. A
+  `process.yaml` at `6796ee1c`. A v1 file reads as one process that starts at take in. A
   run's `process.id` is the id of the process that has its stage, and its `stages` lists
   the stages of each process, in the order of the file.
 - Qory Apiary keeps where a work item is in its process.
@@ -56,6 +56,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   show the stages of the process that starts at take in.
 - A work item's page shows the same line under its header for each of its other running
   processes, such as "Fix failed checks · Running".
+- At a gate, a track's `hint` and Explore's reason are behind an icon; a track needs a
+  `description` of at most 80 characters. A document shows a target's name, not its id.
 <!-- /feature -->
 
 <!-- feature: factory -->
@@ -73,7 +75,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   allows that branch and the branches of its change requests alone. A run that a member
   starts from a work item's "..." menu has the trigger `member`, and every run with access
   `write` at a stage has `shared_run`. The run, provisioner and diagnostics contracts are
-  copies of integrations main at `7b6ea0ae`.
+  copies of integrations main at `791052db`.
 
 <!-- feature: workflow_model -->
 - A run can name one change request that no run opened, which a member chose for it. Its
@@ -2825,9 +2827,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   escalation the workflow it starts again, such as **Write acceptance checks again**, in a
   dialog titled "Write acceptance checks again?". A stop cause is the whole point, with
   no "The run stopped:" before it, except `next_session_failed` before the first session,
-  and `outputs_invalid` unless the run's end has exactly one output name. The page counts attempts, not run numbers ("Asked
-  in Build, attempt 2"), and a fix for a machine asks the admin of your machines to make
-  it.
+  and `outputs_invalid` unless the run's end has exactly one output name. The page counts
+  attempts, not run numbers ("Asked in Build, attempt 2"), and a fix for a machine asks
+  the admin of your machines to make it.
 - A run that qory closes with `next_session_failed` after a session reads on its work
   item "Build stopped after the session Plan implementation (2): Qory Apiary refused or
   did not answer the request to start the next session.", with the session's name on the
@@ -2835,10 +2837,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A run that qory closes with `run_api_failed` reads on its work item "Build stopped: a
   call from qory to Qory Apiary failed." Before, it read "The run stopped: its machine
   lost its connection during the run."
-- A run that qory closes with `outputs_invalid` reads on its work item "Build stopped
-  before sending its work: the output release-notes is missing or does not match its
-  type.", with the output that failed as qory reports it. Before, the line listed the
-  stage's outputs.
+- A run that qory closes with `outputs_invalid` reads on its work item "Build stopped:
+  the output release-notes is missing or does not meet its output type.", with the
+  output that failed as qory reports it. Before, the line listed the stage's outputs.
 - The Forager contract is vendored at a later commit. Its `dev.qory.run.exited` has
   `outputs`, the outputs that failed qory's check, with the reason `outputs_invalid`.
 - A stop cause on the work item opens with the stage, not the run: "The stage's work could

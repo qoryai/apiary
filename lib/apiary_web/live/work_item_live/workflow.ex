@@ -231,8 +231,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       document: document,
       # The track the work item is on, `%{id:, name:}`, nil for none.
       track: current_track(records.track, document),
-      # The tracks the stage's gate offers, each `%{id:, name:, description:}`, with the one
-      # its runs proposed (`proposed`, an id, nil for none).
+      # The tracks the stage's gate offers, each `%{id:, name:, description:, hint:}`, with
+      # the one its runs proposed (`proposed`, an id, nil for none).
       offers: offers,
       # The tracks the gate offers that skip a stage the work item already went through in
       # its take in, each `%{id:, name:, stage:}`, which the picker leaves out.

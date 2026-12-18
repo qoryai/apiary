@@ -1266,7 +1266,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       |> Processes.default_document()
       |> Map.put("tracks", [
         %{"id" => "standard", "name" => "Standard", "description" => "Every stage runs."},
-        %{"id" => "fast-track", "name" => "Fast track"}
+        %{"id" => "fast-track", "name" => "Fast track", "description" => "Skips Shape."}
       ])
       |> Apiary.StagesFixtures.update_stage(id_of("Explore"), fn stage ->
         %{stage | "gate" => Map.put(stage["gate"], "tracks", ["standard", "fast-track"])}

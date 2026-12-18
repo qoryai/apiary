@@ -153,8 +153,8 @@ defmodule Apiary.Stages.StopCause do
        ),
        do: {:one, "The stage ended with an error."}
 
-  # A run that sent no result: qory closed it with `workflow_not_in_harness` when the
-  # harness it composed has no skill for the run's workflow (`Apiary.Harnesses.WorkflowGap`),
+  # A run that qory closed: with `workflow_not_in_harness` when the harness it composed
+  # has no skill for the run's workflow (`Apiary.Harnesses.WorkflowGap`),
   # and with a `read_needs_*` reason when a read-only run could not go on
   # (`Apiary.Runs.ReadNeeds`), or `write_needs_wall` when a run that writes has no wall
   # (`Apiary.Runs.WriteNeeds`), or `timeout` when it reached its time limit; or with
@@ -913,7 +913,7 @@ defmodule Apiary.Stages.StopCause do
        "Attempt #{run.attempt} reached its time limit, so #{stage_name(run, work_item)} has no result."}
 
   # A run whose end names the output that failed qory's check (`exit_outputs`): that
-  # output. A run that ended before qory named it reads the stage's outputs (`end_code/3`).
+  # output. A run whose end names none reads the stage's outputs (`end_code/3`).
   defp timed_out_or_no_result(
          %{reason: "outputs_invalid", exit_outputs: [name]},
          run,
@@ -924,7 +924,7 @@ defmodule Apiary.Stages.StopCause do
           in_default_locale(fn ->
             capitalised(
               gettext(
-                "%{stage} stopped before sending its work: the output %{name} is missing or does not match its type.",
+                "%{stage} stopped: the output %{name} is missing or does not meet its output type.",
                 stage: stage_name(run, work_item),
                 name: name
               )
@@ -1254,8 +1254,8 @@ defmodule Apiary.Stages.StopCause do
     end
   end
 
-  # A run that ended before qory named the output that failed: the outputs are those the
-  # stage declares, which qory checks before it sends the run's work.
+  # A run whose end names no output that failed qory's check: the outputs are those the
+  # stage declares, which qory checks.
   defp end_code("outputs_invalid", run, work_item) do
     types =
       for %{"type" => type} when is_binary(type) <- stage_outputs(run, work_item), do: type
@@ -1266,18 +1266,16 @@ defmodule Apiary.Stages.StopCause do
          case types do
            [name] ->
              gettext(
-               "before sending its work, because the output %{name} is missing or does not match its type.",
+               "the output %{name} is missing or does not meet its output type.",
                name: name
              )
 
            [] ->
-             gettext(
-               "before sending its work, because an output is missing or does not match its type."
-             )
+             gettext("an output is missing or does not meet its output type.")
 
            names ->
              gettext(
-               "before sending its work, because one of its outputs (%{names}) is missing or does not match its type.",
+               "one of its outputs (%{names}) is missing or does not meet its output type.",
                names: Enum.join(names, ", ")
              )
          end

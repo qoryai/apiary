@@ -442,7 +442,7 @@ defmodule ApiaryWeb.ArtifactComponents do
   (`picture-prev` and `picture-next`), its step and its file name under it.
 
   `content` is what the page read of the files, a map from filename: for a document,
-  `{:markdown, rendered}` (`ApiaryWeb.ArtifactLive.Markdown.render/1`) or `:too_large`;
+  `{:markdown, rendered}` (`ApiaryWeb.ArtifactLive.Markdown.render/3`) or `:too_large`;
   for a structured view, `{:json, value}` or `:unreadable`. `:pending`, before the page
   has read them, shows the document and structured views empty. `path` is a function from a file to its download address. `script` is
   the address of the Mermaid bundle.

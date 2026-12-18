@@ -535,8 +535,8 @@ defmodule Apiary.ChangeRequestsEndToEndTest do
       "machine" => "default",
       "chain_limit" => 5,
       "tracks" => [
-        %{"id" => "standard", "name" => "Standard"},
-        %{"id" => "fast-track", "name" => "Fast track"}
+        %{"id" => "standard", "name" => "Standard", "description" => "Spec, build and review."},
+        %{"id" => "fast-track", "name" => "Fast track", "description" => "A small change."}
       ],
       "processes" => [
         deliver,

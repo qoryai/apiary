@@ -3558,12 +3558,12 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} stopped before sending its work: the output %{name} is missing or does not match its type."
+msgid "%{stage} stopped: a call from qory to Qory Apiary failed."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} stopped: a call from qory to Qory Apiary failed."
+msgid "%{stage} stopped: the output %{name} is missing or does not meet its output type."
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
@@ -3608,11 +3608,6 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{stage} · round %{round}"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{stage}'s reason: %{reason}"
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/workflow.ex
@@ -28203,7 +28198,12 @@ msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
-msgid "an output does not match its type"
+msgid "an output is missing or does not meet its output type"
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "an output is missing or does not meet its output type."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/show.ex
@@ -28316,21 +28316,6 @@ msgstr ""
 #: lib/apiary_web/controllers/run_log_controller.ex
 #, elixir-autogen, elixir-format
 msgid "bad request"
-msgstr ""
-
-#: lib/apiary/stages/stop_cause.ex
-#, elixir-autogen, elixir-format
-msgid "before sending its work, because an output is missing or does not match its type."
-msgstr ""
-
-#: lib/apiary/stages/stop_cause.ex
-#, elixir-autogen, elixir-format
-msgid "before sending its work, because one of its outputs (%{names}) is missing or does not match its type."
-msgstr ""
-
-#: lib/apiary/stages/stop_cause.ex
-#, elixir-autogen, elixir-format
-msgid "before sending its work, because the output %{name} is missing or does not match its type."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -29334,6 +29319,11 @@ msgstr[1] ""
 msgid "one of its harness files is not text"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "one of its outputs (%{names}) is missing or does not meet its output type."
+msgstr ""
+
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "only hosts on its list allowed"
@@ -29883,6 +29873,11 @@ msgstr[1] ""
 #: lib/apiary/model_choices.ex
 #, elixir-autogen, elixir-format
 msgid "the organisation's default"
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "the output %{name} is missing or does not meet its output type."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex

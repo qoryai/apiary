@@ -575,8 +575,13 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
     test "on Explore's tab, the tracks sit right above Approve, as fields of the gate's form" do
       offer = %{
         tracks: [
-          %{id: "standard", name: "Standard", description: "Shape writes a spec."},
-          %{id: "fast-track", name: "Fast track", description: "One session."}
+          %{id: "standard", name: "Standard", description: "Shape writes a spec.", hint: nil},
+          %{
+            id: "fast-track",
+            name: "Fast track",
+            description: "One session.",
+            hint: "For a small change with no spec."
+          }
         ],
         skipped: [],
         selected: "fast-track",
@@ -603,8 +608,44 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
              ]
 
       assert attr(html, "#{t}-fast-track input", "checked") == [""]
+
+      # Each track: its name, the radio's label, and its description.
+      assert text(html, "#{t}-standard .q-xp-track-name") == "Standard"
+      assert attr(html, "#{t}-standard label", "for") == ["work-item-step-track-standard-radio"]
+      assert text(html, "#{t}-standard .q-xp-track-text") == "Shape writes a spec."
+      assert text(html, "#{t}-fast-track .q-xp-track-name") == "Fast track"
+      assert text(html, "#{t}-fast-track .q-xp-track-text") == "One session."
+
+      # The hint, behind an icon: a button outside the label, so a click picks no track.
+      assert attr(html, "#{t}-fast-track-hint", "aria-label") == [
+               "For a small change with no spec."
+             ]
+
+      assert attr(html, "#{t}-fast-track-hint", "type") == ["button"]
+
+      # On a touch screen, the hint's tooltip shows as a term's does.
+      assert count(html, "#{t}-fast-track .tooltip.term #{t}-fast-track-hint") == 1
+
+      # Each radio is described by its description, and the proposed one by the badge too.
+      assert attr(html, "#{t}-standard-radio", "aria-describedby") == [
+               "work-item-step-track-standard-text"
+             ]
+
+      assert attr(html, "#{t}-fast-track-radio", "aria-describedby") == [
+               "work-item-step-track-fast-track-text work-item-step-track-fast-track-proposed"
+             ]
+
+      assert count(html, "#{t}-fast-track label #{t}-fast-track-hint") == 0
+      assert count(html, "#{t}-standard-hint") == 0
+
+      # The reason, behind an icon on the badge, and no paragraph.
       assert text(html, "#{t}-fast-track-proposed") == "Proposed by Explore"
-      assert text(html, "#{t}-fast-track-reason") == "Explore's reason: A small change."
+
+      assert attr(html, "#{t}-fast-track-proposed .badge #{t}-fast-track-reason", "aria-label") ==
+               ["A small change."]
+
+      refute html =~ "reason:"
+      refute text(html, t) =~ "A small change."
       assert count(html, "#{t} + .q-wi-acts #work-item-step-go") == 1
 
       # A reader who may not approve has no tracks.

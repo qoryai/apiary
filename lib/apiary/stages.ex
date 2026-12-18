@@ -9512,13 +9512,18 @@ defmodule Apiary.Stages do
 
   @doc """
   offered_tracks/1 is the tracks the gate of `work_item`'s stage offers, in the gate's
-  order, each `%{id, name, description}` as the process declares it (`description` nil for
-  none). A track that skips a stage the work item already entered in its current take in is
+  order, each `%{id, name, description, hint}` as the process declares it (`description`
+  and `hint` nil for none). A track that skips a stage the work item already entered in its current take in is
   left out (`track_offers/2`). `[]` where the gate offers none, the process declares no
   tracks, or the work item is in no stage.
   """
   @spec offered_tracks(WorkItem.t()) :: [
-          %{id: String.t(), name: String.t(), description: String.t() | nil}
+          %{
+            id: String.t(),
+            name: String.t(),
+            description: String.t() | nil,
+            hint: String.t() | nil
+          }
         ]
   def offered_tracks(%WorkItem{} = work_item) do
     case placed(work_item) do
@@ -9587,7 +9592,12 @@ defmodule Apiary.Stages do
   # offered_tracks/2 is `offered_tracks/1` for a caller that has read the work item's
   # process version (`Apiary.Processes.version_for/1`): it reads no version.
   @spec offered_tracks(WorkItem.t(), Processes.Version.t()) :: [
-          %{id: String.t(), name: String.t(), description: String.t() | nil}
+          %{
+            id: String.t(),
+            name: String.t(),
+            description: String.t() | nil,
+            hint: String.t() | nil
+          }
         ]
   def offered_tracks(%WorkItem{} = work_item, version),
     do: track_offers(work_item, version).offered
@@ -9599,7 +9609,14 @@ defmodule Apiary.Stages do
   # its current take in, with the name of the first such stage. Both are `[]` where the
   # gate offers none or the work item is in no stage.
   @spec track_offers(WorkItem.t(), Processes.Version.t()) :: %{
-          offered: [%{id: String.t(), name: String.t(), description: String.t() | nil}],
+          offered: [
+            %{
+              id: String.t(),
+              name: String.t(),
+              description: String.t() | nil,
+              hint: String.t() | nil
+            }
+          ],
           skipped: [%{id: String.t(), name: String.t(), stage: String.t()}]
         }
   def track_offers(%WorkItem{stage_id: stage_id} = work_item, version)
@@ -9700,7 +9717,7 @@ defmodule Apiary.Stages do
     declared = Map.new(version.document["tracks"] || [], &{&1["id"], &1})
 
     for id <- stage["gate"]["tracks"] || [], track = declared[id] do
-      %{id: id, name: track["name"], description: track["description"]}
+      %{id: id, name: track["name"], description: track["description"], hint: track["hint"]}
     end
   end
 

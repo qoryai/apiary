@@ -2523,7 +2523,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   comment is as `review_comments/1` takes it.
 
   A run's proposal and a question's context are untrusted Markdown, shown as
-  `ApiaryWeb.ArtifactLive.Markdown.render/2` returns them: raw HTML dropped, http, https
+  `ApiaryWeb.ArtifactLive.Markdown.render/3` returns them: raw HTML dropped, http, https
   and mailto links and links to a page of this instance only, headings two levels down.
   Each map may have that render as `:rendered` (`markdown/1`), so the page renders once
   for what it read; without it, the component renders. A question, an option's title and
@@ -2637,7 +2637,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :track_offer, :map,
     default: nil,
     doc:
-      "the tracks Explore's gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:}`, the tracks left out because they skip a stage the work item went through, each `%{id:, name:, stage:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none. The step card draws them (`step_card/1`); here they keep the gate's form for their radios"
+      "the tracks Explore's gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:, hint:}`, the tracks left out because they skip a stage the work item went through, each `%{id:, name:, stage:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none. The step card draws them (`step_card/1`); here they keep the gate's form for their radios"
 
   slot :artifacts, doc: "the work item's artifacts, in the fold of its runs"
 
@@ -4104,7 +4104,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :images, :any,
     default: nil,
-    doc: "a proposal version's images, as `markdown/2` takes them; nil for none known"
+    doc: "a proposal version's images, as `markdown/3` takes them; nil for none known"
 
   # A run's Markdown text: formatted, or as written where the renderer does not format it;
   # nothing for none. With `images`, even empty, the text is rendered here with them, in
@@ -4135,25 +4135,25 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp rendered(_value, _key, _images), do: nil
 
   @doc false
-  # markdown/2 is a run's Markdown text, a proposal's or a question's, as the work item
-  # pages show it (`ApiaryWeb.ArtifactLive.Markdown.render/2`), with a proposal version's
-  # `images`, pairs of a filename and its download address, nil for none known (as
-  # `ApiaryWeb.ArtifactLive.Markdown.render/2` takes them): `{:html, safe}`, or
-  # `{:as_written, text}` for a text the renderer does not format, or one past its bounds,
-  # which a page interpolates; nil for no text. A contract's text is at most 128 KiB,
-  # within the renderer's bounds.
-  @spec markdown(term, Enumerable.t() | nil) ::
+  # markdown/3 is a run's Markdown text, a proposal's or a question's, as the work item
+  # pages show it (`ApiaryWeb.ArtifactLive.Markdown.render/3`), with a proposal version's
+  # `images`, pairs of a filename and its download address, nil for none known, and the
+  # `targets` whose ids it names (as `ApiaryWeb.ArtifactLive.Markdown.render/3` takes
+  # them): `{:html, safe}`, or `{:as_written, text}` for a text the renderer does not
+  # format, or one past its bounds, which a page interpolates; nil for no text. A
+  # contract's text is at most 128 KiB, within the renderer's bounds.
+  @spec markdown(term, Enumerable.t() | nil, map) ::
           {:html, Phoenix.HTML.safe()} | {:as_written, String.t()} | nil
-  def markdown(text, images \\ nil)
+  def markdown(text, images \\ nil, targets \\ %{})
 
-  def markdown(text, images) when is_binary(text) do
-    case ApiaryWeb.ArtifactLive.Markdown.render(text, images) do
+  def markdown(text, images, targets) when is_binary(text) do
+    case ApiaryWeb.ArtifactLive.Markdown.render(text, images, targets) do
       :too_large -> {:as_written, text}
       rendered -> rendered
     end
   end
 
-  def markdown(_text, _images), do: nil
+  def markdown(_text, _images, _targets), do: nil
 
   @sources_heading "<h4>Sources</h4>"
   @void_tags ~w(br hr img input wbr)
@@ -4690,45 +4690,51 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :form, :string, required: true, doc: "the id of the gate's form the radios belong to"
 
-  # The tracks the gate offers, one radio each in the gate's order with the track's
-  # description, the selected one marked; the track the runs proposed has the badge
-  # "Proposed by <stage>". Under them, one line for each track left out because it skips a
-  # stage the work item went through. The radios sit in the step card and are fields of the
-  # gate's form (`form`), so a change reaches the page as the comment does
-  # (`"answer_draft"`).
+  # The tracks the gate offers, one radio each in the gate's order with the track's name
+  # and description, the selected one marked. A track with a hint has an icon beside its
+  # name whose tooltip is the hint. The track the runs proposed has the badge "Proposed by
+  # <stage>", with an icon on it whose tooltip is their reason where they gave one. Under
+  # them, one line for each track left out because it skips a stage the work item went
+  # through. The radios sit in the step card and are fields of the gate's form (`form`),
+  # so a change reaches the page as the comment does (`"answer_draft"`). The name is the
+  # radio's label and covers the row, so a click anywhere on it picks the track; the icons
+  # are buttons above it, so a click on one picks none.
   defp track_picker(assigns) do
     ~H"""
     <fieldset id={@id} class="q-xp-tracks">
       <legend>{gettext("Track to run after you approve")}</legend>
-      <label
+      <div
         :for={track <- @offer.tracks}
         id={"#{@id}-#{track.id}"}
         class={["q-xp-track", track.id == @offer.selected && "q-xp-track-on"]}
       >
         <input
+          id={"#{@id}-#{track.id}-radio"}
           type="radio"
           name="track"
           form={@form}
           value={track.id}
           checked={track.id == @offer.selected}
+          aria-describedby={track_described_by(@id, track, @offer.proposed)}
         />
         <span class="q-xp-track-body">
-          <span class="q-xp-track-name">{track.name}</span>
+          <label for={"#{@id}-#{track.id}-radio"} class="q-xp-track-name">{track.name}</label>
+          <.track_tip :if={track[:hint]} id={"#{@id}-#{track.id}-hint"} tip={track.hint} />
           <span :if={track.id == @offer.proposed} id={"#{@id}-#{track.id}-proposed"}>
             <.badge color="info">
               {gettext("Proposed by %{stage}", stage: @offer.stage)}
+              <.track_tip
+                :if={@offer.reason}
+                id={"#{@id}-#{track.id}-reason"}
+                tip={@offer.reason}
+              />
             </.badge>
           </span>
-          <span :if={track.description} class="q-xp-track-text">{track.description}</span>
-          <span
-            :if={track.id == @offer.proposed and @offer.reason}
-            id={"#{@id}-#{track.id}-reason"}
-            class="q-xp-track-text"
-          >
-            {gettext("%{stage}'s reason: %{reason}", stage: @offer.stage, reason: @offer.reason)}
+          <span :if={track.description} id={"#{@id}-#{track.id}-text"} class="q-xp-track-text">
+            {track.description}
           </span>
         </span>
-      </label>
+      </div>
       <p :for={skip <- @offer.skipped} id={"#{@id}-#{skip.id}-skipped"} class="q-xp-track-skip">
         {gettext("%{track} is not offered, because this work item already went through %{stage}.",
           track: skip.name,
@@ -4736,6 +4742,34 @@ defmodule ApiaryWeb.WorkItemComponents do
         )}
       </p>
     </fieldset>
+    """
+  end
+
+  # What describes a track's radio: its description and, on the proposed track, the badge.
+  defp track_described_by(id, track, proposed) do
+    ids = [
+      track.description && "#{id}-#{track.id}-text",
+      track.id == proposed && "#{id}-#{track.id}-proposed"
+    ]
+
+    case Enum.filter(ids, & &1) do
+      [] -> nil
+      ids -> Enum.join(ids, " ")
+    end
+  end
+
+  attr :id, :string, required: true
+  attr :tip, :string, required: true
+
+  # A hint of the track picker: an icon whose tooltip and accessible name are `tip`. As a
+  # `term`, its tooltip shows on a touch screen too.
+  defp track_tip(assigns) do
+    ~H"""
+    <.tooltip tip={@tip} class="term q-tip-wide">
+      <button id={@id} type="button" class="q-xp-track-tip" aria-label={@tip}>
+        <.icon name="hero-information-circle-micro" class="size-4" />
+      </button>
+    </.tooltip>
     """
   end
 

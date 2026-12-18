@@ -1212,7 +1212,7 @@ defmodule Apiary.Stages.StopCauseTest do
         closed(scope, "outputs_invalid", [%{"type" => "walkthrough", "required" => true}])
 
       assert page_line(run, work_item) ==
-               "The run stopped: before sending its work, because the output walkthrough is missing or does not match its type."
+               "The run stopped: the output walkthrough is missing or does not meet its output type."
     end
 
     test "outputs_invalid: names the output that the run's end names", %{scope: scope} do
@@ -1237,14 +1237,14 @@ defmodule Apiary.Stages.StopCauseTest do
       assert Repo.get!(Apiary.Runs.Run, registered.id).exit_outputs == ["release-notes"]
 
       assert page_line(run, work_item) ==
-               "Build stopped before sending its work: the output release-notes is missing or does not match its type."
+               "Build stopped: the output release-notes is missing or does not meet its output type."
 
       # A run placed in no stage or no version: the line opens with a capital.
       run = %{run | stage_id: nil, process_version_id: nil}
       work_item = %{work_item | stage_id: nil}
 
       assert page_line(run, work_item) ==
-               "The stage stopped before sending its work: the output release-notes is missing or does not match its type."
+               "The stage stopped: the output release-notes is missing or does not meet its output type."
     end
 
     test "outputs_invalid: lists the stage's outputs, in their order", %{scope: scope} do
@@ -1256,21 +1256,21 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, work_item} = closed(scope, "outputs_invalid", outputs)
 
       assert page_line(run, work_item) ==
-               "The run stopped: before sending its work, because one of its outputs (walkthrough, decision-record) is missing or does not match its type."
+               "The run stopped: one of its outputs (walkthrough, decision-record) is missing or does not meet its output type."
     end
 
     test "outputs_invalid: a stage with no output known says an output", %{scope: scope} do
       {run, work_item} = closed(scope, "outputs_invalid")
 
       assert page_line(run, work_item) ==
-               "The run stopped: before sending its work, because an output is missing or does not match its type."
+               "The run stopped: an output is missing or does not meet its output type."
 
       # A run placed in no stage or no version.
       run = %{run | stage_id: nil, process_version_id: nil}
       work_item = %{work_item | stage_id: nil}
 
       assert page_line(run, work_item) ==
-               "The run stopped: before sending its work, because an output is missing or does not match its type."
+               "The run stopped: an output is missing or does not meet its output type."
     end
 
     test "run_api_failed: a call from qory to Qory Apiary failed", %{scope: scope} do

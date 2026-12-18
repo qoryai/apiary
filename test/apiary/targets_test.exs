@@ -30,6 +30,36 @@ defmodule Apiary.TargetsTest do
 
   defp target(scope, system, path), do: Targets.get(scope, system, path)
 
+  describe "get_by_public_ids/2" do
+    test "is the targets of the scope's workspace with those ids, in one read" do
+      %{scope: scope} = sign_up_fixture()
+      %{scope: other} = sign_up_fixture()
+
+      target = fn scope, path ->
+        Apiary.NodesFixtures.target_fixture(%{
+          organisation_id: scope.organisation.id,
+          workspace_id: scope.workspace.id,
+          system: "github.com",
+          path: path
+        })
+      end
+
+      shop = target.(scope, "example/shop")
+      docs = target.(scope, "example/docs")
+      elsewhere = target.(other, "example/other")
+
+      ids = [shop.public_id, elsewhere.public_id, "tg_0123456789abcdef", "not an id"]
+
+      assert Targets.get_by_public_ids(scope, ids) |> Enum.map(& &1.id) == [shop.id]
+
+      assert Targets.get_by_public_ids(scope, [shop.public_id, docs.public_id])
+             |> Enum.map(& &1.id)
+             |> Enum.sort() == Enum.sort([shop.id, docs.id])
+
+      assert Targets.get_by_public_ids(scope, ["not an id"]) == []
+    end
+  end
+
   describe "pins" do
     test "a person's pins, in the order pinned, with whether the path is in another system" do
       %{scope: scope} = sign_up_fixture()

@@ -357,7 +357,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
          mockup: with({:ok, index} <- mockup, do: index),
          frame_token: mockup && frame_token(socket, session, scope, work_item, version),
          shown: nil,
-         content: if(connected?(socket), do: Load.content(type, version), else: :pending),
+         content: if(connected?(socket), do: Load.content(scope, type, version), else: :pending),
          stage: Load.stage_name(work_item, version.stage_id),
          note: Apiary.ExternalText.present_lines(version.note),
          page_title: ArtifactComponents.title(version.artifact, version)
@@ -450,7 +450,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
       )
 
   # Another file of a document version: rendered as the reader opens it, in place of the
-  # one shown (`Load.content/3`). The file already shown is not rendered again. Only a
+  # one shown (`Load.content/4`). The file already shown is not rendered again. Only a
   # document of the version (`ArtifactComponents.documents/2`) is rendered.
   @impl true
   def handle_event("show-document", %{"file" => filename}, socket) do
@@ -462,7 +462,10 @@ defmodule ApiaryWeb.ArtifactLive.Show do
          Enum.any?(documents, &(&1.filename == filename)),
        do:
          {:noreply,
-          assign(socket, shown: filename, content: Load.content(type, version, filename))},
+          assign(socket,
+            shown: filename,
+            content: Load.content(socket.assigns.current_scope, type, version, filename)
+          )},
        else: {:noreply, socket}
   end
 
