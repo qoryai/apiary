@@ -26,6 +26,10 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   #     filename where it has none (`Apiary.ExternalText.present_lines/1`). The renderer
   #     writes a placeholder of a random token per render in its place and swaps it for
   #     the `<img>` after sanitising, so no markup of the document reaches the page.
+  #   * A target's id (`tg_…`) in a text or in inline code is the target's name, as
+  #     `ApiaryWeb.RunComponents.target_name/1` writes it, where `render/3` takes the
+  #     target in `targets` (`targets/2`); any other such id stays as written. As for an
+  #     image, a placeholder stands in its place until after sanitising.
   #   * Any other image is never loaded. It is a link to its URL, where the URL may be a
   #     link, whose words are "Image: <alt>", or "Image" with no alt text. Where `images`
   #     is not nil, even empty, a filename of none of them (no `/` and no `:`) is the
@@ -51,7 +55,7 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   # the renderer makes up per render (`@site`), and takes its path back after sanitising.
   #
   # The work is bounded by the input and by a budget. A text over `max_bytes/0` bytes is
-  # `:too_large`, and is not read at all (`ApiaryWeb.ArtifactLive.Load.content/3`). Every
+  # `:too_large`, and is not read at all (`ApiaryWeb.ArtifactLive.Load.content/4`). Every
   # other step runs in another process within `budget/0` (`Apiary.Kinds.Budget`): a heap
   # of at most 64 MiB, 100,000,000 reductions and 10 s. There, a text with more table
   # cells than `max_cells/0`, nested deeper than `max_depth/0`, or not valid UTF-8 is
@@ -69,6 +73,9 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
 
   use Gettext, backend: ApiaryWeb.Gettext
 
+  import Phoenix.Component, only: [sigil_H: 2]
+
+  alias Apiary.Accounts.Scope
   alias ApiaryWeb.Format
 
   # 256 KiB: MDEx allocates outside the heap that the budget checks, so one budgeted render
@@ -96,6 +103,8 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   @site "https://qint"
   @site_host_end ".invalid"
   @diff_context_header ~w(diff index new deleted similarity rename old copy Binary)
+  # A target's id (`Apiary.PublicId`), not inside a longer word.
+  @target_id ~r/(?<![0-9A-Za-z_])tg_[0-9a-hjkmnp-tv-z]{16}(?![0-9A-Za-z_])/
 
   @sanitize [
     tags: ~w(a blockquote br code del em h3 h4 h5 h6 hr li ol p pre span strong table
@@ -140,23 +149,24 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   @spec max_depth() :: pos_integer
   def max_depth, do: @max_depth
 
-  # render/2 is the document `text` as the view shows it, with `images`, a map or a list
+  # render/3 is the document `text` as the view shows it, with `images`, a map or a list
   # of pairs from a filename of a proposal version's images to its download address, or
-  # nil for a text of no such version: `{:html, safe}`; `{:as_written, text}` for a text
-  # it does not format; or `:too_large` for a text over `max_bytes/0` bytes or one whose
-  # render passes the budget. `render/1` is `render(text, nil)`.
+  # nil for a text of no such version, and `targets`, the targets whose ids it names
+  # (`targets/2`): `{:html, safe}`; `{:as_written, text}` for a text it does not format;
+  # or `:too_large` for a text over `max_bytes/0` bytes or one whose render passes the
+  # budget. `render/1` is `render(text, nil, %{})`.
   @doc false
-  @spec render(binary, Enumerable.t() | nil) ::
+  @spec render(binary, Enumerable.t() | nil, map) ::
           {:html, Phoenix.HTML.safe()} | {:as_written, String.t()} | :too_large
-  def render(text, images \\ nil)
+  def render(text, images \\ nil, targets \\ %{})
 
-  def render(text, _images) when is_binary(text) and byte_size(text) > @max_bytes,
+  def render(text, _images, _targets) when is_binary(text) and byte_size(text) > @max_bytes,
     do: :too_large
 
-  def render(text, images) when is_binary(text) do
+  def render(text, images, targets) when is_binary(text) do
     images = if images == nil, do: nil, else: Map.new(images)
 
-    case budgeted(text, images) do
+    case budgeted(text, images, targets) do
       {:ok, {:html, html}} -> {:html, Phoenix.HTML.raw(html)}
       {:ok, {:as_written, written}} -> {:as_written, written}
       {:error, _passed} -> :too_large
@@ -165,22 +175,48 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
 
   # The words the HTML adds, such as "Not done", are in the reader's language and domain:
   # the process takes the caller's Gettext locale, as `ApiaryWeb.Async` does.
-  defp budgeted(text, images) do
+  defp budgeted(text, images, targets) do
     locale = Gettext.get_locale()
 
     Apiary.Kinds.Budget.run(
       fn ->
         Gettext.put_locale(locale)
-        shown(text, images)
+        formatted(text, images, targets)
       end,
       @budget
     )
   end
 
+  # targets/2 is the targets of the scope's workspace whose ids (`tg_…`) `texts` name, a
+  # text or a list of the texts of one page, as `render/3` takes them: a map from a
+  # target's id to its `system`, its `path` and the workspace's paths on more than one
+  # system (`shared`), in two reads for them all. A text that `render/3` does not format
+  # for its size, and anything but a text, names none; `%{}` where none names one.
+  @doc false
+  @spec targets(Scope.t(), term) :: %{String.t() => map}
+  def targets(%Scope{} = scope, texts) do
+    ids =
+      for text <- List.wrap(texts),
+          is_binary(text) and byte_size(text) <= @max_bytes,
+          id <- @target_id |> Regex.scan(text) |> List.flatten(),
+          uniq: true,
+          do: id
+
+    case ids do
+      [] ->
+        %{}
+
+      ids ->
+        found = Apiary.Targets.get_by_public_ids(scope, ids)
+        shared = Apiary.Runs.shared_paths(scope, Enum.map(found, & &1.path))
+        Map.new(found, &{&1.public_id, %{system: &1.system, path: &1.path, shared: shared}})
+    end
+  end
+
   # The text as HTML, or as written where it is not formatted; run within the budget.
-  defp shown(text, images) do
+  defp formatted(text, images, targets) do
     with true <- formattable?(text),
-         {:ok, html} <- markdown(text, images) do
+         {:ok, html} <- markdown(text, images, targets) do
       {:html, html}
     else
       _not -> {:as_written, Apiary.ExternalText.lines(text)}
@@ -221,11 +257,11 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   defp scan(<<_byte, rest::binary>>, here, most, lines), do: scan(rest, here, most, lines)
   defp scan(<<>>, here, most, lines), do: {max(here, most), lines}
 
-  defp markdown(text, images) do
+  defp markdown(text, images, targets) do
     document = MDEx.parse_document!(text, @parse_options)
     # The placeholders' token: random per render, so no document can write one.
     token = 16 |> :crypto.strong_rand_bytes() |> Base.encode16(case: :lower)
-    context = %{in_link: false, images: images, token: token}
+    context = %{in_link: false, images: images, targets: targets, token: token}
 
     case walk_document(document.nodes, context) do
       {:ok, nodes} ->
@@ -234,6 +270,7 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
          |> Map.put(:nodes, nodes)
          |> html(token)
          |> images(context)
+         |> target_names(context)
          |> diffs(context)}
 
       :too_deep ->
@@ -271,6 +308,47 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   end
 
   defp images(html, _context), do: html
+
+  # In `text`, each id of a target of `targets` is the text `QTGT<token><id>Z`, the id in
+  # lowercase hexadecimal, which the renderer and the sanitiser leave as it is.
+  defp target_ids(text, %{targets: targets, token: token}) when map_size(targets) > 0 do
+    Regex.replace(@target_id, text, fn id ->
+      if Map.has_key?(targets, id),
+        do: "QTGT" <> token <> Base.encode16(id, case: :lower) <> "Z",
+        else: id
+    end)
+  end
+
+  defp target_ids(text, _context), do: text
+
+  # Each target placeholder, after sanitising, as the target's name (`target_name/1`).
+  defp target_names(html, %{targets: targets, token: token}) when map_size(targets) > 0 do
+    Regex.replace(~r/QTGT#{token}([0-9a-f]*)Z/, html, fn whole, hex ->
+      with {:ok, id} <- Base.decode16(hex, case: :lower),
+           %{} = target <- targets[id] do
+        target_name(target)
+      else
+        _not -> whole
+      end
+    end)
+  end
+
+  defp target_names(html, _context), do: html
+
+  defp target_name(target) do
+    assigns = %{target: target}
+
+    ~H"""
+    <ApiaryWeb.RunComponents.target_name
+      path={@target.path}
+      system={@target.system}
+      shared={@target.shared}
+    />
+    """
+    |> Phoenix.HTML.Safe.to_iodata()
+    |> IO.iodata_to_binary()
+    |> String.trim()
+  end
 
   # A diff block is the text `QDIFF<token><text>Z` in a paragraph, the text in lowercase
   # hexadecimal, which the renderer and the sanitiser leave as it is.
@@ -473,8 +551,8 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 
   # Each node, and those under it, as the view shows them: a list, as a link may become
-  # its words and raw HTML nothing. `context` has the version's `images`, the
-  # placeholders' `token`, and `in_link`: under a link, an image that is not of the
+  # its words and raw HTML nothing. `context` has the version's `images`, the `targets`,
+  # the placeholders' `token`, and `in_link`: under a link, an image that is not of the
   # version is its words, so no link is ever inside another. Past `@max_depth`, it
   # throws `:too_deep`.
   defp walk(_nodes, _context, depth) when depth > @max_depth, do: throw(:too_deep)
@@ -556,6 +634,10 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
 
   defp shown(%{nodes: nodes} = node, context, depth) when is_list(nodes),
     do: [%{node | nodes: walk(nodes, context, depth + 1)}]
+
+  defp shown(%type{literal: literal} = node, context, _depth)
+       when type in [MDEx.Text, MDEx.Code] and is_binary(literal),
+       do: [%{node | literal: literal |> Apiary.ExternalText.lines() |> target_ids(context)}]
 
   defp shown(%{literal: literal} = node, _context, _depth) when is_binary(literal),
     do: [%{node | literal: Apiary.ExternalText.lines(literal)}]

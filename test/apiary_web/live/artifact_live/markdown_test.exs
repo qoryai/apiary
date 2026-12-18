@@ -362,6 +362,28 @@ defmodule ApiaryWeb.ArtifactLive.MarkdownTest do
     refute out =~ "language-"
   end
 
+  describe "render/3, with the targets the text names" do
+    @shop "tg_0123456789abcdef"
+    @other "tg_fedcba9876543210"
+
+    defp named(text) do
+      targets = %{@shop => %{system: "github.com", path: "example/shop", shared: false}}
+      assert {:html, safe} = Markdown.render(text, nil, targets)
+      Phoenix.HTML.safe_to_string(safe)
+    end
+
+    test "a target's id in a text or in code is its name; an id of no such target stays" do
+      out = named("Destination: #{@shop}, then `#{@shop}: messages/en.json` and #{@other}.")
+
+      refute out =~ @shop
+      name = ~s(<span[^>]* class="q-tname ?" title="github.com/example/shop">example/shop</span>)
+      assert out =~ ~r{Destination: #{name}}
+      assert out =~ ~r{<code>#{name}: messages/en.json</code>}
+
+      assert out =~ @other
+    end
+  end
+
   describe "a diff block" do
     @picture """
     ```diff

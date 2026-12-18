@@ -9,7 +9,7 @@ defmodule Apiary.ContractCopiesTest do
   # and the path here of each file at `@ref`, one per line, sorted by path.
   # `.integration-contract-ref` has the command that writes that manifest again after a
   # new copy.
-  @ref "7b6ea0ae08a4cc280fed223096cb7642c0b67094"
+  @ref "791052db002ad8e15cb8fc2fd56373fc8cf84175"
 
   @root Path.expand("../..", __DIR__)
 
@@ -32,7 +32,7 @@ defmodule Apiary.ContractCopiesTest do
   # alone.
   @other_ref_files %{
     ".forager-contract-ref" => "a Forager commit",
-    "priv/contract/harness/v1/.contract-ref" => "a qory commit",
+    "priv/contract/harness/v1/.contract-ref" => "test/apiary/harnesses/reader_test.exs",
     "lib/apiary/stacks/.contract-ref" => "test/apiary/dispatches/wire_test.exs",
     "test/fixtures/contract/diagnostics/v1/.contract-ref" =>
       "test/apiary/dispatches/wire_test.exs",

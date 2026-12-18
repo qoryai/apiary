@@ -3700,6 +3700,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         end
       end)
 
+    texts = View.shown_outputs(scope(socket), assigns.number, texts)
+
     {frames, reads} =
       Enum.flat_map_reduce(frames, reads, fn
         %{kind: :row} = frame, reads ->
@@ -3935,8 +3937,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp read_output(socket, key, reads), do: {shown_output(socket, key), reads}
 
-  defp shown_output(%{assigns: %{row: row, number: number}} = socket, {type, name, version}),
-    do: View.shown_output(scope(socket), number, ExploreView.output(row, type, version, name))
+  # The output's Markdown as read, which `View.shown_outputs/3` renders.
+  defp shown_output(%{assigns: %{row: row}}, {type, name, version}),
+    do: ExploreView.output(row, type, version, name)
 
   # The flow with a line for each newest delivered version that has a target
   # (`OutputVersions.gate_line/3`), its JSON document read once per version

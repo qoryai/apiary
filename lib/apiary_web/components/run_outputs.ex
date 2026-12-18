@@ -22,7 +22,7 @@ defmodule ApiaryWeb.RunOutputs do
   # none where the run pushed none. `class`, optional, is the class of the component's
   # `div`. Each version has its title as a link to its page.
   # Before the page connects, a document and a structured file show empty
-  # (`ApiaryWeb.ArtifactLive.Load.content/3`). A version of a withdrawn name is left out.
+  # (`ApiaryWeb.ArtifactLive.Load.content/4`). A version of a withdrawn name is left out.
   #
   # The module reference leaves out this module of the `workflow_model` feature.
   @moduledoc false
@@ -31,7 +31,7 @@ defmodule ApiaryWeb.RunOutputs do
 
   alias Apiary.Artifacts
   alias ApiaryWeb.ArtifactComponents
-  alias ApiaryWeb.ArtifactLive.Load
+  alias ApiaryWeb.ArtifactLive.{Load, Markdown}
 
   @impl true
   def update(assigns, socket) do
@@ -61,15 +61,25 @@ defmodule ApiaryWeb.RunOutputs do
         []
 
       work_item ->
-        for artifact <- Artifacts.list(work_item),
-            artifact.type not in skip,
-            not Artifacts.withdrawn?(artifact),
-            version <- artifact.versions,
-            version.run_id == run_id do
-          type = Load.type(work_item, artifact.type)
-          content = if connected?, do: Load.content(type, version), else: :pending
-          %{artifact: artifact, version: version, type: type, content: content}
-        end
+        outputs =
+          for artifact <- Artifacts.list(work_item),
+              artifact.type not in skip,
+              not Artifacts.withdrawn?(artifact),
+              version <- artifact.versions,
+              version.run_id == run_id do
+            type = Load.type(work_item, artifact.type)
+            read = if connected?, do: Load.read_files(type, version, nil), else: :pending
+            %{artifact: artifact, version: version, type: type, content: read}
+          end
+
+        # The targets that the documents name, read once for them all.
+        targets = Markdown.targets(scope, Enum.flat_map(outputs, &Load.texts(&1.content)))
+
+        for %{content: read} = output <- outputs,
+            do: %{
+              output
+              | content: if(read == :pending, do: read, else: Load.rendered(read, targets))
+            }
     end
   end
 

@@ -491,7 +491,10 @@ defmodule ApiaryWeb.RunComponents do
   defp words_of("push_head_changed", _run), do: gettext("changed outside the run")
   defp words_of("push_refused", _run), do: gettext("target did not allow the work")
   defp words_of("harness_invalid", _run), do: gettext("harness stopped the run")
-  defp words_of("outputs_invalid", _run), do: gettext("an output does not match its type")
+
+  defp words_of("outputs_invalid", _run),
+    do: gettext("an output is missing or does not meet its output type")
+
   defp words_of("run_api_failed", _run), do: gettext("lost contact")
 
   # A paused run's gateway ended it at its model keys' limit, or as the provider refused a

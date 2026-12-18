@@ -272,7 +272,10 @@ defmodule Apiary.Dispatches.WireTest do
   # At 7b6ea0a (#140), for the provisioner contract only:
   # - A claim may have prebuild_image, a reference that ends in @sha256: and 64 lower-case
   #   hexadecimal digits, at most 327 characters.
-  @integrations_ref "7b6ea0ae08a4cc280fed223096cb7642c0b67094"
+  # At 791052d (#141), for the run contract only:
+  # - qory's output check may stop a run after the push: outputs_invalid no longer says
+  #   the run stopped before the push.
+  @integrations_ref "791052db002ad8e15cb8fc2fd56373fc8cf84175"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},

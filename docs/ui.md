@@ -3079,8 +3079,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   Build has no result." ("Build" is
   the stage's name, and "the stage" stands for a run with no stage), with no fix: another
   round is the next step. A run that qory closes with `next_session_failed`,
-  `outputs_invalid` or `run_api_failed` reads "next session failed", "an output does not
-  match its type" or "lost contact" on its run page. The work item shows, as the whole
+  `outputs_invalid` or `run_api_failed` reads "next session failed", "an output is
+  missing or does not meet its output type" or "lost contact" on its run page. The work item shows, as the whole
   point, "Build stopped after the session Plan implementation (2): Qory Apiary refused or
   did not answer the request to start the next session." ("Plan
   implementation (2)" is the name of the run's last session on its run page, its Start
@@ -3091,11 +3091,11 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   stopped:" and with no fix, for a run whose first session never started, "Qory Apiary
   refused or did not answer the request to start the first session.". A run closed with
   `outputs_invalid` whose end names the output that failed shows, as the whole point,
-  "Build stopped before sending its work: the output release-notes is missing or does not
-  match its type." A run that ended before qory named it shows, after
-  "The run stopped:", "before sending its work, because the output walkthrough is missing
-  or does not match its type." ("one of its outputs (walkthrough, decision-record)" for a
-  stage with several outputs, "an output" when none is known). A run closed with
+  "Build stopped: the output release-notes is missing or does not meet its output type."
+  ("The stage stopped: …" for a run with no stage). A run whose end names none shows,
+  after "The run stopped:", "the output walkthrough is missing or does not meet its
+  output type." ("one of its outputs (walkthrough, decision-record)" for a stage with
+  several outputs, "an output" when none is known). A run closed with
   `run_api_failed` shows, as the whole point, "Build stopped: a call from qory to Qory
   Apiary failed." Explore's tab shows the same line under "Explore ended
   without a result.", then the reader's action (below), in place of the general line of a

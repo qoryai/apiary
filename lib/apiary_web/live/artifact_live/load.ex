@@ -9,6 +9,7 @@ defmodule ApiaryWeb.ArtifactLive.Load do
   use Gettext, backend: ApiaryWeb.Gettext
 
   alias Apiary.{Access, Artifacts, Processes, PublicId, WorkItems}
+  alias Apiary.Accounts.Scope
   alias Apiary.Artifacts.{Mockup, Type, Version}
   alias ApiaryWeb.ArtifactLive.Markdown
 
@@ -84,22 +85,31 @@ defmodule ApiaryWeb.ArtifactLive.Load do
     end
   end
 
-  # content/3 is what a view shows of the version's files, by filename: for a document,
-  # the file `shown` only, of the version's documents
+  # content/4 is what a view shows of the version's files, by filename, for the reader of
+  # `scope`: for a document, the file `shown` only, of the version's documents
   # (`ApiaryWeb.ArtifactComponents.documents/2`), the first where it is nil or no
   # document's name, as
-  # `{:markdown, rendered}`, the file's text as `Markdown.render/1` returns it, for a file
+  # `{:markdown, rendered}`, the file's text as `Markdown.render/3` returns it with the
+  # targets whose ids it names (`Markdown.targets/2`), for a file
   # of at most `Markdown.max_bytes/0` bytes whose render stays within the budget, else
   # `:too_large`; for a structured type,
   # every file as `{:json, value}`, or `:unreadable`. Nothing for other views. The page
   # reads it on its connected mount, and again for each document file the reader opens
   # (`ApiaryWeb.ArtifactLive.Show`): rendering a document costs up to 64 MiB of heap and
-  # seconds, so a page renders one at a time.
+  # seconds, so a page renders one at a time. A page that shows several versions reads
+  # each (`read_files/3`), then renders them all with the targets their texts name, read once
+  # (`texts/1`, `rendered/2`).
   @doc false
-  @spec content(Type.t(), Version.t(), String.t() | nil) :: map
-  def content(type, version, shown \\ nil)
+  @spec content(Scope.t(), Type.t(), Version.t(), String.t() | nil) :: map
+  def content(%Scope{} = scope, type, version, shown \\ nil) do
+    read = read_files(type, version, shown)
+    rendered(read, Markdown.targets(scope, texts(read)))
+  end
 
-  def content(%Type{base_view: :document} = type, %Version{} = version, shown) do
+  # read_files/3 is `content/4` before its render: a document's file as `{:text, text}`.
+  @doc false
+  @spec read_files(Type.t(), Version.t(), String.t() | nil) :: map
+  def read_files(%Type{base_view: :document} = type, %Version{} = version, shown) do
     files = ApiaryWeb.ArtifactComponents.documents(type, version)
 
     case Enum.find(files, &(&1.filename == shown)) || List.first(files) do
@@ -108,13 +118,13 @@ defmodule ApiaryWeb.ArtifactLive.Load do
 
       file ->
         case read(file, Markdown.max_bytes()) do
-          {:ok, text} -> %{file.filename => markdown(text)}
+          {:ok, text} -> %{file.filename => {:text, text}}
           :error -> %{file.filename => :too_large}
         end
     end
   end
 
-  def content(%Type{base_view: :structured}, %Version{files: files}, _shown) do
+  def read_files(%Type{base_view: :structured}, %Version{files: files}, _shown) do
     Map.new(files, fn file ->
       with {:ok, bytes} <- read(file, @max_json),
            {:ok, value} <- Jason.decode(bytes) do
@@ -125,7 +135,24 @@ defmodule ApiaryWeb.ArtifactLive.Load do
     end)
   end
 
-  def content(_type, _version, _shown), do: %{}
+  def read_files(_type, _version, _shown), do: %{}
+
+  # texts/1 is the documents' texts of `read_files/3`'s result; none for anything else.
+  @doc false
+  @spec texts(term) :: [String.t()]
+  def texts(%{} = read), do: for({_filename, {:text, text}} <- read, do: text)
+  def texts(_other), do: []
+
+  # rendered/2 is `read_files/3`'s result with each document's text rendered with `targets`
+  # (`Markdown.targets/2`), as `content/4` returns it.
+  @doc false
+  @spec rendered(map, map) :: map
+  def rendered(read, targets) do
+    Map.new(read, fn
+      {filename, {:text, text}} -> {filename, markdown(text, targets)}
+      other -> other
+    end)
+  end
 
   # mockup/2 is the screens of a version of the standard type `mockup` that a run pushed
   # with a `screens.json`, a mockup of pages (`Apiary.Artifacts.Mockup.index/1`):
@@ -164,8 +191,8 @@ defmodule ApiaryWeb.ArtifactLive.Load do
     end
   end
 
-  defp markdown(text) do
-    case Markdown.render(text) do
+  defp markdown(text, targets) do
+    case Markdown.render(text, nil, targets) do
       :too_large -> :too_large
       rendered -> {:markdown, rendered}
     end

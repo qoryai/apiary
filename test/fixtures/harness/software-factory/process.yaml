@@ -14,16 +14,11 @@ process:
   tracks:
     - id: standard
       name: Standard
-      description: >-
-        Shape writes a spec and acceptance criteria. Build then plans, tests and reviews
-        the change.
+      description: Spec, plan, build, tests and review.
     - id: fast-track
       name: Fast track
-      description: >-
-        For a small change to a text, a button name or the look (colour, typography, spacing,
-        borders, corner radius or shadows) that keeps what the product does. The work item
-        skips Shape and Verify's run. One session makes the change, and one short review
-        reads it.
+      description: A small change to a text or the look.
+      hint: Colour, spacing and the like, keeping what the product does. Skips Shape and Verify's run, with one short review.
   processes:
     - id: pr_7whv0xsbsg
       name: Deliver

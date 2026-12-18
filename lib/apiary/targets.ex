@@ -162,6 +162,18 @@ defmodule Apiary.Targets do
       do: Repo.one(from t in in_scope(scope), where: t.public_id == ^public_id)
   end
 
+  @doc """
+  get_by_public_ids/2 is the targets of the scope's workspace with these public ids, in
+  one read; ids of another shape are left out.
+  """
+  @spec get_by_public_ids(Scope.t(), [term]) :: [Target.t()]
+  def get_by_public_ids(%Scope{} = scope, public_ids) do
+    case Enum.filter(public_ids, &PublicId.valid?("tg", &1)) do
+      [] -> []
+      ids -> Repo.all(from t in in_scope(scope), where: t.public_id in ^ids)
+    end
+  end
+
   @doc "shared?/2 says whether the target's path is also a path in another system of its workspace."
   @spec shared?(Scope.t(), String.t()) :: boolean
   def shared?(%Scope{} = scope, path) when is_binary(path),

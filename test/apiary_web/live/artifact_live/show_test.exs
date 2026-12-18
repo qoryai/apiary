@@ -107,6 +107,43 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
   end
 
   describe "a version's page" do
+    test "names a target in a document by its name, never by its id", ctx do
+      target =
+        Apiary.NodesFixtures.target_fixture(%{
+          organisation_id: ctx.scope.organisation.id,
+          workspace_id: ctx.scope.workspace.id,
+          system: "github.com",
+          path: "example/shop"
+        })
+
+      text = "Destination: `#{target.public_id}`\n"
+      version = pushed!(ctx, "walkthrough", [{"plan.md", text}])
+
+      {:ok, view, html} = live(ctx.conn, page(ctx, version))
+
+      refute html =~ target.public_id
+      assert has_element?(view, "code .q-tname[title='github.com/example/shop']", "example/shop")
+    end
+
+    test "keeps the id of another workspace's target as written", ctx do
+      %{scope: other} = sign_up_fixture()
+
+      target =
+        Apiary.NodesFixtures.target_fixture(%{
+          organisation_id: other.organisation.id,
+          workspace_id: other.workspace.id,
+          system: "github.com",
+          path: "example/other"
+        })
+
+      version = pushed!(ctx, "walkthrough", [{"plan.md", "Destination: `#{target.public_id}`\n"}])
+
+      {:ok, view, html} = live(ctx.conn, page(ctx, version))
+
+      assert has_element?(view, "code", target.public_id)
+      refute html =~ "example/other"
+    end
+
     test "shows a document's Markdown with no raw HTML, and its diagram for the hook", ctx do
       pushed!(ctx, "walkthrough", [{"plan.md", "# First"}])
       version = pushed!(ctx, "walkthrough", [{"plan.md", @document}], note: "Second pass")

@@ -36,6 +36,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
 
   alias ApiaryWeb.{
     ArtifactComponents,
+    ArtifactLive.Markdown,
     People,
     PreparationComponents,
     RunComponents,
@@ -88,7 +89,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
 
     latest =
       if explore.run,
-        do: explore.run |> latest_run(explore, ctx) |> with_questions(),
+        do: explore.run |> latest_run(explore, ctx) |> with_questions(ctx),
         else: no_run()
 
     %{
@@ -105,21 +106,28 @@ defmodule ApiaryWeb.WorkItemLive.View do
   end
 
   @doc false
-  # shown_output/3 is `read`, a stage's output as `Apiary.WorkItems.ExploreView.output/4`
-  # reads it, with its Markdown rendered as a proposal's is (`shown/2`), for work item
-  # `number`; nil for nil.
-  @spec shown_output(Scope.t(), pos_integer, map | nil) :: map | nil
-  def shown_output(%Scope{} = scope, number, read) do
-    shown(read, %{
+  # shown_outputs/3 is `reads`, a stage's outputs by key, with the Markdown of each output
+  # that `Apiary.WorkItems.ExploreView.output/4` read and none rendered yet (a map with no
+  # `:rendered`) rendered as a proposal's is (`shown/2`), for work item `number`; the
+  # targets that their texts name are read once for them all. Any other value stays.
+  @spec shown_outputs(Scope.t(), pos_integer, map) :: map
+  def shown_outputs(%Scope{} = scope, number, reads) do
+    fresh = for {key, %{} = read} <- reads, not Map.has_key?(read, :rendered), do: {key, read}
+
+    ctx = %{
       scope: scope,
       number: number,
-      images?: ApiaryWeb.Features.visible?(scope, :workflow_model)
-    })
+      images?: ApiaryWeb.Features.visible?(scope, :workflow_model),
+      targets: Markdown.targets(scope, for({_key, read} <- fresh, do: read[:message]))
+    }
+
+    Enum.reduce(fresh, reads, fn {key, read}, reads -> Map.put(reads, key, shown(read, ctx)) end)
   end
 
   # A proposal as the page shows it: its Markdown rendered with the image files of its
   # version, each a filename and the file's download address
-  # (`ApiaryWeb.ArtifactComponents.file_path/4`), for the Markdown's image references.
+  # (`ApiaryWeb.ArtifactComponents.file_path/4`), for the Markdown's image references,
+  # and with the name of each target whose id it names (`ctx.targets`).
   # For a reader not shown the feature `workflow_model`, whose artifact pages serve the
   # files, the images are nil, so each image shows as “Image: <alt>”, with no link.
   defp shown(%{} = proposal, ctx) do
@@ -143,7 +151,11 @@ defmodule ApiaryWeb.WorkItemLive.View do
     Map.put(
       proposal,
       :rendered,
-      WorkItemComponents.markdown(proposal[:message], WorkItemComponents.image_files(images))
+      WorkItemComponents.markdown(
+        proposal[:message],
+        WorkItemComponents.image_files(images),
+        ctx.targets
+      )
     )
   end
 
@@ -158,7 +170,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
       | answer: answer(question.answer, ctx),
         history: Enum.map(question.history, &answer(&1, ctx))
     }
-    |> Map.put(:rendered, WorkItemComponents.markdown(question.context))
+    |> Map.put(:rendered, WorkItemComponents.markdown(question.context, nil, ctx.targets))
     |> Map.put(
       :run_path,
       RunPaths.run_path(ctx, %{number: question.run, workspace_id: question.run_workspace_id})
@@ -195,7 +207,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
   # fold in the history shows (`shown/2`); where it wrote the newest proposal's version,
   # the newest proposal as rendered.
   defp earlier(run, newest, ctx) do
-    run = with_questions(run)
+    run = with_questions(run, ctx)
 
     case {run, newest} do
       {%{wrote_proposal: %{}, wrote: version}, %{version: version}} ->
@@ -211,19 +223,24 @@ defmodule ApiaryWeb.WorkItemLive.View do
 
   # A run of an earlier take in: its questions and its proposal, which its fold shows.
   defp taken_run(run, ctx) do
-    case with_questions(run) do
+    case with_questions(run, ctx) do
       %{proposal: %{} = proposal} = run -> %{run | proposal: shown(proposal, ctx)}
       run -> run
     end
   end
 
   # A run with its questions rendered.
-  defp with_questions(run), do: Map.update(run, :questions, [], &rendered_questions/1)
+  defp with_questions(run, ctx),
+    do: Map.update(run, :questions, [], &rendered_questions(&1, ctx))
 
-  defp rendered_questions(questions) when is_list(questions),
-    do: Enum.map(questions, &Map.put(&1, :rendered, WorkItemComponents.markdown(&1.text)))
+  defp rendered_questions(questions, ctx) when is_list(questions),
+    do:
+      Enum.map(
+        questions,
+        &Map.put(&1, :rendered, WorkItemComponents.markdown(&1.text, nil, ctx.targets))
+      )
 
-  defp rendered_questions(_none), do: []
+  defp rendered_questions(_none, _ctx), do: []
 
   defp context(scope, row, explore, thread) do
     take_ins = explore.earlier_take_ins
@@ -253,9 +270,28 @@ defmodule ApiaryWeb.WorkItemLive.View do
       number: row.number,
       images?: ApiaryWeb.Features.visible?(scope, :workflow_model),
       people: people(scope, ids),
-      readable: RunPaths.readable(scope, workspace_ids)
+      readable: RunPaths.readable(scope, workspace_ids),
+      targets: Markdown.targets(scope, texts(explore, all_runs, thread))
     }
   end
+
+  # The Markdown texts the page renders: the proposals, the questions' texts and contexts,
+  # of the take in, its runs, the earlier take ins' runs and the Thread.
+  defp texts(explore, runs, thread) do
+    questions =
+      Enum.flat_map(runs, &List.wrap(&1[:questions])) ++
+        Enum.flat_map(thread, &List.wrap(&1[:questions]))
+
+    [
+      message(explore[:proposal])
+      | for(question <- explore[:questions] || [], do: question.context)
+    ] ++
+      Enum.flat_map(runs, &[message(&1[:wrote_proposal]), message(&1[:proposal])]) ++
+      for(%{} = question <- questions, do: question[:text])
+  end
+
+  defp message(%{} = proposal), do: proposal[:message]
+  defp message(_none), do: nil
 
   # The people who answered the questions and wrote the review comments and their
   # replies.
@@ -486,7 +522,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
   defp event_fields(%{kind: :asked} = entry, _row, _names, ctx),
     do: %{
       run: run_ref(entry.run, ctx),
-      questions: rendered_questions(entry.questions),
+      questions: rendered_questions(entry.questions, ctx),
       duration: duration(entry.duration_ms)
     }
 
@@ -524,7 +560,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
   defp event_fields(%{kind: :answered} = entry, _row, _names, ctx),
     do: %{
       run: run_ref(entry.run, ctx),
-      questions: rendered_questions(entry.questions),
+      questions: rendered_questions(entry.questions, ctx),
       comment: entry[:comment],
       artifact: entry[:artifact],
       reply: entry[:reply] == true

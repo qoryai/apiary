@@ -15428,7 +15428,8 @@
     margin-top: 0;
   }
 
-  /* The tracks that Explore's gate offers: a radio, the name, and the description. */
+  /* The tracks that Explore's gate offers: a radio, the name, and the description. The
+     name's label covers the row; the hint icons sit above it. */
   .q-xp-tracks {
     display: grid;
     gap: 8px;
@@ -15444,6 +15445,7 @@
     font-weight: 600;
   }
   .q-xp-track {
+    position: relative;
     display: flex;
     gap: 10px;
     align-items: flex-start;
@@ -15472,6 +15474,20 @@
   }
   .q-xp-track-name {
     font-weight: 600;
+    cursor: pointer;
+  }
+  .q-xp-track-name::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .q-xp-track .tooltip {
+    z-index: 1;
+  }
+  .q-xp-track-tip {
+    display: inline-flex;
+    color: var(--q-muted);
+    cursor: help;
   }
   .q-xp-track-text {
     flex-basis: 100%;
