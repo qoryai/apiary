@@ -164,6 +164,16 @@ test("the new-events pill opens the row the timeline is inside", t => {
   assert.deepEqual(p.focused, ["e-4"])
 })
 
+test("a lane's chip opens the row around the lane's first item and scrolls to it", t => {
+  const p = page()
+  byId = Object.fromEntries(p.items.map(li => [li.id, li]))
+  const scrolled = []
+  p.items[1].scrollIntoView = options => scrolled.push(options.block)
+  liveEnd(t, p).toItem("e-3")
+  assert.equal(p.group.open, true)
+  assert.deepEqual(scrolled, ["center"])
+})
+
 test("the live end with no item to focus opens the row around the timeline", t => {
   const p = page()
   byId = {}

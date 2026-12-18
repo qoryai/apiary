@@ -81,6 +81,16 @@ defmodule Apiary.Runs.Record.Timeline do
   @max_rails 4
   @colors [:a, :b, :c]
   @main %{index: 0, id: "main", type: nil, rail: 0, color: :main, overflow: false}
+  # The run's own events: on the main lane, but no agent's. A connection group is made from
+  # a connection after it is placed (`standalone/2`).
+  @run_kinds [
+    :run_started,
+    :policy_applied,
+    :run_exited,
+    :run_refused,
+    :connection,
+    :connection_group
+  ]
 
   @well_limit 8 * 1024
   @full_limit 512 * 1024
@@ -203,6 +213,9 @@ defmodule Apiary.Runs.Record.Timeline do
 
   @doc "The index again, for a run whose record has or has not stopped being written."
   def alive(%{state: state}, alive?), do: finalize(state, alive?)
+
+  @doc "Whether an item of this kind is the run's own event, which no agent made."
+  def run_kind?(kind), do: kind in @run_kinds
 
   @doc "The lane with this id (the last one, when an agent id came twice), or nil."
   def lane(_index, "main"), do: Map.merge(@main, %{started_seq: nil, finished_seq: nil})
@@ -691,9 +704,7 @@ defmodule Apiary.Runs.Record.Timeline do
   defp update_item(state, seq, fun), do: %{state | items: Map.update!(state.items, seq, fun)}
   defp also(state, item_seq, seq), do: %{state | by_seq: Map.put(state.by_seq, seq, item_seq)}
 
-  defp lane_of(_state, kind, _event)
-       when kind in [:run_started, :policy_applied, :run_exited, :run_refused, :connection],
-       do: @main
+  defp lane_of(_state, kind, _event) when kind in @run_kinds, do: @main
 
   defp lane_of(state, _kind, event) do
     case event[:agent_id] do

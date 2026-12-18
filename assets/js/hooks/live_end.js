@@ -1,7 +1,8 @@
 // The live end of a timeline (docs/ui.md). Tells the LiveView whether the reader is
 // within 240 px of the end of the page, so that it inserts new items only there and
 // counts them elsewhere; and takes the reader to the end when the pill is pressed,
-// opening the closed row the timeline is inside, if any.
+// opening the closed row the timeline is inside, if any. A lane's chip takes the reader
+// to the lane's first item the same way.
 //
 // The page scrolls, not an element: the measure is the document's. The hook is on
 // `#live-end`, outside the timeline's stream: LiveView locks a hook's element until the
@@ -33,6 +34,7 @@ export const LiveEnd = {
     this.observer = new ResizeObserver(this.schedule)
     this.observer.observe(document.body)
     this.handleEvent("timeline:end", ({focus}) => this.toEnd(focus))
+    this.handleEvent("timeline:lane", ({focus}) => this.toItem(focus))
     this.schedule()
   },
 
@@ -51,6 +53,13 @@ export const LiveEnd = {
     window.removeEventListener("resize", this.schedule)
     this.observer.disconnect()
     if (this.frame) cancelAnimationFrame(this.frame)
+  },
+
+  toItem(id) {
+    const li = document.getElementById(id)
+    if (!li) return
+    openAround(li)
+    li.scrollIntoView({block: "center", behavior: reducedMotion() ? "auto" : "smooth"})
   },
 
   toEnd(focus) {

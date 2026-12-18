@@ -3347,6 +3347,60 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert timeline_ids(lv) == ~w(e-1 e-5 e-6 e-8 e-10)
     end
 
+    test "a lane's chip goes to the lane's first item; Main session to the session's",
+         %{conn: conn, scope: scope} do
+      {run, _a2} = two_subagents(scope)
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
+
+      # A link, or a reconnect, with a lane moves no reader.
+      {:ok, lv, _html} = live(conn, path <> "?lane=a2")
+      refute_push_event(lv, "timeline:lane", _)
+
+      lv |> element("button#lane-1") |> render_click()
+      assert_patch(lv, path <> "?lane=a1")
+      assert_push_event(lv, "timeline:lane", %{focus: "e-5"})
+      assert has_element?(lv, ~s(#e-5[data-lane="a1"]))
+
+      # Not Run started, e-1: the run's own event, on the main lane.
+      lv |> element("button#lane-0") |> render_click()
+      assert_patch(lv, path <> "?lane=main")
+      assert_push_event(lv, "timeline:lane", %{focus: "e-10"})
+
+      # Pressed again, the chip shows every lane and the page stays where it is.
+      lv |> element("button#lane-0") |> render_click()
+      assert_patch(lv, path)
+      refute_push_event(lv, "timeline:lane", _)
+    end
+
+    test "with Connections inline, Main session's chip skips the run's grouped connections",
+         %{conn: conn, scope: scope} do
+      main = %{"session_id" => "s"}
+      a1 = agent("a1", "Explore")
+
+      run =
+        projected(scope, [
+          {1, "run.started", started_data()},
+          {2, "run.egress", egress_data()},
+          {3, "run.egress", egress_data()},
+          {4, "runtime.text", Map.merge(main, %{"kind" => "text", "text" => "One."})},
+          call(5, main, "t1", "Task"),
+          {6, "runtime.subagent_started", a1},
+          {7, "runtime.text", Map.merge(a1, %{"kind" => "text", "text" => "Two."})},
+          {8, "runtime.subagent_finished", Map.put(a1, "message", "Done.")}
+        ])
+
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
+
+      {:ok, lv, _html} = live(conn, path <> "?cx=1&lane=a1")
+      # The two connections are one row, on the main lane.
+      assert has_element?(lv, ~s(#e-2[data-lane="main"]))
+      refute has_element?(lv, "#e-3")
+
+      lv |> element("button#lane-0") |> render_click()
+      assert_patch(lv, path <> "?cx=1&lane=main")
+      assert_push_event(lv, "timeline:lane", %{focus: "e-4"})
+    end
+
     test "an agent on a shared rail keeps the rail when the rail's subagent closes",
          %{conn: conn, scope: scope} do
       main = %{"session_id" => "s"}
