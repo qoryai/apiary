@@ -160,7 +160,6 @@ defmodule Apiary.AuditChanges do
       :"dispatch.release",
       :"dispatch.machine_end",
       :"target.set_further_repositories",
-      :"target.rebuild_environment",
       :"secret.seal",
       :"run_credential.issue",
       :"process.edit",
@@ -732,16 +731,6 @@ defmodule Apiary.AuditChanges do
     target = prepare(:"target.set_further_repositories", ctx)
     before = entries()
     {:ok, _saved} = Targets.set_further_repositories(ctx.scope, target, "acme/docs")
-    %{scope: ctx.scope, subject: {"target", target.id}, before: before}
-  end
-
-  # A member asks for a new build of the environment of a target of the workspace, whose
-  # collection names one, for the workspace's node pool, which has a record of it, in the
-  # workspace's trail, about the target.
-  def make(:"target.rebuild_environment", ctx) do
-    target = prepare(:"target.rebuild_environment", ctx)
-    before = entries()
-    {:ok, 1} = Apiary.Environments.rebuild(ctx.scope, target)
     %{scope: ctx.scope, subject: {"target", target.id}, before: before}
   end
 
@@ -1744,31 +1733,6 @@ defmodule Apiary.AuditChanges do
     |> Apiary.NodesFixtures.further_collections_fixture("acme/docs")
   end
 
-  # A target of the scope's workspace, a node pool there, then a collection assigned there
-  # with the target and an `environment_ref`, made after the pool, so nothing is queued
-  # for it yet, and its record for amd64 machines.
-  defp prepare(:"target.rebuild_environment", %{scope: scope}) do
-    _pool = pool_fixture(scope)
-
-    collection =
-      collection_fixture(scope,
-        external_ref: "SHOP",
-        target_system: "code.example.com",
-        target_path: "acme/shop",
-        environment_ref: "env-1"
-      )
-
-    {:ok, :ok} =
-      Repo.transact(fn -> {:ok, Apiary.Environments.make_record(collection, "amd64")} end)
-
-    :ok =
-      Apiary.Runs.Target.insert_new(scope.organisation.id, scope.workspace.id, [
-        Apiary.NodesFixtures.target_key(%{system: "code.example.com", path: "acme/shop"})
-      ])
-
-    Targets.get(scope, "code.example.com", "acme/shop")
-  end
-
   # A collection with a target, listed for the organisation's connection and assigned to
   # the scope's workspace, which makes the target there.
   defp prepare(:"collection.set_backlog", %{scope: scope}) do
@@ -1998,9 +1962,6 @@ defmodule Apiary.AuditChanges do
 
   defp attempt(:"target.set_further_repositories", scope, target),
     do: Targets.set_further_repositories(scope, target, "acme/docs")
-
-  defp attempt(:"target.rebuild_environment", scope, target),
-    do: Apiary.Environments.rebuild(scope, target)
 
   defp attempt(:"work_item.take_in", scope, ticket),
     do: Apiary.WorkItems.take_in(scope, ticket.public_id)

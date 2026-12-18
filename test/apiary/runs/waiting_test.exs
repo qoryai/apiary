@@ -179,6 +179,45 @@ defmodule Apiary.Runs.WaitingTest do
     assert {:image, ^path, {:running, %{number: ^number}}} = reason(second)
   end
 
+  @tag needs: [:factory, :registry]
+  test "held on a build under a new prebuild image while an image under the old one is stored",
+       %{scope: scope} do
+    {_pool, key} = ready_pool!(scope)
+    collection = collection_fixture(scope)
+    target = %{target_system: collection.target_system, target_path: collection.target_path}
+    _first = queue!(scope, target)
+    assert {:ok, %{registered: registered}} = walked_claim(key, Dispatches.now())
+
+    # The record keeps an image of the collection's ref built under another prebuild
+    # image, which serves no claim of the pool that builds now.
+    now = DateTime.utc_now()
+
+    {1, _rows} =
+      Repo.update_all(
+        from(e in Apiary.Environments.Record, where: e.source_collection_id == ^collection.id),
+        set: [
+          image:
+            Apiary.DispatchedRunsFixtures.registry_image(
+              scope.organisation.id,
+              String.duplicate("7", 64)
+            ),
+          size: 1_048_576,
+          commit: "4b7d0a3f",
+          built_at: now,
+          reported_ref: collection.environment_ref,
+          built_ref: collection.environment_ref,
+          built_target_system: collection.target_system,
+          built_target_path: collection.target_path,
+          prebuild_image:
+            "registry.example.com/prebuild/base@sha256:" <> String.duplicate("9", 64)
+        ]
+      )
+
+    second = queue!(scope, target)
+    number = registered.number
+    assert {:image, _path, {:running, %{number: ^number}}} = reason(second)
+  end
+
   test "while another run that writes its place is claimed, that run by its number; once it ends, not",
        %{scope: scope} do
     {pool, key} = ready_pool!(scope)

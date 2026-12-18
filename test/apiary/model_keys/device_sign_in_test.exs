@@ -248,26 +248,29 @@ defmodule Apiary.ModelKeys.DeviceSignInTest do
     test "ends as failed when a step crashes, and writes no secret to the log" do
       Stub.put(pending: :never)
 
-      log =
-        capture_log(fn ->
+      {pid, log} =
+        with_log(fn ->
           {pid, ref} = start!()
           assert_receive {:device_sign_in, ^ref, {:code, _shown}}, 1_000
           :sys.replace_state(pid, fn state -> %{state | expires_at: nil} end)
           assert_receive {:device_sign_in, ^ref, {:ended, :failed, :unknown}}, 1_000
           assert_ended(pid)
+          pid
         end)
 
       for secret <- ["device-auth-fixture", "7QKD-M4TPX", "authorization-code-fixture"],
           do: refute(log =~ secret)
 
-      refute log =~ "terminating"
+      # The log has the lines of every process, those of other tests too: a crash of the
+      # sign-in names its process.
+      refute log =~ "#{inspect(pid)} terminating"
     end
 
     test "ends as failed when the exchange raises, and writes no grant to the log" do
       Stub.put(hold: true)
 
-      log =
-        capture_log(fn ->
+      {pid, log} =
+        with_log(fn ->
           {pid, ref} = start!()
           assert_receive {:device_sign_in, ^ref, {:code, _shown}}, 1_000
 
@@ -280,6 +283,7 @@ defmodule Apiary.ModelKeys.DeviceSignInTest do
           assert_receive {:device_sign_in, ^ref, {:ended, :failed, :unknown}}, 2_000
           assert_ended(pid)
           assert Stub.calls(:exchange) == 0
+          pid
         end)
 
       for secret <- [
@@ -290,8 +294,8 @@ defmodule Apiary.ModelKeys.DeviceSignInTest do
           ],
           do: refute(log =~ secret)
 
-      refute log =~ "terminating"
-      refute log =~ "GenServer"
+      refute log =~ "#{inspect(pid)} terminating"
+      refute log =~ "GenServer #{inspect(pid)}"
     end
 
     test "waits for the interval when a Retry-After is shorter than it" do

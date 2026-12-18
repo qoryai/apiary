@@ -17,7 +17,7 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
   #   3. a `pool_id` other than the key's node pool is `403` `forbidden`, the same answer
   #      as any refusal of `Apiary.Access`: the pool, the workspace and the organisation
   #      are the key's alone, never the body's;
-  #   4. the claim (`Apiary.Dispatches.claim/4`): the key read again, revoked or of an
+  #   4. the claim (`Apiary.Dispatches.claim/5`): the key read again, revoked or of an
   #      organisation out of use since, `401`, unsigned; `dispatch.claim` refused, `403`
   #      `forbidden`; the pool's choice of gateway leading to none, direct among them,
   #      `409` `no_gateway`; a run that could not be registered, or anything else Qory
@@ -29,7 +29,9 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
   #      `max_lifetime_minutes`, and nothing of the run, its id, its step, its target or
   #      its work item. To a claim with `offers`, the answer adds `machine` and
   #      `machine_spec`, the run's machine type and its spec; to a claim without them, it
-  #      has neither, and the starter starts its default machine (`Apiary.Dispatches.claim/4`).
+  #      has neither, and the starter starts its default machine (`Apiary.Dispatches.claim/5`).
+  #      A claim with `prebuild_image` may be given a run that builds its target's
+  #      environment image; a claim without it never is (`Apiary.Dispatches.claim/5`).
   #      `run_code` is the code the machine redeems for the run's key
   #      (`Apiary.Runs.RunCode`), given once, in this answer, and logged nowhere;
   #      `gateway_url` is the address of the gateway the pool's choice resolved to at the
@@ -92,7 +94,11 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
 
     with :ok <- same_pool(claim.pool_id, key),
          {:ok, %{} = claimed} <-
-           claim(key, {conn.assigns.raw_body, claim.offers}, claim.wait_seconds) do
+           claim(
+             key,
+             {conn.assigns.raw_body, claim.offers, claim.prebuild_image},
+             claim.wait_seconds
+           ) do
       answer(conn, claimed)
     else
       {:ok, :none} -> send_resp(conn, 204, "")
@@ -117,8 +123,8 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
 
   defp same_pool(_pool_id, _key), do: {:error, :forbidden}
 
-  # `request` is the claim's raw body and its offers.
-  defp claim(key, {body, offers}, 0), do: Dispatches.claim(key, Dispatches.now(), body, offers)
+  # `request` is the claim's raw body, its offers and its prebuild image.
+  defp claim(key, request, 0), do: try_claim(key, request)
 
   defp claim(%AccessKey{} = key, request, wait_seconds) do
     topic = topic(key)
@@ -193,7 +199,8 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
     end
   end
 
-  defp try_claim(key, {body, offers}), do: Dispatches.claim(key, Dispatches.now(), body, offers)
+  defp try_claim(key, {body, offers, prebuild_image}),
+    do: Dispatches.claim(key, Dispatches.now(), body, offers, prebuild_image)
 
   # The changes told meanwhile, which one try covers.
   defp flush do
@@ -232,7 +239,7 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
   end
 
   # The run's machine type and its spec, for a claim with offers alone
-  # (`Apiary.Dispatches.claim/4`).
+  # (`Apiary.Dispatches.claim/5`).
   defp machine(%{machine_type: key, machine_spec: %{} = spec}) when is_binary(key) do
     [
       {"machine", key},

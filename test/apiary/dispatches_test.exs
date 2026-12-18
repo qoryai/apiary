@@ -1436,6 +1436,7 @@ defmodule Apiary.DispatchesTest do
         built_at: DateTime.utc_now(),
         reported_ref: "env-1",
         built_ref: "env-1",
+        prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image(),
         built_target_system: build.collection.target_system,
         built_target_path: build.collection.target_path
       })

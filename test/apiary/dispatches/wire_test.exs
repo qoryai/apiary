@@ -269,7 +269,10 @@ defmodule Apiary.Dispatches.WireTest do
   # At 1c7685f (#139), for the diagnostics contract only:
   # - A step's output in the run diagnostics has no bound of its own: Qory Apiary cuts it,
   #   keeping its last part, only to fit the document.
-  @integrations_ref "1c7685fb295c111e7037bdd8f6938e6df1df4f0f"
+  # At 7b6ea0a (#140), for the provisioner contract only:
+  # - A claim may have prebuild_image, a reference that ends in @sha256: and 64 lower-case
+  #   hexadecimal digits, at most 327 characters.
+  @integrations_ref "7b6ea0ae08a4cc280fed223096cb7642c0b67094"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
@@ -469,8 +472,8 @@ defmodule Apiary.Dispatches.WireTest do
     assert Enum.sort(requests ++ invalid_requests ++ closed_requests ++ answers ++ refusals) ==
              Enum.sort(all)
 
-    assert length(requests) == 16
-    assert length(invalid_requests) == 26
+    assert length(requests) == 17
+    assert length(invalid_requests) == 28
     assert length(closed_requests) == 7
     assert length(answers) == 21
     assert length(refusals) == 4
@@ -504,6 +507,7 @@ defmodule Apiary.Dispatches.WireTest do
                "claim/one-offer.json",
                "claim/one-pool.json",
                "claim/with-offers.json",
+               "claim/with-prebuild-image.json",
                "claim/without-pool-id.json",
                "dispatched/longest-machine-type.json",
                "dispatched/with-external.json",
@@ -525,12 +529,24 @@ defmodule Apiary.Dispatches.WireTest do
                   time: ~U[2026-10-15 12:00:00Z],
                   pool_id: "np_f1xt0re000000000",
                   wait_seconds: 0,
-                  offers: nil
+                  offers: nil,
+                  prebuild_image: nil
                 }}
+
+      assert {:ok, %{prebuild_image: "registry.example.com/prebuild/base@sha256:" <> digest}} =
+               claim(fixture("claim/with-prebuild-image.json"))
+
+      assert String.length(digest) == 64
 
       assert claim(fixture("claim/without-pool-id.json")) ==
                {:ok,
-                %{time: ~U[2026-10-15 12:00:00Z], pool_id: nil, wait_seconds: 25, offers: nil}}
+                %{
+                  time: ~U[2026-10-15 12:00:00Z],
+                  pool_id: nil,
+                  wait_seconds: 25,
+                  offers: nil,
+                  prebuild_image: nil
+                }}
 
       assert claim(fixture("claim/with-offers.json")) ==
                {:ok,
@@ -553,7 +569,8 @@ defmodule Apiary.Dispatches.WireTest do
                       "arch" => "amd64",
                       "virtualization" => true
                     }
-                  ]
+                  ],
+                  prebuild_image: nil
                 }}
 
       assert {:ok, %{offers: offers}} = claim(fixture("claim/offers-64.json"))
@@ -615,6 +632,8 @@ defmodule Apiary.Dispatches.WireTest do
                "claim-offers-vcpus-1025.json",
                "claim-offers-without-arch.json",
                "claim-pool-id-node.json",
+               "claim-prebuild-image-tag.json",
+               "claim-prebuild-image-upper-case-hex.json",
                "claim-wait-seconds-26.json",
                "dispatched-external-ref-nul.json",
                "dispatched-external-type-upper-case.json",
@@ -1128,6 +1147,40 @@ defmodule Apiary.Dispatches.WireTest do
 
       assert machine_end(~s({"version":1.0,"time":"2026-10-15T12:10:00Z","state":"gone"})) ==
                :error
+    end
+  end
+
+  describe "prebuild_image" do
+    @digest String.duplicate("a", 64)
+    @claim_body %{"version" => 1, "time" => "2026-10-15T12:00:00Z", "wait_seconds" => 0}
+
+    test "a claim's prebuild image pinned by its digest is read as written" do
+      image = "registry.example.test/pools/prebuild@sha256:" <> @digest
+
+      assert {:ok, %{prebuild_image: ^image}} =
+               claim(Map.put(@claim_body, "prebuild_image", image))
+
+      longest = String.duplicate("p", 255) <> "@sha256:" <> @digest
+      assert String.length(longest) == 327
+
+      assert {:ok, %{prebuild_image: ^longest}} =
+               claim(Map.put(@claim_body, "prebuild_image", longest))
+    end
+
+    test "a prebuild image without a digest, too long or not text is refused" do
+      for image <- [
+            "registry.example.test/pools/prebuild:latest",
+            "registry.example.test/pools/prebuild@sha256:" <> String.upcase(@digest),
+            "registry.example.test/pools/pre\nbuild@sha256:" <> @digest,
+            "@sha256:" <> @digest,
+            "registry.example.test/pools/prebuild@sha256:" <> @digest <> "\n",
+            String.duplicate("p", 256) <> "@sha256:" <> @digest,
+            "",
+            nil,
+            1
+          ] do
+        assert claim(Map.put(@claim_body, "prebuild_image", image)) == :error, inspect(image)
+      end
     end
   end
 

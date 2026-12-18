@@ -94,7 +94,6 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def label(:"dispatch.release"), do: gettext("Runs given back")
   def label(:"dispatch.prebuilt"), do: gettext("Images recorded")
   def label(:"dispatch.machine_end"), do: gettext("Machine removal reports")
-  def label(:"target.rebuild_environment"), do: gettext("Builds asked for")
   def label(:"adapter.install"), do: gettext("Adapter installed")
   def label(:"adapter.setup"), do: gettext("Adapter set-up started")
   def label(:"adapter.app_values_set"), do: gettext("Adapter secrets stored")
@@ -178,7 +177,6 @@ defmodule ApiaryWeb.Activity.Describer.Core do
           :"collection.set_backlog",
           :"dispatch.release",
           :"target.set_further_repositories",
-          :"target.rebuild_environment",
           :"adapter.install",
           :"adapter.setup",
           :"adapter.app_values_set",
@@ -574,9 +572,12 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def sentence(_action, %{subject_kind: "time_limit", details: %{"change" => change}}, _names),
     do: said_time_limit(change)
 
-  # An entry from before this action went: nothing writes it any more, and `Apiary.Access`
+  # An entry from before its action went: nothing writes it any more, and `Apiary.Access`
   # has no such action, so `Apiary.Audit.action/1` reads nil for it.
   def sentence(nil, %{action: "work_item.decline"}, _names), do: gettext("Declined a work item")
+
+  def sentence(nil, %{action: "target.rebuild_environment"}, _names),
+    do: gettext("Asked for a build of its environment")
 
   def sentence(action, entry, names) do
     details = entry.details || %{}
@@ -931,10 +932,6 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # The image a run built, recorded; the entry is the run's.
   defp said(:"dispatch.prebuilt", _details, _actor),
     do: gettext("Recorded the image the run built")
-
-  # A build of a target's environment asked for; the entry is the target's.
-  defp said(:"target.rebuild_environment", _details, _actor),
-    do: gettext("Asked for a build of its environment")
 
   # A decision at a stage of a work item (`Apiary.Stages`), by its change; the entry is the
   # work item's.

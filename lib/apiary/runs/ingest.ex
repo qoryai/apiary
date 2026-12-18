@@ -576,7 +576,7 @@ defmodule Apiary.Runs.Ingest do
   # The build of the run of the queue `building`, locked by `lock_building/1`, is over at
   # `now` when this batch stored the run's first session start, in the same
   # transaction: from its commit, the run builds for no run that waits on it
-  # (`Apiary.Environments.held/1`), as its push ends (`Apiary.Registry.RunAccess`). A
+  # (`Apiary.Environments.held/2`), as its push ends (`Apiary.Registry.RunAccess`). A
   # duplicate or a conflict stored nothing, and sets nothing. Its `updated_at` stays, as
   # a run that ended keeps when it ended there (`Apiary.Dispatches.Settle`). A run with a
   # stored report of the image, in this batch or an earlier one, sets nothing here: the

@@ -233,7 +233,7 @@ defmodule Apiary.MachineTypes do
 
   defp run_type(%DispatchRun{}, nil), do: nil
 
-  # The claim's rule (`Apiary.Dispatches.claim/4`): with offers, one of them fits the spec;
+  # The claim's rule (`Apiary.Dispatches.claim/5`): with offers, one of them fits the spec;
   # without, the run is of the default type, or was queued on the default of then.
   defp takes?(%Node{offers: offers}, {_name, spec, _was_default?}, _default)
        when is_list(offers),

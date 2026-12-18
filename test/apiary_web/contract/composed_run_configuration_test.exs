@@ -124,6 +124,7 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
       built_at: now,
       reported_ref: "env-1",
       built_ref: "env-1",
+      prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image(),
       built_target_system: built_system,
       built_target_path: built_path,
       built_queued_at: now

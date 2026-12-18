@@ -65,7 +65,7 @@ defmodule Apiary.Dispatches.Slots do
   #   the same `queued_at`, so it takes back its place in the queue. A run that was given
   #   the build of its target's image keeps its build columns until its next claim, which
   #   writes them again (`Apiary.Dispatches`); waiting, it holds no run
-  #   (`Apiary.Environments.held/1`). A dispatch that ended with its slot still held has
+  #   (`Apiary.Environments.held/2`). A dispatch that ended with its slot still held has
   #   it freed where `due/2` returns it.
   #   Whatever the state of the pool or of the key that claimed it: a deleted pool's or a
   #   revoked key's dispatch lapses at its `lease_until` as any other does. Its run then
@@ -88,28 +88,26 @@ defmodule Apiary.Dispatches.Slots do
   #
   #   1. the collections (a listing's part, by ref, or an assign, by id,
   #      `FOR NO KEY UPDATE`; `Apiary.Adapters.Collections`, whose lock order lists what
-  #      each holds before them, and the targets each makes after them; a Rebuild holds
-  #      their connections `FOR SHARE`, by id, then them `FOR SHARE`, by id,
-  #      `Apiary.Environments.rebuild/2`, and so do the end of a run whose image was
-  #      missing, `Apiary.Environments.hold_missing/3`, and the end of a run that builds,
-  #      `Apiary.Environments.hold_build/4`). A path that holds a work item after them
-  #      holds it next: the end of a run that builds, its work item and the work items
-  #      whose runs wait on its build, `FOR UPDATE`, by id; the end of a run whose image
-  #      was missing, its work item `FOR UPDATE`. A path that writes collections holds
-  #      them `FOR NO KEY UPDATE`, which the `FOR KEY SHARE` of a foreign key check on a
-  #      collection never waits on; a path that deletes a collection or changes a key
-  #      column of it (`id`, `public_id`, `organisation_id`, `adapter_id`) holds it
-  #      `FOR UPDATE`;
+  #      each holds before them, and the targets each makes after them; the end of a run
+  #      whose image was missing, `Apiary.Environments.hold_missing/3`, and the end of a
+  #      run that builds, `Apiary.Environments.hold_build/4`, hold their connections
+  #      `FOR SHARE`, by id, then them `FOR SHARE`, by id). A path that holds a work item
+  #      after them holds it next: the end of a run that builds, its work item and the
+  #      work items whose runs wait on its build, `FOR UPDATE`, by id; the end of a run
+  #      whose image was missing, its work item `FOR UPDATE`. A path that writes
+  #      collections holds them `FOR NO KEY UPDATE`, which the `FOR KEY SHARE` of a
+  #      foreign key check on a collection never waits on; a path that deletes a
+  #      collection or changes a key column of it (`id`, `public_id`, `organisation_id`,
+  #      `adapter_id`) holds it `FOR UPDATE`;
   #   2. a node pool's row: a claim takes it `FOR NO KEY UPDATE` (`Apiary.Dispatches`), so
   #      a registration on the pool, which takes it `FOR UPDATE`
   #      (`Apiary.Nodes.check_instance_limit/3`), and another claim take turns with it,
   #      while the `FOR KEY SHARE` that writes take for their foreign keys to the pool
   #      never waits on it;
   #   3. the environment records, `FOR UPDATE`, by collection, then architecture, then
-  #      workspace: a Rebuild locks every record of its workspace and its collections in
-  #      one statement before it marks them stale (`Apiary.Environments.rebuild/2`); the
-  #      end of a run that builds and the end of a run whose image was missing lock
-  #      theirs, and so does the store of a build's report (`Apiary.Dispatches.Built`).
+  #      workspace: the end of a run that builds and the end of a run whose image was
+  #      missing lock theirs, and so does the store of a build's report
+  #      (`Apiary.Dispatches.Built`).
   #      A move of collections to another workspace, or to none, deletes their records
   #      of other workspaces after it holds the collections, in one statement for each
   #      workspace they move to (`Apiary.Environments.forget_moved/2`). A claim that
@@ -120,15 +118,16 @@ defmodule Apiary.Dispatches.Slots do
   #      another claim holds it, the claim leaves the run waiting and passes it
   #      (`:skip`). With the lock, it reads the live builds again, in a new statement, so
   #      a build another claim committed meanwhile leaves its run waiting (`:held`,
-  #      `Apiary.Environments.claim_image/3`). So a claim never waits on another for a
+  #      `Apiary.Environments.claim_image/4`). So a claim never waits on another for a
   #      build, whatever it does after. When it gives the build, it inserts the record of
   #      its workspace, collection and architecture where there is none
   #      (`Apiary.Environments.make_record/2`), with
   #      `ON CONFLICT DO UPDATE … WHERE`, which locks the record where there is one, and
   #      keeps both locks until it commits, whether it registers that run or not. A claim
   #      locks one record at most: once it holds one, it passes every later run that would
-  #      build (`:skip`), so it never holds a record while it waits at another, as a
-  #      Rebuild, which locks every record of its collections, could hold that one. It
+  #      build (`:skip`), so it never holds a record while it waits at another, as the
+  #      end of a run whose image was missing, which locks several records, could hold
+  #      that one. It
   #      takes the record after the waiting run, as 5., out of this order. No path that
   #      holds a record then waits on that waiting run: only the end of a run that builds
   #      goes on to lock waiting runs, to end those held on its build
@@ -184,7 +183,7 @@ defmodule Apiary.Dispatches.Slots do
   #
   # The end of a run that builds (`Apiary.Dispatches.RunEnd`), by the lost-run check or
   # by its exit, keeps it too: the connections and then the live collections of its
-  # target that name an `environment_ref` `FOR SHARE`, by id, as 1. has a Rebuild hold
+  # target that name an `environment_ref` `FOR SHARE`, by id, as 1. has it hold
   # them, then its work item and the work items in Explore whose runs wait on its build
   # `FOR UPDATE`, by id, then its environment record `FOR UPDATE`, as 3. has it, then its
   # run of the queue, its registered run and its dispatches, then the free of its run,
@@ -204,7 +203,7 @@ defmodule Apiary.Dispatches.Slots do
   # the rows before the record, then the same.
   # The end of such a run whose exit says its image was missing first holds the
   # connections and then the collections of the records of that image `FOR SHARE`, by id,
-  # as 1. has a Rebuild hold them, then its work item `FOR UPDATE`, then those records
+  # as 1. has it hold them, then its work item `FOR UPDATE`, then those records
   # `FOR UPDATE`, as 3. has them, then the same, and the next run of its take in,
   # inserted under its work item's lock, as `Apiary.Dispatches.queue_next/3` inserts one,
   # whose number takes the counter, as 7.

@@ -133,6 +133,7 @@ defmodule Apiary.Environments.RetiredImageMigrationTest do
     retired_run = prebuild!(ctx, retired)
     kept_run = prebuild!(ctx, kept)
 
+    :ok = Apiary.EnvironmentStaleMark.back!()
     down!(@arch)
     down!(@build)
     down!(@validate)

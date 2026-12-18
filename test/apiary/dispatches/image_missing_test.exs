@@ -77,6 +77,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
       built_at: now,
       reported_ref: "env-1",
       built_ref: "env-1",
+      prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image(),
       built_target_system: @target.system,
       built_target_path: @target.path,
       built_queued_at: now
@@ -92,7 +93,8 @@ defmodule Apiary.Dispatches.ImageMissingTest do
         set:
           Map.take(
             built_record(ctx.scope, ctx.collection),
-            ~w(image size commit built_at reported_ref built_ref built_target_system built_target_path built_queued_at)a
+            ~w(image size commit built_at reported_ref built_ref prebuild_image built_target_system
+               built_target_path built_queued_at)a
           )
           |> Map.to_list()
       )
@@ -148,6 +150,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
              commit: nil,
              built_at: nil,
              reported_ref: nil,
+             prebuild_image: nil,
              built_target_system: nil,
              built_target_path: nil,
              built_queued_at: nil

@@ -47,15 +47,6 @@ defmodule Apiary.EditionStubs do
       do: Apiary.Edition.module().level_refusal(scope, organisation, level, opts)
   end
 
-  defmodule NoEnvironmentRebuild do
-    @moduledoc """
-    Nobody may rebuild a target's environment (`target.rebuild_environment`), as under an
-    edition with a role that reads runs and may not rebuild.
-    """
-    def check(_scope, :"target.rebuild_environment", _subject), do: {:error, :forbidden}
-    def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
-  end
-
   defmodule NoLinkChange do
     @moduledoc """
     Nobody changes the links of a work item (`work_item.link_change`), as under an edition
@@ -896,15 +887,6 @@ defmodule Apiary.EditionStubs do
     """
     defdelegate check(scope, action, subject), to: NoLimit
     defdelegate who_may_sentence(about, scope), to: GatewaysWorded
-  end
-
-  defmodule NoRebuild do
-    @moduledoc """
-    Nobody asks for a build of a target's environment (`target.rebuild_environment`),
-    whoever asks: `{:error, :forbidden}`.
-    """
-    def check(_scope, :"target.rebuild_environment", _subject), do: {:error, :forbidden}
-    def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
   end
 
   defmodule NoClaim do

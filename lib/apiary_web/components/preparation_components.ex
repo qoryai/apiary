@@ -1114,16 +1114,6 @@ defmodule ApiaryWeb.PreparationComponents do
 
   defp built_fix({:support, run}), do: gettext("Contact support with run %{run}.", run: run)
 
-  defp built_fix({:rebuild, target}),
-    do: rich_gettext("Rebuild %{target} to build the image again.", target: {:b, target})
-
-  defp built_fix({:ask_rebuild, workspace, target}),
-    do:
-      rich_gettext("Ask an admin of %{workspace} to rebuild %{target}.",
-        workspace: workspace,
-        target: {:b, target}
-      )
-
   defp built_fix(nil), do: nil
 
   defp unbegun?(place),

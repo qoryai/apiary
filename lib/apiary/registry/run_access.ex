@@ -17,7 +17,7 @@ defmodule Apiary.Registry.RunAccess do
   # run of a workspace's queue whose claim gave it the build of its target's environment
   # image (`Apiary.Dispatches.DispatchRun.builds?/1`) and whose target has the address
   # of the target of the collection it builds for when the run's names are read
-  # (`builds_target?/2`), as a claim matches them (`Apiary.Environments.held/1`): a
+  # (`builds_target?/2`), as a claim matches them (`Apiary.Environments.held/2`): a
   # listing of the collection's adapter can change the collection's target after the
   # claim. A build also has the name of the environment
   # image for its key (`Apiary.Registry.Names.environment_key/4`): its organisation and
@@ -41,7 +41,7 @@ defmodule Apiary.Registry.RunAccess do
   # `dev.qory.session.started` event (`build_over?/1`), whichever comes first, and the
   # credential then may pull its target's image name alone. The runs held on the build
   # are let go once its run of the queue has `build_over_at`
-  # (`Apiary.Environments.held/1`): at the stored session start of a run with no stored
+  # (`Apiary.Environments.held/2`): at the stored session start of a run with no stored
   # report; for a report, once its record commits (`Apiary.Dispatches.Built`), after its
   # push ended; or, for a run with a stored report not recorded yet, at the run's end
   # (`Apiary.Dispatches.RunEnd`), whichever comes first.
@@ -59,10 +59,8 @@ defmodule Apiary.Registry.RunAccess do
   # one, a build may push its environment image. A build sent an image that the registry
   # no longer has ends `environment_image_missing`, and its end clears the image on the
   # records (`Apiary.Environments.forget_environment_image/3`), so the next build pushes
-  # it again. A build whose record a member's Rebuild marked stale is sent the
-  # destination too, because after a Rebuild the next build pushes the whole environment
-  # image again; once its report is
-  # recorded, its image is the one built last, and the claims after it send that one.
+  # it again. Once a build's report is recorded, its image is the one built last, and
+  # the claims after it send that one.
   #
   # **A build's destinations** (`destinations/1`), which the claim computes once and
   # writes into the `build` member of the run's documents (`Apiary.Dispatches.Handover`):
@@ -447,31 +445,9 @@ defmodule Apiary.Registry.RunAccess do
   # The environment image the claim of the build `run` sends it to start from: the one
   # an environment record of `run`'s workspace has under `name` in the registry, of any
   # collection and architecture, the one built last (`newest_environment/2`);
-  # nil for none, and nil while the build's record is stale (`rebuilding?/1`).
+  # nil for none.
   defp existing_environment(_run, nil), do: nil
-
-  defp existing_environment(run, name) do
-    if rebuilding?(run), do: nil, else: newest_environment(run, name)
-  end
-
-  # Whether the environment record the build `run` builds for, of its workspace,
-  # collection and architecture, is stale: a member's Rebuild asked for the whole image
-  # again, so the build makes its environment image too
-  # (`Apiary.Environments.rebuild/2`).
-  defp rebuilding?(%{dispatch_run_id: id}) when is_binary(id) do
-    Repo.exists?(
-      from d in DispatchRun,
-        join: e in Record,
-        on:
-          e.workspace_id == d.workspace_id and
-            e.source_collection_id == d.source_collection_id,
-        where: d.id == ^id,
-        where: fragment("? IS NOT DISTINCT FROM ?", e.arch, d.environment_arch),
-        where: not is_nil(e.stale_at)
-    )
-  end
-
-  defp rebuilding?(_run), do: false
+  defp existing_environment(run, name), do: newest_environment(run, name)
 
   # The prefix has no `%` or `_`: a registry address and a name of the layout have
   # neither.

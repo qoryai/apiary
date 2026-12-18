@@ -60,11 +60,11 @@ defmodule Apiary.Dispatches.Built do
   # `environment_image` is what a later build of the workspace with the same
   # environment image name is sent to start from (`Apiary.Registry.RunAccess`). A build
   # sent that name's destination may report another image under it than other records
-  # have, as two builds that ran at once or a Rebuild do: each record keeps the one its
+  # have, as two builds that ran at once do: each record keeps the one its
   # build reported, and a claim sends the one built last. The last failure and
   # `lost_ref` are cleared, and nothing is queued. Once the transaction commits, the
   # workspace's queue is told (`Apiary.Dispatches.broadcast/1`): a claim that listens
-  # there takes a run that waited for that image (`Apiary.Environments.held/1`). The run
+  # there takes a run that waited for that image (`Apiary.Environments.held/2`). The run
   # that built it is not given the image here: its gateway switches it to the image it
   # built, and its run configuration names none.
   #
@@ -82,7 +82,7 @@ defmodule Apiary.Dispatches.Built do
   # The same transaction sets `build_over_at` on the run of the queue that builds, where
   # it is not set yet and the run has not ended: when the record is written, when the
   # record is kept, and when the report is refused. From its commit, the runs held on the
-  # build are let go (`Apiary.Environments.held/1`), and the next claim gives them the
+  # build are let go (`Apiary.Environments.held/2`), and the next claim gives them the
   # stored image, or the build where no image serves them. Once the transaction commits,
   # the workspace's queue is told when it set `build_over_at`, as when it wrote the
   # record. An ended run keeps a nil `build_over_at`, so the line of its failed build

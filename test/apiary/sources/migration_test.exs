@@ -103,6 +103,7 @@ defmodule Apiary.Sources.MigrationTest do
   defp check(name), do: key(name)
 
   test "down removes the tickets and the work item's new columns and keys; up brings them back" do
+    :ok = Apiary.EnvironmentStaleMark.back!()
     down!(@change_listings)
     down!(@build)
     down!(@records)
@@ -168,6 +169,7 @@ defmodule Apiary.Sources.MigrationTest do
     %{scope: scope} = sign_up_fixture()
     work_item_fixture(scope)
 
+    :ok = Apiary.EnvironmentStaleMark.back!()
     down!(@build)
     down!(@records)
     down!(@declined)

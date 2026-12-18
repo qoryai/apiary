@@ -140,16 +140,6 @@ defmodule Apiary.Dispatches.EnvironmentImageReuseTest do
     :ok
   end
 
-  # The address target of the collection `build` builds.
-  defp target_of(ctx, build),
-    do:
-      Apiary.NodesFixtures.address_target!(
-        ctx.scope.organisation.id,
-        ctx.scope.workspace.id,
-        build.collection.target_system,
-        build.collection.target_path
-      )
-
   # A build of target A, attached, whose report names an environment image at its
   # destination, recorded: the build and that image.
   defp first_build!(ctx) do
@@ -220,7 +210,7 @@ defmodule Apiary.Dispatches.EnvironmentImageReuseTest do
            ]
   end
 
-  test "after environment_image_missing, the workspace's images under that name are cleared, and the next build of either target is sent the destination",
+  test "after environment_image_missing, the workspace's images under that name are cleared, and the target's next build is sent the destination",
        ctx do
     # Two builds under one name, each recorded with a digest; the second is built last.
     first = build_handed_over!(ctx.scope, ctx.place.key)
@@ -272,15 +262,6 @@ defmodule Apiary.Dispatches.EnvironmentImageReuseTest do
     assert DispatchRun.builds?(again)
     assert sent(registered, "build")["environment_destination"] == place
     refute Map.has_key?(sent(registered, "build"), "environment_image")
-
-    # The first target, rebuilt, is given the destination too.
-    assert {:ok, 1} = Environments.rebuild(ctx.scope, target_of(ctx, first))
-    _queued = target_work_item!(ctx.scope, first.collection)
-    %{run: rebuilt, registered: registered} = dispatched!(ctx.place.key)
-    assert rebuilt.source_collection_id == first.collection.id
-    assert DispatchRun.builds?(rebuilt)
-    assert sent(registered, "build")["environment_destination"] == place
-    refute Map.has_key?(sent(registered, "build"), "environment_image")
   end
 
   test "a build on arm64 with the same environment_ref is sent an arm64 destination, not the amd64 image",
@@ -303,7 +284,13 @@ defmodule Apiary.Dispatches.EnvironmentImageReuseTest do
     :ok = walks_resolved!()
 
     {:ok, %{dispatch: dispatch, registered: run}} =
-      Dispatches.claim(key, Dispatches.now(), "", [@arm])
+      Dispatches.claim(
+        key,
+        Dispatches.now(),
+        "",
+        [@arm],
+        Apiary.DispatchedRunsFixtures.prebuild_image()
+      )
 
     arm = Repo.get!(DispatchRun, dispatch.dispatch_run_id)
     assert arm.work_item_id == work_item.id
@@ -352,41 +339,6 @@ defmodule Apiary.Dispatches.EnvironmentImageReuseTest do
     third = build_handed_over!(ctx.scope, ctx.place.key)
     assert sent(third.run, "build")["environment_image"] == second_image
     refute Map.has_key?(sent(third.run, "build"), "environment_destination")
-  end
-
-  test "after a Rebuild, the target's next build is sent the destination, and its new environment image serves the next target",
-       ctx do
-    {first, image} = first_build!(ctx)
-    place = sent(first.run, "build")["environment_destination"]
-    assert %Record{image: target_image} = record!(first)
-    assert is_binary(target_image)
-    exit!(ctx, first, %{"state" => "succeeded", "exit_code" => 0})
-
-    assert {:ok, 1} = Environments.rebuild(ctx.scope, target_of(ctx, first))
-    assert %Record{stale_at: %DateTime{}, environment_image: ^image} = record!(first)
-
-    # The target's next build makes the whole image again, environment image included.
-    _queued = target_work_item!(ctx.scope, first.collection)
-    %{run: queued, registered: registered, run_code: code} = dispatched!(ctx.place.key)
-    assert queued.source_collection_id == first.collection.id
-    assert DispatchRun.builds?(queued)
-    assert sent(registered, "build")["environment_destination"] == place
-    refute Map.has_key?(sent(registered, "build"), "environment_image")
-
-    again = %{first | dispatch_run: queued, run: registered, run_code: code}
-    run = attach!(ctx, again)
-    name = environment_name(ctx, queued.environment_arch)
-    assert RunAccess.rights(run, :registry_build)[name] == ["pull", "push"]
-
-    new_image = environment_image_at(again, @second_digest)
-    refute new_image == image
-    report!(ctx, again, new_image)
-    assert %Record{environment_image: ^new_image, stale_at: nil} = record!(again)
-
-    # Another target with the same environment_ref starts from the new image.
-    other = build_handed_over!(ctx.scope, ctx.place.key)
-    assert sent(other.run, "build")["environment_image"] == new_image
-    refute Map.has_key?(sent(other.run, "build"), "environment_destination")
   end
 
   describe "a report with no environment image" do

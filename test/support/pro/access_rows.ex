@@ -203,7 +203,6 @@ defmodule ApiaryPro.AccessRows do
       {:"artifact.write", yes: []},
       {:"artifact_type.edit", yes: @owners},
       {:"target.set_further_repositories", yes: @owners},
-      {:"target.rebuild_environment", yes: @owners},
       {:"harness.save", yes: @owners},
       {:"harness.assigned", yes: [:instance_owner]},
       {:"harness.unassigned", yes: [:instance_owner]},

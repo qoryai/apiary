@@ -137,7 +137,8 @@ do not depend on the features, runs once: the formatting check, the compile with
 as errors, the Gettext check, the browser scripts' tests, the documentation build, and
 `MIX_ENV=prod mix assets.deploy` to prove the assets still build. **Elixir tests** runs in
 7 legs side by side. 4 legs run the suite with every feature, split by test file into 4
-parts (`mix test --partitions 4`), without the test tagged `:every_test_file`. 3 legs run
+parts of about the same time (`scripts/test-part.exs`, from the times in
+`.github/test-timings.tsv`), without the test tagged `:every_test_file`. 3 legs run
 the tests tagged `:feature_sets` again, and the test tagged `:every_test_file`, which
 checks the modules of every test file: one leg under the record and the security policy
 (`observability,security`), one under those two and the managed organisations

@@ -92,7 +92,7 @@ defmodule Apiary.Environments.WithoutRegistryTest do
     assert builds(ctx) == [{:claimed, "env-1"}]
   end
 
-  # `Apiary.Environments.claim_image/3` for a run on amd64, inside a transaction, as a
+  # `Apiary.Environments.claim_image/4` for a run on amd64, inside a transaction, as a
   # claim calls it.
   defp claim_image(work_item) do
     {:ok, answer} = Repo.transact(fn -> {:ok, Environments.claim_image("amd64", work_item)} end)
@@ -125,21 +125,5 @@ defmodule Apiary.Environments.WithoutRegistryTest do
     {work_item, _run} = explore!(ctx)
     assert Environments.image_for("amd64", ctx.scope.workspace.id, @target) == nil
     assert claim_image(work_item) == {:ok, nil}
-  end
-
-  test "a Rebuild is not found and marks nothing", ctx do
-    %Record{id: id} = recorded!(ctx)
-
-    target =
-      Apiary.NodesFixtures.address_target!(
-        ctx.scope.organisation.id,
-        ctx.scope.workspace.id,
-        @target.system,
-        @target.path
-      )
-
-    assert Environments.rebuild(ctx.scope, target) == {:error, :not_found}
-    assert builds(ctx) == []
-    assert [%Record{id: ^id, stale_at: nil}] = records(ctx)
   end
 end

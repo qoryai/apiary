@@ -1262,7 +1262,7 @@ defmodule Apiary.Connections do
   @claim_stopped {__MODULE__, :claim_stopped}
 
   @doc false
-  # within_claim/1 runs `fun`, one claim of the queue (`Apiary.Dispatches.claim/4`),
+  # within_claim/1 runs `fun`, one claim of the queue (`Apiary.Dispatches.claim/5`),
   # with a memory of the providers whose settings check ran out of time or crashed in
   # it: `provider/1` returns `{:error, :provider_unchecked}` for each of them again
   # without a check, so a claim checks a stopping provider once, however many of its

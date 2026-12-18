@@ -23,7 +23,10 @@ defmodule Apiary.Dispatches.Wire do
   #   id (`np_` and 16 lower-case Crockford base32 characters), and `offers`, 1 to 64
   #   machine specs (`$defs/machine_spec`): each `vcpus` 1 to 1024, `memory_mib` 512 to
   #   8388608, `disk_gib` 1 to 65536, `arch` `amd64` or `arm64`, and `virtualization`, a
-  #   boolean, and only those five members; nil for a claim without them.
+  #   boolean, and only those five members; nil for a claim without them; and
+  #   `prebuild_image`, the prebuild image of the pool's machines, pinned by its digest:
+  #   1 to 327 characters on one line, ending in `@sha256:` and 64 lower-case hexadecimal
+  #   digits, compared as it is and never parsed; nil for a claim without it.
   # - `dispatched/1`, `POST /v1/dispatches/<dispatch_id>/dispatched`
   #   (`dispatched.schema.json`): `version` (1), `time` and, optionally, `external`, which
   #   has `type` (`$defs/job_system`), `ref`, 1 to 200 characters, and `url`,
@@ -72,6 +75,9 @@ defmodule Apiary.Dispatches.Wire do
   @time_bytes 20
   @max_job_system_bytes 40
   @max_machine_type_bytes 64
+  @max_prebuild_image 327
+  # `.` of the schema's pattern: any character but a line terminator of ECMA-262.
+  @prebuild_image ~r/\A[^\n\r\x{2028}\x{2029}]+@sha256:[0-9a-f]{64}\z/u
 
   @claim_required ~w(time version wait_seconds)
   @spec_keys ~w(arch disk_gib memory_mib vcpus virtualization)
@@ -89,7 +95,7 @@ defmodule Apiary.Dispatches.Wire do
     claim:
       [["offers"], ["offers", :index]] ++
         Enum.map(@spec_keys, &["offers", :index, &1]) ++
-        [["pool_id"], ["time"], ["version"], ["wait_seconds"]],
+        [["pool_id"], ["prebuild_image"], ["time"], ["version"], ["wait_seconds"]],
     dispatched:
       [["external"]] ++
         Enum.map(@external_keys, &["external", &1]) ++
@@ -108,7 +114,8 @@ defmodule Apiary.Dispatches.Wire do
           time: DateTime.t(),
           pool_id: String.t() | nil,
           wait_seconds: 0..25,
-          offers: [machine_spec] | nil
+          offers: [machine_spec] | nil,
+          prebuild_image: String.t() | nil
         }
   @type machine_spec :: %{String.t() => pos_integer | String.t() | boolean}
   @type external :: %{type: String.t(), ref: String.t(), url: String.t()}
@@ -152,8 +159,16 @@ defmodule Apiary.Dispatches.Wire do
          {:ok, time} <- time(body["time"]),
          wait when is_integer(wait) and wait in 0..@max_wait_seconds <- body["wait_seconds"],
          {:ok, pool_id} <- optional_pool_id(body),
-         {:ok, offers} <- optional_offers(body) do
-      {:ok, %{time: time, pool_id: pool_id, wait_seconds: wait, offers: offers}}
+         {:ok, offers} <- optional_offers(body),
+         {:ok, prebuild_image} <- optional_prebuild_image(body) do
+      {:ok,
+       %{
+         time: time,
+         pool_id: pool_id,
+         wait_seconds: wait,
+         offers: offers,
+         prebuild_image: prebuild_image
+       }}
     else
       _ -> :error
     end
@@ -264,6 +279,14 @@ defmodule Apiary.Dispatches.Wire do
 
   defp optional_offers(%{"offers" => _other}), do: :error
   defp optional_offers(_body), do: {:ok, nil}
+
+  defp optional_prebuild_image(%{"prebuild_image" => image}) do
+    if AdapterWire.text?(image, 1, @max_prebuild_image) and Regex.match?(@prebuild_image, image),
+      do: {:ok, image},
+      else: :error
+  end
+
+  defp optional_prebuild_image(_body), do: {:ok, nil}
 
   # A machine spec as `$defs/machine_spec` bounds it: each of its five members.
   defp machine_spec?(%{} = spec) do

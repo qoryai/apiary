@@ -106,6 +106,7 @@ defmodule Apiary.Environments.TargetMigrationTest do
         environment_ref: nil
       )
 
+    :ok = Apiary.EnvironmentStaleMark.back!()
     down!(@arch)
     down!(@build)
     down!(@hold)

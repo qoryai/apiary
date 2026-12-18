@@ -122,7 +122,14 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
   # vendored schema.
   defp claim(ctx) do
     :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
-    claim = signed(ctx, "/v1/pools/claim", %{"version" => 1, "wait_seconds" => 0})
+
+    claim =
+      signed(ctx, "/v1/pools/claim", %{
+        "version" => 1,
+        "wait_seconds" => 0,
+        "prebuild_image" => Apiary.DispatchedRunsFixtures.prebuild_image()
+      })
+
     assert claim.status == 200
     assert signed_answer?(claim)
 
@@ -683,7 +690,14 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       log =
         capture_log(fn ->
           :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
-          claim = signed(ctx, "/v1/pools/claim", %{"version" => 1, "wait_seconds" => 0})
+
+          claim =
+            signed(ctx, "/v1/pools/claim", %{
+              "version" => 1,
+              "wait_seconds" => 0,
+              "prebuild_image" => Apiary.DispatchedRunsFixtures.prebuild_image()
+            })
+
           assert claim.status == 503
         end)
 
@@ -1182,7 +1196,13 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
 
       # The claim ends the run and finds no other: no run to hand over.
-      claim = signed(ctx, "/v1/pools/claim", %{"version" => 1, "wait_seconds" => 0})
+      claim =
+        signed(ctx, "/v1/pools/claim", %{
+          "version" => 1,
+          "wait_seconds" => 0,
+          "prebuild_image" => Apiary.DispatchedRunsFixtures.prebuild_image()
+        })
+
       assert claim.status == 204
 
       assert %Apiary.Dispatches.DispatchRun{
@@ -1247,7 +1267,14 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       })
 
       :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
-      claim = signed(ctx, "/v1/pools/claim", %{"version" => 1, "wait_seconds" => 0})
+
+      claim =
+        signed(ctx, "/v1/pools/claim", %{
+          "version" => 1,
+          "wait_seconds" => 0,
+          "prebuild_image" => Apiary.DispatchedRunsFixtures.prebuild_image()
+        })
+
       assert claim.status == 204
 
       assert %Apiary.Dispatches.DispatchRun{state: :ended, end_cause: :shared_access_differs} =
@@ -1538,7 +1565,8 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
             commit: String.duplicate("4e1c9b0a", 5),
             built_at: DateTime.utc_now(),
             reported_ref: "env-1",
-            built_ref: "env-1"
+            built_ref: "env-1",
+            prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image()
           ]
         )
 
@@ -1660,7 +1688,13 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
       :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
 
-      claim = signed(ctx, "/v1/pools/claim", %{"version" => 1, "wait_seconds" => 0})
+      claim =
+        signed(ctx, "/v1/pools/claim", %{
+          "version" => 1,
+          "wait_seconds" => 0,
+          "prebuild_image" => Apiary.DispatchedRunsFixtures.prebuild_image()
+        })
+
       assert claim.status == 204
 
       assert %Apiary.Dispatches.DispatchRun{state: :ended, end_cause: :harness_unresolved} =

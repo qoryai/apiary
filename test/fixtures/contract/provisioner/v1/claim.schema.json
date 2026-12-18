@@ -37,6 +37,12 @@
         "$ref": "definitions.schema.json#/$defs/machine_spec"
       }
     },
+    "prebuild_image": {
+      "description": "The prebuild image of the pool's machines, by its digest: a reference that ends in @sha256: and 64 lower-case hexadecimal digits. Qory Apiary compares it with the prebuild image each target image was built from. A claim without it gets no build.",
+      "type": "string",
+      "pattern": "^.+@sha256:[0-9a-f]{64}$",
+      "maxLength": 327
+    },
     "must_understand": {
       "description": "The members of the document that the reader must understand, each as a JSON Pointer (RFC 6901) counted from the document, such as /wait_seconds. List each once, at most 32. A pointer has no line feed, and writes ~ only as ~0 or ~1. Each pointer is to a member that this schema defines. The control plane ignores a member that this schema does not define, unless must_understand lists it. It refuses a body whose must_understand lists a pointer that it does not define, 400 invalid_request.",
       "type": "array",
@@ -46,7 +52,7 @@
         "type": "string",
         "maxLength": 256,
         "not": {"pattern": "\\n"},
-        "pattern": "^(?:/offers|/offers/(?:0|[1-9][0-9]*)|/offers/(?:0|[1-9][0-9]*)/arch|/offers/(?:0|[1-9][0-9]*)/disk_gib|/offers/(?:0|[1-9][0-9]*)/memory_mib|/offers/(?:0|[1-9][0-9]*)/vcpus|/offers/(?:0|[1-9][0-9]*)/virtualization|/pool_id|/time|/version|/wait_seconds)$"
+        "pattern": "^(?:/offers|/offers/(?:0|[1-9][0-9]*)|/offers/(?:0|[1-9][0-9]*)/arch|/offers/(?:0|[1-9][0-9]*)/disk_gib|/offers/(?:0|[1-9][0-9]*)/memory_mib|/offers/(?:0|[1-9][0-9]*)/vcpus|/offers/(?:0|[1-9][0-9]*)/virtualization|/pool_id|/prebuild_image|/time|/version|/wait_seconds)$"
       }
     }
   }

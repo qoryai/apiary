@@ -97,7 +97,6 @@ defmodule Apiary.Runs.Preparation do
   alias Apiary.Artifacts.Version
   alias Apiary.Dispatches.{Dispatch, DispatchRun}
   alias Apiary.Nodes.Node
-  alias Apiary.Organisations.Workspace
   alias Apiary.Runs.{Record, Run, Step, Waiting}
 
   # The most of a step's output that is kept, in bytes of UTF-8, and in lines: its end,
@@ -355,11 +354,6 @@ defmodule Apiary.Runs.Preparation do
       the log of the pool named `pool` on its host.
     * `{:support, run}`: on the instance's pool, and for a report whose form or run does
       not pass the check, support, given the run's number `run`, as "#128".
-    * `{:rebuild, target}`: for a run whose documents have no destination, a reader who
-      may rebuild the environment of the run's target, `target`
-      (`target.rebuild_environment`), rebuilds it.
-    * `{:ask_rebuild, workspace, target}`: a reader who may not asks an admin of the
-      workspace, named `workspace`.
 
   Nil where the reader has nothing to do: the line shows the values that differ.
   """
@@ -367,8 +361,6 @@ defmodule Apiary.Runs.Preparation do
           :machine_log
           | {:pool_log, String.t()}
           | {:support, String.t()}
-          | {:rebuild, String.t()}
-          | {:ask_rebuild, String.t(), String.t()}
 
   @doc """
   The preparation of `run` for the reader of `scope`: the moduledoc. `opts`:
@@ -1000,19 +992,6 @@ defmodule Apiary.Runs.Preparation do
         %{place: :workspace, name: pool} -> {:pool_log, pool}
         _instance -> {:support, Run.number_ref(run)}
       end
-    end
-  end
-
-  defp built_fix(
-         %Scope{workspace: %Workspace{} = workspace} = scope,
-         run,
-         _machine,
-         :no_destination
-       ) do
-    cond do
-      is_nil(run.target_path) -> nil
-      Access.can?(scope, :"target.rebuild_environment", workspace) -> {:rebuild, run.target_path}
-      true -> {:ask_rebuild, workspace.name, run.target_path}
     end
   end
 

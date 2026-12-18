@@ -2,7 +2,7 @@ defmodule Apiary.Runs.Waiting do
   @moduledoc false
 
   # Why a queued run (`Apiary.Runs.Run.queued?/1`) waits, read for its run page from what a
-  # claim checks (`Apiary.Dispatches.claim/4`), read without a lock. The first reason that applies:
+  # claim checks (`Apiary.Dispatches.claim/5`), read without a lock. The first reason that applies:
   #
   #   * `:harness`, its harness walk is not resolved yet (`Apiary.Harnesses.WalkJob`);
   #   * `:no_pool`, no pool that serves the workspace's runs is ready
@@ -50,7 +50,7 @@ defmodule Apiary.Runs.Waiting do
   #     (`pick_run/5`), and which that run may be building;
   #   * `{:image, target, build}`, it is held on a run that builds its target's
   #     environment image for the CPU architecture of its machine
-  #     (`Apiary.Environments.held/1`): `build` is `{:running, run}` while such a run is
+  #     (`Apiary.Environments.held/2`): `build` is `{:running, run}` while such a run is
   #     claimed or handed over, its build not over, `run` its registered
   #     run, `%{number:, public_id:}`, both nil before its claim registered it, nil when
   #     none is live;
@@ -290,48 +290,58 @@ defmodule Apiary.Runs.Waiting do
   # Held on a run that builds its target's environment image for the CPU architecture of
   # its machine, with the default machine type read now
   # (`Apiary.Dispatches.DispatchRun.arch/2`), with the newest such run of that target,
-  # claimed or handed over with its build not over, as `Apiary.Environments.held/1` reads
-  # it, and its registered run.
+  # claimed or handed over with its build not over, and its registered run, as
+  # `Apiary.Environments.held/2` reads it under that build's prebuild image: an image
+  # built under another one does not serve the run while that build runs.
   defp image(%DispatchRun{work_item_id: nil}, _pools), do: nil
   defp image(_queued, []), do: nil
 
   defp image(%DispatchRun{} = queued, _pools) do
     default = Apiary.MachineTypes.default_type()
 
-    held? =
-      Environments.holds?(queued.workspace_id) and
-        Repo.exists?(
-          from r in DispatchRun,
-            as: :run,
-            where: r.id == ^queued.id,
-            where: exists(Environments.held(DispatchRun.arch(%{machine_spec: nil}, default)))
-        )
-
-    if held? do
-      target = Repo.get!(Target, queued.target_id)
-      {:image, target.path, build(queued, target, DispatchRun.arch(queued, default))}
+    with true <- Environments.holds?(queued.workspace_id),
+         %Target{} = target <- Repo.get(Target, queued.target_id),
+         %{prebuild_image: prebuild_image} = building <-
+           build(queued, target, DispatchRun.arch(queued, default)),
+         true <-
+           Repo.exists?(
+             from r in DispatchRun,
+               as: :run,
+               where: r.id == ^queued.id,
+               where:
+                 exists(
+                   Environments.held(
+                     DispatchRun.arch(%{machine_spec: nil}, default),
+                     prebuild_image
+                   )
+                 )
+           ) do
+      {:image, target.path, {:running, Map.delete(building, :prebuild_image)}}
+    else
+      _not_held -> nil
     end
   end
 
   defp build(queued, target, arch) do
-    building =
-      Repo.one(
-        from r in DispatchRun,
-          join: c in Collection,
-          on: c.id == r.source_collection_id,
-          left_join: g in subquery(Apiary.Runs.Run.registered()),
-          on: g.dispatch_run_id == r.id,
-          where: r.workspace_id == ^queued.workspace_id and r.step != ^DispatchRun.prebuild(),
-          where: fragment("? IS NOT DISTINCT FROM ?", r.environment_arch, type(^arch, :string)),
-          where: r.state in [:claimed, :handed_over],
-          where: is_nil(r.build_over_at) and r.environment_ref == c.environment_ref,
-          where: c.target_system == ^target.system and c.target_path == ^target.path,
-          order_by: [desc: r.environment_ref_at, desc: r.id],
-          limit: 1,
-          select: %{number: g.number, public_id: g.public_id}
-      )
-
-    if building, do: {:running, building}
+    Repo.one(
+      from r in DispatchRun,
+        join: c in Collection,
+        on: c.id == r.source_collection_id,
+        left_join: g in subquery(Apiary.Runs.Run.registered()),
+        on: g.dispatch_run_id == r.id,
+        where: r.workspace_id == ^queued.workspace_id and r.step != ^DispatchRun.prebuild(),
+        where: fragment("? IS NOT DISTINCT FROM ?", r.environment_arch, type(^arch, :string)),
+        where: r.state in [:claimed, :handed_over],
+        where: is_nil(r.build_over_at) and r.environment_ref == c.environment_ref,
+        where: c.target_system == ^target.system and c.target_path == ^target.path,
+        order_by: [desc: r.environment_ref_at, desc: r.id],
+        limit: 1,
+        select: %{
+          number: g.number,
+          public_id: g.public_id,
+          prebuild_image: r.environment_prebuild_image
+        }
+    )
   end
 
   # Every serving pool at its limit, counted as the claim counts it; the first, with its

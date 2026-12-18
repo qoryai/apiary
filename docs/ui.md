@@ -233,9 +233,7 @@ confirmation before an act that spends (below). Every other act happens on a pag
 place:
 
 - **An act that spends is confirmed in a dialog over the page** (`ApiaryWeb.SpendDialog`):
-  each act that starts a run, which takes a machine, and a target's
-  Rebuild, which makes the next run of the target on each machine architecture build its
-  image again.
+  each act that starts a run, which takes a machine.
   Its title is the act's name as a question ("Run Build again?"), then one line on what
   starts, with the stage the run is in first, then the pool by the name the pages show
   ("Starts Explore on the Qory Pool."): for Approve the stage it enters, or a later one
@@ -1314,14 +1312,9 @@ reads are `Apiary.Targets`'s, the looks `ApiaryWeb.TargetComponents`'s).
     no environment set, so runs use each pool's default image."; on an instance without a
     registry, "Set `QORY_REGISTRY` on the server to build this target's environment image.
     Until then, runs start in the pool's default image." to an instance admin and "Runs
-    of this target start in the pool's default image." to anyone else. **Rebuild**, for a
-    reader who may rebuild the target's environment (`target.rebuild_environment`), asks
-    "Rebuild?" with "In Main, the next run on each machine architecture builds the image
-    again first." (No modals, above). Confirmed, it marks the target's image of every
-    architecture stale, and the toast reads "The next run of northwind/storefront builds
-    its environment image again." Pressed while a run builds the image, it marks that
-    architecture's record even with no image yet, and the image that run reports serves
-    no run: the run after it builds again.
+    of this target start in the pool's default image." to anyone else. The card has no
+    button: a target's image builds again when its `environment_ref` changes, when the
+    registry has lost it, and when the pool's prebuild image changes.
   - Its runs and its Network access are the workspace's lists narrowed to it
     (`/runs?target=tg_…`, `/network?target=tg_…`).
   - **Policy**: the target's view of the policy (`ApiaryWeb.PolicyLive.Target`): its
@@ -2796,10 +2789,9 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        image the build started from. A member breaks its form, such as `commit` that "is
        not 40 or 64 lower-case hexadecimal characters", with "Contact support with run
        #128". The run's documents have no registry address, as for a run claimed before
-       the claim sent one, with "Rebuild **northwind/storefront** to build the image
-       again." for a reader who may rebuild the target's environment, else "Ask an admin
-       of Main to rebuild **northwind/storefront**." The run is not recorded as a run
-       that builds, handed over to a machine: "The environment image was not saved,
+       the claim sent one, with no step: the target's next run builds the image. The run
+       is not recorded as a run that builds, handed over to a machine: "The environment
+       image was not saved,
        because this run was not asked to build it. Later runs are not affected.", with
        "Contact support with run #128".
      - The run failed after its build session exited 0 and sent no report, as `qory` does
