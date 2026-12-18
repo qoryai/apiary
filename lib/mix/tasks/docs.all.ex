@@ -107,33 +107,55 @@ defmodule Mix.Tasks.Docs.All do
     File.rm_rf!(output)
     File.rm_rf!(sources)
 
-    for tree <- trees(needs), audience <- [:public, :admin] do
-      name = tree_dir(audience, ApiaryWeb.DocsController.tree_name(tree))
-      Mix.shell().info("Documentation for #{name}")
+    builds =
+      for tree <- trees(needs), audience <- [:public, :admin] do
+        fn ->
+          name = tree_dir(audience, ApiaryWeb.DocsController.tree_name(tree))
+          Mix.shell().info("Documentation for #{name}")
 
-      copies =
-        for extra <- extras,
-            covered?(Map.get(extra_needs, extra, []), tree),
-            audience == :admin or not admin_guide?(extra, admin_guides),
-            into: %{} do
-          copy = Path.join([sources, name, extra])
-          File.mkdir_p!(Path.dirname(copy))
-          text = join(passages[extra], tree)
-          File.write!(copy, if(audience == :admin, do: text, else: unlink(text, admin_guides)))
-          {extra, copy}
+          copies =
+            for extra <- extras,
+                covered?(Map.get(extra_needs, extra, []), tree),
+                audience == :admin or not admin_guide?(extra, admin_guides),
+                into: %{} do
+              copy = Path.join([sources, name, extra])
+              File.mkdir_p!(Path.dirname(copy))
+              text = join(passages[extra], tree)
+
+              File.write!(
+                copy,
+                if(audience == :admin, do: text, else: unlink(text, admin_guides))
+              )
+
+              {extra, copy}
+            end
+
+          tree_docs =
+            docs
+            |> Keyword.put(:output, Path.join(output, name))
+            |> Keyword.update(:extras, [], &rename_extras(&1, copies))
+            |> Keyword.update(:groups_for_extras, [], &rename_groups(&1, copies))
+            |> Keyword.put(:filter_modules, filter_modules(docs, module_needs, tree))
+            |> Keyword.update(
+              :api_reference,
+              false,
+              &(&1 and any_module?(apps, module_needs, tree))
+            )
+            |> Keyword.put(:skip_code_autolink_to, skip_autolink(docs, module_needs, tree))
+
+          # ExDoc's task with the tree's configuration in place of the project's.
+          Mix.Tasks.Docs.run(args, Keyword.put(config, :docs, tree_docs), generator(source_apps))
         end
+      end
 
-      tree_docs =
-        docs
-        |> Keyword.put(:output, Path.join(output, name))
-        |> Keyword.update(:extras, [], &rename_extras(&1, copies))
-        |> Keyword.update(:groups_for_extras, [], &rename_groups(&1, copies))
-        |> Keyword.put(:filter_modules, filter_modules(docs, module_needs, tree))
-        |> Keyword.update(:api_reference, false, &(&1 and any_module?(apps, module_needs, tree)))
-        |> Keyword.put(:skip_code_autolink_to, skip_autolink(docs, module_needs, tree))
-
-      # ExDoc's task with the tree's configuration in place of the project's.
-      Mix.Tasks.Docs.run(args, Keyword.put(config, :docs, tree_docs), generator(source_apps))
+    # The trees are built side by side, one for each scheduler. ExDoc keeps whether it
+    # warned in one flag for the whole VM, which each build clears as it starts, so a tree
+    # built beside others can lose its warning: with --warnings-as-errors the trees are
+    # built one after another.
+    if "--warnings-as-errors" in args do
+      Enum.each(builds, & &1.())
+    else
+      builds |> Task.async_stream(& &1.(), timeout: :infinity) |> Stream.run()
     end
 
     :ok

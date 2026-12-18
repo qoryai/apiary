@@ -2,7 +2,8 @@ defmodule ApiaryWeb.ActivityTargetSetFurtherRepositoriesTest do
   # The Activity line of `target.set_further_repositories`: its label, offered in the
   # filter; its sentence, the list as it is after the change, or that its runs read no
   # other, in the software domain's words, read from the entry the change wrote; and its
-  # subject, the target by its name.
+  # subject, the target by its name. An entry of a target's action that went keeps its
+  # sentence.
   use Apiary.DataCase, async: true
 
   import Ecto.Query
@@ -59,5 +60,26 @@ defmodule ApiaryWeb.ActivityTargetSetFurtherRepositoriesTest do
 
     assert Core.subject(last_entry(target), :"target.set_further_repositories", names, scope, nil) ==
              %{text: "acme/shop", mono: true, href: nil}
+  end
+
+  test "an entry of a build of its environment asked for, from before the action went, keeps its sentence and its target, and no filter offers it" do
+    %{scope: scope} = sign_up_fixture()
+    id = Ecto.UUID.generate()
+
+    entry = %Entry{
+      action: "target.rebuild_environment",
+      actor_kind: :person,
+      details: %{"count" => 2},
+      subject_kind: "target",
+      subject_id: id
+    }
+
+    assert Apiary.Audit.action(entry) == nil
+    assert Core.sentence(nil, entry, %{}) == "Asked for a build of its environment"
+
+    assert Core.subject(entry, nil, %{targets: %{id => "acme/shop"}}, scope, nil) ==
+             %{text: "acme/shop", mono: true, href: nil}
+
+    refute "target.rebuild_environment" in Enum.map(Apiary.Access.actions(), &Atom.to_string/1)
   end
 end

@@ -109,7 +109,9 @@ jobs:
   # Elixir tests, in legs side by side, each on a separate runner with a separate Postgres.
   # A push and a pull request run 7 legs. 4 legs run the suite with every feature, the
   # opt-in ones included (QORY_FEATURES empty, which the tests take for every feature),
-  # split by test file into 4 parts (`mix test --partitions 4 --exclude every_test_file`).
+  # split by test file into 4 parts of about the same time (scripts/test-part.exs, from
+  # the times in .github/test-timings.tsv); each prints its 30 slowest modules
+  # (Apiary.SlowestModules).
   # 3 legs run the tests tagged :feature_sets again, one leg per set: the record and the
   # security policy (observability,security), those two and the managed organisations
   # (observability,security,managed_organisations), and the record alone (observability).
@@ -203,6 +205,17 @@ jobs:
           mix local.rebar --force
           mix deps.get
 
+      # The restored build is part 1's. config/test.exs puts MIX_TEST_PARTITION in the
+      # database name, and when the config files are newer than the build, as a checkout's
+      # are, Mix compares the configuration and recompiles every file if it differs. Under
+      # part 1's value the build compiles only what changed, and the Test step, under the
+      # leg's value, finds the config files no newer than the build and compiles nothing.
+      - name: Compile as part 1 of the suite
+        env:
+          MIX_ENV: test
+          MIX_TEST_PARTITION: 1
+        run: mix compile
+
       - name: Test
         env:
           MIX_ENV: test
@@ -210,7 +223,15 @@ jobs:
           CONTRACT_FIXTURES_REQUIRED: "1"
           QORY_FEATURES: ${{ matrix.features }}
           MIX_TEST_PARTITION: ${{ matrix.partition }}
-        run: mix test ${{ matrix.args || '--partitions 4 --exclude every_test_file' }}
+          ARGS: ${{ matrix.args }}
+        run: |
+          if [ -n "$ARGS" ]; then
+            mix test $ARGS
+          else
+            files=$(elixir scripts/test-part.exs 4)
+            mix test --exclude every_test_file --formatter ExUnit.CLIFormatter \
+              --formatter Apiary.SlowestModules $files
+          fi
 
       - name: Check that the test database was dropped
         if: ${{ !cancelled() }}
@@ -438,6 +459,14 @@ jobs:
           done
           docker exec "$TLS_CONTAINER" psql -U postgres -tAc 'SHOW ssl' | grep -qx on
 
+      # As in the tests' job: the restored build is part 1's, so compiling under part 1's
+      # value leaves the Test step, with no part, nothing to compile.
+      - name: Compile as part 1 of the suite
+        env:
+          MIX_ENV: test
+          MIX_TEST_PARTITION: 1
+        run: mix compile
+
       - name: Test
         env:
           MIX_ENV: test
@@ -480,9 +509,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-      # The builder loads what it builds into the runner's Docker, so the development path
-      # below runs `docker build` as a person types it, on this builder's layers.
+      # The builder loads what it builds into the runner's Docker. The development path
+      # below runs `docker build` as a person types it, on this builder's layers: a plain
+      # `docker build` takes the runner's default builder, which has none of them, unless
+      # BUILDX_BUILDER names this one.
       - uses: docker/setup-buildx-action@v4
+        id: buildx
         with:
           driver-opts: |
             default-load=true
@@ -695,6 +727,8 @@ jobs:
       # which are CI's copies of the Dockerfile's: an image without APIARY_REVISION reports
       # the revision null.
       - name: Run it from a checkout (for development)
+        env:
+          BUILDX_BUILDER: ${{ steps.buildx.outputs.name }}
         run: |
           . "$RUNNER_TEMP/compose-checks.sh"
           docker build -t apiary:dev \

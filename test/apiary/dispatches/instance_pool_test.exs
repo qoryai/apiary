@@ -327,7 +327,7 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     # number of workspaces. The walks count because the query skips a run whose walk has
     # not resolved, which reads each walk once.
     #
-    # Postgres plans the subquery of a run held for its build (`Apiary.Environments.held/1`)
+    # Postgres plans the subquery of a run held for its build (`Apiary.Environments.held/2`)
     # for one call, and runs it once for each waiting run. With 203 workspaces in 5 pages,
     # a sequential scan of `workspaces` costs 8.3, as much as a probe of `workspaces_pkey`,
     # and the plan with the scan reads 20,300 rows over 100 runs. The table's pages

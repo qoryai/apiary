@@ -470,7 +470,6 @@ defmodule ApiaryWeb.FactoryShellTest do
       assert {"dispatch.release", "Runs given back"} in options
 
       assert {"target.set_further_repositories", "Also read"} in options
-      assert {"target.rebuild_environment", "Builds asked for"} in options
 
       assert {"adapter.install", "Adapter installed"} in options
       assert {"adapter.setup", "Adapter set-up started"} in options
@@ -500,7 +499,6 @@ defmodule ApiaryWeb.FactoryShellTest do
             :"collection.set_backlog",
             :"dispatch.release",
             :"target.set_further_repositories",
-            :"target.rebuild_environment",
             :"adapter.install",
             :"adapter.setup",
             :"adapter.app_values_set",
@@ -742,7 +740,6 @@ defmodule ApiaryWeb.FactoryShellTest do
       refute "dispatch.handover" in values
       refute "dispatch.release" in values
       refute "dispatch.prebuilt" in values
-      refute "target.rebuild_environment" in values
     end
 
     test "⌘K's Go to, a switch of workspace and Organisation settings name none of it, to an owner",
@@ -852,7 +849,6 @@ defmodule ApiaryWeb.FactoryShellTest do
       refute "dispatch.handover" in values
       refute "dispatch.release" in values
       refute "dispatch.prebuilt" in values
-      refute "target.rebuild_environment" in values
     end
 
     test "⌘K's Go to, a switch of workspace and Organisation settings name none of it, to an owner",

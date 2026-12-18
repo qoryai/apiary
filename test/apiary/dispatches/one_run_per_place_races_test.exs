@@ -1,6 +1,6 @@
 defmodule Apiary.Dispatches.OneRunPerPlaceRacesTest do
   # Two claims of two pools at once, each picking a run that writes one place
-  # (`Apiary.Dispatches.claim/4`, `Apiary.Dispatches.WritePlace.take/1`), each on a separate
+  # (`Apiary.Dispatches.claim/5`, `Apiary.Dispatches.WritePlace.take/1`), each on a separate
   # connection, outside the SQL sandbox, so each commits and each waits on the other's locks
   # as it would in production. Not async: what these tests commit is visible to every other
   # test while they run, and they delete it again before they end; the adapters and the

@@ -106,7 +106,7 @@ defmodule Apiary.Runs.Attach do
   # - A run a workspace's queue handed over that is not a prebuild is given its target's
   #   prebuilt image: the image its claim read for it, the one the node pool that claimed
   #   it recorded for the run's target on its environment record
-  #   (`Apiary.Environments.claim_image/3`), kept from the claim
+  #   (`Apiary.Environments.claim_image/4`), kept from the claim
   #   (`runs.configured_image`); for such a run its claim gave none, the image the pool
   #   recorded for the target its registration's labels name, read at the attach. Either
   #   is fixed at the attach; that is the run given an image at the attach. A prebuild
@@ -514,7 +514,7 @@ defmodule Apiary.Runs.Attach do
 
   # The image a run starts in: for a run a workspace's queue handed over, not a prebuild,
   # its target's image: the one its claim read for it (`runs.configured_image`,
-  # `Apiary.Environments.claim_image/3`), read again here through the registry's place of
+  # `Apiary.Environments.claim_image/4`), read again here through the registry's place of
   # the run's organisation (`Apiary.Environments.own_image/2`), as a claim made before
   # that check could read an image elsewhere, or, where its claim gave none, the image
   # recorded for the CPU architecture of the run's machine and the run's target, the one

@@ -10,11 +10,7 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
   build's failure by its cause, never a starter's reason; after those, a line with no
   heading for the records and builds a run with no architecture left; one line where no
   pool serves the workspace, neither one of its pools nor the instance's pool, or the
-  target names no environment. Rebuild, for whoever may ask for a build, where the target
-  names an environment and a pool serves the workspace, the instance's pool too: the
-  image of each architecture marked stale, so the next run of the target on each
-  builds it again, with its toast and its Activity line; no card where the reader is
-  not shown the feature.
+  target names no environment; no card where the reader is not shown the feature.
   """
   use ApiaryWeb.ConnCase, async: true
 
@@ -276,12 +272,11 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
              )
 
       refute has_element?(view, "#target-environment-arches")
-      refute has_element?(view, "#target-environment-rebuild")
     end
 
     # The instance's pool takes the runs of a workspace that has no pool.
     @tag needs: [:factory, :registry]
-    test "no pool in the workspace, the instance's pool serves it: the lines and Rebuild",
+    test "no pool in the workspace, the instance's pool serves it: the lines",
          %{conn: conn, scope: scope, path: path} do
       _instance_pool = instance_pool_fixture()
       shop = collection(scope)
@@ -290,7 +285,6 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
 
       assert has_element?(view, "#{line("amd64")} h3", "amd64 machines")
       assert has_element?(view, ~s(#{line("amd64")}-image[title="#{own(scope)}"]))
-      assert has_element?(view, "#target-environment-rebuild", "Rebuild")
       refute has_element?(view, "#target-environment-no-pool")
     end
 
@@ -341,7 +335,6 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
       view = open(conn, path)
       assert has_element?(view, "#target-environment-none")
       refute has_element?(view, "#target-environment-arches")
-      refute has_element?(view, "#target-environment-rebuild")
     end
 
     @tag needs: [:factory, :registry]
@@ -609,7 +602,6 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
 
       refute has_element?(view, "#{line("amd64")}-image")
       refute has_element?(view, "#target-environment-none")
-      refute has_element?(view, "#target-environment-rebuild")
     end
 
     @tag needs: [:factory, :registry]
@@ -724,176 +716,6 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
       view = open(conn, path)
       assert has_element?(view, "#target-overview")
       refute has_element?(view, "#target-environment")
-    end
-  end
-
-  describe "Rebuild" do
-    @tag needs: [:factory, :registry]
-    test "an owner's: the image of each architecture marked stale, so runs wait for a build, with its toast; again, the same toast",
-         %{conn: conn, scope: scope, path: path} do
-      arm64!()
-      pool_fixture(scope)
-      shop = collection(scope)
-
-      for arch <- ["amd64", "arm64"],
-          do: record!(scope, shop, built(DateTime.utc_now(), arch: arch))
-
-      view = open(conn, path)
-      assert has_element?(view, "#{line("amd64")}-image")
-      assert has_element?(view, "#{line("arm64")}-image")
-
-      assert has_element?(
-               view,
-               "#target-environment-h + span + #target-environment-rebuild",
-               "Rebuild"
-             )
-
-      assert has_element?(view, "#target-environment-rebuild .btn-busy", "Asking")
-
-      # A click on Rebuild opens the dialog and marks nothing, nor does Cancel.
-      view |> element("#target-environment-rebuild") |> render_click()
-      assert has_element?(view, "#spend-dialog-title", "Rebuild?")
-      assert has_element?(view, "#spend-dialog-go", "Rebuild")
-      assert has_element?(view, ~s|#spend-dialog[data-return="target-environment-rebuild"]|)
-
-      assert has_element?(
-               view,
-               "#spend-dialog-line",
-               "In #{scope.workspace.name}, the next run on each machine architecture builds the image again first."
-             )
-
-      assert %Record{stale_at: nil} = Environments.fetch(shop.id, "amd64")
-      view |> element("#spend-dialog-cancel") |> render_click()
-      refute has_element?(view, "#spend-dialog")
-      assert has_element?(view, "#{line("amd64")}-image")
-      assert %Record{stale_at: nil} = Environments.fetch(shop.id, "amd64")
-
-      view |> element("#target-environment-rebuild") |> render_click()
-      view |> form("#spend-dialog-form") |> render_submit()
-
-      assert has_element?(
-               view,
-               "#flash-info",
-               "The next run of acme/shop builds its environment image again."
-             )
-
-      for arch <- ["amd64", "arm64"] do
-        assert %Record{stale_at: %DateTime{}} = Environments.fetch(shop.id, arch)
-        refute has_element?(view, "#{line(arch)}-image")
-
-        assert has_element?(
-                 view,
-                 "#{line(arch)}-held",
-                 "Runs wait until this repository's environment image is built."
-               )
-      end
-
-      view |> element("#target-environment-rebuild") |> render_click()
-      confirm_spend(view)
-
-      assert has_element?(
-               view,
-               "#flash-info",
-               "The next run of acme/shop builds its environment image again."
-             )
-    end
-
-    # Rebuild's event, as the button sends it: without the feature `registry` the page
-    # draws no Rebuild, and the dialog opens all the same.
-    test "a URL change closes the dialog and marks nothing", %{
-      conn: conn,
-      scope: scope,
-      path: path
-    } do
-      pool_fixture(scope)
-      shop = collection(scope)
-      record!(scope, shop, built(DateTime.utc_now(), image: @other_image))
-      view = open(conn, path)
-
-      render_click(view, "rebuild_environment", %{})
-      assert has_element?(view, "#spend-dialog-title", "Rebuild?")
-
-      render_patch(view, path <> "?from=search")
-      refute has_element?(view, "#spend-dialog")
-      render_hook(view, "spend_confirm", %{})
-      refute has_element?(view, "#flash-info")
-      assert %Record{stale_at: nil} = Environments.fetch(shop.id, "amd64")
-    end
-
-    @tag needs: [:factory, :registry]
-    test "a member's, as every member may", %{scope: scope, path: path} do
-      pool_fixture(scope)
-      shop = collection(scope)
-      record!(scope, shop, built(DateTime.utc_now()))
-      %{user: member} = member_fixture(scope, :member)
-      view = open(log_in_user(build_conn(), member), path)
-
-      view |> element("#target-environment-rebuild") |> render_click()
-      confirm_spend(view)
-
-      assert has_element?(
-               view,
-               "#flash-info",
-               "The next run of acme/shop builds its environment image again."
-             )
-
-      assert %Record{stale_at: %DateTime{}} = Environments.fetch(shop.id, "amd64")
-      assert has_element?(view, "#{line("amd64")}-held")
-    end
-
-    test "a member who may not ask for a build sees no button; sent anyway, nothing is marked",
-         %{scope: scope, path: path} do
-      pool_fixture(scope)
-      shop = collection(scope)
-      record!(scope, shop, built(DateTime.utc_now(), image: @other_image))
-      :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.NoRebuild)
-      %{user: member} = member_fixture(scope, :member)
-      view = open(log_in_user(build_conn(), member), path)
-
-      assert has_element?(view, "#target-environment")
-      refute has_element?(view, "#target-environment-rebuild")
-
-      render_click(view, "rebuild_environment", %{})
-      confirm_spend(view)
-      refute has_element?(view, "#flash-info")
-      assert %Record{stale_at: nil} = Environments.fetch(shop.id, "amd64")
-    end
-
-    test "no button where the target's collection is not assigned to the workspace",
-         %{conn: conn, scope: scope, path: path} do
-      pool_fixture(scope)
-      other = workspace_fixture(scope.organisation)
-      collection(scope, workspace_id: other.id)
-      view = open(conn, path)
-
-      assert has_element?(view, "#target-environment-none")
-      refute has_element?(view, "#target-environment-rebuild")
-    end
-
-    @tag needs: [:factory, :registry]
-    test "Activity says it, about the target, and offers it in its filter",
-         %{conn: conn, scope: scope, path: path} do
-      pool_fixture(scope)
-      shop = collection(scope)
-      record!(scope, shop, built(DateTime.utc_now()))
-      view = open(conn, path)
-      view |> element("#target-environment-rebuild") |> render_click()
-      confirm_spend(view)
-
-      {:ok, activity, _html} = live(conn, "/#{scope.organisation.slug}/audit-log")
-      render_async(activity)
-      html = render(activity)
-
-      assert html =~ "Asked for a build of its environment"
-      assert html =~ "acme/shop"
-      assert html =~ "Builds asked for"
-
-      assert [%{"count" => 1}] =
-               Repo.all(
-                 from e in Apiary.Audit.Entry,
-                   where: e.action == "target.rebuild_environment",
-                   select: e.details
-               )
     end
   end
 end

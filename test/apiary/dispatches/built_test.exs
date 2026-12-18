@@ -39,15 +39,13 @@ defmodule Apiary.Dispatches.BuiltTest do
 
   # A run of a fresh work item that builds the image of a fresh collection with a target,
   # `env-1`, claimed through a pool with a gateway and handed over; then the record its
-  # claim made keeps a good build of an older image of `env-1`, marked stale, and a lost
-  # build: its registered run, and the image at its `image_destination`.
+  # claim made keeps a good build of an older image of `env-1`, under no prebuild image,
+  # and a lost build: its registered run, and the image at its `image_destination`.
   setup do
     %{scope: scope} = sign_up_fixture()
     place = handover_place_fixture(scope)
     build = build_handed_over!(scope, place.key, %{target_system: "code.example.com"})
     now = DateTime.utc_now()
-    # The Rebuild that asked for this build, before its claim.
-    marked = DateTime.add(build.dispatch_run.environment_ref_at, -60, :second)
 
     {1, _rows} =
       Repo.update_all(
@@ -59,7 +57,6 @@ defmodule Apiary.Dispatches.BuiltTest do
           built_at: now,
           reported_ref: "env-1",
           built_ref: "env-1",
-          stale_at: marked,
           failure_cause: :lost,
           failed_at: now
         ]
@@ -100,8 +97,7 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert {:ok, %Run{exited_at: %DateTime{}}} = Projector.project(ctx.run)
   end
 
-  # The record has the build the run of `ctx` reported, no failure, no lost ref, and is
-  # not stale.
+  # The record has the build the run of `ctx` reported, no failure and no lost ref.
   defp assert_stored(ctx) do
     collection = ctx.collection
 
@@ -118,8 +114,7 @@ defmodule Apiary.Dispatches.BuiltTest do
              failure_cause: nil,
              failure_reason: nil,
              failed_at: nil,
-             lost_ref: nil,
-             stale_at: nil
+             lost_ref: nil
            } = record!(ctx)
 
     assert image == ctx.image

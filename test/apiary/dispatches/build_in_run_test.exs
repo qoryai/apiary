@@ -4,12 +4,11 @@ defmodule Apiary.Dispatches.BuildInRunTest do
   # build, with the `build` member and both registry credentials; the target's other runs
   # wait on it; its report records the image, which the next claim gives them; its
   # failure ends them `build_failed`; a first loss lets the next claim give the build to
-  # one of them; a Rebuild marks the image stale, so the next run builds again. A run's
-  # build is over once its report is recorded, or at its first session start with no
-  # report stored, and the runs held on it are let go then, while it goes on. No run of
-  # the step `prebuild` is queued. The image, its build and the runs held on it are per
-  # CPU architecture of the run's machine, as its claim wrote it: the pools of one
-  # architecture share them.
+  # one of them. A run's build is over once its report is recorded, or at its first
+  # session start with no report stored, and the runs held on it are let go then, while it
+  # goes on. No run of the step `prebuild` is queued. The image, its build and the runs
+  # held on it are per CPU architecture of the run's machine, as its claim wrote it: the
+  # pools of one architecture share them.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -170,7 +169,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       assert DispatchRun.builds?(build.dispatch_run)
 
       # The claim made the record its end may record a failure on.
-      assert %Record{image: nil, stale_at: nil} = record!(ctx, build)
+      assert %Record{image: nil} = record!(ctx, build)
 
       # The build member, with must_understand naming it, as the run contract has them.
       assert %{
@@ -272,7 +271,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
 
       report!(ctx, build)
       image = destination_image(build.run, @digest)
-      assert %Record{image: ^image, built_ref: "env-1", stale_at: nil} = record!(ctx, build)
+      assert %Record{image: ^image, built_ref: "env-1"} = record!(ctx, build)
 
       # The report ends nothing of the queue.
       assert %DispatchRun{state: :handed_over} = Repo.reload!(build.dispatch_run)
@@ -824,109 +823,9 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     end
   end
 
-  describe "a Rebuild" do
-    test "marks the image stale, so the next run builds again", ctx do
-      build = build_handed_over!(ctx.scope, ctx.place.key)
-      _run = attach!(ctx, build)
-      report!(ctx, build)
-      assert %Record{stale_at: nil, image: image} = record!(ctx, build)
-
-      target =
-        Apiary.NodesFixtures.address_target!(
-          ctx.scope.organisation.id,
-          ctx.scope.workspace.id,
-          build.collection.target_system,
-          build.collection.target_path
-        )
-
-      assert {:ok, 1} = Environments.rebuild(ctx.scope, target)
-      assert %Record{stale_at: %DateTime{}, image: ^image} = record!(ctx, build)
-
-      # A second Rebuild marks nothing more.
-      assert {:ok, 0} = Environments.rebuild(ctx.scope, target)
-
-      # The building run ended: the next run of the target is given the build again, with
-      # no image.
-      exit!(ctx, build, %{"state" => "succeeded", "exit_code" => 0})
-      next = queued(target_work_item!(ctx.scope, build.collection))
-      assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} = claim!(ctx)
-      assert id == next.id
-      assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
-      assert Repo.get!(Run, registered.id).configured_image == nil
-
-      assert prebuilds() == 0
-    end
-
-    # The address target of the collection `build` builds.
-    # The target the run that builds runs in.
-    defp target_of(_ctx, build),
-      do: Repo.get!(Apiary.Runs.Target, Repo.reload!(build.dispatch_run).target_id)
-
-    test "pressed while a run builds, with no image yet, keeps the image that run reports stale, so the run after it builds again",
-         ctx do
-      build = build_handed_over!(ctx.scope, ctx.place.key)
-      _run = attach!(ctx, build)
-      held = queued(target_work_item!(ctx.scope, build.collection))
-      assert %Record{image: nil, stale_at: nil} = record!(ctx, build)
-
-      # The record with no image yet is marked, and its lost ref cleared.
-      Repo.update_all(from(r in Record, where: r.source_collection_id == ^build.collection.id),
-        set: [lost_ref: "env-1"]
-      )
-
-      assert {:ok, 1} = Environments.rebuild(ctx.scope, target_of(ctx, build))
-      assert %Record{image: nil, stale_at: %DateTime{}, lost_ref: nil} = record!(ctx, build)
-
-      # A second Rebuild while the same run builds marks nothing more.
-      assert {:ok, 0} = Environments.rebuild(ctx.scope, target_of(ctx, build))
-      assert held?(ctx, held)
-
-      # The image the run reports is stored stale, so it serves no run.
-      report!(ctx, build)
-      assert %Record{image: image, stale_at: %DateTime{}} = record!(ctx, build)
-      assert image == destination_image(build.run, @digest)
-
-      assert Environments.image_for(default_arch(), ctx.scope.workspace.id, %{
-               system: build.collection.target_system,
-               path: build.collection.target_path
-             }) == nil
-
-      # The run's build is over once its report is recorded: the held run is let go, and
-      # the next claim gives it the build while the run that built goes on with its
-      # session.
-      assert %DateTime{} = build_over_at(build)
-      session!(ctx, build, 6)
-      refute held?(ctx, held)
-      assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} = claim!(ctx)
-      assert id == held.id
-      assert %DispatchRun{state: :handed_over} = Repo.reload!(build.dispatch_run)
-
-      assert %DispatchRun{environment_ref: "env-1", build_over_at: nil} =
-               second = Repo.get!(DispatchRun, id)
-
-      assert DispatchRun.builds?(second)
-      assert Repo.get!(Run, registered.id).configured_image == nil
-    end
-
-    test "pressed before a run took its ref leaves the image that run reports serving", ctx do
-      build = build_handed_over!(ctx.scope, ctx.place.key)
-      _run = attach!(ctx, build)
-
-      before = DateTime.add(build.dispatch_run.environment_ref_at, -60, :second)
-
-      Repo.update_all(from(r in Record, where: r.source_collection_id == ^build.collection.id),
-        set: [stale_at: before]
-      )
-
-      report!(ctx, build)
-      assert %Record{stale_at: nil, image: image} = record!(ctx, build)
-
-      assert Environments.image_for(default_arch(), ctx.scope.workspace.id, %{
-               system: build.collection.target_system,
-               path: build.collection.target_path
-             }) == image
-    end
-  end
+  # The target the run that builds runs in.
+  defp target_of(_ctx, build),
+    do: Repo.get!(Apiary.Runs.Target, Repo.reload!(build.dispatch_run).target_id)
 
   describe "per architecture" do
     # The key of a fresh node pool of the workspace of `ctx`, which claims through its
@@ -941,7 +840,14 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     # the offers of its latest claim, so each claim of an arm64 pool sends them.
     defp claim_with(key, offers) do
       :ok = walks_resolved!()
-      Dispatches.claim(key, Dispatches.now(), "", offers)
+
+      Dispatches.claim(
+        key,
+        Dispatches.now(),
+        "",
+        offers,
+        Apiary.DispatchedRunsFixtures.prebuild_image()
+      )
     end
 
     # The run the claim of `key` with `offers` took, its machine started, as a build of

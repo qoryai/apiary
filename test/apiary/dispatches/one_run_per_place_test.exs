@@ -1,5 +1,5 @@
 defmodule Apiary.Dispatches.OneRunPerPlaceTest do
-  # One run at a time writes a place (`Apiary.Dispatches.claim/4`,
+  # One run at a time writes a place (`Apiary.Dispatches.claim/5`,
   # `Apiary.Dispatches.WritePlace.take/1`): a claim passes a waiting run with access `write`
   # whose place another run claimed or handed over holds, whatever its work item, leaves it
   # waiting, and takes the next run of the queue; once the other run ends, a claim takes

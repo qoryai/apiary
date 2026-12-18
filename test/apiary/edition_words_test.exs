@@ -13,8 +13,10 @@ defmodule Apiary.EditionWordsTest do
 
   @root Path.expand("../..", __DIR__)
 
-  # Third-party code is not the core's prose, nor are the edition's files.
+  # Third-party code is not the core's prose, nor are the edition's files, nor is the
+  # generated list of test timings, which has a row for every test file, the edition's too.
   @not_held [
+    ".github/test-timings.tsv",
     "assets/vendor",
     "lib/" <> "apiary" <> "_pro",
     "lib/" <> "apiary" <> "_pro_web",

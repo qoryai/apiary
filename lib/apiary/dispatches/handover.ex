@@ -1827,7 +1827,7 @@ defmodule Apiary.Dispatches.Handover do
   defp gave(%DispatchRun{}, _cause), do: []
 
   # The registered run, pending, with its run code, and, for an explore run, the image the
-  # claim read for it (`Apiary.Environments.claim_image/3`), nil for the pool's default.
+  # claim read for it (`Apiary.Environments.claim_image/4`), nil for the pool's default.
   # The run's record written when it was queued (`Apiary.Dispatches.Queued`) is updated,
   # locked `FOR UPDATE`, and keeps its id, its number and when it was queued.
   defp insert_run(%{run: dispatch_run} = locked, formed, through) do

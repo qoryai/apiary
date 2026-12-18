@@ -13,7 +13,9 @@ defmodule Apiary.Environments.Record do
   # commit and the `environment_ref` the job read; `built_ref` is set with them, the
   # `environment_ref` the run that made the image built. The image serves a
   # run only while `built_ref` is its collection's `environment_ref`
-  # (`Apiary.Environments.image_for/3`).
+  # (`Apiary.Environments.image_for/3`). `prebuild_image` is set with them too: the
+  # prebuild image of the claim that gave that run its build, or none. A claim with a
+  # prebuild image is given the image only where the two are equal.
   # `built_target_system` and `built_target_path` are the target that build was built
   # for, the registered run's target when it was recorded, or none. `built_queued_at` is
   # when the run that made the image took the `environment_ref` it built, its run of
@@ -31,12 +33,10 @@ defmodule Apiary.Environments.Record do
   # was; a build recorded since clears them. `lost_ref` is the `environment_ref` whose
   # build for the architecture was lost once and is given to the next run, or none: a
   # second loss of that ref ends the runs that wait on it (`Apiary.Dispatches.RunEnd`),
-  # and a build recorded since clears it. `stale_at` is when a member's Rebuild asked for
-  # a new build (`Apiary.Environments.rebuild/2`), or none: a stale record's image serves no
-  # run, and a build recorded since clears it. The record is made when a claim of any
+  # and a build recorded since clears it. The record is made when a claim of any
   # pool would first give a run of its collection's target the build for its
   # architecture, before the claim reads the live builds again
-  # (`Apiary.Environments.claim_image/3`).
+  # (`Apiary.Environments.claim_image/4`).
   # A failure cause `released` was written before a run built its environment itself.
   #
   # Left out of the documentation at `/docs` (`@moduledoc false`), as the work items are.
@@ -64,9 +64,9 @@ defmodule Apiary.Environments.Record do
     field :failure_reason, :string
     field :failed_at, :utc_datetime_usec
     field :lost_ref, :string
-    field :stale_at, :utc_datetime_usec
     field :arch, :string
     field :environment_image, :string
+    field :prebuild_image, :string
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace

@@ -230,6 +230,7 @@ defmodule Apiary.Nodes.InstanceNodeMigrationTest do
       {version, migration, _name} = @keep
       {arch_version, arch_migration, _name} = @arch
       id = insert!("pool", nil, nil)
+      assert :ok = Apiary.EnvironmentStaleMark.back!()
       assert :ok = Ecto.Migrator.down(Repo, arch_version, arch_migration, @options)
 
       assert_raise Postgrex.Error, ~r/the instance's pool or gateway/, fn ->

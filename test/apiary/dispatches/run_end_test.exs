@@ -707,7 +707,8 @@ defmodule Apiary.Dispatches.RunEndTest do
             commit: "9c1e4a7b",
             built_at: DateTime.utc_now(),
             reported_ref: "env-1",
-            built_ref: "env-1"
+            built_ref: "env-1",
+            prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image()
           ]
         )
 
@@ -1272,7 +1273,8 @@ defmodule Apiary.Dispatches.RunEndTest do
         commit: "9c1e4a7b",
         built_at: DateTime.utc_now(),
         reported_ref: "env-1",
-        built_ref: "env-1"
+        built_ref: "env-1",
+        prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image()
       })
 
     unattached = handed_over!(ctx, unattached())

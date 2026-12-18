@@ -36,8 +36,19 @@ defmodule Apiary.LockRowsTest do
     %{scope: scope, organisation: organisation, user: user} = sign_up_fixture()
 
     Repo.transact(fn ->
+      # The locks that hold rows, each once: advisory locks; the RowShareLock that
+      # `FOR UPDATE` and `FOR SHARE` take on a table; and the transaction ids, as a row
+      # locked in this transaction, a savepoint in the sandbox, gives it one of its own (a
+      # locked row has no line in `pg_locks`). The read locks that any query takes, on the
+      # catalog too, hold no row and are left out.
       held = fn ->
-        Repo.query!("SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid()").rows
+        Repo.query!("""
+        SELECT DISTINCT locktype, mode, relation, transactionid::text, classid, objid, objsubid
+        FROM pg_locks
+        WHERE pid = pg_backend_pid()
+          AND (locktype IN ('advisory', 'transactionid') OR mode = 'RowShareLock')
+        ORDER BY 1, 2, 3, 4, 5, 6, 7
+        """).rows
       end
 
       before = held.()

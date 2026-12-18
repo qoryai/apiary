@@ -665,7 +665,7 @@ defmodule Apiary.Artifacts.MockupTest do
 
   # Inputs that a parse by the HTML5 algorithm takes long on, each within 1 MiB: the check
   # refuses them before the parse, from a count of their tags and of one tag's
-  # attributes, in well under 2 s.
+  # attributes, within 5 s.
   describe "a page that is slow to parse" do
     # A short name for `n`, in ASCII characters an attribute name may have, lower case:
     # each name is 3 characters or fewer.
@@ -678,9 +678,13 @@ defmodule Apiary.Artifacts.MockupTest do
       name(div(n, base) - 1) <> <<Enum.at(@name_characters, rem(n, base))>>
     end
 
+    # The parse is a native call on a dirty scheduler, whose work no reduction counts: the
+    # bound is in time. A page of 10,000 nested elements, the most tags, is checked in
+    # 0.3 s on an idle machine and took up to 2.1 s on a busy CI machine; 95,000 nested
+    # elements, past the limit, take 6.4 s to parse on that idle machine.
     defp timed(bytes) do
       {microseconds, result} = :timer.tc(fn -> check(bytes) end)
-      assert microseconds < 2_000_000, "took #{div(microseconds, 1000)} ms"
+      assert microseconds < 5_000_000, "took #{div(microseconds, 1000)} ms"
       result
     end
 

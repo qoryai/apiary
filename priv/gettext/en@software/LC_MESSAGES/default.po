@@ -6498,11 +6498,6 @@ msgstr ""
 msgid "Ask an admin of %{workspace} to correct the harness."
 msgstr ""
 
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Ask an admin of %{workspace} to rebuild %{target}."
-msgstr ""
-
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
 msgid "Ask an admin of %{workspace} to see the cause on the page of run %{run}."
@@ -6696,7 +6691,6 @@ msgstr ""
 
 #: lib/apiary_web/live/integration_live/index.ex
 #: lib/apiary_web/live/integration_live/show.ex
-#: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Asking"
 msgstr ""
@@ -7107,11 +7101,6 @@ msgstr ""
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "Build the image"
-msgstr ""
-
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "Builds asked for"
 msgstr ""
 
 #: lib/apiary_web/components/output_components.ex
@@ -12626,11 +12615,6 @@ msgstr ""
 #: lib/apiary_web/components/tick_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "In %{workspace} (cannot be ticked)"
-msgstr ""
-
-#: lib/apiary_web/components/spend_dialog.ex
-#, elixir-autogen, elixir-format
-msgid "In %{workspace}, the next run on each machine architecture builds the image again first."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/show.ex
@@ -18886,21 +18870,6 @@ msgstr ""
 msgid "Reason"
 msgstr ""
 
-#: lib/apiary_web/live/target_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Rebuild"
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Rebuild %{target} to build the image again."
-msgstr ""
-
-#: lib/apiary_web/live/target_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Rebuild?"
-msgstr ""
-
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Received %{access} access to %{target} for the run, until %{time}"
@@ -23893,11 +23862,6 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
-msgstr ""
-
-#: lib/apiary_web/live/target_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "The next run of %{target} builds its environment image again."
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex

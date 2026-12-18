@@ -4,8 +4,9 @@ defmodule Apiary.Environments.ArchMigrationTest do
   # again inside the test's transaction, which rolls it all back. The rows of the old shape are
   # written in raw SQL after it goes down, as the schemas follow the new one: the runs of
   # the queue, their dispatches and the pools are made first, with no build, which down
-  # refuses. It changes `environments` and `dispatch_runs` under every other test, so
-  # this is not async.
+  # refuses. `environments.stale_at`, which a later migration drops, is put back first
+  # (`Apiary.EnvironmentStaleMark`) and read in raw SQL. It changes `environments` and
+  # `dispatch_runs` under every other test, so this is not async.
   use Apiary.DataCase, async: false
 
   # Running a migration up again while later ones are applied makes Ecto warn that an
@@ -41,6 +42,7 @@ defmodule Apiary.Environments.ArchMigrationTest do
   end
 
   setup do
+    :ok = Apiary.EnvironmentStaleMark.back!()
     %{scope: scope} = sign_up_fixture()
     pool = pool_fixture(scope)
     %{access_key: key} = enrolled_key_fixture(scope, pool)
@@ -167,6 +169,12 @@ defmodule Apiary.Environments.ArchMigrationTest do
 
   defp records(collection), do: Environments.for_collection(collection.id)
 
+  # The `stale_at` of the record `id`, which the schema no longer has.
+  defp stale_at(id) do
+    %{rows: [[at]]} = Repo.query!("SELECT stale_at FROM environments WHERE id = $1", [dump(id)])
+    at && DateTime.from_naive!(at, "Etc/UTC")
+  end
+
   # `ctx` in another workspace of the organisation, with a pool there. A record or a run
   # of that workspace may name the collection of the first, as after the collection
   # moved.
@@ -204,10 +212,11 @@ defmodule Apiary.Environments.ArchMigrationTest do
                id: ^kept,
                arch: "amd64",
                image: ^image,
-               built_queued_at: ^built_queued_at,
-               stale_at: nil
+               built_queued_at: ^built_queued_at
              }
            ] = records(ctx.collection)
+
+    assert stale_at(kept) == nil
 
     assert index("environments_source_collection_id_arch_workspace_id_index") =~
              "(source_collection_id, arch, workspace_id) NULLS NOT DISTINCT"
@@ -229,8 +238,8 @@ defmodule Apiary.Environments.ArchMigrationTest do
     up!()
 
     image = image("b")
-    stale_at = at(ctx, 3)
-    assert [%Record{image: ^image, stale_at: ^stale_at}] = records(ctx.collection)
+    assert [%Record{id: id, image: ^image}] = records(ctx.collection)
+    assert stale_at(id) == at(ctx, 3)
   end
 
   test "a record with no run that built its image is dropped", ctx do
@@ -335,8 +344,8 @@ defmodule Apiary.Environments.ArchMigrationTest do
 
     up!()
 
-    stale_at = at(ctx, 3)
-    assert [%Record{id: ^kept, image: nil, stale_at: ^stale_at}] = records(ctx.collection)
+    assert [%Record{id: ^kept, image: nil}] = records(ctx.collection)
+    assert stale_at(kept) == at(ctx, 3)
   end
 
   test "the merged record keeps the newest failure after its build, and no lost ref", ctx do
@@ -453,13 +462,14 @@ defmodule Apiary.Environments.ArchMigrationTest do
 
     up!()
 
-    {amd64_image, amd64_stale} = {image("a"), at(ctx, 4)}
-    {arm64_image, arm64_stale} = {image("b"), at(ctx, 5)}
+    {amd64_image, arm64_image} = {image("a"), image("b")}
 
     assert [
-             %Record{arch: "amd64", image: ^amd64_image, stale_at: ^amd64_stale},
-             %Record{arch: "arm64", image: ^arm64_image, stale_at: ^arm64_stale}
+             %Record{id: amd64, arch: "amd64", image: ^amd64_image},
+             %Record{id: arm64, arch: "arm64", image: ^arm64_image}
            ] = Enum.sort_by(records(ctx.collection), & &1.arch)
+
+    assert {stale_at(amd64), stale_at(arm64)} == {at(ctx, 4), at(ctx, 5)}
 
     assert %DispatchRun{environment_arch: "arm64", build_over_at: nil} = Repo.reload!(live)
   end
@@ -484,8 +494,8 @@ defmodule Apiary.Environments.ArchMigrationTest do
     up!()
 
     image = image("b")
-    stale_at = at(ctx, 3)
-    assert [%Record{arch: nil, image: ^image, stale_at: ^stale_at}] = records(ctx.collection)
+    assert [%Record{id: id, arch: nil, image: ^image}] = records(ctx.collection)
+    assert stale_at(id) == at(ctx, 3)
     assert %DispatchRun{environment_arch: nil, build_over_at: nil} = Repo.reload!(first)
 
     assert %DispatchRun{environment_arch: nil, build_over_at: %DateTime{}} =

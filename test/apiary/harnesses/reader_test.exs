@@ -1151,19 +1151,49 @@ defmodule Apiary.Harnesses.ReaderTest do
 
     # The process the parse of `caller` runs in, which `caller` monitors, once `caller`
     # also monitors the watcher that kills the parse when `caller` exits
-    # (`Apiary.Kinds.Budget`). The parse process is the one with a heap limit.
+    # (`Apiary.Kinds.Budget`); nil once `caller` has ended. The parse process is the one
+    # with a heap limit.
     defp parse_process(caller, tries \\ 100) do
-      {:monitors, monitors} = Process.info(caller, :monitors)
-      pids = for {:process, pid} <- monitors, do: pid
+      with {:monitors, monitors} <- Process.info(caller, :monitors) do
+        pids = for {:process, pid} <- monitors, do: pid
 
-      case Enum.filter(pids, &heap_limited?/1) do
-        [child] when length(pids) == 2 ->
-          child
+        case Enum.filter(pids, &heap_limited?/1) do
+          [child] when length(pids) == 2 ->
+            child
 
-        _not_yet when tries > 0 ->
-          Process.sleep(10)
-          parse_process(caller, tries - 1)
+          _not_yet when tries > 0 ->
+            Process.sleep(10)
+            parse_process(caller, tries - 1)
+        end
       end
+    end
+
+    # The parse of `input` in a caller of its own, `{caller, child}`, with `caller` and its
+    # parse process `child` suspended: the parse ends by itself within seconds, and on a
+    # busy machine it can end before the test acts on it. The caller is suspended first,
+    # so it cannot kill the parse at its budget either. A parse that ends before both are
+    # suspended is started again, its caller killed, up to 3 times.
+    defp suspended_parse(input, tries \\ 3) do
+      caller = spawn(fn -> Reader.parse(input) end)
+
+      with child when is_pid(child) <- parse_process(caller),
+           true <- suspend(caller),
+           true <- suspend(child) do
+        {caller, child}
+      else
+        _ended when tries > 1 ->
+          Process.exit(caller, :kill)
+          suspended_parse(input, tries - 1)
+
+        _ended ->
+          flunk("each of 3 parses ended before it was suspended")
+      end
+    end
+
+    defp suspend(pid) do
+      :erlang.suspend_process(pid)
+    rescue
+      ArgumentError -> false
     end
 
     defp heap_limited?(pid) do
@@ -1207,8 +1237,7 @@ defmodule Apiary.Harnesses.ReaderTest do
             "[" <> String.duplicate("a,", 32_000) <> "a]",
             String.duplicate("{a: ", 16_000)
           ] do
-        caller = spawn(fn -> Reader.parse(input) end)
-        child = parse_process(caller)
+        {caller, child} = suspended_parse(input)
         ref = Process.monitor(child)
         Process.exit(caller, :kill)
         assert_receive {:DOWN, ^ref, :process, ^child, :killed}, 1_000

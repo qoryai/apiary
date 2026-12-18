@@ -308,7 +308,8 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
             commit: "9c1e4a7b",
             built_at: DateTime.utc_now(),
             reported_ref: "env-1",
-            built_ref: "env-1"
+            built_ref: "env-1",
+            prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image()
           ]
         )
 
@@ -886,11 +887,11 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
     # `FOR SHARE`, then the work item `FOR UPDATE`, then the records `FOR UPDATE`, before
     # the run of the queue; it clears the image and queues the next run of the take in
     # with one more attempt, which the next claim gives the build. A listing's part, which
-    # holds its connection `FOR UPDATE` and its collections `FOR NO KEY UPDATE`, a Rebuild,
-    # which holds the same rows as the end in the same order, a release and a close, which
-    # hold the work item `FOR UPDATE`, and a second end of the run take turns with it: none
-    # deadlocks, the run of the queue ends once, `run_ended`, the image is cleared, no run
-    # builds it yet, and one run of the work item waits, unless the work item was closed.
+    # holds its connection `FOR UPDATE` and its collections `FOR NO KEY UPDATE`, a release
+    # and a close, which hold the work item `FOR UPDATE`, and a second end of the run take
+    # turns with it: none deadlocks, the run of the queue ends once, `run_ended`, the image
+    # is cleared, no run builds it yet, and one run of the work item waits, unless the work
+    # item was closed.
     setup :attach_deadlocks
 
     setup ctx do
@@ -960,6 +961,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
           built_at: now,
           reported_ref: "env-1",
           built_ref: "env-1",
+          prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image(),
           built_target_system: @missing_target.system,
           built_target_path: @missing_target.path,
           built_queued_at: now
@@ -1023,8 +1025,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
     # it, the next run of the work item waiting, attempt 2 of 4, with no build yet, unless
     # `requeued` is false, and no deadlock on any connection. The collection then has no
     # `environment_ref`, and what waits of it and of the work item ends, so the next
-    # round's claim takes its explore run and its Rebuild marks nothing for this
-    # collection.
+    # round's claim takes its explore run.
     defp missing_ended!(ctx, handed, requeued \\ true) do
       assert {:run_ended, %Run{}} = ended!(ctx, handed)
       assert %Record{image: nil, built_queued_at: nil} = Repo.get!(Record, handed.record.id)
@@ -1112,7 +1113,15 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
 
         [claimed, projected] =
           together([
-            fn -> Dispatches.claim(ctx.key, Dispatches.now()) end,
+            fn ->
+              Dispatches.claim(
+                ctx.key,
+                Dispatches.now(),
+                "",
+                nil,
+                Apiary.DispatchedRunsFixtures.prebuild_image()
+              )
+            end,
             fn -> Projector.project(handed.run) end
           ])
 
@@ -1165,23 +1174,6 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
           together([fn -> Projector.project(handed.run) end, part(handed, "env-2")])
 
         assert {:ok, %Run{}} = projected
-        missing_ended!(ctx, handed)
-      end
-    end
-
-    test "and a Rebuild at once: none deadlocks, the next run waits", ctx do
-      for _round <- 1..4 do
-        handed = missing_handed_over!(ctx)
-        missing_exit!(handed)
-
-        [projected, rebuilt] =
-          together([
-            fn -> Projector.project(handed.run) end,
-            fn -> Environments.rebuild(ctx.scope, ctx.target) end
-          ])
-
-        assert {:ok, %Run{}} = projected
-        assert rebuilt in [{:ok, 0}, {:ok, 1}]
         missing_ended!(ctx, handed)
       end
     end
@@ -1276,7 +1268,13 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
 
       # A claim gives the held run the build of `env-2`; its lease has lapsed by `later`.
       assert {:ok, %{run: %DispatchRun{id: id}, dispatch: lapsed}} =
-               Dispatches.claim(ctx.key, Dispatches.now())
+               Dispatches.claim(
+                 ctx.key,
+                 Dispatches.now(),
+                 "",
+                 nil,
+                 Apiary.DispatchedRunsFixtures.prebuild_image()
+               )
 
       assert id == held.id
       later = DateTime.add(lapsed.lease_until, 1, :second)
@@ -1296,7 +1294,17 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
 
       # The claim lapses the dispatch, takes the counter for the run that waits again, takes
       # that run and gives it the build: it waits at the record.
-      claim = start(fn -> Dispatches.claim(ctx.key, later) end)
+      claim =
+        start(fn ->
+          Dispatches.claim(
+            ctx.key,
+            later,
+            "",
+            nil,
+            Apiary.DispatchedRunsFixtures.prebuild_image()
+          )
+        end)
+
       await_waited(claim.backend, ending_backend)
       assert statement(claim.backend) =~ ~s(INSERT INTO "environments")
 
@@ -1328,7 +1336,13 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       # The next claim, as the starter sends it again after the 503, lapses the dispatch,
       # numbers the run that waits again, and gives it the build again.
       assert {:ok, %{run: %DispatchRun{} = again, registered: %Run{number: renumbered}}} =
-               Dispatches.claim(ctx.key, later)
+               Dispatches.claim(
+                 ctx.key,
+                 later,
+                 "",
+                 nil,
+                 Apiary.DispatchedRunsFixtures.prebuild_image()
+               )
 
       assert again.id == held.id
       assert DispatchRun.builds?(again)

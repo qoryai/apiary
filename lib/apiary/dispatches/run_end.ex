@@ -138,11 +138,12 @@ defmodule Apiary.Dispatches.RunEnd do
   # from the run of the queue read without a lock, for its columns that never change. For
   # a run that builds (`Apiary.Environments.hold_build/4`), in the order of
   # `Apiary.Dispatches.Slots`: the connections and then the collections of its target
-  # that name an `environment_ref` `FOR SHARE`, by id, as a Rebuild holds them; then its
+  # that name an `environment_ref` `FOR SHARE`, by id; then its
   # work item and the work items in Explore whose runs wait on its build, `FOR UPDATE`,
   # by id, in one statement, as the end may write the work item's place in its stage or
   # queue the run that continues a pause; then its environment record `FOR UPDATE`: so
-  # the end and a Rebuild take turns at the record, and a listing's part that holds a
+  # the end and the store of a build's report (`Apiary.Dispatches.Built`) take turns at
+  # the record, and a listing's part that holds a
   # collection `FOR NO KEY UPDATE` and a close that holds a work item `FOR UPDATE` take
   # turns with the end before the record. A claim waits for the end at one of those work
   # items once it writes a run of that work item a second time in its transaction, as
@@ -165,7 +166,7 @@ defmodule Apiary.Dispatches.RunEnd do
   # exit says its image was missing (**An image missing**) holds more, in the order of
   # `Apiary.Dispatches.Slots`: the connections of the collections whose records keep that
   # image, `FOR SHARE`, by id, then those collections `FOR SHARE`, by id
-  # (`Apiary.Environments.hold_missing/3`), as a Rebuild holds them; then its work item
+  # (`Apiary.Environments.hold_missing/3`); then its work item
   # `FOR UPDATE`, as `Apiary.Dispatches.queue_next/3` holds it before it reads the take
   # in's runs, since the end inserts the next run of the take in; then those records
   # `FOR UPDATE` (`Apiary.Environments.lock_missing/3`): a listing's part or an assign,

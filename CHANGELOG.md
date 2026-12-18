@@ -73,7 +73,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   allows that branch and the branches of its change requests alone. A run that a member
   starts from a work item's "..." menu has the trigger `member`, and every run with access
   `write` at a stage has `shared_run`. The run, provisioner and diagnostics contracts are
-  copies of integrations main at `1c7685fb`.
+  copies of integrations main at `7b6ea0ae`.
 
 <!-- feature: workflow_model -->
 - A run can name one change request that no run opened, which a member chose for it. Its
@@ -2746,6 +2746,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- A node pool's claim may send `prebuild_image`, the prebuild image of the pool's
+  machines, pinned by its digest. A target's environment image built from another prebuild image is built
+  again. A claim without `prebuild_image` is given no build.
 - Counts of 1,000 and more show thousands separators, as in "at most 4,096".
 - A run's diagnostics give each step's whole output. A step's output is cut, keeping its
   last part, only when the document would pass 8 MiB, after the log and the machine logs.
@@ -3083,12 +3086,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   nothing: the target's runs on any pool of that architecture wait for one build, and a
   failed build stops only the runs of its architecture. A build lost for the first time
   stops no run while a pool of that architecture still serves the workspace, even when
-  the pool that ran it was deleted: the next run builds again. **Rebuild** marks the
-  target's image of every architecture stale, and the next build makes the environment
-  image again too; the builds after it start from that new image. It also works in a
-  workspace served only by the instance's pool. A target's Environment card shows one
-  line per machine architecture of the instance, headed “amd64 machines” or “arm64
-  machines”, in place of one line per node pool. Images and builds with no
+  the pool that ran it was deleted: the next run builds again. A target's Environment
+  card shows one line per machine architecture of the instance, headed “amd64 machines”
+  or “arm64 machines”, in place of one line per node pool. Images and builds with no
   architecture, left by runs from before the instance had a machine type, show on a
   last line with no heading.
 - The first build after the upgrade builds the environment image again under its new
@@ -3978,15 +3978,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   overview's To review, and in a repository's “Denied, 14 days”. The `host:` filter, the
   search and the Host filter find them by either host, and **Copy** copies the host shown.
 <!-- /feature -->
-- An action that starts a run, and a target's Rebuild, open a confirmation dialog over
-  the page first: the action's name as a question, what starts, or for Rebuild what the
-  next run does, the action's note where it has
-  one, and Cancel. Run Explore again, the
-  stage card's Run another round and Rebuild open it on every click. Explore's **Run
-  another round** opens it where it sends an answer, a comment or open comments; Run the
-  test opens it for a line that is not blank while no test run is running. Approve,
-  Request changes, Accept as it is, Move back and Check again open it only
-  where they start a run: a stage with no workflow starts none.
+- An action that starts a run opens a confirmation dialog over the page first: the
+  action's name as a question, what starts, the action's note where it has one, and
+  Cancel. Run Explore again and the stage card's Run another round open it on every
+  click. Explore's **Run another round** opens it where it sends an answer, a comment or
+  open comments; Run the test opens it for a line that is not blank while no test run is
+  running. Approve, Request changes, Accept as it is, Move back and Check again open it
+  only where they start a run: a stage with no workflow starts none.
 <!-- feature: factory -->
 - Take in, Take in again and Take in here open a wide dialog before anything starts:
   the ticket's text and comments on the left, and an optional comment on the right,
@@ -4398,32 +4396,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   until its build is over: once its report of the image is recorded, at the start of its
   first session when no report has arrived, or at its end when its report has arrived;
   they then start in the image it built while that run goes on with its work. Where no
-  image serves them then, because a Rebuild came during the build or the run started its
-  session with no report, the next run builds the image again. If the build fails or runs
-  past its time, or two runs in a row that build the image are lost, the waiting runs end
-  with the cause `build_failed`, unless an image of the target serves them. A run
-  whose build is over records no build failure when it ends. After the first loss, the
-  next run builds again. A run that builds has 75 minutes more before it counts as lost,
-  and its machine lives 75 minutes longer. It gets its workspace's and target's
+  image serves them then, because the run started its session with no report, the next
+  run builds the image again. If the build fails or runs past its time, or two runs in a
+  row that build the image are lost, the waiting runs end with the cause `build_failed`,
+  unless an image of the target serves them. A run whose build is over records no build
+  failure when it ends. After the first loss, the next run builds again. A run that
+  builds has 75 minutes more before it counts as lost, and its machine lives 75 minutes
+  longer. It gets its workspace's and target's
   variables, as any run. Up to this change,
   a separate prebuild run built the image, with no work item and none of the workspace's
   variables, and the target's runs waited for it. The run contract copy moves to
   integrations `203f06b`.
-- **Rebuild** on a target's page queues no build. It marks the target's image on each
-  machine architecture stale, so the next run of the target on each architecture builds
-  the image again.
-  Pressed while a run builds the image, it marks the record even with no image yet, and
-  the image that run then reports is kept stale, so the next run builds again, as a
-  Rebuild during a prebuild queued another, without waiting for the end of the run that
-  built. A Rebuild also forgets a first loss of a
-  build, as does a claim that builds a changed `environment_ref`, so the next loss is a
-  first loss again.
-  The dialog reads “In Main, the next run on each machine architecture builds the image
-  again first.” in place of “Starts one build machine per pool of Main.”, and the toast
-  reads “The next run of northwind/storefront builds its environment image again.” in
-  place of “A build of northwind/storefront is queued.” or “… is already waiting.”. A
-  Rebuild's audit entry keeps how many records it marked, and a Rebuild that marked none
-  writes no entry.
 - On **Instance settings › Configuration**, the part **Prebuilds** is called
   **Environment images**, its setting **Largest environment image** in place of
   **Largest prebuilt image**, in Activity too, and its note reads “A change applies to
@@ -4509,6 +4492,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   “Waiting for the environment image: a build of northwind/storefront is queued.”. In
   the runs list, the Workflow cell no longer shows “Prebuild” or “n/a”: it is empty for a
   run with no workflow. A prebuild run that ended keeps its run page.
+- A target's page no longer has **Rebuild**, and a run page no longer says to rebuild a
+  target whose image was not saved: images build again by themselves, for a new
+  `environment_ref`, an image the registry lost, and a new prebuild image of the pool.
+  Activity keeps the entries of earlier Rebuilds.
 <!-- /feature -->
 
 ### Fixed
@@ -5070,6 +5057,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `environments` (20261224150000): drops the column `environments.stale_at`, which only
+  Rebuild set. An image a Rebuild marked stale serves runs again; a claim with
+  `prebuild_image` builds each image again once anyway (20261224140000). Rolling back
+  adds the column back, empty.
+- `dispatch_runs` and `environments` (20261224140000): add the nullable columns
+  `dispatch_runs.environment_prebuild_image` and `environments.prebuild_image`. No row
+  changes. Each environment image is built again once, at the first claim that sends
+  `prebuild_image`. Rolling back drops the two columns.
 - `findings` (20261224130000): each finding with the severity `needs-approval` becomes
   `non-blocking`, and the check `findings_severity_check` takes only `blocking` and
   `non-blocking`. The new check scans the table as it is added, under a lock that blocks

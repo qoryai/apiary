@@ -43,7 +43,7 @@ defmodule Mix.Tasks.Apiary.Demo.Console.Factory do
   # The key pair each adapter enrols is made here and kept in memory only: its secret
   # signs the enrolment's proof and the connect return, and is then dropped.
   #
-  # Left out: a claim of a run (`Apiary.Dispatches.claim/4`) needs a gateway with a key,
+  # Left out: a claim of a run (`Apiary.Dispatches.claim/5`) needs a gateway with a key,
   # which the demo has none of, so no run is claimed, ends or gives a result, and no work item
   # waits for an answer, waits at Confirm, is confirmed or is sent to Explore again: each
   # of those needs a run that ended.

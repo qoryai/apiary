@@ -288,12 +288,14 @@ defmodule Apiary.Connections.AddKeyTest do
     defp label(provider, value_id),
       do: Repo.get_by!(Value, secret_id: provider.secret_id, value_id: value_id).label
 
+    # The entries of one transaction share `inserted_at`; their ids, version 7 UUIDs made
+    # in the order of the inserts, keep that order.
     defp keys_entries(provider, change),
       do:
         Repo.all(
           from e in Audit.Entry,
             where: e.subject_id == ^provider.id and e.details["change"] == ^change,
-            order_by: e.inserted_at
+            order_by: [e.inserted_at, e.id]
         )
 
     test "is stored trimmed, on a new provider and on one there, and blank is none",

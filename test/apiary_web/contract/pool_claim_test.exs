@@ -83,7 +83,16 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
   end
 
   defp body(attrs \\ %{}, offset \\ 0),
-    do: Map.merge(%{"version" => 1, "time" => now_time(offset), "wait_seconds" => 0}, attrs)
+    do:
+      Map.merge(
+        %{
+          "version" => 1,
+          "time" => now_time(offset),
+          "wait_seconds" => 0,
+          "prebuild_image" => Apiary.DispatchedRunsFixtures.prebuild_image()
+        },
+        attrs
+      )
 
   defp claim(ctx, body, opts \\ []) do
     :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()

@@ -384,6 +384,11 @@ pool that sends no offers takes only a run of the instance's default type, a run
 the type that was the default then (`dispatch_runs.machine_type_was_default`), or a run
 queued before machine types, and the answer has neither, so the starter uses its default
 machine type. A run queued before machine types has no spec and is of the default type.
+A claim may have `prebuild_image`, the prebuild image of the pool's machines, pinned by its
+digest: at most 327 characters, ending in `@sha256:` and 64 lower-case hexadecimal digits.
+Qory Apiary compares it as it is and never parses it. Only
+a claim with `prebuild_image` is given a build (A run that builds its environment image,
+below).
 The documents of every run of the step `workflow` have `run_settings`, a stage's runs among
 them, as the run contract requires (`documents.schema.json`).
 `runtime` and `model` come from the first model choice in this order
@@ -504,7 +509,7 @@ no target in a domain that requires one (`inputs_invalid`). A run of Explore nee
 target.
 
 **A run that builds its environment image.** No run is queued to build an image ahead of
-the runs that need it: a listing, an assign, a new node pool and a Rebuild queue no run.
+the runs that need it: a listing, an assign and a new node pool queue no run.
 A run needs an environment image when it is a run of a work item whose target a live
 collection of the workspace names with an `environment_ref`, in a workspace whose domain
 has environment images (`Apiary.Lingo.Domain.prebuilds?/1`, the software domain), on an
@@ -513,10 +518,15 @@ instance with a registry. Images are kept per CPU architecture of the run's mach
 run queued without a spec, read once per claim; none on an instance with no default type
 (`Apiary.Dispatches.DispatchRun.arch/2`). The first such run of an architecture that a
 claim of any pool takes while no image serves its target on that architecture and no
-other run builds it is given the build (`Apiary.Environments.claim_image/3`). An image
+other run builds it is given the build (`Apiary.Environments.claim_image/4`). An image
 serves a target on an architecture when a record of the workspace of that architecture
-for a live collection of the workspace with that target is not stale and its `built_ref`
-is the collection's `environment_ref`. A collection moved to another workspace, or to
+for a live collection of the workspace with that target has a `built_ref` that is the
+collection's `environment_ref`. For a claim with `prebuild_image`, the record's
+`prebuild_image`, the value of the claim whose run built the image, must also equal the
+claim's, so a pool whose prebuild image changed builds the image again; a record stored
+before the field existed has none, and is built again at the first claim with a value. A
+claim without `prebuild_image` is given an image whatever value its record has, and never
+the build: the run waits for a claim with a value. A collection moved to another workspace, or to
 none, loses its records of other workspaces (`Apiary.Environments.forget_moved/2`), and
 a record left behind in a workspace serves only that workspace, so the next run of its
 target in the new workspace builds again. Every pool reads the same records, the
@@ -525,7 +535,8 @@ second pool builds nothing. Any run of the step `workflow` may be given the buil
 whatever its stage; it keeps the machine type it was queued on. The claim writes on its
 run of the queue the collection it builds for, the
 first named collection of the target by id (`source_collection_id`), the pool that
-claimed it (`pool_id`), the architecture (`environment_arch`) and the collection's
+claimed it (`pool_id`), the architecture (`environment_arch`), the claim's
+`prebuild_image` (`environment_prebuild_image`) and the collection's
 `environment_ref`, with `environment_ref_at`, the claim's time: these mark the run as one
 that builds (`Apiary.Dispatches.DispatchRun.builds?/1`). The record, the environment
 image's name and the run's end read the stored architecture, so a default machine type
@@ -534,7 +545,7 @@ an instance admin sets after the claim changes none of them. Every claim clears
 
 Before a claim gives a run the build, it takes the build lock of the run's workspace,
 its target and architecture, a transaction-level advisory lock, without waiting
-(`Apiary.Environments.claim_image/3`): a collection listed with the target between two
+(`Apiary.Environments.claim_image/4`): a collection listed with the target between two
 claims leaves them one lock. Where a claim of another pool holds it, that claim
 may be giving the build: the claim leaves the run waiting and passes it, and a later
 claim takes it. With the lock, the claim reads the live builds again, in a new
@@ -573,18 +584,6 @@ the moment `build_over_at` is set. The run goes on, and builds for no other run 
 then on. A run whose lease lapses, or that a release gives back, waits again and records
 no failure: waiting, it holds no run, and the next claim gives the build again.
 
-A member's Rebuild of a target (`Apiary.Environments.rebuild/2`, the action
-`target.rebuild_environment`) queues no run: for each live collection of the target's
-workspace with the target and an `environment_ref`, it marks each record of the
-collection, of every architecture, stale (`environments.stale_at`), with an image or
-not, where it is not stale yet or a run that builds it took its ref since it was marked.
-A stale image serves no run, so the next run of the target on each architecture builds
-the image again, changed or not. A workspace that no live node pool serves, neither one
-of its pools nor the instance's pool, marks none. The Rebuild writes one audit entry
-about the target with the count of records it marked, and none when it marked none. It
-holds the connections and then the collections `FOR SHARE`, by id, then their records
-`FOR UPDATE`, by collection and then architecture, in one statement.
-
 The documents of a run that builds have `build`, after `deliver` and before `inputs`
 (`ApiaryWeb.Contract.DispatchAnswer`): `environment_ref`, the ref it builds;
 `image_destination`, `<QORY_REGISTRY>/<instance>/<organisation>/targets/<target>`; and
@@ -600,11 +599,9 @@ A build of another target of the workspace, by any pool, with the same `environm
 and architecture is sent the `environment_image` that an earlier build reported, and
 builds only its target's layer on it. Each record keeps the environment image that its
 last good build reported, and any record of the workspace, of any collection or
-architecture, counts; where several have one, the one built last. A build whose record a
-member's Rebuild marked stale is sent `environment_destination` all the same, because
-after a Rebuild the next build pushes the whole environment image again; once its report
-is recorded, its environment image is the
-one built last, and the claims after it send that one.
+architecture, counts; where several have one, the one built last. Once a build's report
+is recorded, its environment image is the one built last, and the claims after it send
+that one.
 They are the names the run's registry tokens grant and its path rules list: the claim
 computes them once, and the token route, the run configuration and the check of the
 run's `dev.qory.run.built` read them from the documents, so a change after the claim
@@ -795,16 +792,16 @@ loss while no live pool serves the workspace on that architecture clears `lost_r
 the waiting runs of that architecture held for the target end `build_failed`, with the
 outcome `error` (`Apiary.Dispatches.end_held/5`), unless a record of the target's
 collections for that architecture keeps an image of the target from its collection's
-`environment_ref` that is not stale. A waiting run of the other architecture is left as
+`environment_ref`. A waiting run of the other architecture is left as
 it is. A run that comes to wait later gives the next claim of a pool of its architecture
 a build again. After an end that records no failure, the runs that were held wait on no
 run: the next claim gives them the image where one was recorded, else gives one of them
 the build. The check and the projection's end of a run that builds
 hold the connections and then the collections of its target that name an
-`environment_ref` `FOR SHARE`, by id, as a Rebuild holds them; then the run's work item
-and the work items in Explore whose runs wait on its build, `FOR UPDATE`, by id, in one
-statement; then that record `FOR UPDATE`, before the run of the queue
-(`Apiary.Environments.hold_build/4`). So the end and a Rebuild take turns at the record.
+`environment_ref` `FOR SHARE`, by id; then the run's work item and the work items in
+Explore whose runs wait on its build, `FOR UPDATE`, by id, in one statement; then that
+record `FOR UPDATE`, before the run of the queue (`Apiary.Environments.hold_build/4`). So
+the end and the record of a build's report take turns at the record.
 
 A build whose claim sent it `environment_image`, and whose exit is `failed` with the
 reason `environment_image_missing`, records that failure as above; in the same
@@ -861,8 +858,8 @@ transaction that holds that record: the image, its size, its commit, the
 `environment_ref` reported, as it is, the `environment_image` reported, or none, the
 `environment_ref` its claim gave the run to build (`built_ref`), when it was recorded, the
 target the run was registered for, and when the run took the `environment_ref` it built
-(`built_queued_at`). The last failure, the lost ref (`lost_ref`) and the Rebuild's mark
-(`stale_at`) are cleared, nothing is queued, and the workspace's waiting claims are told,
+(`built_queued_at`). The last failure and the lost ref (`lost_ref`) are cleared, nothing
+is queued, and the workspace's waiting claims are told,
 so the later claims give the runs held on that build the image. The run that built the
 image is not given it here: its gateway switches it to the image. Only the event of a run
 registered for a run of the queue that builds and was handed over is stored, whether its
@@ -897,7 +894,7 @@ input counts only the runs of the take in that started, so that run's `run` is
 `image_missing` on a run queued so ends it with no requeue. No run is queued while the
 work item is not in Explore, is in another workspace or at another take in. That end
 first holds the connections and then the collections of those records `FOR SHARE`, by
-id, as a Rebuild holds them, then the run's work item `FOR UPDATE`, then those records
+id, then the run's work item `FOR UPDATE`, then those records
 `FOR UPDATE`, by collection and then architecture, before the run of the queue. An end
 by the lost-run check that read the
 run before its exit was folded, and so holds none of them, ends nothing; the
@@ -1055,7 +1052,7 @@ run configuration: a registration is answered `{"version":1}`, the document of n
 **The image.** A run of a workspace's queue that does not build (A run of the queue,
 above) is given the image recorded for the run's target and the CPU architecture of its
 machine, whichever pool claimed it (`Apiary.Environments.image_for/3`): of the builds for
-that target and architecture that a Rebuild did not mark stale, the newest whose
+that target and architecture, the newest whose
 `environment_ref` (`built_ref`) is its collection's `environment_ref`; with none, no
 image, and the run starts in the pool's default, the machine's default image. A
 machine type sets the size of the machine and, by its architecture, which image a run
@@ -1071,22 +1068,21 @@ cleared, and nothing is queued again.
 waiting run of a work item whose target a live collection names with an
 `environment_ref` is held on the run that builds that `environment_ref` for the CPU
 architecture of its machine, while that run is claimed or handed over, its build is not
-over, and no image of that architecture that is not stale serves the target
-(`Apiary.Environments.held/1`): no claim of any pool takes it, and a claim that reads it
+over, and no image of that architecture serves the target
+(`Apiary.Environments.held/2`): no claim of any pool takes it, and a claim that reads it
 before the build starts and finds it held after leaves it waiting
-(`Apiary.Environments.claim_image/3`, `:held`). A waiting run of the other architecture
+(`Apiary.Environments.claim_image/4`, `:held`). A waiting run of the other architecture
 is not held on that build. Once the build is over, the held runs are let go while that
 run goes on: the next claims give them the image where one was recorded. With no live run
 that builds, a waiting run is not held: the next claim of a pool of its architecture
 gives it the build (A run that builds its environment image, above), so a key change
 while runs wait is built by the next run of each architecture that a claim takes, and so
-is an image that serves no run once a build is over: one a Rebuild during the build left
-stale, one the registry lost, or none, for a run that started its session with no
-report. The instance's pool does the same for the runs of every workspace it serves, and
-reads the same records as the workspace's pools. A run whose target no collection names,
-or of a workspace whose domain has no environment images, is never held and starts in the
-pool's default. A run is held whatever image the `security_policy` of its target's run
-configuration sets.
+is an image that serves no run once a build is over: one the registry lost, or none, for
+a run that started its session with no report. The instance's pool does the same for the
+runs of every workspace it serves, and reads the same records as the workspace's pools. A
+run whose target no collection names, or of a workspace whose domain has no environment
+images, is never held and starts in the pool's default. A run is held whatever image the
+`security_policy` of its target's run configuration sets.
 
 A run given an image has its configuration composed for it
 (`Apiary.Policy.ComposedConfiguration`), `image` beside `security_policy` and never

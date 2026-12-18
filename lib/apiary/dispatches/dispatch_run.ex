@@ -19,8 +19,10 @@ defmodule Apiary.Dispatches.DispatchRun do
   # (`source_collection_id`), the pool that claimed it (`pool_id`) and the collection's
   # `environment_ref` it builds, with `environment_ref_at` the claim, and the CPU
   # architecture it builds for (`environment_arch`, `arch/2` at the claim, nil on an
-  # instance with no default machine type for a run with no machine spec). A claim that
-  # takes a run which builds nothing clears them. Any other run has none of them
+  # instance with no default machine type for a run with no machine spec), and the
+  # prebuild image of that claim (`environment_prebuild_image`), or none. A claim that
+  # takes a run which builds nothing clears them. Any other run has no
+  # `source_collection_id`, `pool_id`, `environment_ref` or `environment_arch`
   # (`dispatch_runs_step_shape_check`). `build_over_at` is when such a run's build was
   # over, set once: by the transaction that writes the record of the run's
   # `dev.qory.run.built` report, recorded or refused (`Apiary.Dispatches.Built`), by the
@@ -28,7 +30,7 @@ defmodule Apiary.Dispatches.DispatchRun do
   # (`Apiary.Runs.Ingest`), or by its end, which records a report stored and not yet
   # recorded (`Apiary.Dispatches.RunEnd`), whichever comes first; every claim clears it.
   # A run whose build is over builds no more for the runs that wait on it, though it goes
-  # on (`Apiary.Environments.held/1`).
+  # on (`Apiary.Environments.held/2`).
   #
   # A run of the step `prebuild` has no work item and no take in: it built the
   # environment of a collection's target for one node pool, before a run built it itself.
@@ -175,6 +177,7 @@ defmodule Apiary.Dispatches.DispatchRun do
     # The CPU architecture a run that builds builds for, written by its claim with the
     # build (the moduledoc). No changeset casts it.
     field :environment_arch, :string
+    field :environment_prebuild_image, :string
     field :build_over_at, :utc_datetime_usec
     field :result_outcome, Ecto.Enum, values: @result_outcomes
     field :result, :map

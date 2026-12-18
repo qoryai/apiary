@@ -49,12 +49,8 @@ defmodule ApiaryWeb.TargetLive.Show do
   # runs wait until the target's environment image is built, or that runs use the pool's
   # default image and why; whether a build runs; and the last build's failure,
   # never the reason a starter gave. Where no pool serves the workspace, or the target
-  # names no environment, one line says so instead; so does one line, with no Rebuild, on
-  # an instance without a registry, where no build runs. Its Rebuild marks the target's
-  # image of every architecture stale, so the next run on each architecture builds it
-  # again (Apiary.Environments.rebuild/2), for
-  # whoever may ask for one (`target.rebuild_environment`), where the target names an
-  # environment and a pool serves the workspace; a reader who may not sees no button. After it, under
+  # names no environment, one line says so instead; so does one line on an instance
+  # without a registry, where no build runs. After it, under
   # the same condition, where the workspace's domain has a label for a run's paths
   # (`Apiary.Lingo.Domain.paths_label/1`), what its runs also read
   # (`Apiary.Targets.further_repositories/1`), one path a line, with Change, for those who
@@ -71,7 +67,7 @@ defmodule ApiaryWeb.TargetLive.Show do
   alias Apiary.Adapters.Collections
   alias Apiary.Lingo.Domain
   alias Apiary.Runs.{Filters, Preparation, Target}
-  alias ApiaryWeb.{PolicyLive, SourceComponents, SpendDialog}
+  alias ApiaryWeb.{PolicyLive, SourceComponents}
 
   @recent 5
   @window_days 14
@@ -101,8 +97,7 @@ defmodule ApiaryWeb.TargetLive.Show do
       pinned: Targets.pinned?(scope, target),
       facts: nil,
       runs: nil,
-      new_runs: 0,
-      spend: nil
+      new_runs: 0
     )
     |> load_backlog()
     |> load_environment()
@@ -139,10 +134,8 @@ defmodule ApiaryWeb.TargetLive.Show do
     )
   end
 
-  # A URL change closes the spend's dialog (`ApiaryWeb.SpendDialog`) and confirms nothing.
   @impl true
   def handle_params(%{"target_id" => public_id} = params, uri, socket) do
-    socket = assign(socket, :spend, nil)
     %{target: target, tab: current} = socket.assigns
 
     case {public_id == target.public_id, tab(socket.assigns.live_action, socket.assigns.security)} do
@@ -204,29 +197,6 @@ defmodule ApiaryWeb.TargetLive.Show do
     end
   end
 
-  # Rebuild opens the spend's dialog (`ApiaryWeb.SpendDialog`): the next run of the
-  # target on each CPU architecture builds the image again. Its Confirm rebuilds.
-  def handle_event("rebuild_environment", _params, %{assigns: %{tab: :overview}} = socket) do
-    spend =
-      SpendDialog.ask("rebuild_environment", %{},
-        title: gettext("Rebuild?"),
-        action: gettext("Rebuild"),
-        line: SpendDialog.build_line(socket.assigns.current_scope.workspace),
-        return_to: "target-environment-rebuild"
-      )
-
-    {:noreply, assign(socket, :spend, spend)}
-  end
-
-  def handle_event("spend_confirm", params, %{assigns: %{tab: :overview}} = socket) do
-    case SpendDialog.take(socket.assigns.spend, params) do
-      {"rebuild_environment", _params} -> rebuild(assign(socket, :spend, nil))
-      nil -> {:noreply, socket}
-    end
-  end
-
-  def handle_event("spend_cancel", _params, socket), do: {:noreply, assign(socket, :spend, nil)}
-
   def handle_event("show_new_runs", _params, %{assigns: %{tab: :overview}} = socket),
     do: {:noreply, socket |> assign(:new_runs, 0) |> load_summary() |> load_overview()}
 
@@ -234,30 +204,6 @@ defmodule ApiaryWeb.TargetLive.Show do
     do: PolicyLive.Target.handle_event(event, params, socket)
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
-
-  # Rebuild: the target's image of every CPU architecture marked stale, so the next run
-  # of the target on each architecture builds it again, with a toast that says so. A
-  # refusal, or a target that names no environment any more, reads the card again and
-  # says nothing.
-  defp rebuild(socket) do
-    %{current_scope: scope, target: target, shared: shared} = socket.assigns
-
-    case Environments.rebuild(scope, target) do
-      {:ok, _marked} ->
-        {:noreply,
-         socket
-         |> load_environment()
-         |> put_flash(
-           :info,
-           gettext("The next run of %{target} builds its environment image again.",
-             target: name(target, shared)
-           )
-         )}
-
-      {:error, _refused} ->
-        {:noreply, load_environment(socket)}
-    end
-  end
 
   @impl true
   def handle_info(message, %{assigns: %{tab: :policy}} = socket),
@@ -323,23 +269,11 @@ defmodule ApiaryWeb.TargetLive.Show do
   end
 
   # What the target's environment is for each CPU architecture of the instance's machine
-  # types, where the reader may read its work items, and whether the reader may ask for a
-  # build of it: where it names an environment, which only a collection assigned to the
-  # workspace does, a pool serves the workspace, and the instance has a registry.
+  # types, where the reader may read its work items.
   defp load_environment(socket) do
     %{current_scope: scope, target: target} = socket.assigns
-    environment = Environments.section(scope, target)
-
-    assign(socket,
-      environment: environment,
-      may_rebuild: may_rebuild?(scope, target, environment)
-    )
+    assign(socket, :environment, Environments.section(scope, target))
   end
-
-  defp may_rebuild?(scope, target, %{named: true, state: :pools}),
-    do: Access.can?(scope, :"target.rebuild_environment", target)
-
-  defp may_rebuild?(_scope, _target, _environment), do: false
 
   # What the target's runs also read, where the reader is shown the work items and the
   # workspace's domain has a label for a run's paths (`Apiary.Lingo.Domain.paths_label/1`),
@@ -500,13 +434,11 @@ defmodule ApiaryWeb.TargetLive.Show do
         backlog={@backlog}
         may_set_backlog={@may_set_backlog}
         environment={@environment}
-        may_rebuild={@may_rebuild}
         further={@further}
         may_set_further={@may_set_further}
       />
 
       <PolicyLive.Target.content :if={@tab == :policy} {assigns} />
-      <SpendDialog.dialog :if={@spend} spend={@spend} />
     </Layouts.app>
     """
   end
@@ -589,7 +521,6 @@ defmodule ApiaryWeb.TargetLive.Show do
   attr :backlog, :map, default: nil
   attr :may_set_backlog, :boolean, default: false
   attr :environment, :map, default: nil
-  attr :may_rebuild, :boolean, default: false
   attr :further, :list, default: nil
   attr :may_set_further, :boolean, default: false
 
@@ -714,16 +645,6 @@ defmodule ApiaryWeb.TargetLive.Show do
         >
           <div class="q-tgt-card-h">
             <h2 id="target-environment-h">{gettext("Environment")}</h2>
-            <span class="grow"></span>
-            <.button
-              :if={@may_rebuild}
-              id="target-environment-rebuild"
-              size="xs"
-              phx-click="rebuild_environment"
-              loading_text={gettext("Asking")}
-            >
-              {gettext("Rebuild")}
-            </.button>
           </div>
           <p
             :if={@environment.state == :no_pool}

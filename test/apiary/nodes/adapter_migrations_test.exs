@@ -167,6 +167,7 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
     do: assert(:ok = Ecto.Migrator.up(Repo, version, migration, @options))
 
   defp down_all! do
+    :ok = Apiary.EnvironmentStaleMark.back!()
     down!(@named)
     down!(@change_listings)
     down!(@facts)
@@ -283,6 +284,7 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
   test "rolled back, the adapter's kind refuses to go while an adapter row is there" do
     adapter_fixture()
 
+    :ok = Apiary.EnvironmentStaleMark.back!()
     down!(@named)
     down!(@change_listings)
     down!(@facts)

@@ -5,8 +5,7 @@ defmodule Apiary.Environments.CollectionMovedTest do
   # (`Apiary.Adapters.Collections.choose/5`) delete them, and the next run of its target
   # in the new workspace builds the image. A record is kept per workspace, collection and
   # architecture: a record kept for another workspace, as a build that ends after the move
-  # leaves one, gives no run an image (`Apiary.Environments.image_for/3`), and a Rebuild
-  # marks only the records of the target's workspace.
+  # leaves one, gives no run an image (`Apiary.Environments.image_for/3`).
   use Apiary.DataCase, async: true
 
   import Ecto.Query
@@ -114,6 +113,7 @@ defmodule Apiary.Environments.CollectionMovedTest do
       built_at: now,
       reported_ref: collection.environment_ref,
       built_ref: collection.environment_ref,
+      prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image(),
       built_target_system: @target.system,
       built_target_path: @target.path,
       built_queued_at: now,
@@ -122,7 +122,7 @@ defmodule Apiary.Environments.CollectionMovedTest do
     })
   end
 
-  # `Apiary.Environments.claim_image/3` for a run on amd64, inside a transaction, as a
+  # `Apiary.Environments.claim_image/4` for a run on amd64, inside a transaction, as a
   # claim calls it.
   defp claim_image(work_item) do
     {:ok, answer} = Repo.transact(fn -> {:ok, Environments.claim_image("amd64", work_item)} end)
@@ -339,19 +339,5 @@ defmodule Apiary.Environments.CollectionMovedTest do
 
     assert {taken.work_item_id, image} == {work_item.id, ctx.record.image}
     refute DispatchRun.builds?(taken)
-  end
-
-  test "a Rebuild of the target in the new workspace marks only that workspace's records stale",
-       ctx do
-    :ok = link!(ctx, ctx.b)
-    in_b = recorded!(ctx.b_scope, ctx.shop)
-    _pool = pool_fixture(ctx.b_scope)
-
-    target =
-      address_target!(ctx.scope.organisation.id, ctx.b.id, @target.system, @target.path)
-
-    assert Environments.rebuild(ctx.b_scope, target) == {:ok, 1}
-    assert %Record{stale_at: %DateTime{}} = Repo.get!(Record, in_b.id)
-    assert %Record{stale_at: nil} = Repo.get!(Record, ctx.record.id)
   end
 end

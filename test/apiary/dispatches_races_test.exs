@@ -12,18 +12,17 @@ defmodule Apiary.DispatchesRacesTest do
   # (`Apiary.Dispatches.queue_next/2`) take turns on the work item's row, so one is
   # written and the other finds it waiting, as nothing here claims, undoes or closes it.
   # The first waiting run of a target with no image that a claim of a pool takes is given
-  # the build of the target's environment image (`Apiary.Environments.claim_image/3`):
+  # the build of the target's environment image (`Apiary.Environments.claim_image/4`):
   # two claims of one pool take turns at the pool's row, and two claims of two pools of
   # one CPU architecture take turns at the record of the collection for that
   # architecture, so one run of a target builds for an architecture at a time, and the
-  # target's other runs of that architecture wait on it (`Apiary.Environments.held/1`),
+  # target's other runs of that architecture wait on it (`Apiary.Environments.held/2`),
   # never taken while they are held. A claim holds no
   # collection: it writes the build on its run of the queue, which locks the collection
   # `FOR KEY SHARE` for its foreign key, so a key change, an assign, a Backlog switch or a
-  # disconnect that holds the collection never holds the claim back. A Rebuild marks the
-  # image stale and queues nothing. Every path takes its locks in the one order
-  # `Apiary.Dispatches.Slots` names, so none of them, let go together, waits on another
-  # for good.
+  # disconnect that holds the collection never holds the claim back. Every path takes its
+  # locks in the one order `Apiary.Dispatches.Slots` names, so none of them, let go
+  # together, waits on another for good.
   use ExUnit.Case, async: false
 
   @before_compile Apiary.TestSetup
@@ -187,21 +186,6 @@ defmodule Apiary.DispatchesRacesTest do
     connection = Repo.get!(Connection, connection_id)
     key_scope = listing_key!(connection)
     rescued(listing_part(key_scope, connection, collections, ref))
-  end
-
-  # The scope workspace's target at `path` on `code.example.com`, made where there is none
-  # (`Apiary.NodesFixtures.address_target!/4`).
-  defp target!(ctx, path) do
-    %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
-    address_target!(organisation_id, workspace_id, "code.example.com", path)
-  end
-
-  # A member's Rebuild of the target `path` (`Apiary.Environments.rebuild/2`): the
-  # records of its collections that keep an image marked stale, of every architecture.
-  # Its result, or what it raised.
-  defp rebuild(ctx, path) do
-    target = target!(ctx, path)
-    rescued(fn -> Apiary.Environments.rebuild(ctx.scope, target) end)
   end
 
   # `fun`, its exception's message for what it answered should it raise one.
@@ -779,6 +763,7 @@ defmodule Apiary.DispatchesRacesTest do
             built_at: now,
             reported_ref: collection.environment_ref,
             built_ref: collection.environment_ref,
+            prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image(),
             built_target_system: collection.target_system,
             built_target_path: collection.target_path
           },
@@ -808,7 +793,7 @@ defmodule Apiary.DispatchesRacesTest do
       Repo.aggregate(from(e in Record, where: e.source_collection_id == ^collection.id), :count)
     end
 
-    # What did not go as a claim, a Rebuild, a part or a sweep may answer: `{round, name,
+    # What did not go as a claim, a part or a sweep may answer: `{round, name,
     # answer}` for each.
     defp failed(answers, round) do
       for {name, answer} <- answers,
@@ -871,7 +856,16 @@ defmodule Apiary.DispatchesRacesTest do
         {first, second} = if rem(round, 2) == 1, do: {a, b}, else: {b, a}
 
         # The first claim gave its run the build, and has not committed.
-        {held, held_backend} = hold(fn -> Dispatches.claim(first, Dispatches.now()) end)
+        {held, held_backend} =
+          hold(fn ->
+            Dispatches.claim(
+              first,
+              Dispatches.now(),
+              "",
+              nil,
+              Apiary.DispatchedRunsFixtures.prebuild_image()
+            )
+          end)
 
         assert {:ok, %{run: %DispatchRun{id: id} = build}} = held.result,
                "round #{round}: #{inspect(held.result)}"
@@ -913,7 +907,7 @@ defmodule Apiary.DispatchesRacesTest do
 
     # Whether the test's connection takes the build lock of the target of `collection` in
     # its workspace for the architecture of the runs here, and lets it go at once: false
-    # while another transaction holds it (`Apiary.Environments.claim_image/3`).
+    # while another transaction holds it (`Apiary.Environments.claim_image/4`).
     defp build_lock_free?(collection) do
       target = %{system: collection.target_system, path: collection.target_path}
 
@@ -935,13 +929,33 @@ defmodule Apiary.DispatchesRacesTest do
       waiting = held!(ctx, "acme/held")
       :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
 
-      {first, _first_backend} = hold(fn -> Dispatches.claim(a, Dispatches.now()) end)
+      {first, _first_backend} =
+        hold(fn ->
+          Dispatches.claim(
+            a,
+            Dispatches.now(),
+            "",
+            nil,
+            Apiary.DispatchedRunsFixtures.prebuild_image()
+          )
+        end)
+
       assert {:ok, %{run: %DispatchRun{id: id}}} = first.result
       assert id == builder.id
       refute build_lock_free?(collection)
 
       # The second claim, held open after it passed the run.
-      {second, _second_backend} = hold(fn -> Dispatches.claim(b, Dispatches.now()) end)
+      {second, _second_backend} =
+        hold(fn ->
+          Dispatches.claim(
+            b,
+            Dispatches.now(),
+            "",
+            nil,
+            Apiary.DispatchedRunsFixtures.prebuild_image()
+          )
+        end)
+
       assert second.result == {:ok, :none}
 
       # As the second claim's open transaction reads the run: waiting, with no build.
@@ -971,7 +985,17 @@ defmodule Apiary.DispatchesRacesTest do
       :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
 
       # The first claim gave its run the build of X, and has not committed.
-      {first, first_backend} = hold(fn -> Dispatches.claim(a, Dispatches.now()) end)
+      {first, first_backend} =
+        hold(fn ->
+          Dispatches.claim(
+            a,
+            Dispatches.now(),
+            "",
+            nil,
+            Apiary.DispatchedRunsFixtures.prebuild_image()
+          )
+        end)
+
       assert {:ok, %{run: %DispatchRun{id: id} = build}} = first.result
       assert id == builder.id
       assert DispatchRun.builds?(build)
@@ -1117,7 +1141,7 @@ defmodule Apiary.DispatchesRacesTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "a claim that gave a build to a run that then waits for its keys gives no second build, and a Rebuild of the second target does not wait on it",
+    test "a claim that gave a build to a run that then waits for its keys gives no second build",
          ctx do
       %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
       pool = pool_fixture(ctx.scope)
@@ -1162,7 +1186,17 @@ defmodule Apiary.DispatchesRacesTest do
       # The claim gives the first run the build, which locks the first target's record,
       # and leaves the run waiting for its keys. It passes the second run, which would
       # build: the claim holds one record at most.
-      {claim, claim_backend} = hold(fn -> Dispatches.claim(key, Dispatches.now()) end)
+      {claim, _claim_backend} =
+        hold(fn ->
+          Dispatches.claim(
+            key,
+            Dispatches.now(),
+            "",
+            nil,
+            Apiary.DispatchedRunsFixtures.prebuild_image()
+          )
+        end)
+
       assert claim.result == {:ok, :none}
 
       # As the claim's open transaction reads them.
@@ -1183,16 +1217,7 @@ defmodule Apiary.DispatchesRacesTest do
       assert build_lock_free?(two)
       assert records(two) == 1
 
-      # A Rebuild of the second target ends while the claim is open; one of the first
-      # waits on the claim, and ends once it commits.
-      rebuild_two = start(rebuild(ctx, "acme/w2"))
-      refute_blocked(rebuild_two.backend, claim_backend)
-      assert {:ok, _count} = Task.await(rebuild_two.task, 15_000)
-
-      rebuild_one = start(rebuild(ctx, "acme/w1"))
-      await_blocked(rebuild_one.backend, claim_backend)
       commit(claim)
-      assert {:ok, _count} = Task.await(rebuild_one.task, 15_000)
       assert runs.() == [{:waiting, one.id, [provider.id]}, {:waiting, nil, []}]
 
       # With the keys out of cooldown, later claims give each target its build.
@@ -1238,7 +1263,17 @@ defmodule Apiary.DispatchesRacesTest do
 
       # The claim gives the first run the build, which locks the first target's record,
       # and its registration ends the run. It passes the second run, which would build.
-      {claim, _claim_backend} = hold(fn -> Dispatches.claim(key, Dispatches.now()) end)
+      {claim, _claim_backend} =
+        hold(fn ->
+          Dispatches.claim(
+            key,
+            Dispatches.now(),
+            "",
+            nil,
+            Apiary.DispatchedRunsFixtures.prebuild_image()
+          )
+        end)
+
       assert claim.result == {:ok, :none}
 
       runs = fn ->
@@ -1289,6 +1324,7 @@ defmodule Apiary.DispatchesRacesTest do
             built_at: now,
             reported_ref: collection.environment_ref,
             built_ref: collection.environment_ref,
+            prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image(),
             built_target_system: collection.target_system,
             built_target_path: collection.target_path
           ]
@@ -1483,50 +1519,7 @@ defmodule Apiary.DispatchesRacesTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "a Rebuild and a sweep that frees a building run whose lease lapsed, at once: no deadlock, and the next claim gives that run the build again",
-         ctx do
-      pool = pool_fixture(ctx.scope)
-      key = key!(ctx, pool)
-      %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
-      image = registry_image(organisation_id, String.duplicate("5e", 32))
-
-      for round <- 1..4 do
-        path = "acme/lapse-#{round}"
-        collection = collection!(ctx, "L#{round}", path)
-        :ok = record!(organisation_id, workspace_id, collection, image)
-        run = lapsed_build!(ctx, key, pool, collection)
-
-        answers =
-          [
-            sweep: rescued(fn -> {:ok, Dispatches.sweep(Dispatches.now())} end),
-            rebuild: rebuild(ctx, path)
-          ]
-          |> Enum.map(fn {name, fun} -> fn -> {name, fun.()} end end)
-          |> together()
-
-        assert {:rebuild, {:ok, 1}} in answers, "round #{round}: #{inspect(answers)}"
-        assert failed(answers, round) == []
-
-        # The lapse sets the run waiting again, with its build until its next claim; it
-        # holds no run then.
-        assert %DispatchRun{state: :waiting, environment_ref: "env-0"} =
-                 Repo.get!(DispatchRun, run.id)
-
-        assert live_builds(collection) == []
-        assert %Record{stale_at: %DateTime{}} = Apiary.Environments.fetch(collection.id, arch())
-
-        # The image is stale, so the next claim gives the run the build again.
-        assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} =
-                 Apiary.DispatchedRunsFixtures.walked_claim(key, Dispatches.now())
-
-        assert id == run.id
-        assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
-        assert registered.configured_image == nil
-      end
-    end
-
-    @tag needs: [:factory, :registry]
-    test "key changes of two collections, a Rebuild, sweeps, lapses and claims of a target's runs together: no error, one run builds a ref for a pool at most",
+    test "key changes of two collections, sweeps, lapses and claims of a target's runs together: no error, one run builds a ref for a pool at most",
          ctx do
       pool = pool_fixture(ctx.scope)
       keys = [key!(ctx, pool), key!(ctx, pool)]
@@ -1534,7 +1527,6 @@ defmodule Apiary.DispatchesRacesTest do
       on = [connection: Repo.get!(Connection, first.connection_id)]
       # One target, of `A`, for both collections, as a listing's part makes it.
       collections = [first, collection!(ctx, "B", "acme/shop", [target_ref: "A"] ++ on)]
-      target = target!(ctx, "acme/shop")
 
       raised =
         for round <- 1..15, reduce: [] do
@@ -1550,7 +1542,6 @@ defmodule Apiary.DispatchesRacesTest do
               [
                 part: part(collections, "env-#{round}a"),
                 part: part(collections, dropped),
-                rebuild: rescued(fn -> Apiary.Environments.rebuild(ctx.scope, target) end),
                 sweep: rescued(fn -> {:ok, Dispatches.sweep(Dispatches.now())} end),
                 lapsing_claim:
                   rescued(fn ->
@@ -1558,7 +1549,7 @@ defmodule Apiary.DispatchesRacesTest do
                   end),
                 claim: claim_answer(Enum.at(keys, 1))
               ]
-              |> Enum.take(sides(6))
+              |> Enum.take(sides(5))
               |> Enum.map(fn {name, fun} -> fn -> {name, fun.()} end end)
               |> together()
 
@@ -1569,12 +1560,6 @@ defmodule Apiary.DispatchesRacesTest do
 
             for {:part, answer} <- answers,
                 do: assert(answer == {:ok, :accepted}, "round #{round}: #{inspect(answer)}")
-
-            # A Rebuild after a part that dropped the ref finds no collection to mark.
-            for {:rebuild, answer} <- answers do
-              assert match?({:ok, _}, answer) or answer == {:error, :not_found},
-                     "round #{round}: #{inspect(answer)}"
-            end
 
             raised ++
               for {name, answer} <- answers,
@@ -1591,81 +1576,6 @@ defmodule Apiary.DispatchesRacesTest do
                ),
                :count
              ) == 0
-    end
-
-    @tag needs: [:factory, :registry]
-    test "and a Rebuild at once: no deadlock, one record, and the run is given the stored image or the build",
-         ctx do
-      pool = pool_fixture(ctx.scope)
-      key = key!(ctx, pool)
-      %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
-      image = registry_image(organisation_id, String.duplicate("6f", 32))
-
-      raised =
-        for round <- 1..15, reduce: [] do
-          raised ->
-            # A fresh target whose collection has an image for the pool, which the
-            # Rebuild marks stale, and a waiting run of that target.
-            path = "acme/rebuild-#{round}"
-            collection = collection!(ctx, "R#{round}", path)
-            :ok = record!(organisation_id, workspace_id, collection, image)
-            run = held!(ctx, path)
-            target = target!(ctx, path)
-
-            answers =
-              if rem(round, 2) == 1 do
-                # The Rebuild held open once it marked the record stale: the claim does
-                # not wait for it, and gives the image the record keeps until the
-                # Rebuild commits.
-                {rebuild, _rebuild_backend} =
-                  hold(fn -> Apiary.Environments.rebuild(ctx.scope, target) end)
-
-                claim = start(claim_answer(key))
-                claimed = Task.await(claim.task, 15_000)
-                commit(rebuild)
-
-                assert {:ok, %{run: %DispatchRun{} = taken, registered: registered}} = claimed,
-                       "round #{round}: #{inspect(claimed)}"
-
-                refute DispatchRun.builds?(Repo.get!(DispatchRun, taken.id))
-                assert registered.configured_image == image
-
-                [claim: claimed, rebuild: rebuild.result]
-              else
-                [claim: claim_answer(key), rebuild: rebuild(ctx, path)]
-                |> Enum.map(fn {name, fun} -> fn -> {name, fun.()} end end)
-                |> together()
-              end
-
-            assert {:rebuild, {:ok, 1}} = List.keyfind(answers, :rebuild, 0)
-            assert records(collection) == 1
-
-            # Before the Rebuild commits, the claim gives the stored image; after it, the
-            # build.
-            case List.keyfind(answers, :claim, 0) do
-              {:claim, {:ok, %{run: %DispatchRun{id: id}, registered: registered}}} ->
-                assert id == run.id
-
-                if DispatchRun.builds?(Repo.get!(DispatchRun, id)),
-                  do: assert(registered.configured_image == nil),
-                  else: assert(registered.configured_image == image)
-
-              # The run is never held: no run builds its image.
-              {:claim, {:ok, :none}} ->
-                flunk("round #{round}: the claim took no run")
-
-              # An error, which `failed/2` keeps.
-              _other ->
-                :ok
-            end
-
-            live = live_builds(collection)
-            assert live == Enum.uniq(live), "round #{round}: #{inspect(live)}"
-
-            raised ++ failed(answers, round)
-        end
-
-      assert raised == []
     end
 
     test "and a listing's part at once, with a lapsed building run of a lower collection of the connection: no deadlock, the keys change, one run builds a ref at most",
@@ -1881,7 +1791,17 @@ defmodule Apiary.DispatchesRacesTest do
     # starts now waits at the pool's row, inside its transaction. The pool has one slot,
     # which the live lease takes up, so the other claim takes no run.
     defp hold_other_claim(key, leases, lapsed_until) do
-      {other, other_backend} = hold(fn -> Dispatches.claim(key, Dispatches.now()) end)
+      {other, other_backend} =
+        hold(fn ->
+          Dispatches.claim(
+            key,
+            Dispatches.now(),
+            "",
+            nil,
+            Apiary.DispatchedRunsFixtures.prebuild_image()
+          )
+        end)
+
       assert other.result == {:ok, :none}
       continue(other, fn -> Repo.update_all(leases, set: [lease_until: lapsed_until]) end)
       {other, other_backend}
@@ -2202,7 +2122,7 @@ defmodule Apiary.DispatchesRacesTest do
   describe "a sweep that frees a deleted pool's building run" do
     @describetag needs: [:factory, :registry]
 
-    test "and a claim of a live pool, a Rebuild and a listing's part at once: no deadlock, the run waits or the live pool gives it the build",
+    test "and a claim of a live pool and a listing's part at once: no deadlock, the run waits or the live pool gives it the build",
          ctx do
       pool = pool_fixture(ctx.scope)
       key = key!(ctx, pool)
@@ -2226,10 +2146,9 @@ defmodule Apiary.DispatchesRacesTest do
               [
                 sweep: rescued(fn -> {:ok, Dispatches.sweep(Dispatches.now())} end),
                 claim: claim_answer(key),
-                rebuild: rebuild(ctx, path),
                 part: part([collection], "env-0")
               ]
-              |> Enum.take(sides(4))
+              |> Enum.take(sides(3))
               |> Enum.map(fn {name, fun} -> fn -> {name, fun.()} end end)
               |> together()
 

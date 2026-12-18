@@ -5,39 +5,42 @@ defmodule Apiary.Environments do
   # collection and CPU architecture of a run's machine (`arch`, `amd64` or `arm64`; nil
   # for a run with no machine spec on an instance with no default machine type, one value
   # in the key): what the last run that built a collection's environment for that
-  # architecture built, for which `environment_ref`, whether a Rebuild marked it stale,
-  # and how its last build failed. Every node pool reads the record of the architecture
-  # of the run it claims, so the pools of one architecture share a target's image, and a
-  # second pool builds nothing.
+  # architecture built, for which `environment_ref`, and how its last build failed. Every
+  # node pool reads the record of the architecture of the run it claims, so the pools of
+  # one architecture share a target's image, and a second pool builds nothing.
   #
   # The reads here serve the paths that give, record and use a build: they ask nothing
-  # of `Apiary.Access`, and whoever answers a person with them asks it first. A person's
-  # Rebuild (`rebuild/2`) and what a target's page says (`section/2`) ask it themselves.
+  # of `Apiary.Access`, and whoever answers a person with them asks it first. What a
+  # target's page says (`section/2`) asks it itself.
   #
-  # ## Who builds: `claim_image/3`, `held/1` and `make_record/2`
+  # ## Who builds: `claim_image/4`, `held/2` and `make_record/2`
   #
   # A pool builds a collection's `environment_ref` when a run needs it, and never ahead
   # of one: a listing, an assign and a new node pool start no build. A build pushes its
   # image to the instance's registry, so an instance without one
-  # (`Apiary.Registry.configured?/0`) gives no build and holds no run, and a Rebuild there
-  # answers `{:error, :not_found}`: the rules here that ask whether a domain builds
-  # environment images (`holds?/1`) read no, and the runs start in the pool's default
-  # image. A target's page shows that, with no Rebuild (`section/2`, `:no_registry`).
+  # (`Apiary.Registry.configured?/0`) gives no build and holds no run: the rules here that
+  # ask whether a domain builds environment images (`holds?/1`) read no, and the runs
+  # start in the pool's default image. A target's page shows that (`section/2`,
+  # `:no_registry`).
   #
   # In a workspace whose domain builds environment images (`holds?/1`,
   # `Apiary.Lingo.Domain.prebuilds?/1`), a run of a work item whose target a live
   # collection of the workspace with an `environment_ref` has needs that collection's
   # image for the CPU architecture of its machine, which the claim reads once, with the
   # default machine type (`Apiary.Dispatches.DispatchRun.arch/2`): the image of a record
-  # of that architecture, not stale, whose `built_ref` is its collection's
-  # `environment_ref`, built for the target. The first run of that architecture that a
+  # of that architecture whose `built_ref` is its collection's
+  # `environment_ref`, built for the target. For a claim with a prebuild image
+  # (`Apiary.Dispatches.Wire.claim/1`), the record's `prebuild_image` must equal it too
+  # (`prebuild_is/1`), so a new prebuild image builds the image again; a claim without
+  # one reads any, and is given no build (`may_build` false, as its pool cannot build).
+  # The first run of that architecture that a
   # claim of any pool takes while there is no such image and no run builds it is the run
   # that builds it: `claim_image(arch, work_item)` answers `{:build, collection}`, the
   # first named collection of the target by id, and the claim
-  # (`Apiary.Dispatches.claim/4`) writes on the run of the queue the collection
+  # (`Apiary.Dispatches.claim/5`) writes on the run of the queue the collection
   # (`source_collection_id`), the pool that claimed it (`pool_id`), the architecture
-  # (`environment_arch`) and the collection's `environment_ref` with
-  # `environment_ref_at`, the run's build marker
+  # (`environment_arch`), the claim's prebuild image (`environment_prebuild_image`) and
+  # the collection's `environment_ref` with `environment_ref_at`, the run's build marker
   # (`Apiary.Dispatches.DispatchRun.builds?/1`). The architecture is stored so that the
   # record, the environment image's name and the run's end read the one the claim read,
   # whatever default machine type an instance admin sets later. Any run may build: its
@@ -54,7 +57,7 @@ defmodule Apiary.Environments do
   # tests read them, and no path of a run or a member does.
   #
   # Two claims of two pools of one architecture hold two pools' rows, so both can read
-  # that no run builds. Before `claim_image/3` answers `{:build, collection}`, inside the
+  # that no run builds. Before `claim_image/4` answers `{:build, collection}`, inside the
   # claim's transaction, it takes the build lock of the run's workspace, its target and
   # the architecture without waiting: the second claim, which cannot take it while
   # the first holds it, answers `:skip` and leaves its run waiting. With the lock, it
@@ -77,20 +80,20 @@ defmodule Apiary.Environments do
   #
   # Every other waiting run of that target on that architecture is held on the building
   # run while it is claimed or handed over, its build is not over, and no image serves
-  # the target (`held/1`, a subquery on the run as `:run`): a claim of any pool takes no
-  # held run, and `claim_image/3` answers `:held` for one a build started for after the
+  # the target (`held/2`, a subquery on the run as `:run`): a claim of any pool takes no
+  # held run, and `claim_image/4` answers `:held` for one a build started for after the
   # claim's read, so the claim leaves it waiting. A waiting run of the other architecture
   # is not held on that build. A run whose target no collection names, or of a
   # workspace whose domain builds no environment images, is never held and starts in the
   # pool's default image. With no live building run, a waiting run is not held: the next
   # claim gives it the build. So a key change while runs wait is built by the next run of
   # each architecture that a claim takes, and so is an image that serves no run once a
-  # build is over: one a Rebuild during the build left stale, one the registry lost
-  # (`forget_image/3`), or none, for a run that started its session with no report.
+  # build is over: one the registry lost (`forget_image/3`), or none, for a run that
+  # started its session with no report.
   # The instance's pool (`workspace_id` nil) does the same for the runs of every
   # workspace it serves, and reads and fills the same records as the workspace's pools.
   #
-  # `claim_image/3` answers `{:ok, image}` for the image `image_for/3` reads in the work
+  # `claim_image/4` answers `{:ok, image}` for the image `image_for/3` reads in the work
   # item's workspace, and `{:ok, nil}` for the pool's default where nothing holds the
   # run. `Apiary.Dispatches.Handover` writes the image on the registered run
   # (`configured_image`), which its attach gives the run (`Apiary.Runs.Attach`).
@@ -101,7 +104,7 @@ defmodule Apiary.Environments do
   # calls `hold_build(workspace_id, collection_id, arch, work_item_id)`, with
   # `workspace_id` the run's workspace and `arch` its `environment_arch`: the connections
   # of the live collections of the target that name an `environment_ref` `FOR SHARE`, by
-  # id, then those collections `FOR SHARE`, by id, as a Rebuild holds them; then the
+  # id, then those collections `FOR SHARE`, by id (`hold_named/1`); then the
   # run's work item and the work items in Explore of the workspace with that target and a
   # waiting run, read without a lock, `FOR UPDATE`, by id, in one statement; then the
   # record `FOR UPDATE` (`lock_record/3`), before the run of the queue. The end of the
@@ -129,7 +132,8 @@ defmodule Apiary.Environments do
   # failure (`failed`, or `timed_out`), a second loss, or a loss while no live pool serves
   # the workspace on that architecture clears `lost_ref`; then, unless a record of the
   # target's collections for that architecture keeps an image of the target from its
-  # collection's `environment_ref`, not stale, the waiting runs of those work items on that
+  # collection's `environment_ref`, built under the run's prebuild image where
+  # it has one, the waiting runs of those work items on that
   # architecture, held for the target, end `build_failed` with the outcome `error`
   # (`Apiary.Dispatches.end_held/5`). A waiting run of the other architecture is left as it
   # is. A run that comes to wait later gives the next claim of a pool of its architecture a
@@ -140,14 +144,14 @@ defmodule Apiary.Environments do
   # `image_for(arch, workspace_id, target)` is the image a run on the CPU architecture
   # `arch` in the workspace `workspace_id` for `target` starts in, whichever pool claimed
   # it: of the live collections assigned to the workspace with that target and an
-  # `environment_ref`, and of their records for `arch`, not stale, built for that
+  # `environment_ref`, and of their records for `arch`, built for that
   # target (`built_target_system`, `built_target_path`) whose `built_ref` is the
-  # collection's `environment_ref`, the one built last (`built_at`) gives its `image`; nil
-  # when there is none, and nil when that image is not under the organisation's place in
+  # collection's `environment_ref`, under any prebuild image, the one built last
+  # (`built_at`) gives its `image`; nil when there is none, and nil when that image is not under the organisation's place in
   # the registry, `<QORY_REGISTRY>/<instance>/<organisation>/` (`Apiary.Registry.Names`):
   # a build's image is checked against the place its run was sent
   # (`Apiary.Dispatches.Built`), and an image stored before that check may be elsewhere.
-  # Such an image still counts as built for `held/1`, so a claim gives its run the pool's
+  # Such an image still counts as built for `held/2`, so a claim gives its run the pool's
   # default.
   #
   # ## A build recorded: `record_build/4`
@@ -157,13 +161,12 @@ defmodule Apiary.Environments do
   # which the caller locked first (`lock_record/3`): `image`, `size`, `commit`,
   # `reported_ref`, the `environment_ref` the job reported, kept as it is,
   # `environment_image`, the environment image the build reported, or none, `built_ref`,
-  # the `environment_ref` the claim gave the run, `built_at`, `now`, the built target
+  # the `environment_ref` the claim gave the run, `prebuild_image`, the run's
+  # `environment_prebuild_image`, `built_at`, `now`, the built target
   # (`built_target_system`, `built_target_path`), the registered run's target, and
   # `built_queued_at`, when the run took the `environment_ref` it built
-  # (`environment_ref_at`). The last failure and `lost_ref` are cleared, and so is
-  # `stale_at`, unless it is later than the run's `environment_ref_at`: a Rebuild pressed
-  # while the run built asked for a build after it, so the record stays stale, its image
-  # serves no run, and the next run builds again. A record that is missing is made with
+  # (`environment_ref_at`). The last failure and `lost_ref` are cleared. A record that is
+  # missing is made with
   # the build. The image serves a run only through `built_ref`: the reported ref is
   # stored as the job reports it, with no check. The runs held on the build then wait for
   # no build, and the next claims give them the image.
@@ -201,12 +204,12 @@ defmodule Apiary.Environments do
   # `hold_missing(workspace_id, target, image)`: the collections of the records of the
   # run's workspace, of any architecture, whose image is that image, built for the run's
   # target, read without a lock, held `FOR SHARE`, by id, after their connections,
-  # `FOR SHARE`, by id, as a Rebuild holds them. It then locks its work item
+  # `FOR SHARE`, by id, as `hold_named/1` holds them. It then locks its work item
   # `FOR UPDATE`, then calls `lock_missing(workspace_id, target, image)`: those records
   # `FOR UPDATE`, by collection, architecture and workspace, before the run of the
   # queue. `forget_image(records, collections, now)` then clears the build of each
-  # record, `image`, `size`, `commit`, `built_at`, `reported_ref`, `built_ref`, the built
-  # target and `built_queued_at`, so `image_for/3` gives that image to no run; the last
+  # record, `image`, `size`, `commit`, `built_at`, `reported_ref`, `built_ref`,
+  # `prebuild_image`, the built target and `built_queued_at`, so `image_for/3` gives that image to no run; the last
   # failure is left as it is. The run that made the image does not store it again: a
   # projection stores a run's build only in the pass that folds its report of the lowest
   # sequence, and a rebuild of the run's projection stores none
@@ -229,27 +232,6 @@ defmodule Apiary.Environments do
   # `Apiary.Dispatches.Slots`, so it waits on no path: a record another transaction
   # holds keeps the image until a build sent it from there ends the same way.
   #
-  # ## A member's Rebuild: `rebuild/2`
-  #
-  # `rebuild(scope, target)` is the Rebuild of a target's page
-  # (`target.rebuild_environment`, asked of the target's workspace): for each live
-  # collection assigned to the target's workspace with the target's system and path and an
-  # `environment_ref`, it marks each record of the collection, of every architecture,
-  # stale (`stale_at`), with an image or not, where it is not stale yet or a run that
-  # builds it for that architecture took its ref since it was marked, and clears its
-  # `lost_ref`, so a loss after it is a first loss. A stale image serves no run, so the
-  # next run of the target on each architecture builds it again, changed or not; a build
-  # running while the Rebuild is pressed stores its image stale (`record_build/4`), so
-  # the run after it builds again. Before the records, it locks the connections of the
-  # collections `FOR SHARE`, by id, then the collections `FOR SHARE`, by id, in the order
-  # a Backlog switch holds them (`Apiary.Adapters.Collections`); then their records
-  # `FOR UPDATE`, by collection and then architecture, in one statement: the order of
-  # `Apiary.Dispatches.Slots`. One audit entry about the target, with how many records it
-  # marked, and none when it marked none. It answers `{:ok, count}`, `Apiary.Access`'s
-  # refusal, or `{:error, :not_found}` for a target that names no environment in its
-  # workspace, whose workspace no live node pool serves, neither one of its pools nor the
-  # instance's pool, or whose workspace's domain builds no environment images.
-  #
   # ## What a target's page says: `section/2`
   #
   # `section(scope, target)` is the environment of a target of the scope's workspace, to a
@@ -269,21 +251,21 @@ defmodule Apiary.Environments do
   # target has no architecture. A record of another architecture has no line. Where the
   # target names an environment, a line gives the image a run of the target on that
   # architecture is given (`image_for/3`): the newest record of those collections for the
-  # architecture, not stale, built for the target whose `built_ref` is its collection's
-  # `environment_ref`, with its image, `built_at` and `commit`, and `serves` `:image`; where
+  # architecture built for the target whose `built_ref` is its collection's
+  # `environment_ref`, under any prebuild image, with its image, `built_at` and `commit`, and `serves` `:image`; where
   # that record's image is outside the organisation's place in the registry (`own?/2`),
   # `serves` `:default`, with no image, as the run starts in the pool's default; where there
   # is none, `serves` is `:held`, as the target's next run builds the image and the others
-  # wait for it (`held/1`), with no image, whatever older image a record keeps. Where the
+  # wait for it (`held/2`), with no image, whatever older image a record keeps. Where the
   # target names none, `serves` is `:retired` where a record of the architecture keeps an
   # image, else `:default`. `failure` is the cause of the last failure those records keep,
   # where it failed after the newest build any of them keeps, nil for none; `running` is
   # whether a run of those collections builds for the architecture, claimed or handed over,
   # its build not over.
 
-  import Ecto.Query, only: [dynamic: 2, from: 2, update: 3]
+  import Ecto.Query, only: [dynamic: 2, from: 2]
 
-  alias Apiary.{Access, Audit, Dispatches, InstanceConfig, MachineTypes, Registry, Repo}
+  alias Apiary.{Access, Dispatches, InstanceConfig, MachineTypes, Registry, Repo}
 
   alias Apiary.Accounts.Scope
   alias Apiary.Adapters.{Collection, Connection}
@@ -452,7 +434,7 @@ defmodule Apiary.Environments do
           end_held(
             record.workspace_id,
             collection,
-            dispatch_run.environment_arch,
+            {dispatch_run.environment_arch, dispatch_run.environment_prebuild_image},
             work_item_ids,
             now
           )
@@ -465,16 +447,24 @@ defmodule Apiary.Environments do
 
   # The waiting runs of the CPU architecture `arch` held for the target of `collection`
   # end `build_failed`, unless a record of the target's collections for `arch` has an
-  # image for the target from its collection's `environment_ref`, which a claim of any
-  # pool of `arch` gives them.
-  defp end_held(workspace_id, %Collection{} = collection, arch, work_item_ids, now) do
+  # image for the target from its collection's `environment_ref` and the building run's
+  # prebuild image `prebuild_image` (`prebuild_is/1`), which a claim of any pool of
+  # `arch` gives them.
+  defp end_held(
+         workspace_id,
+         %Collection{} = collection,
+         {arch, prebuild_image},
+         work_item_ids,
+         now
+       ) do
     target = %{system: collection.target_system, path: collection.target_path}
 
     served? =
       Repo.exists?(
         from [r, c] in served(workspace_id, target.system, target.path),
           where: ^arch_is(arch),
-          where: r.built_ref == c.environment_ref
+          where: r.built_ref == c.environment_ref,
+          where: ^prebuild_is(prebuild_image)
       )
 
     if served?,
@@ -503,7 +493,7 @@ defmodule Apiary.Environments do
   # make_record/2 inserts the environment record of `collection` for the CPU architecture
   # `arch`, in the workspace the claim read the collection in, the run's, where there is
   # none, inside the caller's transaction: a claim makes it when it
-  # gives a run the build (`Apiary.Dispatches.claim/4`), so the run's end can record its
+  # gives a run the build (`Apiary.Dispatches.claim/5`), so the run's end can record its
   # failure there (`record_end_failure/3`). Where there is one, it waits for any
   # transaction that holds it and then locks it, whether it changes it or not; where its
   # `lost_ref` is not the collection's `environment_ref`, the key changed since that
@@ -574,17 +564,19 @@ defmodule Apiary.Environments do
           String.t() | nil
   def image_for(arch, workspace_id, %{system: system, path: path} = target)
       when is_arch(arch) and is_binary(workspace_id) and is_binary(system) and is_binary(path) do
-    image = stored_image(arch, workspace_id, target)
+    image = stored_image(arch, workspace_id, target, nil)
     if own?(image, workspace_id), do: image
   end
 
-  # The image the newest build of `target` for `arch` stored, whatever its place: what
-  # holds a run (`held/1`) reads too.
-  defp stored_image(arch, workspace_id, %{system: system, path: path}) do
+  # The image the newest build of `target` for `arch` stored, whatever its place, under
+  # the claim's prebuild image `prebuild_image` (`prebuild_is/1`): what holds a run
+  # (`held/2`) reads too.
+  defp stored_image(arch, workspace_id, %{system: system, path: path}, prebuild_image) do
     Repo.one(
       from [r, c] in served(workspace_id, system, path),
         where: ^arch_is(arch),
         where: r.built_ref == c.environment_ref,
+        where: ^prebuild_is(prebuild_image),
         order_by: [desc: r.built_at, desc: r.id],
         limit: 1,
         select: r.image
@@ -628,7 +620,7 @@ defmodule Apiary.Environments do
     from r in Record,
       join: c in Collection,
       on: c.id == r.source_collection_id,
-      where: not is_nil(r.image) and is_nil(r.stale_at),
+      where: not is_nil(r.image),
       where: r.built_target_system == ^system and r.built_target_path == ^path,
       where: r.workspace_id == ^workspace_id,
       where: c.workspace_id == ^workspace_id and is_nil(c.ended_at),
@@ -636,16 +628,16 @@ defmodule Apiary.Environments do
       where: c.target_system == ^system and c.target_path == ^path
   end
 
-  # claim_image/3 is the image a claim gives a run of `work_item`, whose target columns
+  # claim_image/4 is the image a claim gives a run of `work_item`, whose target columns
   # the claim sets to the target the run runs in, on the CPU architecture `arch` (the
-  # moduledoc): `{:ok, image}` for the image `image_for/3` reads for its
-  # target, `{:ok, nil}` for a run that starts in the pool's default, `:held` for a run
-  # held on a run that builds its target's image for `arch` (`held/1`), and
+  # moduledoc): `{:ok, image}` for the image built for its target under the claim's
+  # prebuild image `prebuild_image` (`stored_image/4`), `{:ok, nil}` for a run that starts in the pool's default, `:held` for a run
+  # held on a run that builds its target's image for `arch` (`held/2`), and
   # `{:build, collection}` for a run that builds it, the first one a claim of any pool of
   # `arch` takes while no image and no building run serve its target: the collection
   # whose `environment_ref` it builds, the first by id of the target's named collections.
   # A stored image outside the organisation's place in the registry (`own?/2`) holds no
-  # run, as `held/1` reads it, and is not given: the run starts in the pool's default.
+  # run, as `held/2` reads it, and is not given: the run starts in the pool's default.
   #
   # Before it answers `{:build, collection}`, inside the claim's transaction, it takes the
   # build lock of the workspace, the target and `arch` (`build_lock/3`), which waits on
@@ -661,24 +653,25 @@ defmodule Apiary.Environments do
   # claim that holds the record of another build, a run that would build is `:skip` before
   # the build lock is taken, so the claim takes no lock of that build.
   @doc false
-  @spec claim_image(String.t() | nil, WorkItem.t(), boolean) ::
+  @spec claim_image(String.t() | nil, WorkItem.t(), boolean, String.t() | nil) ::
           {:ok, String.t() | nil} | :held | :skip | {:build, Collection.t()}
-  def claim_image(arch, work_item, may_build \\ true)
+  def claim_image(arch, work_item, may_build \\ true, prebuild_image \\ nil)
 
   def claim_image(
         arch,
         %WorkItem{workspace_id: workspace_id, target_system: system, target_path: path},
-        may_build
+        may_build,
+        prebuild_image
       )
       when is_arch(arch) and is_binary(workspace_id) and is_binary(system) and is_binary(path) and
-             is_boolean(may_build) do
+             is_boolean(may_build) and (is_binary(prebuild_image) or is_nil(prebuild_image)) do
     target = %{system: system, path: path}
 
     cond do
       not prebuilt?(workspace_id) ->
         {:ok, nil}
 
-      image = stored_image(arch, workspace_id, target) ->
+      image = stored_image(arch, workspace_id, target, prebuild_image) ->
         {:ok, own_image(image, workspace_id)}
 
       true ->
@@ -700,8 +693,9 @@ defmodule Apiary.Environments do
     end
   end
 
-  def claim_image(arch, %WorkItem{}, may_build) when is_arch(arch) and is_boolean(may_build),
-    do: {:ok, nil}
+  def claim_image(arch, %WorkItem{}, may_build, _prebuild_image)
+      when is_arch(arch) and is_boolean(may_build),
+      do: {:ok, nil}
 
   # Takes the transaction-level advisory lock on the build of `target` for `arch` in the
   # workspace `workspace_id`, `hashtextextended(build_lock(...), 0)`, without waiting:
@@ -880,6 +874,7 @@ defmodule Apiary.Environments do
           built_at: nil,
           reported_ref: nil,
           built_ref: nil,
+          prebuild_image: nil,
           built_target_system: nil,
           built_target_path: nil,
           built_queued_at: nil,
@@ -968,6 +963,7 @@ defmodule Apiary.Environments do
       reported_ref: reported_ref,
       environment_image: Map.get(build, :environment_image),
       built_ref: run.environment_ref,
+      prebuild_image: run.environment_prebuild_image,
       built_target_system: system,
       built_target_path: path,
       built_queued_at: run.environment_ref_at,
@@ -977,24 +973,6 @@ defmodule Apiary.Environments do
       lost_ref: nil,
       updated_at: now
     ]
-
-    # A Rebuild pressed after the run took its ref asked for a build after this one: the
-    # record stays stale.
-    ref_at = run.environment_ref_at
-
-    on_conflict =
-      from(r in Record, update: [set: ^built])
-      |> update([r],
-        set: [
-          stale_at:
-            fragment(
-              "CASE WHEN ? > ? THEN ? END",
-              r.stale_at,
-              type(^ref_at, :utc_datetime_usec),
-              r.stale_at
-            )
-        ]
-      )
 
     row =
       Map.new(built)
@@ -1009,7 +987,7 @@ defmodule Apiary.Environments do
 
     {1, _rows} =
       Repo.insert_all(Record, [row],
-        on_conflict: on_conflict,
+        on_conflict: [set: built],
         conflict_target: [:source_collection_id, :arch, :workspace_id]
       )
 
@@ -1046,68 +1024,6 @@ defmodule Apiary.Environments do
     count
   end
 
-  ## A member's Rebuild
-
-  # rebuild/2 marks stale the records of `target`'s named collections, of every CPU
-  # architecture, so the next run of the target on each architecture builds the image
-  # again (the moduledoc): how many it marked. It locks the records of the target's
-  # collections after the collections, in the lock order of `Apiary.Dispatches.Slots`.
-  # A workspace no live node pool serves, neither one of its pools nor the instance's
-  # pool, marks none: `{:error, :not_found}`.
-  @doc false
-  @spec rebuild(Scope.t(), Target.t()) :: {:ok, non_neg_integer} | {:error, Access.reason()}
-  def rebuild(%Scope{} = scope, %Target{} = target) do
-    Repo.transact(fn ->
-      with :ok <- Access.authorize(scope, :"target.rebuild_environment", target),
-           true <- prebuilt?(target.workspace_id) || [],
-           [_ | _] = collections <- hold_named(target),
-           :ok <- lock_records(target.workspace_id, collections),
-           true <- pool_serves?(target.workspace_id) || [] do
-        now = DateTime.utc_now()
-        count = mark_stale(target.workspace_id, collections, now)
-        :ok = audit_rebuild(scope, target, count)
-        {:ok, count}
-      else
-        [] -> {:error, :not_found}
-        {:error, _reason} = refused -> refused
-      end
-    end)
-  end
-
-  # Marks stale, at `now`, the records of `collections`, of every architecture, with an
-  # image or not, that are not stale yet, or whose run that builds took its ref after
-  # they were marked, so that build stores an image that serves no run
-  # (`record_build/4`); and clears their `lost_ref`, so the next loss is a first one: how
-  # many.
-  defp mark_stale(workspace_id, collections, now) do
-    {count, _rows} =
-      Repo.update_all(
-        from(r in Record,
-          as: :record,
-          where: r.workspace_id == ^workspace_id,
-          where: r.source_collection_id in ^Enum.map(collections, & &1.id),
-          where:
-            is_nil(r.stale_at) or
-              exists(
-                from d in DispatchRun,
-                  where: d.workspace_id == parent_as(:record).workspace_id,
-                  where: d.source_collection_id == parent_as(:record).source_collection_id,
-                  where:
-                    fragment(
-                      "? IS NOT DISTINCT FROM ?",
-                      d.environment_arch,
-                      parent_as(:record).arch
-                    ),
-                  where: d.state in [:claimed, :handed_over],
-                  where: d.environment_ref_at >= parent_as(:record).stale_at
-              )
-        ),
-        set: [stale_at: now, lost_ref: nil, updated_at: now]
-      )
-
-    count
-  end
-
   # The live collections assigned to the workspace of `target` with its system and path,
   # by id.
   defp target_collections(%Target{} = target) do
@@ -1125,7 +1041,7 @@ defmodule Apiary.Environments do
   # The named collections of `target`, held `FOR SHARE`, by id, after their connections,
   # `FOR SHARE`, by id, as a Backlog switch holds them (`Apiary.Adapters.Collections`): a
   # listing's part holds its connection `FOR UPDATE` before its collections, by ref, so
-  # the Rebuild waits for the part at the connection, before it holds any collection. A
+  # the hold waits for the part at the connection, before it holds any collection. A
   # collection of a connection the first read did not find is left out, as its
   # connection is not held.
   defp hold_named(%Target{organisation_id: organisation_id} = target) do
@@ -1149,19 +1065,6 @@ defmodule Apiary.Environments do
         order_by: c.id,
         lock: "FOR SHARE"
     )
-  end
-
-  # The one entry of a Rebuild that marked `count` records stale, about the target; none
-  # when it marked none.
-  defp audit_rebuild(_scope, _target, 0), do: :ok
-
-  defp audit_rebuild(scope, target, count) do
-    {:ok, _entry} =
-      Audit.record(Repo, scope, :"target.rebuild_environment", target, %{
-        details: %{count: count}
-      })
-
-    :ok
   end
 
   ## What a target's page says
@@ -1359,21 +1262,23 @@ defmodule Apiary.Environments do
   @spec holds?(Ecto.UUID.t()) :: boolean
   def holds?(workspace_id) when is_binary(workspace_id), do: prebuilt?(workspace_id)
 
-  # held/1 is the query of the work item of a run of the queue bound `:run`, for
+  # held/2 is the query of the work item of a run of the queue bound `:run`, for
   # `exists/1`, when the run is held for its CPU architecture: its machine spec's `arch`,
   # else `default_arch`, the default machine type's, nil for none
   # (`Apiary.Dispatches.DispatchRun.arch/2`). The run's workspace has a domain that
   # builds environment images, the run's target has a live collection assigned to
   # the run's workspace with an `environment_ref`, no such collection has a record for
-  # that architecture whose image was built for the target from that `environment_ref`,
+  # that architecture whose image was built for the target from that `environment_ref`
+  # under the claim's prebuild image `prebuild_image` (`prebuild_is/1`; any for nil),
   # and a run claimed or handed over whose build is not over builds that
   # `environment_ref` of such a collection for that architecture (`live_builds/3`): held
   # on a building run (the moduledoc). It reads the run's workspace and machine spec, so
   # one query serves every pool, and the instance's pool, whose runs are in many
   # workspaces.
   @doc false
-  @spec held(String.t() | nil) :: Ecto.Query.t()
-  def held(default_arch) when is_arch(default_arch) do
+  @spec held(String.t() | nil, String.t() | nil) :: Ecto.Query.t()
+  def held(default_arch, prebuild_image \\ nil)
+      when is_arch(default_arch) and (is_binary(prebuild_image) or is_nil(prebuild_image)) do
     from w in WorkItem,
       as: :work_item,
       join: s in Workspace,
@@ -1387,16 +1292,7 @@ defmodule Apiary.Environments do
           not is_nil(c.environment_ref) and c.target_system == t.system and
           c.target_path == t.path,
       left_join: e in Record,
-      on:
-        e.workspace_id == s.id and e.source_collection_id == c.id and
-          fragment(
-            "? IS NOT DISTINCT FROM coalesce(?->>'arch', ?)",
-            e.arch,
-            parent_as(:run).machine_spec,
-            type(^default_arch, :string)
-          ) and not is_nil(e.image) and
-          is_nil(e.stale_at) and e.built_ref == c.environment_ref and
-          e.built_target_system == t.system and e.built_target_path == t.path,
+      on: ^served_record(default_arch, prebuild_image),
       left_join: b in DispatchRun,
       on:
         b.workspace_id == s.id and b.source_collection_id == c.id and
@@ -1413,6 +1309,30 @@ defmodule Apiary.Environments do
       group_by: w.id,
       having: count(e.id) == 0 and count(b.id) > 0,
       select: w.id
+  end
+
+  # The join condition of `held/2` on a record bound fifth that serves the run bound
+  # `:run`: of its collection, its architecture and target, with an image from the
+  # collection's `environment_ref`, under the claim's prebuild image
+  # `prebuild_image` where it has one (`prebuild_is/1`). Without one, the SQL has no
+  # condition on it, so the plan of a claim without one is unchanged.
+  defp served_record(default_arch, prebuild_image) do
+    served =
+      dynamic(
+        [_w, s, t, c, e],
+        e.workspace_id == s.id and e.source_collection_id == c.id and
+          fragment(
+            "? IS NOT DISTINCT FROM coalesce(?->>'arch', ?)",
+            e.arch,
+            parent_as(:run).machine_spec,
+            type(^default_arch, :string)
+          ) and not is_nil(e.image) and e.built_ref == c.environment_ref and
+          e.built_target_system == t.system and e.built_target_path == t.path
+      )
+
+    if prebuild_image,
+      do: dynamic([_w, _s, _t, _c, e], ^served and e.prebuild_image == ^prebuild_image),
+      else: served
   end
 
   # The runs of the workspace `workspace_id` claimed or handed over whose build is not
@@ -1451,6 +1371,12 @@ defmodule Apiary.Environments do
   end
 
   ## Helpers
+
+  # The condition that the record bound first was built under the claim's prebuild image
+  # `prebuild_image`: equal to it, for a claim with one; any, for a claim without one, or
+  # a read with no claim. `served_record/2` writes it for `held/2`.
+  defp prebuild_is(nil), do: dynamic([], true)
+  defp prebuild_is(image), do: dynamic([r], r.prebuild_image == ^image)
 
   # The condition that the record of the first binding is for the CPU architecture
   # `arch`, nil one value, as `environments_source_collection_id_arch_workspace_id_index`
@@ -1509,25 +1435,6 @@ defmodule Apiary.Environments do
       [] -> pools
       workspace_pools -> workspace_pools
     end
-  end
-
-  # Locks the records of the workspace `workspace_id` of `collections`, of every
-  # architecture, `FOR UPDATE`, by collection and then architecture, in one statement,
-  # before any of them is written (the moduledoc).
-  defp lock_records(workspace_id, collections) do
-    ids = Enum.map(collections, & &1.id)
-
-    _locked =
-      Repo.all(
-        from r in Record,
-          where: r.workspace_id == ^workspace_id,
-          where: r.source_collection_id in ^ids,
-          order_by: [r.source_collection_id, r.arch],
-          lock: "FOR UPDATE",
-          select: r.id
-      )
-
-    :ok
   end
 
   defp in_transaction!(what) do

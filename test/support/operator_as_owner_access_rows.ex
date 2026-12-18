@@ -255,7 +255,6 @@ defmodule ApiaryPro.OperatorAsOwnerAccessRows do
       {:"gate.approve", yes: @in_operated},
       {:"artifact.write", yes: []},
       {:"target.set_further_repositories", yes: @own_admins},
-      {:"target.rebuild_environment", yes: @in_operated},
       # The harness documents saved in Main: the organisation's owners and admins save
       # them, and a level in the operator counts for nothing there.
       {:"harness.save", yes: @own_admins}

@@ -1210,8 +1210,7 @@ defmodule Apiary.Runs.PreparationTest do
                {what <> " Contact support with run ##{run.number}.", ["commit"]}
     end
 
-    test "a run whose documents have no destination: Rebuild, or ask an admin, by reader",
-         ctx do
+    test "a run whose documents have no destination: the cause, and nothing to do", ctx do
       %{scope: member} = member_fixture(ctx.scope)
 
       {1, _rows} =
@@ -1225,36 +1224,13 @@ defmodule Apiary.Runs.PreparationTest do
           prebuild_events(image: sent_image(ctx.run))
         )
 
-      {1, _rows} =
-        Repo.update_all(from(r in Run, where: r.id == ^run.id),
-          set: [target_path: "northwind/storefront"]
-        )
-
-      run = Repo.get!(Run, run.id)
-
       what =
         "The image was not saved: this run has no registry address to check the image against."
 
       preparation = Preparation.read(member, run)
-
-      assert %{refused: :no_destination, fix: {:rebuild, "northwind/storefront"}} =
-               preparation.built
-
+      assert %{refused: :no_destination, fix: nil} = preparation.built
       assert ApiaryWeb.PreparationComponents.built_line(preparation) == what
-
-      assert outputs_cause(run_list(preparation, "completed", @gone)) ==
-               {what <> " Rebuild northwind/storefront to build the image again.", []}
-
-      # A reader who may not rebuild the target's environment asks an admin of the
-      # workspace.
-      :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.NoEnvironmentRebuild)
-      workspace = ctx.scope.workspace.name
-      preparation = Preparation.read(member, run)
-
-      assert %{fix: {:ask_rebuild, ^workspace, "northwind/storefront"}} = preparation.built
-
-      assert outputs_cause(run_list(preparation, "completed", @gone)) ==
-               {what <> " Ask an admin of #{workspace} to rebuild northwind/storefront.", []}
+      assert outputs_cause(run_list(preparation, "completed", @gone)) == {what, []}
     end
 
     test "a build whose image never arrived fails Save the outputs, with where to read why",

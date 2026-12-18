@@ -43,11 +43,19 @@ defmodule Apiary.DispatchedRunsFixtures do
     :ok
   end
 
-  @doc "`Apiary.Dispatches.claim/3` once the pending walks resolved (`walks_resolved!/0`)."
+  @doc """
+  `Apiary.Dispatches.claim/5` once the pending walks resolved (`walks_resolved!/0`),
+  with no offers and the prebuild image `prebuild_image/0`, as a pool that can build
+  claims.
+  """
   def walked_claim(%AccessKey{} = key, %DateTime{} = now, body \\ "") do
     :ok = walks_resolved!()
-    Dispatches.claim(key, now, body)
+    Dispatches.claim(key, now, body, nil, prebuild_image())
   end
+
+  @doc "The prebuild image the test pools' claims send (`walked_claim/3`)."
+  def prebuild_image,
+    do: "registry.example.com/prebuild/base@sha256:" <> String.duplicate("0", 64)
 
   @doc """
   A run of a fresh work item of the scope's workspace, queued, claimed under the pool's

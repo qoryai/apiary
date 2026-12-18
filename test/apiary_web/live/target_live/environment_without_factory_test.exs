@@ -1,18 +1,14 @@
 defmodule ApiaryWeb.TargetLive.EnvironmentWithoutFactoryTest do
-  # An instance without the feature a target's environment belongs to: the target's page
-  # has no Environment card and no Rebuild, and a Rebuild, an owner's included, of a target
-  # whose collection names an environment, is not found and marks no image stale. Not
-  # async: the features are the whole node's.
+  # An instance without the feature a target's environment belongs to: the page of a
+  # target whose collection names an environment has no Environment card. Not async: the
+  # features are the whole node's.
   use ApiaryWeb.ConnCase, async: false
 
-  import Ecto.Query
   import Phoenix.LiveViewTest
   import Apiary.NodesFixtures
   import Apiary.RunListFixtures
 
-  alias Apiary.{Environments, Repo, Targets}
-  alias Apiary.Dispatches.DispatchRun
-  alias Apiary.Environments.Record
+  alias Apiary.Targets
 
   @moduletag with_features: [:observability, :security]
 
@@ -44,42 +40,11 @@ defmodule ApiaryWeb.TargetLive.EnvironmentWithoutFactoryTest do
     }
   end
 
-  # A record of the collection for amd64, the seeded machine types' architecture, that
-  # keeps an image built for the target.
-  defp built!(scope, collection) do
-    Repo.insert!(%Record{
-      organisation_id: scope.organisation.id,
-      workspace_id: scope.workspace.id,
-      arch: "amd64",
-      source_collection_id: collection.id,
-      image: "registry.example.com:5000/acme/shop-env@sha256:" <> String.duplicate("7e0a", 16),
-      size: 734_003_200,
-      commit: "9c1e4a7b2d5f8e0a3c6b9d2f5a8c1e4b7d0a3f6c",
-      built_at: DateTime.utc_now(),
-      reported_ref: "env-1",
-      built_ref: "env-1",
-      built_target_system: "code.example.com",
-      built_target_path: "acme/shop"
-    })
-  end
-
-  test "the target's page has no card and no Rebuild", %{conn: conn, scope: scope, shop: shop} do
+  test "the target's page has no card", %{conn: conn, scope: scope, shop: shop} do
     {:ok, view, _html} = live(conn, workspace_path(scope, "/targets/#{shop.public_id}"))
     render_async(view, 2_000)
 
     assert has_element?(view, "#target-overview")
     refute has_element?(view, "#target-environment")
-    refute has_element?(view, "#target-environment-rebuild")
-  end
-
-  test "an owner's Rebuild is not found, marks no image stale and queues nothing", ctx do
-    %{scope: scope, shop: shop, collection: collection} = ctx
-    record = built!(scope, collection)
-
-    assert Environments.rebuild(scope, shop) == {:error, :not_found}
-    assert Environments.section(scope, shop) == nil
-    assert %Record{stale_at: nil} = Repo.reload!(record)
-
-    refute Repo.exists?(from r in DispatchRun, where: r.workspace_id == ^scope.workspace.id)
   end
 end

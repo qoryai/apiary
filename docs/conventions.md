@@ -75,7 +75,7 @@ when it adds a feature. `Apiary.DataCase` and `ApiaryWeb.ConnCase` accept a list
 with a feature off, ExUnit logs an ArgumentError, leaves every test of the module out of the
 result, and `mix test` exits 0. A row of `ApiaryWeb.RefusalsCase` takes
 `needs:` in the same way. The core's suite checks `Apiary.TestSetup.unhooked/0` for such modules,
-in a test tagged `:every_test_file`: `mix test --partitions` loads one part's test files, so CI
+in a test tagged `:every_test_file`: each part of CI's suite loads only its test files, so CI
 runs that test only in a run that loads every test file.
 
 CI runs every test once, with every feature on, except the test tagged `:every_test_file`, and

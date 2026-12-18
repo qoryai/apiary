@@ -867,12 +867,6 @@ defmodule Apiary.Access do
     Action.new(:"dispatch.machine_end", "report the removal of a claimed run's machine",
       feature: :factory,
       roles: [:pool_key]
-    ),
-    # A member asks for a build of a target's environment: it marks the target's image of
-    # every CPU architecture stale (`Apiary.Environments.rebuild/2`).
-    Action.new(:"target.rebuild_environment", "rebuild the environment of a target",
-      feature: :factory,
-      roles: @members
     )
   ]
 

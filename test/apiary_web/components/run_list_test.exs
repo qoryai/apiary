@@ -1639,17 +1639,6 @@ defmodule ApiaryWeb.RunListTest do
       end
     end
 
-    test "a run with no destination: Rebuild, or ask an admin of the workspace" do
-      what =
-        "The image was not saved: this run has no registry address to check the image against."
-
-      assert line(:no_destination, {:rebuild, "northwind/storefront"}) ==
-               {what <> " Rebuild northwind/storefront to build the image again.", []}
-
-      assert line(:no_destination, {:ask_rebuild, "Main", "northwind/storefront"}) ==
-               {what <> " Ask an admin of Main to rebuild northwind/storefront.", []}
-    end
-
     test "How it ended has the first sentence alone, in plain text" do
       built = %{refused: {:image_place, @dest <> "-x", @dest}, fix: nil, at: nil, image: nil}
 

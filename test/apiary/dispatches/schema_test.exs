@@ -1265,6 +1265,7 @@ defmodule Apiary.Dispatches.SchemaTest do
 
   defp down! do
     assert :ok = Ecto.Migrator.down(Repo, @comment_run_version, @comment_run, @options)
+    assert :ok = Apiary.EnvironmentStaleMark.back!()
     assert :ok = Ecto.Migrator.down(Repo, @build_version, @build, @options)
     assert :ok = Apiary.OneProviderColumns.back!()
     assert :ok = Ecto.Migrator.down(Repo, @records_version, @records, @options)

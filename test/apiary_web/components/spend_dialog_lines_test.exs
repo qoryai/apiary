@@ -58,15 +58,4 @@ defmodule ApiaryWeb.SpendDialogLinesTest do
     assert SpendDialog.process_line("analyze-feedback", names) == "Runs Analyze feedback."
     assert SpendDialog.process_line("fix-failed-checks", names) == "Runs fix-failed-checks."
   end
-
-  # The line of a target's Rebuild (`SpendDialog.build_line/1`): it names the workspace
-  # and no pool, as each machine architecture builds its image.
-  test "Rebuild: in the workspace, the next run on each machine architecture builds the image again" do
-    scope = scope_fixture()
-
-    assert scope.workspace.name == "Main"
-
-    assert SpendDialog.build_line(scope.workspace) ==
-             "In Main, the next run on each machine architecture builds the image again first."
-  end
 end

@@ -38,6 +38,7 @@ defmodule Apiary.Dispatches.BuildInRunMigrationTest do
   end
 
   setup do
+    :ok = Apiary.EnvironmentStaleMark.back!()
     %{scope: scope} = sign_up_fixture()
     pool = pool_fixture(scope)
     %{access_key: key} = enrolled_key_fixture(scope, pool)
