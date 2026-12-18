@@ -334,7 +334,9 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     # include the dead rows of earlier tests, so the plan differed from one CI run to the
     # next, and the test failed in some. The 400 workspaces with no run make the table 14
     # pages, where the scan costs about 3 times the probe. The plans seen read 2,920 and
-    # 2,921 rows, under the bound of 5,015.
+    # 2,921 rows, under the bound of 5,015. The subquery also joins `targets` and
+    # `source_collections` for each run, so each workspace with no run also has a work
+    # item and a target, for the same reason.
     #
     # A Materialize or Memoize node returns the rows of the node under it again from
     # memory, once for each run, and the count leaves those rows out (`rows_read/1`).
@@ -576,8 +578,8 @@ defmodule Apiary.Dispatches.InstancePoolTest do
 
   # The queue of 200 workspaces of the claim's query: a run in each of 199 more
   # workspaces of the organisation of `ctx.a`, with a node pool in every second one, and
-  # 400 workspaces with no run, then the tables analyzed. The counts of runs, workspaces
-  # and harness walks.
+  # 400 workspaces with no run, each with a work item and a target, then the tables
+  # analyzed. The counts of runs, workspaces and harness walks.
   defp queue_of_200!(ctx) do
     organisation = ctx.a.organisation
 
@@ -588,8 +590,22 @@ defmodule Apiary.Dispatches.InstancePoolTest do
       queued!(scope)
     end
 
-    # Workspaces with no run, so a scan of `workspaces` costs more than a probe.
-    for _n <- 1..400, do: workspace_fixture(organisation)
+    # Workspaces with no run, each with a work item and a target, so a scan of
+    # `workspaces`, `source_collections` or `targets` costs more than a probe.
+    adapter_id = Repo.one!(from t in Apiary.Runs.Target, limit: 1, select: t.adapter_id)
+
+    for n <- 1..400 do
+      workspace = workspace_fixture(organisation)
+      work_item_fixture(%{ctx.a | workspace: workspace})
+
+      target_fixture(%{
+        organisation_id: organisation.id,
+        workspace_id: workspace.id,
+        adapter_id: adapter_id,
+        system: "forge.example.com",
+        path: "acme/shop-#{n}"
+      })
+    end
 
     counts = %{
       runs: Repo.aggregate(DispatchRun, :count),
@@ -599,7 +615,7 @@ defmodule Apiary.Dispatches.InstancePoolTest do
 
     Repo.query!(
       "ANALYZE dispatch_runs, workspaces, organisations, nodes, source_collections, " <>
-        "work_items, environments, run_harnesses"
+        "work_items, environments, run_harnesses, targets"
     )
 
     counts
