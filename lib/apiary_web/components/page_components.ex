@@ -346,9 +346,9 @@ defmodule ApiaryWeb.PageComponents do
   @doc """
   not_on_runs/1 is the one plain line a page over a workspace's secrets, variables or
   integrations says, once, near its top. The page gives its words (`inner_block`),
-  saying what a run receives: the Secrets tab and the integration pages, "A run receives
-  only its security policy."; the Variables tab, that a run receives its variables when
-  it starts. No page says that runs receive a secret.
+  saying what a run receives: the Secrets tab, with the `factory` feature, that a run
+  receives these secrets when it starts; the integration pages, "A run receives only its security policy."; the
+  Variables tab, that a run receives its variables when it starts.
   """
   attr :id, :string, default: "not-on-runs"
   attr :class, :any, default: nil

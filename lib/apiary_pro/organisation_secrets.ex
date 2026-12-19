@@ -21,8 +21,9 @@ defmodule ApiaryPro.OrganisationSecrets do
     the feature still has its secrets sealed; where the instance does not have it, no
     organisation's secret is sealed.
 
-  Nothing is inherited and nothing is locked: a workspace's secret with the same name is
-  a different secret.
+  A secret's name is one name across the levels, with the variables' (`Apiary.Secrets`,
+  One name across the levels): a workspace's or a target's secret or variable of the same
+  name overrides the organisation's, unless the organisation locks it.
   """
 
   alias Apiary.{Access, Features}

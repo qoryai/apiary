@@ -1,19 +1,24 @@
 defmodule Apiary.Secrets.PackageSource do
   @moduledoc """
-  A stored secret marked as a package source: where and how a gateway sets the secret's
-  one value on the requests of a run's steps, so that a step can install packages from a
-  private source. One row per marked secret (`secret_package_sources`), deleted with the
-  secret. Changed only through `Apiary.Secrets`.
+  A stored secret's hosts: where and how a run's gateway sets the secret's one value on
+  requests, so that a program in the run uses the value without reading it. The run's
+  sessions get a placeholder of the secret's name in its place (`run_secrets`).
+  One row per secret that has hosts (`secret_package_sources`), deleted with the secret.
+  Changed only through `Apiary.Secrets`.
 
   - `hosts`: 1 to 16 hosts, each a lower-case DNS name whose last label starts with a
     letter, or an address `a.b.c.d`, at most 253 characters. A host is trimmed and written
     in lower case, and a host given twice is kept once.
-  - `paths`: 1 to 32 paths of those hosts, each from `/`, whole or up to a final `*`, with
-    no `?`, `#`, `{`, `}` or space. A path given twice is kept once.
+  - `paths`: none, every path of the hosts, or 1 to 32 paths of those hosts, each from
+    `/`, whole or up to a final `*`, with no `?`, `#`, `{`, `}` or space. A path given
+    twice is kept once.
   - `scheme`: `:bearer`, `:basic` or `:header`, how the value is set.
   - `username`: with `:basic` alone, the user name the value is the password of.
   - `header`: with `:header` alone, the header the value is set in, one a service may set
     a secret in (`Apiary.Kinds.Headers`).
+  - `reads_only`: the gateway also sets the value on the GET and HEAD requests of a run's
+    steps, as a run's checks install packages, and every other method of a step to those
+    hosts is refused. It needs paths: the contract's `steps` needs them on every item.
 
   The row has no value. The rules are those of a host credential's `apply` item in
   Forager's run configuration (`run-configuration.schema.json`), so a run configuration
@@ -26,7 +31,7 @@ defmodule Apiary.Secrets.PackageSource do
   alias Apiary.Kinds.Headers
   alias Apiary.Policy.Grammar
 
-  @typedoc "A stored secret's package source."
+  @typedoc "A stored secret's hosts."
   @type t :: %__MODULE__{}
 
   @hosts_max 16
@@ -46,19 +51,21 @@ defmodule Apiary.Secrets.PackageSource do
     field :scheme, Ecto.Enum, values: [:bearer, :basic, :header]
     field :username, :string
     field :header, :string
+    field :reads_only, :boolean, default: false
 
     timestamps(type: :utc_datetime_usec)
   end
 
   @doc "The fields that say where and how the value is set."
   @spec fields() :: [atom]
-  def fields, do: [:hosts, :paths, :scheme, :username, :header]
+  def fields, do: [:hosts, :paths, :scheme, :username, :header, :reads_only]
 
   @doc """
-  The changeset of a package source's hosts, paths and sign-in. `attrs` has `hosts` and
-  `paths`, each a list of strings, `scheme`, and `username` or `header` as the scheme
-  takes it; a `username` without `:basic` and a `header` without `:header` are dropped.
-  Its errors are on `hosts`, `paths`, `scheme`, `username` and `header`.
+  The changeset of a secret's hosts, paths and how the value is sent. `attrs` has `hosts`
+  and `paths`, each a list of strings, `scheme`, `username` or `header` as the scheme
+  takes it, and `reads_only`; a `username` without `:basic` and a `header` without
+  `:header` are dropped, and no path is every path. Its errors are on `hosts`, `paths`,
+  `scheme`, `username` and `header`; on `paths` for `reads_only` without a path.
   """
   @spec changeset(t, map) :: Ecto.Changeset.t()
   def changeset(%__MODULE__{} = source, attrs) do
@@ -74,18 +81,16 @@ defmodule Apiary.Secrets.PackageSource do
       wrong:
         dgettext_noop(
           "errors",
-          "Write a host name, such as npm.example.com, with no https:// or path."
+          "Write a host name, such as api.example.com, with no https:// or path."
         )
     )
-    |> validate_list(:paths, @paths_max, &path?/1,
-      none: dgettext_noop("errors", "Add at least one path."),
-      wrong: dgettext_noop("errors", "Write each path from /, such as /npm/*.")
-    )
+    |> validate_paths()
     |> validate_sign_in(:username, :basic, &username?/1, username_message())
     |> validate_sign_in(:header, :header, &header?/1, header_message())
     |> check_constraint(:hosts, name: :secret_package_sources_hosts_check)
     |> check_constraint(:paths, name: :secret_package_sources_paths_check)
     |> check_constraint(:scheme, name: :secret_package_sources_scheme_check)
+    |> check_constraint(:paths, name: :secret_package_sources_reads_only_check)
   end
 
   defp username_message, do: dgettext_noop("errors", "Write the user name.")
@@ -107,6 +112,29 @@ defmodule Apiary.Secrets.PackageSource do
   end
 
   defp blank_to_nil(value), do: value
+
+  # Paths are optional, none being every path, and needed for reads only. An empty list is
+  # kept as none.
+  defp validate_paths(changeset) do
+    case get_field(changeset, :paths) do
+      paths when paths in [nil, []] ->
+        changeset = put_change(changeset, :paths, nil)
+
+        if get_field(changeset, :reads_only) == true,
+          do:
+            add_error(
+              changeset,
+              :paths,
+              dgettext_noop("errors", "Reads only needs at least one path.")
+            ),
+          else: changeset
+
+      _paths ->
+        validate_list(changeset, :paths, @paths_max, &path?/1,
+          wrong: dgettext_noop("errors", "Write each path from /, such as /v1/*.")
+        )
+    end
+  end
 
   # A list of 1 to `max` entries that each pass `valid?`.
   defp validate_list(changeset, field, max, valid?, messages) do

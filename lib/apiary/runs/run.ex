@@ -205,6 +205,12 @@ defmodule Apiary.Runs.Run do
     # (`Apiary.Runs.Record`), and it reads as the run's end reason.
     field :escalate_point, :string, virtual: true
 
+    # What that verdict asks a person to add to the run's target's variables
+    # (`Apiary.Stages.escalate_variables/1`), `%{names: names, target: target}`, which
+    # reads as the run's end reason in place of the first point; nil for none. Not
+    # stored: the run page loads it with the run.
+    field :escalate_variables, :map, virtual: true
+
     # Whether the run stopped on a fault in Qory, or as the provider refused every model
     # key it had (`Apiary.Stages.StopCause.paused_condition/0`): stored failed, it reads
     # Stopped. Not stored: a list selects it with the run.

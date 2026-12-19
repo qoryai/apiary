@@ -11,6 +11,12 @@ defmodule Apiary.Runs.Waiting do
   #     (`Apiary.MachineTypes.unserved/2`): `pool` is the name of the first of them, or
   #     `:instance` for the instance's pool, a pool of no organisation and no workspace,
   #     whose admins are the instance's;
+  #   * `{:variables, target, names}`, a run that continues a run whose verdict asked a
+  #     person to add variables to its target waits until its agent receives each
+  #     (`dispatch_runs.waits_for_variables`, `Apiary.Dispatches.release_variables/1`):
+  #     `target` is `%{public_id:, system:, path:}`, for its name and the link to its
+  #     Secrets and variables tab, and `names` those of them the agent does not receive
+  #     yet (`Apiary.Variables.not_for_agent/3`);
   #   * `{:report_wait, until}`, a run that continues a run whose model provider refused
   #     its key (`model_key_switch`) waits until `until` (`dispatch_runs.report_wait_until`)
   #     for that run's report of its keys, while `until` is later than now;
@@ -83,6 +89,8 @@ defmodule Apiary.Runs.Waiting do
           :harness
           | :no_pool
           | {:no_fit, String.t(), String.t() | :instance}
+          | {:variables, %{public_id: String.t(), system: String.t() | nil, path: String.t()},
+             [String.t(), ...]}
           | {:report_wait, DateTime.t()}
           | {:cooldown | :cooldown_or_new_key, String.t() | nil, DateTime.t()}
           | {:refreshing | :restart | :sign_in | :new_key, String.t(),
@@ -118,6 +126,9 @@ defmodule Apiary.Runs.Waiting do
       key = queued.work_item_id && Apiary.MachineTypes.unserved(workspace, queued.work_item_id) ->
         {:no_fit, key, pools |> List.first() |> pool_place()}
 
+      wait = variables_wait(queued, workspace, queued_target(queued)) ->
+        wait
+
       wait = report_wait(queued, now) ->
         wait
 
@@ -145,9 +156,10 @@ defmodule Apiary.Runs.Waiting do
   end
 
   @doc false
-  # starts_all/2 is, for each waiting run of the queue of `ids`, its wait on its model keys
-  # at `now`, for the rows of a list, which read many runs at once: `{:report_wait,
-  # until}` (the moduledoc), else the key reason `reason/2` gives, read once for each
+  # starts_all/2 is, for each waiting run of the queue of `ids`, its wait on variables or on
+  # its model keys at `now`, for the rows of a list, which read many runs at once:
+  # `{:variables, target, names}` and `{:report_wait, until}` (the moduledoc), else the
+  # key reason `reason/2` gives, read once for each
   # organisation and list of model providers among the runs, not once for each run. It
   # reads no time limit, so a sign-in a refresh renews in the background does not count;
   # nor the harness, the pools or the machine type, so the run's page may give another
@@ -161,6 +173,7 @@ defmodule Apiary.Runs.Waiting do
     queued =
       Repo.all(from d in DispatchRun, where: d.id in ^Enum.uniq(ids) and d.state == :waiting)
 
+    {variables, queued} = Enum.split_with(queued, &match?([_ | _], &1.waits_for_variables))
     {waits, rest} = Enum.split_with(queued, &report_wait(&1, now))
     keyed = if ProviderCredential.applies?(), do: rest, else: []
 
@@ -182,7 +195,54 @@ defmodule Apiary.Runs.Waiting do
     waits
     |> Map.new(&{&1.id, report_wait(&1, now)})
     |> Map.merge(Map.new(keys))
+    |> Map.merge(variables_waits(variables))
   end
+
+  # The wait of each run of `queued` that waits for variables, as `variables_wait/3`
+  # gives it, read once for each workspace and target among them.
+  defp variables_waits(queued) do
+    queued
+    |> Enum.group_by(&{&1.workspace_id, &1.target_id})
+    |> Enum.flat_map(fn {{workspace_id, target_id}, runs} ->
+      workspace = Repo.get!(Workspace, workspace_id)
+
+      with %Target{} = target <- target_id && Repo.get(Target, target_id),
+           names = runs |> Enum.flat_map(& &1.waits_for_variables) |> Enum.uniq(),
+           [_ | _] = missing <- Apiary.Variables.not_for_agent(workspace, target, names) do
+        shown = Map.take(target, [:public_id, :system, :path])
+
+        for run <- runs,
+            [_ | _] = left <- [Enum.filter(run.waits_for_variables, &(&1 in missing))],
+            do: {run.id, {:variables, shown, left}}
+      else
+        _none -> []
+      end
+    end)
+    |> Map.new()
+  end
+
+  # A run that waits for variables (the moduledoc): the names of them that its agent does
+  # not receive yet (`Apiary.Variables.not_for_agent/3`); nil for any other run, and for
+  # one that receives them all, which a write of the variables lets go
+  # (`Apiary.Dispatches.release_variables/1`).
+  defp variables_wait(
+         %DispatchRun{waits_for_variables: [_ | _] = names},
+         %Workspace{} = workspace,
+         %Target{} = target
+       ) do
+    case Apiary.Variables.not_for_agent(workspace, target, names) do
+      [_ | _] = missing -> {:variables, Map.take(target, [:public_id, :system, :path]), missing}
+      [] -> nil
+    end
+  end
+
+  defp variables_wait(_queued, _workspace, _target), do: nil
+
+  defp queued_target(%DispatchRun{waits_for_variables: [_ | _], target_id: id})
+       when is_binary(id),
+       do: Repo.get(Target, id)
+
+  defp queued_target(_queued), do: nil
 
   # A run that continues a run whose model provider refused its key waits for that run's
   # report until `report_wait_until` (the moduledoc).
@@ -363,9 +423,9 @@ defmodule Apiary.Runs.Waiting do
     end
   end
 
-  # A run that waits for a run that holds its place (`{:place_run, run}`), or that a red
-  # base holds (`{:base, title}`), is not counted: the claim passes it
-  # (`Apiary.Dispatches.waiting_query/5`).
+  # A run that waits for a run that holds its place (`{:place_run, run}`), that a red
+  # base holds (`{:base, title}`), or that waits for variables, is not counted: the claim
+  # passes it (`Apiary.Dispatches.waiting_query/5`).
   defp behind(queued) do
     order = WritePlace.order(queued.workspace_id)
 
@@ -373,6 +433,7 @@ defmodule Apiary.Runs.Waiting do
       as: :run,
       where: r.workspace_id == ^queued.workspace_id and r.state == :waiting,
       where: ^Base.not_held(),
+      where: is_nil(r.waits_for_variables),
       where:
         r.queued_at < ^queued.queued_at or
           (r.queued_at == ^queued.queued_at and r.id < ^queued.id)

@@ -108,6 +108,16 @@ defmodule Apiary.Dispatches.RunEnd do
   # such an exit with its work item not held so, as `hold/1` read the run before its exit
   # was folded, ends nothing, and the next check ends it with the work item held.
   #
+  # **Variables asked for.** A run whose agent ended it with the verdict `escalate`, with a
+  # point that asks a person to add variables to the run's target, ends `run_ended` as any
+  # exit ends it, and then, in the same transaction, the run that continues it is queued
+  # at its place, waiting for the names its agent does not receive
+  # (`Apiary.Variables.not_for_agent/3`, `Apiary.Dispatches.requeue_for_variables/2`). A
+  # claim takes it once a write of the variables gives the agent each name
+  # (`Apiary.Dispatches.release_variables/1`). The
+  # stage runner reads the continuation as the stage's newest run, so the end moves no
+  # stage and opens no escalation.
+  #
   # **The backstop.** The attach sets `backstop_at` to the attach and
   # `backstop_seconds/1`: the setup, the time limit and the margin of the run's first
   # session (`session_seconds/1`), or 87,300 for a run with no time limit; a run that
@@ -550,7 +560,8 @@ defmodule Apiary.Dispatches.RunEnd do
       settled = settled(dispatch_run, run, cause, now)
       requeued = image_missing(held, dispatch_run, run, cause, now)
       continued = paused(held, dispatch_run, run, cause, now)
-      told = changed ++ built ++ settled ++ requeued ++ continued
+      waiting = variables_asked(dispatch_run, run, cause)
+      told = changed ++ built ++ settled ++ requeued ++ continued ++ waiting
       told = told ++ Enum.reject(staged(dispatch_run), &(&1 in told))
       # Last, after the run counter `staged/1` takes: its records wait on nothing.
       :ok = environment_missing(held, run, cause, now)
@@ -712,6 +723,39 @@ defmodule Apiary.Dispatches.RunEnd do
   end
 
   defp paused(_held, _dispatch_run, _run, _cause, _now), do: []
+
+  # A run ended by its exit whose agent ended it with the verdict `escalate`
+  # (`Apiary.Runs.Run.escalated_end?/1`), asking a person to add variables to its target
+  # (`Apiary.Stages.variables_asked/1`): the run that continues it queued, waiting for the
+  # names its agent does not receive (the moduledoc). A run a member cancelled never ends
+  # so (`Apiary.Stages.escalated_at_exit?/1`). With the workflow model and the `secrets`
+  # feature only: the stage runner holds
+  # the work item `FOR UPDATE` (`hold/1`), and only with `secrets` can a person add a
+  # variable. With every name set already, nothing is queued, and the stage escalates.
+  # The workspaces whose queue changed, and the work item to tell.
+  defp variables_asked(%DispatchRun{} = dispatch_run, %Run{} = run, :run_ended) do
+    with true <- Apiary.Stages.on?() and Apiary.Features.on?(:secrets),
+         true <- Run.escalated_end?(run),
+         %{names: names, target: target} <- Apiary.Stages.variables_asked(dispatch_run),
+         [_ | _] = missing <- missing_variables(dispatch_run, target, names),
+         {:ok, next} <- Dispatches.requeue_for_variables(dispatch_run, missing) do
+      [next.workspace_id | Settle.told(next.work_item_id)]
+    else
+      _none -> []
+    end
+  end
+
+  defp variables_asked(_dispatch_run, _run, _cause), do: []
+
+  # The names of `names` that a run of `target` does not give its agent
+  # (`Apiary.Variables.not_for_agent/3`), read with the workspace's row held `FOR SHARE`,
+  # so a write of its variables, which holds it `FOR NO KEY UPDATE`, either comes before
+  # and is read here, or comes after and reads the continuation
+  # (`Apiary.Dispatches.release_variables/1`).
+  defp missing_variables(%DispatchRun{workspace_id: workspace_id}, target, names) do
+    workspace = Repo.one!(from w in Workspace, where: w.id == ^workspace_id, lock: "FOR SHARE")
+    Apiary.Variables.not_for_agent(workspace, target, names)
+  end
 
   # The end of the report window of a run that paused with `model_key_switch`; nil for a
   # pause at the limit.

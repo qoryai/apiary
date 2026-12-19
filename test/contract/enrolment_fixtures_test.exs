@@ -122,6 +122,9 @@ defmodule Apiary.Contract.EnrolmentFixturesTest do
                      refusal-rate-limited.json refusal-key-invalid-rotation.json
                      refusal-key-limit-rotation.json answer-gateway.json)
   @answers @signed_answers ++ ~w(answer-adapter.json answer-diagnostics.json)
+  # The answer to a member's enrolment, a node kind Qory Apiary does not enrol yet: the
+  # contract has it, and no builder makes it.
+  @not_built ~w(answer-member.json)
 
   # The request each answer answers, whose proof is its line 3.
   defp request_of("answer-gateway.json"), do: "request-gateway.json"
@@ -148,7 +151,7 @@ defmodule Apiary.Contract.EnrolmentFixturesTest do
       |> Enum.map(&Path.basename/1)
       |> Enum.sort()
 
-    assert names == Enum.sort(@requests ++ @answers)
+    assert names == Enum.sort(@requests ++ @answers ++ @not_built)
   end
 
   describe "the requests" do

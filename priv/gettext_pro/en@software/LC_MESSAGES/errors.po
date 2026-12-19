@@ -26,20 +26,20 @@ msgstr ""
 msgid "A host takes at most %{max} paths."
 msgstr ""
 
-#: lib/apiary_pro/organisation_policy/rule.ex
+#: lib/apiary_pro/organisation_variables.ex
 #, elixir-autogen, elixir-format
-msgid "Name the host."
+msgid "A run in %{workspace} takes at most %{limit} variables and secrets: remove some at any level."
 msgstr ""
 
 #: lib/apiary_pro/organisation_variables.ex
 #, elixir-autogen, elixir-format
-msgid "Remove variables at any level until each target has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a target's variables above %{limit}."
-msgstr "Remove variables at any level until each repository has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a repository's variables above %{limit}."
+msgid "A run takes at most %{limit} variables and secrets: remove some at any level."
+msgstr ""
 
-#: lib/apiary_pro/organisation_variables.ex
+#: lib/apiary_pro/organisation_policy/rule.ex
 #, elixir-autogen, elixir-format
-msgid "Remove variables at any level until each target has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a target's variables in %{workspace} above %{limit}."
-msgstr "Remove variables at any level until each repository has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a repository's variables in %{workspace} above %{limit}."
+msgid "Name the host."
+msgstr ""
 
 #: lib/apiary_pro/organisation_policy/rule.ex
 #, elixir-autogen, elixir-format
@@ -96,6 +96,7 @@ msgstr ""
 msgid "is %{name} in %{workspace}: use the same spelling"
 msgstr ""
 
+#: lib/apiary_pro/organisation_variables.ex
 #: lib/apiary_pro/organisation_variables/variable.ex
 #, elixir-autogen, elixir-format
 msgid "is already set here, compared without case"

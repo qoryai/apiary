@@ -1164,7 +1164,9 @@ defmodule ApiaryWeb.RunLive.Index do
           listing = Runs.page_runs(scope, filters, now)
           # The workflow names, read once for the page's runs: their workflow and their kind.
           names = Apiary.Stages.workflow_names(scope.workspace)
-          facts = scope |> Runs.list_facts(listing.runs, names) |> with_starts(listing.runs, now)
+
+          facts =
+            scope |> Runs.list_facts(listing.runs, names) |> with_starts(scope, listing.runs, now)
 
           %{
             filters: filters,
@@ -1200,21 +1202,28 @@ defmodule ApiaryWeb.RunLive.Index do
 
   # Each queued run of the page that waits on its model keys has when it starts in its
   # facts (`starts`, `Apiary.Runs.Waiting.starts_all/2`), in plain words: "Starts at
-  # 14:00".
-  defp with_starts(facts, runs, now) do
+  # 14:00". One that waits for variables has the line that asks for them, the target's
+  # name a link to its Variables tab.
+  defp with_starts(facts, scope, runs, now) do
     queued = Enum.filter(runs, &Run.queued?/1)
     starts = Apiary.Runs.Waiting.starts_all(Enum.map(queued, & &1.dispatch_run_id), now)
 
     Enum.reduce(queued, facts, fn run, facts ->
-      case PreparationComponents.starts_words(starts[run.dispatch_run_id], nil) do
-        nil ->
-          facts
-
-        words ->
-          text = ApiaryWeb.RichText.plain_text(words)
-          Map.update(facts, run.id, %{starts: text}, &Map.put(&1, :starts, text))
+      case starts_words(starts[run.dispatch_run_id], scope) do
+        nil -> facts
+        words -> Map.update(facts, run.id, %{starts: words}, &Map.put(&1, :starts, words))
       end
     end)
+  end
+
+  defp starts_words({:variables, _target, _names} = reason, scope),
+    do: PreparationComponents.starts_words(reason, scope.organisation, scope.workspace)
+
+  defp starts_words(reason, _scope) do
+    case PreparationComponents.starts_words(reason, nil) do
+      nil -> nil
+      words -> ApiaryWeb.RichText.plain_text(words)
+    end
   end
 
   # The people the page's runs name in how they started, by account id: one read.

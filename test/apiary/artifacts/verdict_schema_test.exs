@@ -7,16 +7,16 @@ defmodule Apiary.Artifacts.VerdictSchemaTest do
   alias Apiary.Kinds.Bounds
 
   @path Path.expand("../../../priv/schemas/artifacts/verdict.schema.json", __DIR__)
-  @sha256 "a65314d8be00180d5d5ca77f40d190fa433248e8fcd2d3be1ae15adc1f0456dc"
+  @sha256 "ec4d374716d8f83fc7441f4bdbf0f5934ec1b772ee6bead715a7bf20efee7c20"
 
   test "is the bytes of the verdict schema the hash pins" do
     bytes = File.read!(@path)
     assert Base.encode16(:crypto.hash(:sha256, bytes), case: :lower) == @sha256
   end
 
-  test "limits a verdict to 20 points and at most 4 members in an object" do
+  test "limits a list to 32 entries, a point's variables, and an object to 5 members" do
     assert @path |> File.read!() |> Jason.decode!() |> Bounds.from_schema() ==
-             [list: 20, members: 4]
+             [list: 32, members: 5]
   end
 
   defp valid?(document) do
@@ -93,6 +93,29 @@ defmodule Apiary.Artifacts.VerdictSchemaTest do
       go_back = %{"text" => "Criterion 2 cannot be met as worded.", "action" => "go_back"}
       refute valid?(with_points("escalate", [go_back]))
       assert valid?(with_points("approve-with-conditions", [go_back]))
+    end
+  end
+
+  describe "a point's variables" do
+    @asks %{"text" => "The build needs the site's address.", "action" => "run_again"}
+
+    test "are 1 to 32 names, each once, with run_again" do
+      assert valid?(with_points("escalate", [Map.put(@asks, "variables", ["SITE_URL"])]))
+
+      names = for i <- 1..32, do: "NAME_#{i}"
+      assert valid?(with_points("escalate", [Map.put(@asks, "variables", names)]))
+
+      for bad <- [[], ["NAME_0" | names], ["A", "A"], ["SITE-URL"], [String.duplicate("A", 129)]] do
+        refute valid?(with_points("escalate", [Map.put(@asks, "variables", bad)])), inspect(bad)
+      end
+    end
+
+    test "are refused with answer and go_back" do
+      answer = %{@asks | "action" => "answer"} |> Map.put("question", "q1")
+      refute valid?(with_points("escalate", [Map.put(answer, "variables", ["SITE_URL"])]))
+
+      go_back = %{@asks | "action" => "go_back"}
+      refute valid?(with_points("changes-requested", [Map.put(go_back, "variables", ["A"])]))
     end
   end
 

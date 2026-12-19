@@ -93,6 +93,8 @@ defmodule ApiaryProWeb.Router do
            ApiaryProWeb.SettingsLive.Secrets,
            :delete_value
 
+      live "/settings/secrets/:id/lock", ApiaryProWeb.SettingsLive.Secrets, :lock_secret
+      live "/settings/secrets/:id/unlock", ApiaryProWeb.SettingsLive.Secrets, :unlock_secret
       live "/settings/secrets/:id/delete", ApiaryProWeb.SettingsLive.Secrets, :delete_secret
 
       # The organisation's variables, the Variables tab of its settings' Secrets and

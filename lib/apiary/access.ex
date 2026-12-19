@@ -374,7 +374,7 @@ defmodule Apiary.Access do
     ),
     Action.new(
       :"secret.write",
-      "create a stored secret, change its name, note and values, and delete it",
+      "create a stored secret, change its name, note and values, lock and unlock it, and delete it",
       feature: :secrets,
       roles: @admins
     ),

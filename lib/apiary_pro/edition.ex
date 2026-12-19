@@ -162,6 +162,16 @@ defmodule ApiaryPro.Edition do
   @impl true
   def organisation_secrets(scope, verb), do: ApiaryPro.OrganisationSecrets.may(scope, verb)
 
+  # The organisation's variables, which a write of its secrets takes turns with and checks
+  # (`ApiaryPro.OrganisationVariables`).
+  @impl true
+  def lock_organisation_variables(organisation_id),
+    do: ApiaryPro.OrganisationVariables.lock_variables(organisation_id)
+
+  @impl true
+  def organisation_variable_names(organisation_id),
+    do: ApiaryPro.OrganisationVariables.names(organisation_id)
+
   @impl true
   def audit_retention_max_days, do: 90
 

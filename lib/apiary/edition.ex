@@ -32,7 +32,9 @@ defmodule Apiary.Edition do
   - **Policy** (`Apiary.Policy`): `above_workspace/1`, what holds above a workspace's
     security policy.
   - **Stored secrets** (`Apiary.Secrets`): `organisation_secrets/2`, whether an
-    organisation's stored secrets may be read, changed, linked or sealed.
+    organisation's stored secrets may be read, changed, linked or sealed;
+    `lock_organisation_variables/1` and `organisation_variable_names/1`, the
+    organisation's variables a write of its secrets takes turns with and checks.
   - **Access** (`Apiary.Access`): `actions/0`, `roles/0`, `check/3`, `reach/1`, `role/1`,
     `reload/2`, `places_to_lock/1`, `lock_rows/1`, `every_workspace_levels/0`,
     `reaches_workspace?/3`, `reached_workspaces/2`, `reaches_all_workspaces?/1`.
@@ -312,6 +314,20 @@ defmodule Apiary.Edition do
   """
   @callback organisation_secrets(Scope.t() | nil, :read | :write | :use | :seal) ::
               :ok | {:error, Apiary.Access.reason()}
+
+  @doc """
+  Takes the lock every write of the organisation's variables takes, held until the
+  transaction ends, so that a write of the organisation's stored secrets takes turns with
+  them. Taken before the lock of the organisation's secrets, as a write of its variables
+  takes both. The core keeps no variable at an organisation and takes nothing.
+  """
+  @callback lock_organisation_variables(organisation_id :: Ecto.UUID.t()) :: :ok
+
+  @doc """
+  The names of the organisation's variables, for a write of its stored secrets, which
+  holds `lock_organisation_variables/1`. None in the core.
+  """
+  @callback organisation_variable_names(organisation_id :: Ecto.UUID.t()) :: [String.t()]
 
   @doc """
   The most days the audit trail keeps an entry, by `AUDIT_RETENTION_DAYS` or Instance
@@ -707,6 +723,8 @@ defmodule Apiary.Edition do
     model_key_ready?: 1,
     test_run_passed?: 1,
     organisation_secrets: 2,
+    lock_organisation_variables: 1,
+    organisation_variable_names: 1,
     audit_retention_max_days: 0,
     attribution?: 0,
     actions: 0,

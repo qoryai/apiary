@@ -7563,14 +7563,82 @@ defmodule ApiaryWeb.WorkItemComponents do
          "Add a model key in Organisation settings › Model provider keys. Explore had no model key to start with."
        )}
 
+  # A run its gateway refused at the start (`Apiary.Runs.StartRefusal`), as the stage's
+  # lines say it in Explore's form.
+  defp no_result_words(%{start_refusal: {:wall_required, place}}, _earlier),
+    do:
+      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+       if(place == :instance,
+         do: gettext("Explore needs a wall, and the machine has none. Contact support."),
+         else:
+           gettext(
+             "Explore needs a wall, and the machine has none. Ask the admin of your machines to set a wall in forager.yaml, then run Explore again."
+           )
+       )}
+
+  defp no_result_words(%{start_refusal: :internal, number: number}, _earlier)
+       when is_integer(number),
+       do:
+         {"hero-exclamation-triangle-micro",
+          gettext("Explore did not start: its machine could not start it."),
+          gettext("Contact support with run %{run}.", run: Apiary.Runs.Run.number_ref(number))}
+
+  defp no_result_words(%{start_refusal: :internal}, _earlier),
+    do:
+      {"hero-exclamation-triangle-micro",
+       gettext("Explore did not start: its machine could not start it."),
+       gettext("Contact support.")}
+
+  defp no_result_words(
+         %{start_refusal: {:credential_conflict, {:secret, first}, {:secret, second}}},
+         _earlier
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+          gettext(
+            "%{first} and %{second} sign in to the same host. Give each its own paths, or remove one, on the Secrets and variables page, then run Explore again.",
+            first: first,
+            second: second
+          )}
+
+  defp no_result_words(
+         %{start_refusal: {:credential_conflict, {:secret, secret}, other}},
+         _earlier
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+          gettext(
+            "%{secret} signs in to the same host as %{other}. Change %{secret}'s hosts or paths on the Secrets and variables page, then run Explore again.",
+            secret: secret,
+            other: conflict_other(other)
+          )}
+
   # A run whose variables are more than it takes, or take more than it takes: the claim
   # kept which, as the end's detail (`Apiary.Dispatches.Handover`).
+  defp no_result_words(
+         %{end_cause: :variables_invalid, end_detail: "names_" <> _, targeted: false},
+         _earlier
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+          gettext(
+            "Remove variables or secrets in the workspace or its organisation, then run Explore again. Explore takes at most %{limit} variables and secrets.",
+            limit: Apiary.Variables.Resolution.max_names()
+          )}
+
   defp no_result_words(%{end_cause: :variables_invalid, end_detail: "names_" <> _}, _earlier),
     do:
       {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
        gettext(
-         "Remove variables in the workspace or its organisation, then run Explore again. Explore has more than %{limit} variables.",
+         "Remove variables or secrets in the target, its workspace or its organisation, then run Explore again. Explore takes at most %{limit} variables and secrets.",
          limit: Apiary.Variables.Resolution.max_names()
+       )}
+
+  defp no_result_words(%{end_cause: :variables_invalid, end_detail: "hosts_" <> _}, _earlier),
+    do:
+      {"hero-exclamation-triangle-micro", gettext("Explore did not start."),
+       gettext(
+         "Explore has too many secrets with hosts. Remove some on the Secrets and variables page."
        )}
 
   defp no_result_words(%{end_cause: :variables_invalid, end_detail: "bytes_" <> _}, _earlier),
@@ -7792,6 +7860,11 @@ defmodule ApiaryWeb.WorkItemComponents do
              "Explore's last attempt ended with an error. There is nothing to show or approve."
            )
        )}
+
+  defp conflict_other({:model_key, name}), do: gettext("the model key %{name}", name: name)
+
+  defp conflict_other({:integration, title}),
+    do: gettext("the integration %{title}", title: title)
 
   # The line of a run that ended `session_key_missing` while that fault remains: the
   # save's fix, with its values.

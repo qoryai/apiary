@@ -864,6 +864,39 @@ defmodule ApiaryWeb.Routes do
               live "/targets/:target_id/policy/versions/:n/export", TargetLive.Show, :export
               live "/targets/:target_id/policy/rules/new", TargetLive.Show, :new_rule
               live "/targets/:target_id/policy/rules/:id/edit", TargetLive.Show, :edit_rule
+              # A target's Secrets and variables tab, with the `secrets` feature: the
+              # target's secrets and variables on the workspace's page
+              # (`SecretLive.Index`), each form a page and each deletion on its row, at a
+              # path of its own.
+              live "/targets/:target_id/secrets", SecretLive.Index, :secrets
+              live "/targets/:target_id/secrets/new", SecretLive.Index, :new_secret
+              live "/targets/:target_id/secrets/:id/edit", SecretLive.Index, :edit_secret
+
+              live "/targets/:target_id/secrets/:id/add-value",
+                   SecretLive.Index,
+                   :add_value
+
+              live "/targets/:target_id/secrets/:id/change-value",
+                   SecretLive.Index,
+                   :change_value
+
+              live "/targets/:target_id/secrets/:id/values/:value_id/change",
+                   SecretLive.Index,
+                   :change_value
+
+              live "/targets/:target_id/secrets/:id/values/:value_id/rename",
+                   SecretLive.Index,
+                   :rename_value
+
+              live "/targets/:target_id/secrets/:id/values/:value_id/delete",
+                   SecretLive.Index,
+                   :delete_value
+
+              live "/targets/:target_id/secrets/:id/delete", SecretLive.Index, :delete_secret
+              live "/targets/:target_id/variables", SecretLive.Index, :variables
+              live "/targets/:target_id/variables/new", SecretLive.Index, :new_variable
+              live "/targets/:target_id/variables/:id/change", SecretLive.Index, :change_variable
+              live "/targets/:target_id/variables/:id/delete", SecretLive.Index, :delete_variable
               # What a target's runs also read, a form page, with the `factory` feature.
               live "/targets/:target_id/also-read", TargetLive.FurtherRepositories, :edit
               # The workspace's machines, pools and gateways (Machines): the list, with New
@@ -986,6 +1019,8 @@ defmodule ApiaryWeb.Routes do
                    SecretLive.Index,
                    :delete_value
 
+              live "/settings/secrets/:id/lock", SecretLive.Index, :lock_secret
+              live "/settings/secrets/:id/unlock", SecretLive.Index, :unlock_secret
               live "/settings/secrets/:id/delete", SecretLive.Index, :delete_secret
               live "/settings/variables", SecretLive.Index, :variables
               live "/settings/variables/new", SecretLive.Index, :new_variable

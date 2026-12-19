@@ -153,20 +153,22 @@ the log-in take you to the workspace.
 
 <!-- feature: secrets -->
 Secrets and variables are under **Workspace settings › Secrets and variables**,
-`/<organisation>/<workspace>/settings/secrets`, in two views. A run's setup commands
-receive the variables when the run starts. A run receives no secrets. A **secret**, such
+`/<organisation>/<workspace>/settings/secrets`, in two views. A run receives the variables
+when it starts. A **secret**, such
 as a token for a forge, holds one value or several, each named by a **value ID**; once
 saved, a value is never shown again, to anyone, and the page lists only names, value IDs
 and who changed each value and when. A **variable** is a plain value of the workspace,
 such as the address of a package registry. A **locked** variable sets aside every
-repository override of it; no page sets a repository override. Every member reads both
+repository override of it. On a target's **Secrets and variables** tab, you override the
+workspace's variables for that repository, or add new names. Every member reads both
 views; owners and admins change them. A name beginning `QORY_` is reserved for Qory and is
 refused.
 
-In a walled run, the agent reads only the variables whose names start with `AGENT_`,
-without the prefix: it reads `AGENT_TEST_USER` as `TEST_USER`. A run without a wall
-receives none of these variables, unless its machine accepts them; then it receives every
-variable under the name as typed. The setup container receives every variable, with
+In a walled run, the agent reads every variable under its name. Qory Apiary sends each
+variable a second time with `AGENT_` before its name, and the agent reads the names that
+start with `AGENT_`, without the prefix: it reads `AGENT_TEST_USER` as `TEST_USER`. A
+run without a wall receives none of these variables, unless its machine accepts them;
+then it receives every variable under the name as typed. The setup container receives every variable, with
 `AGENT_` removed from the names that start with it; if a variable without the prefix has
 the same name, the setup container receives that variable's value. A setup that runs
 inside the agent's container (`wall.setup` inside) receives only the agent's variables.
@@ -177,16 +179,20 @@ case.
 <!-- /feature -->
 
 <!-- feature: factory, secrets -->
-A secret with one value can be a **package source**: a token for a private package
-registry, such as one for npm or PyPI packages. On **New secret** or **Edit name and
-note**, tick **Package source for checks**, then enter the registry's hosts, the package
-paths on them, and how the registry takes the token: as a bearer token, as the password of
-a user name, or in a header. From the next run on, the run's gateway sets the token on the
-requests that the run's checks send to those hosts and paths to read packages, so an
-install from the registry works. The checks never hold the token. Use a token that can
-only read packages, and leave the registry's sign-in and token paths out of **Paths**. The
-gateway's access keys must allow stored secrets ([Machines,
-pools and their keys](nodes.md)).
+A run also receives the secrets when it starts, and a change reaches the next run. A
+secret without hosts reaches a walled run's agent under its name.
+
+A secret with one value can have **Hosts**: a token for a private package registry or
+another service, such as one for npm packages. On **New secret** or **Edit name and
+note**, enter its hosts in **Hosts**, one per line. Then **Paths**, optional, limits the
+token to those paths on the hosts; **Sign-in** says how a host takes the token: as a
+bearer token, as the password of a **User name**, or in a header of **Header name**; and
+**Reads only**, which needs **Paths**, sets the token on the reads of the run's steps too,
+such as a check that installs packages, and refuses their other requests to those hosts.
+The run's gateway sets the token on the requests the run sends to those hosts and paths;
+the run receives only a placeholder under the secret's name, never the token. Leave the
+host's sign-in and token paths out of **Paths**. The gateway's access keys must allow
+stored secrets ([Machines, pools and their keys](nodes.md)).
 <!-- /feature -->
 
 Your preferences are under **Your settings › Preferences**, in the menu of your account: the

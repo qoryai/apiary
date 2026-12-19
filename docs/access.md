@@ -829,7 +829,12 @@ for each other and never on each other at once:
    and as a change of the level an edition keeps above the workspaces' policies does
    (`c:Apiary.Edition.above_workspace/1`): it takes every workspace of the organisation,
    then renders each again (`Apiary.Policy.rerender_in/3`). A write to an integration
-   takes them later, in step 5.
+   takes them later, in step 5. So does the end of a run whose verdict asks for
+   variables (`Apiary.Dispatches.RunEnd`): it holds the run's work item and rows, then
+   takes its workspace's row `FOR SHARE` before it reads which names have no value, so a
+   write of the variables, which holds that row `FOR NO KEY UPDATE`, sees the run that
+   continues it. A write of the variables takes no run row it could wait on: it updates
+   only runs that wait for variables, whose rows no run's end holds.
 3. **Memberships**: the owners' of the organisation, in the order of their ids
    (`Apiary.Organisations.lock_owners/1`), then any other.
 4. **Accounts.**
@@ -857,8 +862,9 @@ for each other and never on each other at once:
    choice at levels 2 to 5 holds the workspace row and then takes a provider's row
    `FOR SHARE`. A change to a model provider takes the integrations lock, then the
    provider's row `FOR UPDATE`. To change or delete the provider's keys, it then takes,
-   for keys kept as the organisation's secret, the organisation's advisory lock for its
-   secrets, and the row of the keys' secret `FOR UPDATE`, of the organisation or of a
+   for keys kept as the organisation's secret, the advisory lock of the organisation's
+   variables and then its advisory lock for its secrets, the order of every write of the
+   organisation's secrets, and the row of the keys' secret `FOR UPDATE`, of the organisation or of a
    workspace, with no workspace row; to choose the default key, that row `FOR SHARE`. It
    reads what uses the keys without a lock (`Apiary.Secrets.Usage`).
    The write of the outcome of a key's sign-in refresh (`Apiary.ModelKeys.Login`, the
@@ -896,11 +902,11 @@ for each other and never on each other at once:
    then takes the rows of the providers they name, as a provider or a fallback,
    `FOR SHARE`, by id, then the rows of those providers' keys' secrets `FOR SHARE`, by id.
    With the features `factory` and `secrets`, the claim of any run then takes the rows of
-   the secrets its workspace has marked as a package source `FOR SHARE`, by id
-   (`Apiary.Secrets.claim_package_sources/1`): a write of such a secret waits for the
-   claim to commit, and takes no other row the claim holds. A secrets request for a
-   package source reads the run's row in `run_package_sources` and the secret's value
-   without a lock, and writes nothing.
+   the stored secrets the run receives `FOR SHARE`, by id
+   (`Apiary.Secrets.run_secrets/3`): a write of such a secret waits for the claim to
+   commit, and takes no other row the claim holds. A secrets request for a stored secret
+   reads the run's row in `run_secrets` and the secret's value without a lock, and writes
+   nothing.
    It reads the keys' settings and states without a lock. A change to a provider or to its
    keys locks nothing of the queue while it runs; once it has committed, a change of a
    model provider or of a model choice writes the model providers of the queue's waiting
@@ -1080,12 +1086,24 @@ The modes keep a row that only names another out of it:
   (`Apiary.Secrets`), holds the organisation `FOR SHARE` (`Apiary.Access.lock_places/1`),
   reads the membership again under `FOR SHARE` (`reload/2` with `lock: :share`), asks
   the edition (`c:Apiary.Edition.organisation_secrets/2`, Callbacks beside
-  `Apiary.Access`, above), then takes the organisation's
-  advisory transaction lock for its secrets (`pg_advisory_xact_lock`), which locks no row
-  and which only these writes take, after every row lock above; then a change to a
-  secret locks the secret's row `FOR UPDATE`. The writes of one organisation's secrets
-  take turns, and its first secret makes its data key alone. A write of a workspace's
-  stored secrets takes the security policy's order above, then the secret's row.
+  `Apiary.Access`, above), then takes the advisory transaction lock of the organisation's
+  variables (`c:Apiary.Edition.lock_organisation_variables/1`) and then the organisation's
+  advisory transaction lock for its secrets (`pg_advisory_xact_lock`), which lock no row,
+  after every row lock above, in the order a write of the organisation's variables takes
+  them too (`Apiary.Secrets.lock_organisation_names/1`); then a change to a secret locks
+  the secret's row `FOR UPDATE`. A new secret, or a change of a secret's name, its lock or its deletion,
+  also takes, after the organisation and before the membership, every workspace of the
+  organisation in use or restorable `FOR NO KEY UPDATE` in the order of their ids, as a
+  write of the organisation's variables does, and after the secret's rows updates their
+  waiting runs (`dispatch_runs`, `Apiary.Dispatches.release_variables/1`). The writes of
+  one organisation's secrets take turns, and its first secret makes its data key alone. One
+  write takes the secrets' lock alone: new keys of a model provider kept as the
+  organisation's secret (`keys_place` in `Apiary.Secrets`), which are no name of the
+  variables. A write of a workspace's stored secrets takes the security policy's order
+  above, then the secret's row, then updates the workspace's waiting runs
+  (`dispatch_runs`) as a write of its variables does. A new organisation secret and a
+  workspace's variable saved at the same moment take turns on the workspace's row, so the
+  second checks its spelling and the run limit against the first.
 - A marking for deletion locks the organisation's row `FOR NO KEY UPDATE`, and a
   workspace's marking locks every workspace of the organisation in use: they wait for a
   write in flight, and one asked after them waits and then sees them. What an edition

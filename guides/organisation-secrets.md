@@ -24,19 +24,20 @@ variables, on the **Secrets** tab.
 encrypted, and never shows a value again once it is saved, to anyone. The page lists
 names, notes and value IDs, and who changed each and when.
 
-## Two levels
+## Three levels
 
-A secret belongs to one workspace, under Workspace settings › Secrets and variables, or
-to the organisation, under Organisation settings › Secrets and variables. The two levels
-sit side by side, and neither is above the other:
+A secret belongs to the organisation, under Organisation settings › Secrets and
+variables, to one workspace, under Workspace settings › Secrets and variables, or to one
+target of a workspace, on the target's **Secrets and variables** tab. A secret's name and
+a variable's name are one name across the three levels:
 
-- **Nothing is inherited, and nothing is locked.** A workspace gets no secret of the
-  organisation's by its name, and its Secrets page lists only the workspace's secrets.
-- **The same name is another secret.** A workspace's secret named as one of the
-  organisation's is a different secret, with other values: neither replaces the other,
-  and neither is refused for the other's name.
-- **Names are compared without case, at each level.** `FORGE_TOKEN` and `forge_token`
-  are one name among the organisation's secrets, as among a workspace's.
+- **A lower level overrides a higher one.** A workspace's secret or variable named as
+  one of the organisation's replaces it in that workspace, whichever kind each is, and a
+  target's replaces the workspace's.
+- **A level can lock a name.** The organisation or a workspace locks a secret as it
+  locks a variable: the levels below it cannot set the name, and what they already set
+  is set aside.
+- **Names are compared without case.** `FORGE_TOKEN` and `forge_token` are one name.
 
 ## Links and runs
 
@@ -63,7 +64,8 @@ The organisation's secrets keep the rules of a workspace's secrets:
 ## Who
 
 Owners and admins of the organisation change its secrets: they create one, change its name
-and note, add a value, change, rename or delete one, and delete the secret. Owners and
+and note, add a value, change, rename or delete one, lock and unlock the secret, and
+delete it. Owners and
 admins read them, and so does support, who changes nothing: names, notes and value IDs,
 never a value. A member does not read them; a member reads the secrets of the workspaces
 they reach. A suspended organisation is read-only.

@@ -150,7 +150,8 @@ defmodule Apiary.Dispatches do
   #      claim takes the places (`Apiary.Dispatches.WritePlace.take/1`), and so does one
   #      whose place a waiting run of an earlier process writes. So does a run of a
   #      process that starts besides at take in that a red base holds
-  #      (`Apiary.Facts.Base.held/0`). A run is given the image its target's build made
+  #      (`Apiary.Facts.Base.held/0`), and a run that waits for variables
+  #      (`waits_for_variables`, `release_variables/1`). A run is given the image its target's build made
   #      for that architecture, by a claim of any pool, nil for the
   #      pool's default;
   #      the first run of that architecture a claim takes while no image and no building
@@ -525,10 +526,10 @@ defmodule Apiary.Dispatches do
   # default type, with that type's spec (`machine_type/1`); a run requeued for its image
   # keeps the type and spec of the run before it. It runs in the target `stage` gives,
   # else in the work item's first target (`WorkItemTarget.run_targets/1`).
-  # A continuation (`requeue_for_pause/3`) passes `continues`, the paused run: the new
-  # run's `continues_id` is set to it, its `queued_at` and its `named_change_request_id`
-  # to the paused run's; and
-  # `report_wait_until`, kept on the new run, nil for none.
+  # A continuation (`requeue_for_pause/3`, `requeue_for_variables/2`) passes `continues`,
+  # the run it continues: the new run's `continues_id` is set to it, its `queued_at` and
+  # its `named_change_request_id` to that run's; and `report_wait_until` and
+  # `waits_for_variables`, kept on the new run, nil for none.
   defp insert_run(
          work_item,
          take_in,
@@ -537,7 +538,8 @@ defmodule Apiary.Dispatches do
          image_requeue \\ false,
          stage \\ %{},
          continues \\ nil,
-         report_wait_until \\ nil
+         report_wait_until \\ nil,
+         waits_for_variables \\ nil
        ) do
     %{id: id, organisation_id: organisation_id, workspace_id: workspace_id} = work_item
 
@@ -550,7 +552,8 @@ defmodule Apiary.Dispatches do
         image_requeue: image_requeue,
         continues_id: continues && continues.id,
         named_change_request_id: continues && continues.named_change_request_id,
-        report_wait_until: report_wait_until
+        report_wait_until: report_wait_until,
+        waits_for_variables: waits_for_variables
       }
       |> struct!(stage)
       |> struct!(machine_type(stage))
@@ -909,23 +912,121 @@ defmodule Apiary.Dispatches do
   @spec requeue_for_pause(DispatchRun.t(), DateTime.t() | nil, DateTime.t() | nil) ::
           {:ok, DispatchRun.t()} | {:error, :not_requeued | Ecto.Changeset.t()}
   def requeue_for_pause(
-        %DispatchRun{
-          id: paused_id,
-          step: step,
-          work_item_id: id,
-          workspace_id: workspace_id,
-          take_in: take_in,
-          attempt: attempt,
-          of: of,
-          work_item_process_id: row,
-          target_id: target_id
-        } = dispatch_run,
+        %DispatchRun{id: paused_id, work_item_id: id, take_in: take_in, step: step} =
+          dispatch_run,
         paused_until,
         report_wait_until
       )
       when is_binary(id) and is_integer(take_in) and is_binary(step) do
     in_transaction!("requeue_for_pause/3")
 
+    with %{} = work_item <- continuable(dispatch_run),
+         false <- Apiary.Stages.entry_ended?(dispatch_run) do
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^paused_id),
+          set: [paused_until: paused_until]
+        )
+
+      insert_continuation(work_item, dispatch_run, report_wait_until, nil)
+    else
+      _not_continued -> {:error, :not_requeued}
+    end
+  end
+
+  def requeue_for_pause(%DispatchRun{}, _paused_until, _report_wait_until),
+    do: {:error, :not_requeued}
+
+  # requeue_for_variables/2 writes the run that continues `dispatch_run`, whose verdict
+  # asked a person to add variables to its target and which its end ended in the caller's
+  # transaction, in which its work item is locked `FOR UPDATE`
+  # (`Apiary.Dispatches.RunEnd`): as `requeue_for_pause/3` writes one, at the run's place
+  # in its work item's process, with `waits_for_variables` `names`, the names its agent
+  # does not receive; else `{:error, :not_requeued}`, under the same conditions but the
+  # entry's end, which the verdict ended. A claim takes it once a write of the variables
+  # gives the agent each name (`release_variables/1`).
+  @doc false
+  @spec requeue_for_variables(DispatchRun.t(), [String.t(), ...]) ::
+          {:ok, DispatchRun.t()} | {:error, :not_requeued | Ecto.Changeset.t()}
+  def requeue_for_variables(
+        %DispatchRun{work_item_id: id, take_in: take_in, step: step} = dispatch_run,
+        [_ | _] = names
+      )
+      when is_binary(id) and is_integer(take_in) and is_binary(step) do
+    in_transaction!("requeue_for_variables/2")
+
+    case continuable(dispatch_run) do
+      %{} = work_item -> insert_continuation(work_item, dispatch_run, nil, names)
+      nil -> {:error, :not_requeued}
+    end
+  end
+
+  # release_variables/1, inside the caller's transaction, which locked the workspaces of
+  # `workspace_ids` `FOR NO KEY UPDATE` as a write of their variables does, lets a claim
+  # take each waiting run of them that waits for variables (`requeue_for_variables/2`)
+  # once its agent receives every name it waits for (`Apiary.Variables.not_for_agent/3`):
+  # its `waits_for_variables` becomes nil. The
+  # continuation is queued with its workspace's row held `FOR SHARE`
+  # (`Apiary.Dispatches.RunEnd`), so either it sees the write's names or the write sees
+  # it. What to tell once the transaction commits (`broadcast/1`): the workspaces whose
+  # queue changed, and the work items of the runs let go.
+  @doc false
+  @spec release_variables([Ecto.UUID.t()]) :: [Ecto.UUID.t() | Settle.told()]
+  def release_variables(workspace_ids) when is_list(workspace_ids) do
+    in_transaction!("release_variables/1")
+
+    waiting =
+      Repo.all(
+        from r in DispatchRun,
+          where: r.workspace_id in ^workspace_ids and r.state == :waiting,
+          where: not is_nil(r.waits_for_variables),
+          select: struct(r, [:id, :workspace_id, :target_id, :work_item_id, :waits_for_variables])
+      )
+
+    released =
+      waiting
+      |> Enum.group_by(&{&1.workspace_id, &1.target_id})
+      |> Enum.flat_map(fn {{workspace_id, target_id}, runs} ->
+        workspace = Repo.get!(Workspace, workspace_id)
+
+        case target_id && Repo.get(Target, target_id) do
+          %Target{} = target ->
+            names = runs |> Enum.flat_map(& &1.waits_for_variables) |> Enum.uniq()
+            missing = Apiary.Variables.not_for_agent(workspace, target, names)
+
+            Enum.filter(runs, fn run ->
+              Enum.all?(run.waits_for_variables, &(&1 not in missing))
+            end)
+
+          nil ->
+            []
+        end
+      end)
+
+    ids = Enum.map(released, & &1.id)
+
+    {_count, _rows} =
+      Repo.update_all(from(r in DispatchRun, where: r.id in ^ids and r.state == :waiting),
+        set: [waits_for_variables: nil]
+      )
+
+    Enum.uniq(Enum.map(released, & &1.workspace_id)) ++
+      Enum.flat_map(released, &Settle.told(&1.work_item_id))
+  end
+
+  # The work item of `dispatch_run`, locked by the caller, where a run may continue
+  # `dispatch_run`: the work item is in Explore, in its workspace and at its take in, at
+  # its stage (`staged?/2`), and every run of its take in, row and target has ended, the
+  # newest `dispatch_run`. Nil otherwise.
+  defp continuable(
+         %DispatchRun{
+           work_item_id: id,
+           workspace_id: workspace_id,
+           take_in: take_in,
+           attempt: attempt,
+           work_item_process_id: row,
+           target_id: target_id
+         } = dispatch_run
+       ) do
     work_item =
       Repo.one!(
         from w in WorkItem,
@@ -959,35 +1060,35 @@ defmodule Apiary.Dispatches do
           select: {r.state, r.attempt}
       )
 
-    next = next_attempt(id, take_in)
-
     if work_item.state == :exploring and work_item.workspace_id == workspace_id and
          work_item.take_in == take_in and staged?(work_item, dispatch_run) and
-         not Apiary.Stages.entry_ended?(dispatch_run) and
          Enum.all?(runs, &(elem(&1, 0) == :ended)) and
-         Enum.max(Enum.map(runs, &elem(&1, 1))) == attempt do
-      {1, _rows} =
-        Repo.update_all(from(r in DispatchRun, where: r.id == ^paused_id),
-          set: [paused_until: paused_until]
-        )
-
-      insert_run(
-        work_item,
-        take_in,
-        next,
-        of + next - attempt,
-        false,
-        stage_place(dispatch_run),
-        dispatch_run,
-        report_wait_until
-      )
-    else
-      {:error, :not_requeued}
-    end
+         Enum.max(Enum.map(runs, &elem(&1, 1))) == attempt,
+       do: work_item
   end
 
-  def requeue_for_pause(%DispatchRun{}, _paused_until, _report_wait_until),
-    do: {:error, :not_requeued}
+  # The continuation of `dispatch_run`, its attempt and its total one more each, so the
+  # take in loses no attempt.
+  defp insert_continuation(
+         work_item,
+         %DispatchRun{take_in: take_in, attempt: attempt, of: of} = dispatch_run,
+         report_wait_until,
+         waits_for_variables
+       ) do
+    next = next_attempt(work_item.id, take_in)
+
+    insert_run(
+      work_item,
+      take_in,
+      next,
+      of + next - attempt,
+      false,
+      stage_place(dispatch_run),
+      dispatch_run,
+      report_wait_until,
+      waits_for_variables
+    )
+  end
 
   # With the workflow model, a run continues only at the stage its work item is placed
   # in, while that stage runs: a work item moved on, or whose stage waits for a person,
@@ -1909,6 +2010,7 @@ defmodule Apiary.Dispatches do
         where: fragment("? = 'waiting'", r.state),
         where: ^fitting(fit),
         where: ^keys_free(now, except),
+        where: is_nil(r.waits_for_variables),
         where: not exists(walk_unresolved()),
         where: ^Base.not_held(),
         order_by: [asc: r.queued_at, asc: r.id],
@@ -1940,6 +2042,7 @@ defmodule Apiary.Dispatches do
       where: ^takes,
       where: ^fitting(fit),
       where: ^keys_free(now, except),
+      where: is_nil(r.waits_for_variables),
       where: ^in_use_place(),
       where: not exists(walk_unresolved()),
       where: ^Base.not_held(),

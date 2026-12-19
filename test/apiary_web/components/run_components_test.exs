@@ -199,7 +199,7 @@ defmodule ApiaryWeb.RunComponentsTest do
             {"push_head_changed", "changed outside the run"},
             {"push_refused", "target did not allow the work"},
             {"harness_invalid", "harness stopped the run"},
-            {"outputs_invalid", "an output is missing or does not meet its output type"},
+            {"outputs_invalid", "an output does not meet its output type"},
             {"run_api_failed", "lost contact"}
           ] do
         Gettext.with_locale(ApiaryWeb.Gettext, "en", fn ->

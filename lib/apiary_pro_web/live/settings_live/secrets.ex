@@ -35,8 +35,10 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
   # with the core's words but where the texts name the organisation: New secret beside a
   # search, a Filter menu (Values: One value, Several values) and Sort, the filters in
   # force as tokens, all in the URL (`ApiaryWeb.SecretLive.Query`); one status line that
-  # says what a search left; then the table, each secret with its note, its value IDs, who
-  # changed it and when, and what uses it; never a value. Nothing opens over the page:
+  # says what a search left; then the table, each secret with its note, its value IDs, its
+  # lock, who changed it and when, and what uses it; never a value. Lock… and Unlock… ask
+  # to confirm on the row, in the words of the organisation's variables
+  # (`Apiary.Secrets.lock_secret/2`), and the Filter menu has Lock too. Nothing opens over the page:
   # each act is at a separate path, a form a separate page
   # (`ApiaryWeb.PageComponents.page_form/1`), and a deletion asks to confirm in place, on
   # its row (`CoreComponents.inline_confirm/1`). A confirmation the core refuses stays
@@ -57,10 +59,19 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
   alias Apiary.{Access, Connections, Secrets}
   alias Apiary.Connections.Connection
   alias Apiary.ModelKeys.Identity
-  alias Apiary.Secrets.{Secret, Value}
+  alias Apiary.Secrets.{PackageSource, Secret, Value}
   alias ApiaryPro.{OrganisationSecrets, OrganisationVariables}
-  alias ApiaryProWeb.SettingsLive.SecretsAndVariables
-  alias ApiaryWeb.{ModelKeyComponents, ModelKeyDevice, People, SettingsComponents, UserAuth}
+  alias ApiaryProWeb.SettingsLive.{SecretsAndVariables, Variables}
+
+  alias ApiaryWeb.{
+    ModelKeyComponents,
+    ModelKeyDevice,
+    People,
+    SecretHosts,
+    SettingsComponents,
+    UserAuth
+  }
+
   alias ApiaryWeb.SecretLive.Query
 
   # The acts that are a page of the section; the deletions ask to confirm on their row.
@@ -87,14 +98,9 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
         cancel={list_path(@current_scope, @query)}
         cancel_by="patch"
       >
-        <:description>
-          {form_sentence(assigns)}
-          <span :if={@act == :new_secret} id="secret-levels" class="block">
-            {levels_sentence()}
-          </span>
-        </:description>
-        <.not_on_runs id="secrets-not-in-runs">
-          {gettext("A run receives only its security policy.")}
+        <:description>{form_sentence(assigns)}</:description>
+        <.not_on_runs :if={@hosts_shown} id="secrets-not-in-runs">
+          {gettext("A run receives these secrets when it starts. A change reaches the next run.")}
         </.not_on_runs>
         <.form_page {assigns} />
       </.page_form>
@@ -102,8 +108,8 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
     """
   end
 
-  # The section: its title and sentence, the line on the two levels, the line that a run
-  # receives only its security policy, who changes them, New secret beside the search,
+  # The section: its title and sentence, the line that a run
+  # receives these secrets when it starts, who changes them, New secret beside the search,
   # Filter and Sort, and the list, as the core's Secrets tab has them. One status line,
   # there from the start, says what a search or a filter left.
   def render(assigns) do
@@ -136,10 +142,8 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
 
         <div id="secrets-tabs-panel" class="grid gap-5">
           <div class="-mt-2 grid gap-1">
-            <p id="secrets-levels" class="text-[13px]/5 text-muted">{levels_sentence()}</p>
-
-            <.not_on_runs id="secrets-not-in-runs">
-              {gettext("A run receives only its security policy.")}
+            <.not_on_runs :if={@hosts_shown} id="secrets-not-in-runs">
+              {gettext("A run receives these secrets when it starts. A change reaches the next run.")}
             </.not_on_runs>
 
             <p
@@ -201,6 +205,15 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
           id={"secrets-filter-values-#{values}"}
           patch={list_path(@current_scope, Query.toggle(@query, {:values, values}))}
           checked={@query.values == values}
+        >
+          {words}
+        </.menu_item>
+        <.menu_heading title={gettext("Lock")} />
+        <.menu_item
+          :for={{lock, words} <- [yes: gettext("Locked"), no: gettext("Not locked")]}
+          id={"secrets-filter-lock-#{lock}"}
+          patch={list_path(@current_scope, Query.toggle(@query, {:lock, lock}))}
+          checked={@query.lock == lock}
         >
           {words}
         </.menu_item>
@@ -298,7 +311,28 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
       <:col :let={row} label={gettext("Values")}>
         <%= case row do %>
           <% {:secret, secret} -> %>
-            {values_words(secret, @keys)}
+            {values_words(secret, @keys, @hosts_shown)}
+          <% {:value, _secret, _value} -> %>
+        <% end %>
+      </:col>
+      <%!-- A model provider's keys have no lock. --%>
+      <:col :let={row} label={gettext("Lock")} from="sm">
+        <%= case row do %>
+          <% {:secret, secret} -> %>
+            <span
+              :if={secret.locked}
+              id={"secret-#{secret.public_id}-lock"}
+              class="inline-flex items-center gap-1"
+            >
+              <.icon name="hero-lock-closed-micro" class="size-3.5 text-faint" />{gettext("Locked")}
+            </span>
+            <span
+              :if={!secret.locked && !@keys[secret.id]}
+              id={"secret-#{secret.public_id}-lock"}
+              class="sr-only"
+            >
+              {gettext("Not locked")}
+            </span>
           <% {:value, _secret, _value} -> %>
         <% end %>
       </:col>
@@ -341,8 +375,10 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
       </:action>
       <:confirm :let={row}>
         <.secret_confirm
+          act={@act}
           row={row}
           identities={@identities}
+          overrides={@overrides}
           refusal={@refusal}
           cancel={list_path(@current_scope, @query)}
         />
@@ -351,10 +387,15 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
     """
   end
 
-  # How many values a secret has; for a model provider's keys, after "Model provider key".
-  defp values_words(%Secret{values: [%Value{value_id: nil}]}, _keys), do: gettext("One value")
+  # How many values a secret has; for a model provider's keys, after "Model provider key",
+  # and for a secret with hosts, where the hosts part is shown, after "Hosts".
+  defp values_words(%Secret{values: [%Value{value_id: nil}]} = secret, _keys, hosts_shown) do
+    if hosts_shown and package_source?(secret),
+      do: Enum.join([gettext("Hosts"), gettext("One value")], " · "),
+      else: gettext("One value")
+  end
 
-  defp values_words(%Secret{} = secret, keys) do
+  defp values_words(%Secret{} = secret, keys, _hosts_shown) do
     count =
       ngettext("%{number} value", "%{number} values", length(secret.values),
         number: Format.number(length(secret.values))
@@ -364,6 +405,9 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
       do: Enum.join([gettext("Model provider key"), count], " · "),
       else: count
   end
+
+  defp package_source?(%Secret{package_source: %PackageSource{}}), do: true
+  defp package_source?(%Secret{}), do: false
 
   # Whether the row is of a model provider's keys, which `provider.write` changes.
   defp key_row?({:secret, secret}, keys), do: Map.has_key?(keys, secret.id)
@@ -462,7 +506,7 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
         {gettext("Change value…")}
       </.menu_item>
       <.menu_item
-        :if={!@key}
+        :if={!@key and not package_source?(@secret)}
         id={"secret-#{@secret.public_id}-add"}
         patch={secret_path(@scope, @secret, :add_value)}
         aria-label={gettext("Add value to %{name}", name: @secret.name)}
@@ -476,6 +520,22 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
         aria-label={gettext("Edit name and note of %{name}", name: @secret.name)}
       >
         {gettext("Edit name and note…")}
+      </.menu_item>
+      <.menu_item
+        :if={!@key && !@secret.locked}
+        id={"secret-#{@secret.public_id}-lock-item"}
+        patch={secret_path(@scope, @secret, :lock)}
+        aria-label={gettext("Lock %{name}", name: @secret.name)}
+      >
+        {gettext("Lock…")}
+      </.menu_item>
+      <.menu_item
+        :if={!@key && @secret.locked}
+        id={"secret-#{@secret.public_id}-unlock-item"}
+        patch={secret_path(@scope, @secret, :unlock)}
+        aria-label={gettext("Unlock %{name}", name: @secret.name)}
+      >
+        {gettext("Unlock…")}
       </.menu_item>
       <.menu_divider />
       <.menu_item
@@ -650,6 +710,7 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
         </div>
       </div>
       <.input field={@form[:note]} label={gettext("What it is for")} optional autocomplete="off" />
+      <SecretHosts.hosts_part :if={@hosts_shown} hosts={@hosts} errors={@hosts_errors} />
       <.page_form_foot id="secret-save" cancel={list_path(@current_scope, @query)} cancel_by="patch">
         <.button variant="primary" type="submit" loading_text={gettext("Saving")}>
           {gettext("Save secret")}
@@ -659,7 +720,7 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
     """
   end
 
-  # A secret's name and what it is for: its values stay as they are.
+  # A secret's name, what it is for and its hosts: its values stay as they are.
   defp form_page(%{act: :edit_secret} = assigns) do
     ~H"""
     <.form for={@form} id="secret-form" phx-submit="update_secret" class="grid gap-4" novalidate>
@@ -673,6 +734,7 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
         phx-mounted={JS.focus()}
       />
       <.input field={@form[:note]} label={gettext("What it is for")} optional autocomplete="off" />
+      <SecretHosts.hosts_part :if={@hosts_shown} hosts={@hosts} errors={@hosts_errors} />
       <.page_form_foot id="secret-save" cancel={list_path(@current_scope, @query)} cancel_by="patch">
         <.button variant="primary" type="submit" loading_text={gettext("Saving")}>
           {gettext("Save")}
@@ -801,8 +863,7 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
   defp crumb_words(:change_value), do: gettext("Change value")
   defp crumb_words(:rename_value), do: gettext("Rename value")
 
-  # The one sentence under the title; New secret's is followed by the line on the two
-  # levels (`render/1`).
+  # The one sentence under the title.
   defp form_sentence(%{act: :new_secret}), do: secret_sentence()
 
   defp form_sentence(%{act: :edit_secret}),
@@ -824,14 +885,6 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
         "A secret holds one value, such as a token, or several under one name, such as one per app. Once a value is saved, nobody sees it again."
       )
 
-  # That a workspace's secret is another, whatever its name: nothing finds a secret by its
-  # name across the two levels.
-  defp levels_sentence,
-    do:
-      gettext(
-        "A workspace's secret with the same name is a different secret: neither one replaces the other."
-      )
-
   ## The confirmations in place
 
   # The row that asks to confirm: a secret's, or one of its values'.
@@ -841,12 +894,42 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
   defp secret_confirming(:delete_value, %Secret{} = secret, %Value{} = value, identities),
     do: row_id({:value, secret, value}, identities)
 
+  defp secret_confirming(act, %Secret{} = secret, _value, identities)
+       when act in [:lock_secret, :unlock_secret],
+       do: row_id({:secret, secret}, identities)
+
   defp secret_confirming(_act, _secret, _value, _identities), do: nil
 
+  attr :act, :atom, default: nil
   attr :row, :any, required: true
   attr :identities, :map, default: %{}, doc: "the identity line of each model key, by row id"
+  attr :overrides, :map, default: %{}, doc: "the overrides of each name, for a lock"
   attr :refusal, :string, default: nil, doc: "why the core refused it, once it did"
   attr :cancel, :string, required: true
+
+  # A lock and an unlock, in the words of the organisation's variables, with the same
+  # counts (`ApiaryProWeb.SettingsLive.Variables.lock_confirm/1`).
+  defp secret_confirm(%{act: act, row: {:secret, secret}} = assigns)
+       when act in [:lock_secret, :unlock_secret] do
+    assigns =
+      assign(assigns,
+        secret: secret,
+        counts: Variables.counts_of(assigns.overrides, secret.name)
+      )
+
+    ~H"""
+    <Variables.lock_confirm
+      id={"secret-#{@secret.public_id}-confirm"}
+      lock={@act == :lock_secret}
+      name={@secret.name}
+      counts={@counts}
+      refusal={@refusal}
+      refusal_id="secret-refused"
+      click={Atom.to_string(@act)}
+      cancel={@cancel}
+    />
+    """
+  end
 
   defp secret_confirm(%{row: {:secret, secret}} = assigns) do
     assigns = assign(assigns, :secret, secret)
@@ -1092,6 +1175,12 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
   defp secret_path(scope, secret, :delete),
     do: ~p"/#{scope.organisation}/settings/secrets/#{secret.public_id}/delete"
 
+  defp secret_path(scope, secret, :lock),
+    do: ~p"/#{scope.organisation}/settings/secrets/#{secret.public_id}/lock"
+
+  defp secret_path(scope, secret, :unlock),
+    do: ~p"/#{scope.organisation}/settings/secrets/#{secret.public_id}/unlock"
+
   # The segment of a value's address: the row id of a model key, whose name is changed on
   # Edit key, else the value id of an ordinary secret's value.
   defp value_segment(%Value{id: id}, true), do: id
@@ -1154,6 +1243,11 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
       may_write: OrganisationSecrets.may(scope, :write) == :ok,
       may_write_keys: Access.can?(scope, :"provider.write", scope.organisation),
       secrets_open: OrganisationSecrets.shown?(scope),
+      # The hosts part of New secret and Edit name and note, the line of what a run
+      # receives, and "Hosts" in the list on a secret that has hosts: with the features
+      # `factory` and `secrets`.
+      hosts_shown:
+        Apiary.Features.visible?(scope, :factory) and Apiary.Features.visible?(scope, :secrets),
       suspended: ApiaryPro.Access.suspended?(scope)
     )
   end
@@ -1169,7 +1263,8 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
     with {:ok, secrets} <- organisation_secrets(scope, open?),
          {:ok, keys} <- provider_keys(scope, open?),
          {:ok, uses} <- uses(scope, secrets),
-         {:ok, variables} <- variables(scope, open?) do
+         {:ok, variables} <- variables(scope, open?),
+         {:ok, overrides} <- overrides(scope, open?) do
       all = secrets ++ Enum.map(keys, & &1.secret)
 
       {:ok,
@@ -1181,6 +1276,7 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
          uses: Map.merge(uses, Map.new(keys, &{&1.secret.id, [%{name: &1.provider.name}]})),
          people: people(all),
          variables_count: length(variables),
+         overrides: overrides,
          variables_shown: open?
        }}
     end
@@ -1212,6 +1308,10 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
 
   defp variables(scope, true), do: OrganisationVariables.list(scope)
   defp variables(_scope, false), do: {:ok, []}
+
+  # How many workspaces and targets override each name, for a lock's confirmation.
+  defp overrides(scope, true), do: OrganisationVariables.overrides(scope)
+  defp overrides(_scope, false), do: {:ok, %{}}
 
   # user id => email, of the accounts that changed a secret or a value, read in one query
   # (`ApiaryWeb.People.accounts/1`).
@@ -1309,7 +1409,9 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
           values_kind: "one",
           value_rows: value_rows(),
           values_errors: [],
-          refused_saves: 0
+          refused_saves: 0,
+          hosts: SecretHosts.fields(nil),
+          hosts_errors: %{}
         ),
       else: refused(socket)
   end
@@ -1324,7 +1426,9 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
         assign(socket,
           act: :edit_secret,
           secret: secret,
-          form: secret_form(fresh(Secrets.change_secret(secret)))
+          form: secret_form(fresh(Secrets.change_secret(secret))),
+          hosts: SecretHosts.fields(secret.package_source),
+          hosts_errors: %{}
         )
       end,
       false
@@ -1392,6 +1496,23 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
     with_secret(socket, id, nil, fn socket, secret, _value ->
       assign(socket, act: :delete_secret, secret: secret)
     end)
+  end
+
+  # A model provider's keys have no lock.
+  defp open(socket, action, %{"id" => id}) when action in [:lock_secret, :unlock_secret] do
+    with_secret(
+      socket,
+      id,
+      nil,
+      fn socket, secret, _value ->
+        # Locked or unlocked already: the list says so, and there is nothing to confirm.
+        if secret.locked == (action == :lock_secret),
+          do:
+            push_patch(socket, to: list_path(socket.assigns.current_scope, socket.assigns.query)),
+          else: assign(socket, act: action, secret: secret)
+      end,
+      false
+    )
   end
 
   # The organisation's secret of the path, for one who may change it, and the value it
@@ -1498,7 +1619,10 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
        when event in ~w(add_value set_value rename_value),
        do: strings?(fields)
 
-  defp sent?(event, _params) when event in ~w(delete_value delete_secret), do: true
+  defp sent?(event, _params)
+       when event in ~w(delete_value delete_secret lock_secret unlock_secret),
+       do: true
+
   defp sent?(_event, _params), do: false
 
   defp strings?(%{} = fields), do: Enum.all?(fields, fn {_key, field} -> is_binary(field) end)
@@ -1518,6 +1642,13 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
       )
 
   defp device(socket), do: socket
+
+  # A refused save shows the hosts part again as the person left it, none of it a secret,
+  # with the messages under their fields.
+  defp hosts_refused(socket, params, changeset) do
+    {hosts, errors} = SecretHosts.refused(params, changeset)
+    assign(socket, hosts: hosts, hosts_errors: errors)
+  end
 
   defp handle("find", %{"q" => q}, socket) do
     query = %{socket.assigns.query | q: String.trim(q)}
@@ -1543,13 +1674,19 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
         do: params |> Map.take(~w(name note)) |> Map.put("values", params["values"] || %{}),
         else: Map.take(params, ~w(name note value))
 
+    # A new secret has hosts only when Hosts has a line.
+    hosts = if socket.assigns.hosts_shown, do: SecretHosts.attrs(params)
+    attrs = if hosts, do: Map.put(attrs, "package_source", hosts), else: attrs
+
     case Secrets.create_organisation_secret(scope, attrs) do
       {:ok, secret} ->
         {:noreply, saved(socket, gettext("%{name} is saved.", name: secret.name))}
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply,
-         assign(socket,
+         socket
+         |> hosts_refused(params, changeset)
+         |> assign(
            form: secret_form(changeset),
            values_kind: kind,
            value_rows: if(kind == "several", do: value_rows(changeset), else: value_rows()),
@@ -1569,13 +1706,22 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
        )
        when is_map(params) do
     %{current_scope: scope, secret: secret} = socket.assigns
+    attrs = Map.take(params, ~w(name note))
 
-    case Secrets.update_secret(scope, secret, Map.take(params, ~w(name note))) do
+    # Where the part is shown, Hosts says what the secret is after the save: a secret with
+    # the part's hosts, or with none.
+    attrs =
+      if socket.assigns.hosts_shown,
+        do: Map.put(attrs, "package_source", SecretHosts.attrs(params)),
+        else: attrs
+
+    case Secrets.update_secret(scope, secret, attrs) do
       {:ok, secret} ->
         {:noreply, saved(socket, gettext("%{name} is saved.", name: secret.name))}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, :form, secret_form(changeset))}
+        {:noreply,
+         socket |> hosts_refused(params, changeset) |> assign(:form, secret_form(changeset))}
 
       {:error, reason} ->
         {:noreply, refusal(socket, reason)}
@@ -1728,12 +1874,34 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
     end
   end
 
+  defp handle(event, _params, %{assigns: %{act: act}} = socket)
+       when {event, act} in [{"lock_secret", :lock_secret}, {"unlock_secret", :unlock_secret}] do
+    %{current_scope: scope, secret: secret} = socket.assigns
+
+    result =
+      if act == :lock_secret,
+        do: Secrets.lock_secret(scope, secret),
+        else: Secrets.unlock_secret(scope, secret)
+
+    case result do
+      {:ok, %Secret{locked: true} = secret} ->
+        {:noreply, saved(socket, gettext("%{name} is locked.", name: secret.name))}
+
+      {:ok, secret} ->
+        {:noreply, saved(socket, gettext("%{name} is unlocked.", name: secret.name))}
+
+      {:error, reason} ->
+        {:noreply, refusal(socket, reason)}
+    end
+  end
+
   # A change without its page or its confirmation open: a second click of a button whose
   # confirmation has gone, or an event the page offers no control for. One who may change
   # the secrets is shown the list again; one who may not is refused, as a path the page
   # offers no button for is.
   defp handle(event, _params, socket)
-       when event in ~w(create_secret update_secret add_value set_value rename_value delete_value delete_secret) do
+       when event in ~w(create_secret update_secret add_value set_value rename_value delete_value delete_secret
+                        lock_secret unlock_secret) do
     if socket.assigns.may_write or socket.assigns.may_write_keys,
       do: {:noreply, reload(socket)},
       else: {:noreply, refused(socket)}

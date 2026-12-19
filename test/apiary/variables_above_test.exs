@@ -92,28 +92,28 @@ defmodule Apiary.VariablesAboveTest do
     big = %Variable{name: "BIG", value: String.duplicate("a", 4096)}
     Application.put_env(:apiary, Above, answer: fn _workspace -> %{above | variables: [big]} end)
 
-    # BIG's 4 bytes in place of the 4099 above leave room, which the workspace fills:
-    # 4 + 15 × (4 + 4096) + 4 + 4028 = 65536.
+    # BIG's 4 bytes and its copy's 10 in place of the 8204 above leave room, which the
+    # workspace fills: 14 + 15 × (10 + 4090) + 10 + 4012 = 65536.
     {:ok, own} = Variables.create_variable(scope, :workspace, %{name: "BIG", value: "x"})
 
     for i <- 10..24 do
       {:ok, _} =
         Variables.create_variable(scope, :workspace, %{
-          name: "V_#{i}",
-          value: String.duplicate("v", 4096)
+          name: "AGENT_V_#{i}",
+          value: String.duplicate("v", 4090)
         })
     end
 
     {:ok, _} =
       Variables.create_variable(scope, :workspace, %{
-        name: "FILL",
-        value: String.duplicate("f", 4028)
+        name: "AGENT_FILL",
+        value: String.duplicate("f", 4012)
       })
 
     {:ok, resolution} = Variables.resolve(scope, :workspace)
     assert Resolution.size(resolution).bytes == 65_536
 
-    # Deleted, the level above's BIG would take the workspace to 69631 bytes.
+    # Deleted, the level above's BIG would take the workspace to 73726 bytes.
     assert {:error, %Ecto.Changeset{} = changeset} = Variables.delete_variable(scope, own)
     assert {"would raise a target's variables above 64 KiB", []} = changeset.errors[:value]
     assert Repo.reload!(own)

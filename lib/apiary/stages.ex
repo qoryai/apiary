@@ -180,7 +180,7 @@ defmodule Apiary.Stages do
   alias Apiary.Dispatches.{DispatchRun, WritePlace}
   alias Apiary.Facts.{Base, Comments, MemberStart}
   alias Apiary.Organisations.{Organisation, Workspace}
-  alias Apiary.Runs.{Cancel, Run, SessionRecord}
+  alias Apiary.Runs.{Cancel, Run, SessionRecord, Target}
   alias Apiary.Stacks.Sources
   alias Apiary.Stages.{Approvers, Artifacts, Check, Escalation, GateDecision, GateView}
   alias Apiary.Stages.NoteCriteria
@@ -1881,7 +1881,9 @@ defmodule Apiary.Stages do
   end
 
   # The providers a continuation starts on: those of the session that paused in the run
-  # it continues; nil for a run that continues none.
+  # it continues, or that run's, for a run that continues one whose verdict asked for
+  # variables (`Apiary.Dispatches.requeue_for_variables/2`), which has no session that
+  # paused; nil for a run that continues none.
   defp start_provider_ids(%DispatchRun{continues_id: id}) when is_binary(id) do
     case Repo.one(from r in Run, where: r.dispatch_run_id == ^id, limit: 1) do
       %Run{} = paused -> Run.session_provider_ids(paused, paused.paused_session)
@@ -2655,7 +2657,9 @@ defmodule Apiary.Stages do
     end
   end
 
-  # Whether `run` continues a run that paused in a session of the stage.
+  # Whether `run` continues a run that paused in a session of the stage, or that asked for
+  # variables in one (`Apiary.Dispatches.requeue_for_variables/2`): it starts the stage's
+  # session again, new.
   defp continues_stage_session?(%DispatchRun{continues_id: paused_id}) when is_binary(paused_id),
     do: not match?(%Session{source: :list}, open_session(%DispatchRun{id: paused_id}))
 
@@ -7773,9 +7777,10 @@ defmodule Apiary.Stages do
 
   # continued_ids/1 is the id of `run` and of each run of its work item that it continues,
   # back to the first: the run its `continues_id` links to, that run's, and so on, at most
-  # 256 links, as `Apiary.Runs.Transcript.continued_runs/1` follows them. Only a pause sets
-  # `continues_id` (`Apiary.Dispatches.requeue_for_pause/3`), and the continuation keeps
-  # the paused run's place, so the stage runner reads them as one run.
+  # 256 links, as `Apiary.Runs.Transcript.continued_runs/1` follows them. Only a pause and
+  # a verdict that asks for variables set `continues_id`
+  # (`Apiary.Dispatches.requeue_for_pause/3`, `requeue_for_variables/2`), and the
+  # continuation keeps the earlier run's place, so the stage runner reads them as one run.
   defp continued_ids(%DispatchRun{id: id, continues_id: nil}), do: [id]
 
   defp continued_ids(%DispatchRun{id: id, continues_id: paused_id, work_item_id: work_item_id}) do
@@ -7991,7 +7996,8 @@ defmodule Apiary.Stages do
   # stored verdict is escalate while the stage waits for a person on it: the open
   # escalation came from it, or, with none stored, it is the newest run of a work item
   # that waits for a person or for answers. `dispatch_run_id` is the run of the queue's id,
-  # `continues` is true for a run that continues a run that paused (`continues_id`), and
+  # `continues` is true for a run that continues a run that paused or asked for variables
+  # (`continues_id`), and
   # `exit_state` is the registered run's, nil for none. `stage_session` is `:none` for a
   # run that ended or ends with none of the stage's sessions, and nil for any other.
   @doc false
@@ -11314,6 +11320,41 @@ defmodule Apiary.Stages do
 
   def escalate_point(%Run{}), do: nil
 
+  # escalate_variables/1 is what the verdict `escalate` that failed the registered run
+  # `run` asks a person to add, as `escalate_point/1` reads that verdict: the names of its
+  # first point with `variables` (`Points.variables/1`) and the target of the run, whose
+  # variables they go to, `%{names: names, target: target}`. Nil for any other run, for a
+  # run with no target, and where the store cannot read the verdict.
+  @doc false
+  @spec escalate_variables(Run.t()) :: %{names: [String.t()], target: Target.t()} | nil
+  def escalate_variables(%Run{dispatch_run_id: id} = run) when is_binary(id) do
+    with true <- Run.escalated_end?(run),
+         %DispatchRun{} = dispatch_run <- Repo.get(DispatchRun, id) do
+      variables_asked(dispatch_run)
+    else
+      _other -> nil
+    end
+  end
+
+  def escalate_variables(%Run{}), do: nil
+
+  # variables_asked/1 is `escalate_variables/1` of the run of the queue `run`, whatever
+  # its registered run's state: for its end (`Apiary.Dispatches.RunEnd`), which reads it
+  # before that state is folded.
+  @doc false
+  @spec variables_asked(DispatchRun.t()) :: %{names: [String.t()], target: Target.t()} | nil
+  def variables_asked(%DispatchRun{target_id: target_id} = run) when is_binary(target_id) do
+    with {:ok, points} <- posted_escalate(run),
+         [_ | _] = names <- Enum.find_value(points, &Points.variables/1),
+         %Target{} = target <- Repo.get(Target, target_id) do
+      %{names: names, target: target}
+    else
+      _other -> nil
+    end
+  end
+
+  def variables_asked(%DispatchRun{}), do: nil
+
   # The points of the newest verdict of the run of the queue `run`, where its kind is
   # `escalate` as posted, `{:ok, points}`; nil for any other kind, a kind a later format
   # adds among them, which `verdict/1` reads as escalate, for none, and where the store
@@ -11396,7 +11437,7 @@ defmodule Apiary.Stages do
   # point may have `fix`, which the page shows after its text
   # (`Apiary.Stages.Points`).
   defp points(points) when is_list(points),
-    do: for(%{} = point <- points, do: Map.take(point, ~w(text action question fix)))
+    do: for(%{} = point <- points, do: Map.take(point, ~w(text action question fix variables)))
 
   defp points(_none), do: nil
 

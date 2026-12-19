@@ -1,6 +1,8 @@
 defmodule Apiary.Stages.Points do
   # Points are what an escalation asks of a person (`Apiary.Stages.Escalation`), each
   # `%{"text", "action", "question"?, "fix"?}` as `verdict.schema.json` has them, and
+  # `"variables"?` on a `run_again` point of a run's verdict, the names a person adds to
+  # the target's variables (`variables/1`), and
   # `"missing_type"?` on a point of a failed check (below): `text` states what is
   # wrong, and `action` is `answer`, with the id of an open question in `question`, or
   # `run_again`. A point of a run's `changes-requested` verdict may also have the action
@@ -292,6 +294,16 @@ defmodule Apiary.Stages.Points do
   @doc false
   @spec side_workflow?([t]) :: boolean
   def side_workflow?(points), do: points != [] and Enum.all?(points, & &1["side_workflow"])
+
+  # variables/1 is the names a `run_again` point of a run's verdict asks a person to add
+  # to the variables of the run's target, from its member `variables` alone, never from
+  # its text, in the order the run wrote them: the verdict's schema checks each is a
+  # variable's name, once. Nil for a point without such names.
+  @doc false
+  @spec variables(map) :: [String.t()] | nil
+  def variables(%{"action" => "run_again", "variables" => [_ | _] = names}), do: names
+
+  def variables(_point), do: nil
 
   defp run_again(text), do: %{"text" => text, "action" => "run_again"}
 

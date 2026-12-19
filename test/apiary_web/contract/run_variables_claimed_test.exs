@@ -125,14 +125,19 @@ defmodule ApiaryWeb.Contract.RunVariablesClaimedTest do
     [digest] = get_resp_header(attached, "x-qory-run-configuration")
 
     # The target's value wins, the workspace's over the organisation's, the organisation's
-    # lock holds, and the names Forager leaves out are not given.
+    # lock holds, and the names Forager leaves out are not given. Each value comes again
+    # under its AGENT_ name, for the agent.
     first = %{
       "QORY_RUN_SYSTEM" => "forge.example.com",
       "QORY_RUN_REPOSITORIES" => "acme/shop",
       "REGION" => "eu-central-1",
+      "AGENT_REGION" => "eu-central-1",
       "LOG_LEVEL" => "info",
+      "AGENT_LOG_LEVEL" => "info",
       "NODE_ENV" => "test",
-      "FEATURE_FLAG" => "on"
+      "AGENT_NODE_ENV" => "test",
+      "FEATURE_FLAG" => "on",
+      "AGENT_FEATURE_FLAG" => "on"
     }
 
     assert values(attached) == first

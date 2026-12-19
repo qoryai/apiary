@@ -1,11 +1,12 @@
 defmodule Apiary.Secrets.Secret do
   @moduledoc """
-  A stored secret of a workspace, or of an organisation, without a workspace: a name,
-  unique whatever its case among the workspace's secrets or among the organisation's, a
+  A stored secret of a workspace, of one of its targets (`target_id`), or of an
+  organisation, without a workspace: a name, unique whatever its case among the
+  workspace's secrets, among the target's, or among the organisation's, a
   public id (`sec_` and 16 lowercase Crockford base32 characters, `Apiary.PublicId`),
   a note on what it is used for, and its values (`Apiary.Secrets.Value`): one without a
-  value id, or several, each with a value id. A workspace's secret with one value may be
-  marked as a package source (`Apiary.Secrets.PackageSource`).
+  value id, or several, each with a value id. A secret with one value without a value
+  id may have hosts (`Apiary.Secrets.PackageSource`).
 
   The row holds no value, and the values a listing loads hold no ciphertext. Changed only
   through `Apiary.Secrets`.
@@ -28,9 +29,13 @@ defmodule Apiary.Secrets.Secret do
     field :name, :string
     field :note, :string
     field :last_key_number, :integer, default: 0
+    # Whether the name is locked against the levels below: set only by
+    # `Apiary.Secrets.lock_secret/2` and `Apiary.Secrets.unlock_secret/2`.
+    field :locked, :boolean, default: false
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace
+    belongs_to :target, Apiary.Runs.Target
     belongs_to :created_by, Apiary.Accounts.User
     belongs_to :updated_by, Apiary.Accounts.User
     has_many :values, Apiary.Secrets.Value, preload_order: [asc: :value_id]
@@ -76,6 +81,10 @@ defmodule Apiary.Secrets.Secret do
           "errors",
           "is already the name of a secret in this workspace, compared without case"
         )
+    )
+    |> unique_constraint(:name,
+      name: :secrets_target_name_index,
+      message: dgettext_noop("errors", "is already set here, compared without case")
     )
     |> unique_constraint(:name,
       name: :secrets_organisation_name_index,

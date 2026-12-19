@@ -74,10 +74,6 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
   # The browser's title, without the suffix the root layout adds as the page loads.
   defp title(view), do: String.replace_suffix(page_title(view), " · Qory Apiary", "")
 
-  # The line that says which variables the agent reads, on every view of the page.
-  @agent_words "The agent reads only variables whose names start with AGENT_, without the prefix. " <>
-                 "For example, it reads AGENT_TEST_USER as TEST_USER."
-
   # The words of the element `selector`, without its markup, on one line: a code chip
   # keeps the punctuation after it.
   defp words(view, selector),
@@ -500,17 +496,16 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
       assert Repo.all(Variable) == []
     end
 
-    test "a limit's refusal reads in the workspaces' words, through the edition's catalogue",
-         ctx do
+    test "a limit's refusal reads through the edition's catalogue", ctx do
       now = DateTime.utc_now()
 
       Repo.insert_all(
         Variable,
-        for n <- 1..125 do
+        for n <- 1..62 do
           %{
             id: Ecto.UUID.generate(),
             organisation_id: ctx.scope.organisation.id,
-            name: "NAME_#{n}",
+            name: "AGENT_NAME_#{n}",
             value: "x",
             locked: false,
             inserted_at: now,
@@ -519,8 +514,9 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
         end
       )
 
-      # Main's own name, and the organisation's 125: one more is over in Main.
-      own!(ctx.scope.workspace, nil, "OWN", "x")
+      # Main's own name, and the organisation's 62: one more is over in Main, and not in
+      # the organisation.
+      own!(ctx.scope.workspace, nil, "AGENT_OWN", "x")
       {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
 
       lv
@@ -530,14 +526,13 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
       assert has_element?(
                lv,
                "#variable-form",
-               "Remove variables at any level until each repository has at most 126." <>
-                 " A run takes at most 126 variables, and this change would raise a repository's" <>
-                 " variables in #{ctx.scope.workspace.name} above 126."
+               "A run in #{ctx.scope.workspace.name} takes at most 63 variables and secrets: " <>
+                 "remove some at any level."
              )
 
-      # And the organisation's own 126, with no workspace to blame.
+      # And the organisation's own 63 and one more, with no workspace to blame.
       Repo.delete_all(Variables.Variable)
-      create!(ctx.scope, "ONE_MORE", "x")
+      create!(ctx.scope, "AGENT_ONE_MORE", "x")
       {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
 
       lv
@@ -547,9 +542,7 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
       assert has_element?(
                lv,
                "#variable-form",
-               "Remove variables at any level until each repository has at most 126." <>
-                 " A run takes at most 126 variables, and this change would raise a repository's" <>
-                 " variables above 126."
+               "A run takes at most 63 variables and secrets: remove some at any level."
              )
     end
 
@@ -570,35 +563,23 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
   end
 
   describe "the agent's variables" do
-    test "every view says which variables the agent reads, and New variable's name hint how to name one",
+    test "no view has a line on which variables the agent reads; New variable hints a name",
          ctx do
-      # Empty.
       {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope))
       assert has_element?(lv, "#variables-empty")
-      assert words(lv, "#variables-agent") == @agent_words
+      refute has_element?(lv, "#variables-agent")
 
-      for name <- ["AGENT_", "AGENT_TEST_USER", "TEST_USER"],
-          do: assert(has_element?(lv, "#variables-agent code", name))
-
-      # With variables, and on Change value.
       variable = create!(ctx.scope, "AGENT_TEST_USER", "tester")
-      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope))
-      assert has_element?(lv, "#variables td", "AGENT_TEST_USER")
-      assert words(lv, "#variables-agent") == @agent_words
-
       {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/#{variable.id}/change")
       assert has_element?(lv, "#variable-page")
-      assert words(lv, "#variables-agent") == @agent_words
+      refute has_element?(lv, "#variables-agent")
 
-      # New variable.
       {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
-      assert words(lv, "#variables-agent") == @agent_words
+      refute has_element?(lv, "#variables-agent")
 
       assert words(lv, "#variable_name-hint") ==
-               "Letters, digits and _, starting with a letter or _. " <>
-                 "If the agent needs the value, start the name with AGENT_."
+               "Letters, digits and _, starting with a letter or _."
 
-      assert has_element?(lv, "#variable_name-hint code", "AGENT_")
       assert has_element?(lv, "#variable_name[aria-describedby=variable_name-hint]")
     end
 

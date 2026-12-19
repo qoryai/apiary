@@ -24,7 +24,7 @@ defmodule Apiary.Stages.StopCause do
   alias Apiary.Processes
   alias Apiary.Processes.Version
   alias Apiary.Repo
-  alias Apiary.Runs.{ReadNeeds, Run, RunVariables, Target, WriteNeeds}
+  alias Apiary.Runs.{ReadNeeds, Run, RunVariables, StartRefusal, Target, WriteNeeds}
   alias Apiary.Targets
   alias Apiary.Variables.Resolution
   alias Apiary.WorkItems.WorkItem
@@ -924,7 +924,7 @@ defmodule Apiary.Stages.StopCause do
           in_default_locale(fn ->
             capitalised(
               gettext(
-                "%{stage} stopped: the output %{name} is missing or does not meet its output type.",
+                "%{stage} stopped: the output %{name} does not meet its output type.",
                 stage: stage_name(run, work_item),
                 name: name
               )
@@ -1266,16 +1266,16 @@ defmodule Apiary.Stages.StopCause do
          case types do
            [name] ->
              gettext(
-               "the output %{name} is missing or does not meet its output type.",
+               "the output %{name} does not meet its output type.",
                name: name
              )
 
            [] ->
-             gettext("an output is missing or does not meet its output type.")
+             gettext("an output does not meet its output type.")
 
            names ->
              gettext(
-               "one of its outputs (%{names}) is missing or does not meet its output type.",
+               "one of its outputs (%{names}) does not meet its output type.",
                names: Enum.join(names, ", ")
              )
          end
@@ -1437,8 +1437,25 @@ defmodule Apiary.Stages.StopCause do
       {"The stage did not start, because no model key is set.",
        "Owners and admins of #{n.workspace} add a model key on the set-up step Model."}
 
-  defp lines(%DispatchRun{end_cause: :run_refused, end_detail: code}, n, _ctx),
-    do: unknown("The stage did not start.", code, n)
+  # A run its gateway refused at the start, for the codes `Apiary.Runs.StartRefusal`
+  # reads: a run that needs a wall on a machine without one, by where its pool is; one its
+  # machine could not start; and two credentials that sign in to one host, as the person
+  # knows them. A conflict the lines cannot name reads as a code they do not know.
+  defp lines(%DispatchRun{end_cause: :run_refused, end_detail: code} = run, n, _ctx) do
+    case StartRefusal.of(run) do
+      :wall_required ->
+        wall_required(run, n)
+
+      :internal ->
+        {gettext("The stage did not start: its machine could not start it."), support(n)}
+
+      {:credential_conflict, first, second} ->
+        credential_conflict(first, second, n)
+
+      nil ->
+        unknown("The stage did not start.", code, n)
+    end
+  end
 
   # A run held on the build of its target's environment, which failed: the line of the
   # run that built (`build_run/2`), with no fix, so the card asks for another round, which
@@ -1657,6 +1674,59 @@ defmodule Apiary.Stages.StopCause do
     end)
   end
 
+  @doc false
+  # place/1 is where the pool of the newest dispatch of `run` is: `:instance` for the pool
+  # shared with every workspace, else `:workspace`.
+  @spec place(DispatchRun.t()) :: :instance | :workspace
+  def place(%DispatchRun{} = run) do
+    key = place_key(nil, run)
+    [key] |> pool_places() |> Map.get(key, :workspace)
+  end
+
+  defp wall_required(%DispatchRun{} = run, n) do
+    first = gettext("The stage did not start: it needs a wall, and the machine has none.")
+
+    case place(run) do
+      :instance ->
+        {first, gettext("Contact support.")}
+
+      :workspace ->
+        {first,
+         gettext(
+           "Ask the admin of your machines to set a wall in forager.yaml, then run %{stage} again.",
+           stage: n.stage
+         )}
+    end
+  end
+
+  defp credential_conflict({:secret, first}, {:secret, second}, n),
+    do:
+      {gettext("The stage did not start: %{first} and %{second} sign in to the same host.",
+         first: first,
+         second: second
+       ),
+       gettext(
+         "Give each its own paths, or remove one, on the Secrets and variables page, then run %{stage} again.",
+         stage: n.stage
+       )}
+
+  defp credential_conflict({:secret, secret}, other, n),
+    do:
+      {gettext("The stage did not start: %{secret} signs in to the same host as %{other}.",
+         secret: secret,
+         other: conflict_other(other)
+       ),
+       gettext(
+         "Change %{secret}'s hosts or paths on the Secrets and variables page, then run %{stage} again.",
+         secret: secret,
+         stage: n.stage
+       )}
+
+  defp conflict_other({:model_key, name}), do: gettext("the model key %{name}", name: name)
+
+  defp conflict_other({:integration, title}),
+    do: gettext("the integration %{title}", title: title)
+
   defp unknown(first, code, n),
     do: {"#{first} Qory Apiary cannot describe the cause (code #{code}).", support(n)}
 
@@ -1794,11 +1864,18 @@ defmodule Apiary.Stages.StopCause do
 
   # A run variable that breaks its rule, found again from the work item's target as the
   # claim formed it (`Apiary.Dispatches.Handover`).
-  defp variables(%DispatchRun{end_detail: "names_" <> count}, n),
-    do: variables_over(count, n, &too_many_names/1)
+  defp variables(%DispatchRun{end_detail: "names_" <> count} = run, n),
+    do: variables_over(count, run, n, &too_many_names/1)
 
-  defp variables(%DispatchRun{end_detail: "bytes_" <> bytes}, n),
-    do: variables_over(bytes, n, &too_large/1)
+  defp variables(%DispatchRun{end_detail: "bytes_" <> bytes} = run, n),
+    do: variables_over(bytes, run, n, &too_large/1)
+
+  # More secrets with hosts than the run's credentials leave room for
+  # (`Apiary.Dispatches.Handover`, `hosts_<count>_<room>`).
+  defp variables(%DispatchRun{end_detail: "hosts_" <> _}, _n),
+    do:
+      {gettext("The stage did not start: it has too many secrets with hosts."),
+       gettext("Remove some on the Secrets and variables page.")}
 
   defp variables(run, n) do
     case variable_rule(run, n) do
@@ -1854,20 +1931,42 @@ defmodule Apiary.Stages.StopCause do
   # The variables of the run's workspace and target that a run takes no more of: the
   # claim kept their count, or their size in bytes, as the end's detail
   # (`Apiary.Dispatches.Handover`); a detail that is no number reads as a rule broken.
-  defp variables_over(number, n, words) do
+  defp variables_over(number, run, n, words) do
     case Integer.parse(number) do
       {number, ""} when number > 0 ->
-        {words.(number),
-         "Owners and admins of #{n.workspace} remove variables on the Variables page of the workspace or its organisation, then run #{n.stage} again."}
+        {words.(number), variables_fix(run, n)}
 
       _none ->
         {"The stage did not start, because one of its variables breaks its rule.", support(n)}
     end
   end
 
-  defp too_many_names(count),
+  # A run with no target, whatever its work item's: the workspace and its organisation
+  # alone, as Explore's line chooses (`ApiaryWeb.WorkItemComponents`).
+  defp variables_fix(%DispatchRun{target_id: nil, target: target}, n)
+       when not is_struct(target, Target),
+       do:
+         gettext(
+           "Owners and admins of %{workspace} remove variables or secrets on the Secrets and variables page of the workspace or its organisation, then run %{stage} again.",
+           workspace: n.workspace,
+           stage: n.stage
+         )
+
+  defp variables_fix(_run, n) do
+    in_domain_words(n, fn ->
+      gettext(
+        "Owners and admins of %{workspace} remove variables or secrets on Secrets and variables of the target, its workspace or its organisation, then run %{stage} again.",
+        workspace: n.workspace,
+        stage: n.stage
+      )
+    end)
+  end
+
+  defp too_many_names(_count),
     do:
-      "The stage did not start: it has #{count} variables, and a stage takes at most #{RunVariables.max_resolved()}."
+      gettext("The stage did not start: a stage takes at most %{limit} variables and secrets.",
+        limit: RunVariables.max_resolved()
+      )
 
   # The size in whole KiB, rounded up, so a size over the limit never reads as the limit.
   defp too_large(bytes),

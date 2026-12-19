@@ -104,13 +104,6 @@ jobs:
           mix local.rebar --force
           mix deps.get
 
-      # The wall's image, curlimages/curl:8.16.0 in e2e/run.sh, is CI's copy of it, put under
-      # that name so that the job finds it and pulls nothing.
-      - name: Put CI's copy of the wall's image under the job's name for it
-        run: |
-          docker pull --quiet ghcr.io/qoryai/ci-images:curl-8.16.0@sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6
-          docker tag ghcr.io/qoryai/ci-images:curl-8.16.0@sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6 curlimages/curl:8.16.0
-
       - name: Run the job
         env:
           QORY_SRC: ${{ github.workspace }}/tmp/qory

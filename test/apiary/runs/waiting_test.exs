@@ -92,6 +92,19 @@ defmodule Apiary.Runs.WaitingTest do
     assert reason(third) == {:behind, 2}
   end
 
+  test "a run that waits for variables is not counted before it", %{scope: scope} do
+    ready_pool!(scope)
+    first = queue!(scope)
+    second = queue!(scope)
+    assert reason(second) == {:behind, 1}
+
+    Repo.update_all(from(r in DispatchRun, where: r.id == ^first.id),
+      set: [waits_for_variables: ["SITE_URL"]]
+    )
+
+    assert {:pool, _name} = reason(second)
+  end
+
   test "while its harness walk is not resolved, the harness, before any other reason",
        %{scope: scope} do
     run = queue!(scope)

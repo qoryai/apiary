@@ -118,6 +118,75 @@ defmodule Apiary.Secrets.SealingTest do
       assert byte_size(bytes) == vectors()["plaintext_length"]
     end
 
+    test "the plaintext with session secrets is plaintext-session-not-requested.json, byte for byte" do
+      bytes = read("fixtures/sealed/plaintext-session-not-requested.json")
+      plaintext = Jason.decode!(bytes)
+
+      assert Sealing.plaintext(plaintext, plaintext["run_configuration"]) == {:ok, bytes}
+      assert ForagerSchemas.validate("sealed-plaintext.schema.json", bytes) == :ok
+    end
+
+    test "the plaintext takes session secrets alone, and a pair whole" do
+      plaintext = Jason.decode!(read("fixtures/sealed/plaintext-session-not-requested.json"))
+      digest = plaintext["run_configuration"]
+      sessions = Map.drop(plaintext, ["credentials", "values"])
+
+      assert {:ok, bytes} = Sealing.plaintext(sessions, digest)
+
+      assert bytes ==
+               ~s({"version":1,"run_configuration":"#{digest}","session_secrets":["SIGNING_KEY"],) <>
+                 ~s("session_values":[{"session_secret":"SIGNING_KEY","value":"-----BEGIN FIXTURE KEY-----\\nnot-a-real-key\\n-----END FIXTURE KEY-----"}]})
+
+      assert ForagerSchemas.validate("sealed-plaintext.schema.json", bytes) == :ok
+
+      # The session secrets sorted, and their values by session secret.
+      two = %{
+        sessions
+        | "session_secrets" => ["SIGNING_KEY", "NPM_TOKEN"],
+          "session_values" => [
+            %{"session_secret" => "SIGNING_KEY", "value" => "fixture-signing-value"},
+            %{"session_secret" => "NPM_TOKEN", "value" => "fixture-npm-value"}
+          ]
+      }
+
+      assert {:ok, sorted} = Sealing.plaintext(two, digest)
+
+      assert %{
+               "session_secrets" => ["NPM_TOKEN", "SIGNING_KEY"],
+               "session_values" => [
+                 %{"session_secret" => "NPM_TOKEN"},
+                 %{"session_secret" => "SIGNING_KEY"}
+               ]
+             } = Jason.decode!(sorted)
+
+      # One member of a pair without the other, and neither pair, are refused.
+      for other <- [
+            Map.delete(plaintext, "session_values"),
+            Map.delete(plaintext, "session_secrets"),
+            Map.delete(sessions, "session_values"),
+            Map.delete(sessions, "session_secrets"),
+            Map.delete(plaintext, "values"),
+            Map.drop(plaintext, ["credentials", "values", "session_secrets", "session_values"])
+          ] do
+        assert Sealing.plaintext(other, digest) == {:error, :plaintext}, inspect(Map.keys(other))
+      end
+
+      # A session secret that is not a variable's name, or a value for no session secret.
+      assert {:error, :credentials} =
+               Sealing.plaintext(%{sessions | "session_secrets" => ["signing-key"]}, digest)
+
+      assert {:error, :values} =
+               Sealing.plaintext(
+                 %{
+                   sessions
+                   | "session_values" => [
+                       %{"session_secret" => "OTHER_KEY", "value" => "fixture-other-value"}
+                     ]
+                 },
+                 digest
+               )
+    end
+
     test "the plaintext takes 16 credentials and refuses 17" do
       digest = recipient().run_configuration
 

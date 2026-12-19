@@ -12,29 +12,35 @@ defmodule Apiary.Runs.RunVariablesTest do
   # A segment of `n` characters.
   defp segment(n), do: String.duplicate("a", n)
 
-  describe "with_resolved/2" do
+  describe "with_resolved/3" do
     @own %{"QORY_RUN_SYSTEM" => "git.example.com", "QORY_RUN_REPOSITORIES" => "acme/shop"}
+
+    # What the claim gives: the count is the chain's, which these tests keep within it.
+    defp with_resolved(own, resolved), do: RunVariables.with_resolved(own, resolved, 0)
 
     defp names(count),
       do: Map.new(1..count, &{"V" <> String.pad_leading(Integer.to_string(&1), 3, "0"), "x"})
 
     test "merges what a workspace and target set into the run's two names" do
-      assert RunVariables.with_resolved(@own, %{"NODE_ENV" => "production", "EMPTY" => ""}) ==
+      assert with_resolved(@own, %{"NODE_ENV" => "production", "EMPTY" => ""}) ==
                {:ok, Map.merge(@own, %{"NODE_ENV" => "production", "EMPTY" => ""})}
     end
 
     test "is nil for a run with no two names and none resolved" do
-      assert RunVariables.with_resolved(nil, %{}) == {:ok, nil}
-      assert RunVariables.with_resolved(nil, %{"A" => "1"}) == {:ok, %{"A" => "1"}}
-      assert RunVariables.with_resolved(@own, %{}) == {:ok, @own}
+      assert with_resolved(nil, %{}) == {:ok, nil}
+      assert with_resolved(nil, %{"A" => "1"}) == {:ok, %{"A" => "1"}}
+      assert with_resolved(@own, %{}) == {:ok, @own}
     end
 
-    test "takes 126 names, the contract's 128 less the run's two, and refuses 127" do
-      assert RunVariables.max_resolved() == 126
-      assert {:ok, all} = RunVariables.with_resolved(@own, names(126))
+    test "takes 63 variables and secrets, each with its copy within the contract's 128 names, and refuses 64" do
+      assert RunVariables.max_resolved() == 63
+      assert {:ok, all} = RunVariables.with_resolved(@own, names(126), 63)
       assert map_size(all) == 128
-      assert RunVariables.with_resolved(@own, names(127)) == {:error, {:too_many_names, 127}}
-      assert RunVariables.with_resolved(nil, names(127)) == {:error, {:too_many_names, 127}}
+
+      assert RunVariables.with_resolved(@own, names(1), 64) ==
+               {:error, {:too_many_names, 64}}
+
+      assert RunVariables.with_resolved(nil, %{}, 64) == {:error, {:too_many_names, 64}}
     end
 
     test "takes 65,536 bytes of names and values, and refuses one byte more" do
@@ -43,9 +49,9 @@ defmodule Apiary.Runs.RunVariablesTest do
 
       rest = 65_536 - 15 * 4100 - 1
 
-      assert {:ok, _all} = RunVariables.with_resolved(@own, Map.put(big, "W", segment(rest)))
+      assert {:ok, _all} = with_resolved(@own, Map.put(big, "W", segment(rest)))
 
-      assert RunVariables.with_resolved(@own, Map.put(big, "W", segment(rest + 1))) ==
+      assert with_resolved(@own, Map.put(big, "W", segment(rest + 1))) ==
                {:error, {:too_large, 65_537}}
     end
 
@@ -60,16 +66,16 @@ defmodule Apiary.Runs.RunVariablesTest do
             {"NOT_UTF8", <<255, 254>>},
             {String.duplicate("A", 129), "x"}
           ] do
-        assert RunVariables.with_resolved(@own, %{name => value, "OK" => "1"}) ==
+        assert with_resolved(@own, %{name => value, "OK" => "1"}) ==
                  {:error, {:invalid, name}}
       end
 
       # A value of 4096 bytes is within it.
-      assert {:ok, _all} = RunVariables.with_resolved(@own, %{"LONG" => segment(4096)})
+      assert {:ok, _all} = with_resolved(@own, %{"LONG" => segment(4096)})
     end
 
     test "the variables document of the result is within the contract's schema" do
-      {:ok, all} = RunVariables.with_resolved(@own, names(126))
+      {:ok, all} = with_resolved(@own, names(126))
       document = %{"version" => 1, "variables" => RunVariables.document(all)}
 
       assert :ok =

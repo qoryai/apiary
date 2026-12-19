@@ -237,8 +237,9 @@ defmodule Apiary.Dispatches.WritePlace do
   The waiting run of the queue, of the workspace of `run`, that goes before `run` on one of
   `places`, the places it writes: a run of the process that starts on a conflict with the
   base, before any other, else a run of a process that the workspace's `qory.process/v2`
-  file ranks earlier (`Apiary.Stages.place_order/1`); which writes one of them and which no
-  red base holds (`Apiary.Facts.Base.held?/1`); the oldest first. A run that holds the
+  file ranks earlier (`Apiary.Stages.place_order/1`); which writes one of them, which no
+  red base holds (`Apiary.Facts.Base.held?/1`) and which waits for no variables
+  (`Apiary.Dispatches.requeue_for_variables/2`); the oldest first. A run that holds the
   place finishes first (`holder/3`). Nil for none, for a run of the process that starts on
   a conflict, and for a run of no ranked process. `order` is `order/1` of the workspace,
   read once for many runs; `:read` reads it.
@@ -264,7 +265,8 @@ defmodule Apiary.Dispatches.WritePlace do
     process = processes[other.id]
 
     other.id != run.id and (first?(process, order) or (ranks[process] || rank) < rank) and
-      not Apiary.Facts.Base.held?(other) and Enum.any?(of_run(other), &(&1 in places))
+      not Apiary.Facts.Base.held?(other) and is_nil(other.waits_for_variables) and
+      Enum.any?(of_run(other), &(&1 in places))
   end
 
   defp first?(process, %{resolver: resolver}), do: is_binary(process) and process == resolver

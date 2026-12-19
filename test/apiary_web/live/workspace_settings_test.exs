@@ -121,7 +121,8 @@ defmodule ApiaryWeb.WorkspaceSettingsTest do
          %{conn: conn, scope: scope} do
       # The section is the page on both its tabs, Secrets and Variables, as the breadcrumb
       # says; it is the parent on a page under them.
-      secrets_words = "A run receives only its security policy."
+      secrets_words =
+        "A run receives these secrets when it starts. A change reaches the next run."
 
       variables_words =
         "A run receives these variables when it starts. A change reaches the next run."

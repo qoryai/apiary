@@ -118,6 +118,13 @@ defmodule Apiary.Edition.Core do
   @impl true
   def organisation_secrets(_scope, _verb), do: {:error, :not_found}
 
+  # Nor any variable.
+  @impl true
+  def lock_organisation_variables(_organisation_id), do: :ok
+
+  @impl true
+  def organisation_variable_names(_organisation_id), do: []
+
   @impl true
   def audit_retention_max_days, do: 90
 

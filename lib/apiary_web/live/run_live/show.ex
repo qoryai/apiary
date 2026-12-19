@@ -186,7 +186,7 @@ defmodule ApiaryWeb.RunLive.Show do
                   id="run-cancel"
                   event="ask_cancel_run"
                 />
-                <.end_reason run={@run} id="run-reason" />
+                <.end_reason run={@run} id="run-reason" scope={@current_scope} />
                 <.alive
                   :if={Run.shown_state(@run) in ~w(pending running)}
                   state={@run.state}
@@ -1203,7 +1203,12 @@ defmodule ApiaryWeb.RunLive.Show do
             <span :if={Run.shown_state(@run) == "pending"} class="q-rail-sub">
               {if @run.registered_at, do: gettext("Registered only"), else: gettext("Ping only")}
             </span>
-            <.end_reason run={@run} id="rail-reason" class="q-rail-sub q-rail-sub-wrap" />
+            <.end_reason
+              run={@run}
+              id="rail-reason"
+              class="q-rail-sub q-rail-sub-wrap"
+              scope={@scope}
+            />
           </dd>
           <dt :if={exited?(@run)}>{gettext("Exit")}</dt>
           <dd :if={exited?(@run)} class="font-mono">{exit_value(@run)}</dd>
@@ -2852,7 +2857,7 @@ defmodule ApiaryWeb.RunLive.Show do
        do: PreparationComponents.waiting_words(reason, type)
 
   defp why_it_waits(%{queued: %{continues: true, reason: reason} = queued}),
-    do: PreparationComponents.starts_words(reason, queued.organisation)
+    do: PreparationComponents.starts_words(reason, queued.organisation, queued.workspace)
 
   defp why_it_waits(_preparation), do: nil
 

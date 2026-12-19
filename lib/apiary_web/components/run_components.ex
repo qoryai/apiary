@@ -47,6 +47,7 @@ defmodule ApiaryWeb.RunComponents do
   # Called by its full name below: `PolicyComponents` imports this module.
   alias ApiaryWeb.PolicyComponents
   alias ApiaryWeb.TranscriptComponents
+  alias ApiaryWeb.VariablesWords
 
   alias Apiary.Runs
   alias Apiary.Dispatches.Dispatch
@@ -231,7 +232,8 @@ defmodule ApiaryWeb.RunComponents do
   within 15 minutes of the request."
 
   A run that failed as its agent ended it with the verdict `escalate`, and that has no
-  reason, reads the first point of that verdict as the agent wrote it, where
+  reason, reads "Add NAME to <target>'s variables." where that verdict asks for variables
+  (`escalate_variables`), else the first point of that verdict as the agent wrote it, where
   `Apiary.Runs.Record.fetch_run/2` loaded it (`escalate_point`).
 
   Nil when there is no reason, for `run_closed`, and for a value that is no code.
@@ -346,9 +348,13 @@ defmodule ApiaryWeb.RunComponents do
     if reason =~ @reason_code, do: words_of(Map.get(@earlier_reasons, reason, reason), run)
   end
 
-  # A run that failed as its agent ended it with the verdict `escalate` reads the first
-  # point of that verdict, loaded with the run (`Apiary.Runs.Record`), through the secret
-  # filter and shown as a run's report (`Apiary.ExternalText.line/1`).
+  # A run that failed as its agent ended it with the verdict `escalate` reads the variables
+  # that verdict asks a person to add, where it asks for some (`ApiaryWeb.VariablesWords`),
+  # else the first point of that verdict, loaded with the run (`Apiary.Runs.Record`),
+  # through the secret filter and shown as a run's report (`Apiary.ExternalText.line/1`).
+  defp given_words(%{reason: nil, escalate_variables: %{names: names, target: target}}),
+    do: names |> VariablesWords.line(target, nil) |> plain_text()
+
   defp given_words(%{reason: nil, escalate_point: point}) when is_binary(point),
     do: point |> Apiary.SecretLogFilter.filter_text() |> Apiary.ExternalText.line()
 
@@ -362,12 +368,34 @@ defmodule ApiaryWeb.RunComponents do
   @doc """
   A run's end reason as the run page's header and rail show it, `reason_words/1` in a span,
   with the refusal's code of a run that did not start in mono, as the timeline's item has
-  it: "The run's settings did not pass a check on the machine (`image_unknown`)." Nothing
-  when there is no reason.
+  it: "The run's settings did not pass a check on the machine (`image_unknown`)." A run
+  whose verdict asks for variables reads "Add NAME to <target>'s variables.", the
+  target's name a link to its Variables tab in `scope`'s workspace. Nothing when there is
+  no reason.
   """
   attr :run, :map, required: true
   attr :id, :string, default: nil
   attr :class, :any, default: nil
+  attr :scope, :any, default: nil, doc: "the reader's scope, for the link to the target"
+
+  def end_reason(
+        %{run: %{reason: nil, escalate_variables: %{names: names, target: target}}} = assigns
+      ) do
+    path =
+      case assigns.scope do
+        %{organisation: %{} = organisation, workspace: %{} = workspace} ->
+          VariablesWords.path(organisation, workspace, target)
+
+        _none ->
+          nil
+      end
+
+    assigns = assign(assigns, line: VariablesWords.line(names, target, path))
+
+    ~H"""
+    <span id={@id} class={@class}><.rich text={@line} /></span>
+    """
+  end
 
   def end_reason(assigns) do
     code = shown_refusal_code(assigns.run)
@@ -493,7 +521,7 @@ defmodule ApiaryWeb.RunComponents do
   defp words_of("harness_invalid", _run), do: gettext("harness stopped the run")
 
   defp words_of("outputs_invalid", _run),
-    do: gettext("an output is missing or does not meet its output type")
+    do: gettext("an output does not meet its output type")
 
   defp words_of("run_api_failed", _run), do: gettext("lost contact")
 
@@ -2098,7 +2126,7 @@ defmodule ApiaryWeb.RunComponents do
   attr :interval, :integer, default: nil
   attr :word, :boolean, default: false
   attr :cancelling, :boolean, default: false
-  attr :code, :string, default: nil
+  attr :code, :any, default: nil, doc: "text or rich text"
   attr :class, :any, default: nil
 
   def run_mark(assigns) do
@@ -2114,7 +2142,7 @@ defmodule ApiaryWeb.RunComponents do
       <span class={["q-st-w", @completed? && !@word && "sr-only"]}>{if @cancelling,
         do: gettext("Cancelling"),
         else: state_label(@state, @qory_paused)}</span>
-      <span :if={@code} class="q-st-code">{@code}</span>
+      <span :if={@code} class="q-st-code"><.rich text={@code} /></span>
       <span
         :if={@quiet?}
         class="q-quiet tooltip q-tip-wide"
@@ -2451,7 +2479,7 @@ defmodule ApiaryWeb.RunComponents do
           quiet_for={if @quiet, do: quiet_for(@run) || 0}
           quiet_since={heard_at(@run)}
           interval={beat(@run)}
-          code={if Run.queued?(@run) && @starts, do: "· " <> @starts}
+          code={if Run.queued?(@run) && @starts, do: ["· ", @starts]}
           word
         />
       </td>

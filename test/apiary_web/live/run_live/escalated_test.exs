@@ -161,6 +161,104 @@ defmodule ApiaryWeb.RunLive.EscalatedTest do
              Projector.rebuild(run!(handed))
   end
 
+  test "a run whose verdict asks for variables reads the line that asks for them, the target linked",
+       %{conn: conn, scope: scope, handed: handed} do
+    target = target_of!(scope, handed)
+
+    point = %{
+      "text" => "The build needs the site's and the API's addresses.",
+      "action" => "run_again",
+      "variables" => ["SITE_URL", "API_URL"]
+    }
+
+    verdict!(handed, %{"verdict" => "escalate", "points" => [point]})
+    run = exited!(handed)
+    line = "Add SITE_URL and API_URL to #{target.path}'s variables."
+    path = workspace_path(scope, "/targets/#{target.public_id}/variables")
+
+    view = page(conn, scope, run)
+    assert has_element?(view, "#run-state", "Failed")
+
+    assert view
+           |> element("#run-reason")
+           |> render()
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.text() == line
+
+    assert has_element?(view, ~s(#run-reason a[href="#{path}"]), target.path)
+    assert has_element?(view, ~s(#rail-reason a[href="#{path}"]), target.path)
+    assert has_element?(view, "#e-9", line)
+    refute render(view) =~ point["text"]
+  end
+
+  @tag needs: [:factory, :secrets, :workflow_model]
+  test "the run that continues it waits for the variables, and its page reads the same line",
+       %{conn: conn, scope: scope, handed: handed} do
+    target = target_of!(scope, handed)
+
+    point = %{
+      "text" => "The build needs the site's address.",
+      "action" => "run_again",
+      "variables" => ["SITE_URL"]
+    }
+
+    verdict!(handed, %{"verdict" => "escalate", "points" => [point]})
+    exited!(handed)
+    :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+    next =
+      Repo.one!(
+        from d in DispatchRun,
+          where: d.continues_id == ^handed.dispatch_run.id,
+          join: r in Run,
+          on: r.dispatch_run_id == d.id,
+          select: r
+      )
+
+    path = workspace_path(scope, "/targets/#{target.public_id}/variables")
+    view = page(conn, scope, next)
+    assert has_element?(view, ~s(a[href="#{path}"]), target.path)
+    assert render(view) =~ "SITE_URL"
+
+    # The Runs list links it too.
+    {:ok, list, _html} = live(conn, workspace_path(scope, "/runs"))
+    render_async(list)
+    assert has_element?(list, ~s(#run-#{next.public_id} a[href="#{path}"]), target.path)
+
+    # The link opens the target's tab, where saving the name lets the run go.
+    {:ok, tab, _html} = live(conn, path)
+    assert has_element?(tab, "#target-tabs-variables[aria-current=page]")
+    tab |> element("#new-variable") |> render_click()
+
+    tab
+    |> form("#variable-form", variable: %{name: "SITE_URL", value: "https://site.example.com"})
+    |> render_submit()
+
+    assert render(tab) =~ "SITE_URL is saved."
+
+    assert %DispatchRun{waits_for_variables: nil} =
+             Repo.get!(DispatchRun, next.dispatch_run_id)
+  end
+
+  # The run's target, a row of the workspace, set on its run of the queue.
+  defp target_of!(scope, handed) do
+    target =
+      Apiary.NodesFixtures.target_fixture(%{
+        organisation_id: scope.organisation.id,
+        workspace_id: scope.workspace.id,
+        system: "github.example",
+        path: "example/site",
+        first_seen_at: DateTime.utc_now()
+      })
+
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^handed.dispatch_run.id),
+        set: [target_id: target.id]
+      )
+
+    target
+  end
+
   test "a run that delivered output, then escalated, reads Failed",
        %{conn: conn, scope: scope, handed: handed} do
     push_output!(dispatch_run!(handed), run!(handed), understood_result())

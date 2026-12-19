@@ -20,7 +20,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
   alias Apiary.{Dispatches, Edition, EditionStubs, Repo, WorkItems}
   alias Apiary.Dispatches.{DispatchRun, Settle}
-  alias Apiary.Runs.Projector
+  alias Apiary.Runs.{Projector, RunSecrets}
   alias Apiary.WorkItems.{WorkItem, WorkItemProcess}
 
   @moduletag needs: :factory
@@ -1331,10 +1331,12 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
     test "a run that ended because its variables are too many, or too large, says which",
          %{conn: conn, scope: scope} do
       for {detail, body} <- [
-            {"names_129",
-             "Remove variables in the workspace or its organisation, then run Explore again. Explore has more than 126 variables."},
+            {"names_64",
+             "Remove variables or secrets in the repository, its workspace or its organisation, then run Explore again. Explore takes at most 63 variables and secrets."},
             {"bytes_70000",
              "Remove variables in the workspace or its organisation, then run Explore again. Explore's variables take more than 64 KiB."},
+            {"hosts_12_10",
+             "Explore has too many secrets with hosts. Remove some on the Secrets and variables page."},
             {nil,
              "Fix the variables in the workspace or its organisation, then run Explore again. One of the run's variables breaks a variable rule."}
           ] do
@@ -1346,6 +1348,109 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
         assert has_element?(view, "#work-item-explore-none-h", "Explore did not start.")
         assert has_element?(view, "#work-item-explore-none p", body)
       end
+    end
+
+    test "a run its gateway refused for a wall says so on Explore's tab",
+         %{conn: conn, scope: scope} do
+      work_item = work_item_fixture(scope)
+      explore_run_fixture(work_item, end_cause: :run_refused, end_detail: "wall_required")
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(view, "#work-item-explore-none-h", "Explore did not start.")
+
+      assert has_element?(
+               view,
+               "#work-item-explore-none p",
+               "Explore needs a wall, and the machine has none. Ask the admin of your machines to set a wall in forager.yaml, then run Explore again."
+             )
+    end
+
+    test "a run its machine could not start names the run to give support",
+         %{conn: conn, scope: scope} do
+      work_item = work_item_fixture(scope)
+
+      %{run: run} =
+        explore_run_fixture(work_item,
+          end_cause: :run_refused,
+          end_detail: "internal",
+          registered: true
+        )
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(
+               view,
+               "#work-item-explore-none-h",
+               "Explore did not start: its machine could not start it."
+             )
+
+      assert has_element?(
+               view,
+               "#work-item-explore-none p",
+               "Contact support with run ##{run.number}."
+             )
+    end
+
+    test "a run whose two secrets sign in to one host names both on Explore's tab",
+         %{conn: conn, scope: scope} do
+      work_item = work_item_fixture(scope)
+
+      %{run: run} =
+        explore_run_fixture(work_item,
+          end_cause: :run_refused,
+          end_detail: "credential_conflict",
+          registered: true
+        )
+
+      for {position, placeholder} <- [{1, "NPM_TOKEN"}, {2, "REGISTRY_TOKEN"}] do
+        Repo.insert!(%RunSecrets{
+          run_id: run.id,
+          position: position,
+          kind: :credential,
+          name: "secret-#{position}",
+          fingerprint: :binary.copy(<<position>>, 32),
+          apply: [%{"hosts" => ["npm.example.com"], "scheme" => "bearer"}],
+          placeholder: placeholder
+        })
+      end
+
+      event_fixture(run, 1, "run.refused", %{
+        "code" => "credential_conflict",
+        "names" => ["secret-1", "secret-2"]
+      })
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(view, "#work-item-explore-none-h", "Explore did not start.")
+
+      assert has_element?(
+               view,
+               "#work-item-explore-none p",
+               "NPM_TOKEN and REGISTRY_TOKEN sign in to the same host. Give each its own paths, or remove one, on the Secrets and variables page, then run Explore again."
+             )
+    end
+
+    test "a run with no target over the count names the workspace and its organisation",
+         %{conn: conn, scope: scope} do
+      work_item = work_item_fixture(scope)
+
+      %{dispatch_run: run} =
+        explore_run_fixture(work_item, end_cause: :variables_invalid, end_detail: "names_64")
+
+      {1, _} =
+        Apiary.Repo.update_all(
+          Ecto.Query.from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^run.id),
+          set: [target_id: nil]
+        )
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(
+               view,
+               "#work-item-explore-none p",
+               "Remove variables or secrets in the workspace or its organisation, then run Explore again. Explore takes at most 63 variables and secrets."
+             )
     end
 
     test "a run that stopped at a call to an adapter names the adapter on Explore's tab",

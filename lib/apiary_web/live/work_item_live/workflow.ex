@@ -45,7 +45,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   alias Apiary.Runs.{Cancel, Run}
   alias Apiary.Stages.{Approvers, Points}
   alias Apiary.WorkItems.{ExploreView, WorkItem, WorkItemProcess}
-  alias ApiaryWeb.{People, RunPaths}
+  alias ApiaryWeb.{People, PreparationComponents, RunPaths}
   alias ApiaryWeb.WorkItemLive.{GateChanges, StageComponents, View}
 
   @states Apiary.Processes.Version.stage_states()
@@ -199,6 +199,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         do: Stages.proposed_track_with_reason(row, artifacts)
 
     queued = state == :running and match?([%{shows: :queued} | _], runs)
+    starts = if(queued, do: waiting_starts(all_runs))
 
     # A question of a run of a process that starts besides at take in, alone, offers Run
     # another round and Close.
@@ -249,7 +250,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       queued: queued,
       # While it waits, its newest run's wait on its model keys
       # (`Apiary.Runs.Waiting.starts_all/2`), nil for none.
-      starts: if(queued, do: waiting_starts(all_runs)),
+      starts: starts,
+      # Those words, the line that asks for variables with the target's name a link to its
+      # Variables tab (`ApiaryWeb.PreparationComponents.starts_words/3`).
+      starts_words: starts_words(starts, scope),
       round: get(status, :round),
       rounds: shown_rounds(get(status, :round), get(status, :rounds)),
       # Whether the work item is in a loop, whose limit `rounds` is.
@@ -704,6 +708,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   end
 
   # The wait on its model keys of the newest run that waits: a work item has one at most.
+  defp starts_words({:variables, _target, _names} = starts, %Scope{} = scope),
+    do: PreparationComponents.starts_words(starts, scope.organisation, scope.workspace)
+
+  defp starts_words(starts, _scope), do: PreparationComponents.starts_words(starts, nil)
+
   defp waiting_starts(all_runs) do
     case Enum.find(all_runs, &(&1.status == :waiting)) do
       %{dispatch_run_id: id} -> Map.get(Apiary.Runs.Waiting.starts_all([id]), id)

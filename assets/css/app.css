@@ -4567,7 +4567,8 @@
     box-shadow: inset 2px 0 0 var(--color-primary);
   }
   .q-rl-row .tooltip,
-  .q-rl-row .q-quiet {
+  .q-rl-row .q-quiet,
+  .q-rl-row .q-st-code a {
     position: relative;
     z-index: 1;
   }

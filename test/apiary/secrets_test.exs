@@ -1003,7 +1003,7 @@ defmodule Apiary.SecretsTest do
             String.duplicate("a.", 127) <> "com"
           ] do
         assert mark_errors(scope, secret, %{hosts: ["npm.example.com", host]}) == %{
-                 hosts: ["Write a host name, such as npm.example.com, with no https:// or path."]
+                 hosts: ["Write a host name, such as api.example.com, with no https:// or path."]
                },
                host
       end
@@ -1020,14 +1020,30 @@ defmodule Apiary.SecretsTest do
              }
     end
 
-    test "the paths are 1 to 32 paths from /", %{scope: scope} do
+    test "the paths are none, every path of the hosts, or 1 to 32 paths from /",
+         %{scope: scope} do
       secret = create!(scope, %{name: "NPM_TOKEN"})
 
-      assert mark_errors(scope, secret, %{paths: []}) == %{paths: ["Add at least one path."]}
+      # No paths, or an empty list, are saved as none.
+      assert {:ok, every} =
+               Secrets.mark_package_source(scope, secret, Map.delete(@source, :paths))
+
+      assert %PackageSource{paths: nil, reads_only: false} = every.package_source
+      assert {:ok, every} = Secrets.mark_package_source(scope, every, %{@source | paths: []})
+      assert every.package_source.paths == nil
+
+      assert {:ok, created} =
+               Secrets.create_secret(scope, %{
+                 name: "PYPI_TOKEN",
+                 value: @value,
+                 package_source: %{hosts: ["pypi.example.com"], scheme: "bearer"}
+               })
+
+      assert %PackageSource{hosts: ["pypi.example.com"], paths: nil} = created.package_source
 
       for path <- ["npm/*", "/npm/*/tarballs", "/npm?x=1", "/npm/{}", "/np m", "/npm#top"] do
         assert mark_errors(scope, secret, %{paths: ["/npm/*", path]}) == %{
-                 paths: ["Write each path from /, such as /npm/*."]
+                 paths: ["Write each path from /, such as /v1/*."]
                },
                path
       end
@@ -1039,6 +1055,36 @@ defmodule Apiary.SecretsTest do
       assert mark_errors(scope, marked, %{paths: paths ++ ["/scope-33/*"]}) == %{
                paths: ["should have at most 32 item(s)"]
              }
+    end
+
+    test "reads only needs paths", %{scope: scope} do
+      secret = create!(scope, %{name: "NPM_TOKEN"})
+
+      assert mark_errors(scope, secret, %{paths: [], reads_only: true}) == %{
+               paths: ["Reads only needs at least one path."]
+             }
+
+      assert {:error, %Ecto.Changeset{} = refused} =
+               Secrets.mark_package_source(scope, secret, %{
+                 hosts: ["npm.example.com"],
+                 scheme: "bearer",
+                 reads_only: true
+               })
+
+      assert errors_on(refused) == %{paths: ["Reads only needs at least one path."]}
+      assert Repo.aggregate(PackageSource, :count) == 0
+
+      assert {:ok, marked} =
+               Secrets.mark_package_source(scope, secret, Map.put(@source, :reads_only, true))
+
+      assert %PackageSource{paths: ["/npm/*"], reads_only: true} = marked.package_source
+
+      # A row written past the changeset is refused by the table's check too.
+      assert_raise Postgrex.Error, ~r/secret_package_sources_reads_only_check/, fn ->
+        Repo.update_all(from(p in PackageSource, where: p.secret_id == ^secret.id),
+          set: [paths: nil]
+        )
+      end
     end
 
     test "the sign-in takes a user name with basic and a header name with header",
@@ -1083,14 +1129,14 @@ defmodule Apiary.SecretsTest do
         })
 
       assert mark_errors(scope, several, %{}) == %{
-               package_source: ["A package source takes one value. Remove the others."]
+               package_source: ["A secret with hosts takes one value. Remove the others."]
              }
 
       named = create!(scope, %{name: "NAMED"})
       {:ok, named} = Secrets.rename_value(scope, named, nil, "main")
 
       assert mark_errors(scope, named, %{}) == %{
-               package_source: ["A package source takes one value. Remove the others."]
+               package_source: ["A secret with hosts takes one value. Remove the others."]
              }
 
       secret = create!(scope, %{name: "NPM_TOKEN"})
@@ -1131,7 +1177,7 @@ defmodule Apiary.SecretsTest do
       assert %{
                name: [_ | _],
                hosts: ["Add at least one host."],
-               paths: ["Write each path from /, such as /npm/*."],
+               paths: ["Write each path from /, such as /v1/*."],
                username: ["Write the user name."]
              } = errors_on(refused)
 
@@ -1146,7 +1192,7 @@ defmodule Apiary.SecretsTest do
                })
 
       assert errors_on(several).package_source == [
-               "A package source takes one value. Remove the others."
+               "A secret with hosts takes one value. Remove the others."
              ]
 
       refute inspect(several, limit: :infinity, printable_limit: :infinity) =~ "value-one"
@@ -1161,7 +1207,7 @@ defmodule Apiary.SecretsTest do
                })
 
       assert errors_on(named).package_source == [
-               "A package source takes one value. Remove the others."
+               "A secret with hosts takes one value. Remove the others."
              ]
 
       assert {:ok, [only]} = Secrets.list_secrets(scope)
@@ -1193,7 +1239,7 @@ defmodule Apiary.SecretsTest do
                })
 
       assert errors_on(refused) == %{
-               hosts: ["Write a host name, such as npm.example.com, with no https:// or path."]
+               hosts: ["Write a host name, such as api.example.com, with no https:// or path."]
              }
 
       assert {:ok, unmarked} = Secrets.update_secret(scope, kept, %{package_source: nil})
@@ -1244,7 +1290,8 @@ defmodule Apiary.SecretsTest do
                "paths" => ["/npm/*"],
                "scheme" => "bearer",
                "username" => nil,
-               "header" => nil
+               "header" => nil,
+               "reads_only" => false
              }
 
       {:ok, changed} =
@@ -1269,37 +1316,73 @@ defmodule Apiary.SecretsTest do
       refute inspect(trail(secret), limit: :infinity, printable_limit: :infinity) =~ @value
     end
 
-    test "the claim's read is the marked secrets by name, with a fingerprint and no value",
+    test "run_secrets/3 is the secrets in force by name, with hosts or without, each with a fingerprint and no value",
          %{scope: scope, workspace: workspace} do
       beta = create!(scope, %{name: "beta_TOKEN", package_source: @source})
       alpha = create!(scope, %{name: "ALPHA_TOKEN", package_source: %{@source | paths: ["/a/*"]}})
-      _unmarked = create!(scope, %{name: "PLAIN"})
+      plain = create!(scope, %{name: "PLAIN"})
+      _not_in_force = create!(scope, %{name: "NOT_IN_FORCE"})
+
+      {:ok, _several} =
+        Secrets.create_secret(scope, %{
+          name: "SEVERAL",
+          values: [%{value_id: "one", value: "value-one"}, %{value_id: "two", value: "value-two"}]
+        })
+
+      # A forge token's name takes a placeholder, so it goes with hosts; without hosts it is
+      # a name Forager leaves out. A model key's name and a denied name take no placeholder.
+      forge = create!(scope, %{name: "GITHUB_TOKEN", package_source: @source})
+      _forge_plain = create!(scope, %{name: "GITLAB_TOKEN"})
+      _model = create!(scope, %{name: "ANTHROPIC_API_KEY", package_source: @source})
+      _denied = create!(scope, %{name: "PATH"})
+
       place = %{organisation_id: workspace.organisation_id, workspace_id: workspace.id}
 
-      assert {:ok, [first, second]} =
-               Repo.transact(fn -> {:ok, Secrets.claim_package_sources(place)} end)
+      entries =
+        for name <-
+              ~w(beta_TOKEN ALPHA_TOKEN PLAIN SEVERAL GITHUB_TOKEN GITLAB_TOKEN ANTHROPIC_API_KEY PATH),
+            do: %{name: name, set_by: :workspace}
 
-      assert first.secret_id == alpha.id
+      assert {:ok, %{hosts: [first, second, third], session: [session]}} =
+               Repo.transact(fn -> {:ok, Secrets.run_secrets(place, entries, lock: true)} end)
+
+      assert %{secret_id: id, name: "ALPHA_TOKEN"} = first
+      assert id == alpha.id
       assert first.source.paths == ["/a/*"]
       assert second.secret_id == beta.id
+      assert third.secret_id == forge.id
+      assert %{secret_id: id, name: "PLAIN", source: nil} = session
+      assert id == plain.id
 
       row = row!(alpha, nil)
       assert first.fingerprint == :crypto.hash(:sha256, row.nonce <> row.ciphertext)
       assert byte_size(first.fingerprint) == 32
       refute first.fingerprint == second.fingerprint
+      refute inspect([first, second, third, session]) =~ @value
 
-      assert Secrets.reveal_package_source(place, alpha.id) == {:ok, @value, first.fingerprint}
+      # An entry of another level than the secret's row, and none, are read as nothing.
+      assert Secrets.run_secrets(place, [%{name: "PLAIN", set_by: :target}]) ==
+               %{hosts: [], session: []}
+
+      assert Secrets.run_secrets(place, [%{name: "PLAIN", set_by: :above}]) ==
+               %{hosts: [], session: []}
+
+      assert Secrets.run_secrets(place, []) == %{hosts: [], session: []}
+
+      place = Map.put(place, :target_id, nil)
+      assert Secrets.reveal_run_secret(place, alpha.id) == {:ok, @value, first.fingerprint}
+      assert Secrets.reveal_run_secret(place, plain.id) == {:ok, @value, session.fingerprint}
 
       # A new value has a new fingerprint; the same value written again has one too.
       {:ok, _secret} = Secrets.set_value(scope, alpha, nil, @value)
-      assert {:ok, @value, changed} = Secrets.reveal_package_source(place, alpha.id)
+      assert {:ok, @value, changed} = Secrets.reveal_run_secret(place, alpha.id)
       refute changed == first.fingerprint
 
       # A secret of another workspace, and one that is gone, are not found.
       elsewhere = %{place | workspace_id: Ecto.UUID.generate()}
-      assert Secrets.reveal_package_source(elsewhere, alpha.id) == {:error, :not_found}
+      assert Secrets.reveal_run_secret(elsewhere, alpha.id) == {:error, :not_found}
       {:ok, _deleted} = Secrets.delete_secret(scope, beta)
-      assert Secrets.reveal_package_source(place, beta.id) == {:error, :not_found}
+      assert Secrets.reveal_run_secret(place, beta.id) == {:error, :not_found}
 
       # A row changed in the database does not decrypt.
       Repo.update_all(from(v in Value, where: v.secret_id == ^alpha.id),
@@ -1307,8 +1390,100 @@ defmodule Apiary.SecretsTest do
       )
 
       capture_log(fn ->
-        assert Secrets.reveal_package_source(place, alpha.id) == {:error, :unavailable}
+        assert Secrets.reveal_run_secret(place, alpha.id) == {:error, :unavailable}
       end)
+    end
+
+    test "run_secrets/3 leaves out a secret of several values and a model provider's keys",
+         %{scope: scope, workspace: workspace} do
+      {:ok, several} =
+        Secrets.create_secret(scope, %{
+          name: "SEVERAL",
+          values: [%{value_id: "one", value: "value-one"}, %{value_id: "two", value: "value-two"}]
+        })
+
+      # A provider of one key: its secret has one value, as a secret sent to a run has.
+      {:ok, provider} =
+        Apiary.Connections.create_provider(
+          scope,
+          %{provider: "anthropic", keys: [%{value_id: "main", value: "sk-fixture-key-0123"}]},
+          :workspace
+        )
+
+      keys = Repo.get!(Secret, provider.secret_id)
+      sent = create!(scope, %{name: "SENT"})
+      place = %{organisation_id: workspace.organisation_id, workspace_id: workspace.id}
+
+      entries =
+        for name <- [several.name, keys.name, "SENT"], do: %{name: name, set_by: :workspace}
+
+      assert %{hosts: [], session: [%{secret_id: id}]} = Secrets.run_secrets(place, entries)
+      assert id == sent.id
+
+      place = Map.put(place, :target_id, nil)
+      assert Secrets.reveal_run_secret(place, several.id) == {:error, :not_found}
+      assert Secrets.reveal_run_secret(place, keys.id) == {:error, :not_found}
+    end
+
+    test "run_secrets/3 sends a secret whose one value has a value id, without hosts",
+         %{scope: scope, workspace: workspace} do
+      {:ok, named} =
+        Secrets.create_secret(scope, %{
+          name: "NAMED_VALUE",
+          values: [%{value_id: "main", value: "fixture-named-value"}]
+        })
+
+      place = %{organisation_id: workspace.organisation_id, workspace_id: workspace.id}
+      entries = [%{name: "NAMED_VALUE", set_by: :workspace}]
+
+      assert %{hosts: [], session: [%{secret_id: id, fingerprint: fingerprint}]} =
+               Secrets.run_secrets(place, entries)
+
+      assert id == named.id
+
+      assert Secrets.reveal_run_secret(Map.put(place, :target_id, nil), named.id) ==
+               {:ok, "fixture-named-value", fingerprint}
+    end
+
+    test "an organisation's secret takes hosts, and reaches a run where the edition seals them",
+         %{scope: scope, workspace: workspace} do
+      Apiary.Edition.put_test_stub(Apiary.EditionStubs.GrantsOrganisationSecrets)
+
+      assert {:ok, secret} =
+               Secrets.create_organisation_secret(scope, %{
+                 name: "NPM_TOKEN",
+                 value: @value,
+                 package_source: Map.put(@source, :reads_only, true)
+               })
+
+      assert %PackageSource{hosts: ["npm.example.com"], reads_only: true} = secret.package_source
+
+      {:ok, plain} =
+        Secrets.create_organisation_secret(scope, %{name: "SIGNING_KEY", value: @value})
+
+      assert {:ok, marked} = Secrets.mark_package_source(scope, plain, @source)
+      assert marked.package_source.hosts == ["npm.example.com"]
+      assert {:ok, plain} = Secrets.unmark_package_source(scope, marked)
+      assert plain.package_source == nil
+
+      place = %{organisation_id: workspace.organisation_id, workspace_id: workspace.id}
+
+      entries =
+        for name <- ["NPM_TOKEN", "SIGNING_KEY"], do: %{name: name, set_by: :above}
+
+      assert %{hosts: [%{secret_id: host_id}], session: [%{secret_id: session_id}]} =
+               Secrets.run_secrets(place, entries)
+
+      assert host_id == secret.id
+      assert session_id == plain.id
+
+      place = Map.put(place, :target_id, nil)
+      assert {:ok, @value, _fingerprint} = Secrets.reveal_run_secret(place, secret.id)
+
+      # Where the edition does not seal them, none reaches a run.
+      Apiary.Edition.put_test_stub(Apiary.EditionStubs.GrantsOrganisationSecretsWithoutSealing)
+      assert Secrets.run_secrets(place, entries) == %{hosts: [], session: []}
+      assert Secrets.reveal_run_secret(place, secret.id) == {:error, :not_found}
     end
   end
 end

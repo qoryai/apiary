@@ -307,7 +307,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   end
 
   attr :state, :atom, required: true
-  attr :words, :string, required: true
+  attr :words, :any, required: true, doc: "rich text"
   attr :quiet, :boolean, default: false
 
   defp state_badge(assigns) do
@@ -321,7 +321,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       )
 
     ~H"""
-    <.badge color={@color} class="q-wi-badge">{@words}</.badge>
+    <.badge color={@color} class="q-wi-badge"><.rich text={@words} /></.badge>
     """
   end
 
@@ -334,14 +334,20 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   defp shown_state(%{state: :escalated, escalation: %{paused: true}}), do: :paused
   defp shown_state(%{state: state}), do: state
 
-  # The words of the state: Queued with when the stage's run starts while it waits on its
-  # model keys (`starts`, `ApiaryWeb.PreparationComponents.starts_words/2`), "Queued · Starts
-  # at 14:00"; else the state's word.
+  # The words of the state, as rich text: Queued with when the stage's run starts while it
+  # waits on its model keys (`starts_words`, `ApiaryWeb.PreparationComponents.starts_words/3`),
+  # "Queued · Starts at 14:00", or with the line that asks for variables, the target's
+  # name a link; else the state's word.
   defp shown_words(page) do
     words = state_words(shown_state(page))
 
-    case shown_state(page) == :queued && PreparationComponents.starts_words(page[:starts], nil) do
-      starts when starts not in [nil, false] -> words <> " · " <> RichText.plain_text(starts)
+    starts =
+      Map.get_lazy(page, :starts_words, fn ->
+        PreparationComponents.starts_words(page[:starts], nil)
+      end)
+
+    case shown_state(page) == :queued && starts do
+      starts when starts not in [nil, false] -> [words, " · ", starts]
       _none -> words
     end
   end
@@ -368,7 +374,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   """
   def head_status(page) do
     %{
-      words: page.stage.name <> " · " <> shown_words(page),
+      words: page.stage.name <> " · " <> RichText.plain_text(shown_words(page)),
       mark: head_mark(page)
     }
   end

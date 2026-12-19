@@ -65,8 +65,8 @@ defmodule Apiary.Dispatches.Handover do
   #      further path that is not one of the collections of the target's adapter
   #      (`Apiary.Targets.further_collections/2`), end it `variables_invalid`. So do the
   #      variables of the run from its workspace and target
-  #      (`Apiary.Variables.for_run/2`), when they are more than 126, or take more than
-  #      64 KiB, with the count or the size kept as `end_detail`; an explore run whose
+  #      (`Apiary.Variables.for_run_with_secrets/2`), when its chain sets more than 63 variables and
+  #      secrets, or they take more than 64 KiB, with the count or the size kept as `end_detail`; an explore run whose
   #      work item's ticket is no longer kept, `ticket_gone`; one whose input cannot be
   #      formed (`Apiary.Dispatches.Inputs`), or
   #      whose work item has no target in a domain that requires one
@@ -101,9 +101,10 @@ defmodule Apiary.Dispatches.Handover do
   #      `Apiary.Runs.RunCredentials.change_request_entries/6`). A run
   #      with a work credential entry also ends `secrets_not_allowed` when one of those
   #      keys was made without `allow_secrets`, whatever the features and its model
-  #      choice, and so does a run whose workspace has a secret marked as a package
-  #      source (`Apiary.Runs.RunPackageSources.form/1`), with the features `factory` and
-  #      `secrets` on;
+  #      choice, and so does a run that receives a stored secret
+  #      (`Apiary.Runs.RunSecrets.form/2`), with the features `factory` and `secrets` on.
+  #      A run whose secrets with hosts take more of the 16 credentials than the run has
+  #      left ends `variables_invalid`, `hosts_<count>_<room>`;
   #   2. the run key cannot be made for the gateway's address
   #      (`Apiary.Runs.Registration.issue_grant/3`), the run settings take more than 64
   #      KiB, the input does not fit 1 MiB with every comment left out, the run's model
@@ -134,8 +135,8 @@ defmodule Apiary.Dispatches.Handover do
   # refuses the claim as step 2 says. The run key's instance id is the run's id. A run
   # with a work credential entry has it stored with the run
   # (`Apiary.Runs.RunCredentials.insert!/2`). With the features `factory` and `secrets`
-  # on, a run has one package source stored with it for each secret its workspace has
-  # marked as one (`Apiary.Runs.RunPackageSources.insert_all!/2`). The dispatch stays
+  # on, a run has one row stored with it for each stored secret it receives
+  # (`Apiary.Runs.RunSecrets.insert_all!/2`). The dispatch stays
   # claimed, and so does the run of the queue.
   #
   # The documents of a run the claim gave the build of its target's environment image
@@ -221,12 +222,11 @@ defmodule Apiary.Dispatches.Handover do
   # row, the gateway's row `FOR SHARE`, the records a lapse needs, the run of the queue it
   # took, and the dispatch it wrote): the rows of the model providers an explore run's
   # choices name `FOR SHARE`, then the rows of their keys' secrets `FOR SHARE`
-  # (`Apiary.Dispatches.RunSettings`), then the rows of the secrets the run's workspace has
-  # marked as a package source `FOR SHARE`, by id
-  # (`Apiary.Secrets.claim_package_sources/1`), then the run record `FOR UPDATE`, updated,
-  # then the run's key rows inserted (`run_model_keys`), whose foreign keys take the
-  # provider and secret rows `FOR KEY SHARE`, already held, and its package sources
-  # (`run_package_sources`), whose foreign keys take those secrets' rows `FOR KEY SHARE`,
+  # (`Apiary.Dispatches.RunSettings`), then the rows of the stored secrets the run
+  # receives `FOR SHARE`, by id (`Apiary.Secrets.run_secrets/3`), then the run record
+  # `FOR UPDATE`, updated, then the run's key rows inserted (`run_model_keys`), whose
+  # foreign keys take the provider and secret rows `FOR KEY SHARE`, already held, and its
+  # stored secrets (`run_secrets`), whose foreign keys take those secrets' rows `FOR KEY SHARE`,
   # already held. A write of a secret takes the secret's row alone of all these rows, so
   # it and a claim take turns at that row. A change of a provider or of its keys
   # locks nothing of the queue, so it and a claim take turns at the provider's row alone.
@@ -248,6 +248,7 @@ defmodule Apiary.Dispatches.Handover do
     Access,
     AccessKeys,
     Dispatches,
+    Features,
     Gateways,
     InstanceConfig,
     Nodes,
@@ -288,7 +289,7 @@ defmodule Apiary.Dispatches.Handover do
     RunCode,
     RunCredential,
     RunCredentials,
-    RunPackageSources,
+    RunSecrets,
     RunVariables,
     Target,
     WorkCredential
@@ -315,6 +316,8 @@ defmodule Apiary.Dispatches.Handover do
   }
   # The attach window of the run key made, and given to nobody, at the claim, in seconds.
   @attach_seconds 600
+  # The most credentials a run configuration takes (`run-configuration.schema.json`).
+  @credentials_max 16
   # The most bytes the 201 to the run code's redemption takes, encoded: 1 MiB, what the
   # gateway's relay passes back.
   @answer_bytes 1_048_576
@@ -437,7 +440,7 @@ defmodule Apiary.Dispatches.Handover do
     case locked
          |> formed(workspace)
          |> with_work()
-         |> with_packages(locked.run)
+         |> with_secrets(locked.run)
          |> sealable(gateway, locked.run, keys) do
       {:end, cause} ->
         {:ended, end_claimed(locked.run, cause, locked.now)}
@@ -498,7 +501,7 @@ defmodule Apiary.Dispatches.Handover do
           for entry <- formed.others ++ Map.get(formed, :harness, []),
               do: RunCredentials.insert!(entry, run)
 
-          :ok = RunPackageSources.insert_all!(formed.packages, run)
+          :ok = RunSecrets.insert_all!(formed.secrets, run)
 
           :ok =
             Apiary.Stages.claim_sessions!(
@@ -892,7 +895,7 @@ defmodule Apiary.Dispatches.Handover do
   defp sealable({:ok, formed} = ok, gateway, run, keys) do
     stored? =
       match?(%{work: %RunCredential{}}, formed) or Map.get(formed, :harness, []) != [] or
-        Map.get(formed, :packages, []) != []
+        Map.get(formed, :secrets, []) != []
 
     if stored? and not Enum.all?(keys, & &1.allow_secrets),
       do: {:end, :secrets_not_allowed},
@@ -1000,18 +1003,46 @@ defmodule Apiary.Dispatches.Handover do
 
   defp with_work(not_formed), do: not_formed
 
-  # The run's package sources, one per secret the workspace of its run of the queue has
-  # marked as one, with the features under which a run is given a stored secret
-  # (`Apiary.Runs.ProviderCredential.applies?/0`); none without them. The secrets' rows
-  # stay locked until the claim's transaction ends.
-  defp with_packages({:ok, formed}, %DispatchRun{} = dispatch_run) do
-    packages =
-      if ProviderCredential.applies?(), do: RunPackageSources.form(dispatch_run), else: []
+  # The run's stored secrets, one per secret in force for its target
+  # (`Apiary.Runs.RunSecrets.form/2`), with the features under which a run is given a
+  # stored secret (`Apiary.Runs.ProviderCredential.applies?/0`); none without them. The
+  # secrets' rows stay locked until the claim's transaction ends. A run whose secrets with
+  # hosts are more than the room the 16 credentials leave ends `variables_invalid`,
+  # `hosts_<count>_<room>`.
+  defp with_secrets({:ok, formed}, %DispatchRun{} = dispatch_run) do
+    {in_force, formed} = Map.pop(formed, :in_force)
+    in_force = in_force || %{secrets: [], place: nil}
 
-    {:ok, Map.put(formed, :packages, packages)}
+    secrets =
+      if ProviderCredential.applies?() and in_force.secrets != [],
+        do: RunSecrets.form(in_force.place, in_force.secrets),
+        else: []
+
+    hosts = length(RunSecrets.credentials(secrets))
+    room = max(@credentials_max - credentials_taken(formed, dispatch_run), 0)
+
+    if hosts > 0 and hosts > room,
+      do: resolved_ended(dispatch_run, formed.answer.work_item, {:too_many_hosts, hosts, room}),
+      else: {:ok, Map.put(formed, :secrets, secrets)}
   end
 
-  defp with_packages(not_formed, _dispatch_run), do: not_formed
+  defp with_secrets(not_formed, _dispatch_run), do: not_formed
+
+  # The credentials of the run's run configuration but its stored secrets: its model keys,
+  # its registry credentials, its work, push and other entries and its harness entries.
+  defp credentials_taken(formed, dispatch_run) do
+    keys = if formed.settings, do: length(Map.get(formed.settings, :keys) || []), else: 0
+
+    registry =
+      cond do
+        not Features.on?(:registry) -> 0
+        DispatchRun.builds?(dispatch_run) -> 2
+        true -> 1
+      end
+
+    keys + registry + if(formed[:work], do: 1, else: 0) + if(formed[:push], do: 1, else: 0) +
+      length(formed[:others] || []) + length(formed[:harness] || [])
+  end
 
   # A run has the target it runs in (`Target.dispatched/1`), nil for none; a
   # run of a work item without one in a domain that requires a target ends `inputs_invalid` (`untargeted?/4`), except
@@ -1536,7 +1567,7 @@ defmodule Apiary.Dispatches.Handover do
     with {:further, {:ok, picked, read}} <- {:further, further_repositories(workspace, target)},
          {:variables, {:ok, own}} <-
            {:variables, Domain.run_variables(workspace, target, picked)},
-         {:resolved, {:ok, variables}} <-
+         {:resolved, {:ok, variables, in_force}} <-
            {:resolved, resolved(dispatch_run, workspace, target, own)},
          {:inputs, {:ok, inputs}} <- {:inputs, inputs.(domain, read)} do
       about = about(dispatch_run, harness, work_item)
@@ -1547,6 +1578,7 @@ defmodule Apiary.Dispatches.Handover do
          labels: labels(workspace, target, own),
          about: about,
          variables: variables,
+         in_force: in_force,
          workspace: workspace,
          settings: settings,
          answer: %{
@@ -1573,23 +1605,45 @@ defmodule Apiary.Dispatches.Handover do
   end
 
   # The run's variables: `own`, its two names (nil without a target or in a domain that
-  # sets none), and what its workspace and target resolve to (`Apiary.Variables.for_run/2`),
-  # read now and kept with the run, within the contract's limits.
+  # sets none), and what its workspace and target resolve to
+  # (`Apiary.Variables.for_run_with_secrets/2`), read now and kept with the run, within the
+  # contract's limits; with the stored secrets in force and the place they are read in,
+  # for `with_secrets/2`.
   defp resolved(_dispatch_run, workspace, target, own) do
     row = target && target_row(workspace, target)
-    RunVariables.with_resolved(own, Variables.for_run(workspace, row))
+
+    %{variables: resolved, secrets: secrets, count: count} =
+      Variables.for_run_with_secrets(workspace, row)
+
+    place = %{
+      organisation_id: workspace.organisation_id,
+      workspace_id: workspace.id,
+      target_id: row && row.id
+    }
+
+    with {:ok, variables} <- RunVariables.with_resolved(own, resolved, count),
+         do: {:ok, variables, %{secrets: secrets, place: place}}
   end
 
   # A run whose resolved variables are too many, too large, or break the contract's rule
-  # for a variable ends `variables_invalid`. Its `end_detail` is `names_<count>` or
-  # `bytes_<bytes>`, which the stop cause and the work item's words read; a broken rule
-  # has none, and the log names the variable, never its value.
+  # for a variable ends `variables_invalid`, and so does a run whose stored secrets are
+  # over a limit. Its `end_detail` is `names_<count>`, `bytes_<bytes>` or
+  # `hosts_<count>_<room>`, which the stop cause and the work item's words read; a broken
+  # rule has none, and the log names the variable, never its value.
   defp resolved_ended(dispatch_run, work_item, refusal) do
     {detail, found} =
       case refusal do
-        {:too_many_names, count} -> {"names_#{count}", "names=#{count}"}
-        {:too_large, bytes} -> {"bytes_#{bytes}", "bytes=#{bytes}"}
-        {:invalid, name} -> {nil, "variable=#{name}"}
+        {:too_many_names, count} ->
+          {"names_#{count}", "names=#{count}"}
+
+        {:too_large, bytes} ->
+          {"bytes_#{bytes}", "bytes=#{bytes}"}
+
+        {:too_many_hosts, count, room} ->
+          {"hosts_#{count}_#{room}", "hosts=#{count} room=#{room}"}
+
+        {:invalid, name} ->
+          {nil, "variable=#{name}"}
       end
 
     Logger.warning(

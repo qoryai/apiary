@@ -179,7 +179,7 @@ defmodule ApiaryPro.Access do
     ),
     Action.new(
       :"organisation_secret.write",
-      "create a secret of the organisation, change its name, note and values, and delete it",
+      "create a secret of the organisation, change its name, note and values, lock and unlock it, and delete it",
       feature: :organisation_variables,
       roles: @admins,
       asked_of: :organisation,

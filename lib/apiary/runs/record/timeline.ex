@@ -1005,7 +1005,12 @@ defmodule Apiary.Runs.Record.Timeline do
   # the first point of that verdict where the run has it loaded (`Apiary.Runs.Record`).
   defp settled(%{kind: :run_exited, state: "completed"} = item, run) do
     if Apiary.Runs.Run.escalated_end?(run),
-      do: Map.merge(item, %{state: "failed", escalate_point: Map.get(run, :escalate_point)}),
+      do:
+        Map.merge(item, %{
+          state: "failed",
+          escalate_point: Map.get(run, :escalate_point),
+          escalate_variables: Map.get(run, :escalate_variables)
+        }),
       else: item
   end
 

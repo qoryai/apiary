@@ -1159,6 +1159,8 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp said_secret("value_renamed"), do: gettext("Renamed a value ID of a stored secret")
   defp said_secret("value_deleted"), do: gettext("Deleted a value of a stored secret")
   defp said_secret("deleted"), do: gettext("Deleted a stored secret")
+  defp said_secret("locked"), do: gettext("Locked a secret")
+  defp said_secret("unlocked"), do: gettext("Unlocked a secret")
   defp said_secret(_change), do: gettext("Changed a stored secret")
 
   defp said_variable("created"), do: gettext("Set a variable")
