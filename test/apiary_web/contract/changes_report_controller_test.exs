@@ -185,13 +185,13 @@ defmodule ApiaryWeb.Contract.ChangesReportControllerTest do
       assert %{"url" => row.url, "ref" => row.external_ref} == written["address"]
     end
 
-    test "the contract's invalid replies, and the ones the control plane refuses, are 400",
+    test "the contract's invalid replies, and the ones Qory Apiary refuses, are 400",
          ctx do
       version = sent!(ctx)
 
       bodies =
         Enum.map(fixtures("invalid/changes-submitted-*.json"), &as_written/1) ++
-          [as_written("refused-by-control-plane/changes-submitted-address-other-host.json")]
+          [as_written("refused-by-apiary/changes-submitted-address-other-host.json")]
 
       assert length(bodies) == 21
 
@@ -202,7 +202,7 @@ defmodule ApiaryWeb.Contract.ChangesReportControllerTest do
       end
 
       repeated =
-        "refused-by-control-plane/changes-submitted-data-repeated-member.json"
+        "refused-by-apiary/changes-submitted-data-repeated-member.json"
         |> then(&File.read!(Path.join(@fixtures, &1)))
         |> String.replace("av_7k2m9q4v1x8z3c5d", version.public_id)
 

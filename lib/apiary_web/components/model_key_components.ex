@@ -697,8 +697,12 @@ defmodule ApiaryWeb.ModelKeyComponents do
   defp cause_line("token_not_stored", _provider, time),
     do: gettext("Qory Apiary could not save the new sign-in on %{time}.", time: time)
 
-  defp cause_line("no_account", _provider, time),
-    do: gettext("OpenAI returned no account id on %{time}.", time: time)
+  defp cause_line("no_account", provider, time),
+    do:
+      gettext("%{vendor} returned no account id on %{time}.",
+        vendor: capitalise(vendor(provider)),
+        time: time
+      )
 
   defp cause_line(_cause, provider, time),
     do:
@@ -712,15 +716,8 @@ defmodule ApiaryWeb.ModelKeyComponents do
   def sign_in_needed?({:sign_in_needed, _rejected}), do: true
   def sign_in_needed?(_login), do: false
 
-  # The company that runs the provider's API (`Apiary.Kinds.Provider`), else the title of
-  # its catalogue entry.
-  defp vendor(%Connection{provider_kind: kind}) do
-    case Providers.fetch(kind) do
-      {:ok, %Provider{vendor: vendor}} when is_binary(vendor) -> vendor
-      {:ok, %Provider{title: title}} -> title
-      :error -> kind
-    end
-  end
+  # The company that runs the provider's API (`Apiary.Kinds.Providers.vendor/1`).
+  defp vendor(%Connection{provider_kind: kind}), do: Providers.vendor(kind)
 
   defp capitalise(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
   defp capitalise(text), do: text
@@ -766,7 +763,8 @@ defmodule ApiaryWeb.ModelKeyComponents do
   The device sign-in of a key's form (`ApiaryWeb.ModelKeyDevice`), in the place of the
   key field: by the state of `device`,
 
-    * `:idle`: the button Sign in with ChatGPT with its hint; for a key that needs a new
+    * `:idle`: the button Sign in with the provider's product, such as Sign in with
+      ChatGPT, with its hint; for a key that needs a new
       sign-in (`login`, as `login/2` has it), the heading and the reason above it;
     * `:starting`: the button, off, until the provider sends a code;
     * `:code`: the page to open, the code with Copy, until when it works, a spinner with
@@ -794,18 +792,23 @@ defmodule ApiaryWeb.ModelKeyComponents do
 
   # A provider with no device sign-in has no button: its errors alone show.
   def sign_in_with_chatgpt(%{device: nil} = assigns) do
+    assigns = assign(assigns, :words, device_words(nil))
+
     ~H"""
     <div :if={@errors != []} id={@id} class="grid gap-1">
       <.sign_in_error
         :for={{message, index} <- Enum.with_index(@errors)}
         id={"#{@id}-error-#{index + 1}"}
         message={message}
+        product={@words.product}
       />
     </div>
     """
   end
 
   def sign_in_with_chatgpt(%{device: %{state: :code}} = assigns) do
+    assigns = assign(assigns, :words, device_words(assigns.device))
+
     ~H"""
     <div id={@id} class="grid gap-2 text-[13.5px]/5">
       <p id={"#{@id}-open"}>
@@ -834,7 +837,8 @@ defmodule ApiaryWeb.ModelKeyComponents do
         <.copy_button id={"#{@id}-copy"} text={@device.user_code} />
       </div>
       <p id={"#{@id}-until"} class="text-muted">
-        {gettext("Approve the sign-in at OpenAI before %{time}.",
+        {gettext("Approve the sign-in at %{vendor} before %{time}.",
+          vendor: @words.vendor,
           time: Format.time(@device.expires_at)
         )}
       </p>
@@ -844,7 +848,9 @@ defmodule ApiaryWeb.ModelKeyComponents do
       <div class="flex items-center gap-3">
         <span class="loading loading-spinner loading-xs text-faint" aria-hidden="true" />
         <span id={"#{@id}-waiting"}>
-          {gettext("Waiting for you to approve the sign-in on OpenAI's page.")}
+          {gettext("Waiting for you to approve the sign-in on %{vendor}'s page.",
+            vendor: @words.vendor
+          )}
         </span>
         <.button id={"#{@id}-cancel"} type="button" size="xs" phx-click="device_cancel">
           {gettext("Cancel")}
@@ -865,19 +871,25 @@ defmodule ApiaryWeb.ModelKeyComponents do
 
   def sign_in_with_chatgpt(%{device: %{state: state}} = assigns)
       when state in [:expired, :off, :failed] do
+    assigns = assign(assigns, :words, device_words(assigns.device))
+
     ~H"""
     <div id={@id} class="grid justify-items-start gap-1.5 text-[13px]/5">
       <.sign_in_needed id={@id} login={@login} />
       <span id={"#{@id}-fix"} class="text-error">
         <%= if @device.state == :off do %>
-          <.rich text={
-            rich_gettext(
-              "Turn on %{label} in ChatGPT's security settings, or ask your ChatGPT workspace admin to turn it on.",
-              label: {:b, "Enable device code sign-in for Codex"}
-            )
-          } />
+          <.rich
+            :if={@words.setting}
+            text={
+              rich_gettext(
+                "Turn on %{label} in %{product}'s security settings, or ask your %{product} workspace admin to turn it on.",
+                label: {:b, @words.setting},
+                product: @words.product
+              )
+            }
+          />
         <% else %>
-          {gettext("Click Sign in with ChatGPT for a new code.")}
+          {gettext("Click Sign in with %{product} for a new code.", product: @words.product)}
         <% end %>
       </span>
       <span :if={@device.state == :expired} id={"#{@id}-cause"} class="text-muted">
@@ -885,7 +897,9 @@ defmodule ApiaryWeb.ModelKeyComponents do
       </span>
       <span :if={@device.state == :off} id={"#{@id}-cause"} class="text-muted">
         {gettext(
-          "OpenAI returned no code, because device code sign-in for Codex is off for this ChatGPT account."
+          "%{vendor} returned no code, because device code sign-in for Codex is off for this %{product} account.",
+          vendor: capitalise(@words.vendor),
+          product: @words.product
         )}
       </span>
       <span
@@ -893,27 +907,37 @@ defmodule ApiaryWeb.ModelKeyComponents do
         id={"#{@id}-cause"}
         class="text-muted"
       >
-        {failed_cause(@device.cause)}
+        {failed_cause(@device.cause, @words.vendor)}
       </span>
-      <.sign_in_button id={@id} key={@key} />
+      <.sign_in_button id={@id} key={@key} product={@words.product} />
     </div>
     """
   end
 
   def sign_in_with_chatgpt(assigns) do
+    assigns = assign(assigns, :words, device_words(assigns.device))
+
     ~H"""
     <div id={@id} class="grid justify-items-start gap-1.5">
       <.sign_in_needed id={@id} login={@login} />
-      <.sign_in_button id={@id} key={@key} disabled={@disabled or @device.state == :starting} />
+      <.sign_in_button
+        id={@id}
+        key={@key}
+        product={@words.product}
+        disabled={@disabled or @device.state == :starting}
+      />
       <p :if={@hint} id={"#{@id}-hint"} class="text-[12.5px]/[18px] text-muted">
         {gettext(
-          "Qory Apiary signs in to ChatGPT for this key. You enter a code on OpenAI's page, and you paste nothing."
+          "Qory Apiary signs in to %{product} for this key. You enter a code on %{vendor}'s page, and you paste nothing.",
+          product: @words.product,
+          vendor: @words.vendor
         )}
       </p>
       <.sign_in_error
         :for={{message, index} <- Enum.with_index(@errors)}
         id={"#{@id}-error-#{index + 1}"}
         message={message}
+        product={@words.product}
       />
     </div>
     """
@@ -937,6 +961,7 @@ defmodule ApiaryWeb.ModelKeyComponents do
   # sign-in (`ApiaryWeb.ModelKeyDevice.errors/1`), else the sentence of the error.
   attr :id, :string, required: true
   attr :message, :any, required: true
+  attr :product, :string, required: true
 
   defp sign_in_error(assigns) do
     ~H"""
@@ -946,7 +971,7 @@ defmodule ApiaryWeb.ModelKeyComponents do
         <span>
           <.rich text={
             rich_gettext("Click %{label}, then save. This key has no sign-in yet.",
-              label: {:b, "Sign in with ChatGPT"}
+              label: {:b, sign_in_label(@product)}
             )
           } />
         </span>
@@ -959,20 +984,47 @@ defmodule ApiaryWeb.ModelKeyComponents do
 
   # The cause line of a failed sign-in: the status of the response that failed it, when
   # there is one; a response with no account id.
-  defp failed_cause(:no_account),
-    do: gettext("OpenAI returned no account id for this sign-in.")
+  defp failed_cause(:no_account, vendor),
+    do: gettext("%{vendor} returned no account id for this sign-in.", vendor: capitalise(vendor))
 
-  defp failed_cause(status) when is_integer(status),
+  defp failed_cause(status, vendor) when is_integer(status),
     do:
-      gettext("Qory Apiary could not complete the sign-in with OpenAI (HTTP %{status}).",
+      gettext("Qory Apiary could not complete the sign-in with %{vendor} (HTTP %{status}).",
+        vendor: vendor,
         status: status
       )
 
-  defp failed_cause(_unknown),
-    do: gettext("Qory Apiary could not complete the sign-in with OpenAI.")
+  defp failed_cause(_unknown, vendor),
+    do: gettext("Qory Apiary could not complete the sign-in with %{vendor}.", vendor: vendor)
+
+  # The words of the device sign-in of the provider `device` is for, from its description:
+  # `vendor` (`Apiary.Kinds.Providers.vendor/1`), `product`, the product the person signs in
+  # with, else the vendor, and `setting`, the provider's setting that allows the sign-in,
+  # nil when the description has none. A provider with no device sign-in has only its
+  # errors, and no words.
+  defp device_words(%{kind: kind}) do
+    vendor = Providers.vendor(kind)
+
+    case Providers.fetch(kind) do
+      {:ok, %Provider{product: product, apis: apis}} ->
+        %{
+          vendor: vendor,
+          product: product || vendor,
+          setting: Enum.find_value(apis, &get_in(&1, ["oauth_device", "setting"]))
+        }
+
+      :error ->
+        %{vendor: vendor, product: vendor, setting: nil}
+    end
+  end
+
+  defp device_words(nil), do: %{vendor: nil, product: nil, setting: nil}
+
+  defp sign_in_label(product), do: gettext("Sign in with %{product}", product: product)
 
   attr :id, :string, required: true
   attr :key, :string, default: nil
+  attr :product, :string, required: true
   attr :disabled, :boolean, default: false
 
   defp sign_in_button(assigns) do
@@ -984,7 +1036,7 @@ defmodule ApiaryWeb.ModelKeyComponents do
       phx-value-key={@key}
       disabled={@disabled}
     >
-      {gettext("Sign in with ChatGPT")}
+      {sign_in_label(@product)}
     </.button>
     """
   end

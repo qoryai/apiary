@@ -2,7 +2,7 @@
   "version": 1,
   "time": "2026-10-15T12:00:00Z",
   "connect_url": "https://tracker-adapter.acme.example/connect",
-  "sync": {"default_interval": 900, "minimum_interval": 300, "minimum_interval": 600, "sends_changes": false},
+  "sync": {"default_interval": 900.0, "minimum_interval": 300, "sends_changes": false},
   "description": {
     "version": 1,
     "name": "example-tracker",
@@ -13,7 +13,7 @@
     },
     "roles": {
       "source": {
-        "description": "Reads the open items of Example Tracker projects into the control plane.",
+        "description": "Reads the open items of Example Tracker projects into Qory Apiary.",
         "program": "qory-example-server",
         "setup": {
           "command": "qory-example-server setup",

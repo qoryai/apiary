@@ -44,7 +44,7 @@
           "access": "write-no-push",
           "tier": "thinking",
           "review_group": "verify-reviewers",
-          "runs_locked_checks": "true"
+          "docker": true
         }
       }
     }

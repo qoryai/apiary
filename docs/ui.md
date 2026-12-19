@@ -1968,7 +1968,7 @@ needs becomes a component, or an attribute of one, not a copy.
   not `type="number"`, whose value the browser empties when it is not a number.
   `test/apiary_web/novalidate_test.exs` fails for a form without the attribute.
 - **`<.command_line>`** is a terminal command for the person to run:
-  `claude setup-token` in the help of a Claude subscription's key, the enrol command on
+  the command of a provider's `key_help`, such as `claude setup-token`, the enrol command on
   the set-up's Machines step, and `mix docs` on the page `/docs` shows where the docs are
   not built. It shows the command on a separate line in code font, with an icon button whose
   tooltip and name are Copy command, Copied once it has copied the command, its

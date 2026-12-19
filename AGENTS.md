@@ -1,4 +1,4 @@
-Qory Apiary is the control plane for coding agent runs: a Phoenix 1.8 / LiveView
+Qory Apiary starts and follows agent runs: a Phoenix 1.8 / LiveView
 application on Postgres. This file is for an agent working in the repository; the rules
 for people are the same, and are written out in [CONTRIBUTING.md](CONTRIBUTING.md) and
 the developer documentation under [docs/](docs/).

@@ -8,7 +8,7 @@
   },
   "roles": {
     "source": {
-      "description": "Reads the open items of Example Keys projects into the control plane, with keys that are short within a project.",
+      "description": "Reads the open items of Example Keys projects into Qory Apiary, with keys that are short within a project.",
       "program": "qory-example-server",
       "setup": {
         "command": "qory-example-server setup",

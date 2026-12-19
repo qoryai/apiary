@@ -40,7 +40,7 @@ defmodule Apiary.Stacks.Document do
   #      remote source, is allowed. A document with `extends` extends that base and has
   #      no `workflows`; one without `extends` defines a stack: it lists at least one
   #      module and may contain `workflows`, each with `access`, `plan`, `tier`,
-  #      `judges`, `review_group`, `runs_locked_checks` and `before_session`. A workflow
+  #      `judges`, `review_group`, `before_session` and `docker`. A workflow
   #      with `plan` has `access: write`. The schema refuses no member that it does not
   #      define below the top level, such as a module's `link`.
   @moduledoc false

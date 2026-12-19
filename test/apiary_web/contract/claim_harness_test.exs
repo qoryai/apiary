@@ -454,6 +454,25 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       valid!(documents)
     end
 
+    test "passes a workflow's docker on in its stacks' document", ctx do
+      {:ok, document} =
+        Reader.document(
+          "modules: [{source: {git: https://code.example.com/team/stacks, ref: v2.4.0}}]\n" <>
+            "workflows:\n  explore-a-ticket: {access: write-no-push, docker: true}\n"
+        )
+
+      workflow!(ctx)
+      explore!(ctx, origin: :setting, document: document, target_version: @version)
+      documents = documents(claim(ctx))
+
+      assert documents["harness"]["harness"]["workflows"]["explore-a-ticket"] == %{
+               "access" => "write-no-push",
+               "docker" => true
+             }
+
+      valid!(documents)
+    end
+
     test "with no target has the stacks' document and no target version", ctx do
       ctx = %{ctx | scope: with_domain(ctx.scope, "example")}
       workflow!(ctx)

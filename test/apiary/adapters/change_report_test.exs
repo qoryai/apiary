@@ -1,7 +1,7 @@
 defmodule Apiary.Adapters.ChangeReportTest do
   # The reply and the failure of a change request, read as the integrations contract has
   # them: every fixture of `changes-submitted/`, `changes-failed/change-request-*`, `invalid/`
-  # and `refused-by-control-plane/` vendored from the commit in `.integration-contract-ref`,
+  # and `refused-by-apiary/` vendored from the commit in `.integration-contract-ref`,
   # and each rule that a schema cannot state.
   use ExUnit.Case, async: true
 
@@ -46,15 +46,13 @@ defmodule Apiary.Adapters.ChangeReportTest do
       for path <- paths, do: assert(ChangeReport.submitted(json(path)) == :error, path)
     end
 
-    test "a body that the control plane refuses is refused: another host, a member twice" do
+    test "a body that Qory Apiary refuses is refused: another host, a member twice" do
       assert ChangeReport.submitted(
-               json("refused-by-control-plane/changes-submitted-address-other-host.json")
+               json("refused-by-apiary/changes-submitted-address-other-host.json")
              ) ==
                :error
 
-      assert Wire.decode(
-               raw("refused-by-control-plane/changes-submitted-data-repeated-member.json")
-             ) ==
+      assert Wire.decode(raw("refused-by-apiary/changes-submitted-data-repeated-member.json")) ==
                :error
     end
 

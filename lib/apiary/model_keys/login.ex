@@ -1880,11 +1880,12 @@ defmodule Apiary.ModelKeys.Login do
     Repo.update_all(from(l in __MODULE__, where: l.secret_value_id == ^id), set: set)
   end
 
-  # What the entry of one call says, `{organisation, details}`: about the provider and the
-  # key's identity line and label as they are when the entry is written, with no token and
-  # no part of the answer. The cause is one of the fixed words of
-  # `Apiary.ModelKeys.LoginRefresh`, `causes/0`, `superseded` or `not_stored`; `retry_at` is
-  # the time of the next call after a failure that may pass.
+  # What the entry of one call says, `{organisation, details}`: about the provider, its
+  # vendor (`Apiary.Kinds.Providers.vendor/1`) and its description's `product`, which the
+  # entry's sentences name, and the key's identity line and label as they are when the entry
+  # is written, with no token and no part of the answer. The cause is one of the fixed words
+  # of `Apiary.ModelKeys.LoginRefresh`, `causes/0`, `superseded` or `not_stored`; `retry_at`
+  # is the time of the next call after a failure that may pass.
   defp entry(write, outcome, cause, extra \\ []) do
     %{ctx: ctx, reason: reason, organisation: organisation, value_id: value_id} = write
 
@@ -1900,6 +1901,8 @@ defmodule Apiary.ModelKeys.Login do
       |> Map.merge(%{
         provider_id: ctx.provider.public_id,
         provider: ctx.provider.name,
+        vendor: Providers.vendor(ctx.provider.provider_kind),
+        product: product(ctx.provider.provider_kind),
         value_id: value_id,
         trigger: trigger,
         run_id: run_id,
@@ -1911,6 +1914,14 @@ defmodule Apiary.ModelKeys.Login do
       |> Map.reject(fn {_name, value} -> is_nil(value) end)
 
     {organisation, details}
+  end
+
+  # The `product` of the provider `kind`'s description, nil for one with none.
+  defp product(kind) do
+    case Providers.fetch(kind) do
+      {:ok, %Provider{product: product}} -> product
+      :error -> nil
+    end
   end
 
   # The entry `model_key.refresh` of one call, by the instance, in the provider's

@@ -8,7 +8,7 @@
   },
   "roles": {
     "source": {
-      "description": "Reads the open cases of Example Desk into the control plane and reports replies and failing change requests.",
+      "description": "Reads the open cases of Example Desk into Qory Apiary and reports replies and failing change requests.",
       "program": "qory-example-desk",
       "setup": {
         "command": "qory-example-desk setup",

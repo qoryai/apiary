@@ -85,13 +85,13 @@ defmodule Apiary.Adapters.WireTest do
                read(fixture("adapter/code-host-call.json"))
     end
 
-    test "the schema's refusals and the control plane's are refused" do
+    test "the schema's refusals and Qory Apiary's are refused" do
       # The `invalid/adapter-secrets-*.json` bodies are those of `POST /v1/adapter/secrets`,
       # not of a start-up.
       names =
         (Path.wildcard(Path.join(@fixtures, "invalid/adapter-*.json")) --
            Path.wildcard(Path.join(@fixtures, "invalid/adapter-secrets-*.json"))) ++
-          Path.wildcard(Path.join(@fixtures, "refused-by-control-plane/adapter-*.json"))
+          Path.wildcard(Path.join(@fixtures, "refused-by-apiary/adapter-*.json"))
 
       assert Enum.map(names, &Path.relative_to(&1, @fixtures)) == [
                # Each refused for its call_url alone: "call_url" below.
@@ -113,8 +113,8 @@ defmodule Apiary.Adapters.WireTest do
                "invalid/adapter-setup-url-state.json",
                "invalid/adapter-sync-without-sends-changes.json",
                "invalid/adapter-without-description.json",
-               "refused-by-control-plane/adapter-integer-with-fraction.json",
-               "refused-by-control-plane/adapter-repeated-member.json"
+               "refused-by-apiary/adapter-integer-with-fraction.json",
+               "refused-by-apiary/adapter-repeated-member.json"
              ]
 
       for name <- names, do: assert(read(File.read!(name)) == :error, name)

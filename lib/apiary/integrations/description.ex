@@ -161,16 +161,19 @@ defmodule Apiary.Integrations.Description do
 
   @read_pointers ~w(
     /description /domains /domains/# /egress_hosts /egress_hosts/# /egress_hosts/#/setting
-    /name /program_version /title /vendor /version /roles
+    /name /product /program_version /title /vendor /version /roles
     /roles/credential /roles/credential/argument /roles/credential/hosts
     /roles/credential/hosts/#
     /roles/model_provider /roles/model_provider/apis /roles/model_provider/apis/#
+    /roles/model_provider/key_help /roles/model_provider/key_help/after
+    /roles/model_provider/key_help/command /roles/model_provider/key_help/text
     /roles/model_provider/apis/#/auth /roles/model_provider/apis/#/endpoint
     /roles/model_provider/apis/#/endpoint/setting /roles/model_provider/apis/#/format
     /roles/model_provider/apis/#/key_prefixes /roles/model_provider/apis/#/key_prefixes/#
     /roles/model_provider/apis/#/oauth_device
     /roles/model_provider/apis/#/oauth_device/poll_url
     /roles/model_provider/apis/#/oauth_device/redirect_uri
+    /roles/model_provider/apis/#/oauth_device/setting
     /roles/model_provider/apis/#/oauth_device/usercode_url
     /roles/model_provider/apis/#/oauth_device/verification_url
     /roles/model_provider/apis/#/oauth_refresh

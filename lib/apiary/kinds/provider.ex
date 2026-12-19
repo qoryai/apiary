@@ -6,19 +6,20 @@ defmodule Apiary.Kinds.Provider do
 
   Its fields are the role's members, named as the contract names them, with the JSON
   values as JSON maps with string keys: `apis`, the APIs the provider serves, each with
-  its `format`, its `endpoint` (a URL, or `%{"setting" => name}` for the address a
-  setting has), its `auth`, as the Forager contract's `auth.schema.json` has it, and,
-  when the description lists them, its `key_prefixes`; and `models`, each with `id`,
-  `title` and, when the description lists them, `effort`; and `limit_windows`, the
-  windows of the provider's limits that a key's Use up to percentage applies to, such as
-  `five_hour` and `seven_day`, `[]` when the role has none. `vendor` is the description's
-  `vendor`, the company that runs the model API, such as `OpenAI`, nil when the description
-  has none. An API may also have `runtimes`, `paths`, `oauth_refresh` and `oauth_device`
-  (the addresses of the device sign-in, allowed with `oauth_refresh` alone), kept as the
-  description has them. `egress_hosts` is the
-  description's top-level list, `[]` when it has none. `description` is the description
-  as `parse/1` returns it, and `sha256` the SHA-256 of the file's bytes, in lower-case
-  hex, which a provider connection records.
+  its `format`, its `endpoint` (a URL, or `%{"setting" => name}` for the address a setting
+  has), its `auth`, as the Forager contract's `auth.schema.json` has it, and, when the
+  description lists them, its `key_prefixes`; and `models`, each with `id`, `title` and,
+  when the description lists them, `effort`; and `limit_windows`, the windows of the
+  provider's limits that a key's Use up to percentage applies to, such as `five_hour` and
+  `seven_day`, `[]` when the role has none. `vendor` is the description's `vendor`, the
+  company that runs the model API, such as `OpenAI`, nil when the description has none,
+  and `product` the description's `product`, the vendor's product that a person signs in
+  with, such as `ChatGPT`, nil when it has none. An API may also have `runtimes`, `paths`,
+  `oauth_refresh` and `oauth_device` (the addresses of the device sign-in, allowed with
+  `oauth_refresh` alone), kept as the description has them. `egress_hosts` is the
+  description's top-level list, `[]` when it has none. `description` is the description as
+  `parse/1` returns it, and `sha256` the SHA-256 of the file's bytes, in lower-case hex,
+  which a provider connection records.
 
   An **address setting** is a setting that the `endpoint` of an API or an entry of
   `egress_hosts` names (`%{"setting" => name}`): its value is an address a run reaches,
@@ -46,6 +47,7 @@ defmodule Apiary.Kinds.Provider do
   defstruct name: nil,
             title: nil,
             vendor: nil,
+            product: nil,
             description: nil,
             sha256: nil,
             apis: [],
@@ -64,6 +66,7 @@ defmodule Apiary.Kinds.Provider do
           name: String.t(),
           title: String.t(),
           vendor: String.t() | nil,
+          product: String.t() | nil,
           description: Description.t(),
           sha256: String.t() | nil,
           apis: [api],
@@ -213,6 +216,7 @@ defmodule Apiary.Kinds.Provider do
       name: description.name,
       title: description.title,
       vendor: Map.get(document, "vendor"),
+      product: Map.get(document, "product"),
       description: description,
       apis: Map.fetch!(role, "apis"),
       models: Map.fetch!(role, "models"),

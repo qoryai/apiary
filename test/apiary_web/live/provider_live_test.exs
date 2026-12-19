@@ -379,6 +379,14 @@ defmodule ApiaryWeb.ProviderLiveTest do
                "#new-provider-address-hint",
                "The proxy's https address without /v1."
              )
+
+      # The help, the placeholder and the hint come from the description, as written.
+      assert has_element?(
+               lv,
+               ~s{#new-provider-address[placeholder="https://litellm.example.com"]}
+             )
+
+      refute has_element?(lv, "#new-provider-get-key span")
     end
 
     test "OpenAI is a choice with its title, its subtitle and where to get its key", ctx do

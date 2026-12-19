@@ -4,6 +4,7 @@
   "title": "Acme subscription",
   "description": "Models of an Acme subscription, whose use Acme limits per window.",
   "vendor": "Acme",
+  "product": "Acme Chat",
   "settings": {"type": "object"},
   "roles": {
     "model_provider": {
@@ -12,11 +13,14 @@
          "runtimes": ["claude"], "paths": ["/v1/messages", "/v1/models/*"],
          "oauth_refresh": {"url": "https://auth.acme.example/oauth/token", "client_id": "acme-cli", "scope": "openid profile email"},
          "oauth_device": {"usercode_url": "https://auth.acme.example/device/usercode", "poll_url": "https://auth.acme.example/device/token",
-                          "verification_url": "https://auth.acme.example/device", "redirect_uri": "https://auth.acme.example/device/callback"}}
+                          "verification_url": "https://auth.acme.example/device", "redirect_uri": "https://auth.acme.example/device/callback",
+                          "setting": "Allow device sign-in for Acme CLI"}}
       ],
       "models": [{"id": "acme-large-2", "title": "Acme Large 2"}],
       "limit_windows": ["five_hour", "seven_day"],
-      "key_lifetime_days": 365
+      "key_lifetime_days": 365,
+      "key_help": {"text": "Get the key from the provider first. In a terminal where Acme CLI is installed, run:", "command": "acme setup-token",
+                   "after": "Then copy the key it prints. %{terms} allow this for personal use only."}
     }
   },
   "egress_hosts": ["api.acme.example"]

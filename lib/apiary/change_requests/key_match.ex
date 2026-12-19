@@ -1,6 +1,6 @@
 defmodule Apiary.ChangeRequests.KeyMatch do
   # The key step of the integration contract's rules that link a change request to a work
-  # item (its README, How the control plane links a change request to a work item, step 3):
+  # item (its README, How Qory Apiary links a change request to a work item, step 3):
   # which tickets' keys the texts of one change request name (`matches/2`). It reads no
   # database.
   #

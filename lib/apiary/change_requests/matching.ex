@@ -1,9 +1,9 @@
 defmodule Apiary.ChangeRequests.Matching do
   # Links change requests to work items from what the adapters reported, by the integration
-  # contract's rules (its README, How the control plane links a change request to a work
-  # item). `recompute/2` compares the links of one change request
-  # (`Apiary.ChangeRequests.Link`) with the evidence there is now, so the order in which
-  # the reports and the take ins arrive does not change the links of an open work item.
+  # contract's rules (its README, How Qory Apiary links a change request to a work item).
+  # `recompute/2` compares the links of one change request (`Apiary.ChangeRequests.Link`)
+  # with the evidence there is now, so the order in which the reports and the take ins
+  # arrive does not change the links of an open work item.
   #
   # ## The evidence
   #

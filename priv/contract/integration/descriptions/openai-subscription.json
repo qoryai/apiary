@@ -4,6 +4,7 @@
   "title": "OpenAI subscription",
   "description": "Runs use your ChatGPT subscription through a sign-in that Qory Apiary makes with OpenAI's device code. For personal use only: OpenAI's terms do not allow a subscription to serve requests on behalf of other users. OpenAI's terms: https://openai.com/policies/terms-of-use/",
   "vendor": "OpenAI",
+  "product": "ChatGPT",
   "settings": {"type": "object", "properties": {}, "additionalProperties": false},
   "egress_hosts": ["chatgpt.com"],
   "roles": {
@@ -14,7 +15,8 @@
          "runtimes": ["codex"], "paths": ["/backend-api/codex/*"],
          "oauth_refresh": {"url": "https://auth.openai.com/oauth/token", "client_id": "app_EMoamEEZ73f0CkXaXp7hrann"},
          "oauth_device": {"usercode_url": "https://auth.openai.com/api/accounts/deviceauth/usercode", "poll_url": "https://auth.openai.com/api/accounts/deviceauth/token",
-                          "verification_url": "https://auth.openai.com/codex/device", "redirect_uri": "https://auth.openai.com/deviceauth/callback"}}
+                          "verification_url": "https://auth.openai.com/codex/device", "redirect_uri": "https://auth.openai.com/deviceauth/callback",
+                          "setting": "Enable device code sign-in for Codex"}}
       ],
       "models": [
         {"id": "gpt-6.1-sol", "title": "GPT-6.1 Sol", "effort": ["low", "medium", "high", "xhigh", "max", "ultra"]},

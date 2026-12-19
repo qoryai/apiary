@@ -84,6 +84,19 @@ defmodule Apiary.Kinds.Providers do
   @spec offered() :: [Provider.t()]
   def offered, do: Enum.filter(@providers, &offered?/1)
 
+  @doc """
+  vendor/1 is the name a sentence gives the company behind the provider named `name`: its
+  description's `vendor`, else its title, else `name` for a provider not in the catalogue.
+  """
+  @spec vendor(String.t()) :: String.t()
+  def vendor(name) when is_binary(name) do
+    case fetch(name) do
+      {:ok, %Provider{vendor: vendor}} when is_binary(vendor) -> vendor
+      {:ok, %Provider{title: title}} -> title
+      :error -> name
+    end
+  end
+
   @doc "fetch/1 is the provider named `name`: `{:ok, provider}`, or `:error`."
   @spec fetch(term) :: {:ok, Provider.t()} | :error
   def fetch(name) do

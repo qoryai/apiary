@@ -73,7 +73,7 @@ defmodule Apiary.Dispatches.WireTest do
 
   defp valid?(schema, document), do: match?({:ok, _}, JSV.validate(document, validator(schema)))
 
-  # The request bodies and their readers; the answers' fixtures are the control plane's
+  # The request bodies and their readers; the answers' fixtures are Qory Apiary's
   # to write, not to read.
   @readers %{
     "claim" => &Wire.claim/1,
@@ -120,7 +120,6 @@ defmodule Apiary.Dispatches.WireTest do
   # The vendored contracts are at one integrations commit, @integrations_ref: the
   # provisioner, run, explore, integration and diagnostics contracts, and the run
   # contract's documents.schema.json in lib/apiary/stacks/, which the harness save reads.
-  # The diagnostics contract is at a later commit, @diagnostics_ref, below.
   # At f00e38ad:
   # - The provisioner, run and integration contracts are open: a reader ignores a member
   #   that a schema does not define unless must_understand lists it. The fixtures with
@@ -150,8 +149,8 @@ defmodule Apiary.Dispatches.WireTest do
   # - The run documents have no step prebuild: step is workflow alone. A run that builds
   #   its target's environment image has `build`, with environment_ref,
   #   image_destination, one of environment_destination and environment_image, and
-  #   largest_prebuilt_image_bytes when the image has a size limit; it needs target. The
-  #   control plane lists /build in must_understand whenever it sends build, which the
+  #   largest_prebuilt_image_bytes when the image has a size limit; it needs target. Qory
+  #   Apiary lists /build in must_understand whenever it sends build, which the
   #   schema does not check. The outcome's build end codes speak of the build in the run.
   # At a3ece79f:
   # - The outcome has four end codes of a failed build that name the side of its cause:
@@ -177,7 +176,7 @@ defmodule Apiary.Dispatches.WireTest do
   #   its key is deleted.
   # At 25f0a6ae (3beac928, #112, #113 and #114):
   # - qory sends the next-session request with session 0, state and reason null, before
-  #   session 1 of every run with shared_run, which the control plane sets for every run
+  #   session 1 of every run with shared_run, which Qory Apiary sets for every run
   #   of a work item that has a change request. The request may have draft_version, base
   #   and base_version; a request that reports base merged with a base_version replaces
   #   the stored base of the findings.
@@ -279,7 +278,6 @@ defmodule Apiary.Dispatches.WireTest do
   # At cda0373b (#142), for the run contract only:
   # - outcome's `outputs` lists only the outputs that do not meet their type, without
   #   "is missing or".
-  @integrations_ref "cda0373bb92735ffc1008a8ed067cfa72688fc74"
   # At 8399a7cc (#146), for the diagnostics contract only:
   # - The variable list, GET /v1/variables, and its refusal: variables.schema.json and
   #   variables-refusal.schema.json, with their fixtures; and its set and unset,
@@ -292,16 +290,27 @@ defmodule Apiary.Dispatches.WireTest do
   # - queue.waits_for_variables lists at most 63 names, where it listed 32.
   # The set and the unset, variable-set.schema.json and variable-unset.schema.json, and
   # their fixtures, copied at 8399a7cc, are the same at 93c82cc1.
+  # At 73077d0f (#143), for the run contract only:
+  # - A workflow of a stack that a harness section defines may have docker, and no longer
+  #   has runs_locked_checks. Its plan starts with a letter.
+  # At 791249bc (#144), for the integration contract only:
+  # - A description may have product, a model provider's key_help, and an oauth_device's
+  #   setting, with their must_understand pointers.
+  # At 47a367bc (#145):
+  # - The texts say Qory Apiary in place of the control plane. The fixtures under
+  #   refused-by-control-plane/ move to refused-by-apiary/.
+  # At a1e286d7 (#149), for the run contract only:
+  # - The next-session refusal's text names the gateway's apiary_unavailable.
   # At 9582f93c (#150), for the diagnostics contract only:
   # - diagnostics.schema.json: outputs, the versions the run stored, each with its
   #   delivery; and run.target.change_kinds, the kinds of change its adapter lists.
-  @diagnostics_ref "9582f93cc4f7149570fcc16551dd866695070615"
+  @integrations_ref "9582f93cc4f7149570fcc16551dd866695070615"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
           {"run/v1", @integrations_ref},
           {"explore/v1", @integrations_ref},
-          {"diagnostics/v1", @diagnostics_ref},
+          {"diagnostics/v1", @integrations_ref},
           {"integration/v1", @integrations_ref}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
@@ -340,7 +349,7 @@ defmodule Apiary.Dispatches.WireTest do
       "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 343,
+      "invalid" => 344,
       "closed" => 54,
       "check" => 16
     }
@@ -376,7 +385,7 @@ defmodule Apiary.Dispatches.WireTest do
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==
-             "3a9ffd68eaca7f5aabee654fd2d1b1dd5c8afb8d8ed17c0d4b91bf41d17229a7"
+             "accc25563517414fa548719105571002d67a238a842d7c0434578034efe998f1"
   end
 
   @tag :contract
@@ -502,7 +511,7 @@ defmodule Apiary.Dispatches.WireTest do
     assert length(refusals) == 4
   end
 
-  test "each refusal fixture is a code, written as the control plane writes a refusal" do
+  test "each refusal fixture is a code, written as Qory Apiary writes a refusal" do
     codes =
       for path <- Path.wildcard(Path.join([@fixtures, "refusal", "*.json"])) do
         assert {:ok, %{"error" => code} = refusal} = Wire.decode(File.read!(path)), path

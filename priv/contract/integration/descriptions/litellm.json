@@ -10,7 +10,8 @@
       "address": {
         "type": "string",
         "title": "Address",
-        "description": "The https address of your LiteLLM proxy, without /v1, such as https://litellm.example.com. If the proxy is at a private network address, a run behind a wall or a separate gateway reaches it only when the node's forager.yaml lists its host by name in gateway.egress.allow."
+        "description": "The proxy's https address without /v1.",
+        "examples": ["https://litellm.example.com"]
       }
     },
     "required": ["address"],
@@ -22,7 +23,8 @@
       "apis": [
         {"format": "anthropic-messages", "endpoint": {"setting": "address"}, "auth": {"scheme": "bearer"}}
       ],
-      "models": []
+      "models": [],
+      "key_help": {"text": "First get a key that your LiteLLM proxy accepts, and the proxy's https address without /v1, such as https://litellm.example.com."}
     }
   }
 }

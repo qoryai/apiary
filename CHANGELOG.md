@@ -107,8 +107,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   factory the branch `qory/<work item id>`, as before, and a write run's push credential
   allows that branch and the branches of its change requests alone. A run that a member
   starts from a work item's "..." menu has the trigger `member`, and every run with access
-  `write` at a stage has `shared_run`. The run, provisioner and diagnostics contracts are
-  copies of integrations main at `cda0373b`.
+  `write` at a stage has `shared_run`. The run, provisioner, diagnostics, explore and
+  integration contracts are copies of integrations main at `9582f93c`.
 
 <!-- feature: workflow_model -->
 - A run can name one change request that no run opened, which a member chose for it. Its
@@ -2793,6 +2793,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- The docs say Qory Apiary in place of "the control plane".
+- A model provider's sign-in and its refresh lines in Activity name the provider's
+  `vendor`, `product` and `oauth_device.setting` from its description, so the words stay
+  as they were for the OpenAI subscription. A refresh's entry stores the vendor and the
+  product.
+- Where you add a model provider key, the help to get the key, and an address field's
+  example and hint, come from the provider's description (`key_help`, and the setting's
+  `examples` and `description`). The help shows each text as written, so `/v1` and the
+  example address are no longer in a code font.
 - Network access, on the workspace page and a run's tab, shows one row per host: its
   ports, paths and channels are one row, and the Outcome column is gone. A host's chevron
   opens its paths, grouped by pattern with their attempts, in place of the runs that
@@ -3250,8 +3259,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   tracks are on the **Explore** tab, where **Approve** records the selected track. On
   another tab, **Approve** is disabled until you pick a track on the **Explore** tab.
 - The save of a harness document checks it against the run contract's documents schema
-  at integrations `f00e38a`. A workflow of a stack that the document defines may have
-  `judges`, `review_group`, `runs_locked_checks` and `before_session`, as in
+  at integrations `9582f93c`. A workflow of a stack that the document defines may have
+  `judges`, `review_group`, `before_session` and `docker`, as in
   `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
   define open, so the save no longer refuses one, such as a flat key or another kind
   under `bind`, a module's `link` or a workflow's `time_limit`.
@@ -3457,13 +3466,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   manage a machine's access keys." and "Reload the page: this machine's access keys
   changed, and that access key or code is gone."
 - In a run's diagnostics, the machine type is `run.machine.type`, in place of
-  `run.machine.key`. A harness document without `extends` may set `plan` and `tier` on a
-  workflow, as in `qory-stack.yaml`, and a workflow with `plan` has `access: write`. The
-  copies of the integrations run and diagnostics contracts are at the commits that make
-  these changes; the run contract there allows a session time limit of 1 to 1440 minutes,
-  and Qory Apiary still saves a time limit of 15 minutes or more. A save whose workflow
-  sets `plan` without `access: write` fails with a message that starts with the fix and
-  contains the workflow's name.
+  `run.machine.key`. A harness document without `extends` may set `plan`, which starts
+  with a letter, and `tier` on a workflow, as in `qory-stack.yaml`, and a workflow with
+  `plan` has `access: write`. The copies of the integrations run and diagnostics contracts
+  are at the commits that make these changes; the run contract there allows a session time
+  limit of 1 to 1440 minutes, and Qory Apiary still saves a time limit of 15 minutes or
+  more. A save whose workflow sets `plan` without `access: write` fails with a message
+  that starts with the fix and contains the workflow's name.
 <!-- feature: workflow_model -->
 - Qory Apiary checks a next-session request in the order of the run contract's refusals.
   A run of Explore gets `404` `not_found`, and a run whose stage no longer runs it gets
@@ -4441,7 +4450,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with placeholders for a path). The schema refuses a template that is not `https`, has a
   port, a query, a fragment, an unknown placeholder or more than 2048 characters. The
   `document` of a description keeps `links`. No page reads it yet. The contract states
-  that the control plane writes no `watch` entry; the kind stays defined. The reply to a
+  that Qory Apiary writes no `watch` entry; the kind stays defined. The reply to a
   change request is checked against its `applied` list, and a source description against
   its `applied_titles`: a reply or a description whose list breaks the contract is
   refused, where before the member was not read. The run contract, with its findings

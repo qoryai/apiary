@@ -14,7 +14,8 @@
       "models": [
         {"id": "deepseek-v4-pro", "title": "DeepSeek V4 Pro", "effort": ["low", "high", "max"]},
         {"id": "deepseek-flash", "title": "DeepSeek Flash", "effort": ["low", "high", "max"]}
-      ]
+      ],
+      "key_help": {"text": "Get the key from the provider first: create a DeepSeek API key."}
     }
   }
 }

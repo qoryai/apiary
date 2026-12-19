@@ -1,6 +1,6 @@
 defmodule Apiary.Adapters.Calls do
   # Qory Apiary's calls to an adapter (the integration contract's `definitions.schema.json`,
-  # "The control plane also calls the adapter"): a POST of `application/json` to the
+  # "Qory Apiary also calls the adapter"): a POST of `application/json` to the
   # adapter's `call_url` followed by the call's path, signed under the instance's signing
   # key, whose answer the adapter signs under its access key.
   #

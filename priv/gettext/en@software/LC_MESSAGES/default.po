@@ -3889,9 +3889,54 @@ msgstr ""
 msgid "%{value} of %{name} is saved."
 msgstr ""
 
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "%{vendor} ended this sign-in"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "%{vendor} no longer accepts this sign-in"
+msgstr ""
+
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{vendor} rejected it on %{time}."
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "%{vendor} returned HTTP %{status} to the refresh"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "%{vendor} returned HTTP 401 to the refresh"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "%{vendor} returned no account id"
+msgstr ""
+
+#: lib/apiary_web/components/model_key_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{vendor} returned no account id for this sign-in."
+msgstr ""
+
+#: lib/apiary_web/components/model_key_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{vendor} returned no account id on %{time}."
+msgstr ""
+
+#: lib/apiary_web/components/model_key_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{vendor} returned no code, because device code sign-in for Codex is off for this %{product} account."
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "%{vendor}'s response to the refresh was not in the expected form"
 msgstr ""
 
 #: lib/apiary_web/live/provider_live/index.ex
@@ -6402,7 +6447,7 @@ msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
-msgid "Approve the sign-in at OpenAI before %{time}."
+msgid "Approve the sign-in at %{vendor} before %{time}."
 msgstr "The code works until %{time}."
 
 #: lib/apiary_web/live/work_item_live/show.ex
@@ -8542,7 +8587,7 @@ msgstr[1] ""
 
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
-msgid "Click Sign in with ChatGPT for a new code."
+msgid "Click Sign in with %{product} for a new code."
 msgstr ""
 
 #: lib/apiary/runs/preparation.ex
@@ -11546,11 +11591,6 @@ msgstr ""
 msgid "Finished work items, and work items that stopped: a member closed one or undid its take in, its %{item} closed, or its integration was removed. Where the %{item} of a stopped one is still in the Backlog, Take in again brings it back."
 msgstr ""
 
-#: lib/apiary_web/live/provider_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "First get a key that your LiteLLM proxy accepts, and the proxy's https address without %{v1}, such as %{example}."
-msgstr ""
-
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "First instruction: %{text}"
@@ -12056,31 +12096,6 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Get the command for %{node}"
-msgstr ""
-
-#: lib/apiary_web/live/provider_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Get the key from the provider first. In a terminal where Claude Code is installed, run:"
-msgstr ""
-
-#: lib/apiary_web/live/provider_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Get the key from the provider first: create a DeepSeek API key."
-msgstr ""
-
-#: lib/apiary_web/live/provider_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Get the key from the provider first: create an API key in the Claude Console."
-msgstr ""
-
-#: lib/apiary_web/live/provider_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Get the key from the provider first: create an API key in the OpenAI Platform."
-msgstr ""
-
-#: lib/apiary_web/live/provider_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Get the key from the provider first: create an OpenRouter API key."
 msgstr ""
 
 #: lib/apiary_web/components/harness_components.ex
@@ -17469,54 +17484,9 @@ msgctxt "change request state"
 msgid "Open, not handed over for review yet"
 msgstr ""
 
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "OpenAI ended this sign-in"
-msgstr ""
-
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "OpenAI no longer accepts this sign-in"
-msgstr ""
-
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "OpenAI returned HTTP %{status} to the refresh"
-msgstr ""
-
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "OpenAI returned HTTP 401 to the refresh"
-msgstr ""
-
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "OpenAI returned no account id"
-msgstr ""
-
-#: lib/apiary_web/components/model_key_components.ex
-#, elixir-autogen, elixir-format
-msgid "OpenAI returned no account id for this sign-in."
-msgstr ""
-
-#: lib/apiary_web/components/model_key_components.ex
-#, elixir-autogen, elixir-format
-msgid "OpenAI returned no account id on %{time}."
-msgstr ""
-
-#: lib/apiary_web/components/model_key_components.ex
-#, elixir-autogen, elixir-format
-msgid "OpenAI returned no code, because device code sign-in for Codex is off for this ChatGPT account."
-msgstr ""
-
 #: lib/apiary_web/live/integration_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "OpenAI's coding agent."
-msgstr ""
-
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "OpenAI's response to the refresh was not in the expected form"
 msgstr ""
 
 #: lib/apiary_web/components/change_request_list_components.ex
@@ -18476,17 +18446,17 @@ msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
-msgid "Qory Apiary could not complete the sign-in with OpenAI (HTTP %{status})."
+msgid "Qory Apiary could not complete the sign-in with %{vendor} (HTTP %{status})."
 msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
-msgid "Qory Apiary could not complete the sign-in with OpenAI."
+msgid "Qory Apiary could not complete the sign-in with %{vendor}."
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
-msgid "Qory Apiary could not connect to OpenAI"
+msgid "Qory Apiary could not connect to %{vendor}"
 msgstr ""
 
 #: lib/apiary_web/components/harness_components.ex
@@ -18646,7 +18616,7 @@ msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
-msgid "Qory Apiary signs in to ChatGPT for this key. You enter a code on OpenAI's page, and you paste nothing."
+msgid "Qory Apiary signs in to %{product} for this key. You enter a code on %{vendor}'s page, and you paste nothing."
 msgstr ""
 
 #: lib/apiary_web/components/harness_components.ex
@@ -21646,12 +21616,12 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
-msgid "Sign in to ChatGPT again for %{identity}: Qory Apiary could not refresh the sign-in, because OpenAI returned no account id (%{code})"
+msgid "Sign in to %{product} again for %{identity}: Qory Apiary could not refresh the sign-in, because %{vendor} returned no account id (%{code})"
 msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
-msgid "Sign in with ChatGPT"
+msgid "Sign in with %{product}"
 msgstr ""
 
 #: lib/apiary_web/components/secret_hosts.ex
@@ -24094,12 +24064,6 @@ msgstr ""
 msgid "The proposal below is from an earlier attempt."
 msgstr ""
 
-#: lib/apiary_web/live/provider_live/index.ex
-#: lib/apiary_web/live/workspace_setup_live.ex
-#, elixir-autogen, elixir-format
-msgid "The proxy's https address without /v1."
-msgstr ""
-
 #: lib/apiary_web/live/settings_live.ex
 #, elixir-autogen, elixir-format
 msgid "The pruning job's last pass. It is also a line in Qory Apiary's log."
@@ -24832,11 +24796,6 @@ msgstr ""
 #: lib/apiary_web/live/user_live/settings.ex
 #, elixir-autogen, elixir-format
 msgid "Theme"
-msgstr ""
-
-#: lib/apiary_web/live/provider_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Then copy the token it prints. %{terms} allow this for personal use only."
 msgstr ""
 
 #: lib/apiary_web/controllers/docs_html/not_built.html.heex
@@ -25705,7 +25664,7 @@ msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
-msgid "Turn on %{label} in ChatGPT's security settings, or ask your ChatGPT workspace admin to turn it on."
+msgid "Turn on %{label} in %{product}'s security settings, or ask your %{product} workspace admin to turn it on."
 msgstr ""
 
 #: lib/apiary/accounts/user_notifier.ex
@@ -26513,7 +26472,7 @@ msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
-msgid "Waiting for you to approve the sign-in on OpenAI's page."
+msgid "Waiting for you to approve the sign-in on %{vendor}'s page."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_list_components.ex
@@ -30022,7 +29981,7 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
-msgid "the refresh request to OpenAI timed out"
+msgid "the refresh request to %{vendor} timed out"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
