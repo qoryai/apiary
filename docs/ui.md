@@ -1073,17 +1073,17 @@ version in force is exported; another version's path sends on to it.
   runs, such as a machine's recent runs, keeps the line it had: the title, else the id,
   the target after it, what the run is about under it, and Runtime and Host from 1150
   px.
-- **A destination is one line** (`<.connections_table>`, `RunComponents.connection_row/1`):
-  its host in mono, the port faint and the path muted, the only strong text; its runs and
-  attempts muted numbers; allowed and denied a thin split with its two numbers, the denied
-  one red only when there is one, and the words for a screen reader; the reason of the last
-  attempt one muted line, the rule in mono and nothing bold, whole on hover, a line under
-  the destination below 600 px of table. No tint and no decision mark. The host is never
-  cut: where the line is short the path goes under it. Columns join as the table widens,
-  so nothing is cut at the right: the reason from 600 px, the last seen from 780, the runs
-  from 840, the attempts and the outcome from 1300. A run's Network access tab draws the
-  same row without the runs, its title the request line, its times the offsets inside the
-  run; only the timeline's inline connections keep a glyph. A row's acts are two icons,
+- **A host is one line** (`<.connections_table>`, `RunComponents.connection_row/1`): its
+  ports and paths are one row, its host in mono the only strong text; the requests to the
+  run API are one row, named as the product is, last, with no reason. Its runs and
+  attempts are muted numbers; allowed and denied a thin split with its two numbers, the
+  denied one red only when there is one, and the words for a screen reader; the reason of
+  the last attempt one muted line, the rule in mono and nothing bold, whole on hover, a
+  line under the host below 600 px of table. No tint and no decision mark. The host is
+  never cut. Columns join as the table widens, so nothing is cut at the right: the reason
+  and the attempts from 600 px, the last seen from 780, the runs from 840. A run's Network
+  access tab draws the same row without the runs, its times the offsets inside the run;
+  only the timeline's inline connections keep a glyph. A row's acts are two icons,
   Allow (a check in a circle) and Deny (the deny mark), each with a hint and the host in
   its name, in two fixed slots so they line up: only the one that would change something
   shows, both where no rule decides the host. They show on hover, on focus inside the row
@@ -1105,8 +1105,9 @@ version in force is exported; another version's path sends on to it.
   host, where the edition gives one, for a reader who may change it there, and with the
   way back to this page (`back`, `c:ApiaryWeb.Edition.above_policy_link/1`); never a
   navigation on the click alone. A
-  row opened by its chevron lists the runs that reached it as lines under it, a dot for each state, no box. The
-  default order, Denied first, puts the destinations whose last attempt was denied
+  host opened by its chevron lists its paths under it, each id in a path replaced by
+  `{name}` (`Apiary.Runs.PathPattern`), each pattern with its attempts, no heading, no box.
+  The default order, Denied first, puts the hosts whose last attempt was denied
   first, the most denied attempts first and then the most recently seen, as To
   review weighs them; the rest by when they were first seen, so they hold still.
 - **A row's rule is asked for in place** (`RunComponents.rule_panel/1`), never in a
@@ -1148,8 +1149,8 @@ words say so. The workspace's window is **fourteen days**:
   token like any other (`Apiary.Runs.Filters`); taking it away leaves the widest window,
   `seen:90d`, which is said too and cannot be taken away, since the aggregate is bounded.
   The default window is no filter: the Filter menu does not count it. Its views count
-  destinations, and a destination with attempts of both kinds counts in each, which a
-  line under the views says when it happens.
+  hosts, and a host with attempts of both kinds counts in each, which a line under the
+  views says when it happens.
 - **The overview's summary** counts the chart's fourteen days, in the reader's time zone,
   and each number leads to its list over the same days (`?from=` the first of them; the
   denied attempts to Network access, whose Denied view counts the destinations the summary

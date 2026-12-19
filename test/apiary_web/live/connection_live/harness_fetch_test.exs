@@ -137,7 +137,7 @@ defmodule ApiaryWeb.ConnectionLive.HarnessFetchTest do
   end
 
   describe "a crafted event with a harness fetch's host" do
-    test "opens no rule panel, no runs and no rule", %{conn: conn, scope: scope} do
+    test "opens no rule panel, no paths and no rule", %{conn: conn, scope: scope} do
       started_run(scope, shop(), egress: [@fetch])
       view = open(conn, scope)
       row = %{"host" => "git.example", "port" => "443", "path" => ""}
@@ -146,8 +146,7 @@ defmodule ApiaryWeb.ConnectionLive.HarnessFetchTest do
         render_click(view, "rule_open", Map.put(row, "action", action))
       end
 
-      render_click(view, "toggle_destination", row)
-      render_click(view, "more_destination_runs", row)
+      render_click(view, "toggle_destination", Map.put(row, "channel", "stack"))
       render_submit(view, "rule_submit", %{"for" => "workspace"})
 
       refute has_element?(view, "#rule-panel")

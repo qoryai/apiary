@@ -42,8 +42,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
     view
   end
 
-  defp dst(host, port \\ 443, path \\ ""),
-    do: RunComponents.destination_id(%{host: host, port: port, path: path})
+  defp dst(host), do: RunComponents.destination_id(%{host: host})
 
   defp values(host, port \\ 443, path \\ ""),
     do: %{"host" => host, "port" => Integer.to_string(port), "path" => path}
@@ -218,7 +217,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
       refute has_element?(view, "##{cdn}-deny")
 
       # The wall: a lock the keyboard reaches, whose hint says why no rule changes it.
-      wall = dst("169.254.169.254", 80)
+      wall = dst("169.254.169.254")
 
       assert has_element?(
                view,
@@ -301,7 +300,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
 
       assert has_element?(
                view,
-               ~s(span##{dst("169.254.169.254", 80)}-lock[data-tip="#{@wall_own_address}"])
+               ~s(span##{dst("169.254.169.254")}-lock[data-tip="#{@wall_own_address}"])
              )
 
       view |> element("##{cdn}-allow") |> render_click()
@@ -666,7 +665,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
       )
 
       view = open(conn, scope)
-      d = dst("api.pathed.example", 443, "/v2/x")
+      d = dst("api.pathed.example")
       view |> element("##{d}-allow") |> render_click()
 
       # nothing chosen: nothing is promised

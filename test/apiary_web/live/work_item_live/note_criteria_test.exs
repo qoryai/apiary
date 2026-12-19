@@ -1620,7 +1620,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, row, "Failed.")
     end
 
-    test "on Qory's harness: a target's page and a destination's runs read Stopped",
+    test "on Qory's harness: a target's page reads Stopped",
          %{conn: conn, scope: scope} do
       work_item = harness_stopped!(scope, :qory)
       dispatch_run = newest_run(work_item)
@@ -1659,33 +1659,6 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       send(view.pid, {:run_changed, Repo.get!(Apiary.Runs.Run, run.id)})
       assert has_element?(view, "#{row} .q-sdot-failed", "Stopped")
       refute has_element?(view, row, "Failed")
-
-      # The runs that reached a destination on Network access.
-      now = DateTime.utc_now()
-
-      Repo.insert!(%Apiary.Runs.Connection{
-        organisation_id: scope.organisation.id,
-        workspace_id: scope.workspace.id,
-        run_id: run.id,
-        host: "registry.example",
-        port: 443,
-        attempts: 1,
-        allowed: 1,
-        last_decision: "allowed",
-        first_seen_at: now,
-        last_seen_at: now
-      })
-
-      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/network")
-      render_async(view)
-
-      id =
-        ApiaryWeb.RunComponents.destination_id(%{host: "registry.example", port: 443, path: ""})
-
-      view |> element("##{id}-toggle") |> render_click()
-      hit = "##{id}-run-#{run.public_id}"
-      assert has_element?(view, "#{hit} .q-st-failed", "Stopped")
-      refute has_element?(view, hit, "Failed")
     end
 
     test "on Qory's harness: the Targets index, the Overview, Search or jump to, and the runs list with its preview read Stopped",

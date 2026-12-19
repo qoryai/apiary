@@ -511,6 +511,7 @@ defmodule ApiaryWeb.RunLive.Show do
                 run={@run}
                 policy={@policy}
                 connections={@connections}
+                open={@open_paths}
                 counts={@counts}
                 decision={@decision}
                 acts={@acts}
@@ -1000,6 +1001,7 @@ defmodule ApiaryWeb.RunLive.Show do
   attr :run, :map, required: true
   attr :policy, :any, required: true
   attr :connections, :list, required: true
+  attr :open, :map, default: %{}, doc: "the open hosts' paths, by `destination_key/1`"
   attr :counts, :map, required: true
   attr :decision, :string, default: nil
   attr :acts, :map, default: nil
@@ -1041,13 +1043,13 @@ defmodule ApiaryWeb.RunLive.Show do
         <span class="q-summary">
           <span>
             <.rich text={
-              rich_gettext("%{attempts} to %{destinations}",
+              rich_gettext("%{attempts} to %{hosts}",
                 attempts:
                   rich_ngettext("%{number} attempt", "%{number} attempts", @counts.attempts,
                     number: {:b, Format.number(@counts.attempts)}
                   ),
-                destinations:
-                  rich_ngettext("%{number} destination", "%{number} destinations", @counts.all,
+                hosts:
+                  rich_ngettext("%{number} host", "%{number} hosts", @counts.all,
                     number: {:b, Format.number(@counts.all)}
                   )
               )
@@ -1078,6 +1080,7 @@ defmodule ApiaryWeb.RunLive.Show do
         id="run-connections"
         label={gettext("Network access of this run")}
         rows={@connections.rows}
+        open={@open}
         started_at={@run.started_at}
         acts={@acts}
         panel={@panel}
@@ -1127,12 +1130,9 @@ defmodule ApiaryWeb.RunLive.Show do
         {if @security,
           do:
             gettext(
-              "Counted per host, port and path from the run's egress events. The reason and outcome are those of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
+              "Counted per host from the run's egress events. The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
             ),
-          else:
-            gettext(
-              "Counted per host, port and path from the run's egress events. The outcome is that of the last attempt."
-            )}
+          else: gettext("Counted per host from the run's egress events.")}
       </p>
     </div>
     """
@@ -1785,6 +1785,7 @@ defmodule ApiaryWeb.RunLive.Show do
        details_open: false,
        counts: %{all: 0, allowed: 0, denied: 0, attempts: 0},
        connections: %{rows: [], page: 1, pages: 1, total: 0},
+       open_paths: %{},
        log: %{chunks: 0, bytes: 0, through: 0, through_at: nil, streams: []},
        focused: nil,
        lane: nil,
@@ -1936,6 +1937,7 @@ defmodule ApiaryWeb.RunLive.Show do
             opened_for: {nil, nil},
             policy: if(security, do: Record.policy(scope, run)),
             counts: Record.connection_counts(scope, run),
+            open_paths: %{},
             session_id: Record.session_id(scope, run),
             without_conversation: Record.without_conversation?(scope, run),
             target: if(security, do: target_of(scope, run)),
@@ -2234,13 +2236,23 @@ defmodule ApiaryWeb.RunLive.Show do
 
   defp read_tab(socket, :connections, decision, page) do
     %{current_scope: scope, run: run} = socket.assigns
+    connections = Record.hosts(scope, run, decision: decision, page: page)
+
+    # The hosts that were open stay open, read again, for as long as they are on the page.
+    open_paths =
+      for row <- connections.rows,
+          key = RunComponents.destination_key(row),
+          is_map_key(socket.assigns.open_paths, key),
+          into: %{},
+          do: {key, Record.host_paths(scope, run, row.channel, row.host)}
 
     socket
     |> assign(
       window_loaded: false,
       window_tab: nil,
       counts: Record.connection_counts(scope, run),
-      connections: Record.connections(scope, run, decision: decision, page: page),
+      connections: connections,
+      open_paths: open_paths,
       # The effective policy is read when the tab opens and when the policy changes, and
       # every row's rule option is derived from it: no query per row. Without security it
       # is not read, and no row has a rule option.
@@ -3241,6 +3253,31 @@ defmodule ApiaryWeb.RunLive.Show do
 
     {:reply, %{offset: offset}, socket}
   end
+
+  # A host's chevron: its paths are read as it opens. What the browser names is looked up
+  # among the rows the page holds.
+  def handle_event("toggle_destination", %{"host" => host, "channel" => channel}, socket)
+      when is_binary(host) and is_binary(channel) do
+    %{current_scope: scope, run: run, connections: %{rows: rows}, open_paths: open} =
+      socket.assigns
+
+    case Enum.find(rows, &(&1.host == host and &1.channel == channel)) do
+      nil ->
+        {:noreply, socket}
+
+      row ->
+        key = RunComponents.destination_key(row)
+
+        open =
+          if is_map_key(open, key),
+            do: Map.delete(open, key),
+            else: Map.put(open, key, Record.host_paths(scope, run, row.channel, row.host))
+
+        {:noreply, assign(socket, :open_paths, open)}
+    end
+  end
+
+  def handle_event("toggle_destination", _params, socket), do: {:noreply, socket}
 
   ## A row's Allow and Deny. What the browser names is looked up among the rows the page
   ## holds, which are the run's: an id of another run or another workspace finds nothing.

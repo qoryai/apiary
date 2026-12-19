@@ -65,8 +65,7 @@ defmodule ApiaryWeb.RunLive.WithoutSecurityTest do
     view
   end
 
-  defp dst(host, port \\ 443),
-    do: RunComponents.destination_id(%{host: host, port: port, path: ""})
+  defp dst(host), do: RunComponents.destination_id(%{host: host})
 
   defp projected(scope, events) do
     run = run_fixture(scope)
@@ -121,16 +120,11 @@ defmodule ApiaryWeb.RunLive.WithoutSecurityTest do
       html = render(lv)
       refute_policy(html)
 
-      %{rows: rows} = Record.connections(scope, run)
-      call = Enum.find(rows, &(&1.path == "/media/acme/shop/checkout.png"))
-      refused = Enum.find(rows, &(&1.path == "/media/acme/other/checkout.png"))
-      plain = Enum.find(rows, &(&1.host == "api.example.com"))
+      %{rows: [tool, plain]} = Record.hosts(scope, run)
 
-      assert has_element?(lv, "#cx-#{call.id} .q-dest-tool .q-tool-name", "files")
-      assert has_element?(lv, "#cx-#{call.id} .q-outcome", "Answered 201")
-      assert has_element?(lv, "#cx-#{refused.id}.q-denied[data-decision=denied]")
-      assert has_element?(lv, "#cx-#{refused.id} .q-outcome", "Refused")
-      assert has_element?(lv, "#cx-#{plain.id} .q-outcome", "Connected")
+      assert has_element?(lv, "#cx-#{tool.id}.q-denied[data-decision=denied]")
+      assert has_element?(lv, "#cx-#{plain.id}[data-decision=allowed]")
+      refute has_element?(lv, "#run-connections .q-outcome")
       assert has_element?(lv, "#decision", "Denied")
 
       refute has_element?(lv, "#run-connections .q-why")
@@ -140,7 +134,7 @@ defmodule ApiaryWeb.RunLive.WithoutSecurityTest do
       assert has_element?(
                lv,
                "#connections-footnote",
-               "Counted per host, port and path from the run's egress events."
+               "Counted per host from the run's egress events."
              )
 
       refute_follows_policy(lv, scope)
@@ -214,7 +208,7 @@ defmodule ApiaryWeb.RunLive.WithoutSecurityTest do
             "rule" => "",
             "outcome" => "refused"
           },
-          %{"host" => "registry.example", "rule" => "registry.example"},
+          %{"host" => "registry.example", "rule" => "registry.example", "path" => "/packages/1"},
           %{
             "host" => "169.254.169.254",
             "port" => 80,
@@ -228,7 +222,7 @@ defmodule ApiaryWeb.RunLive.WithoutSecurityTest do
       :ok
     end
 
-    test "the rows are the record: the decision, the outcome and the runs", %{
+    test "the rows are the record: the decision, the runs and the paths", %{
       conn: conn,
       scope: scope
     } do
@@ -236,16 +230,17 @@ defmodule ApiaryWeb.RunLive.WithoutSecurityTest do
       refute_policy(render(view))
 
       cdn = dst("files.cdn.example")
+      registry = dst("registry.example")
       assert has_element?(view, "##{cdn}.q-denied[data-decision=denied]")
-      assert has_element?(view, "##{cdn} .q-outcome", "Refused")
-      assert has_element?(view, "##{dst("registry.example")} .q-outcome", "Connected")
-      assert has_element?(view, "##{dst("169.254.169.254", 80)}.q-denied")
+      assert has_element?(view, "##{registry}[data-decision=allowed]")
+      assert has_element?(view, "##{dst("169.254.169.254")}.q-denied")
+      refute has_element?(view, "#destinations .q-outcome")
       refute has_element?(view, "#destinations .q-why")
       refute has_element?(view, "th", "Reason")
-      assert has_element?(view, "#connections-note", "The outcome is that of the last attempt")
+      refute has_element?(view, "#connections-note")
 
-      view |> element("##{cdn}-toggle") |> render_click()
-      assert has_element?(view, "##{cdn}-runs", "1 run reached this destination")
+      view |> element("##{registry}-toggle") |> render_click()
+      assert has_element?(view, "##{registry}-paths", "/packages/{package}")
       refute_policy(render(view))
 
       refute_follows_policy(view, scope)

@@ -2,9 +2,10 @@ defmodule ApiaryWeb.ConnectionLive.Index do
   @moduledoc """
   Network access (`/:org/:workspace/network`, once Connections, whose paths send on here):
   where the runs of the workspace reached out to, what the policy made of it, and the way
-  to allow or deny it. One row per host, port and path across the runs in range, with the
-  reason and the outcome of the most recent attempt, and behind each row's chevron the
-  runs that reached it. A target's Network access is this page narrowed to the target,
+  to allow or deny it. One row per host across the runs in range, its ports and paths one
+  row and the requests to the run API one host, last, with the reason of the most recent
+  attempt, and behind each row's chevron the host's paths as patterns with their attempts
+  (`Apiary.Runs.destination_paths/4`). A target's Network access is this page narrowed to the target,
   which a run's page and a target's Overview link to. A connection as a thing keeps its
   word: a row is a destination and the connections made to it.
 
@@ -48,8 +49,8 @@ defmodule ApiaryWeb.ConnectionLive.Index do
   facets, suggestions, rows' events and rule options never read them, and no rule is
   made from one.
 
-  A destination's runs are read only when its
-  row opens, ten at a time. While batches land the table does not move under the reader:
+  A host's paths are read only when its
+  row opens. While batches land the table does not move under the reader:
   "New activity" shows beside the title, which asks again and keeps the open rows open.
 
   Each row may ask the policy for a rule. A row's rule option is derived from one
@@ -81,7 +82,6 @@ defmodule ApiaryWeb.ConnectionLive.Index do
 
   import ApiaryWeb.HostComponents, only: [harness_fetches: 1]
 
-  @hits_page 10
   @coalesce_ms 250
   # The most hosts the query field suggests.
   @suggest_size 8
@@ -346,12 +346,11 @@ defmodule ApiaryWeb.ConnectionLive.Index do
               <thead>
                 <tr>
                   <th class="q-cx-ex"></th>
-                  <th>{gettext("Destination")}</th>
+                  <th>{gettext("Host")}</th>
                   <th class="q-num q-cx-runs">{gettext("Runs")}</th>
-                  <th class="q-num q-from-lg">{gettext("Attempts")}</th>
+                  <th class="q-num q-from-sm">{gettext("Attempts")}</th>
                   <th>{gettext("Allowed / denied")}</th>
                   <th :if={@security} class="q-from-sm">{gettext("Reason")}</th>
-                  <th class="q-from-lg">{gettext("Outcome")}</th>
                   <th class="q-cx-seen">{gettext("Last seen")}</th>
                   <th :if={@security} class="q-cx-acts"></th>
                 </tr>
@@ -366,12 +365,11 @@ defmodule ApiaryWeb.ConnectionLive.Index do
                     ]}></span>
                   </td>
                   <td class="q-cx-runs"><span class="skeleton q-skel ml-auto w-6"></span></td>
-                  <td class="q-from-lg"><span class="skeleton q-skel ml-auto w-8"></span></td>
+                  <td class="q-from-sm"><span class="skeleton q-skel ml-auto w-8"></span></td>
                   <td><span class="skeleton q-skel w-24"></span></td>
                   <td :if={@security} class="q-from-sm">
                     <span class="skeleton q-skel w-40"></span>
                   </td>
-                  <td class="q-from-lg"><span class="skeleton q-skel w-16"></span></td>
                   <td class="q-cx-seen"><span class="skeleton q-skel w-20"></span></td>
                   <td :if={@security} class="q-cx-acts"></td>
                 </tr>
@@ -387,11 +385,9 @@ defmodule ApiaryWeb.ConnectionLive.Index do
             rows={@listing.rows}
             row_id={&destination_id/1}
             open={@open}
-            run_path={&run_path(@current_scope, &1)}
             acts={@acts}
             panel={@rule_panel}
             security={@security}
-            shared={@shared}
           />
 
           <.empty_state
@@ -444,13 +440,14 @@ defmodule ApiaryWeb.ConnectionLive.Index do
             previous_label={gettext("Previous")}
             next_label={gettext("Next")}
           />
-          <p :if={@listing && @listing.rows != []} id="connections-note" class="q-list-note">
-            {if @security,
-              do:
-                gettext(
-                  "The reason and outcome are those of the last attempt across the runs shown. A rule added here changes what happens next; what the record already says stays as it was."
-                ),
-              else: gettext("The outcome is that of the last attempt across the runs shown.")}
+          <p
+            :if={@security && @listing && @listing.rows != []}
+            id="connections-note"
+            class="q-list-note"
+          >
+            {gettext(
+              "The reason is that of the last attempt across the runs shown. A rule added here changes what happens next; what the record already says stays as it was."
+            )}
           </p>
           <%!-- Harness fetches are no destination: the views, counts, facets and rule options never read them. --%>
           <.harness_fetches rows={@harness.rows} total={@harness.total} />
@@ -653,10 +650,10 @@ defmodule ApiaryWeb.ConnectionLive.Index do
 
   def handle_event("refresh", _params, socket), do: {:noreply, load(socket)}
 
-  def handle_event("toggle_destination", params, socket) do
-    %{open: open} = socket.assigns
+  def handle_event("toggle_destination", %{"host" => host}, socket) when is_binary(host) do
+    %{open: open, current_scope: scope, filters: filters} = socket.assigns
 
-    case find_row(socket, params) do
+    case Enum.find(listing_rows(socket), &(&1.host == host)) do
       nil ->
         {:noreply, socket}
 
@@ -666,20 +663,16 @@ defmodule ApiaryWeb.ConnectionLive.Index do
         if is_map_key(open, key),
           do: {:noreply, assign(socket, :open, Map.delete(open, key))},
           else:
-            {:noreply, assign(socket, :open, Map.put(open, key, hits(socket, row, @hits_page)))}
+            {:noreply,
+             assign(
+               socket,
+               :open,
+               Map.put(open, key, Runs.destination_paths(scope, filters, row.host))
+             )}
     end
   end
 
-  def handle_event("more_destination_runs", params, socket) do
-    with %{} = row <- find_row(socket, params),
-         key = destination_key(row),
-         %{runs: shown} <- socket.assigns.open[key] do
-      more = hits(socket, row, length(shown) + @hits_page)
-      {:noreply, update(socket, :open, &Map.put(&1, key, more))}
-    else
-      _ -> {:noreply, socket}
-    end
-  end
+  def handle_event("toggle_destination", _params, socket), do: {:noreply, socket}
 
   ## A row's Allow and Deny. What the browser names is matched whole against the rows the
   ## page holds, and the rule is made from a connection read through the scope: a
@@ -932,13 +925,9 @@ defmodule ApiaryWeb.ConnectionLive.Index do
         open =
           for row <- listing.rows,
               key = destination_key(row),
-              %{runs: shown} <- [open[key]],
+              is_map_key(open, key),
               into: %{} do
-            {key,
-             Runs.destination_runs(scope, filters, {row.host, row.port, row.path},
-               now: now,
-               limit: max(length(shown), @hits_page)
-             )}
+            {key, Runs.destination_paths(scope, filters, row.host, now: now)}
           end
 
         %{
@@ -1212,7 +1201,7 @@ defmodule ApiaryWeb.ConnectionLive.Index do
     %{current_scope: scope, filters: filters, effective: effective, policy_target: filtered} =
       socket.assigns
 
-    reached = Runs.destination_targets(scope, filters, {row.host, row.port, row.path || ""})
+    reached = Runs.destination_targets(scope, filters, row.host)
 
     targets =
       for %{target_id: id} = r when is_binary(id) <- reached do
@@ -1427,10 +1416,8 @@ defmodule ApiaryWeb.ConnectionLive.Index do
   defp recheck_panel(%{assigns: %{rule_panel: %{}}} = socket), do: close_panel(socket)
   defp recheck_panel(socket), do: socket
 
-  defp hits(socket, row, limit) do
-    %{current_scope: scope, filters: filters} = socket.assigns
-    Runs.destination_runs(scope, filters, {row.host, row.port, row.path}, limit: limit)
-  end
+  defp listing_rows(%{assigns: %{listing: %{rows: rows}}}), do: rows
+  defp listing_rows(_socket), do: []
 
   # What the browser names is matched whole, host, port and path, against the rows the
   # page holds: never by a DOM id, and it only ever picks one of those rows.
@@ -1565,9 +1552,6 @@ defmodule ApiaryWeb.ConnectionLive.Index do
     params = Filters.to_params(filters)
     if params == %{}, do: path, else: path <> "?" <> URI.encode_query(params)
   end
-
-  defp run_path(scope, run),
-    do: ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}/network"
 
   defp narrowed?(%Filters{} = f),
     do: f.decision != nil or f.target != nil or f.host != nil or f.tools or f.q != nil
