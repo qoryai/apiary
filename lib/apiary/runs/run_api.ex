@@ -7,6 +7,8 @@ defmodule Apiary.Runs.RunApi do
   either host, in any case. The stored rows stay as Forager recorded them.
   """
 
+  require Ecto.Query
+
   @rule "wall:run-api"
   @placeholder "run-api.qory.invalid"
 
@@ -17,6 +19,25 @@ defmodule Apiary.Runs.RunApi do
   @doc "run_api?/1 is whether a connection's rule is the run API's."
   @spec run_api?(String.t() | nil) :: boolean
   def run_api?(rule), do: rule == @rule
+
+  @doc """
+  host_key/0 is the host a connection row is counted under on the Network access pages, as
+  a query expression of the row: the placeholder for every request to the run API, which
+  the pages list as one host, else the host as recorded.
+  """
+  @spec host_key() :: Ecto.Query.dynamic_expr()
+  def host_key do
+    Ecto.Query.dynamic(
+      [c],
+      fragment(
+        "CASE WHEN ? = ? THEN ? ELSE ? END",
+        c.last_rule,
+        type(^@rule, :string),
+        type(^@placeholder, :string),
+        c.host
+      )
+    )
+  end
 
   @doc "placeholder/0 is the host a request to the run API is recorded with, `#{@placeholder}`."
   @spec placeholder() :: String.t()

@@ -146,8 +146,7 @@ defmodule Apiary.Runs.HarnessFetchesTest do
     hosts = Runs.destination_facets(ctx.scope, fx()).host.options |> Enum.map(&elem(&1, 1))
     assert hosts == ["session.example"]
 
-    assert %{runs: [], total: 0} =
-             Runs.destination_runs(ctx.scope, fx(), {"fetch.example", 443, ""})
+    assert [] = Runs.destination_paths(ctx.scope, fx(), "fetch.example")
 
     assert [] = Runs.destination_targets(ctx.scope, fx(), {"fetch.example", 443, ""})
   end

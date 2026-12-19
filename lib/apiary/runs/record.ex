@@ -24,7 +24,7 @@ defmodule Apiary.Runs.Record do
   alias Apiary.Organisations.{Workspace, Organisation}
   alias Apiary.Repo
   alias Apiary.Runs
-  alias Apiary.Runs.{Connection, Event, LogChunk, Run, Step}
+  alias Apiary.Runs.{Connection, Event, LogChunk, PathPattern, Run, RunApi, Step}
   alias Apiary.Runs.Record.Timeline
 
   @policy_applied "dev.qory.run.policy_applied"
@@ -633,22 +633,164 @@ defmodule Apiary.Runs.Record do
   def connections_page_size, do: @connections_page
 
   @doc """
-  What the run's connections come to, in one row: `%{all, allowed, denied, attempts}`,
-  destinations that were ever allowed and ever denied, and every attempt.
+  What the run's hosts come to, in one row: `%{all, allowed, denied, attempts}`, the hosts
+  (`hosts/3`) that were ever allowed and ever denied, and every attempt.
   """
   def connection_counts(%Scope{} = scope, %Run{} = run) do
+    hosts =
+      from k in subquery(keyed(scope, run)),
+        group_by: [k.channel, k.key],
+        select: %{allowed: sum(k.allowed), denied: sum(k.denied), attempts: sum(k.attempts)}
+
     counts =
       Repo.one(
-        from c in connections_of(scope, run),
+        from h in subquery(hosts),
           select: %{
-            all: count(c.id),
-            allowed: fragment("count(*) FILTER (WHERE ? > 0)", c.allowed),
-            denied: fragment("count(*) FILTER (WHERE ? > 0)", c.denied),
-            attempts: coalesce(sum(c.attempts), 0)
+            all: count(),
+            allowed: filter(count(), h.allowed > 0),
+            denied: filter(count(), h.denied > 0),
+            attempts: coalesce(sum(h.attempts), 0)
           }
       )
 
     Map.update!(counts, :attempts, &to_integer/1)
+  end
+
+  @doc """
+  A page of the run's hosts, one per host and channel (`channel`, `"session"` or `"stack"`,
+  `Apiary.Runs.Connection`), its ports and paths one row, denied hosts first and then the
+  most recently first seen, the requests to the run API last as one host
+  (`Apiary.Runs.RunApi.host_key/0`, `run_api` true), #{@connections_page} to a page. A row is
+  the host's last attempt's connection (its `id`, port, path, reason and the rest, as
+  `connections/3` has them) with the host's `attempts`, `allowed` and `denied`, its
+  `first_seen_at` and `last_seen_at`, and `paths`, whether any of its connections has a
+  path (`host_paths/4`). `decision:` keeps the hosts ever `"allowed"` or ever `"denied"`.
+  `%{rows, page, pages, total}`.
+  """
+  def hosts(%Scope{} = scope, %Run{} = run, opts \\ []) do
+    windowed =
+      from k in subquery(keyed(scope, run)),
+        windows: [
+          host: [partition_by: [k.channel, k.key]],
+          last: [partition_by: [k.channel, k.key], order_by: [desc: k.last_sequence, desc: k.id]]
+        ],
+        select_merge: %{
+          n: over(row_number(), :last),
+          host_attempts: over(sum(k.attempts), :host),
+          host_allowed: over(sum(k.allowed), :host),
+          host_denied: over(sum(k.denied), :host),
+          host_first_seen_at: over(min(k.first_seen_at), :host),
+          host_last_seen_at: over(max(k.last_seen_at), :host),
+          host_paths: over(fragment("bool_or(? <> '')", k.path), :host),
+          run_api:
+            over(
+              fragment("bool_or(? IS NOT DISTINCT FROM ?)", k.last_rule, ^RunApi.rule()),
+              :host
+            )
+        }
+
+    query = from w in subquery(windowed), where: w.n == 1
+
+    query =
+      case opts[:decision] do
+        "allowed" -> where(query, [w], w.host_allowed > 0)
+        "denied" -> where(query, [w], w.host_denied > 0)
+        _ -> query
+      end
+
+    total = Repo.aggregate(query, :count)
+    pages = max(ceil(total / @connections_page), 1)
+    page = opts |> Keyword.get(:page, 1) |> max(1) |> min(pages)
+
+    rows =
+      Repo.all(
+        from w in query,
+          # Denied first, then by first seen, newest first: a row moves only when a new
+          # host arrives, never because one the page holds was seen again (see
+          # `connections/3`). The run API's requests last.
+          order_by: [
+            asc: w.run_api,
+            desc: w.host_denied > 0,
+            desc: w.host_first_seen_at,
+            asc: w.key,
+            asc: w.channel
+          ],
+          limit: @connections_page,
+          offset: ^((page - 1) * @connections_page),
+          select: %{
+            id: w.id,
+            channel: w.channel,
+            host: fragment("left(?, 255)", w.key),
+            port: w.port,
+            path: fragment("left(?, 2000)", w.path),
+            method: fragment("left(?, 40)", w.method),
+            request_method: fragment("left(?, 40)", w.last_request_method),
+            attempts: type(w.host_attempts, :integer),
+            allowed: type(w.host_allowed, :integer),
+            denied: type(w.host_denied, :integer),
+            decision: fragment("left(?, 40)", w.last_decision),
+            rule: fragment("left(?, 400)", w.last_rule),
+            path_rule: fragment("left(?, 400)", w.last_path_rule),
+            credential: fragment("left(?, 400)", w.last_credential),
+            mode: fragment("left(?, 40)", w.last_mode),
+            outcome: fragment("left(?, 40)", w.last_outcome),
+            tool: fragment("left(?, 255)", w.last_tool),
+            status: w.last_status,
+            first_seen_at: w.host_first_seen_at,
+            last_seen_at: w.host_last_seen_at,
+            last_sequence: w.last_sequence,
+            paths: w.host_paths,
+            run_api: w.run_api
+          }
+      )
+
+    %{rows: rows, page: page, pages: pages, total: total}
+  end
+
+  @doc """
+  The paths of one of the run's hosts (`hosts/3`: its `channel` and `host`), as patterns
+  with their attempts (`Apiary.Runs.PathPattern.group/1`).
+  """
+  def host_paths(%Scope{} = scope, %Run{} = run, channel, host)
+      when is_binary(channel) and is_binary(host) do
+    Repo.all(
+      from k in subquery(keyed(scope, run)),
+        where: k.channel == ^channel and k.key == ^host,
+        group_by: k.path,
+        select: {k.path, type(sum(k.attempts), :integer)}
+    )
+    |> PathPattern.group()
+  end
+
+  # The run's connections, each with the host it is counted under (`key`,
+  # `Apiary.Runs.RunApi.host_key/0`).
+  defp keyed(scope, run) do
+    from(c in connections_of(scope, run),
+      select: %{
+        id: c.id,
+        channel: c.channel,
+        host: c.host,
+        port: c.port,
+        path: c.path,
+        method: c.method,
+        last_request_method: c.last_request_method,
+        attempts: c.attempts,
+        allowed: c.allowed,
+        denied: c.denied,
+        last_decision: c.last_decision,
+        last_rule: c.last_rule,
+        last_path_rule: c.last_path_rule,
+        last_credential: c.last_credential,
+        last_mode: c.last_mode,
+        last_outcome: c.last_outcome,
+        last_tool: c.last_tool,
+        last_status: c.last_status,
+        first_seen_at: c.first_seen_at,
+        last_seen_at: c.last_seen_at,
+        last_sequence: c.last_sequence
+      }
+    )
+    |> select_merge(^%{key: RunApi.host_key()})
   end
 
   @doc """
