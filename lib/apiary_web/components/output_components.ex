@@ -499,6 +499,9 @@ defmodule ApiaryWeb.OutputComponents do
   defp failed_words(:refused, failure, _row, _assigns),
     do: cause_words(gettext("Not delivered: the destination refused it"), failure)
 
+  defp failed_words(:unreachable, %{resending: true}, _row, _assigns),
+    do: {:text, gettext("Not delivered yet")}
+
   defp failed_words(:unreachable, _failure, row, assigns) do
     {:text,
      gettext(

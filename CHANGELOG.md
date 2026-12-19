@@ -12,6 +12,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: factory, workflow_model -->
+- A change that the destination refused or did not answer is sent again on each periodic
+  check of its integration, for 24 hours. Its row on Verify's gate reads "pull request v1
+  · not delivered yet" meanwhile, and "pull request v1 · not delivered" after that. Its
+  Delivered row reads "Not delivered yet" while a change the destination did not answer
+  is sent again.
+<!-- /feature -->
+
 <!-- feature: secrets -->
 - Your account page has **Keys for qory**: keys that let `qory` act as you. **Get the
   command**, after a recent sign-in, shows `qory apiary enrol <address> <code>`: the code
@@ -5150,6 +5158,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory -->
+- `artifact_versions` (20261229143000): a nullable column `delivery_failed_at`, when the
+  adapter first reported the version's delivery failed since it was last delivered, and
+  the partial index `artifact_versions_failed_delivery_index` on `delivery_adapter_id` and
+  `delivery_collection_ref` where `delivery_failed_at` is set. It changes no row. The
+  index is built in one pass over `artifact_versions`, which takes no writes meanwhile.
+<!-- /feature -->
 - `nodes` (20261228100000, 20261228100100): adds the nullable column `nodes.user_id`, a
   key to `users`, and the node kind `member`, with the public id prefix `mb_`: a person's
   node, which holds their member keys, with no organisation and no workspace. The check

@@ -660,7 +660,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 artifacts={row_artifacts(@artifacts, output, @view, @row)}
                 scope={@current_scope}
                 number={@number}
-                label={output_label(verify_label(@view.stage), @delivered_types)}
+                label={
+                  output_label(verify_label(@view.stage), @delivered_types,
+                    standing: verify_label(@view.stage) != nil
+                  )
+                }
               />
             </:row>
           </.stage_tab>
@@ -4139,12 +4143,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # The label of the artifact rows on every tab: a version of a type in `delivered`, the
   # delivered types of the work item's process version, reads the type in words and the
   # number, "pull request v2", not the name of its target; any other row reads as `label`,
-  # else `ArtifactComponents.title/2`.
-  defp output_label(label, []), do: label
+  # else `ArtifactComponents.title/2`. With `standing: true`, for the row of Verify's gate,
+  # where its delivery stands follows (`delivered_label/2`).
+  defp output_label(label, delivered, opts \\ [])
+  defp output_label(label, [], _opts), do: label
 
-  defp output_label(label, delivered) do
+  defp output_label(label, delivered, opts) do
     fn artifact, version ->
       cond do
+        artifact.type in delivered and opts[:standing] ->
+          delivered_label(artifact.type, version)
+
         artifact.type in delivered ->
           gettext("%{type} v%{number}",
             type: StageComponents.type_words(artifact.type),
@@ -4157,6 +4166,25 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         true ->
           ArtifactComponents.title(artifact, version)
       end
+    end
+  end
+
+  # A delivered version's words, then where its delivery stands
+  # (`Apiary.Artifacts.Delivery.standing/2`): "· not delivered yet" while it is sent again,
+  # "· not delivered" for any other failure.
+  defp delivered_label(type, version) do
+    words = StageComponents.type_words(type)
+    number = ApiaryWeb.Format.number(version.number)
+
+    case Apiary.Artifacts.Delivery.standing(version, DateTime.utc_now()) do
+      :trying ->
+        gettext("%{type} v%{number} · not delivered yet", type: words, number: number)
+
+      :not_delivered ->
+        gettext("%{type} v%{number} · not delivered", type: words, number: number)
+
+      nil ->
+        gettext("%{type} v%{number}", type: words, number: number)
     end
   end
 

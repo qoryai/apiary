@@ -34,7 +34,11 @@ defmodule Apiary.ChangeRequests.Seen do
   #
   # A listing, complete or not, closes and removes nothing: its bookkeeping
   # (`Apiary.ChangeRequests.Listing`), kept for a day (`purge_listings/1`), only refuses a
-  # part that disagrees with the others.
+  # part that disagrees with the others. A listing is the adapter's periodic check of the
+  # collection: once the transaction of its first part has committed, the failed
+  # deliveries to the collection that are due are sent again
+  # (`Apiary.Artifacts.Delivery.resend/2`). A listing that is not complete counts too, as
+  # an adapter sends none complete while it skips a change request.
   #
   # Once the transaction has committed, the links of each change request it wrote are
   # recomputed (`Apiary.ChangeRequests.Matching.after_seen/1`), and the workspaces that
@@ -167,12 +171,12 @@ defmodule Apiary.ChangeRequests.Seen do
   @spec post(Scope.t() | nil, report) ::
           {:ok, :accepted} | {:error, Collections.refusal() | :invalid}
   def post(key_scope, %{collection_ref: ref, listing: part} = report) do
-    with {:ok, written} <-
+    with {:ok, {written, collection}} <-
            Repo.transact(fn ->
              with {:ok, found, _scope} <- Collections.resolve_seen(key_scope, ref, @action),
                   {:ok, collection, _scope} <- hold(key_scope, found),
                   :ok <- record(collection, part) do
-               {:ok, put(collection, report)}
+               {:ok, {put(collection, report), collection}}
              end
            end) do
       for {row, _changed?} <- written,
@@ -182,6 +186,8 @@ defmodule Apiary.ChangeRequests.Seen do
         [] -> :ok
         changed -> logging(changed, fn -> ChangeRequests.broadcast(changed) end)
       end
+
+      if match?(%{part: 1}, part), do: resend(collection)
 
       {:ok, :accepted}
     end
@@ -215,6 +221,19 @@ defmodule Apiary.ChangeRequests.Seen do
 
       :ok
     end
+  end
+
+  # The deliveries to the collection that are due are sent again
+  # (`Apiary.Artifacts.Delivery.resend/2`). The report is stored, so an error is logged
+  # and the next periodic check sends them.
+  defp resend(%Collection{adapter_id: adapter_id, external_ref: collection}) do
+    Apiary.Artifacts.Delivery.resend(adapter_id, collection)
+  rescue
+    exception ->
+      Logger.error(
+        "a failed delivery could not be sent again: #{inspect(exception.__struct__)} " <>
+          "collection=#{collection}"
+      )
   end
 
   # The rows that the report wrote, each with whether a field other than `seen_at` changed.

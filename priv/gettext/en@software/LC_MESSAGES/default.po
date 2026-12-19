@@ -3839,6 +3839,16 @@ msgstr ""
 msgid "%{type} v%{number}"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "%{type} v%{number} · not delivered"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "%{type} v%{number} · not delivered yet"
+msgstr ""
+
 #: lib/apiary_web/components/harness_update_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{type}, optional"
@@ -16242,6 +16252,11 @@ msgstr ""
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Not deleted: %{reason}"
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
+msgid "Not delivered yet"
 msgstr ""
 
 #: lib/apiary_web/components/output_components.ex

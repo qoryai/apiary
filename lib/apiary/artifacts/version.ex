@@ -40,7 +40,9 @@ defmodule Apiary.Artifacts.Version do
   # `delivery_seq` is the number in the adapter's change feed of the newest entry written
   # for the version, nil until one is and for a version sent before the column;
   # `delivery_handed_over` is the `handed_over` that entry carries, false until one is
-  # written (`Apiary.Artifacts.Handover`). `change_request_id` is the change request the
+  # written (`Apiary.Artifacts.Handover`). `delivery_failed_at` is when the adapter first
+  # reported the delivery failed since it was last delivered, nil before a report and
+  # after a reply (`Apiary.Artifacts.Delivery.resend/2`). `change_request_id` is the change request the
   # version was sent for (`Apiary.ChangeRequests`), nil for a version that was never sent.
   #
   # Left out of the documentation at `/docs` (`@moduledoc false`), as the work items are.
@@ -91,6 +93,7 @@ defmodule Apiary.Artifacts.Version do
     field :delivery_collection_ref, :string
     field :delivery_seq, :integer
     field :delivery_handed_over, :boolean, default: false
+    field :delivery_failed_at, :utc_datetime_usec
     field :inserted_at, :utc_datetime_usec
 
     belongs_to :organisation, Apiary.Organisations.Organisation

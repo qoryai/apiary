@@ -77,6 +77,16 @@ defmodule Apiary.Artifacts.Delivery do
   # changed while the entry waited for its reply (`Apiary.Artifacts.Handover.sync/1`).
   # A reply with an address also sets the `url` and `external_ref` of the version's row
   # (`Apiary.ChangeRequests.addressed/2`).
+  #
+  # ## Sending again: `resend/2`
+  #
+  # A failure report keeps when the first one came since the version was last delivered
+  # (`delivery_failed_at`), and a reply clears it. A failure for a reason that the version
+  # does not cause, `refused` or `unreachable`, is sent again on each periodic check of
+  # the target's collection by its adapter, the first part of a listing of changes seen
+  # (`Apiary.ChangeRequests.Seen`), for 24 hours from the first report
+  # (`resend_due?/2`): the entry is written again as `Apiary.Artifacts.Handover.resend/3`
+  # writes it. Any other failure is not sent again.
 
   import Ecto.Query, only: [dynamic: 2, from: 2]
 
@@ -91,6 +101,11 @@ defmodule Apiary.Artifacts.Delivery do
   alias Apiary.Repo
   alias Apiary.Runs.{Cancel, Run, Target}
   alias Apiary.WorkItems.WorkItem
+
+  # The reasons of a failure report that the version does not cause, so a send again can
+  # succeed, and how long from the first report Qory Apiary sends again, in seconds.
+  @resent [:refused, :unreachable]
+  @resend_for 24 * 60 * 60
 
   # The character rule of a line (`description.schema.json`, `$defs.line`): no control
   # character, no U+2028 or U+2029, no format character other than U+200C and U+200D.
@@ -638,7 +653,8 @@ defmodule Apiary.Artifacts.Delivery do
   delivered/2 stores the reply `report` of the adapter `adapter_id`
   (`Apiary.Adapters.ChangeReport.submitted/1`) on the version it is about: `delivery` is
   `:delivered`, `delivery_reply` is the report's reply (its `action`, `address`, `data` and
-  `applied`, those the adapter sent, as sent), and `delivery_at` the time. A reply with no
+  `applied`, those the adapter sent, as sent), `delivery_at` the time, and
+  `delivery_failed_at` nil. A reply with no
   `address` keeps the `address` of the reply stored before it, so the version keeps the
   address of the newest reply that has one. A reply with an `address` sets the `url` and
   `external_ref` of the version's change request (`Apiary.ChangeRequests.addressed/2`),
@@ -663,7 +679,8 @@ defmodule Apiary.Artifacts.Delivery do
         [
           delivery: :delivered,
           delivery_reply: kept_address(reply, version.delivery_reply),
-          delivery_at: DateTime.utc_now()
+          delivery_at: DateTime.utc_now(),
+          delivery_failed_at: nil
         ]
       end,
       address: reply["address"]
@@ -682,7 +699,8 @@ defmodule Apiary.Artifacts.Delivery do
   failed/2 stores the failure `report` of the adapter `adapter_id`
   (`Apiary.Adapters.ChangeReport.failed/1`) on the version it is about: `delivery` is
   `:failed`, `delivery_failure` is the reason, `delivery_detail` is the adapter's detail, nil
-  for none, and `delivery_at` the time. Otherwise as `delivered/2`, except that an entry
+  for none, `delivery_at` the time, and `delivery_failed_at` the time where it is nil
+  (`resend/2`). Otherwise as `delivered/2`, except that an entry
   written again that then finds the target gone leaves the report as it is
   (`Apiary.Artifacts.Handover.sync/2`, `:reported`).
   """
@@ -692,15 +710,91 @@ defmodule Apiary.Artifacts.Delivery do
       adapter_id,
       id,
       collection,
-      fn _version ->
+      fn version ->
+        now = DateTime.utc_now()
+
         [
           delivery: :failed,
           delivery_failure: report.reason,
           delivery_detail: report.detail,
-          delivery_at: DateTime.utc_now()
+          delivery_at: now,
+          delivery_failed_at: version.delivery_failed_at || now
         ]
       end,
       reported: true
+    )
+  end
+
+  @doc """
+  resend_due?/2 is whether the delivery of `version` is to be sent again at `now`: it
+  failed for a reason that the version does not cause (`refused` or `unreachable`), and
+  the first report of that failure came less than 24 hours before `now`.
+  """
+  @spec resend_due?(map, DateTime.t()) :: boolean
+  def resend_due?(
+        %{delivery: :failed, delivery_failure: reason, delivery_failed_at: %DateTime{} = at},
+        now
+      )
+      when reason in @resent,
+      do: DateTime.diff(now, at) < @resend_for
+
+  def resend_due?(_version, _now), do: false
+
+  @doc """
+  standing/2 is where the delivery of `version` stands at `now`, as a row of the version
+  says it: `:trying` while it is to be sent again (`resend_due?/2`) or sent again and not
+  answered yet, `:not_delivered` for any other failure, nil for every other version.
+  """
+  @spec standing(map, DateTime.t()) :: :trying | :not_delivered | nil
+  def standing(%{delivery: :sent, delivery_failed_at: %DateTime{}}, _now), do: :trying
+
+  def standing(%{delivery: :failed} = version, now),
+    do: if(resend_due?(version, now), do: :trying, else: :not_delivered)
+
+  def standing(_version, _now), do: nil
+
+  @doc """
+  resend/2 sends again each delivery to the collection ref `collection` of the adapter
+  `adapter_id` that is due (`resend_due?/2`), on the adapter's periodic check of that
+  collection (the moduledoc): for each work item, in its transaction, with the work item
+  held `FOR UPDATE` (`Apiary.Artifacts.Handover.resend/3`). The pages of each work item
+  with an entry written are told it changed. `:ok`.
+  """
+  @spec resend(Ecto.UUID.t(), String.t()) :: :ok
+  def resend(adapter_id, collection) do
+    since = DateTime.add(DateTime.utc_now(), -@resend_for, :second)
+
+    work_items =
+      Repo.all(
+        from v in Version,
+          join: a in assoc(v, :artifact),
+          where: v.delivery == :failed and v.delivery_failure in ^@resent,
+          where: v.delivery_failed_at > ^since,
+          where:
+            v.delivery_adapter_id == ^adapter_id and v.delivery_collection_ref == ^collection,
+          distinct: true,
+          select: a.work_item_id
+      )
+
+    for work_item_id <- work_items do
+      {:ok, {count, work_item}} =
+        Repo.transact(fn ->
+          work_item = hold(work_item_id)
+          {:ok, {Handover.resend(work_item_id, adapter_id, collection), work_item}}
+        end)
+
+      if count > 0, do: told(work_item)
+    end
+
+    :ok
+  end
+
+  defp hold(work_item_id) do
+    Repo.one!(
+      from w in WorkItem,
+        where: w.id == ^work_item_id,
+        lock: "FOR UPDATE",
+        select: %{id: w.id, workspace_id: w.workspace_id, public_id: w.public_id}
     )
   end
 

@@ -656,7 +656,17 @@ defmodule Apiary.OutputVersionsTest do
                Map.values(reply_rows)
 
       assert %{type: "pull-request", stage_names: stage_names} = changes
-      assert [%{delivery: {:failed, :unreachable, _}}] = Map.values(changes.rows)
+
+      assert [%{delivery: {:failed, :unreachable, %{resending: false}}}] =
+               Map.values(changes.rows)
+
+      # While the delivery is sent again, the row says so.
+      deliver!(change, delivery_failed_at: DateTime.utc_now())
+
+      assert {[_replies, %{rows: rows}], _cache} =
+               OutputVersions.for_run(ctx.scope, ctx.first_run, outputs, %{})
+
+      assert [%{delivery: {:failed, :unreachable, %{resending: true}}}] = Map.values(rows)
 
       stages = Processes.stages(ctx.process_version)
       assert stages != []

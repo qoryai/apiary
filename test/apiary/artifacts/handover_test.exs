@@ -975,6 +975,205 @@ defmodule Apiary.Artifacts.HandoverTest do
     end
   end
 
+  # The adapter's failure report for the version's newest entry, for `reason`.
+  defp failed!(ctx, version, reason) do
+    Delivery.failed(ctx.adapter.id, %{
+      change_request_id: version.public_id,
+      collection: ctx.content["target"]["collection"],
+      reason: reason,
+      detail: "Open the pull request again. The target returned 422."
+    })
+  end
+
+  defp resend!(ctx), do: Delivery.resend(ctx.adapter.id, ctx.content["target"]["collection"])
+
+  # The first failure report came `hours` before now.
+  defp failed_hours_ago!(version, hours) do
+    at = DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
+
+    {1, _rows} =
+      Repo.update_all(from(v in Version, where: v.id == ^version.id),
+        set: [delivery_failed_at: at]
+      )
+  end
+
+  describe "the delivery sent again on the adapter's periodic check" do
+    test "sends a refused pull request again, with today's fact, until a reply clears it",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      assert {:ok, :stored} = failed!(ctx, version, :refused)
+
+      assert %{delivery: :failed, delivery_failure: :refused, delivery_failed_at: first} =
+               stored(version)
+
+      assert %DateTime{} = first
+      assert Delivery.standing(stored(version), DateTime.utc_now()) == :trying
+
+      assert :ok = resend!(ctx)
+
+      assert [%{data: sent}, %{seq: seq, data: again}] = changes(ctx)
+      assert again["change_request_id"] == version.public_id
+      assert again["handed_over"] == true
+      assert again["previous"] == %{"title" => sent["title"]}
+
+      assert Map.drop(again, ["previous"]) == Map.drop(sent, ["previous"])
+
+      assert %{
+               delivery: :sent,
+               delivery_seq: ^seq,
+               delivery_failure: nil,
+               delivery_detail: nil,
+               delivery_failed_at: ^first
+             } = stored(version)
+
+      assert Delivery.standing(stored(version), DateTime.utc_now()) == :trying
+      assert handovers(work_item) == []
+
+      # A check while the entry waits for its reply sends nothing.
+      assert :ok = resend!(ctx)
+      assert length(changes(ctx)) == 2
+
+      assert {:ok, :stored} = reply!(ctx, version)
+
+      assert %{delivery: :delivered, delivery_failure: nil, delivery_failed_at: nil} =
+               stored(version)
+
+      assert Delivery.standing(stored(version), DateTime.utc_now()) == nil
+    end
+
+    test "keeps the first failure's time through a second failure", ctx do
+      {_work_item, version} = approved!(ctx)
+      {:ok, :stored} = failed!(ctx, version, :unreachable)
+      failed_hours_ago!(version, 2)
+      first = stored(version).delivery_failed_at
+
+      :ok = resend!(ctx)
+      assert {:ok, :stored} = failed!(ctx, version, :refused)
+
+      assert %{delivery: :failed, delivery_failure: :refused, delivery_failed_at: ^first} =
+               stored(version)
+    end
+
+    test "sends nothing 24 hours after the first failure, and the version is not delivered",
+         ctx do
+      {_work_item, version} = approved!(ctx)
+      {:ok, :stored} = failed!(ctx, version, :refused)
+
+      failed_hours_ago!(version, 23)
+      assert Delivery.resend_due?(stored(version), DateTime.utc_now())
+
+      failed_hours_ago!(version, 24)
+      refute Delivery.resend_due?(stored(version), DateTime.utc_now())
+
+      assert :ok = resend!(ctx)
+      assert [_first] = changes(ctx)
+      assert %{delivery: :failed, delivery_failure: :refused} = stored(version)
+      assert Delivery.standing(stored(version), DateTime.utc_now()) == :not_delivered
+    end
+
+    for reason <- [:too_long, :target_gone, :not_permitted] do
+      test "sends nothing for the reason #{reason}", ctx do
+        {_work_item, version} = approved!(ctx)
+        {:ok, :stored} = failed!(ctx, version, unquote(reason))
+
+        assert :ok = resend!(ctx)
+        assert [_first] = changes(ctx)
+        assert %{delivery: :failed, delivery_failure: unquote(reason)} = stored(version)
+        assert Delivery.standing(stored(version), DateTime.utc_now()) == :not_delivered
+      end
+    end
+
+    test "sends nothing for a version that failed Qory Apiary's check", ctx do
+      {_work_item, version} = approved!(ctx)
+      {:ok, :stored} = failed!(ctx, version, :refused)
+
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^version.id),
+          set: [delivery_failure: :invalid]
+        )
+
+      assert :ok = resend!(ctx)
+      assert [_first] = changes(ctx)
+      assert Delivery.standing(stored(version), DateTime.utc_now()) == :not_delivered
+    end
+
+    test "sends nothing to another collection or adapter", ctx do
+      {_work_item, version} = approved!(ctx)
+      {:ok, :stored} = failed!(ctx, version, :refused)
+
+      assert :ok = Delivery.resend(ctx.adapter.id, "example/other")
+      assert :ok = Delivery.resend(Ecto.UUID.generate(), ctx.content["target"]["collection"])
+      assert [_first] = changes(ctx)
+    end
+
+    test "sends nothing for a kind the adapter does not list, which Qory Apiary never sent",
+         ctx do
+      {1, _rows} =
+        Repo.update_all(from(n in Node, where: n.id == ^ctx.adapter.id),
+          set: [change_kinds: ["reply"]]
+        )
+
+      {_work_item, version} = approved!(ctx)
+      assert %{delivery: nil, delivery_failed_at: nil} = stored(version)
+
+      assert :ok = resend!(ctx)
+      assert changes(ctx) == []
+      assert stored(version).delivery == nil
+    end
+
+    test "records target_removed when the adapter's collection ended", ctx do
+      {_work_item, version} = approved!(ctx)
+      {:ok, :stored} = failed!(ctx, version, :refused)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
+          set: [ended_at: DateTime.utc_now(), ended_reason: :disconnected]
+        )
+
+      assert :ok = resend!(ctx)
+      assert [_first] = changes(ctx)
+      assert %{delivery: :failed, delivery_failure: :target_removed} = stored(version)
+    end
+
+    test "the first part of a listing of the collection's changes seen sends it again", ctx do
+      {_work_item, version} = approved!(ctx)
+      {:ok, :stored} = failed!(ctx, version, :refused)
+
+      ref = ctx.content["target"]["collection"]
+      started_at = DateTime.truncate(DateTime.utc_now(), :second)
+
+      key_scope = %Apiary.Accounts.Scope{
+        access_key: %Apiary.AccessKeys.AccessKey{node_id: ctx.adapter.id, node: ctx.adapter}
+      }
+
+      report = fn listing ->
+        %{time: started_at, collection_ref: ref, changes: [], listing: listing}
+      end
+
+      part = fn id, part ->
+        %{id: id, part: part, started_at: started_at, complete: false}
+      end
+
+      # A report that is no listing, and a later part, send nothing.
+      assert {:ok, :accepted} = Apiary.ChangeRequests.Seen.post(key_scope, report.(nil))
+      assert [_first] = changes(ctx)
+
+      assert {:ok, :accepted} =
+               Apiary.ChangeRequests.Seen.post(key_scope, report.(part.("check-1", 1)))
+
+      assert [_first, %{data: %{"change_request_id" => id}}] = changes(ctx)
+      assert id == version.public_id
+      assert stored(version).delivery == :sent
+
+      {:ok, :stored} = failed!(ctx, version, :refused)
+
+      assert {:ok, :accepted} =
+               Apiary.ChangeRequests.Seen.post(key_scope, report.(part.("check-1", 2)))
+
+      assert [_first, _again] = changes(ctx)
+    end
+  end
+
   # The work item's ticket and the connection it came through, as a take in again needs.
   defp ticket(work_item), do: Repo.get!(Apiary.Sources.Item, work_item.item_id)
 

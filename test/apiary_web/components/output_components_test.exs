@@ -362,6 +362,14 @@ defmodule ApiaryWeb.OutputComponentsTest do
                "Not delivered. Check that Helpdesk can reach the destination, then run Answer again. The destination did not answer."
     end
 
+    test "unreachable reads Not delivered yet while it is sent again, and as before after" do
+      assert failed(:unreachable, %{resending: true}) =~ "Delivered Not delivered yet"
+      refute failed(:unreachable, %{resending: true}) =~ "Check that"
+
+      assert failed(:unreachable, %{resending: false}) =~
+               "Not delivered. Check that help.example.com can reach the destination"
+    end
+
     test "unreachable falls back to the target's system, then to words" do
       assert failed(:unreachable, %{}) =~ "Check that help.example.com can reach the destination"
 
