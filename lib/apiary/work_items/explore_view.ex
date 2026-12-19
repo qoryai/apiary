@@ -246,7 +246,7 @@ defmodule Apiary.WorkItems.ExploreView do
   # newest_outputs/3 is the newest version of each of `types` that a run of `work_item`'s
   # current take in pushed at the stage `stage_id`, a stage after Explore's, by type, of the
   # artifact named `main`. A type with none has no entry, and so has a type whose `main` is
-  # withdrawn; a version that a run a member cancelled wrote counts for none
+  # withdrawn; a version that does not count counts for none
   # (`Apiary.WorkItems.Explore.counted_versions/3`).
   @doc false
   @spec newest_outputs(WorkItem.t(), String.t(), [String.t()]) :: %{String.t() => pos_integer}
@@ -1062,7 +1062,8 @@ defmodule Apiary.WorkItems.ExploreView do
 
   # The version of `type` the run `attempt` of take in `take_in` stands at, as
   # `Apiary.WorkItems.Explore.version/4` reads it: the newest version a run of the take in
-  # up to it pushed, a run a member cancelled left out, from `ctx.counted` (`pushed/1`);
+  # up to it pushed, a version that does not count left out, from `ctx.counted`
+  # (`pushed/1`);
   # nil for none.
   defp version_at(take_in, attempt, ctx, type \\ "proposal"),
     do: newest_at(ctx.counted, take_in, attempt, type)
@@ -1075,8 +1076,8 @@ defmodule Apiary.WorkItems.ExploreView do
   end
 
   # The newest version of each artifact named `main` each run of the work item `id` pushed,
-  # by `{type, take_in, attempt}`; the same without the runs a member cancelled
-  # (`Apiary.Runs.Run.cancel_requested?/1`), whose versions count for nothing; and
+  # by `{type, take_in, attempt}`; the same without the runs whose versions count for
+  # nothing (`Apiary.Runs.Run.versions_not_counted?/1`); and
   # whether each proposal version has Markdown, read in one query for the page.
   defp pushed(id) do
     rows =
@@ -1097,7 +1098,7 @@ defmodule Apiary.WorkItems.ExploreView do
                  where:
                    f.version_id == parent_as(:version).id and
                      like(f.content_type, "text/markdown%")
-             ), exists(Apiary.Runs.Run.cancelled_dispatch_run(:dispatch_run, :id))}
+             ), exists(Apiary.Runs.Run.not_counted_dispatch_run(:dispatch_run, :id))}
       )
 
     newest = fn rows ->

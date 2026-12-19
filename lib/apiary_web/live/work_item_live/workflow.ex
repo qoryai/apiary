@@ -1220,7 +1220,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   defp indexed(artifact) do
     versions = get(artifact, :versions) || []
     approved = Enum.find(versions, &(get(&1, :id) == get(artifact, :approved_version)))
-    # The index's `newest`: never a version of a run a member cancelled, nor a person's
+    # The index's `newest`: never a version that does not count, nor a person's
     # version of the type in `submit.type` (`Apiary.Stages.artifact_index/2`).
     newest = Enum.find(versions, &(get(&1, :id) == get(artifact, :newest)))
     approval = approved && List.last(get(approved, :approvals) || [])

@@ -206,8 +206,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   # The commit that the stage's verification verified: the `target_version` of the newest
   # version of the verification `main` made at the stage that a run of the take in wrote
-  # and no member cancelled (`StageTab.of_take_in/2`, `Artifacts.newest_counted/1`); nil for
-  # none.
+  # and that counts (`StageTab.of_take_in/2`, `Artifacts.newest_counted/1`); nil for none.
   defp verified_commit(_work_item, artifacts, stage_id, take_in, reads) do
     newest =
       for %{type: "verification", name: "main"} = artifact <-

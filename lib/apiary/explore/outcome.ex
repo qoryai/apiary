@@ -87,7 +87,8 @@ defmodule Apiary.Explore.Outcome do
   end
 
   # Whether a run of the take in of `run`, up to it, pushed a version of the proposal
-  # named `main`; a run a member cancelled counts for none.
+  # named `main`; a run whose versions count for nothing counts for none
+  # (`Apiary.Runs.Run.versions_not_counted?/1`).
   defp proposal?(%DispatchRun{work_item_id: id, take_in: take_in, attempt: attempt}) do
     Repo.exists?(
       from v in Version,
@@ -98,7 +99,7 @@ defmodule Apiary.Explore.Outcome do
         on: d.id == v.run_id,
         where: a.work_item_id == ^id and a.type == "proposal" and a.name == "main",
         where: d.work_item_id == ^id and d.take_in == ^take_in and d.attempt <= ^attempt,
-        where: not exists(Apiary.Runs.Run.cancelled_dispatch_run(:dispatch_run, :id))
+        where: not exists(Apiary.Runs.Run.not_counted_dispatch_run(:dispatch_run, :id))
     )
   end
 end

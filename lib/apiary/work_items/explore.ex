@@ -461,7 +461,8 @@ defmodule Apiary.WorkItems.Explore do
   # version/4 is the version of the type `type` the run `attempt` of take in `take_in` of
   # the work item `id` stands at, the version a review comment on that type is on: the
   # number of the newest version of its artifact named `main` a run of the take in up to
-  # it pushed, a run a member cancelled left out (`Apiary.Runs.Run.cancel_requested?/1`);
+  # it pushed, a run whose versions count for nothing left out
+  # (`Apiary.Runs.Run.versions_not_counted?/1`);
   # nil for none. A review comment's `on` has a type and a number and no artifact name, so
   # `main` is the only artifact of a type it can be on.
   @doc false
@@ -477,7 +478,7 @@ defmodule Apiary.WorkItems.Explore do
       on: d.id == v.run_id,
       where: a.work_item_id == ^id and a.type == ^type and a.name == "main",
       where: d.work_item_id == ^id and d.take_in == ^take_in and d.attempt <= ^attempt,
-      where: not exists(Run.cancelled_dispatch_run(:dispatch_run, :id)),
+      where: not exists(Run.not_counted_dispatch_run(:dispatch_run, :id)),
       order_by: [desc: v.number],
       limit: 1,
       select: v.number
@@ -500,15 +501,15 @@ defmodule Apiary.WorkItems.Explore do
   def versions(id, take_in, stage),
     do: id |> stage_query(take_in, stage) |> Repo.all() |> MapSet.new()
 
-  # counted_versions/3 is `versions/3` without the versions of a run a member cancelled
-  # (`Apiary.Runs.Run.cancel_requested?/1`), which count for no stage.
+  # counted_versions/3 is `versions/3` without the versions of a run whose versions count
+  # for no stage (`Apiary.Runs.Run.versions_not_counted?/1`).
   @doc false
   @spec counted_versions(Ecto.UUID.t(), pos_integer, {String.t() | nil, boolean}) ::
           MapSet.t({String.t(), pos_integer})
   def counted_versions(id, take_in, stage) do
     id
     |> stage_query(take_in, stage)
-    |> where([], not exists(Run.cancelled_dispatch_run(:dispatch, :id)))
+    |> where([], not exists(Run.not_counted_dispatch_run(:dispatch, :id)))
     |> Repo.all()
     |> MapSet.new()
   end

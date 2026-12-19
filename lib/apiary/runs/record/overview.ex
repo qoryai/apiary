@@ -80,13 +80,14 @@ defmodule Apiary.Runs.Record.Overview do
   items `build/2` takes. The first row's `id` is `main-session`, a later one's has its
   place among the rows after it: `main-session-2`.
 
-  `versions:` are the artifact versions the run pushed, each `%{type, name, number,
-  at}`, `public_id`, `withdrawn`, whether the version is a withdrawal, `cancelled`,
-  whether the run was cancelled, `run_number` and `round`. A Pushed row, `kind: :pushed`, has those fields but `public_id`,
-  the id `push-` and `public_id` (a version without one: its place in the order below),
-  and no sequence. It sits after the last row whose `at` is at or before the version's,
-  and before every row when there is none; two versions in one place are in order of
-  `at`, then `number`.
+  `versions:` are the artifact versions the run pushed, each `%{type, name, number, at}`,
+  `public_id`, `withdrawn`, whether the version is a withdrawal, `cancelled`, whether the
+  version does not count, `not_pushed`, whether that is as the run's push failed,
+  `run_number` and `round`. A Pushed row, `kind: :pushed`, has those fields but
+  `public_id`, the id `push-` and `public_id` (a version without one: its place in the
+  order below), and no sequence. It sits after the last row whose `at` is at or before the
+  version's, and before every row when there is none; two versions in one place are in
+  order of `at`, then `number`.
 
   The rails of a Main session or Pushed row continue those of the row before it. When
   the index's last item is not listed, the last row ends the rails as that item does.
@@ -266,6 +267,7 @@ defmodule Apiary.Runs.Record.Overview do
           number: version.number,
           withdrawn: version[:withdrawn] == true,
           cancelled: version[:cancelled] == true,
+          not_pushed: version[:not_pushed] == true,
           run_number: version[:run_number],
           round: version[:round]
         })

@@ -7914,9 +7914,10 @@ defmodule Apiary.Stages do
   end
 
   # artifact_index/1 is every artifact of the work item with its versions, newest first,
-  # their writers, the approvals that cover each, whether a run a member cancelled
-  # wrote it (`Apiary.Artifacts.cancelled?/1`) and whether it is a withdrawal
-  # (`Apiary.Artifacts.withdraw/4`), a withdrawn name included: for each artifact, the public id of
+  # their writers, the approvals that cover each, whether it does not count, as a member
+  # cancelled the run that wrote it or its push failed (`Apiary.Artifacts.cancelled?/1`),
+  # and whether it is a withdrawal (`Apiary.Artifacts.withdraw/4`), a withdrawn name
+  # included: for each artifact, the public id of
   # the newest approved version, and whether a version of an earlier stage's artifact was
   # made after that approval ("changed after approval"). Each version has `decision` and
   # `decision_at`: the person's note that asked for it and the note's time, nil for none.
@@ -12125,8 +12126,8 @@ defmodule Apiary.Stages do
   # The highest-numbered version of `artifact` above `start` that a person's approval in
   # `approvals` lists (`person_approval?/1`; only approvals that count,
   # `approvals_by_version/1`), or that is the artifact's change, which no approval lists yet
-  # (`artifact_change/2`); else `start`. A withdrawal and a version by a run a member
-  # cancelled are never taken.
+  # (`artifact_change/2`); else `start`. A withdrawal and a version that does not count
+  # (`Artifacts.cancelled?/1`) are never taken.
   defp listed_higher(artifact, start, approvals) do
     change = artifact_change(artifact, listed(approvals))
 
@@ -12318,7 +12319,7 @@ defmodule Apiary.Stages do
         do: {artifact.name, version}
   end
 
-  # A version a run a member cancelled wrote is never taken (`Artifacts.cancelled?/1`),
+  # A version that does not count is never taken (`Artifacts.cancelled?/1`),
   # and neither is a withdrawal, a version of a withdrawn name (`Artifacts.withdrawn?/1`),
   # or a verdict of a `:list` session (`stage_versions/1`).
   defp newest_made_in(artifacts, type, stage_id, keep \\ fn _version -> true end) do
@@ -12699,14 +12700,13 @@ defmodule Apiary.Stages do
 
   # A person's change to an output: a version that has a `decision`, a person's note that
   # contains the change asked for, or that a run's change record links (`linked?/1`), in
-  # any stage, that no approval lists (`listed`), and
-  # whose number is higher than that of every version of its artifact that an approval
-  # lists. A push numbers its version under the work item's lock, as an approval reads the
-  # versions it lists, so the numbers order the two where a time taken before the lock
-  # would not. A version of a withdrawn name, a withdrawal and a version by a run a member
-  # cancelled are never one. Nor is a version of the questions or the review comments,
-  # which a person writes as an answer or a review comment (`Artifacts.member_types/0`),
-  # not as a change.
+  # any stage, that no approval lists (`listed`), and whose number is higher than that of
+  # every version of its artifact that an approval lists. A push numbers its version under
+  # the work item's lock, as an approval reads the versions it lists, so the numbers order
+  # the two where a time taken before the lock would not. A version of a withdrawn name, a
+  # withdrawal and a version that does not count (`Artifacts.cancelled?/1`) are never one.
+  # Nor is a version of the questions or the review comments, which a person writes as an
+  # answer or a review comment (`Artifacts.member_types/0`), not as a change.
   #
   # Each artifact's change is its highest-numbered one (`artifact_change/2`). The version of
   # `type` that every later run reads is the newest of those changes by time, across the
@@ -12795,8 +12795,8 @@ defmodule Apiary.Stages do
   # (`merged`). `sessions` leaves out one that started after the version; `merged` is read
   # for a run of a process that starts besides at take in. A run of
   # another process row than the taken-in one has one session, the process's entry. A
-  # version of a run a member cancelled is left out. nil for no
-  # basis, or no such run.
+  # version that does not count (`Artifacts.cancelled?/1`) is left out. nil for no basis,
+  # or no such run.
   @doc false
   @spec changes_since(WorkItem.t(), [map], DateTime.t() | nil, Processes.Version.t() | nil) ::
           %{

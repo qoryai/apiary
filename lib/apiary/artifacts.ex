@@ -201,20 +201,19 @@ defmodule Apiary.Artifacts do
   # work item's artifact of `type` and `opts[:name]` with no files and `withdrawn` true,
   # by the run, with `opts[:stage_id]`, `opts[:note]`, `opts[:decision]` and
   # `opts[:session]` as a push takes them, the decision checked last, as a push's is. A
-  # name is
-  # withdrawn when its newest version, leaving out versions by a run a member cancelled, is
-  # a withdrawal (`withdrawn?/1`): the stages and the work item's pages leave it out, and
-  # the next version with files lists it again. Only a run withdraws a name; any other
-  # actor is `{:error, :not_found}`. The checks of the actor, the type and the options are
-  # those of a push, 1 to 3. A type Qory Apiary reads itself, `questions`,
-  # `review-comments`, `verdict` or `proposal` (`withdrawable_type/1`), is
+  # name is withdrawn when its newest version, leaving out versions that do not count
+  # (`cancelled?/1`), is a withdrawal (`withdrawn?/1`): the stages and the work item's
+  # pages leave it out, and the next version with files lists it again. Only a run
+  # withdraws a name; any other actor is `{:error, :not_found}`. The checks of the actor,
+  # the type and the options are those of a push, 1 to 3. A type Qory Apiary reads
+  # itself, `questions`, `review-comments`, `verdict` or `proposal`
+  # (`withdrawable_type/1`), is
   # `{:error, {:withdraw, :type}}`, a type with `withdrawable` false is
   # `{:error, {:withdraw, :type_off}}`. Then, in the transaction, with the locks and the
   # reads of a push's transaction, a type that the run's process version or the held work
   # item's marks `deliver` is `{:error, {:withdraw, :delivered}}` (`withdrawable_type/3`),
-  # and the artifact's newest version, leaving out versions by a
-  # run a member cancelled, is read, and the withdrawal is refused, as
-  # `{:error, {:withdraw, reason}}`, when it is:
+  # and the artifact's newest version, leaving out versions that do not count, is read,
+  # and the withdrawal is refused, as `{:error, {:withdraw, reason}}`, when it is:
   #
   #   - approved: `{:approved, number}`, when a decision of the work item at a gate, of
   #     kind `:approve`, a person's or automatic, covers any version of the name
@@ -875,7 +874,7 @@ defmodule Apiary.Artifacts do
           as: :version,
           join: a in assoc(v, :artifact),
           where: a.work_item_id == ^held.id and a.type == ^type.name and a.name == ^fields.name,
-          where: not exists(Apiary.Runs.Run.cancelled_dispatch_run(:version, :run_id)),
+          where: not exists(Apiary.Runs.Run.not_counted_dispatch_run(:version, :run_id)),
           order_by: [desc: v.number],
           limit: 1,
           preload: [artifact: a]
@@ -1630,7 +1629,7 @@ defmodule Apiary.Artifacts do
         as: :version,
         join: a in assoc(v, :artifact),
         where: a.work_item_id == ^work_item_id and a.type == ^type and a.name == ^name,
-        where: not exists(Apiary.Runs.Run.cancelled_dispatch_run(:version, :run_id)),
+        where: not exists(Apiary.Runs.Run.not_counted_dispatch_run(:version, :run_id)),
         order_by: [desc: v.number],
         preload: [files: ^files_query()]
 
@@ -2149,7 +2148,7 @@ defmodule Apiary.Artifacts do
   # The run a run of the queue registered when it was claimed (`Apiary.Runs.Run`), for its
   # number and its page: its id, public id and number, `dispatch_run_id`, which the
   # preload needs to match each run to its run of the queue, and a member's cancel of it
-  # (`cancelled?/1`).
+  # and its reason (`cancelled?/1`).
   defp runs_query,
     do:
       from(r in Apiary.Runs.Run.registered(),
@@ -2159,6 +2158,7 @@ defmodule Apiary.Artifacts do
             :public_id,
             :number,
             :dispatch_run_id,
+            :reason,
             :cancel_requested_at,
             :cancel_requested_by_id
           ])
@@ -2251,13 +2251,15 @@ defmodule Apiary.Artifacts do
           ])
       )
 
-  # cancelled?/1 is whether a run a member cancelled wrote `version`
-  # (`Apiary.Runs.Run.cancel_requested?/1`), as `list/1` and the other reads here preload
-  # its run: such a version stays, marked, and counts for no stage. False for a person's
-  # version.
+  # cancelled?/1 is whether a run whose versions count for nothing wrote `version`: a
+  # member cancelled it, or its push failed (`Apiary.Runs.Run.versions_not_counted?/1`), as
+  # `list/1` and the other reads here preload its run. Such a version stays, marked, and
+  # counts for no stage. False for a person's version.
   @doc false
   @spec cancelled?(Version.t() | map) :: boolean
-  def cancelled?(%{writer: :run, run: %{run: run}}), do: Apiary.Runs.Run.cancel_requested?(run)
+  def cancelled?(%{writer: :run, run: %{run: run}}),
+    do: Apiary.Runs.Run.versions_not_counted?(run)
+
   def cancelled?(_version), do: false
 
   # name_order/1 is the sort key of an artifact's name among the names of one type: `main`
@@ -2273,8 +2275,8 @@ defmodule Apiary.Artifacts do
     {name != "main", parts}
   end
 
-  # newest_counted/1 is the newest version of `artifact` that no run a member cancelled
-  # wrote (`cancelled?/1`), for versions newest first; nil for none.
+  # newest_counted/1 is the newest version of `artifact` that counts (`cancelled?/1`), for
+  # versions newest first; nil for none.
   @doc false
   @spec newest_counted(Artifact.t() | map) :: Version.t() | map | nil
   def newest_counted(%{versions: versions}) when is_list(versions),
@@ -2284,9 +2286,10 @@ defmodule Apiary.Artifacts do
 
   # withdrawn?/1 is whether the newest version of `artifact` that no cancelled run wrote
   # (`cancelled?/1`) is a withdrawal (`withdraw/4`), for an artifact whose versions are
-  # newest first, as `list/1` reads them and `Apiary.Stages.artifact_index/1` returns them,
-  # with `cancelled` set. A withdrawal by a run a member cancelled counts for nothing, as
-  # every other version that run wrote. False for an artifact with no such version.
+  # newest first, as `list/1` reads them and `Apiary.Stages.artifact_index/1` returns
+  # them, with `cancelled` set. A withdrawal by a run whose versions do not count counts
+  # for nothing, as every other version that run wrote. False for an artifact with no such
+  # version.
   @doc false
   @spec withdrawn?(Artifact.t() | map) :: boolean
   def withdrawn?(%{versions: versions}) when is_list(versions),
@@ -2306,8 +2309,9 @@ defmodule Apiary.Artifacts do
     dynamic(
       [artifact: a],
       fragment(
-        "NOT coalesce((SELECT n.withdrawn FROM artifact_versions n WHERE n.artifact_id = ? AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.dispatch_run_id = n.run_id AND r.cancel_requested_at IS NOT NULL) ORDER BY n.number DESC LIMIT 1), false)",
-        a.id
+        "NOT coalesce((SELECT n.withdrawn FROM artifact_versions n WHERE n.artifact_id = ? AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.dispatch_run_id = n.run_id AND (r.cancel_requested_at IS NOT NULL OR r.reason = ANY(?))) ORDER BY n.number DESC LIMIT 1), false)",
+        a.id,
+        type(^Apiary.Runs.Run.push_failures(), {:array, :string})
       )
     )
   end
@@ -2337,9 +2341,9 @@ defmodule Apiary.Artifacts do
   def exists?(%WorkItem{}, _stage_id, _type_name), do: false
 
   # The content types of the files of each version of `type`, of any name, made in
-  # `stage_id`, but by a run a member cancelled (`cancelled?/1`) and of a name whose newest
-  # version is a withdrawal (`withdrawn?/1`): a list per version. A version here has one
-  # file or more, so a withdrawal, which has none, is never in the list.
+  # `stage_id`, but those that do not count (`cancelled?/1`) and those of a name whose
+  # newest version is a withdrawal (`withdrawn?/1`): a list per version. A version here
+  # has one file or more, so a withdrawal, which has none, is never in the list.
   defp made_in(%WorkItem{id: id, workspace_id: workspace_id}, stage_id, type) do
     Repo.all(
       from v in Version,
@@ -2350,7 +2354,7 @@ defmodule Apiary.Artifacts do
         where:
           a.work_item_id == ^id and a.workspace_id == ^workspace_id and a.type == ^type and
             v.stage_id == ^stage_id,
-        where: not exists(Apiary.Runs.Run.cancelled_dispatch_run(:version, :run_id)),
+        where: not exists(Apiary.Runs.Run.not_counted_dispatch_run(:version, :run_id)),
         where: ^not_withdrawn_name(),
         group_by: v.id,
         select: fragment("array_agg(?)", f.content_type)

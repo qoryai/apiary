@@ -2282,10 +2282,12 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   <person> at 10:00:30. The run ended <exit> before it stopped; nothing it sent counts."
   Each version a cancelled run pushed has "cancelled, not counted" after its run, in the
   run page's list of what the run pushed and wherever the work item's page shows who made
-  a version: "Run 12 · round 2 · cancelled, not counted". The seven cells of v1 are the
-  rail's. A run that ended badly (Failed or Lost) shows how under the meta line, after
-  "How it ended". A paused run reads Stopped, with why it ended beside it, "usage limit"
-  (`model_key_limit`) or "key not valid" (`model_key_switch`): "Stopped · usage limit".
+  a version: "Run 12 · round 2 · cancelled, not counted". A version by a run whose push
+  failed counts for nothing too and has "not pushed, not counted" there instead. The seven
+  cells of v1 are the rail's. A run that ended badly (Failed or Lost) shows how under the
+  meta line, after "How it ended". A paused run reads Stopped, with why it ended beside
+  it, "usage limit" (`model_key_limit`) or "key not valid" (`model_key_switch`): "Stopped
+  · usage limit".
   A run whose every model key the provider refused (`failed` with
   `model_key_unauthorized`) reads "Stopped · key not valid" too, and no run continues it.
   A run whose agent ended it with the verdict `escalate` reads Failed, whether or not it

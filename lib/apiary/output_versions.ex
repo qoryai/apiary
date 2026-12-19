@@ -473,7 +473,7 @@ defmodule Apiary.OutputVersions do
   end
 
   # Whether a version older than `version` is not among the rows: beyond the window, or
-  # written by a run a member cancelled. Its head may be the base.
+  # one that does not count (`Artifacts.cancelled?/1`). Its head may be the base.
   defp hidden_before?(all, version, included) do
     Enum.any?(all, fn other ->
       other.number < version.number and not other.withdrawn and

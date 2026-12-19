@@ -290,9 +290,10 @@ defmodule Apiary.Runs.Preparation do
 
   @typedoc """
   An artifact version the run pushed: its artifact's type and name, its number, when it
-  was pushed, the version's public id, whether a member cancelled the run
-  (`Apiary.Runs.Run.cancel_requested?/1`), so the version does not count, and the run's
-  number and the round of its run of the queue (nil for none), which mark such a version.
+  was pushed, the version's public id, whether the version does not count
+  (`cancelled`, `Apiary.Runs.Run.versions_not_counted?/1`) and whether that is as the
+  run's push failed (`not_pushed`) rather than a member's cancel, and the run's number and
+  the round of its run of the queue (nil for none), which mark such a version.
   """
   @type output_version :: %{
           type: String.t(),
@@ -301,6 +302,7 @@ defmodule Apiary.Runs.Preparation do
           at: DateTime.t(),
           public_id: String.t(),
           cancelled: boolean,
+          not_pushed: boolean,
           run_number: pos_integer | nil,
           round: pos_integer | nil
         }
@@ -874,7 +876,8 @@ defmodule Apiary.Runs.Preparation do
          } = run
        )
        when is_binary(id) do
-    cancelled = Run.cancel_requested?(run)
+    cancelled = Run.versions_not_counted?(run)
+    not_pushed = cancelled and not Run.cancel_requested?(run)
 
     Repo.all(
       from v in Version,
@@ -892,6 +895,7 @@ defmodule Apiary.Runs.Preparation do
           public_id: v.public_id,
           withdrawn: v.withdrawn,
           cancelled: type(^cancelled, :boolean),
+          not_pushed: type(^not_pushed, :boolean),
           run_number: type(^run.number, :integer),
           round: d.round
         }
