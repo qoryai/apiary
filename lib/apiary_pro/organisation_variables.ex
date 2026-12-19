@@ -23,8 +23,8 @@ defmodule ApiaryPro.OrganisationVariables do
     bytes of one line (`ApiaryPro.OrganisationVariables.Variable`, with the core's
     sentences); and a write at either level, the organisation's or a workspace's, is
     refused where it would raise one holder's set of variables, the resolution of the
-    organisation's variables alone, a workspace's or a repository's, above 126 names or
-    64 KiB of names and values.
+    organisation's variables and secrets alone, a workspace's or a repository's, above 63 variables
+    and secrets or 64 KiB of names and values.
 
   The limits and the one spelling are checked on every write, at either level, and on
   nothing else. Where the instance does not have the feature, the organisation's variables
@@ -162,8 +162,8 @@ defmodule ApiaryPro.OrganisationVariables do
 
   @doc """
   overrides/1 is, for each name the scope's organisation sets, keyed by the name without
-  case, how many of its workspaces in use and of their repositories set it themselves
-  (`organisation_variable.read`): where the organisation locks the name, how many values
+  case, how many of its workspaces in use and of their repositories set it themselves, as
+  a variable or as a stored secret (`organisation_variable.read`): where the organisation locks the name, how many values
   its lock sets aside; where it does not, how many holders override the
   organisation's value. A repository's override under its workspace's lock is counted
   too: the organisation's value is not the one it resolves to either; `workspace_locked`
@@ -175,21 +175,26 @@ defmodule ApiaryPro.OrganisationVariables do
   @spec overrides(Scope.t()) :: {:ok, %{String.t() => override}} | {:error, Access.reason()}
   def overrides(%Scope{organisation: %Organisation{id: id} = organisation} = scope) do
     with :ok <- Access.authorize(scope, :"organisation_variable.read", organisation) do
-      keys = id |> rows() |> Enum.map(&String.downcase(&1.name))
+      keys =
+        (Enum.map(rows(id), & &1.name) ++ secret_names(id))
+        |> Enum.map(&String.downcase/1)
+        |> Enum.uniq()
+
+      names = names_below(id)
 
       counts =
         Repo.all(
-          from v in Apiary.Variables.Variable,
+          from v in subquery(names),
             join: w in Workspace,
             on: w.id == v.workspace_id,
             # A repository's value, and its workspace's lock of the name, if any:
-            # one at most, a workspace's names being one whatever their case.
-            left_join: l in Apiary.Variables.Variable,
+            # one at most, a workspace's names being one whatever their case and kind.
+            left_join: l in subquery(names),
             on:
               not is_nil(v.target_id) and l.workspace_id == v.workspace_id and
                 is_nil(l.target_id) and l.locked and
                 fragment("lower(?) = lower(?)", l.name, v.name),
-            where: v.organisation_id == ^id and is_nil(w.deletion_marked_at),
+            where: is_nil(w.deletion_marked_at),
             where: fragment("lower(?)", v.name) in ^keys,
             group_by: fragment("lower(?)", v.name),
             select:
@@ -212,6 +217,54 @@ defmodule ApiaryPro.OrganisationVariables do
   end
 
   def overrides(_scope), do: {:error, :not_found}
+
+  # The names of the organisation's stored secrets, but a model provider's keys.
+  defp secret_names(organisation_id) do
+    Repo.all(
+      from s in Apiary.Secrets.Secret,
+        where: s.organisation_id == ^organisation_id and is_nil(s.workspace_id),
+        where:
+          s.id not in subquery(
+            from c in Apiary.Connections.Connection,
+              where: c.organisation_id == ^organisation_id and not is_nil(c.secret_id),
+              select: c.secret_id
+          ),
+        select: s.name
+    )
+  end
+
+  # The names the workspaces of the organisation and their repositories set, as variables
+  # and as stored secrets, but a model provider's keys: a name is one, whichever kind sets
+  # it (`Apiary.Variables.Resolution`).
+  defp names_below(organisation_id) do
+    secrets =
+      from s in Apiary.Secrets.Secret,
+        where: s.organisation_id == ^organisation_id and not is_nil(s.workspace_id),
+        where:
+          s.id not in subquery(
+            from c in Apiary.Connections.Connection,
+              where: c.organisation_id == ^organisation_id and not is_nil(c.secret_id),
+              select: c.secret_id
+          ),
+        select: %{
+          id: s.id,
+          workspace_id: s.workspace_id,
+          target_id: s.target_id,
+          name: s.name,
+          locked: s.locked
+        }
+
+    from v in Apiary.Variables.Variable,
+      where: v.organisation_id == ^organisation_id,
+      select: %{
+        id: v.id,
+        workspace_id: v.workspace_id,
+        target_id: v.target_id,
+        name: v.name,
+        locked: v.locked
+      },
+      union_all: ^secrets
+  end
 
   @doc """
   for_above/1 is the variables of `workspace`'s organisation, or of `organisation`, as the
@@ -396,8 +449,9 @@ defmodule ApiaryPro.OrganisationVariables do
 
   ## The checks
 
-  # What the changeset alone cannot see: Forager's names. Run only on a valid
-  # changeset. The organisation's names, compared without case, are its unique index's.
+  # What the changeset alone cannot see: Forager's names, and the organisation's secrets'.
+  # Run only on a valid changeset. The organisation's names, compared without case, are
+  # its unique index's.
   defp check(%Ecto.Changeset{valid?: false} = changeset), do: {:error, changeset}
 
   defp check(changeset) do
@@ -414,9 +468,28 @@ defmodule ApiaryPro.OrganisationVariables do
       reason = Agent.refusal(name) ->
         agent_refusal(changeset, reason)
 
+      # A name is one thing: a stored secret of the organisation of it refuses it.
+      Ecto.Changeset.changed?(changeset, :name) and secret_here?(changeset, name) ->
+        refuse(
+          changeset,
+          :name,
+          dgettext_noop("errors", "is already set here, compared without case")
+        )
+
       true ->
         {:ok, changeset}
     end
+  end
+
+  # The organisation's secrets' names, compared without case, read under the lock their
+  # writes take, after this write's (`Apiary.Secrets.lock_organisation_names/1`).
+  defp secret_here?(changeset, name) do
+    key = String.downcase(name)
+
+    changeset
+    |> Ecto.Changeset.get_field(:organisation_id)
+    |> Apiary.Secrets.lock_organisation_names()
+    |> Enum.any?(&(String.downcase(&1) == key))
   end
 
   # A name with the prefix `AGENT_` that the agent could not read (`Apiary.Variables.Agent`).
@@ -461,7 +534,13 @@ defmodule ApiaryPro.OrganisationVariables do
        ) do
     variables = organisation_id |> rows() |> Enum.map(&Variable.to_core_variable/1)
 
-    case Resolution.check_limits(Resolution.resolve([{:above, variables}])) do
+    # The organisation alone with its secrets, read under their lock, after this write's
+    # (`Apiary.Secrets.lock_organisation_names/1`): each is one of the names a run takes.
+    secrets =
+      for name <- Apiary.Secrets.lock_organisation_names(organisation_id),
+          do: %{name: name, locked: false, secret: true}
+
+    case Resolution.check_limits(Resolution.resolve([{:above, secrets ++ variables}])) do
       :ok ->
         case Apiary.Variables.check_above(workspaces, variables) do
           :ok -> :ok
@@ -474,7 +553,7 @@ defmodule ApiaryPro.OrganisationVariables do
           :name,
           dgettext_noop(
             "errors",
-            "Remove variables at any level until each target has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a target's variables above %{limit}."
+            "A run takes at most %{limit} variables and secrets: remove some at any level."
           ),
           limit: Resolution.max_names()
         )
@@ -559,7 +638,7 @@ defmodule ApiaryPro.OrganisationVariables do
       :name,
       dgettext_noop(
         "errors",
-        "Remove variables at any level until each target has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a target's variables in %{workspace} above %{limit}."
+        "A run in %{workspace} takes at most %{limit} variables and secrets: remove some at any level."
       ),
       workspace: workspace.name,
       limit: Resolution.max_names()
@@ -581,23 +660,27 @@ defmodule ApiaryPro.OrganisationVariables do
   # every workspace in use or restorable (`lock_workspaces/1`), the person's membership
   # and account, the action again, an advisory lock of the organisation's variables;
   # `fun.(scope, workspaces)` makes the change and answers
-  # `{:ok, {variable, change}}` (`change` nil when nothing changed). After the commit, the
-  # pages.
+  # `{:ok, {variable, change}}` (`change` nil when nothing changed). Then the runs of the
+  # workspaces that wait for variables a change gave a value
+  # (`Apiary.Dispatches.release_variables/1`). After the commit, the pages.
   defp write(%Scope{organisation: %Organisation{} = organisation} = scope, fun) do
     with :ok <- Access.authorize(scope, :"organisation_variable.edit", organisation) do
       result =
         Repo.transact(fn ->
           with {:ok, workspaces} <- lock_workspaces(scope),
                scope = Access.reload(%{scope | workspace: nil}, lock: :share),
-               :ok <- Access.check(scope, :"organisation_variable.edit", scope.organisation) do
-            lock_variables(organisation.id)
-            fun.(scope, workspaces)
+               :ok <- Access.check(scope, :"organisation_variable.edit", scope.organisation),
+               :ok <- lock_variables(organisation.id),
+               {:ok, {variable, change}} <- fun.(scope, workspaces) do
+            told = Apiary.Dispatches.release_variables(Enum.map(workspaces, & &1.id))
+            {:ok, {variable, change, told}}
           end
         end)
 
       case result do
-        {:ok, {variable, change}} ->
+        {:ok, {variable, change, told}} ->
           if change, do: broadcast(organisation.id, change, variable.name)
+          :ok = Apiary.Dispatches.broadcast(told)
           {:ok, variable}
 
         {:error, _reason} = refusal ->
@@ -634,9 +717,13 @@ defmodule ApiaryPro.OrganisationVariables do
      )}
   end
 
-  # The organisation's variables, last in the lock order: two writes of them take turns,
-  # so the limits they check hold, whether or not a workspace's lock already orders them.
-  defp lock_variables(organisation_id) do
+  # The organisation's variables, last in the lock order but the organisation's secrets
+  # (`Apiary.Secrets.lock_organisation_names/1`): two writes of them take turns, so the
+  # limits they check hold, whether or not a workspace's lock already orders them. A write
+  # of the organisation's secrets takes it too (`c:Apiary.Edition.lock_organisation_variables/1`).
+  @doc false
+  @spec lock_variables(Ecto.UUID.t()) :: :ok
+  def lock_variables(organisation_id) do
     Repo.query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
       "apiary_pro:organisation_variables:" <> organisation_id
     ])
@@ -668,6 +755,10 @@ defmodule ApiaryPro.OrganisationVariables do
       _none -> {:error, :not_found}
     end
   end
+
+  @doc false
+  @spec names(Ecto.UUID.t()) :: [String.t()]
+  def names(organisation_id), do: Enum.map(rows(organisation_id), & &1.name)
 
   defp rows(organisation_id) do
     Repo.all(

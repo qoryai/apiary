@@ -130,35 +130,36 @@ defmodule Apiary.Runs.RunVariables do
     end
   end
 
-  @doc "The most variables a person's levels give a run: 126, the number a save keeps a holder within."
+  @doc "The most variables and secrets a person's levels set for a run: 63, the number a save keeps a holder within."
   @spec max_resolved() :: pos_integer
   def max_resolved, do: Apiary.Variables.Resolution.max_names()
 
   @doc """
-  with_resolved/2 is the variables of a run: `own`, what `for_target/2` made (nil for a run
+  with_resolved/3 is the variables of a run: `own`, what `for_target/2` made (nil for a run
   without a target), with `resolved`, the variables its workspace and target set
-  (`Apiary.Variables.for_run/2`), each name to its value. `{:ok, variables}`, nil where
-  there are none, or the first refusal, in this order:
+  (`Apiary.Variables.for_run_with_secrets/2`), each name to its value, and `count`, the variables and
+  secrets they set, each once. `{:ok, variables}`, nil where there are none, or the first
+  refusal, in this order:
 
     * `{:invalid, name}`, a variable that breaks the contract's rules for one: its name or
       its value, which `Apiary.Variables` refuses on save, so none should;
-    * `{:too_many_names, count}`, `count` names in `resolved`, over `max_resolved/0`;
+    * `{:too_many_names, count}`, `count` over `max_resolved/0`;
     * `{:too_large, bytes}`, the bytes of the names and values in `resolved`, over the
       `Apiary.Variables.Resolution.max_bytes/0` a save keeps a holder within.
 
   A name of `own` is never one of `resolved`, which leaves a name beginning `QORY_` out.
   """
-  @spec with_resolved(variables | nil, variables) ::
+  @spec with_resolved(variables | nil, variables, non_neg_integer) ::
           {:ok, variables | nil} | {:error, resolved_refusal}
-  def with_resolved(own, resolved) when is_map(resolved) do
+  def with_resolved(own, resolved, count) when is_map(resolved) and is_integer(count) do
     bytes = Enum.reduce(resolved, 0, fn {name, value}, sum -> sum + byte_size(name <> value) end)
 
     cond do
       invalid = Enum.find(Enum.sort(resolved), fn {name, value} -> not variable?(name, value) end) ->
         {:error, {:invalid, elem(invalid, 0)}}
 
-      map_size(resolved) > max_resolved() ->
-        {:error, {:too_many_names, map_size(resolved)}}
+      count > max_resolved() ->
+        {:error, {:too_many_names, count}}
 
       bytes > Apiary.Variables.Resolution.max_bytes() ->
         {:error, {:too_large, bytes}}

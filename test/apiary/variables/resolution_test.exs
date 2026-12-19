@@ -40,6 +40,7 @@ defmodule Apiary.Variables.ResolutionTest do
 
     assert Resolution.entry(resolution, "REGION") == %{
              name: "REGION",
+             kind: :variable,
              value: "eu",
              set_by: :above,
              locked_by: :above,
@@ -93,22 +94,156 @@ defmodule Apiary.Variables.ResolutionTest do
            }
   end
 
-  test "the limits are 126 names and 65536 bytes of names and values" do
-    full = Resolution.resolve([{:workspace, for(i <- 1..126, do: v("N#{i}", ""))}])
+  test "the limits are 63 variables and secrets and 65536 bytes of names and values" do
+    # Each counted once, whatever its copy; a secret counts as a variable does.
+    full = Resolution.resolve([{:workspace, for(i <- 1..63, do: v("N#{i}", ""))}])
     assert Resolution.check_limits(full) == :ok
+    assert length(Resolution.pairs(full)) == 126
 
-    over = Resolution.resolve([{:workspace, for(i <- 1..127, do: v("N#{i}", ""))}])
+    over =
+      Resolution.resolve([
+        {:workspace, [%{name: "TOKEN", locked: false, secret: true}]},
+        {:target, for(i <- 1..63, do: v("N#{i}", ""))}
+      ])
+
+    assert Resolution.size(over).names == 64
     assert Resolution.check_limits(over) == {:error, :too_many_names}
 
-    exact = Resolution.resolve([{:workspace, [v("A", String.duplicate("x", 65_535))]}])
+    exact = Resolution.resolve([{:workspace, [v("AGENT_A", String.duplicate("x", 65_529))]}])
     assert Resolution.size(exact) == %{names: 1, bytes: 65_536}
     assert Resolution.check_limits(exact) == :ok
 
-    large = Resolution.resolve([{:workspace, [v("AB", String.duplicate("x", 65_535))]}])
+    large = Resolution.resolve([{:workspace, [v("AGENT_AB", String.duplicate("x", 65_529))]}])
     assert Resolution.check_limits(large) == {:error, :too_large}
 
-    # Bytes, not characters.
-    assert Resolution.size(Resolution.resolve([{:workspace, [v("E", "é")]}])).bytes == 3
+    # Bytes, not characters: E and AGENT_E, each with é.
+    assert Resolution.size(Resolution.resolve([{:workspace, [v("E", "é")]}])).bytes == 3 + 9
+  end
+
+  test "every name has an AGENT_ copy of its value in force, counted in the size" do
+    resolution =
+      Resolution.resolve([
+        {:workspace, [v("A", "workspace"), v("B", "workspace", true)]},
+        {:target, [v("B", "target"), v("C", "target"), v("AGENT_D", "target")]}
+      ])
+
+    # B's value in force is the workspace's, which locks it; AGENT_D has the prefix already.
+    assert Resolution.copies(resolution) == [
+             {"AGENT_A", "workspace"},
+             {"AGENT_B", "workspace"},
+             {"AGENT_C", "target"}
+           ]
+
+    # A, B, C and AGENT_D, each once; the bytes count the three copies too:
+    # 10 + 10 + 7 + 13 + 16 + 16 + 13.
+    assert Resolution.size(resolution) == %{names: 4, bytes: 85}
+  end
+
+  test "a copy gives way to an AGENT_ name locked above, or set at its level or below" do
+    resolution =
+      Resolution.resolve([
+        {:above,
+         [v("ABOVE", "above"), v("AGENT_UNDER", "above"), v("AGENT_HELD", "above", true)]},
+        {:workspace,
+         [
+           v("AGENT_ABOVE", "workspace"),
+           v("UNDER", "workspace"),
+           v("SAME", "workspace"),
+           v("AGENT_SAME", "workspace")
+         ]},
+        {:target, [v("HELD", "target")]}
+      ])
+
+    assert Resolution.copies(resolution) == [{"AGENT_UNDER", "workspace"}]
+
+    assert Resolution.pairs(resolution)
+           |> Map.new()
+           |> Map.take(~w(AGENT_ABOVE AGENT_UNDER AGENT_HELD AGENT_SAME)) ==
+             %{
+               "AGENT_ABOVE" => "workspace",
+               "AGENT_UNDER" => "workspace",
+               "AGENT_HELD" => "above",
+               "AGENT_SAME" => "workspace"
+             }
+  end
+
+  test "a secret and a variable are one name; a run receives only the variables in force" do
+    secret = fn name, locked -> %{name: name, locked: locked, secret: true} end
+
+    resolution =
+      Resolution.resolve([
+        {:above, [secret.("HELD", true), v("BY_SECRET", "above")]},
+        {:workspace, [secret.("SAME", false), v("SAME", "workspace"), v("HELD", "workspace")]},
+        {:target, [secret.("by_secret", false)]}
+      ])
+
+    assert %{kind: :secret, set_by: :above, ignored: [:workspace]} =
+             Resolution.entry(resolution, "HELD")
+
+    assert %{kind: :secret, set_by: :target, value: nil} =
+             Resolution.entry(resolution, "BY_SECRET")
+
+    # At one level, the variable is in force.
+    assert %{kind: :variable, value: "workspace"} = Resolution.entry(resolution, "SAME")
+
+    assert Resolution.values(resolution) == %{"SAME" => "workspace"}
+
+    # A lock of either kind at one level holds, whichever comes in force there.
+    locked =
+      Resolution.resolve([
+        {:workspace, [secret.("PAIR", true), v("PAIR", "workspace")]},
+        {:target, [v("PAIR", "target")]}
+      ])
+
+    assert %{kind: :variable, value: "workspace", locked_by: :workspace, ignored: [:target]} =
+             Resolution.entry(locked, "PAIR")
+
+    assert Resolution.pairs(resolution) == [{"SAME", "workspace"}, {"AGENT_SAME", "workspace"}]
+  end
+
+  test "a lock holds against the AGENT_ name of the name below it, of either kind" do
+    secret = fn name, locked -> %{name: name, locked: locked, secret: true} end
+    locked_variable = &%{v(&1, &2) | locked: true}
+
+    for {lock_level, below} <- [above: :workspace, above: :target, workspace: :target],
+        lock <- [locked_variable.("TOKEN", "locked"), secret.("TOKEN", true)],
+        agent <- [v("AGENT_TOKEN", "below"), secret.("AGENT_TOKEN", false)] do
+      levels =
+        for level <- [:above, :workspace, :target] do
+          {level,
+           cond do
+             level == lock_level -> [lock]
+             level == below -> [agent]
+             true -> []
+           end}
+        end
+
+      resolution = Resolution.resolve(levels)
+
+      assert %{set_by: nil, value: nil, ignored: [^below]} =
+               Resolution.entry(resolution, "AGENT_TOKEN")
+
+      # The agent reads the locked value, or none where the lock is a secret's.
+      expected =
+        if Map.has_key?(lock, :value),
+          do: [{"TOKEN", "locked"}, {"AGENT_TOKEN", "locked"}],
+          else: []
+
+      assert Resolution.pairs(resolution) == expected
+    end
+
+    # An AGENT_ name at the lock's level, or above it, stands.
+    resolution =
+      Resolution.resolve([
+        {:above, [v("AGENT_TOKEN", "above")]},
+        {:workspace, [%{v("TOKEN", "locked") | locked: true}, v("AGENT_TOKEN", "workspace")]},
+        {:target, [v("AGENT_TOKEN", "target")]}
+      ])
+
+    assert %{set_by: :workspace, value: "workspace", ignored: [:target]} =
+             Resolution.entry(resolution, "AGENT_TOKEN")
+
+    assert {"AGENT_TOKEN", "workspace"} in Resolution.pairs(resolution)
   end
 
   test "an empty chain resolves to nothing" do

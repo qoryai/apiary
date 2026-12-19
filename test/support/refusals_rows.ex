@@ -19,9 +19,9 @@ defmodule ApiaryWeb.RefusalsRows do
 
   The world: an organisation with an owner, a second owner, an admin and two members; a
   second workspace, and a third marked for deletion; in the first workspace a rule, a
-  locked rule, a stored secret, a variable, a target with a collection assigned to the
-  workspace, an access key, a node with a running instance, an active key and an
-  outstanding enrolment code, a node pool with a limit, a gateway, the workspace's
+  locked rule, a stored secret, a variable, a target with a variable and a collection
+  assigned to the workspace, an access key, a node with a running instance, an active key
+  and an outstanding enrolment code, a node pool with a limit, a gateway, the workspace's
   default, and a second gateway, a run that has not ended, and a pending invitation; and
   another organisation, with its owner.
   """
@@ -424,6 +424,10 @@ defmodule ApiaryWeb.RefusalsRows do
        "update_secret", %{"secret" => %{"name" => "SNEAKY"}}, needs: :secrets},
       {:"secret.write", :demoted_admin, "/:org/:workspace/settings/secrets/:secret/delete",
        "delete_secret", %{}, needs: :secrets},
+      {:"secret.write", :member, "/:org/:workspace/settings/secrets", "lock_secret", %{},
+       needs: :secrets},
+      {:"secret.write", :demoted_admin, "/:org/:workspace/settings/secrets/:secret/lock",
+       "lock_secret", %{}, needs: :secrets},
       # This organisation's secret, in a dialog of another organisation's path: the dialog
       # does not open, and the page says the secret is not there.
       {:"secret.write", :other_owner, "/:other_org/:other_ws/settings/secrets/:secret/delete",
@@ -443,7 +447,29 @@ defmodule ApiaryWeb.RefusalsRows do
        "delete_variable", %{}, needs: :secrets},
       {:"variable.edit", :other_owner,
        "/:other_org/:other_ws/settings/variables/:variable/delete", "delete_variable", %{},
-       answer: :refused_at_mount, needs: :secrets}
+       answer: :refused_at_mount, needs: :secrets},
+      # A target's Secrets and variables tab, the same page at the target's level.
+      {:"variable.edit", :member, "/:org/:workspace/targets/:target_page/variables",
+       "create_variable", %{"variable" => %{"name" => "SNEAKY", "value" => "x"}},
+       needs: :secrets},
+      {:"variable.edit", :demoted_admin, "/:org/:workspace/targets/:target_page/variables/new",
+       "create_variable", %{"variable" => %{"name" => "SNEAKY", "value" => "x"}},
+       needs: :secrets},
+      {:"variable.edit", :demoted_admin,
+       "/:org/:workspace/targets/:target_page/variables/:target_variable/change",
+       "change_variable", %{"variable" => %{"value" => "changed"}}, needs: :secrets},
+      {:"variable.edit", :demoted_admin,
+       "/:org/:workspace/targets/:target_page/variables/:target_variable/delete",
+       "delete_variable", %{}, needs: :secrets},
+      {:"secret.write", :member, "/:org/:workspace/targets/:target_page/secrets", "create_secret",
+       %{"secret" => %{"name" => "SNEAKY", "value" => "not-to-be-saved"}}, needs: :secrets},
+      {:"secret.write", :demoted_admin, "/:org/:workspace/targets/:target_page/secrets/new",
+       "create_secret", %{"secret" => %{"name" => "SNEAKY", "value" => "not-to-be-saved"}},
+       needs: :secrets},
+      # Another organisation's owner naming this one's target.
+      {:"variable.edit", :other_owner, "/:other_org/:other_ws/targets/:target_page/variables",
+       "create_variable", %{"variable" => %{"name" => "SNEAKY", "value" => "x"}},
+       answer: :not_found_at_mount, needs: :secrets}
     ]
   end
 
@@ -648,6 +674,18 @@ defmodule ApiaryWeb.RefusalsRows do
     second_owner = RefusalsCase.person(owner, :owner)
     other = sign_up_fixture()
 
+    # The target's variable, the `secrets` feature's.
+    target_variable =
+      if :secrets in Apiary.Features.enabled() do
+        {:ok, variable} =
+          Variables.create_variable(owner, target, %{
+            name: "SITE_URL",
+            value: "https://acme.example"
+          })
+
+        variable
+      end
+
     # The same path in the other organisation, whose page its owner names this one's ids
     # from.
     other_target =
@@ -680,6 +718,7 @@ defmodule ApiaryWeb.RefusalsRows do
       secret: secret,
       variable: variable,
       target: target,
+      target_variable: target_variable,
       other_target: other_target,
       key: key,
       node: node,
@@ -713,6 +752,7 @@ defmodule ApiaryWeb.RefusalsRows do
   def value(:secret, world), do: world.secret.public_id
   def value(:variable, world), do: {:id, world.variable.id}
   def value(:target, world), do: {:id, world.target.id}
+  def value(:target_variable, world), do: {:id, world.target_variable.id}
   # A target's page is its public id.
   def value(:target_page, world), do: world.target.public_id
   def value(:other_target_page, world), do: world.other_target.public_id

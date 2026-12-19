@@ -571,6 +571,11 @@ msgstr ""
 msgid "%{first} and %{last}"
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{first} and %{second} sign in to the same host. Give each its own paths, or remove one, on the Secrets and variables page, then run Explore again."
+msgstr ""
+
 #: lib/apiary_web/components/harness_update_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{first}, %{second}"
@@ -3291,6 +3296,11 @@ msgstr ""
 msgid "%{seconds} s"
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{secret} signs in to the same host as %{other}. Change %{secret}'s hosts or paths on the Secrets and variables page, then run Explore again."
+msgstr ""
+
 #: lib/apiary_web/live/provider_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "%{set_up} first, then add a model provider key in its Model step."
@@ -3563,7 +3573,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} stopped: the output %{name} is missing or does not meet its output type."
+msgid "%{stage} stopped: the output %{name} does not meet its output type."
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
@@ -4705,9 +4715,13 @@ msgid "A run on this type starts on the pool's smallest machine with at least th
 msgstr ""
 
 #: lib/apiary_web/live/integration_live/common.ex
-#: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "A run receives only its security policy."
+msgstr ""
+
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "A run receives these secrets when it starts. A change reaches the next run."
 msgstr ""
 
 #: lib/apiary_web/live/secret_live/index.ex
@@ -4850,8 +4864,8 @@ msgstr ""
 
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "A variable is a named plain value, such as the address of a package registry."
-msgstr ""
+msgid "A variable is a named plain value."
+msgstr "A variable is a named plain value, such as the address of a package registry."
 
 #: lib/apiary_web/components/harness_components.ex
 #, elixir-autogen, elixir-format
@@ -4878,6 +4892,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "API"
 msgstr ""
+
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "API_URL"
+msgstr "NPM_REGISTRY"
 
 #: lib/apiary_web/live/integration_live/common.ex
 #, elixir-autogen, elixir-format
@@ -5206,6 +5225,21 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Add %{extends} with the workspace's stack to %{file}: hooks run only in a harness file that extends a stack."
+msgstr ""
+
+#: lib/apiary_web/components/variables_words.ex
+#, elixir-autogen, elixir-format
+msgid "Add %{first} and %{second} to %{target}'s variables."
+msgstr ""
+
+#: lib/apiary_web/components/variables_words.ex
+#, elixir-autogen, elixir-format
+msgid "Add %{names} and %{last} to %{target}'s variables."
+msgstr ""
+
+#: lib/apiary_web/components/variables_words.ex
+#, elixir-autogen, elixir-format
+msgid "Add %{name} to %{target}'s variables."
 msgstr ""
 
 #: lib/apiary_web/live/integration_live/release.ex
@@ -6624,6 +6658,11 @@ msgstr ""
 msgid "Ask the admin of your machines to choose an image without nested Docker in the target's environment, then run Explore again. %{cause}"
 msgstr "Ask the admin of your machines to choose an image without nested Docker in the repository's environment, then run Explore again. %{cause}"
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask the admin of your machines to set a wall in forager.yaml, then run %{stage} again."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Ask the admin of your machines to set a wall in forager.yaml, then run Explore again. %{cause}"
@@ -7040,7 +7079,7 @@ msgstr ""
 msgid "Base view: %{view}. The name and the base view cannot change."
 msgstr ""
 
-#: lib/apiary_web/live/secret_live/index.ex
+#: lib/apiary_web/components/secret_hosts.ex
 #, elixir-autogen, elixir-format
 msgid "Bearer token"
 msgstr ""
@@ -7362,6 +7401,11 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Change %{criterion}:"
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Change %{secret}'s hosts or paths on the Secrets and variables page, then run %{stage} again."
 msgstr ""
 
 #: lib/apiary_web/live/secret_live/index.ex
@@ -8977,11 +9021,14 @@ msgid "Contact support with run %{run}, or ask the admin of %{pool} to add an of
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
+#: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Contact support with run %{run}."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
 #: lib/apiary_web/components/support.ex
+#: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Contact support."
 msgstr ""
@@ -10883,6 +10930,11 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
+msgid "Explore did not start: its machine could not start it."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
 msgid "Explore ended with an error."
 msgstr ""
 
@@ -10915,6 +10967,11 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Explore has no new result. There is nothing to show or approve."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Explore has too many secrets with hosts. Remove some on the Secrets and variables page."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -10985,6 +11042,16 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Explore is running."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Explore needs a wall, and the machine has none. Ask the admin of your machines to set a wall in forager.yaml, then run Explore again."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Explore needs a wall, and the machine has none. Contact support."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -12048,6 +12115,11 @@ msgstr "Give a branch or tag name, refs/heads/<name>, refs/tags/<name> or a full
 msgid "Give a workflow in %{stage} a name of 1 to 60 characters, or remove its name."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Give each its own paths, or remove one, on the Secrets and variables page, then run %{stage} again."
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "Give each track a different id. Two tracks have the id %{track}."
@@ -12250,12 +12322,12 @@ msgctxt "change request state"
 msgid "Has conflicts with its base"
 msgstr "Has conflicts with its base branch"
 
-#: lib/apiary_web/live/secret_live/index.ex
+#: lib/apiary_web/components/secret_hosts.ex
 #, elixir-autogen, elixir-format
 msgid "Header"
 msgstr ""
 
-#: lib/apiary_web/live/secret_live/index.ex
+#: lib/apiary_web/components/secret_hosts.ex
 #, elixir-autogen, elixir-format
 msgid "Header name"
 msgstr ""
@@ -12354,6 +12426,7 @@ msgstr ""
 msgid "Host rules do not remove this host."
 msgstr ""
 
+#: lib/apiary_web/components/secret_hosts.ex
 #: lib/apiary_web/live/connection_live/index.ex
 #: lib/apiary_web/live/integration_live/definition.ex
 #: lib/apiary_web/live/integration_live/show.ex
@@ -13795,11 +13868,6 @@ msgstr "Let through in this repository's runs, last 14 days, with no rule matchi
 msgid "Letters, digits and _, starting with a letter or _."
 msgstr ""
 
-#: lib/apiary_web/live/secret_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}."
-msgstr ""
-
 #: lib/apiary_web/live/member_live/index.ex
 #: lib/apiary_web/live/member_live/workspace.ex
 #: lib/apiary_web/live/user_live/organisations.ex
@@ -13978,6 +14046,11 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Locked a policy rule"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Locked a secret"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
@@ -16898,10 +16971,10 @@ msgstr ""
 msgid "One computer that stays registered."
 msgstr ""
 
-#: lib/apiary_web/live/secret_live/index.ex
+#: lib/apiary_web/components/secret_hosts.ex
 #, elixir-autogen, elixir-format
-msgid "One host per line, such as npm.example.com. At most 16."
-msgstr ""
+msgid "One host per line, such as api.example.com. At most 16."
+msgstr "One host per line, such as npm.example.com. At most 16."
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -17742,19 +17815,19 @@ msgctxt "plain"
 msgid "Owners and admins of %{org} check the address on the set-up step Harness, or link the repository through a connection. %{host} did not serve %{source} as a git repository over HTTPS."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Owners and admins of %{workspace} remove variables or secrets on Secrets and variables of the target, its workspace or its organisation, then run %{stage} again."
+msgstr "Owners and admins of %{workspace} remove variables or secrets on Secrets and variables of the repository, its workspace or its organisation, then run %{stage} again."
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Owners and admins of %{workspace} remove variables or secrets on the Secrets and variables page of the workspace or its organisation, then run %{stage} again."
+msgstr ""
+
 #: lib/apiary_web/live/artifact_live/types.ex
 #, elixir-autogen, elixir-format
 msgid "PNG, JPEG, GIF, WebP or SVG images."
-msgstr ""
-
-#: lib/apiary_web/live/secret_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Package source"
-msgstr ""
-
-#: lib/apiary_web/live/secret_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Package source for checks"
 msgstr ""
 
 #: lib/apiary_web/live/activity_live.ex
@@ -17797,10 +17870,10 @@ msgid "Path"
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
+#: lib/apiary_web/components/secret_hosts.ex
 #: lib/apiary_web/live/integration_live/definition.ex
 #: lib/apiary_web/live/integration_live/show.ex
 #: lib/apiary_web/live/policy_live/rule_list.ex
-#: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Paths"
 msgstr ""
@@ -18835,6 +18908,11 @@ msgstr ""
 msgid "Reading…"
 msgstr ""
 
+#: lib/apiary_web/components/secret_hosts.ex
+#, elixir-autogen, elixir-format
+msgid "Reads only"
+msgstr ""
+
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Reads requests to"
@@ -19180,6 +19258,11 @@ msgstr ""
 msgid "Remove runtime…"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Remove some on the Secrets and variables page."
+msgstr ""
+
 #: lib/apiary_web/live/backlog_live/index.ex
 #: lib/apiary_web/live/change_request_live/index.ex
 #, elixir-autogen, elixir-format
@@ -19348,12 +19431,17 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Remove variables in the workspace or its organisation, then run Explore again. Explore has more than %{limit} variables."
+msgid "Remove variables in the workspace or its organisation, then run Explore again. Explore's variables take more than %{limit}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Remove variables in the workspace or its organisation, then run Explore again. Explore's variables take more than %{limit}."
+msgid "Remove variables or secrets in the target, its workspace or its organisation, then run Explore again. Explore takes at most %{limit} variables and secrets."
+msgstr "Remove variables or secrets in the repository, its workspace or its organisation, then run Explore again. Explore takes at most %{limit} variables and secrets."
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Remove variables or secrets in the workspace or its organisation, then run Explore again. Explore takes at most %{limit} variables and secrets."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
@@ -20727,6 +20815,7 @@ msgstr ""
 #: lib/apiary_web/components/settings_components.ex
 #: lib/apiary_web/live/instance_live/features.ex
 #: lib/apiary_web/live/secret_live/index.ex
+#: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Secrets and variables"
 msgstr ""
@@ -21570,7 +21659,7 @@ msgstr ""
 msgid "Sign in with ChatGPT"
 msgstr ""
 
-#: lib/apiary_web/live/secret_live/index.ex
+#: lib/apiary_web/components/secret_hosts.ex
 #, elixir-autogen, elixir-format
 msgid "Sign-in"
 msgstr ""
@@ -22113,7 +22202,7 @@ msgstr ""
 msgid "Succeeded, as its starter said; the runtime's exit was not recorded"
 msgstr ""
 
-#: lib/apiary_web/live/secret_live/index.ex
+#: lib/apiary_web/components/secret_hosts.ex
 #, elixir-autogen, elixir-format
 msgid "Such as X-Api-Key."
 msgstr ""
@@ -22994,11 +23083,6 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The agent is writing a reply to the line."
-msgstr ""
-
-#: lib/apiary_web/live/secret_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -23909,11 +23993,6 @@ msgstr ""
 msgid "The outcome is that of the last attempt across the runs shown."
 msgstr ""
 
-#: lib/apiary_web/live/secret_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "The package paths on these hosts, one per line, such as /npm/*. Leave out the sign-in and token paths."
-msgstr ""
-
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The page of %{attempt} shows what it did."
@@ -24353,6 +24432,36 @@ msgstr "The stage did not start, because the runs of target %{target} also read 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
 msgid "The stage did not start."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The stage did not start: %{first} and %{second} sign in to the same host."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The stage did not start: %{secret} signs in to the same host as %{other}."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The stage did not start: a stage takes at most %{limit} variables and secrets."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The stage did not start: it has too many secrets with hosts."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The stage did not start: it needs a wall, and the machine has none."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The stage did not start: its machine could not start it."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -24897,6 +25006,11 @@ msgstr ""
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "This browser makes the key, and Qory Apiary receives only its public half."
+msgstr ""
+
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "This cannot be undone."
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
@@ -25845,6 +25959,11 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
+msgid "Unlocked a secret"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
 msgid "Unlocked a variable"
 msgstr ""
 
@@ -25996,12 +26115,12 @@ msgstr ""
 msgid "Used by"
 msgstr ""
 
-#: lib/apiary_web/live/secret_live/index.ex
+#: lib/apiary_web/components/secret_hosts.ex
 #, elixir-autogen, elixir-format
 msgid "User name"
 msgstr ""
 
-#: lib/apiary_web/live/secret_live/index.ex
+#: lib/apiary_web/components/secret_hosts.ex
 #, elixir-autogen, elixir-format
 msgid "User name and password"
 msgstr ""
@@ -26070,11 +26189,6 @@ msgstr ""
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Variables, %{number}"
-msgstr ""
-
-#: lib/apiary_web/live/secret_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Verify's checks can install packages from these hosts. Use a token that can only read packages."
 msgstr ""
 
 #: lib/apiary_web/components/harness_components.ex
@@ -28194,12 +28308,12 @@ msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
-msgid "an output is missing or does not meet its output type"
+msgid "an output does not meet its output type"
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "an output is missing or does not meet its output type."
+msgid "an output does not meet its output type."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/show.ex
@@ -28721,6 +28835,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "hours"
 msgstr ""
+
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "https://api.example.com"
+msgstr "https://registry.example.com"
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
@@ -29312,7 +29431,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "one of its outputs (%{names}) is missing or does not meet its output type."
+msgid "one of its outputs (%{names}) does not meet its output type."
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
@@ -29839,6 +29958,12 @@ msgstr "the host serves no public repository at that address"
 msgid "the integration"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "the integration %{title}"
+msgstr ""
+
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "the lists are too long to compare here."
@@ -29852,6 +29977,12 @@ msgstr ""
 #: lib/apiary/runs/preparation.ex
 #, elixir-autogen, elixir-format
 msgid "the log of %{pool} on its host"
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "the model key %{name}"
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -29868,7 +29999,7 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "the output %{name} is missing or does not meet its output type."
+msgid "the output %{name} does not meet its output type."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex

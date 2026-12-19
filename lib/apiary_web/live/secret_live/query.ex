@@ -6,7 +6,8 @@ defmodule ApiaryWeb.SecretLive.Query do
   variables a run is given, and a few dozen secrets).
 
     * **Secrets**: `q` finds a secret by its name or a value id, without case;
-      `values=one` or `values=several` keeps the secrets with one value or with several.
+      `values=one` or `values=several` keeps the secrets with one value or with several;
+      `lock=yes` keeps the locked ones and `lock=no` the others.
     * **Variables**: `q` finds a variable by its name or its value, without case;
       `lock=yes` keeps the locked ones and `lock=no` the others; `targets=own` keeps the
       ones a repository sets too.
@@ -62,7 +63,7 @@ defmodule ApiaryWeb.SecretLive.Query do
 
   @doc "for_secrets/1 is the query a view of the secrets keeps: its search, its filter and its order."
   @spec for_secrets(t) :: t
-  def for_secrets(%__MODULE__{} = query), do: %{query | lock: nil, targets: nil}
+  def for_secrets(%__MODULE__{} = query), do: %{query | targets: nil}
 
   @doc "for_variables/1 is the query a view of the variables keeps."
   @spec for_variables(t) :: t
@@ -116,7 +117,7 @@ defmodule ApiaryWeb.SecretLive.Query do
         nil -> true
         :one -> length(secret.values) == 1
         :several -> length(secret.values) > 1
-      end
+      end and locked?(Map.get(secret, :locked, false), query.lock)
   end
 
   @doc """
@@ -131,13 +132,13 @@ defmodule ApiaryWeb.SecretLive.Query do
     |> order(query.sort)
   end
 
+  defp locked?(_locked, nil), do: true
+  defp locked?(locked, :yes), do: locked
+  defp locked?(locked, :no), do: not locked
+
   defp variable_matches?(variable, targets, query) do
     found?(query.q, [variable.name, variable.value]) and
-      case query.lock do
-        nil -> true
-        :yes -> variable.locked
-        :no -> not variable.locked
-      end and
+      locked?(variable.locked, query.lock) and
       case query.targets do
         nil -> true
         :own -> Map.get(targets, String.downcase(variable.name), []) != []

@@ -271,6 +271,8 @@ defmodule ApiaryProWeb.ContentSecurityPolicyTest do
   defp page("/:org/settings/secrets/:id/add-value"), do: {:owner, :org, :secret_id}
   defp page("/:org/settings/secrets/:id/change-value"), do: {:owner, :org, :secret_id}
   defp page("/:org/settings/secrets/:id/delete"), do: {:owner, :org, :secret_id}
+  defp page("/:org/settings/secrets/:id/lock"), do: {:owner, :org, :secret_id}
+  defp page("/:org/settings/secrets/:id/unlock"), do: {:owner, :org, :locked_secret_id}
 
   defp page("/:org/settings/secrets/:id/values/:value_id/" <> act)
        when act in ~w(change rename delete),
@@ -331,6 +333,11 @@ defmodule ApiaryProWeb.ContentSecurityPolicyTest do
         "value" => "x"
       })
 
+    {:ok, locked_secret} =
+      Apiary.Secrets.create_organisation_secret(owner.scope, %{name: "SIGNING_KEY", value: "s"})
+
+    {:ok, locked_secret} = Apiary.Secrets.lock_secret(owner.scope, locked_secret)
+
     {:ok, values_secret} =
       Apiary.Secrets.create_organisation_secret(owner.scope, %{
         "name" => "REGISTRY_KEY",
@@ -381,6 +388,7 @@ defmodule ApiaryProWeb.ContentSecurityPolicyTest do
         locked_variable_id: locked.id,
         secret_id: secret.public_id,
         values_secret_id: values_secret.public_id,
+        locked_secret_id: locked_secret.public_id,
         value_id: "main-app",
         org_rule_id: org_rule.id
       }

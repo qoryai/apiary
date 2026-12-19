@@ -15,8 +15,8 @@ defmodule ApiaryWeb.LingoCatalogueTest do
   # did not run (the criterion), the two lines of a device sign-in that say when its code
   # stops working (the code), where a missing development container configuration goes
   # (the default branch), the causes, fixes and run page words of the end codes of a run's
-  # push (the push, the branch and the commits), and the hints of a change request's states
-  # (merged, and the base branch).
+  # push (the push, the branch and the commits), the hints of a change request's states
+  # (merged, and the base branch), and a variable's line and examples (a package registry).
   @software_sentences [
     "%{contact_support} to correct the version of %{source}: a version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces.",
     "%{contact_support}. Reading the harness from %{url} failed: the source has no version %{ref}.",
@@ -75,6 +75,9 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "earlier work changed",
     "Record the changes",
     "Update from the base",
+    "A variable is a named plain value.",
+    "API_URL",
+    "https://api.example.com",
     {"change request state", "Accepted"},
     {"change request state", "Behind its base"},
     {"change request state", "Closed without being accepted"},

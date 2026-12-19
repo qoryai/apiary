@@ -220,6 +220,14 @@ defmodule ApiaryProWeb.RefusalsRows do
        %{"secret" => %{"name" => "SNEAKY", "value" => "not-to-be-saved"}}},
       {:"organisation_secret.write", :instance_admin, "/:org/settings/secrets/:org_secret/delete",
        "delete_secret", %{}, answer: :refused_at_mount},
+      {:"organisation_secret.write", :member, "/:org/settings/secrets/:org_secret/lock",
+       "lock_secret", %{}, answer: :not_found_at_mount},
+      {:"organisation_secret.write", :member, "/:org/settings/secrets/:org_secret/unlock",
+       "unlock_secret", %{}, answer: :not_found_at_mount},
+      {:"organisation_secret.write", :instance_admin, "/:org/settings/secrets/:org_secret/lock",
+       "lock_secret", %{}, answer: :refused_at_mount},
+      {:"organisation_secret.write", :instance_admin, "/:org/settings/secrets/:org_secret/unlock",
+       "unlock_secret", %{}, answer: :refused_at_mount},
       # Another organisation's owner, on the page of their organisation, naming this one's
       # secret: as one that is not there.
       {:"organisation_secret.write", :other_owner,

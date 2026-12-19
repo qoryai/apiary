@@ -180,7 +180,8 @@ defmodule Apiary.Runs.Record do
   deleted node's too), for a run whose start failed, its dispatch (`Apiary.Runs.Run`,
   `dispatch_id`), for a run that ended `workflow_not_in_harness`, its run of the
   queue with that run's harness walk and work item, and, for a run that failed with the
-  verdict `escalate`, the text of that verdict's first point (`escalate_point`), unless
+  verdict `escalate`, the text of that verdict's first point (`escalate_point`) and the
+  variables it asks a person to add (`escalate_variables`), unless
   `escalate_point: false`, for a reader that shows no end reason. `param` is the run's
   number, as the run's URL carries it (`Apiary.Runs.Run.parse_number/1`), or its
   `public_id`, `rn_…`, as the API and older links carry it. `:error` for a run the
@@ -213,8 +214,17 @@ defmodule Apiary.Runs.Record do
   end
 
   # The run with the first point of the verdict `escalate` that failed it
-  # (`Apiary.Stages.escalate_point/1`), which reads nothing for any other run.
-  defp point(run), do: %{run | escalate_point: Apiary.Stages.escalate_point(run)}
+  # (`Apiary.Stages.escalate_point/1`), and the variables that verdict asks for
+  # (`Apiary.Stages.escalate_variables/1`), which read nothing for any other run.
+  defp point(run) do
+    case Apiary.Stages.escalate_point(run) do
+      nil ->
+        run
+
+      text ->
+        %{run | escalate_point: text, escalate_variables: Apiary.Stages.escalate_variables(run)}
+    end
+  end
 
   @doc """
   The policy in force, from the run's last `run.policy_applied`: `%{sequence, time, mode,

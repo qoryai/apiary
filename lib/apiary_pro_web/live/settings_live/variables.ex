@@ -29,9 +29,7 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
   they are when its claim registers it (`Apiary.Variables.for_run/2`); a later change
   reaches the next run. Every view says so, in the core's line
   (`ApiaryWeb.PageComponents.not_on_runs/1`): that sentence, then the page's, that Qory
-  Apiary keeps the variables and works out what each workspace and target inherits. A
-  line under it says which variables the agent reads: those whose names start with
-  `AGENT_`, without the prefix (`Apiary.Variables.Agent`).
+  Apiary keeps the variables and works out what each workspace and target inherits.
 
   Owners and admins read and change them (`organisation_variable.edit`). A reader, an
   instance admin, reads them and sees no control, and one line that says who changes them;
@@ -298,8 +296,7 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
   end
 
   # What a run receives of the organisation's variables, on every view of the page: the core's
-  # line, with the page's two sentences, and under it which variables the agent reads
-  # (`Apiary.Variables.Agent`).
+  # line, with the page's two sentences.
   defp not_in_runs(assigns) do
     ~H"""
     <div class="grid gap-1">
@@ -311,16 +308,6 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
           "Qory Apiary keeps the variables and works out what each workspace and target inherits."
         )}
       </.not_on_runs>
-      <p id="variables-agent" class="pl-[22px] text-[13px]/5 text-muted">
-        <.rich text={
-          rich_gettext(
-            "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}.",
-            prefix: {:code, "AGENT_"},
-            example: {:code, "AGENT_TEST_USER"},
-            stripped: {:code, "TEST_USER"}
-          )
-        } />
-      </p>
     </div>
     """
   end
@@ -482,7 +469,7 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
         <.input
           field={@form[:name]}
           label={gettext("Name")}
-          placeholder="NPM_REGISTRY"
+          placeholder={gettext("API_URL")}
           aria-describedby={!errors_shown?(@form[:name]) && "#{@form[:name].id}-hint"}
           autocomplete="off"
           spellcheck="false"
@@ -494,18 +481,13 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
           id={"#{@form[:name].id}-hint"}
           class="text-[12.5px]/[18px] text-muted"
         >
-          <.rich text={
-            rich_gettext(
-              "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}.",
-              prefix: {:code, "AGENT_"}
-            )
-          } />
+          {gettext("Letters, digits and _, starting with a letter or _.")}
         </p>
       </div>
       <.input
         field={@form[:value]}
         label={gettext("Value")}
-        placeholder="https://registry.example.com"
+        placeholder={gettext("https://api.example.com")}
         hint={gettext("Plain text on one line.")}
         autocomplete="off"
         spellcheck="false"
@@ -613,64 +595,19 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
   attr :refusal, :string, default: nil, doc: "why the back end refused it, once it did"
   attr :cancel, :any, required: true, doc: "what Cancel and Escape send"
 
-  defp confirm(%{act: :lock} = assigns) do
-    assigns = assign(assigns, :below, assigns.counts.workspaces + assigns.counts.repositories)
-
+  defp confirm(%{act: act} = assigns) when act in [:lock, :unlock] do
     ~H"""
-    <.inline_confirm
+    <.lock_confirm
       id={"variable-#{@variable.id}-confirm"}
-      question={gettext("Lock %{name}?", name: @variable.name)}
+      act_id={"variable-#{@variable.id}-confirm-act"}
+      lock={@act == :lock}
+      name={@variable.name}
+      counts={@counts}
+      refusal={@refusal}
+      refusal_id="variable-refused"
+      click={if @act == :lock, do: "lock_variable", else: "unlock_variable"}
       cancel={@cancel}
-    >
-      {gettext("While it is locked, no workspace or target may override it.")}
-      <span :if={@below > 0} id="lock-below">
-        {ngettext(
-          "%{number} workspace or target override is set aside while the lock holds.",
-          "%{number} workspace or target overrides are set aside while the lock holds.",
-          @below,
-          number: Format.number(@below)
-        )}
-      </span>
-      <.refusal_line refusal={@refusal} />
-      <:action>
-        <.button
-          variant="primary"
-          id={"variable-#{@variable.id}-confirm-act"}
-          size="xs"
-          phx-click="lock_variable"
-          loading_text={gettext("Locking")}
-        >
-          {gettext("Lock")}
-        </.button>
-      </:action>
-    </.inline_confirm>
-    """
-  end
-
-  defp confirm(%{act: :unlock} = assigns) do
-    assigns = assign(assigns, :aside, back_in_force(assigns.counts))
-
-    ~H"""
-    <.inline_confirm
-      id={"variable-#{@variable.id}-confirm"}
-      question={gettext("Unlock %{name}?", name: @variable.name)}
-      cancel={@cancel}
-    >
-      {gettext("Workspaces and targets may override it again.")}
-      <.back_in_force_line :if={@aside > 0} id="unlock-below" number={@aside} />
-      <.refusal_line refusal={@refusal} />
-      <:action>
-        <.button
-          variant="primary"
-          id={"variable-#{@variable.id}-confirm-act"}
-          size="xs"
-          phx-click="unlock_variable"
-          loading_text={gettext("Unlocking")}
-        >
-          {gettext("Unlock")}
-        </.button>
-      </:action>
-    </.inline_confirm>
+    />
     """
   end
 
@@ -700,6 +637,86 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
         </.button>
       </:action>
     </.inline_confirm>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :act_id, :string, default: nil
+  attr :lock, :boolean, required: true, doc: "a lock, else an unlock"
+  attr :name, :string, required: true
+  attr :counts, :map, required: true, doc: "the name's overrides (`overrides/1`)"
+  attr :refusal, :string, default: nil, doc: "why the back end refused it, once it did"
+  attr :refusal_id, :string, required: true
+  attr :click, :string, required: true, doc: "the event of the action"
+  attr :cancel, :any, required: true, doc: "what Cancel and Escape send"
+
+  @doc """
+  The confirmation of a lock or an unlock of a name the organisation sets, a variable's
+  or a stored secret's (`ApiaryProWeb.SettingsLive.Secrets`): what the lock does below,
+  and how many overrides it sets aside or puts back in force (`counts`, of
+  `ApiaryPro.OrganisationVariables.overrides/1`).
+  """
+  def lock_confirm(%{lock: true} = assigns) do
+    assigns = assign(assigns, :below, assigns.counts.workspaces + assigns.counts.repositories)
+
+    ~H"""
+    <.inline_confirm id={@id} question={gettext("Lock %{name}?", name: @name)} cancel={@cancel}>
+      {gettext("While it is locked, no workspace or target may override it.")}
+      <span :if={@below > 0} id="lock-below">
+        {ngettext(
+          "%{number} workspace or target override is set aside while the lock holds.",
+          "%{number} workspace or target overrides are set aside while the lock holds.",
+          @below,
+          number: Format.number(@below)
+        )}
+      </span>
+      <.lock_refusal id={@refusal_id} refusal={@refusal} />
+      <:action>
+        <.button
+          variant="primary"
+          id={@act_id}
+          size="xs"
+          phx-click={@click}
+          loading_text={gettext("Locking")}
+        >
+          {gettext("Lock")}
+        </.button>
+      </:action>
+    </.inline_confirm>
+    """
+  end
+
+  def lock_confirm(assigns) do
+    assigns = assign(assigns, :aside, back_in_force(assigns.counts))
+
+    ~H"""
+    <.inline_confirm id={@id} question={gettext("Unlock %{name}?", name: @name)} cancel={@cancel}>
+      {gettext("Workspaces and targets may override it again.")}
+      <.back_in_force_line :if={@aside > 0} id="unlock-below" number={@aside} />
+      <.lock_refusal id={@refusal_id} refusal={@refusal} />
+      <:action>
+        <.button
+          variant="primary"
+          id={@act_id}
+          size="xs"
+          phx-click={@click}
+          loading_text={gettext("Unlocking")}
+        >
+          {gettext("Unlock")}
+        </.button>
+      </:action>
+    </.inline_confirm>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :refusal, :string, default: nil
+
+  defp lock_refusal(assigns) do
+    ~H"""
+    <span :if={@refusal} id={@id} role="alert" class="block font-medium text-error-soft-content">
+      {@refusal}
+    </span>
     """
   end
 
@@ -829,7 +846,11 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
   # (`ApiaryWeb.People.accounts/1`).
   defp people(variables), do: variables |> Enum.map(& &1.updated_by_id) |> People.accounts()
 
-  defp counts(overrides, %Variable{name: name}),
+  defp counts(overrides, %Variable{name: name}), do: counts_of(overrides, name)
+
+  @doc "The overrides of `name` in `overrides` (`ApiaryPro.OrganisationVariables.overrides/1`), none where it has none."
+  @spec counts_of(map, String.t()) :: map
+  def counts_of(overrides, name),
     do:
       Map.get(overrides, String.downcase(name), %{
         workspaces: 0,

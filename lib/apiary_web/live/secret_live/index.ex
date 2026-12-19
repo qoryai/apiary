@@ -17,28 +17,30 @@ defmodule ApiaryWeb.SecretLive.Index do
   their paths, which must not act as they open, ask on the row first. A confirmation the
   context refuses stays open and says why under its question.
 
-  A run receives its security policy and the variables it resolves to when it starts, never
-  a secret. Each tab, and each of its pages, says so once, near its top
-  (`ApiaryWeb.PageComponents.not_on_runs/1`): the Secrets tab, that a run receives only
-  its security policy, and the Variables tab, that a run receives its variables when it
-  starts and a change reaches the next run.
+  A run receives the variables it resolves to when it starts, and, with the `factory`
+  feature, the secrets. Each tab, and each of its pages, says so once, near its top
+  (`ApiaryWeb.PageComponents.not_on_runs/1`): the Variables tab, that a run receives its
+  variables when it starts, and the Secrets tab, with `factory`, that a run receives these
+  secrets when it starts; each, that a change reaches the next run. Without `factory` the
+  Secrets tab has no such line.
 
-  - **Secrets** (`Apiary.Secrets`): a secret's name and note, its value ids, who changed
-    each value and when, and what uses it; never a value. New secret, with one value or
+  - **Secrets** (`Apiary.Secrets`): a secret's name and note, its value ids, its lock, who
+    changed each value and when, and what uses it; never a value. Lock and Unlock act as a
+    variable's do, in its words (`Apiary.Secrets.lock_secret/2`), and the Filter menu
+    has Lock too. New secret, with one value or
     several, each with its value ID, saved at once (its rows added in the browser alone,
     by the `SecretValues` hook), then Edit name and note, Add value, Change value, Rename
     value and Delete value, and Delete secret. A value is written into a field and sent
     once: the page never renders it, nor keeps it in an assign, so the field is empty
     after a save and after a refused one, and the form the context hands back holds none
     (`Apiary.Secrets.change_secret/2`).
-  - **Package sources** (`Apiary.Secrets.PackageSource`, with the features `factory` and
-    `secrets`): New secret and Edit name and note have the part "Package source for
-    checks", a checkbox and, once it is ticked, the hosts, the paths and the sign-in, with
-    a user name or a header name as the sign-in takes one. The part's fields show and hide
-    in the browser alone, by the checkbox and the choice (`package_part/1`); the page
-    reads them only when the checkbox is ticked, and saves them with the secret
-    (`Apiary.Secrets.create_secret/2`, `Apiary.Secrets.update_secret/3`). The list marks
-    such a secret "Package source", and its menu has no Add value, as it takes one value.
+  - **Hosts** (`Apiary.Secrets.PackageSource`, with the features `factory` and
+    `secrets`): New secret and Edit name and note have the hosts part
+    (`ApiaryWeb.SecretHosts.hosts_part/1`), at the workspace's level and a target's. The
+    page reads it only when Hosts has a line, and saves it with the secret
+    (`Apiary.Secrets.create_secret/3`, `Apiary.Secrets.update_secret/3`); an edit whose
+    Hosts is empty removes the secret's hosts. The list marks such a secret "Hosts", and
+    its menu has no Add value, as it takes one value.
   - **Model provider keys** (`Apiary.Secrets.list_provider_keys/2`, with the features
     `factory` and `secrets`): the secrets whose values are the keys of a model provider
     added for this workspace alone, in the Secrets tab among the others, each with its
@@ -65,8 +67,18 @@ defmodule ApiaryWeb.SecretLive.Index do
     `QORY_` is refused by the context; any other name on Forager's deny list is
     saved, and the page warns (`Apiary.Variables.Denied`), as it does for an `AGENT_`
     name whose name without the prefix is on the list (`Apiary.Variables.Agent`). On every
-    view of the tab, a line under the line of what a run receives says which variables the
-    agent reads.
+    view of the tab, a line under the line of what a run receives says that the agent reads
+    every variable.
+
+  - **A target's Secrets and variables tab** (`/:org/:workspace/targets/tg_…/secrets` and
+    `…/variables`): the two views at the target's level, under the target's header and
+    tabs (`ApiaryWeb.TargetLive.Show.frame/3`), with each form and confirmation at a path
+    under its view's. It lists the target's secrets and variables alone
+    (`Apiary.Secrets.list_secrets/2`, `Apiary.Variables.list_variables/2`), and has no
+    lock, no Targets column, no model provider keys and no line
+    on `AGENT_`, and its Variables view no Filter menu. An id of no target of the
+    workspace is not found, and a secret or a variable of another level is answered as
+    one that is gone.
 
   Every member reads both views; owners and admins change them (`secret.write`,
   `variable.edit`), and a reader who may not sees the page without its controls, and
@@ -81,9 +93,15 @@ defmodule ApiaryWeb.SecretLive.Index do
   alias Apiary.Connections.Connection
   alias Apiary.ModelKeys.{Identity, Login, Setting}
   alias Apiary.Secrets.{PackageSource, Secret, Value}
+  alias ApiaryWeb.SecretHosts
+  alias Apiary.Runs.Target
   alias Apiary.Variables.{Agent, Denied, Variable}
   alias ApiaryWeb.{ModelKeyComponents, ModelKeyDevice, People, SettingsComponents, UserAuth}
+  alias ApiaryWeb.TargetLive
   alias ApiaryWeb.SecretLive.Query
+
+  import ApiaryWeb.TargetComponents,
+    only: [target_label: 3, target_path: 2, target_path: 3]
 
   # The acts of each view, each at a path of its own.
   @secret_acts [
@@ -93,6 +111,8 @@ defmodule ApiaryWeb.SecretLive.Index do
     :change_value,
     :rename_value,
     :delete_value,
+    :lock_secret,
+    :unlock_secret,
     :delete_secret
   ]
 
@@ -113,6 +133,96 @@ defmodule ApiaryWeb.SecretLive.Index do
   @find_from 10
 
   @impl true
+  # A form of a target's secrets or variables: a page of the target's tab, without its
+  # header and tabs, as the Policy tab's rule form; the breadcrumb ends with the tab and the
+  # page.
+  def render(%{target: %Target{}, act: act} = assigns) when act in @pages do
+    assigns = assign(assigns, :sentence, form_sentence(assigns))
+
+    ~H"""
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      memberships={@memberships}
+      counts={@nav_counts}
+      nav={:targets}
+      target={@target.id}
+      width="list"
+    >
+      <:crumb navigate={~p"/#{@current_scope.organisation}/#{@current_scope.workspace}/targets"}>
+        {gettext("Targets")}
+      </:crumb>
+      <:crumb navigate={target_path(@current_scope, @target)}>
+        <.target_name path={@target.path} system={@target.system} shared={@shared} />
+      </:crumb>
+      <:crumb patch={list_path(@current_scope, @view, @query, @target)}>
+        {gettext("Secrets and variables")}
+      </:crumb>
+      <:crumb>{crumb_words(@act)}</:crumb>
+
+      <.page_form
+        id={if @view == :secrets, do: "secret-page", else: "variable-page"}
+        title={form_title(assigns)}
+        cancel={list_path(@current_scope, @view, @query, @target)}
+        cancel_by="patch"
+      >
+        <:description :if={@sentence}>{@sentence}</:description>
+        <.not_on_runs :if={@view == :variables or @package_shown}>
+          {not_on_runs_words(@view)}
+        </.not_on_runs>
+        <.form_page {assigns} />
+      </.page_form>
+    </Layouts.app>
+    """
+  end
+
+  # A target's Secrets and variables tab: the target's header and tabs, then the
+  # section's two tabs, Secrets and Variables, and the panel of the one open, at the
+  # target's level.
+  def render(%{target: %Target{}} = assigns) do
+    assigns = list_assigns(assigns)
+
+    ~H"""
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      memberships={@memberships}
+      counts={@nav_counts}
+      nav={:targets}
+      target={@target.id}
+      width="list"
+    >
+      <:crumb navigate={~p"/#{@current_scope.organisation}/#{@current_scope.workspace}/targets"}>
+        {gettext("Targets")}
+      </:crumb>
+      <:crumb navigate={target_path(@current_scope, @target)}>
+        <.target_name path={@target.path} system={@target.system} shared={@shared} />
+      </:crumb>
+
+      <TargetLive.Show.target_header
+        target={@target}
+        shared={@shared}
+        pinned={@pinned}
+        facts={@facts}
+        security={@security}
+      />
+      <TargetLive.Show.target_tabs
+        scope={@current_scope}
+        target={@target}
+        security={@security}
+        variables={@variables_tab}
+        current={:variables}
+      />
+
+      <.secrets_tabs {assigns} />
+
+      <div id="secrets-tabs-panel" class="grid gap-5">
+        <.panel {assigns} />
+      </div>
+    </Layouts.app>
+    """
+  end
+
   # A form is a page of its own (`ApiaryWeb.PageComponents.page_form/1`): the section's
   # list beside it as the frame's second column, the breadcrumb ending with the section and
   # the page, its title, one sentence, the line of what a run receives (`not_on_runs_words/1`),
@@ -142,8 +252,9 @@ defmodule ApiaryWeb.SecretLive.Index do
       >
         <:description :if={@sentence}>{@sentence}</:description>
         <div class="grid gap-1">
-          <.not_on_runs>{not_on_runs_words(@view)}</.not_on_runs>
-          <.agent_line :if={@view == :variables} />
+          <.not_on_runs :if={@view == :variables or @package_shown}>
+            {not_on_runs_words(@view)}
+          </.not_on_runs>
         </div>
         <.form_page {assigns} />
       </.page_form>
@@ -159,16 +270,7 @@ defmodule ApiaryWeb.SecretLive.Index do
   # One status line, there from the start and outside both tabs' parts, says a switch
   # ("Variables, 7") and what a search left.
   def render(assigns) do
-    assigns =
-      assign(assigns,
-        tokens: Query.tokens(assigns.query),
-        shown:
-          if(assigns.view == :secrets,
-            do: Query.secrets(assigns.secrets, assigns.query, assigns.identities),
-            else: Query.variables(assigns.variables, assigns.targets, assigns.query)
-          ),
-        listed: if(assigns.view == :secrets, do: assigns.secrets, else: assigns.variables)
-      )
+    assigns = list_assigns(assigns)
 
     ~H"""
     <Layouts.app
@@ -189,62 +291,93 @@ defmodule ApiaryWeb.SecretLive.Index do
           {gettext("A secret is never shown again once it is saved; a variable is plain text.")}
         </:subtitle>
 
-        <.page_tabs
-          id="secrets-tabs"
-          label={gettext("Secrets and variables")}
-          current={@view}
-          place="section"
-        >
-          <:tab
-            key={:secrets}
-            patch={list_path(@current_scope, :secrets, Query.for_secrets(@query))}
-            count={length(@secrets)}
-          >
-            {gettext("Secrets")}
-          </:tab>
-          <:tab
-            key={:variables}
-            patch={list_path(@current_scope, :variables, Query.for_variables(@query))}
-            count={length(@variables)}
-          >
-            {gettext("Variables")}
-          </:tab>
-        </.page_tabs>
+        <.secrets_tabs {assigns} />
 
         <div id="secrets-tabs-panel" class="grid gap-5">
-          <div class="-mt-2 grid gap-1">
-            <.not_on_runs>{not_on_runs_words(@view)}</.not_on_runs>
-            <.agent_line :if={@view == :variables} />
-            <p
-              :if={(@view == :secrets && !@may_write) || (@view == :variables && !@may_edit)}
-              id="secrets-read-only"
-              class="text-[13px]/5 text-muted"
-            >
-              {only_admins_change(@current_scope, write_action(@view))}
-            </p>
-          </div>
-
-          <.secrets_bar :if={@view == :secrets} {assigns} />
-          <.variables_bar :if={@view == :variables} {assigns} />
-
-          <%!-- Always there, so a screen reader hears the tab it switched to and what the
-               search left. Out of sight unless a search narrowed the list. --%>
-          <div
-            id="secrets-and-variables-status"
-            role="status"
-            class={["q-status", !(Query.narrowed?(@query) && @listed != []) && "sr-only"]}
-          >
-            <span :if={@switched} class="sr-only">{switch_words(@view, length(@listed))}</span>
-            <p :if={Query.narrowed?(@query) && @listed != []} class="text-[13px] text-muted">
-              {match_words(@view, length(@shown))}
-            </p>
-          </div>
-
-          <.secrets_list :if={@view == :secrets} {assigns} />
-          <.variables_list :if={@view == :variables} {assigns} />
+          <.panel {assigns} />
         </div>
       </.settings_page>
     </Layouts.app>
+    """
+  end
+
+  # The section's two tabs, Secrets and Variables, the section's or a target's.
+  defp secrets_tabs(assigns) do
+    ~H"""
+    <.page_tabs
+      id="secrets-tabs"
+      label={gettext("Secrets and variables")}
+      current={@view}
+      place="section"
+    >
+      <:tab
+        key={:secrets}
+        patch={list_path(@current_scope, :secrets, Query.for_secrets(@query), @target)}
+        count={length(@secrets)}
+      >
+        {gettext("Secrets")}
+      </:tab>
+      <:tab
+        key={:variables}
+        patch={list_path(@current_scope, :variables, Query.for_variables(@query), @target)}
+        count={length(@variables)}
+      >
+        {gettext("Variables")}
+      </:tab>
+    </.page_tabs>
+    """
+  end
+
+  # What a view's list shows: the filters in force as tokens, the rows the search and the
+  # filters leave, and all its rows.
+  defp list_assigns(assigns),
+    do:
+      assign(assigns,
+        tokens: Query.tokens(assigns.query),
+        shown:
+          if(assigns.view == :secrets,
+            do: Query.secrets(assigns.secrets, assigns.query, assigns.identities),
+            else: Query.variables(assigns.variables, assigns.targets, assigns.query)
+          ),
+        listed: if(assigns.view == :secrets, do: assigns.secrets, else: assigns.variables)
+      )
+
+  # The panel of a view, on the section and on a target's tab: the line of what a run
+  # receives, which variables the agent reads (the workspace's alone), who changes them,
+  # the bar, the status line and the list.
+  defp panel(assigns) do
+    ~H"""
+    <div class="-mt-2 grid gap-1">
+      <.not_on_runs :if={@view == :variables or @package_shown}>
+        {not_on_runs_words(@view)}
+      </.not_on_runs>
+      <p
+        :if={(@view == :secrets && !@may_write) || (@view == :variables && !@may_edit)}
+        id="secrets-read-only"
+        class="text-[13px]/5 text-muted"
+      >
+        {only_admins_change(@current_scope, write_action(@view))}
+      </p>
+    </div>
+
+    <.secrets_bar :if={@view == :secrets} {assigns} />
+    <.variables_bar :if={@view == :variables} {assigns} />
+
+    <%!-- Always there, so a screen reader hears the tab it switched to and what the
+         search left. Out of sight unless a search narrowed the list. --%>
+    <div
+      id="secrets-and-variables-status"
+      role="status"
+      class={["q-status", !(Query.narrowed?(@query) && @listed != []) && "sr-only"]}
+    >
+      <span :if={@switched} class="sr-only">{switch_words(@view, length(@listed))}</span>
+      <p :if={Query.narrowed?(@query) && @listed != []} class="text-[13px] text-muted">
+        {match_words(@view, length(@shown))}
+      </p>
+    </div>
+
+    <.secrets_list :if={@view == :secrets} {assigns} />
+    <.variables_list :if={@view == :variables} {assigns} />
     """
   end
 
@@ -269,28 +402,13 @@ defmodule ApiaryWeb.SecretLive.Index do
       )
 
   # The one line each tab, and each of its pages, says of what it holds: a run receives
-  # its security policy alone, and the variables it resolves to when it starts.
+  # the variables it resolves to when it starts, and, with the `factory` feature, the
+  # secrets; without it, the Secrets tab has no line.
   defp not_on_runs_words(:variables),
     do: gettext("A run receives these variables when it starts. A change reaches the next run.")
 
-  defp not_on_runs_words(_view), do: gettext("A run receives only its security policy.")
-
-  # Under the line of what a run receives, on every view of the Variables tab: which
-  # variables the agent reads (`Apiary.Variables.Agent`).
-  defp agent_line(assigns) do
-    ~H"""
-    <p id="variables-agent" class="pl-[22px] text-[13px]/5 text-muted">
-      <.rich text={
-        rich_gettext(
-          "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}.",
-          prefix: {:code, "AGENT_"},
-          example: {:code, "AGENT_TEST_USER"},
-          stripped: {:code, "TEST_USER"}
-        )
-      } />
-    </p>
-    """
-  end
+  defp not_on_runs_words(_view),
+    do: gettext("A run receives these secrets when it starts. A change reaches the next run.")
 
   ## The secrets
 
@@ -303,7 +421,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         :if={@may_write}
         id="new-secret"
         variant="primary"
-        patch={~p"/#{@current_scope.organisation}/#{@current_scope.workspace}/settings/secrets/new"}
+        patch={secrets_path(@current_scope, @target, ["new"])}
       >
         <.icon name="hero-plus-micro" class="size-4" /> {gettext("New secret")}
       </.button>
@@ -320,8 +438,21 @@ defmodule ApiaryWeb.SecretLive.Index do
         <.menu_item
           :for={{values, words} <- [one: gettext("One value"), several: gettext("Several values")]}
           id={"secrets-filter-values-#{values}"}
-          patch={list_path(@current_scope, :secrets, Query.toggle(@query, {:values, values}))}
+          patch={
+            list_path(@current_scope, :secrets, Query.toggle(@query, {:values, values}), @target)
+          }
           checked={@query.values == values}
+        >
+          {words}
+        </.menu_item>
+        <%!-- A target's secret has no lock. --%>
+        <.menu_heading :if={!@target} title={gettext("Lock")} />
+        <.menu_item
+          :for={{lock, words} <- [yes: gettext("Locked"), no: gettext("Not locked")]}
+          :if={!@target}
+          id={"secrets-filter-lock-#{lock}"}
+          patch={list_path(@current_scope, :secrets, Query.toggle(@query, {:lock, lock}))}
+          checked={@query.lock == lock}
         >
           {words}
         </.menu_item>
@@ -330,7 +461,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         <.menu_item
           :for={sort <- [:name, :changed]}
           id={"secrets-sort-#{sort}"}
-          patch={list_path(@current_scope, :secrets, %{@query | sort: sort})}
+          patch={list_path(@current_scope, :secrets, %{@query | sort: sort}, @target)}
           checked={@query.sort == sort}
         >
           {sort_words(sort)}
@@ -340,12 +471,12 @@ defmodule ApiaryWeb.SecretLive.Index do
 
     <.filter_tokens
       id="secrets-tokens"
-      clear={list_path(@current_scope, :secrets, Query.clear(@query))}
+      clear={list_path(@current_scope, :secrets, Query.clear(@query), @target)}
     >
       <:token
         :for={token <- @tokens}
         id={"secrets-token-#{elem(token, 0)}"}
-        patch={list_path(@current_scope, :secrets, Query.toggle(@query, token))}
+        patch={list_path(@current_scope, :secrets, Query.toggle(@query, token), @target)}
         label={gettext("Remove the filter %{filter}", filter: token_words(token))}
       >
         {token_words(token)}
@@ -364,9 +495,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       >
         {secret_sentence()}
         <:actions :if={@may_write}>
-          <.button patch={
-            ~p"/#{@current_scope.organisation}/#{@current_scope.workspace}/settings/secrets/new"
-          }>
+          <.button patch={secrets_path(@current_scope, @target, ["new"])}>
             {gettext("New secret")}
           </.button>
         </:actions>
@@ -380,7 +509,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       title={gettext("No secret matches")}
     >
       <:actions>
-        <.button patch={list_path(@current_scope, :secrets, Query.clear(@query))}>
+        <.button patch={list_path(@current_scope, :secrets, Query.clear(@query), @target)}>
           {gettext("Clear the search")}
         </.button>
       </:actions>
@@ -437,6 +566,20 @@ defmodule ApiaryWeb.SecretLive.Index do
           <% {:value, _secret, _value} -> %>
         <% end %>
       </:col>
+      <%!-- The lock is the workspace's secrets': none at a target's level, nor on a model
+           provider's keys. --%>
+      <:col :let={row} :if={!@target} label={gettext("Lock")}>
+        <%= case row do %>
+          <% {:secret, secret} -> %>
+            <.lock_of
+              :if={!@keys[secret.id]}
+              id={"secret-#{secret.public_id}-lock"}
+              locked={secret.locked}
+              entry={Variables.Resolution.entry(@resolution, secret.name)}
+            />
+          <% {:value, _secret, _value} -> %>
+        <% end %>
+      </:col>
       <:col :let={row} label={gettext("Changed")} from="sm">
         <.changed
           changed={changed_of(row)}
@@ -466,16 +609,19 @@ defmodule ApiaryWeb.SecretLive.Index do
           :if={if key_row?(row, @keys), do: @may_write_keys, else: @may_write}
           row={row}
           scope={@current_scope}
+          target={@target}
           key={key_row?(row, @keys)}
           identities={@identities}
         />
       </:action>
       <:confirm :let={row}>
         <.secret_confirm
+          act={@act}
           row={row}
           identities={@identities}
           refusal={@refusal}
-          cancel={list_path(@current_scope, :secrets, @query)}
+          targets={secret_targets(row, @targets)}
+          cancel={list_path(@current_scope, :secrets, @query, @target)}
         />
       </:confirm>
     </.table>
@@ -483,10 +629,10 @@ defmodule ApiaryWeb.SecretLive.Index do
   end
 
   # How many values a secret has; for a model provider's keys, after "Model provider key",
-  # and for a package source, where the part is shown, after "Package source".
+  # and for a secret with hosts, where the part is shown, after "Hosts".
   defp values_words(%Secret{values: [%Value{value_id: nil}]} = secret, _keys, package_shown) do
     if package_shown and package_source?(secret),
-      do: Enum.join([gettext("Package source"), gettext("One value")], " · "),
+      do: Enum.join([gettext("Hosts"), gettext("One value")], " · "),
       else: gettext("One value")
   end
 
@@ -575,6 +721,7 @@ defmodule ApiaryWeb.SecretLive.Index do
 
   attr :row, :any, required: true
   attr :scope, :any, required: true
+  attr :target, Target, default: nil, doc: "the target whose tab the page is, if any"
   attr :key, :boolean, default: false, doc: "a model provider's keys, whose name stays"
   attr :identities, :map, default: %{}, doc: "the identity line of each model key, by row id"
 
@@ -589,7 +736,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       <.menu_item
         :if={@one}
         id={"secret-#{@secret.public_id}-change"}
-        patch={secret_path(@scope, @secret, :change_value)}
+        patch={secret_path(@scope, @target, @secret, :change_value)}
         aria-label={gettext("Change value of %{name}", name: @secret.name)}
       >
         {gettext("Change value…")}
@@ -597,7 +744,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       <.menu_item
         :if={!@key and not package_source?(@secret)}
         id={"secret-#{@secret.public_id}-add"}
-        patch={secret_path(@scope, @secret, :add_value)}
+        patch={secret_path(@scope, @target, @secret, :add_value)}
         aria-label={gettext("Add value to %{name}", name: @secret.name)}
       >
         {gettext("Add value…")}
@@ -605,15 +752,35 @@ defmodule ApiaryWeb.SecretLive.Index do
       <.menu_item
         :if={!@key}
         id={"secret-#{@secret.public_id}-edit"}
-        patch={secret_path(@scope, @secret, :edit)}
+        patch={secret_path(@scope, @target, @secret, :edit)}
         aria-label={gettext("Edit name and note of %{name}", name: @secret.name)}
       >
         {gettext("Edit name and note…")}
       </.menu_item>
+      <%!-- A lock is undone by an unlock: each acts at once, as a variable's. A target's
+           secret and a model provider's keys have none. --%>
+      <.menu_item
+        :if={!@key && !@target && !@secret.locked}
+        id={"secret-#{@secret.public_id}-lock-item"}
+        phx-click="lock_secret"
+        phx-value-id={@secret.public_id}
+        aria-label={gettext("Lock %{name}", name: @secret.name)}
+      >
+        {gettext("Lock")}
+      </.menu_item>
+      <.menu_item
+        :if={!@key && !@target && @secret.locked}
+        id={"secret-#{@secret.public_id}-unlock-item"}
+        phx-click="unlock_secret"
+        phx-value-id={@secret.public_id}
+        aria-label={gettext("Unlock %{name}", name: @secret.name)}
+      >
+        {gettext("Unlock")}
+      </.menu_item>
       <.menu_divider />
       <.menu_item
         id={"secret-#{@secret.public_id}-delete"}
-        patch={secret_path(@scope, @secret, :delete)}
+        patch={secret_path(@scope, @target, @secret, :delete)}
         aria-label={gettext("Delete secret %{name}", name: @secret.name)}
       >
         {gettext("Delete secret…")}
@@ -638,7 +805,7 @@ defmodule ApiaryWeb.SecretLive.Index do
     >
       <.menu_item
         id={"#{@id}-change"}
-        patch={value_path(@scope, @secret, @value, :change, @key)}
+        patch={value_path(@scope, @target, @secret, @value, :change, @key)}
         aria-label={
           gettext("Change value %{value} of %{name}",
             value: @shown,
@@ -651,7 +818,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       <.menu_item
         :if={!@key}
         id={"#{@id}-rename"}
-        patch={value_path(@scope, @secret, @value, :rename, @key)}
+        patch={value_path(@scope, @target, @secret, @value, :rename, @key)}
         aria-label={
           gettext("Rename value %{value_id} of %{name}",
             value_id: @shown,
@@ -665,7 +832,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       <.menu_item
         :if={length(@secret.values) > 1}
         id={"#{@id}-delete"}
-        patch={value_path(@scope, @secret, @value, :delete, @key)}
+        patch={value_path(@scope, @target, @secret, @value, :delete, @key)}
         aria-label={
           gettext("Delete value %{value} of %{name}",
             value: @shown,
@@ -681,8 +848,8 @@ defmodule ApiaryWeb.SecretLive.Index do
 
   ## The variables
 
-  # The tab's New, beside its search, Filter and Sort while it holds any, and the filters
-  # in force.
+  # The tab's New, beside its search and Sort while it holds any, its Filter on the
+  # workspace's section only, and the filters in force.
   defp variables_bar(assigns) do
     ~H"""
     <div :if={@may_edit || @variables != []} class="q-bar">
@@ -690,7 +857,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         :if={@may_edit}
         id="new-variable"
         variant="primary"
-        patch={~p"/#{@current_scope.organisation}/#{@current_scope.workspace}/settings/variables/new"}
+        patch={new_variable_path(@current_scope, @target)}
       >
         <.icon name="hero-plus-micro" class="size-4" /> {gettext("New variable")}
       </.button>
@@ -702,7 +869,13 @@ defmodule ApiaryWeb.SecretLive.Index do
         placeholder={gettext("Find a variable by name or value")}
         change="find"
       />
-      <.filter_menu :if={@variables != []} id="variables-filter" count={length(@tokens)}>
+      <%!-- Lock and Targets count the workspace's variables' overrides: none at a target's
+           level. --%>
+      <.filter_menu
+        :if={@variables != [] && !@target}
+        id="variables-filter"
+        count={length(@tokens)}
+      >
         <.menu_heading title={gettext("Lock")} />
         <.menu_item
           :for={{lock, words} <- [yes: gettext("Locked"), no: gettext("Not locked")]}
@@ -726,7 +899,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         <.menu_item
           :for={sort <- [:name, :changed]}
           id={"variables-sort-#{sort}"}
-          patch={list_path(@current_scope, :variables, %{@query | sort: sort})}
+          patch={list_path(@current_scope, :variables, %{@query | sort: sort}, @target)}
           checked={@query.sort == sort}
         >
           {sort_words(sort)}
@@ -736,12 +909,12 @@ defmodule ApiaryWeb.SecretLive.Index do
 
     <.filter_tokens
       id="variables-tokens"
-      clear={list_path(@current_scope, :variables, Query.clear(@query))}
+      clear={list_path(@current_scope, :variables, Query.clear(@query), @target)}
     >
       <:token
         :for={token <- @tokens}
         id={"variables-token-#{elem(token, 0)}"}
-        patch={list_path(@current_scope, :variables, Query.toggle(@query, token))}
+        patch={list_path(@current_scope, :variables, Query.toggle(@query, token), @target)}
         label={gettext("Remove the filter %{filter}", filter: token_words(token))}
       >
         {token_words(token)}
@@ -760,9 +933,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       >
         {variable_sentence()}
         <:actions :if={@may_edit}>
-          <.button patch={
-            ~p"/#{@current_scope.organisation}/#{@current_scope.workspace}/settings/variables/new"
-          }>
+          <.button patch={new_variable_path(@current_scope, @target)}>
             {gettext("New variable")}
           </.button>
         </:actions>
@@ -776,7 +947,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       title={gettext("No variable matches")}
     >
       <:actions>
-        <.button patch={list_path(@current_scope, :variables, Query.clear(@query))}>
+        <.button patch={list_path(@current_scope, :variables, Query.clear(@query), @target)}>
           {gettext("Clear the search")}
         </.button>
       </:actions>
@@ -811,19 +982,21 @@ defmodule ApiaryWeb.SecretLive.Index do
           {variable.value}
         </span>
       </:col>
-      <:col :let={variable} label={gettext("Lock")}>
+      <%!-- The lock and the overrides are the workspace's variables': none at a target's
+           level. --%>
+      <:col :let={variable} :if={!@target} label={gettext("Lock")}>
         <.lock_of
           id={"variable-#{variable.id}-lock"}
-          variable={variable}
+          locked={variable.locked}
           entry={Variables.Resolution.entry(@resolution, variable.name)}
         />
       </:col>
-      <:col :let={variable} label={gettext("Targets")} from="sm">
+      <:col :let={variable} :if={!@target} label={gettext("Targets")} from="sm">
         <.targets_of
           id={"variable-#{variable.id}-targets"}
           variable={variable}
           targets={Map.get(@targets, String.downcase(variable.name), [])}
-          path={variable_path(@current_scope, variable, :targets)}
+          path={variable_path(@current_scope, nil, variable, :targets)}
         />
       </:col>
       <:col :let={variable} label={gettext("Changed")} from="md">
@@ -841,7 +1014,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         >
           <.menu_item
             id={"variable-#{variable.id}-change"}
-            patch={variable_path(@current_scope, variable, :change)}
+            patch={variable_path(@current_scope, @target, variable, :change)}
             aria-label={gettext("Change value of %{name}", name: variable.name)}
           >
             {gettext("Change value…")}
@@ -849,7 +1022,7 @@ defmodule ApiaryWeb.SecretLive.Index do
           <%!-- A lock is undone by an unlock: each acts at once, and the flash says what
                it did to the targets. --%>
           <.menu_item
-            :if={!variable.locked}
+            :if={!variable.locked && !@target}
             id={"variable-#{variable.id}-lock-item"}
             phx-click="lock_variable"
             phx-value-id={variable.id}
@@ -858,7 +1031,7 @@ defmodule ApiaryWeb.SecretLive.Index do
             {gettext("Lock")}
           </.menu_item>
           <.menu_item
-            :if={variable.locked}
+            :if={variable.locked && !@target}
             id={"variable-#{variable.id}-unlock-item"}
             phx-click="unlock_variable"
             phx-value-id={variable.id}
@@ -869,7 +1042,7 @@ defmodule ApiaryWeb.SecretLive.Index do
           <.menu_divider />
           <.menu_item
             id={"variable-#{variable.id}-delete"}
-            patch={variable_path(@current_scope, variable, :delete)}
+            patch={variable_path(@current_scope, @target, variable, :delete)}
             aria-label={gettext("Delete variable %{name}", name: variable.name)}
           >
             {gettext("Delete variable…")}
@@ -880,9 +1053,10 @@ defmodule ApiaryWeb.SecretLive.Index do
         <.variable_confirm
           act={@act}
           variable={variable}
+          target={@target}
           refusal={@refusal}
           targets={Map.get(@targets, String.downcase(variable.name), [])}
-          cancel={list_path(@current_scope, :variables, @query)}
+          cancel={list_path(@current_scope, :variables, @query, @target)}
         />
       </:confirm>
     </.table>
@@ -890,11 +1064,11 @@ defmodule ApiaryWeb.SecretLive.Index do
   end
 
   attr :id, :string, required: true
-  attr :variable, Variable, required: true
+  attr :locked, :boolean, required: true
   attr :entry, :map, default: nil
 
-  # Said only when it is not the usual: the workspace's own lock, or a lock above the
-  # workspace that sets the workspace's value aside.
+  # Said only when it is not the usual: the workspace's lock of a variable or a secret, or
+  # a lock above the workspace that sets the workspace's aside.
   defp lock_of(assigns) do
     ~H"""
     <%= cond do %>
@@ -902,7 +1076,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         <.state_word id={@id} hot class="q-stw-wrap">
           {gettext("Set aside: locked above the workspace")}
         </.state_word>
-      <% @variable.locked -> %>
+      <% @locked -> %>
         <span id={@id} class="inline-flex items-center gap-1">
           <.icon name="hero-lock-closed-micro" class="size-3.5 text-faint" />{gettext("Locked")}
         </span>
@@ -1049,7 +1223,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         </div>
       </div>
       <.input field={@form[:note]} label={gettext("What it is for")} optional autocomplete="off" />
-      <.package_part :if={@package_shown} package={@package} errors={@package_errors} />
+      <SecretHosts.hosts_part :if={@package_shown} hosts={@package} errors={@package_errors} />
       <.page_form_foot
         id="secret-save"
         cancel={list_path(@current_scope, :secrets, @query)}
@@ -1063,7 +1237,7 @@ defmodule ApiaryWeb.SecretLive.Index do
     """
   end
 
-  # A secret's name, what it is for and its package source: its values stay as they are.
+  # A secret's name, what it is for and its hosts: its values stay as they are.
   defp form_page(%{act: :edit_secret} = assigns) do
     ~H"""
     <.form for={@form} id="secret-form" phx-submit="update_secret" class="grid gap-4" novalidate>
@@ -1077,7 +1251,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         phx-mounted={JS.focus()}
       />
       <.input field={@form[:note]} label={gettext("What it is for")} optional autocomplete="off" />
-      <.package_part :if={@package_shown} package={@package} errors={@package_errors} />
+      <SecretHosts.hosts_part :if={@package_shown} hosts={@package} errors={@package_errors} />
       <.page_form_foot
         id="secret-save"
         cancel={list_path(@current_scope, :secrets, @query)}
@@ -1205,7 +1379,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         <.input
           field={@form[:name]}
           label={gettext("Name")}
-          placeholder="NPM_REGISTRY"
+          placeholder={gettext("API_URL")}
           aria-describedby={name_described(@form[:name], @warning)}
           autocomplete="off"
           spellcheck="false"
@@ -1217,12 +1391,7 @@ defmodule ApiaryWeb.SecretLive.Index do
           id={"#{@form[:name].id}-hint"}
           class="text-[12.5px]/[18px] text-muted"
         >
-          <.rich text={
-            rich_gettext(
-              "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}.",
-              prefix: {:code, "AGENT_"}
-            )
-          } />
+          {gettext("Letters, digits and _, starting with a letter or _.")}
         </p>
       </div>
       <.notice :if={@warning} kind={:warning}>
@@ -1231,20 +1400,21 @@ defmodule ApiaryWeb.SecretLive.Index do
       <.input
         field={@form[:value]}
         label={gettext("Value")}
-        placeholder="https://registry.example.com"
+        placeholder={gettext("https://api.example.com")}
         hint={gettext("Plain text on one line, shown to every member.")}
         autocomplete="off"
         spellcheck="false"
         class="font-mono"
       />
       <.input
+        :if={!@target}
         field={@form[:locked]}
         type="checkbox"
         label={gettext("Locked: no target may override it")}
       />
       <.page_form_foot
         id="variable-save"
-        cancel={list_path(@current_scope, :variables, @query)}
+        cancel={list_path(@current_scope, :variables, @query, @target)}
         cancel_by="patch"
       >
         <.button variant="primary" type="submit" loading_text={gettext("Saving")}>
@@ -1269,7 +1439,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       />
       <.page_form_foot
         id="variable-save"
-        cancel={list_path(@current_scope, :variables, @query)}
+        cancel={list_path(@current_scope, :variables, @query, @target)}
         cancel_by="patch"
       >
         <.button variant="primary" type="submit" loading_text={gettext("Saving")}>
@@ -1417,7 +1587,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       )
 
   defp variable_sentence,
-    do: gettext("A variable is a named plain value, such as the address of a package registry.")
+    do: gettext("A variable is a named plain value.")
 
   ## The confirmations in place
 
@@ -1428,12 +1598,44 @@ defmodule ApiaryWeb.SecretLive.Index do
   defp secret_confirming(:delete_value, %Secret{} = secret, %Value{} = value, identities),
     do: row_id({:value, secret, value}, identities)
 
+  defp secret_confirming(act, %Secret{} = secret, _value, identities)
+       when act in [:lock_secret, :unlock_secret],
+       do: row_id({:secret, secret}, identities)
+
   defp secret_confirming(_act, _secret, _value, _identities), do: nil
 
+  # The targets that set a secret's name too, as the variables' (`targets_of/1`).
+  defp secret_targets({:secret, secret}, targets),
+    do: Map.get(targets, String.downcase(secret.name), [])
+
+  defp secret_targets(_row, _targets), do: []
+
+  attr :act, :atom, default: nil
   attr :row, :any, required: true
   attr :identities, :map, default: %{}, doc: "the identity line of each model key, by row id"
   attr :refusal, :string, default: nil, doc: "why the context refused it, once it did"
+  attr :targets, :list, default: [], doc: "the targets that set the secret's name too"
   attr :cancel, :string, required: true
+
+  # Lock and Unlock act at once from the row's menu; their paths, which must not act as
+  # they open, ask first, in the variables' words.
+  defp secret_confirm(%{act: act, row: {:secret, secret}} = assigns)
+       when act in [:lock_secret, :unlock_secret] do
+    assigns = assign(assigns, :secret, secret)
+
+    ~H"""
+    <.lock_confirm
+      id={"secret-#{@secret.public_id}-confirm"}
+      lock={@act == :lock_secret}
+      name={@secret.name}
+      targets={@targets}
+      refusal={@refusal}
+      refusal_id="secret-refused"
+      event={Atom.to_string(@act)}
+      cancel={@cancel}
+    />
+    """
+  end
 
   defp secret_confirm(%{row: {:secret, secret}} = assigns) do
     assigns = assign(assigns, :secret, secret)
@@ -1505,6 +1707,7 @@ defmodule ApiaryWeb.SecretLive.Index do
 
   attr :act, :atom, required: true
   attr :variable, Variable, required: true
+  attr :target, Target, default: nil, doc: "the target whose tab the page is, if any"
   attr :targets, :list, required: true, doc: "the targets that set the variable"
   attr :refusal, :string, default: nil, doc: "why the context refused it, once it did"
   attr :cancel, :string, required: true
@@ -1516,10 +1719,14 @@ defmodule ApiaryWeb.SecretLive.Index do
       question={gettext("Delete %{name}?", name: @variable.name)}
       cancel={@cancel}
     >
-      {gettext(
-        "The workspace's value of %{name} is deleted. A target that overrides it keeps its override. This cannot be undone.",
-        name: @variable.name
-      )}
+      <%!-- The workspace's value and the overrides are not a target's variable's. --%>
+      <span :if={!@target}>
+        {gettext(
+          "The workspace's value of %{name} is deleted. A target that overrides it keeps its override. This cannot be undone.",
+          name: @variable.name
+        )}
+      </span>
+      <span :if={@target}>{gettext("This cannot be undone.")}</span>
       <.refusal_line id="variable-refused" refusal={@refusal} />
       <:action>
         <.button
@@ -1537,18 +1744,38 @@ defmodule ApiaryWeb.SecretLive.Index do
 
   # Lock and Unlock act at once from the row's menu; their paths, which must not act as
   # they open, ask first.
-  defp variable_confirm(%{act: :lock_variable} = assigns) do
+  defp variable_confirm(%{act: act} = assigns) when act in [:lock_variable, :unlock_variable] do
+    ~H"""
+    <.lock_confirm
+      id={"variable-#{@variable.id}-confirm"}
+      lock={@act == :lock_variable}
+      name={@variable.name}
+      targets={@targets}
+      refusal={@refusal}
+      refusal_id="variable-refused"
+      event={Atom.to_string(@act)}
+      cancel={@cancel}
+    />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :lock, :boolean, required: true, doc: "a lock's question, else an unlock's"
+  attr :name, :string, required: true
+  attr :targets, :list, required: true, doc: "the targets that set the name too"
+  attr :refusal, :string, default: nil
+  attr :refusal_id, :string, required: true
+  attr :event, :string, required: true, doc: "the event of its button"
+  attr :cancel, :string, required: true
+
+  # The question of a lock or an unlock of a workspace's variable or secret, on its row,
+  # with what it does to the targets that set the name too.
+  defp lock_confirm(%{lock: true} = assigns) do
     assigns = assign(assigns, :own, Enum.count(assigns.targets, &(&1.state == :own)))
 
     ~H"""
-    <.inline_confirm
-      id={"variable-#{@variable.id}-confirm"}
-      question={gettext("Lock %{name}?", name: @variable.name)}
-      cancel={@cancel}
-    >
-      {gettext("While %{name} is locked, no target may override it.",
-        name: @variable.name
-      )}
+    <.inline_confirm id={@id} question={gettext("Lock %{name}?", name: @name)} cancel={@cancel}>
+      {gettext("While %{name} is locked, no target may override it.", name: @name)}
       <span :if={@own > 0} id="lock-targets">
         {ngettext(
           "%{number} target overrides it now: the lock sets the override aside while it holds.",
@@ -1557,14 +1784,9 @@ defmodule ApiaryWeb.SecretLive.Index do
           number: Format.number(@own)
         )}
       </span>
-      <.refusal_line id="variable-refused" refusal={@refusal} />
+      <.refusal_line id={@refusal_id} refusal={@refusal} />
       <:action>
-        <.button
-          variant="primary"
-          size="xs"
-          phx-click="lock_variable"
-          loading_text={gettext("Locking")}
-        >
+        <.button variant="primary" size="xs" phx-click={@event} loading_text={gettext("Locking")}>
           {gettext("Lock")}
         </.button>
       </:action>
@@ -1572,16 +1794,12 @@ defmodule ApiaryWeb.SecretLive.Index do
     """
   end
 
-  defp variable_confirm(%{act: :unlock_variable} = assigns) do
+  defp lock_confirm(assigns) do
     assigns = assign(assigns, :ignored, Enum.count(assigns.targets, &(&1.state == :ignored)))
 
     ~H"""
-    <.inline_confirm
-      id={"variable-#{@variable.id}-confirm"}
-      question={gettext("Unlock %{name}?", name: @variable.name)}
-      cancel={@cancel}
-    >
-      {gettext("Target overrides of %{name} apply again.", name: @variable.name)}
+    <.inline_confirm id={@id} question={gettext("Unlock %{name}?", name: @name)} cancel={@cancel}>
+      {gettext("Target overrides of %{name} apply again.", name: @name)}
       <span :if={@ignored > 0} id="unlock-targets">
         {ngettext(
           "%{number} target overrides it: the lock no longer sets the override aside.",
@@ -1590,12 +1808,12 @@ defmodule ApiaryWeb.SecretLive.Index do
           number: Format.number(@ignored)
         )}
       </span>
-      <.refusal_line id="variable-refused" refusal={@refusal} />
+      <.refusal_line id={@refusal_id} refusal={@refusal} />
       <:action>
         <.button
           variant="primary"
           size="xs"
-          phx-click="unlock_variable"
+          phx-click={@event}
           loading_text={gettext("Unlocking")}
         >
           {gettext("Unlock")}
@@ -1620,118 +1838,6 @@ defmodule ApiaryWeb.SecretLive.Index do
     >
       {@refusal}
     </span>
-    """
-  end
-
-  attr :package, :map, required: true, doc: "the part's fields as the person left them"
-  attr :errors, :map, required: true, doc: "the messages of a refused save, by field"
-
-  # The part of New secret and Edit name and note that marks the secret as a package
-  # source: the checkbox, then its fields. The browser alone shows and hides them, with no
-  # event: the fields while the checkbox is ticked, User name while the sign-in is User
-  # name and password, Header name while it is Header (the `group-has-*` classes read the
-  # checkbox and the chosen option). A field out of sight is sent all the same, and the
-  # page reads the part only when the checkbox is ticked (`package_attrs/1`).
-  defp package_part(assigns) do
-    ~H"""
-    <div id="secret-package-source" class="group/package grid gap-4">
-      <div class="grid gap-1.5">
-        <.input
-          type="checkbox"
-          id="secret_package_source"
-          name="secret[package_source]"
-          checked={@package.on}
-          label={gettext("Package source for checks")}
-          errors={Map.get(@errors, :package_source, [])}
-          class="package-source-toggle"
-          aria-describedby="secret_package_source-hint"
-        />
-        <p id="secret_package_source-hint" class="text-[12.5px]/[18px] text-muted">
-          {gettext(
-            "Verify's checks can install packages from these hosts. Use a token that can only read packages."
-          )}
-        </p>
-      </div>
-      <div
-        id="secret-package-fields"
-        class="hidden gap-4 group-has-[.package-source-toggle:checked]/package:grid"
-      >
-        <.input
-          type="textarea"
-          id="secret_hosts"
-          name="secret[hosts]"
-          value={@package.hosts}
-          label={gettext("Hosts")}
-          hint={gettext("One host per line, such as npm.example.com. At most 16.")}
-          errors={Map.get(@errors, :hosts, [])}
-          rows="3"
-          autocomplete="off"
-          spellcheck="false"
-          class="font-mono"
-        />
-        <.input
-          type="textarea"
-          id="secret_paths"
-          name="secret[paths]"
-          value={@package.paths}
-          label={gettext("Paths")}
-          hint={
-            gettext(
-              "The package paths on these hosts, one per line, such as /npm/*. Leave out the sign-in and token paths."
-            )
-          }
-          errors={Map.get(@errors, :paths, [])}
-          rows="3"
-          autocomplete="off"
-          spellcheck="false"
-          class="font-mono"
-        />
-        <.input
-          type="select"
-          id="secret_scheme"
-          name="secret[scheme]"
-          value={@package.scheme}
-          label={gettext("Sign-in")}
-          options={[
-            [key: gettext("Bearer token"), value: "bearer"],
-            [key: gettext("User name and password"), value: "basic", class: "sign-in-basic"],
-            [key: gettext("Header"), value: "header", class: "sign-in-header"]
-          ]}
-          errors={Map.get(@errors, :scheme, [])}
-        />
-        <div
-          id="secret-package-username"
-          class="hidden group-has-[.sign-in-basic:checked]/package:block"
-        >
-          <.input
-            id="secret_username"
-            name="secret[username]"
-            value={@package.username}
-            label={gettext("User name")}
-            errors={Map.get(@errors, :username, [])}
-            autocomplete="off"
-            spellcheck="false"
-            class="font-mono"
-          />
-        </div>
-        <div
-          id="secret-package-header"
-          class="hidden group-has-[.sign-in-header:checked]/package:block"
-        >
-          <.input
-            id="secret_header"
-            name="secret[header]"
-            value={@package.header}
-            label={gettext("Header name")}
-            hint={gettext("Such as X-Api-Key.")}
-            errors={Map.get(@errors, :header, [])}
-            autocomplete="off"
-            spellcheck="false"
-            class="font-mono"
-          />
-        </div>
-      </div>
-    </div>
     """
   end
 
@@ -1935,11 +2041,13 @@ defmodule ApiaryWeb.SecretLive.Index do
 
   ## Paths
 
-  defp list_path(scope, view, %Query{} = query) do
+  # A view's list, the section's, or a target's tab for the variables of `target`.
+  defp list_path(scope, view, %Query{} = query, target \\ nil) do
     base =
-      case view do
-        :secrets -> ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets"
-        :variables -> ~p"/#{scope.organisation}/#{scope.workspace}/settings/variables"
+      case {view, target} do
+        {:secrets, target} -> secrets_path(scope, target)
+        {:variables, nil} -> ~p"/#{scope.organisation}/#{scope.workspace}/settings/variables"
+        {:variables, %Target{}} -> target_path(scope, target, ["variables"])
       end
 
     case Query.to_params(query) do
@@ -1948,56 +2056,74 @@ defmodule ApiaryWeb.SecretLive.Index do
     end
   end
 
-  defp secret_path(scope, secret, :change_value),
-    do:
-      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/change-value"
+  # The path of the secrets' list, the section's or the tab's of `target`, and of a page
+  # or a confirmation under it, by its segments.
+  defp secrets_path(scope, target, segments \\ [])
 
-  defp secret_path(scope, secret, :edit),
-    do: ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/edit"
+  defp secrets_path(scope, nil, segments) do
+    base = ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets"
 
-  defp secret_path(scope, secret, :add_value),
-    do:
-      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/add-value"
+    Enum.join(
+      [base | Enum.map(segments, &URI.encode(&1, fn c -> URI.char_unreserved?(c) end))],
+      "/"
+    )
+  end
 
-  defp secret_path(scope, secret, :delete),
-    do: ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/delete"
+  defp secrets_path(scope, %Target{} = target, segments),
+    do: target_path(scope, target, ["secrets" | segments])
+
+  defp secret_path(scope, target, secret, act),
+    do: secrets_path(scope, target, [secret.public_id, secret_segment(act)])
+
+  defp secret_segment(:change_value), do: "change-value"
+  defp secret_segment(:add_value), do: "add-value"
+  defp secret_segment(act), do: Atom.to_string(act)
 
   # The segment of a value's address: the row id of a model key, whose name is changed on
   # Edit key, else the value id of an ordinary secret's value.
   defp value_segment(%Value{id: id}, true), do: id
   defp value_segment(%Value{value_id: value_id}, false), do: value_id
 
-  defp value_path(scope, secret, value, :change, key?),
+  defp value_path(scope, target, secret, value, act, key?),
     do:
-      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/values/#{value_segment(value, key?)}/change"
+      secrets_path(scope, target, [
+        secret.public_id,
+        "values",
+        value_segment(value, key?),
+        Atom.to_string(act)
+      ])
 
-  defp value_path(scope, secret, value, :rename, key?),
-    do:
-      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/values/#{value_segment(value, key?)}/rename"
+  defp new_variable_path(scope, nil),
+    do: ~p"/#{scope.organisation}/#{scope.workspace}/settings/variables/new"
 
-  defp value_path(scope, secret, value, :delete, key?),
-    do:
-      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/values/#{value_segment(value, key?)}/delete"
+  defp new_variable_path(scope, %Target{} = target),
+    do: target_path(scope, target, ["variables", "new"])
 
-  defp variable_path(scope, variable, :targets),
+  # A variable's page or confirmation, the section's, or the tab's of `target`.
+  defp variable_path(scope, nil, variable, :targets),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/settings/variables/#{variable.id}/targets"
 
-  defp variable_path(scope, variable, :change),
+  defp variable_path(scope, nil, variable, :change),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/settings/variables/#{variable.id}/change"
 
-  defp variable_path(scope, variable, :delete),
+  defp variable_path(scope, nil, variable, :delete),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/settings/variables/#{variable.id}/delete"
+
+  defp variable_path(scope, %Target{} = target, variable, act) when act in [:change, :delete],
+    do: target_path(scope, target, ["variables", variable.id, Atom.to_string(act)])
 
   ## Mount and the paths of the pages and the confirmations
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
     scope = socket.assigns.current_scope
+    target = target(scope, params)
 
     socket =
       socket
       |> ModelKeyDevice.attach()
       |> assign(
+        target: target,
         page_title:
           SettingsComponents.page_title(scope, :workspace, [gettext("Secrets and variables")]),
         sections: SettingsComponents.sections(scope, :workspace),
@@ -2016,34 +2142,79 @@ defmodule ApiaryWeb.SecretLive.Index do
         warning: nil,
         refusal: nil,
         target_q: "",
-        package: package_fields(nil),
+        package: SecretHosts.fields(nil),
         package_errors: %{}
       )
       |> mays()
+      |> framed(target)
 
-    case read(scope) do
+    case read(scope, target) do
       {:ok, data} -> {:ok, assign(socket, data)}
       {:error, _reason} -> raise ApiaryWeb.NotFound
     end
   end
 
+  # The target of a target's tab, by its public id: an id the workspace does not have is
+  # not found, as on the target's page. None on the section.
+  defp target(scope, %{"target_id" => public_id}) do
+    case Apiary.Targets.get_by_public_id(scope, public_id) do
+      %Target{} = target -> target
+      nil -> raise Ecto.NoResultsError, queryable: Target
+    end
+  end
+
+  defp target(_scope, _params), do: nil
+
+  # A target's tab shows the target's header and tabs (`ApiaryWeb.TargetLive.Show.frame/3`).
+  defp framed(socket, nil), do: socket
+
+  defp framed(socket, %Target{} = target) do
+    scope = socket.assigns.current_scope
+
+    TargetLive.Show.frame(
+      socket,
+      target,
+      Access.can?(scope, :"security_policy.read", scope.workspace)
+    )
+  end
+
   defp mays(socket) do
     %{current_scope: scope} = socket.assigns
 
+    target = socket.assigns.target
+
     assign(socket,
-      may_write: Access.can?(scope, :"secret.write", scope.workspace),
+      may_write: Access.can?(scope, :"secret.write", target || scope.workspace),
       may_write_keys: Access.can?(scope, :"provider.write", scope.organisation),
-      may_edit: Access.can?(scope, :"variable.edit", scope.workspace),
-      # The Package source part and its mark: with the `factory` feature, beside the
-      # page's `secrets`.
+      may_edit: Access.can?(scope, :"variable.edit", target || scope.workspace),
+      # The hosts part, its mark and the Secrets tab's line of what a run receives: with
+      # the `factory` feature, beside the page's `secrets`.
       package_shown: Apiary.Features.visible?(scope, :factory)
     )
   end
 
   # Everything the two views show, read again after every change. The secrets are the
   # workspace's, then the keys of its model providers; `keys` has each provider by its
-  # keys' secret's row id.
-  defp read(scope) do
+  # keys' secret's row id. A target's tab reads the target's secrets and variables alone.
+  defp read(scope, %Target{} = target) do
+    with {:ok, secrets} <- Secrets.list_secrets(scope, target),
+         {:ok, uses} <- Secrets.list_uses(scope, secrets),
+         {:ok, variables} <- Variables.list_variables(scope, target) do
+      {:ok,
+       %{
+         secrets: secrets,
+         keys: %{},
+         identities: %{},
+         uses: uses,
+         variables: variables,
+         resolution: nil,
+         targets: %{},
+         people: people(secrets, variables)
+       }}
+    end
+  end
+
+  defp read(scope, nil) do
     keys = provider_keys(scope)
 
     with {:ok, secrets} <- Secrets.list_secrets(scope),
@@ -2088,7 +2259,7 @@ defmodule ApiaryWeb.SecretLive.Index do
   end
 
   defp reload(socket) do
-    case read(socket.assigns.current_scope) do
+    case read(socket.assigns.current_scope, socket.assigns.target) do
       {:ok, data} -> assign(socket, data)
       {:error, _reason} -> reload_scope(socket)
     end
@@ -2120,7 +2291,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         limit_windows: [],
         warning: nil,
         refusal: nil,
-        package: package_fields(nil),
+        package: SecretHosts.fields(nil),
         package_errors: %{}
       )
 
@@ -2137,6 +2308,14 @@ defmodule ApiaryWeb.SecretLive.Index do
   # by the tab and the section.
   defp titled(socket),
     do: assign(socket, :page_title, title_of(socket.assigns))
+
+  # A target's tab: the page or the tab, then the target, as its Policy tab.
+  defp title_of(%{target: %Target{} = target, shared: shared} = assigns) do
+    page =
+      if(assigns.act in @pages, do: form_title(assigns), else: gettext("Secrets and variables"))
+
+    Enum.join([page, target_label(target.system, target.path, shared)], " · ")
+  end
 
   defp title_of(%{act: act} = assigns) when act in @pages,
     do: SettingsComponents.page_title(assigns.current_scope, :workspace, [form_title(assigns)])
@@ -2181,7 +2360,7 @@ defmodule ApiaryWeb.SecretLive.Index do
           act: :edit_secret,
           secret: secret,
           form: secret_form(fresh(Secrets.change_secret(secret))),
-          package: package_fields(secret.package_source)
+          package: SecretHosts.fields(secret.package_source)
         )
       end,
       false
@@ -2245,6 +2424,24 @@ defmodule ApiaryWeb.SecretLive.Index do
     end)
   end
 
+  defp open(socket, action, %{"id" => id}) when action in [:lock_secret, :unlock_secret] do
+    with_secret(
+      socket,
+      id,
+      nil,
+      fn socket, secret, _value ->
+        # Locked or unlocked already: the list says so, and there is nothing to confirm.
+        if secret.locked == (action == :lock_secret),
+          do:
+            push_patch(socket,
+              to: list_path(socket.assigns.current_scope, :secrets, socket.assigns.query)
+            ),
+          else: assign(socket, act: action, secret: secret)
+      end,
+      false
+    )
+  end
+
   defp open(socket, :delete_secret, %{"id" => id}) do
     with_secret(socket, id, nil, fn socket, secret, _value ->
       assign(socket, act: :delete_secret, secret: secret)
@@ -2283,7 +2480,13 @@ defmodule ApiaryWeb.SecretLive.Index do
       if variable.locked == (action == :lock_variable),
         do:
           push_patch(socket,
-            to: list_path(socket.assigns.current_scope, :variables, socket.assigns.query)
+            to:
+              list_path(
+                socket.assigns.current_scope,
+                :variables,
+                socket.assigns.query,
+                socket.assigns.target
+              )
           ),
         else: assign(socket, act: action, variable: variable)
     end)
@@ -2323,9 +2526,9 @@ defmodule ApiaryWeb.SecretLive.Index do
   # model provider's keys too, its provider assigned as `provider`, changed by one who may
   # `provider.write`.
   defp with_secret(socket, id, which, fun, keys \\ true) do
-    scope = socket.assigns.current_scope
+    %{current_scope: scope, target: target} = socket.assigns
 
-    with {:ok, secret, provider} <- secret_of(scope, id, keys),
+    with {:ok, secret, provider} <- secret_of(scope, target, id, keys),
          action = if(provider, do: :"provider.write", else: :"secret.write"),
          true <- may_change?(scope, secret, provider) || {:refused, action},
          {:ok, value} <- value_of(secret, which, provider) do
@@ -2346,8 +2549,12 @@ defmodule ApiaryWeb.SecretLive.Index do
   end
 
   # The workspace's secret `id`, with nil, or, with `keys`, a model provider's keys with
-  # their provider.
-  defp secret_of(scope, id, keys) do
+  # their provider; on a target's tab, the target's secret alone.
+  defp secret_of(scope, %Target{} = target, id, _keys) do
+    with {:ok, secret} <- Secrets.get_secret(scope, id, target), do: {:ok, secret, nil}
+  end
+
+  defp secret_of(scope, nil, id, keys) do
     case Secrets.get_secret(scope, id) do
       {:ok, secret} -> {:ok, secret, nil}
       {:error, :not_found} when keys -> key_of(scope, id)
@@ -2386,12 +2593,13 @@ defmodule ApiaryWeb.SecretLive.Index do
     end
   end
 
-  # The workspace's own variable of the path. A repository's is not this page's, and is
-  # answered as one that is gone.
+  # The variable of the path, the workspace's on the section and the target's on a
+  # target's tab. Another level's is not the page's, and is answered as one that is gone.
   defp with_variable(socket, id, need, fun) do
     scope = socket.assigns.current_scope
+    level = socket.assigns.target && socket.assigns.target.id
 
-    with {:ok, %Variable{target_id: nil} = variable} <- Variables.get_variable(scope, id),
+    with {:ok, %Variable{target_id: ^level} = variable} <- Variables.get_variable(scope, id),
          true <- need == :read || Access.can?(scope, :"variable.edit", variable) || :refused do
       fun.(socket, variable)
     else
@@ -2412,16 +2620,27 @@ defmodule ApiaryWeb.SecretLive.Index do
   # reads it (`sent?/2`): the page stays up, so no crash report prints the event, and a
   # secret's value in it with the rest of its terms.
   @impl true
+  # The pin of a target's header, on its tab (`ApiaryWeb.TargetLive.Show.pin/1`).
+  def handle_event("target_pin", _params, %{assigns: %{target: %Target{}}} = socket),
+    do: {:noreply, TargetLive.Show.pin(socket)}
+
   def handle_event(event, params, socket) do
     if sent?(event, params), do: handle(event, params, socket), else: {:noreply, socket}
   end
+
+  # The facts of a target's header, read in the background (`TargetLive.Show.frame/3`).
+  @impl true
+  def handle_async(:target_summary, {:ok, summary}, socket),
+    do: {:noreply, assign(socket, :facts, summary)}
+
+  def handle_async(:target_summary, {:exit, _reason}, socket), do: {:noreply, socket}
 
   # Whether an event and its parameters are what the page's controls send: a form's
   # fields, under the form's key, each a string; a search's `q`, and the `id` a row's menu
   # names, strings; a confirmation's button, nothing the page reads. So every clause
   # below, and all it calls, is given strings, as the forms give them. New secret's values
   # are a map of rows by index, each a map: a field of a row that is not text is refused
-  # under its field, as `Apiary.Secrets.create_secret/2` casts it.
+  # under its field, as `Apiary.Secrets.create_secret/3` casts it.
   defp sent?(event, %{"q" => q}) when event in ~w(find find_target), do: is_binary(q)
 
   defp sent?("create_secret", %{"secret" => %{} = fields}),
@@ -2438,7 +2657,7 @@ defmodule ApiaryWeb.SecretLive.Index do
        do: strings?(fields)
 
   defp sent?(event, %{} = params)
-       when event in ~w(lock_variable unlock_variable delete_variable),
+       when event in ~w(lock_variable unlock_variable delete_variable lock_secret unlock_secret),
        do: is_binary(Map.get(params, "id", ""))
 
   defp sent?(event, _params) when event in ~w(delete_value delete_secret), do: true
@@ -2457,7 +2676,13 @@ defmodule ApiaryWeb.SecretLive.Index do
 
     {:noreply,
      push_patch(socket,
-       to: list_path(socket.assigns.current_scope, socket.assigns.view, query),
+       to:
+         list_path(
+           socket.assigns.current_scope,
+           socket.assigns.view,
+           query,
+           socket.assigns.target
+         ),
        replace: true
      )}
   end
@@ -2477,13 +2702,11 @@ defmodule ApiaryWeb.SecretLive.Index do
         do: params |> Map.take(~w(name note)) |> Map.put("values", params["values"] || %{}),
         else: Map.take(params, ~w(name note value))
 
-    # A new secret is marked only when the checkbox is ticked.
-    attrs =
-      if ticked?(socket, params),
-        do: Map.put(attrs, "package_source", package_attrs(params)),
-        else: attrs
+    # A new secret has hosts only when Hosts has a line.
+    hosts = if socket.assigns.package_shown, do: SecretHosts.attrs(params)
+    attrs = if hosts, do: Map.put(attrs, "package_source", hosts), else: attrs
 
-    case Secrets.create_secret(scope, attrs) do
+    case Secrets.create_secret(scope, attrs, socket.assigns.target || :workspace) do
       {:ok, secret} ->
         {:noreply, saved(socket, gettext("%{name} is saved.", name: secret.name))}
 
@@ -2513,16 +2736,11 @@ defmodule ApiaryWeb.SecretLive.Index do
     %{current_scope: scope, secret: secret} = socket.assigns
     attrs = Map.take(params, ~w(name note))
 
-    # Where the part is shown, the checkbox says what the secret is after the save: a
-    # package source with the part's fields, or none.
+    # Where the part is shown, Hosts says what the secret is after the save: a secret with
+    # the part's hosts, or with none.
     attrs =
       if socket.assigns.package_shown,
-        do:
-          Map.put(
-            attrs,
-            "package_source",
-            if(ticked?(socket, params), do: package_attrs(params))
-          ),
+        do: Map.put(attrs, "package_source", SecretHosts.attrs(params)),
         else: attrs
 
     case Secrets.update_secret(scope, secret, attrs) do
@@ -2727,7 +2945,14 @@ defmodule ApiaryWeb.SecretLive.Index do
   defp handle("create_variable", %{"variable" => params}, socket) when is_map(params) do
     scope = socket.assigns.current_scope
 
-    case Variables.create_variable(scope, :workspace, Map.take(params, ~w(name value locked))) do
+    # A target's variable has no lock.
+    {holder, fields} =
+      case socket.assigns.target do
+        nil -> {:workspace, ~w(name value locked)}
+        %Target{} = target -> {target, ~w(name value)}
+      end
+
+    case Variables.create_variable(scope, holder, Map.take(params, fields)) do
       {:ok, variable} ->
         {:noreply, saved(socket, gettext("%{name} is saved.", name: variable.name), :variables)}
 
@@ -2777,11 +3002,30 @@ defmodule ApiaryWeb.SecretLive.Index do
     {:noreply, with_variable(socket, id, :edit, &change_variable(&1, event, &2))}
   end
 
+  # A secret's lock or unlock from the confirmation its path opened, on its row.
+  defp handle(event, params, %{assigns: %{act: act}} = socket)
+       when {event, act} in [{"lock_secret", :lock_secret}, {"unlock_secret", :unlock_secret}] and
+              not is_map_key(params, "id"),
+       do: {:noreply, lock_secret(socket, event, socket.assigns.secret)}
+
+  # From the row's menu, which names the secret.
+  defp handle(event, %{"id" => id}, socket) when event in ~w(lock_secret unlock_secret) do
+    {:noreply,
+     with_secret(
+       socket,
+       id,
+       nil,
+       fn socket, secret, _value -> lock_secret(socket, event, secret) end,
+       false
+     )}
+  end
+
   # A change without its page or its confirmation open: a second click of a button whose
   # confirmation has gone, or an event the page offers no control for. One who may change the view is shown the
   # list again; one who may not is refused, as a path the page offers no button for is.
   defp handle(event, _params, socket)
-       when event in ~w(update_secret add_value set_value rename_value delete_value delete_secret) do
+       when event in ~w(update_secret add_value set_value rename_value delete_value delete_secret
+                        lock_secret unlock_secret) do
     if socket.assigns.may_write,
       do: {:noreply, reload(socket)},
       else: {:noreply, refused(socket, :"secret.write")}
@@ -2794,61 +3038,11 @@ defmodule ApiaryWeb.SecretLive.Index do
       else: {:noreply, refused(socket, :"variable.edit")}
   end
 
-  # Whether the Package source part is shown and its checkbox ticked.
-  defp ticked?(socket, params),
-    do: socket.assigns.package_shown and params["package_source"] == "true"
-
-  # The part's fields as `Apiary.Secrets` takes a package source: the hosts and the paths
-  # one per line.
-  defp package_attrs(params) do
-    %{
-      "hosts" => lines(params["hosts"]),
-      "paths" => lines(params["paths"]),
-      "scheme" => params["scheme"],
-      "username" => params["username"],
-      "header" => params["header"]
-    }
-  end
-
-  defp lines(text) when is_binary(text), do: String.split(text, ["\r\n", "\n", "\r"], trim: true)
-  defp lines(_text), do: []
-
-  # The part as the form shows it: of a secret's package source, or empty, with the first
-  # sign-in chosen.
-  defp package_fields(%PackageSource{} = source) do
-    %{
-      on: true,
-      hosts: Enum.join(source.hosts, "\n"),
-      paths: Enum.join(source.paths, "\n"),
-      scheme: Atom.to_string(source.scheme),
-      username: source.username || "",
-      header: source.header || ""
-    }
-  end
-
-  defp package_fields(_none),
-    do: %{on: false, hosts: "", paths: "", scheme: "bearer", username: "", header: ""}
-
-  # A refused save shows the part again as the person left it, none of it a secret, with
-  # the messages under their fields.
+  # A refused save shows the hosts part again as the person left it, none of it a secret,
+  # with the messages under their fields.
   defp package_refused(socket, params, changeset) do
-    text = fn name -> if is_binary(params[name]), do: params[name], else: "" end
-
-    assign(socket,
-      package: %{
-        on: params["package_source"] == "true",
-        hosts: text.("hosts"),
-        paths: text.("paths"),
-        scheme: if(params["scheme"] in ~w(basic header), do: params["scheme"], else: "bearer"),
-        username: text.("username"),
-        header: text.("header")
-      },
-      package_errors:
-        Map.new(
-          [:package_source | PackageSource.fields()],
-          &{&1, translate_errors(changeset.errors, &1)}
-        )
-    )
+    {hosts, errors} = SecretHosts.refused(params, changeset)
+    assign(socket, package: hosts, package_errors: errors)
   end
 
   defp delete_secret(socket, scope, secret) do
@@ -2858,6 +3052,34 @@ defmodule ApiaryWeb.SecretLive.Index do
 
       {:error, reason} ->
         {:noreply, refusal(socket, reason)}
+    end
+  end
+
+  # A secret's lock or unlock, said in the variables' words, with what it did to the targets
+  # that set the name too. A refusal from the confirmation keeps it open.
+  defp lock_secret(socket, event, secret) do
+    %{current_scope: scope, targets: targets} = socket.assigns
+    targets = Map.get(targets, String.downcase(secret.name), [])
+    lock = event == "lock_secret"
+
+    result =
+      if lock,
+        do: Secrets.lock_secret(scope, secret),
+        else: Secrets.unlock_secret(scope, secret)
+
+    case result do
+      {:ok, secret} ->
+        saved(
+          socket,
+          variable_done(
+            if(lock, do: "lock_variable", else: "unlock_variable"),
+            secret.name,
+            targets
+          )
+        )
+
+      {:error, reason} ->
+        refusal(socket, reason)
     end
   end
 
@@ -3005,7 +3227,13 @@ defmodule ApiaryWeb.SecretLive.Index do
         do: socket,
         else:
           push_patch(socket,
-            to: list_path(socket.assigns.current_scope, view, socket.assigns.query)
+            to:
+              list_path(
+                socket.assigns.current_scope,
+                view,
+                socket.assigns.query,
+                socket.assigns.target
+              )
           )
     end)
   end
@@ -3125,7 +3353,13 @@ defmodule ApiaryWeb.SecretLive.Index do
         do: socket,
         else:
           push_patch(socket,
-            to: list_path(socket.assigns.current_scope, view, socket.assigns.query)
+            to:
+              list_path(
+                socket.assigns.current_scope,
+                view,
+                socket.assigns.query,
+                socket.assigns.target
+              )
           )
     end)
   end

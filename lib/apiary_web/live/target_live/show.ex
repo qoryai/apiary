@@ -25,6 +25,9 @@ defmodule ApiaryWeb.TargetLive.Show do
     plain text, what it is, the same path in other systems, its runs a day, its machines
     and runtimes.
   - **Policy**: the target's view of the policy (`ApiaryWeb.PolicyLive.Target`).
+  - **Secrets and variables** (`…/tg_…/variables`, with the `secrets` feature): the
+    target's variables, a page of `ApiaryWeb.SecretLive.Index` under this page's header
+    and tabs (`frame/3`).
 
   A tab is a separate mount: the tabs are navigations, and the Policy tab gets the page's
   parameters, events and messages while it is open. Overview follows the workspace's
@@ -83,27 +86,38 @@ defmodule ApiaryWeb.TargetLive.Show do
     end
   end
 
-  # The target's name carries its system only where another target of the workspace has
-  # its path (`TargetComponents.with_system?/3`, given the page's `shared`).
   defp mount_target(socket, target, tab, security) do
+    socket
+    |> frame(target, security)
+    |> assign(tab: elem(tab, 0), runs: nil, new_runs: 0)
+    |> load_backlog()
+    |> load_environment()
+    |> load_further()
+    |> mount_tab(tab)
+  end
+
+  @doc """
+  frame/3 assigns what the target's header and tabs show (`target_header/1`,
+  `target_tabs/1`), on this page and on the tab `ApiaryWeb.SecretLive.Index` answers: the
+  target, whether its path is shared, the reader's pin, `security`, whether the reader may
+  read the target's variables (`variables_tab`), and its `facts`, read in the background as
+  `:target_summary`. The target's name carries its system only where another target of
+  the workspace has its path (`TargetComponents.with_system?/3`, given `shared`).
+  """
+  @spec frame(Phoenix.LiveView.Socket.t(), Target.t(), boolean) :: Phoenix.LiveView.Socket.t()
+  def frame(socket, %Target{} = target, security) do
     scope = socket.assigns.current_scope
 
     socket
     |> assign(
       target: target,
       shared: Targets.shared?(scope, target.path),
-      tab: elem(tab, 0),
       security: security,
+      variables_tab: Access.can?(scope, :"variable.read", scope.workspace),
       pinned: Targets.pinned?(scope, target),
-      facts: nil,
-      runs: nil,
-      new_runs: 0
+      facts: nil
     )
-    |> load_backlog()
-    |> load_environment()
-    |> load_further()
     |> load_summary()
-    |> mount_tab(tab)
   end
 
   # The tab the route's action names. The Policy tab's actions are its paths
@@ -154,23 +168,30 @@ defmodule ApiaryWeb.TargetLive.Show do
     end
   end
 
-  @impl true
-  def handle_event("target_pin", _params, %{assigns: %{target: _}} = socket) do
+  @doc """
+  pin/1 turns the header's pin (`target_header/1`) the other way for the reader, and counts
+  the sidebar's pins again; a refusal leaves the page as it is.
+  """
+  @spec pin(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def pin(socket) do
     %{current_scope: scope, target: target, pinned: pinned} = socket.assigns
 
     case if(pinned, do: Targets.unpin(scope, target), else: Targets.pin(scope, target)) do
       :ok ->
         pins = Targets.list_pins(scope)
 
-        {:noreply,
-         socket
-         |> assign(:pinned, !pinned)
-         |> assign(:nav_counts, Map.put(socket.assigns.nav_counts || %{}, :pins, pins))}
+        socket
+        |> assign(:pinned, !pinned)
+        |> assign(:nav_counts, Map.put(socket.assigns.nav_counts || %{}, :pins, pins))
 
       {:error, _refused} ->
-        {:noreply, socket}
+        socket
     end
   end
+
+  @impl true
+  def handle_event("target_pin", _params, %{assigns: %{target: _}} = socket),
+    do: {:noreply, pin(socket)}
 
   # The Backlog card's switch: turned the other way from what the page shows, with a
   # toast that says what is so now. A refusal says who may change it; a target whose
@@ -399,28 +420,14 @@ defmodule ApiaryWeb.TargetLive.Show do
         security={@security}
       />
 
-      <.page_tabs
+      <.target_tabs
         :if={!rule_form?(assigns)}
-        id="target-tabs"
-        label={gettext("Target")}
+        scope={@current_scope}
+        target={@target}
+        security={@security}
+        variables={@variables_tab}
         current={@tab}
-      >
-        <:tab
-          key={:overview}
-          navigate={target_path(@current_scope, @target)}
-          icon="hero-book-open"
-        >
-          {gettext("Overview")}
-        </:tab>
-        <:tab
-          :if={@security}
-          key={:policy}
-          navigate={target_path(@current_scope, @target, ["policy"])}
-          icon="hero-shield-check"
-        >
-          {gettext("Policy")}
-        </:tab>
-      </.page_tabs>
+      />
 
       <.overview
         :if={@tab == :overview}
@@ -443,15 +450,54 @@ defmodule ApiaryWeb.TargetLive.Show do
     """
   end
 
-  # The header: the target in its notation, the reader's pin, one muted line and the
-  # way to it in its system.
+  @doc """
+  target_tabs/1 is the target's tabs: Overview, Policy where the reader may read the
+  security policy (`security`), and Secrets and variables where the reader may read the
+  target's variables (`variables`), its page `ApiaryWeb.SecretLive.Index`'s.
+  """
+  attr :scope, :any, required: true
+  attr :target, :map, required: true
+  attr :security, :boolean, required: true
+  attr :variables, :boolean, required: true
+  attr :current, :atom, required: true
+
+  def target_tabs(assigns) do
+    ~H"""
+    <.page_tabs id="target-tabs" label={gettext("Target")} current={@current}>
+      <:tab key={:overview} navigate={target_path(@scope, @target)} icon="hero-book-open">
+        {gettext("Overview")}
+      </:tab>
+      <:tab
+        :if={@security}
+        key={:policy}
+        navigate={target_path(@scope, @target, ["policy"])}
+        icon="hero-shield-check"
+      >
+        {gettext("Policy")}
+      </:tab>
+      <:tab
+        :if={@variables}
+        key={:variables}
+        navigate={target_path(@scope, @target, ["variables"])}
+        icon="hero-variable"
+      >
+        {gettext("Secrets and variables")}
+      </:tab>
+    </.page_tabs>
+    """
+  end
+
+  @doc """
+  target_header/1 is the header: the target in its notation, the reader's pin, one muted
+  line and the way to it in its system.
+  """
   attr :target, :map, required: true
   attr :shared, :boolean, required: true
   attr :pinned, :boolean, required: true
   attr :facts, :any, required: true
   attr :security, :boolean, required: true
 
-  defp target_header(assigns) do
+  def target_header(assigns) do
     assigns = assign(assigns, :external, external(assigns.target))
 
     ~H"""

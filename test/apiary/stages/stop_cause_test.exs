@@ -250,22 +250,41 @@ defmodule Apiary.Stages.StopCauseTest do
                "Owners and admins of #{ws} correct the targets its runs also read, on the page of target acme/web-shop, under Targets."
   end
 
-  test "variables over the count a run takes show the count, and who removes some, and where",
+  test "variables over the count a run takes show the limit, and who removes some, and where",
        %{work_item: work_item, ws: ws} do
-    assert text(:variables_invalid, work_item, end_detail: "names_129") ==
-             "The stage did not start: it has 129 variables, and a stage takes at most 126.\n" <>
-               "Owners and admins of #{ws} remove variables on the Variables page of the workspace or its organisation, then run the stage again."
+    assert text(:variables_invalid, work_item, end_detail: "names_64") ==
+             "The stage did not start: a stage takes at most 63 variables and secrets.\n" <>
+               "Owners and admins of #{ws} remove variables or secrets on Secrets and variables of the repository, its workspace or its organisation, then run the stage again."
 
-    # The run's two names count toward the contract's 128, so 127 variables are over it.
-    assert text(:variables_invalid, work_item, end_detail: "names_127") =~
-             "it has 127 variables, and a stage takes at most 126."
+    # A run with no target: the workspace and its organisation alone.
+    untargeted = %{
+      work_item
+      | target_collection_external_ref: nil,
+        target_system: nil,
+        target_path: nil
+    }
+
+    # A run with no target names neither, though its work item has one.
+    assert text(:variables_invalid, work_item, end_detail: "names_64", target: nil) =~
+             "on the Secrets and variables page of the workspace or its organisation, then"
+
+    assert text(:variables_invalid, untargeted, end_detail: "names_64") ==
+             "The stage did not start: a stage takes at most 63 variables and secrets.\n" <>
+               "Owners and admins of #{ws} remove variables or secrets on the Secrets and variables page of the workspace or its organisation, then run the stage again."
+  end
+
+  test "secrets with hosts over the credentials a run has room for say so, and where to remove some",
+       %{work_item: work_item} do
+    assert text(:variables_invalid, work_item, end_detail: "hosts_12_10") ==
+             "The stage did not start: it has too many secrets with hosts.\n" <>
+               "Remove some on the Secrets and variables page."
   end
 
   test "variables over the size a run takes show it in whole KiB, rounded up",
        %{work_item: work_item, ws: ws} do
     assert text(:variables_invalid, work_item, end_detail: "bytes_70000") ==
              "The stage did not start: its variables take 69 KiB, and a stage takes at most 64 KiB.\n" <>
-               "Owners and admins of #{ws} remove variables on the Variables page of the workspace or its organisation, then run the stage again."
+               "Owners and admins of #{ws} remove variables or secrets on Secrets and variables of the repository, its workspace or its organisation, then run the stage again."
 
     # One byte over the limit reads as more than it, never as the limit.
     assert text(:variables_invalid, work_item, end_detail: "bytes_65537") =~
@@ -1212,7 +1231,7 @@ defmodule Apiary.Stages.StopCauseTest do
         closed(scope, "outputs_invalid", [%{"type" => "walkthrough", "required" => true}])
 
       assert page_line(run, work_item) ==
-               "The run stopped: the output walkthrough is missing or does not meet its output type."
+               "The run stopped: the output walkthrough does not meet its output type."
     end
 
     test "outputs_invalid: names the output that the run's end names", %{scope: scope} do
@@ -1237,14 +1256,14 @@ defmodule Apiary.Stages.StopCauseTest do
       assert Repo.get!(Apiary.Runs.Run, registered.id).exit_outputs == ["release-notes"]
 
       assert page_line(run, work_item) ==
-               "Build stopped: the output release-notes is missing or does not meet its output type."
+               "Build stopped: the output release-notes does not meet its output type."
 
       # A run placed in no stage or no version: the line opens with a capital.
       run = %{run | stage_id: nil, process_version_id: nil}
       work_item = %{work_item | stage_id: nil}
 
       assert page_line(run, work_item) ==
-               "The stage stopped: the output release-notes is missing or does not meet its output type."
+               "The stage stopped: the output release-notes does not meet its output type."
     end
 
     test "outputs_invalid: lists the stage's outputs, in their order", %{scope: scope} do
@@ -1256,21 +1275,21 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, work_item} = closed(scope, "outputs_invalid", outputs)
 
       assert page_line(run, work_item) ==
-               "The run stopped: one of its outputs (walkthrough, decision-record) is missing or does not meet its output type."
+               "The run stopped: one of its outputs (walkthrough, decision-record) does not meet its output type."
     end
 
     test "outputs_invalid: a stage with no output known says an output", %{scope: scope} do
       {run, work_item} = closed(scope, "outputs_invalid")
 
       assert page_line(run, work_item) ==
-               "The run stopped: an output is missing or does not meet its output type."
+               "The run stopped: an output does not meet its output type."
 
       # A run placed in no stage or no version.
       run = %{run | stage_id: nil, process_version_id: nil}
       work_item = %{work_item | stage_id: nil}
 
       assert page_line(run, work_item) ==
-               "The run stopped: an output is missing or does not meet its output type."
+               "The run stopped: an output does not meet its output type."
     end
 
     test "run_api_failed: a call from qory to Qory Apiary failed", %{scope: scope} do

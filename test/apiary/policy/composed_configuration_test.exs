@@ -14,7 +14,7 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
 
   alias Apiary.Policy
   alias Apiary.Policy.{ComposedConfiguration, Render, RunConfiguration, Schema, Serving}
-  alias Apiary.Runs.{Batch, RunCredential, RunCredentials, RunPackageSources}
+  alias Apiary.Runs.{Batch, RunCredential, RunCredentials, RunSecrets}
   alias ApiaryWeb.ConnectionLive.Rules
 
   @image "registry.example.com/acme/shop-env@sha256:" <> String.duplicate("3b9d", 16)
@@ -413,17 +413,14 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
     %{document: document, digest: digest}
   end
 
-  # For `before_claim` of a sealed run: stores a secret marked as a package source for
-  # each `{name, source}`, its value a text with the name.
+  # For `before_claim` of a sealed run: stores a workspace's secret for each
+  # `{name, source}`, with those hosts, or none for nil, its value a text with the name.
   defp marked!(scope, sources) do
     fn _provider ->
       for {name, source} <- sources do
-        {:ok, _secret} =
-          Apiary.Secrets.create_secret(scope, %{
-            name: name,
-            value: "token-of-" <> name,
-            package_source: source
-          })
+        attrs = %{name: name, value: "token-of-" <> name}
+        attrs = if source, do: Map.put(attrs, :package_source, source), else: attrs
+        {:ok, _secret} = Apiary.Secrets.create_secret(scope, attrs)
       end
     end
   end
@@ -766,13 +763,14 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
     end
   end
 
-  describe "a run of a workspace with package sources" do
+  describe "a run that receives stored secrets" do
     @describetag needs: [:factory, :secrets]
 
     @npm %{
       hosts: ["npm.example.com", "npm-cdn.example.com"],
       paths: ["/npm/*", "/tarballs/*"],
-      scheme: "bearer"
+      scheme: "bearer",
+      reads_only: true
     }
     @pypi %{
       hosts: ["pypi.example.com"],
@@ -790,7 +788,7 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       Map.merge(ctx, fetched(ctx))
     end
 
-    test "is given package-N last in credentials, by the secrets' names, with steps read",
+    test "is given secret-N last in credentials, by the secrets' names, with its placeholder and steps read for reads only",
          ctx do
       %{document: document, run: run} =
         package_run!(ctx.scope, "enforce", [{"PYPI_TOKEN", @pypi}, {"npm_token", @npm}])
@@ -801,8 +799,9 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       # `purpose`, so each is a work credential of the contract.
       assert Enum.take(decoded["credentials"], -2) == [
                %{
-                 "name" => "package-1",
+                 "name" => "secret-1",
                  "steps" => "read",
+                 "placeholders" => ["npm_token"],
                  "apply" => [
                    %{
                      "hosts" => ["npm.example.com", "npm-cdn.example.com"],
@@ -812,8 +811,8 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
                  ]
                },
                %{
-                 "name" => "package-2",
-                 "steps" => "read",
+                 "name" => "secret-2",
+                 "placeholders" => ["PYPI_TOKEN"],
                  "apply" => [
                    %{
                      "hosts" => ["pypi.example.com"],
@@ -831,12 +830,14 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
         |> Map.get(:values)
         |> List.keyfind("credentials", 0)
 
-      assert Enum.map(List.last(entries).values, &elem(&1, 0)) == ~w(name steps apply)
+      assert Enum.map(Enum.at(entries, -2).values, &elem(&1, 0)) ==
+               ~w(name apply placeholders steps)
 
-      # Neither a value nor a secret's name is in the document.
+      assert Enum.map(List.last(entries).values, &elem(&1, 0)) == ~w(name apply placeholders)
+
+      # No value is in the document, and no secret without hosts is listed.
       refute document =~ "token-of-"
-      refute document =~ "npm_token"
-      refute document =~ "PYPI_TOKEN"
+      refute Map.has_key?(decoded, "session_secrets")
 
       egress = decoded["security_policy"]["egress"]
       assert egress["mode"] == "enforce"
@@ -851,15 +852,67 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document) == :ok
 
       # The rows the claim stored: the secret and the fingerprint of its value, no value.
-      assert [%{name: "package-1", row: one}, %{name: "package-2", hosts: ["pypi.example.com"]}] =
-               RunPackageSources.entries(run)
+      rows = RunSecrets.rows(run)
 
-      assert one.position == 1
+      assert [%{name: "secret-1", row: one}, %{name: "secret-2", hosts: ["pypi.example.com"]}] =
+               RunSecrets.entries(rows)
+
+      assert %RunSecrets{position: 1, kind: :credential, placeholder: "npm_token", steps: "read"} =
+               one
+
       assert byte_size(one.fingerprint) == 32
       {:ok, secrets} = Apiary.Secrets.list_secrets(ctx.scope)
       assert one.secret_id == Enum.find(secrets, &(&1.name == "npm_token")).id
-      assert RunPackageSources.entries(%{id: Ecto.UUID.generate()}) == []
-      assert RunPackageSources.entries(nil) == []
+      refute inspect(rows, limit: :infinity, printable_limit: :infinity) =~ "token-of-"
+      assert RunSecrets.rows(%{id: Ecto.UUID.generate()}) == []
+      assert RunSecrets.rows(nil) == []
+      assert RunSecrets.entries([]) == []
+    end
+
+    test "is given a secret without hosts in session_secrets, and one with hosts and no paths for every path",
+         ctx do
+      %{document: document, run: run} =
+        package_run!(ctx.scope, "enforce", [
+          {"SIGNING_KEY", nil},
+          {"DATABASE_PASSWORD", nil},
+          {"NPM_TOKEN", %{hosts: ["npm.example.com"], scheme: "bearer"}}
+        ])
+
+      decoded = Jason.decode!(document, objects: :ordered_objects)
+      names = Enum.map(decoded.values, &elem(&1, 0))
+
+      # After the model key's name, in the schema's order.
+      assert Enum.drop_while(names, &(&1 != "credentials")) ==
+               ~w(credentials default_model_provider_credential_name session_secrets)
+
+      plain = Jason.decode!(document)
+      assert plain["session_secrets"] == ["DATABASE_PASSWORD", "SIGNING_KEY"]
+
+      assert List.last(plain["credentials"]) == %{
+               "name" => "secret-1",
+               "placeholders" => ["NPM_TOKEN"],
+               "apply" => [%{"hosts" => ["npm.example.com"], "scheme" => "bearer"}]
+             }
+
+      refute document =~ "token-of-"
+      assert Schema.validate(document) == :ok
+      assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document) == :ok
+
+      # The rows: the secret with hosts first, then those without, by name.
+      assert [
+               %RunSecrets{position: 1, kind: :credential, name: "secret-1", steps: nil},
+               %RunSecrets{
+                 position: 2,
+                 kind: :session,
+                 name: "DATABASE_PASSWORD",
+                 apply: nil,
+                 placeholder: nil
+               },
+               %RunSecrets{position: 3, kind: :session, name: "SIGNING_KEY"}
+             ] = rows = RunSecrets.rows(run)
+
+      assert RunSecrets.session_names(rows) == ["DATABASE_PASSWORD", "SIGNING_KEY"]
+      assert [%{row: %{position: 1}}] = RunSecrets.credentials(rows) |> RunSecrets.entries()
     end
 
     test "under observe has its hosts in allow_first alone", ctx do
@@ -867,7 +920,7 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       decoded = Jason.decode!(document)
       egress = decoded["security_policy"]["egress"]
 
-      assert List.last(decoded["credentials"])["name"] == "package-1"
+      assert List.last(decoded["credentials"])["name"] == "secret-1"
       assert egress["mode"] == "observe"
       assert "npm.example.com" in egress["allow_first"]
       assert "npm-cdn.example.com" in egress["allow_first"]
@@ -878,13 +931,27 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
 
     test "keeps its entries when the secret changes or goes after the claim", ctx do
       %{run: run, digest: digest} =
-        ctx = Map.merge(ctx, package_run!(ctx.scope, "enforce", [{"NPM_TOKEN", @npm}]))
+        ctx =
+        Map.merge(
+          ctx,
+          package_run!(ctx.scope, "enforce", [{"NPM_TOKEN", @npm}, {"SIGNING_KEY", nil}])
+        )
 
       {:ok, secrets} = Apiary.Secrets.list_secrets(ctx.scope)
       secret = Enum.find(secrets, &(&1.name == "NPM_TOKEN"))
+      session = Enum.find(secrets, &(&1.name == "SIGNING_KEY"))
 
       {:ok, changed} =
-        Apiary.Secrets.mark_package_source(ctx.scope, secret, %{hosts: ["other.example.com"]})
+        Apiary.Secrets.mark_package_source(ctx.scope, secret, %{
+          hosts: ["other.example.com"],
+          scheme: "bearer"
+        })
+
+      {:ok, _marked} =
+        Apiary.Secrets.mark_package_source(ctx.scope, session, %{
+          hosts: ["other.example.com"],
+          scheme: "bearer"
+        })
 
       assert %{digest: ^digest} = fetched(ctx)
 
@@ -892,30 +959,34 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       {:ok, _deleted} = Apiary.Secrets.delete_secret(ctx.scope, secret)
       assert %{digest: ^digest, document: document} = fetched(ctx)
       assert document =~ "npm.example.com"
+      refute document =~ "other.example.com"
+      assert Jason.decode!(document)["session_secrets"] == ["SIGNING_KEY"]
 
-      assert [%{name: "package-1", row: %{secret_id: nil}}] = RunPackageSources.entries(run)
+      assert [%{name: "secret-1", row: %{secret_id: nil}}] =
+               run |> RunSecrets.rows() |> RunSecrets.entries()
     end
 
-    test "a run of a workspace with none has no package entry", ctx do
-      {:ok, _secret} = Apiary.Secrets.create_secret(ctx.scope, %{name: "PLAIN", value: "plain"})
+    test "a run that receives none has no entry and no session_secrets", ctx do
       %{document: document, run: run} = package_run!(ctx.scope, "enforce", [])
 
-      refute document =~ "package-"
+      refute document =~ "secret-"
       refute document =~ ~s("steps")
-      assert RunPackageSources.entries(run) == []
+      refute document =~ ~s("placeholders")
+      refute document =~ "session_secrets"
+      assert RunSecrets.rows(run) == []
     end
 
     # The registry credential and the push entry are in the run's credentials only where
     # `registry` is on.
     @tag needs: [:factory, :secrets, :registry]
-    test "a write run is given its package sources after push-1", ctx do
+    test "a write run is given its secrets with hosts after push-1", ctx do
       %{document: document} =
         work_run!(ctx.scope, "enforce", :write,
           before_claim: marked!(ctx.scope, [{"NPM_TOKEN", @npm}])
         )
 
       names = for entry <- Jason.decode!(document)["credentials"], do: entry["name"]
-      assert Enum.take(names, -4) == ["registry", "work-1", "push-1", "package-1"]
+      assert Enum.take(names, -4) == ["registry", "work-1", "push-1", "secret-1"]
       assert Schema.validate(document) == :ok
       assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document) == :ok
     end
@@ -925,14 +996,14 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
     defp package_members(count) do
       for n <- 1..count//1 do
         %{
-          name: "package-#{n}",
-          entry: %{"name" => "package-#{n}"},
+          name: "secret-#{n}",
+          entry: %{"name" => "secret-#{n}"},
           hosts: ["packages-#{n}.example.com"]
         }
       end
     end
 
-    test "counts the package sources among its 16" do
+    test "counts the secrets with hosts among its 16" do
       members = Map.put(key_members(6), :package, package_members(10))
 
       assert {:composed, bytes, nil} =
@@ -940,7 +1011,7 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
 
       decoded = Jason.decode!(bytes)
       assert length(decoded["credentials"]) == 16
-      assert List.last(decoded["credentials"]) == %{"name" => "package-10"}
+      assert List.last(decoded["credentials"]) == %{"name" => "secret-10"}
       assert "packages-10.example.com" in decoded["security_policy"]["egress"]["allow_first"]
 
       members = Map.put(key_members(6), :package, package_members(11))
@@ -948,13 +1019,51 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       assert ComposedConfiguration.shape(@document, nil, false, false, members) ==
                {:error, {:credentials_too_many, 17}}
 
-      # Package sources alone compose a document.
+      # Secrets with hosts alone compose a document.
       alone = %{variables: nil, credential: nil, package: package_members(1)}
 
       assert {:composed, bytes, nil} =
                ComposedConfiguration.shape(@document, nil, false, false, alone)
 
-      assert Jason.decode!(bytes)["credentials"] == [%{"name" => "package-1"}]
+      assert Jason.decode!(bytes)["credentials"] == [%{"name" => "secret-1"}]
+    end
+
+    test "has session_secrets after the model key's name, before stack_hosts, and alone composes a document" do
+      members =
+        Map.merge(key_members(1), %{
+          session_secrets: ["SIGNING_KEY", "DATABASE_PASSWORD"],
+          stack_hosts: ["git.example"]
+        })
+
+      assert {:composed, bytes, nil} =
+               ComposedConfiguration.shape(@document, nil, false, false, members)
+
+      decoded = Jason.decode!(bytes, objects: :ordered_objects)
+
+      assert Enum.map(decoded.values, &elem(&1, 0)) ==
+               ~w(version security_policy credentials default_model_provider_credential_name session_secrets stack_hosts)
+
+      # In the rows' order, as given.
+      assert Jason.decode!(bytes)["session_secrets"] == ["SIGNING_KEY", "DATABASE_PASSWORD"]
+
+      alone = %{variables: nil, credential: nil, session_secrets: ["SIGNING_KEY"]}
+
+      assert {:composed, bytes, nil} =
+               ComposedConfiguration.shape(@document, nil, false, false, alone)
+
+      assert Enum.map(Jason.decode!(bytes, objects: :ordered_objects).values, &elem(&1, 0)) ==
+               ~w(version security_policy session_secrets)
+
+      assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", bytes) == :ok
+
+      # None leaves the document as it is.
+      assert ComposedConfiguration.shape(
+               @document,
+               nil,
+               false,
+               false,
+               %{variables: nil, credential: nil, session_secrets: []}
+             ) == :as_is
     end
 
     defp key_members(count) do

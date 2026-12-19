@@ -278,6 +278,13 @@ defmodule Apiary.Dispatches.DispatchRun do
     # run only once it has passed (`Apiary.Dispatches.requeue_for_pause/3`). Nil for every
     # other run. No changeset casts it.
     field :report_wait_until, :utc_datetime_usec
+    # On a run that continues a run whose verdict asked a person to add variables to its
+    # target, the names its agent did not receive when it was queued: a claim takes the
+    # run only once it is nil, which a write of the variables sets once the agent receives
+    # every name (`Apiary.Dispatches.requeue_for_variables/2`,
+    # `Apiary.Dispatches.release_variables/1`). Nil for every other run. No changeset
+    # casts it.
+    field :waits_for_variables, {:array, :string}
     # The target the run runs in, set at its queue (`Apiary.Dispatches.queue_stage/3`):
     # for a stage run after Explore, one target of its work item, as each target gets a
     # run (`Apiary.Stages`); for any other run, its work item's first target. A requeued

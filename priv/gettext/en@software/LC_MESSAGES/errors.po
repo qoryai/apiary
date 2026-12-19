@@ -26,14 +26,14 @@ msgstr ""
 msgid "A host takes at most %{max} paths."
 msgstr ""
 
-#: lib/apiary/secrets.ex
-#, elixir-autogen, elixir-format
-msgid "A package source takes one value. Remove the others."
-msgstr ""
-
 #: lib/apiary/policy/rule.ex
 #, elixir-autogen, elixir-format
 msgid "A rule allows or denies a host."
+msgstr ""
+
+#: lib/apiary/variables.ex
+#, elixir-autogen, elixir-format
+msgid "A run takes at most %{limit} variables and secrets: remove some at any level."
 msgstr ""
 
 #: lib/apiary/secrets.ex
@@ -41,14 +41,14 @@ msgstr ""
 msgid "A secret holds at most %{count} values."
 msgstr ""
 
-#: lib/apiary/secrets/package_source.ex
+#: lib/apiary/secrets.ex
 #, elixir-autogen, elixir-format
-msgid "Add at least one host."
+msgid "A secret with hosts takes one value. Remove the others."
 msgstr ""
 
 #: lib/apiary/secrets/package_source.ex
 #, elixir-autogen, elixir-format
-msgid "Add at least one path."
+msgid "Add at least one host."
 msgstr ""
 
 #: lib/apiary/policy/rule.ex
@@ -244,6 +244,11 @@ msgstr ""
 msgid "Percent-encode %{character} in the path, or remove it."
 msgstr ""
 
+#: lib/apiary/secrets/package_source.ex
+#, elixir-autogen, elixir-format
+msgid "Reads only needs at least one path."
+msgstr ""
+
 #: lib/apiary/kinds/endpoint.ex
 #, elixir-autogen, elixir-format
 msgid "Remove the %{character} and everything after it. The address takes a path, but no query or fragment."
@@ -258,11 +263,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Remove the part before @ from the address. Enter the key among the provider's keys instead."
 msgstr ""
-
-#: lib/apiary/variables.ex
-#, elixir-autogen, elixir-format
-msgid "Remove variables at any level until each target has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a target's variables above %{limit}."
-msgstr "Remove variables at any level until each repository has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a repository's variables above %{limit}."
 
 #: lib/apiary/stacks/document.ex
 #, elixir-autogen, elixir-format
@@ -312,13 +312,13 @@ msgstr ""
 
 #: lib/apiary/secrets/package_source.ex
 #, elixir-autogen, elixir-format
-msgid "Write a host name, such as npm.example.com, with no https:// or path."
-msgstr ""
+msgid "Write a host name, such as api.example.com, with no https:// or path."
+msgstr "Write a host name, such as npm.example.com, with no https:// or path."
 
 #: lib/apiary/secrets/package_source.ex
 #, elixir-autogen, elixir-format
-msgid "Write each path from /, such as /npm/*."
-msgstr ""
+msgid "Write each path from /, such as /v1/*."
+msgstr "Write each path from /, such as /npm/*."
 
 #: lib/apiary/kinds/endpoint.ex
 #, elixir-autogen, elixir-format
@@ -494,6 +494,11 @@ msgstr ""
 msgid "is %{name} elsewhere in this workspace: use the same spelling"
 msgstr ""
 
+#: lib/apiary/secrets.ex
+#, elixir-autogen, elixir-format
+msgid "is %{name} in %{workspace}: use the same spelling"
+msgstr ""
+
 #: lib/apiary/variables.ex
 #, elixir-autogen, elixir-format
 msgid "is %{name} in this organisation: use the same spelling"
@@ -511,6 +516,9 @@ msgstr ""
 msgid "is already a value ID of this secret"
 msgstr ""
 
+#: lib/apiary/secrets.ex
+#: lib/apiary/secrets/secret.ex
+#: lib/apiary/variables.ex
 #: lib/apiary/variables/variable.ex
 #, elixir-autogen, elixir-format
 msgid "is already set here, compared without case"
@@ -581,6 +589,7 @@ msgstr ""
 msgid "is larger than %{limit} bytes"
 msgstr ""
 
+#: lib/apiary/secrets.ex
 #: lib/apiary/variables.ex
 #, elixir-autogen, elixir-format
 msgid "is locked above, so it cannot be set here"

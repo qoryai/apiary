@@ -794,6 +794,13 @@ defmodule Apiary.WorkItems.ExploreView do
 
   defp harness_failure(_dispatch_run), do: nil
 
+  defp start_refusal(dispatch_run) do
+    case Apiary.Runs.StartRefusal.of(dispatch_run) do
+      :wall_required -> {:wall_required, StopCause.place(dispatch_run)}
+      refusal -> refusal
+    end
+  end
+
   defp name(%{name: name}), do: name
   defp name(_not_loaded), do: nil
 
@@ -872,6 +879,8 @@ defmodule Apiary.WorkItems.ExploreView do
       outcome: step.outcome,
       end_cause: step.dispatch_run.end_cause,
       end_detail: step.dispatch_run.end_detail,
+      # Whether the run has a target, which its variables' line names.
+      targeted: not is_nil(step.dispatch_run.target_id),
       # The session after which a run of a stage with `shared_run: true` ended, when the
       # input of its next session could not be formed (`Apiary.Stages.ended_after_session/1`).
       ended_after_session: ended_after_session(step.dispatch_run),
@@ -915,6 +924,10 @@ defmodule Apiary.WorkItems.ExploreView do
       api_failed: api_failed(step, work_item),
       adapter_failure: adapter_failure(step.dispatch_run),
       harness_failure: harness_failure(step.dispatch_run),
+      # For a run its gateway refused at the start, what the refusal names
+      # (`Apiary.Runs.StartRefusal.of/1`), with where its pool is for `:wall_required`;
+      # nil for any other run.
+      start_refusal: start_refusal(step.dispatch_run),
       workflow_gap: workflow_gap(step),
       read_needs: ReadNeeds.of_run(step.run),
       write_needs: WriteNeeds.of_run(step.run),
@@ -1223,6 +1236,7 @@ defmodule Apiary.WorkItems.ExploreView do
           outcome: :none,
           end_cause: step.dispatch_run.end_cause,
           end_detail: step.dispatch_run.end_detail,
+          targeted: not is_nil(step.dispatch_run.target_id),
           wrote: nil,
           agent_not_started: agent_not_started?(step, ctx)
         }
@@ -1689,6 +1703,7 @@ defmodule Apiary.WorkItems.ExploreView do
             outcome: step.outcome,
             end_cause: step.dispatch_run.end_cause,
             end_detail: step.dispatch_run.end_detail,
+            targeted: not is_nil(step.dispatch_run.target_id),
             wrote: (Explore.run_state(step) == :failed && wrote(step, ctx)) || nil,
             agent_not_started: agent_not_started?(step, ctx)
           }

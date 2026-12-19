@@ -91,12 +91,14 @@ defmodule Apiary.Policy.ComposedConfiguration do
   # `credentials`, the most the contract takes, compose
   # no document, as more than 64 in `allow_first` do.
   #
-  # For a run whose claim stored package sources (`Apiary.Runs.RunPackageSources`,
-  # `entries/1`): the entries `package-1` to `package-N`, after the harness entries in
-  # `credentials`, each a host credential with `steps` `read`, no `purpose` and one apply
-  # item with `paths`. Their hosts, all exact, go where the work entry's hosts go: in
-  # `egress.allow_first`, and in `egress.allow` only when `egress.mode` is `enforce`. The
-  # 16 entries `credentials` takes count them.
+  # For a run whose claim stored secrets (`Apiary.Runs.RunSecrets`): each secret with
+  # hosts, `secret-<n>`, after the harness entries in `credentials`, a host credential
+  # with one apply item, the secret's name as its one placeholder, `steps` `read` for a
+  # secret marked reads only, and no `purpose`. Their hosts, all exact, go where the work
+  # entry's hosts go: in `egress.allow_first`, and in `egress.allow` only when
+  # `egress.mode` is `enforce`. The 16 entries `credentials` takes count them. Each secret
+  # without hosts is a name of `session_secrets`, in the rows' order; no value is in the
+  # document.
   #
   # For a run of a workspace's queue whose harness walk pinned a source with a network
   # host (`Apiary.Harnesses.RunHarness`, `pins`): `stack_hosts`, the hosts the run's stack
@@ -119,8 +121,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
   # is dropped, so only Qory Apiary sets it.
   #
   # The members come after the document's last member, in the schema's order:
-  # `variables`, `credentials`, `default_model_provider_credential_name`, `stack_hosts`,
-  # `resume`, `harness_hidden`. A document composed with them is composed for the run
+  # `variables`, `credentials`, `default_model_provider_credential_name`,
+  # `session_secrets`, `stack_hosts`, `resume`, `harness_hidden`. A document composed with them is composed for the run
   # and kept as any other (`serve/7`), so its digest is the SHA-256 of the bytes the run
   # is sent, and a document composed from no policy gains them too.
   use Ecto.Schema
@@ -134,7 +136,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
   alias Apiary.Policy.{Grammar, Render, RunConfiguration}
   alias Apiary.Repo
   alias Apiary.Registry.RunAccess
-  alias Apiary.Runs.{ProviderCredential, Run, RunCredentials, RunPackageSources, RunVariables}
+  alias Apiary.Runs.{ProviderCredential, Run, RunCredentials, RunSecrets, RunVariables}
   alias Apiary.Runs.Transcript
 
   @type t :: %__MODULE__{}
@@ -497,6 +499,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
   def members(run) do
     with {:ok, credential} <- ProviderCredential.for_run(run) do
       {hidden?, pins} = walk(run)
+      secrets = RunSecrets.rows(run)
 
       members = %{
         variables: Map.get(run, :registration_variables),
@@ -506,7 +509,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
         push: RunCredentials.push(run),
         others: RunCredentials.others(run),
         harness: RunCredentials.harness(run),
-        package: RunPackageSources.entries(run),
+        package: RunSecrets.entries(secrets),
+        session_secrets: RunSecrets.session_names(secrets),
         stack_hosts: stack_hosts(pins),
         resume: Transcript.resume(run),
         harness_hidden: hidden?
@@ -522,6 +526,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
         not is_nil(Map.get(members, :registry)) or not is_nil(Map.get(members, :work)) or
         not is_nil(Map.get(members, :push)) or Map.get(members, :harness, []) != [] or
         Map.get(members, :package, []) != [] or
+        Map.get(members, :session_secrets, []) != [] or
         Map.get(members, :stack_hosts, []) != [] or not is_nil(Map.get(members, :resume)) or
         Map.get(members, :harness_hidden) == true
 
@@ -616,6 +621,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
     others = Map.get(run_members, :others) || []
     harness = Map.get(run_members, :harness) || []
     packages = Map.get(run_members, :package) || []
+    session_secrets = Map.get(run_members, :session_secrets) || []
     stack_hosts = Map.get(run_members, :stack_hosts) || []
 
     hosts =
@@ -639,6 +645,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
           do: [{"default_model_provider_credential_name", credential.name}],
           else: []
         ) ++
+        if(session_secrets != [], do: [{"session_secrets", session_secrets}], else: []) ++
         if(stack_hosts != [], do: [{"stack_hosts", stack_hosts}], else: []) ++
         resume_member(Map.get(run_members, :resume)) ++
         if Map.get(run_members, :harness_hidden) == true,
@@ -767,7 +774,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
     end
   end
 
-  # The hosts of the work entry, the push entry and the package sources, each once, in
+  # The hosts of the work entry, the push entry and the secrets with hosts, each once, in
   # their order.
   defp entry_hosts(entries),
     do: entries |> Enum.flat_map(&if(&1, do: &1.hosts, else: [])) |> Enum.uniq()

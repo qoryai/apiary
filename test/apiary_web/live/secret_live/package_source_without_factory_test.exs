@@ -1,7 +1,6 @@
 defmodule ApiaryWeb.SecretLive.PackageSourceWithoutFactoryTest do
-  # A package source belongs to the factory feature: without it, New secret and Edit name
-  # and note have no Package source part, the list marks no row, and the context marks no
-  # secret. The test sets the instance's features itself, so it is not async.
+  # A secret's hosts belong to the factory feature: without it, New secret and Edit name
+  # and note have no hosts part, the list marks no row, and the context marks no secret. The test sets the instance's features itself, so it is not async.
   use ApiaryWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
@@ -17,29 +16,33 @@ defmodule ApiaryWeb.SecretLive.PackageSourceWithoutFactoryTest do
   defp secrets_path(scope, rest),
     do: "/#{scope.organisation.slug}/#{scope.workspace.slug}/settings/secrets#{rest}"
 
-  test "the forms have no Package source part, and a sent one is not read",
+  test "the forms have no hosts part, and a sent one is not read",
        %{conn: conn, scope: scope} do
     {:ok, lv, _html} = live(conn, secrets_path(scope, "/new"))
-    refute has_element?(lv, "#secret-package-source")
-    refute render(lv) =~ "Package source"
+    refute has_element?(lv, "#secret-hosts")
+    refute has_element?(lv, "#secret_hosts")
+    refute has_element?(lv, "#secret_reads_only")
 
     render_submit(lv, "create_secret", %{
       "secret" => %{
         "name" => "NPM_TOKEN",
         "value" => "a-token-for-tests-only",
         "values_kind" => "one",
-        "package_source" => "true",
         "hosts" => "npm.example.com",
         "paths" => "/npm/*",
-        "scheme" => "bearer"
+        "scheme" => "bearer",
+        "reads_only" => "true"
       }
     })
 
     assert {:ok, [secret]} = Secrets.list_secrets(scope)
     assert secret.package_source == nil
 
+    assert has_element?(lv, "#secret-#{secret.public_id}", "One value")
+    refute has_element?(lv, "#secret-#{secret.public_id}", "Hosts")
+
     {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{secret.public_id}/edit"))
-    refute has_element?(lv, "#secret-package-source")
+    refute has_element?(lv, "#secret-hosts")
   end
 
   test "the context marks no secret", %{scope: scope} do

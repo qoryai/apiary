@@ -155,12 +155,20 @@
 # left open, which also undoes that merge, so no `merge` step is an abort; and
 # `outputs` on `dev.qory.run.exited`, the outputs that failed qory's check, only with the
 # reason `outputs_invalid`; and the step kind `app`, the start of the app container
-# between sessions, with the pulls of its images.
+# between sessions, with the pulls of its images; and a run configuration's
+# `session_secrets`, the names of values the server seals in the answer to the secrets
+# request, `session_values` of the sealed plaintext, which a walled run gives its
+# agent's and setup containers under their names, and a secrets request that may name
+# session secrets alone; and `secret` among the sources of `dev.qory.run.policy_applied`;
+# and `qecm_` among the prefixes whose names and values the event schemas replace with a
+# phrase; and `credential_conflict`, `wall_required` and `internal` among the codes of
+# `dev.qory.run.refused`, which a gateway writes for a run the server registered,
+# `credential_conflict` naming the credentials that claim one host together.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-dc941f52e4f3cc5165657c93a922b1dec3adb93e
+4dfeefdd8811dccc10700d37fab1f2d075b6b665
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json
@@ -288,3 +296,12 @@ test/fixtures/forager-contract/invalid/event-egress-ended-negative-bytes.json
 test/fixtures/forager-contract/invalid/event-egress-ended-unknown-state.json
 test/fixtures/forager-contract/invalid/event-egress-ended-without-request-id.json
 test/fixtures/forager-contract/invalid/event-egress-ended-without-sent-bytes.json
+test/fixtures/forager-contract/run-configuration/session-secrets.json
+test/fixtures/forager-contract/invalid/run-configuration-session-secrets-name.json
+test/fixtures/forager-contract/secrets-request/start-session-secrets.json
+test/fixtures/forager-contract/sealed/invalid/session-value-not-requested.json
+test/fixtures/forager-contract/sealed/plaintext-session-not-requested.json
+priv/contract/events/run.refused.schema.json
+test/fixtures/forager-contract/batch/refused-internal.json
+test/fixtures/forager-contract/batch/refused-wall-required.json
+test/fixtures/forager-contract/link/link-refusal-credential-conflict.json

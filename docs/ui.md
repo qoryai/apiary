@@ -648,25 +648,38 @@ replaces the navigation it is in.
   value. Change value with New value empty, or of only spaces, tabs or newlines, saves the
   settings and keeps the key's value. Another secret's value is saved as typed, its last
   newline included.
+- **Organisation settings › Secrets and variables › Secrets**
+  (`ApiaryProWeb.SettingsLive.Secrets`, Pro) has the column **Lock**: "Locked" with a lock
+  icon for a secret the organisation locks, and nothing seen otherwise (a hidden "Not
+  locked"); a model provider's keys show none. A secret's menu has **Lock…** or
+  **Unlock…**, each a page with an inline confirmation in the words of the organisation's
+  variables, the same component (`ApiaryProWeb.SettingsLive.Variables.lock_confirm/1`):
+  how many workspace or target overrides a lock sets aside, or how many values an unlock
+  puts back in force. The Filter menu has the section **Lock**, Locked and Not locked
+  (`?lock=yes`, `?lock=no`).
 - **Workspace settings › Secrets and variables › Secrets**
-  (`ApiaryWeb.SecretLive.Index`): with the features `factory` and `secrets`, **New secret**
-  and **Edit name and note** have the part **Package source for checks**, a checkbox with
-  "Verify's checks can install packages from these hosts. Use a token that can only read
-  packages." under it. While it is ticked, the part shows **Hosts** ("One host per line,
-  such as npm.example.com. At most 16."), **Paths** ("The package paths on these hosts,
-  one per line, such as /npm/*. Leave out the sign-in and token paths.") and **Sign-in**,
-  with Bearer token, User name and password, and Header; then **User name** for User name
-  and password, and **Header name** ("Such as X-Api-Key.") for Header. The browser shows
-  and hides these fields with no event, and the page reads them only when the checkbox is
-  ticked. A refused save shows its message under the field and keeps what was typed: "Add
-  at least one host.", "Write a host name, such as npm.example.com, with no https:// or
-  path.", "Add at least one path.", "Write each path from /, such as /npm/*.", "Write the
-  user name.", "Write the header name." and, under the checkbox, for a secret with
-  several values, "A package source takes one value. Remove the others.". The list marks
-  the secret "Package source · One value", and its menu has no Add value. Edit name and
-  note with the checkbox off removes the package source and keeps the secret. The line "A
-  run receives only its security policy." stays: a package source goes to the run's
-  gateway, as a model provider's keys do.
+  (`ApiaryWeb.SecretLive.Index`) at the workspace's level has the column **Lock**, as the
+  Variables view does: "Locked" with a lock icon for a secret the workspace locks, "Set
+  aside: locked above the workspace" for one a lock above the workspace sets aside, and
+  nothing seen otherwise (a hidden "Not locked"); a model provider's keys show none. A
+  secret's menu has **Lock** or **Unlock**, each acting at once, and the Filter menu has the
+  section **Lock**, Locked and Not locked (`?lock=yes`, `?lock=no`). A target's level has
+  neither. On the workspace's level, a target's Secrets tab and **Organisation settings ›
+  Secrets and variables**, with the features `factory` and `secrets`, **New secret** and
+  **Edit name and note** have **Hosts** ("One host per line, such as api.example.com. At
+  most 16."), optional (`ApiaryWeb.SecretHosts`). Once Hosts has text, the part shows
+  **Paths**, optional, **Sign-in**, with Bearer token, User name and password, and Header;
+  then **User name** for User name and password, and **Header name** ("Such as
+  X-Api-Key.") for Header; and **Reads only**. The browser shows and hides these fields
+  with no event, and the page reads them only when Hosts has a line. A refused save shows
+  its message under the field and keeps what was typed: "Write a host name, such as
+  api.example.com, with no https:// or path.", "Reads only needs at least one path.",
+  "Write each path from /, such as /v1/*.", "Write the user name.", "Write the header
+  name." and, under Hosts, for a secret with several values, "A secret with hosts takes
+  one value. Remove the others.". The software wording (`en@software`) gives the examples
+  as npm.example.com and /npm/*. With the same features the list marks
+  the secret "Hosts · One value"; its menu has no Add value with or without them. Edit name
+  and note with Hosts empty removes the hosts and keeps the secret.
 - **Workspace settings › Model** (`/settings/model`, `ApiaryWeb.ModelChoiceLive`) has
   Provider, one entry for each key group of the model providers that serve the workspace
   (the providers of one kind and one address), whose keys runs take: labelled by its
@@ -1277,9 +1290,10 @@ reads are `Apiary.Targets`'s, the looks `ApiaryWeb.TargetComponents`'s).
   bounded by the fourteen days, and re-reads at most once a second as runs land, changing
   the rows it holds in place.
 - **A target's page** is `/:org/:workspace/targets/:target_id`, by the target's public id,
-  `tg_…`, never its system or its path (`target_path/3`): Overview at the bare address
-  and, with `security`, `…/policy` with the policy's paths after it (`/history`,
-  `/document`, `/versions/:n`, `/export`, `/rules/new`, `/rules/:id/edit`). An id the
+  `tg_…`, never its system or its path (`target_path/3`): Overview at the bare address;
+  with `security`, `…/policy` with the policy's paths after it (`/history`,
+  `/document`, `/versions/:n`, `/export`, `/rules/new`, `/rules/:id/edit`); and with
+  `secrets`, `…/variables`. An id the
   workspace does not have, and a tab the reader may not read, are not found. The header
   shows the target in its notation (its path, its system before it only where two
   targets share the path) with the reader's pin, one muted line (its runs since it was first
@@ -1322,6 +1336,14 @@ reads are `Apiary.Targets`'s, the looks `ApiaryWeb.TargetComponents`'s).
     is), the rules in force for it on the list pattern with their Source, and
     its history and document as views under the page's tabs. Its old paths, `/policy/targets/:target_id/…`, send on here
     (`ApiaryWeb.TargetMovedController`).
+  - **Secrets and variables**, with `secrets` (`…/secrets` and `…/variables`, each form
+    and confirmation at a path after its view's): Workspace settings › Secrets and
+    variables at the target's level (`ApiaryWeb.SecretLive.Index`), its two tabs, Secrets
+    and Variables, under the target's tabs. It lists the target's secrets and variables
+    alone, with New secret, its changes and New variable and Change value as pages and
+    each deletion on its row. It has no lock, Targets column or model
+    provider keys, and its Variables view no Filter menu. The tab
+    opens on Variables. A run's line that asks for variables links here.
 
   A tab is a separate mount; a tab another page's module answers is handed the page's
   parameters, events and messages while it is open.
@@ -1863,23 +1885,23 @@ needs becomes a component, or an attribute of one, not a copy.
   under No modals); and
   `not_on_runs/1`, the one plain line a page over a workspace's secrets, variables or
   integrations says, in the page's sentence (`inner_block`, required): the component adds
-  no words. The Secrets tab and the integration pages say "A run receives only its
-  security policy."; the workspace's Variables tab, "A run receives these variables when
+  no words. With the feature `factory`, the Secrets tab and the organisation's Secrets
+  page say "A run receives these secrets when it starts. A change reaches the next run.",
+  and without it, nothing; the integration pages, "A run
+  receives only its security policy."; the workspace's Variables tab, "A run receives these variables when
   it starts. A change reaches the next run."; the organisation's Variables page, "A run
   receives the variables that its workspace and target inherit from this organisation, as
   they are when it starts. A later change reaches the next run." and the line that Qory
   Apiary keeps the variables and works out what each workspace and target inherits.
   A software workspace reads "repository" for "target" in both sentences. Under the line,
   on every view of both Variables pages (`variables-agent`), a muted line says "The agent
-  reads only variables whose names start with `AGENT_`, without the prefix. For example,
-  it reads `AGENT_TEST_USER` as `TEST_USER`.", the names as code chips; New variable's
-  name hint on both pages says "Letters, digits and _, starting with a letter or _. If
-  the agent needs the value, start the name with `AGENT_`.". On the workspace's New
+  reads every variable."; New variable's name hint on both pages, and on a target's tab,
+  says "Letters, digits and _, starting with a letter or _.". On the workspace's New
   variable, a name on Forager's deny list warns "PATH is on the list of names that no
   run receives.", and an `AGENT_` name whose name without the prefix is on it warns
   "GITHUB_TOKEN is on the list of names that no run receives, so no run receives
   AGENT_GITHUB_TOKEN."; the row of either says "No run receives it".
-  The guides say it so: A run receives the variables when it starts. It receives no secrets.
+  The guides say it so: A run receives the secrets and the variables when it starts.
 - **`<.button>`** has the variants `primary`, `default`, `ghost`, `danger`,
   `danger-ghost` and `link`, and renders a link styled as a button when given `navigate`,
   `patch` or `href`, unless it is `disabled`: a disabled one is a `<button disabled>`
@@ -2496,6 +2518,11 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      page; for a key deleted since, the line has the provider's name and no link. The
      header of a run that continues a paused run shows the line too. Nothing runs when
      the cooldown ends: the first claim after that time takes the run.
+     - "Add SITE_URL to example/site's variables." while it continues a run whose
+       verdict asked for variables its agent does not receive
+       (`{:variables, target, names}`), the names still missing in code font, the
+       target's name a link to its Secrets and variables tab. The run it continues reads
+       the same line as its end reason.
   5. "Waiting for checks to pass on the base of acme/shop." for a run that an event
      started, while the checks of the base of its work item's change request fail
      (`Apiary.Facts.Base`); the collection's title is in code font.
@@ -3080,8 +3107,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   Build has no result." ("Build" is
   the stage's name, and "the stage" stands for a run with no stage), with no fix: another
   round is the next step. A run that qory closes with `next_session_failed`,
-  `outputs_invalid` or `run_api_failed` reads "next session failed", "an output is
-  missing or does not meet its output type" or "lost contact" on its run page. The work item shows, as the whole
+  `outputs_invalid` or `run_api_failed` reads "next session failed", "an output does
+  not meet its output type" or "lost contact" on its run page. The work item shows, as the whole
   point, "Build stopped after the session Plan implementation (2): Qory Apiary refused or
   did not answer the request to start the next session." ("Plan
   implementation (2)" is the name of the run's last session on its run page, its Start
@@ -3092,10 +3119,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   stopped:" and with no fix, for a run whose first session never started, "Qory Apiary
   refused or did not answer the request to start the first session.". A run closed with
   `outputs_invalid` whose end names the output that failed shows, as the whole point,
-  "Build stopped: the output release-notes is missing or does not meet its output type."
+  "Build stopped: the output release-notes does not meet its output type."
   ("The stage stopped: …" for a run with no stage). A run whose end names none shows,
-  after "The run stopped:", "the output walkthrough is missing or does not meet its
-  output type." ("one of its outputs (walkthrough, decision-record)" for a stage with
+  after "The run stopped:", "the output walkthrough does not meet its output type."
+  ("one of its outputs (walkthrough, decision-record)" for a stage with
   several outputs, "an output" when none is known). A run closed with
   `run_api_failed` shows, as the whole point, "Build stopped: a call from qory to Qory
   Apiary failed." Explore's tab shows the same line under "Explore ended

@@ -2,7 +2,7 @@ defmodule ApiaryProWeb.SettingsLive.SecretsTest do
   @moduledoc """
   The organisation's secrets, the Secrets tab of its settings' Secrets and variables
   entry, and in the palette; the list, by name, note and value ID, never a value, its
-  lines on the two levels and on runs; New secret, a page of the section, and Delete,
+  line on runs; New secret, a page of the section, and Delete,
   confirmed on the row; the messages after a change; the audit log's entries; who reads
   and who changes them, a member at any reach not shown them; and the page where the
   feature is not on.
@@ -25,8 +25,7 @@ defmodule ApiaryProWeb.SettingsLive.SecretsTest do
   @moduletag needs: :organisation_variables
 
   @section "Secrets and variables"
-  @not_in_runs "A run receives only its security policy."
-  @levels "A workspace's secret with the same name is a different secret: neither one replaces the other."
+  @not_in_runs "A run receives these secrets when it starts. A change reaches the next run."
   @sentence "A secret holds one value, such as a token, or several under one name, such as one per app. Once a value is saved, nobody sees it again."
 
   setup :register_and_log_in_user
@@ -91,7 +90,7 @@ defmodule ApiaryProWeb.SettingsLive.SecretsTest do
                "Secrets and variables that belong to #{ctx.scope.organisation.name}, not to one workspace. A secret is never shown again once it is saved; a variable is plain text."
 
       # The lines of the tab, under the tabs.
-      assert text(lv, "#secrets-tabs-panel #secrets-levels") == @levels
+      refute has_element?(lv, "#secrets-levels")
       assert text(lv, "#secrets-tabs-panel #secrets-not-in-runs") == @not_in_runs
       refute has_element?(lv, "#secrets-read-only")
 
@@ -298,7 +297,7 @@ defmodule ApiaryProWeb.SettingsLive.SecretsTest do
 
       assert title(lv) == "New secret · Organisation settings · #{ctx.scope.organisation.name}"
       assert text(lv, "#secret-page") =~ @sentence
-      assert text(lv, "#secret-levels") == @levels
+      refute has_element?(lv, "#secret-levels")
       assert text(lv, "#secrets-not-in-runs") == @not_in_runs
 
       lv
@@ -330,12 +329,207 @@ defmodule ApiaryProWeb.SettingsLive.SecretsTest do
       refute html =~ "typed-value"
     end
 
-    test "a workspace's secret with the same name is a different secret", ctx do
+    test "a workspace's secret may have the name of the organisation's", ctx do
       {:ok, _} = Secrets.create_secret(ctx.scope, %{name: "FORGE_TOKEN", value: "workspace"})
       secret = create!(ctx.scope, "FORGE_TOKEN", "organisation")
 
       {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope))
       assert has_element?(lv, "#secret-#{secret.public_id}", "FORGE_TOKEN")
+    end
+  end
+
+  describe "hosts" do
+    defp hosts_secret!(scope) do
+      {:ok, secret} =
+        Secrets.create_organisation_secret(scope, %{
+          "name" => "NPM_TOKEN",
+          "value" => "token-value",
+          "package_source" => %{
+            "hosts" => ["npm.example.com"],
+            "paths" => ["/npm/*"],
+            "scheme" => "bearer",
+            "reads_only" => true
+          }
+        })
+
+      secret
+    end
+
+    test "New secret saves the hosts with the secret, and the list marks the row", ctx do
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
+
+      assert has_element?(lv, "#secret-hosts label[for=secret_hosts]", "Hosts")
+
+      assert has_element?(
+               lv,
+               "#secret_hosts-hint",
+               "One host per line, such as npm.example.com. At most 16."
+             )
+
+      assert has_element?(lv, "#secret-hosts-fields #secret_reads_only[type=checkbox]")
+      refute has_element?(lv, "#secret_paths-hint")
+
+      lv
+      |> form("#secret-form",
+        secret: %{
+          "name" => "NPM_TOKEN",
+          "values_kind" => "one",
+          "value" => "typed-value",
+          "hosts" => "npm.example.com\nnpm-cdn.example.com",
+          "paths" => "/npm/*",
+          "scheme" => "header",
+          "header" => "X-Api-Key",
+          "reads_only" => "true"
+        }
+      )
+      |> render_submit()
+
+      assert_patch(lv, list_path(ctx.scope))
+      refute render(lv) =~ "typed-value"
+
+      assert {:ok, [%Secret{name: "NPM_TOKEN"} = secret]} =
+               Secrets.list_organisation_secrets(ctx.scope)
+
+      assert %{
+               hosts: ["npm.example.com", "npm-cdn.example.com"],
+               paths: ["/npm/*"],
+               scheme: :header,
+               header: "X-Api-Key",
+               reads_only: true
+             } = secret.package_source
+
+      assert has_element?(lv, "#secret-#{secret.public_id}", "Hosts · One value")
+      refute has_element?(lv, "#secret-#{secret.public_id}-add")
+      assert has_element?(lv, "#secret-#{secret.public_id}-edit")
+    end
+
+    test "New secret with Hosts empty has no hosts", ctx do
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
+
+      lv
+      |> form("#secret-form",
+        secret: %{
+          "name" => "FORGE_TOKEN",
+          "values_kind" => "one",
+          "value" => "typed-value",
+          "hosts" => "",
+          "paths" => "/npm/*",
+          "reads_only" => "true"
+        }
+      )
+      |> render_submit()
+
+      assert_patch(lv, list_path(ctx.scope))
+
+      assert {:ok, [%Secret{package_source: nil} = secret]} =
+               Secrets.list_organisation_secrets(ctx.scope)
+
+      refute has_element?(lv, "#secret-#{secret.public_id}", "Hosts")
+      assert has_element?(lv, "#secret-#{secret.public_id}-add")
+    end
+
+    test "a refused save says why under Hosts or Paths and keeps what was typed", ctx do
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
+
+      html =
+        lv
+        |> form("#secret-form",
+          secret: %{
+            "name" => "NPM_TOKEN",
+            "values_kind" => "one",
+            "value" => "typed-value",
+            "hosts" => "npm.example.com",
+            "paths" => "",
+            "reads_only" => "true"
+          }
+        )
+        |> render_submit()
+
+      refute html =~ "typed-value"
+      assert has_element?(lv, "#secret_paths-error", "Reads only needs at least one path.")
+      assert lv |> element("#secret_hosts") |> render() =~ "npm.example.com"
+      assert has_element?(lv, "#secret_reads_only[checked]")
+
+      html =
+        lv
+        |> form("#secret-form",
+          secret: %{
+            "name" => "NPM_TOKEN",
+            "values_kind" => "several",
+            "hosts" => "npm.example.com",
+            "paths" => "/npm/*",
+            "reads_only" => "false"
+          }
+        )
+        |> render_submit(%{
+          "secret" => %{
+            "values" => %{
+              "0" => %{"value_id" => "main-app", "value" => "main-value-not-shown"},
+              "1" => %{"value_id" => "bot-app", "value" => "bot-value-not-shown"}
+            }
+          }
+        })
+
+      refute html =~ "value-not-shown"
+
+      assert has_element?(
+               lv,
+               "#secret_hosts-error",
+               "A secret with hosts takes one value. Remove the others."
+             )
+
+      assert {:ok, []} = Secrets.list_organisation_secrets(ctx.scope)
+    end
+
+    test "Edit name and note shows the hosts, and Hosts cleared removes them", ctx do
+      secret = hosts_secret!(ctx.scope)
+
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope))
+      assert has_element?(lv, "#secret-#{secret.public_id}", "Hosts · One value")
+      refute has_element?(lv, "#secret-#{secret.public_id}-add")
+
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/#{secret.public_id}/edit")
+      assert lv |> element("#secret_hosts") |> render() =~ "npm.example.com"
+      assert lv |> element("#secret_paths") |> render() =~ "/npm/*"
+      assert has_element?(lv, "#secret_reads_only[checked]")
+
+      lv
+      |> form("#secret-form", secret: %{"name" => "NPM_TOKEN", "hosts" => ""})
+      |> render_submit()
+
+      assert_patch(lv, list_path(ctx.scope))
+      assert render(lv) =~ "NPM_TOKEN is saved."
+
+      assert {:ok, %Secret{package_source: nil}} =
+               Secrets.get_organisation_secret(ctx.scope, secret.public_id)
+
+      refute has_element?(lv, "#secret-#{secret.public_id}", "Hosts")
+      assert has_element?(lv, "#secret-#{secret.public_id}-add")
+    end
+
+    @tag with_features: Features.all() -- [:factory, :workflow_model, :model_proxies]
+    test "without factory the list marks no hosts and the form has no hosts part", ctx do
+      # A secret given hosts while factory was on: a save without factory gives none.
+      {:ok, secret} =
+        Secrets.create_organisation_secret(ctx.scope, %{
+          "name" => "NPM_TOKEN",
+          "value" => "token-value"
+        })
+
+      Repo.insert!(%Apiary.Secrets.PackageSource{
+        secret_id: secret.id,
+        hosts: ["npm.example.com"],
+        scheme: :bearer
+      })
+
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope))
+      assert has_element?(lv, "#secret-#{secret.public_id}", "One value")
+      refute has_element?(lv, "#secret-#{secret.public_id}", "Hosts")
+      refute has_element?(lv, "#secret-#{secret.public_id}-add")
+      refute has_element?(lv, "#secrets-not-in-runs")
+
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/#{secret.public_id}/edit")
+      refute has_element?(lv, "#secret_hosts")
     end
   end
 
@@ -807,6 +1001,48 @@ defmodule ApiaryProWeb.SettingsLive.SecretsTest do
       row = row(operated.owner.user, operated.owner.scope, secret)
       assert row =~ "by #{letter(operator.user)}"
       refute row =~ "Former member"
+    end
+  end
+
+  describe "a secret's lock" do
+    test "Lock… and Unlock… ask on the row, in the variables' words",
+         %{conn: conn, scope: scope} do
+      secret = create!(scope, "FORGE_TOKEN")
+      {:ok, view, _html} = live(conn, list_path(scope))
+
+      view |> element("#secret-#{secret.public_id}-lock-item") |> render_click()
+      assert_patch(view, list_path(scope) <> "/#{secret.public_id}/lock")
+
+      assert has_element?(
+               view,
+               "#secret-#{secret.public_id}-confirm",
+               "While it is locked, no workspace or repository may override it."
+             )
+
+      view |> element("#secret-#{secret.public_id}-confirm button", "Lock") |> render_click()
+      assert render(view) =~ "FORGE_TOKEN is locked."
+      assert Repo.reload!(secret).locked
+      assert has_element?(view, "#secret-#{secret.public_id}-lock", "Locked")
+
+      view |> element("#secret-#{secret.public_id}-unlock-item") |> render_click()
+      view |> element("#secret-#{secret.public_id}-confirm button", "Unlock") |> render_click()
+      assert render(view) =~ "FORGE_TOKEN is unlocked."
+      refute Repo.reload!(secret).locked
+    end
+
+    test "say, as a variable's do, how many overrides the lock sets aside or puts back",
+         %{conn: conn, scope: scope} do
+      secret = create!(scope, "FORGE_TOKEN")
+
+      {:ok, _variable} =
+        Apiary.Variables.create_variable(scope, :workspace, %{name: "FORGE_TOKEN", value: "x"})
+
+      {:ok, view, _html} = live(conn, list_path(scope) <> "/#{secret.public_id}/lock")
+      assert has_element?(view, "#lock-below", "1 workspace or repository override is set aside")
+
+      {:ok, _secret} = Apiary.Secrets.lock_secret(scope, secret)
+      {:ok, view, _html} = live(conn, list_path(scope) <> "/#{secret.public_id}/unlock")
+      assert has_element?(view, "#unlock-below", "1 value set aside comes back in force.")
     end
   end
 end

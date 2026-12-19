@@ -425,8 +425,14 @@ defmodule ApiaryWeb.WorkItemLive.View do
     Map.merge(run, %{
       path: RunPaths.run_path(ctx, run),
       paused_path: run[:paused] && RunPaths.run_path(ctx, run.paused),
-      # When it starts while it waits on its model keys, the key's name a link to its page.
-      starts_words: PreparationComponents.starts_words(run[:starts], ctx.scope.organisation),
+      # When it starts while it waits on its model keys, the key's name a link to its page;
+      # the line that asks for variables, the target's name a link to its Variables tab.
+      starts_words:
+        PreparationComponents.starts_words(
+          run[:starts],
+          ctx.scope.organisation,
+          ctx.scope.workspace
+        ),
       build: run[:build] && Map.put(run.build, :path, RunPaths.run_path(ctx, run.build)),
       other_stage: other_stage?(run, ctx),
       liveness: liveness_of(run[:heard]),
@@ -546,6 +552,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
       outcome: entry.outcome,
       end_cause: entry.end_cause,
       end_detail: entry.end_detail,
+      targeted: entry[:targeted] != false,
       wrote: entry[:wrote],
       agent_not_started: entry[:agent_not_started] == true
     }

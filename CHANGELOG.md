@@ -12,6 +12,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: secrets -->
+- A target's **Secrets and variables** tab has the Secrets view too: the target's secrets,
+  with New secret and their changes as pages, as on the workspace's page.
+- The workspace's and the organisation's secrets have a lock, as their variables do:
+  **Lock** and **Unlock** in a secret's menu, a Lock column and a Lock filter.
+<!-- /feature -->
+- A run whose agent stopped for missing variables reads which to add, from the verdict's
+  `variables`: "Add SITE_URL to example/site's variables.", the target linked to a new
+  tab of the target's page that adds, changes and deletes the target's variables. The
+  stage goes on by itself once the agent gets each
+  name: the run that continues it waits in the queue with the same line.
 - A long step output on the run page shows its first lines too, with the number of lines
   hidden between. Show all opens the step's whole output as plain text.
 - A run page names the start of the app container between sessions, with the pulls of
@@ -75,7 +86,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   allows that branch and the branches of its change requests alone. A run that a member
   starts from a work item's "..." menu has the trigger `member`, and every run with access
   `write` at a stage has `shared_run`. The run, provisioner and diagnostics contracts are
-  copies of integrations main at `791052db`.
+  copies of integrations main at `cda0373b`.
 
 <!-- feature: workflow_model -->
 - A run can name one change request that no run opened, which a member chose for it. Its
@@ -2691,22 +2702,28 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   handed over for review".
 <!-- /feature -->
 <!-- feature: factory, secrets -->
-- A workspace's secret can be a package source, so that a run's checks can install
-  packages from a private registry. On **Workspace settings › Secrets and variables**,
-  **New secret** and **Edit name and note** have **Package source for checks**, with
-  **Hosts**, **Paths** and **Sign-in**: **Bearer token**, **User name and password** with
-  **User name**, or **Header** with **Header name**. The list marks the secret **Package
-  source**. A package source has one value, so its menu has no **Add value**. Each run of
-  the workspace gives its gateway one credential for each package source, `package-1` to
-  `package-N` in the order of the secrets' names, with `steps: read`. The gateway sets
-  the value on a step's GET and HEAD requests to those hosts and paths, and for the run's
-  sessions. The value reaches the gateway sealed, in the answer to its secrets request,
-  and no step or session holds it. A run keeps the package sources it was claimed with: a
-  later change reaches the next run. A secrets request for a package source is refused
-  `credential_unavailable` when its secret is gone or its value was written after the
-  claim. With a package source in the workspace, a run whose gateway has an access key
-  without stored secrets ends `secrets_not_allowed` at the claim. Use a token that can
-  only read packages, and leave the registry's sign-in and token paths out of **Paths**.
+- A stored secret reaches the runs that resolve its name. A secret with one value and no
+  hosts reaches a walled run's agent and setup containers under its name: the run
+  configuration lists it in `session_secrets`, and its value comes sealed in the answer
+  to the gateway's secrets request. A secret of any level can have hosts: **New secret**
+  and **Edit name and note** have **Hosts**, then **Paths**, **Sign-in** (**Bearer
+  token**, **User name and password** with **User name**, or **Header** with **Header
+  name**) and **Reads only**. The list marks the secret **Hosts**; it has one value, so
+  its menu has no **Add value**. A run gives its gateway one credential per secret with
+  hosts, `secret-1` to `secret-N`, with the secret's name as its placeholder and, for
+  **Reads only**, `steps: read`, which also sets the value on a step's GET and HEAD
+  requests to those hosts and paths. No value is in the run configuration. A run keeps
+  the secrets it was claimed with: a later change reaches the next run. A secrets request
+  is refused `credential_unavailable` when a secret is gone or its value was written
+  after the claim. A run that receives a stored secret, through a gateway whose access
+  key is without stored secrets, ends `secrets_not_allowed` at the claim; a run whose
+  secrets with hosts take it over 16 credentials ends `variables_invalid`, with "The stage
+  did not start: it has too many secrets with hosts." With the feature `factory`, the
+  Secrets pages say "A run receives these secrets when it starts. A change reaches the
+  next run." A run its gateway refuses at the start with `wall_required`, `internal` or
+  `credential_conflict` says so on its stage and on Explore's tab: that it needs a wall,
+  that its machine could not start it, or which two secrets, or which secret and model key
+  or integration, sign in to the same host.
 <!-- /feature -->
 <!-- feature: factory -->
 - A harness may list a module under `exports.modules` as a map of its name and its
@@ -2748,6 +2765,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: secrets -->
+- A stored secret and a variable of the same name are one name across the organisation,
+  the workspace and a target: a lower level's secret or variable overrides a higher
+  one's, whichever kind each is. The organisation and a workspace can lock a secret's
+  name as they lock a variable's, and a save of a secret whose name is locked above is
+  refused. A variable that a secret overrides or sets aside no longer reaches a run. A
+  lock also holds against the `AGENT_` name of the name it locks, set below it. One level
+  cannot set a name as both a secret and a variable, and a name spelled otherwise in the
+  chain is refused whichever kind sets it. A change of an organisation secret lets go the
+  runs that wait for a name it gives back.
+- The agent reads every variable under its name in a walled run too, the organisation's,
+  the workspace's and the target's: each is sent again as `AGENT_<name>`.
+- A run takes at most 63 variables and secrets, from every level together, each counted
+  once, and 64 KiB of names and values. Saves and the claim count secrets too.
+<!-- /feature -->
 - On a run's Steps tab, one menu, All agents, replaces the agent chips: Main session and
   each kind of agent with its count. Choosing one goes to its first step. Each step shows
   its agent in plain words, numbered when several of its kind ran: "Proposal writer 2".
@@ -2841,7 +2873,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   call from qory to Qory Apiary failed." Before, it read "The run stopped: its machine
   lost its connection during the run."
 - A run that qory closes with `outputs_invalid` reads on its work item "Build stopped:
-  the output release-notes is missing or does not meet its output type.", with the
+  the output release-notes does not meet its output type.", with the
   output that failed as qory reports it. Before, the line listed the stage's outputs.
 - The Forager contract is vendored at a later commit. Its `dev.qory.run.exited` has
   `outputs`, the outputs that failed qory's check, with the reason `outputs_invalid`.
@@ -3269,15 +3301,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   answer is the most the run's sessions can take, at most 7 days.
 <!-- /feature -->
 <!-- feature: secrets -->
-- In a walled run, the agent reads only the variables whose names start with `AGENT_`,
-  without the prefix: it reads `AGENT_TEST_USER` as `TEST_USER`. To give the agent a
-  variable it read before, add it again with `AGENT_` in front. The run's setup receives
-  every variable, with `AGENT_` removed from the names. A save refuses `AGENT_` alone,
-  `AGENT_` followed by a digit, and names beginning `AGENT_QORY_`. Both Variables pages
-  say which variables the agent reads. A name that no run receives now says “No run
-  receives it”, in place of “On Forager's deny list”, and a save of a name beginning
-  `QORY_` says “names beginning QORY_ are reserved for Qory”, in place of “… reserved for
-  Forager”.
+- A save of a variable refuses `AGENT_` alone, `AGENT_` followed by a digit, and names
+  beginning `AGENT_QORY_`. A name that no run receives now says “No run receives it”, in
+  place of “On Forager's deny list”, and a save of a name beginning `QORY_` says “names
+  beginning QORY_ are reserved for Qory”, in place of “… reserved for Forager”.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - **Organisation settings › Model providers** is now **Model provider keys**, a list with
@@ -5064,6 +5091,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `secrets` (20261226100100): adds the column `secrets.locked`, false on every row, and
+  the check `secrets_locked_is_not_a_targets`. No row changes. Rolling back drops both.
+- `secrets` (20261226100000): adds the nullable column `secrets.target_id`, a key to
+  `targets` of the secret's workspace, deleted with its target. The unique index
+  `secrets_name_index` is made again over the rows without a target, and
+  `secrets_target_name_index` keeps a name unique within a target. No row changes. A
+  rollback refuses while a target has a secret.
+- `dispatch_runs` (20261224160000): adds the nullable column
+  `dispatch_runs.waits_for_variables`. No row changes. Rolling back drops it.
 - `environments` (20261224150000): drops the column `environments.stale_at`, which only
   Rebuild set. An image a Rebuild marked stale serves runs again; a claim with
   `prebuild_image` builds each image again once anyway (20261224140000). Rolling back
@@ -5303,12 +5339,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with the tier `fast` and every model fallback.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
-- `secret_package_sources` and `run_package_sources` (20261130090000): two new tables,
-  both empty. `secret_package_sources` has one row for each secret marked as a package
-  source, with its hosts, paths and sign-in, and goes with the secret.
-  `run_package_sources` has the package sources a run was claimed with, each with the
+- `secret_package_sources` and `run_secrets` (20261130090000, 20261227100000):
+  `secret_package_sources` has one row for each secret with hosts, with its hosts, its
+  paths, none for every path, how the value is set, and `reads_only`, and goes with the
+  secret. `run_secrets` has the stored secrets a run was claimed with, each with the
   fingerprint of the secret's value and no value, and goes with the run. Rolling back
-  drops both.
+  20261227100000 drops `run_secrets`, makes `run_package_sources` again, empty, removes
+  `reads_only` and deletes the hosts of each secret that has no paths; rolling back
+  20261130090000 then drops `secret_package_sources` and `run_package_sources`.
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - `run_harnesses` (20261127120000): a nullable column `non_judging_workflows`, the names

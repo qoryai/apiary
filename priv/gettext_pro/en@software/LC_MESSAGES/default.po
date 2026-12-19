@@ -108,6 +108,7 @@ msgstr ""
 msgid "%{name} is deleted."
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "%{name} is locked."
@@ -136,6 +137,7 @@ msgstr ""
 msgid "%{name} is suspended: its ownership does not change until it is activated."
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "%{name} is unlocked."
@@ -342,15 +344,15 @@ msgstr ""
 msgid "A purged organisation"
 msgstr ""
 
-#: lib/apiary_pro_web/live/settings_live/secrets.ex
-#, elixir-autogen, elixir-format
-msgid "A run receives only its security policy."
-msgstr ""
-
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "A run receives the variables that its workspace and target inherit from this organisation, as they are when it starts. A later change reaches the next run."
 msgstr "A run receives the variables that its workspace and repository inherit from this organisation, as they are when it starts. A later change reaches the next run."
+
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
+#, elixir-autogen, elixir-format
+msgid "A run receives these secrets when it starts. A change reaches the next run."
+msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
 #, elixir-autogen, elixir-format
@@ -382,10 +384,10 @@ msgstr ""
 msgid "A workspace with an operator cannot be deleted."
 msgstr ""
 
-#: lib/apiary_pro_web/live/settings_live/secrets.ex
+#: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
-msgid "A workspace's secret with the same name is a different secret: neither one replaces the other."
-msgstr ""
+msgid "API_URL"
+msgstr "NPM_REGISTRY"
 
 #: lib/apiary_pro_web/live/user_live/registration.ex
 #, elixir-autogen, elixir-format
@@ -1154,6 +1156,11 @@ msgstr ""
 msgid "Host rules for every workspace, a mode they all keep, and whether workspaces may allow more hosts."
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
+#, elixir-autogen, elixir-format
+msgid "Hosts"
+msgstr ""
+
 #: lib/apiary_pro_web/live/policy_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "In %{workspace}, %{number} target that set observe for itself enforces from now on."
@@ -1279,13 +1286,9 @@ msgid "Let workspaces allow more hosts?"
 msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
-#, elixir-autogen, elixir-format
-msgid "Letters, digits and _, starting with a letter or _."
-msgstr ""
-
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
-msgid "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}."
+msgid "Letters, digits and _, starting with a letter or _."
 msgstr ""
 
 #: lib/apiary_pro_web/live/instance_live/accounts.ex
@@ -1303,11 +1306,13 @@ msgstr ""
 msgid "Loading the workspaces"
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Lock"
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Lock %{name}"
@@ -1318,6 +1323,7 @@ msgstr ""
 msgid "Lock %{name}?"
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Locked"
@@ -1338,6 +1344,7 @@ msgstr "Locked: no workspace or repository may override it"
 msgid "Locking"
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Lock…"
@@ -1608,6 +1615,7 @@ msgstr ""
 msgid "Not in force"
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Not locked"
@@ -2318,11 +2326,6 @@ msgstr ""
 msgid "The admin you choose is offered the ownership of %{name}, and becomes its owner only when they accept it. The offer replaces any pending one."
 msgstr ""
 
-#: lib/apiary_pro_web/live/settings_live/variables.ex
-#, elixir-autogen, elixir-format
-msgid "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}."
-msgstr ""
-
 #: lib/apiary_pro_web/live/policy_live/organisation.ex
 #, elixir-autogen, elixir-format
 msgid "The hosts the runs of every workspace of %{name} may reach, and those they may not."
@@ -2500,6 +2503,7 @@ msgstr ""
 msgid "Unlock"
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Unlock %{name}"
@@ -2520,6 +2524,7 @@ msgstr ""
 msgid "Unlocking"
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
 #: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Unlock…"
@@ -2873,6 +2878,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Your organisation"
 msgstr ""
+
+#: lib/apiary_pro_web/live/settings_live/variables.ex
+#, elixir-autogen, elixir-format
+msgid "https://api.example.com"
+msgstr "https://registry.example.com"
 
 #: lib/apiary_pro_web/live/policy_live/organisation.ex
 #, elixir-autogen, elixir-format

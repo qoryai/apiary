@@ -26,14 +26,16 @@ and variables, on the **Variables** tab.
 organisation, as they are when it starts.** Qory Apiary keeps the variables, checks them
 and resolves them at every level, for each workspace and repository, and puts the result
 in the run's configuration when the run starts. A later change reaches the next run, and a
-run already started keeps what it received. A prebuild receives none of them. A run takes at most 126 variables from all
-levels together, and 64 KiB of names and values. A run over either limit does not start,
+run already started keeps what it received. A prebuild receives none of them. A run takes at most 63 variables and
+secrets from all levels together, each counted once, and 64 KiB of names and values. A run over either limit does not start,
 and its work item shows why. A run never receives a variable named PATH, a name ending in
 _PROXY, or another name on the deny list.
 
-**In a walled run, the agent reads only the variables whose names start with `AGENT_`,
-without the prefix.** For example, the agent reads `AGENT_TEST_USER` as `TEST_USER`. A
-run without a wall receives none of these variables, unless its machine accepts them;
+**In a walled run, the agent reads every variable under its name.** Qory Apiary sends
+each variable a second time with `AGENT_` before its name, and the agent reads the
+names that start with `AGENT_`, without the prefix: it reads `AGENT_TEST_USER` as
+`TEST_USER`. Where a level sets `AGENT_TEST_USER` itself, the agent reads that value of
+`TEST_USER`, unless a lower level sets `TEST_USER`, or a level above locks `TEST_USER`. A run without a wall receives none of these variables, unless its machine accepts them;
 then it receives every variable under the name as typed. The setup container receives
 every variable, with `AGENT_` removed from the names that start with it. If a variable
 without the prefix has the same name, such as `TEST_USER` beside `AGENT_TEST_USER`, the
@@ -47,8 +49,8 @@ and no run receives it.
 
 ## Three levels
 
-A workspace's variables reach each of its repositories, and a repository may hold an
-override, which no page sets.
+A workspace's variables reach each of its repositories. On a target's **Secrets and
+variables** tab, you override them for that repository, or add new names.
 The organisation's sit above both: they reach every workspace of the organisation, and
 each of their repositories.
 
@@ -80,7 +82,7 @@ sentences:
   `agent_x` is an ordinary name, and `AGENT_AGENT_X` reaches the agent as `AGENT_X`.
 - A value is one line of text, at most 4096 bytes; it may be empty.
 - A write at any level that would raise one workspace's or one repository's variables
-  above 126, or above 64 KiB of names and values, counting every level that reaches it,
+  above 63 variables and secrets, or above 64 KiB of names and values, counting every level that reaches it,
   is refused. A change
   of the organisation's that would take
   the organisation's variables alone, a workspace or a repository over either limit is

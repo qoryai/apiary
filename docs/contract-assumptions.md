@@ -471,15 +471,17 @@ The claim registers the run, in the claim's transaction, with the run of the que
 its dispatch held, through the gateway the pool's choice resolves to: the run's `run_id`
 is the one the run of the queue was given, and so is its instance id; its labels and its
 run variables come from the work item's target, with the variables its workspace and
-target resolve to when the claim registers it (`Apiary.Variables.for_run/2`), a run that
-builds its environment image included, each under the name as typed: in a walled run, Forager
-gives the agent only the names that begin with `AGENT_`, with the prefix removed once
-(`AGENT_TEST_USER` reaches the agent as `TEST_USER`), and gives the setup container every
-variable, with `AGENT_` removed and a variable without the prefix of the same name winning;
-a setup inside the agent's container receives only the agent's variables, and
-`QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach both, unprefixed (the description of
-`variables` in the contract's `run-configuration.schema.json`, at Forager's commit
-`42f0a413`); and what it is about from the step and the work item, never from the
+target resolve to when the claim registers it (`Apiary.Variables.for_run_with_secrets/2`), a run that
+builds its environment image included. Every variable reaches a walled run's agent under
+its name, whichever level set it: the claim sends each under the name as typed and again
+under its `AGENT_` name (`Apiary.Variables.Agent`), and in a walled run Forager gives the
+agent the names that begin with `AGENT_`, with the prefix removed once (`AGENT_TEST_USER`
+reaches the agent as `TEST_USER`). Forager gives the setup container every variable, with
+`AGENT_` removed and a variable without the prefix of the same name winning; a setup
+inside the agent's container receives only the agent's variables, and `QORY_RUN_SYSTEM`
+and `QORY_RUN_REPOSITORIES` reach both, unprefixed (the description of `variables` in the
+contract's `run-configuration.schema.json`, at Forager's commit `42f0a413`). The run
+takes what it is about from the step and the work item, never from the
 request. The claim encodes the run's documents once (the run contract's
 `documents.schema.json`) and keeps the bytes on the registered run (`runs.run_documents`);
 every redemption of the run code answers them as they are. The 201 of that redemption takes at
@@ -502,7 +504,7 @@ written. Both callers of the claim, qory and hive, send it again after a signed 
 `unavailable`. When what the run is made from can no longer be formed, Qory Apiary ends the
 run of the queue and its dispatch in the claim's transaction and claims the next run
 that waits: run variables that break their rules for the target, or more variables of
-its workspace and target than a run takes, 126 names or 64 KiB (`variables_invalid`), a
+its workspace and target than a run takes, 63 variables and secrets or 64 KiB (`variables_invalid`), a
 work item whose ticket is no longer kept (`ticket_gone`), or an input that breaks the
 explore contract's rules for it, or a run of a stage after Explore whose work item has
 no target in a domain that requires one (`inputs_invalid`). A run of Explore needs no
@@ -915,6 +917,18 @@ next tick. A work item's Explore reads a
 run ended `run_refused` as a run with no result and the outcome `error`, as it reads the
 end causes of a claim that cannot form a run (`Apiary.WorkItems.Explore`).
 
+The stage's lines and Explore's tab read three codes further (`Apiary.Runs.StartRefusal`):
+`wall_required`, by where the run's pool is; `internal`; and `credential_conflict`, whose
+`names` are the credentials of the run configuration that claim one host together. Each
+name is read back from the rows the claim wrote for the refused run: `secret-N` as its
+secret's name (`run_secrets`), a model key's credential as the Model keys page names the
+key (`run_model_keys`), and a work, push or harness entry as the title of its integration
+(`run_credentials`). Two names of which one is a secret are named in the line; any other
+conflict reads as a code Qory Apiary does not know, the conflict of one credential's two
+apply items too, whose `names` hold that credential alone. The gateway writes the three
+in its own `run.refused` for a run the server registered, with no `status`
+(`events/run.refused.schema.json`, at the commit in `.forager-contract-ref`).
+
 The release gives a run back (`release.schema.json`), with the starter's `reason`, in one
 transaction (`Apiary.Dispatches.Release`). A release is accepted only before the
 handover: before `dispatched` and while the run code is unredeemed. The refusals come in
@@ -1248,40 +1262,57 @@ the request, and one failure fails the whole request. A run claimed before runs 
 keys in `run_model_keys` has no key rows: its run configuration no longer has its model
 keys, and its gateway's secrets request is refused `410` `run_configuration_superseded`.
 
-**Package sources.** With the features `factory` and `secrets`, a workspace's secret with
-one value and no value id can be marked as a package source
-(`Apiary.Secrets.PackageSource`): 1 to 16 exact hosts, 1 to 32 paths on them, and how the
-value is set, `bearer`, `basic` with a `username`, or `header` with a `header`. The claim
-of a run stores one row in `run_package_sources` for each marked secret of the run's
-workspace, in the order of the secrets' names, compared in lower case: the entry's name,
-`package-1` to `package-N`, the secret, the apply item, and the fingerprint of the value,
-the SHA-256 of the value's nonce and ciphertext. No row has a value. A mark, a change of
-the hosts, paths or sign-in, or an unmark after the claim changes no run that is already
-claimed. The run configuration lists each row after the push entry in `credentials`, as a
-host credential with `steps` `read`, no `purpose`, and one `apply` item with `paths`:
+**Stored secrets.** With the features `factory` and `secrets`, a run receives each stored
+secret in force for its target (`Apiary.Variables.for_run_with_secrets/2`): the winning
+entry of its name among the organisation's, where the edition seals them, the
+workspace's and the target's, with one value. A model provider's keys and a secret with
+several values are not sent; nor is a name that is also a variable the run receives. A
+secret may have hosts (`Apiary.Secrets.PackageSource`): 1 to 16 exact hosts, none or 1 to
+32 paths on them, how the value is set, `bearer`, `basic` with a `username`, or `header`
+with a `header`, and `reads_only`, which needs paths. The claim of a run stores one row in
+`run_secrets` for each secret it receives, those with hosts first, each in the order of
+the names, compared in lower case: the secret, the target it was read for, and the
+fingerprint of the value, the SHA-256 of the value's nonce and ciphertext. No row has a
+value. A change of a secret or of its hosts after the claim changes no run that is
+already claimed.
+
+A secret with hosts is a host credential of `credentials`, after the harness entries, named
+`secret-1` to `secret-N`, with no `purpose`, one `apply` item, the secret's name as its one
+placeholder, and `steps` `read` for `reads_only`:
 
 ```json
-{"name":"package-1","steps":"read","apply":[{"hosts":["npm.example.com"],"scheme":"bearer","paths":["/npm/*"]}]}
+{"name":"secret-1","apply":[{"hosts":["npm.example.com"],"scheme":"bearer","paths":["/npm/*"]}],"placeholders":["NPM_TOKEN"],"steps":"read"}
 ```
 
-The gateway sets the value for the run's sessions as it sets a work credential's, and on
-a GET or HEAD from a step's container to those hosts and paths. No session and no step
-holds the value. The entries count among the 16 that `credentials` takes, and a run with
-more composes no document. Their hosts go into `egress.allow_first`, and into
-`egress.allow` only when `egress.mode` is `enforce`, as the work entry's hosts do. A
-claim ends the run `secrets_not_allowed` when its workspace has a package source and one
-of the gateway's keys that the run key lists was made without stored secrets, as for a
-run with a work entry.
+The gateway sets the value for the run's sessions as it sets a work credential's and, with
+`steps`, on a GET or HEAD from a step's container to those hosts and paths. Its hosts go
+into `egress.allow_first`, and into `egress.allow` only when `egress.mode` is `enforce`,
+as the work entry's hosts do. A name Forager refuses as a placeholder (the deny list's
+names and patterns, and its model keys) is not sent.
 
-A secrets request that names `package-N` is answered the value of that row's secret,
-sealed with the other values, with no `apply` and no `expires_at`. It is refused `409`
+A secret without hosts is a name of `session_secrets`, after
+`default_model_provider_credential_name`. A walled run gives its value to the agent's and
+the setup containers under that name. A name on the deny list, its forge tokens and model
+keys included, is not sent. An unwalled run with session secrets is refused by Forager,
+`wall_required`.
+
+The claim ends the run `variables_invalid` when its secrets with hosts are more than the
+credentials left of the 16 `credentials` takes, `hosts_<count>_<room>`. It ends the run
+`secrets_not_allowed` when one of the gateway's keys that the run key lists was made
+without stored secrets, as for a run with a work entry.
+
+A secrets request that names `secret-N` in `credentials`, or a name in `session_secrets`,
+is answered the value of that row's secret, read in the chain of the run's workspace and
+the row's target, sealed with the other values: a credential's with no `apply` and no
+`expires_at`, a session secret's in `session_values`. It is refused `409`
+`credentials_differ` for session secrets that are not the run's in its order, `409`
 `secrets_not_allowed` for a key not allowed stored secrets, and `409`
-`credential_unavailable` when the secret is gone, is not a secret of the run's workspace,
-has a value that fails its integrity check, or has a value written after the claim: the
-request compares the fingerprint of the value it reads with the one the claim stored. It
-is refused `credential_unavailable` too for a gateway that may not receive the run's work
-credential (`Apiary.Runs.WorkCredential.sealable_to?/2`). The seal of a package source
-writes no Activity entry.
+`credential_unavailable` when the secret is gone, is outside that chain, has a value that
+fails its integrity check, or has a value written after the claim: the request compares
+the fingerprint of the value it reads with the one the claim stored. It is refused
+`credential_unavailable` too for a gateway that may not receive the run's work credential
+(`Apiary.Runs.WorkCredential.sealable_to?/2`). The seal of a stored secret writes no
+Activity entry.
 
 **A run that continues a paused run.** The end of a run of a workspace's queue whose exit
 paused it (How a run ends) queues, in the same transaction, the run that continues it
@@ -1323,6 +1354,20 @@ is not bare, as Forager pauses only the last session; a paused run with no such 
 none, and its continuation starts a new session too. A new session continues from the
 commits the paused run pushed (`Apiary.Runs.PushedCommit.for_run/2`). A continuation
 registered before `runs` was stored has a `resume` without `runs`.
+
+**A run that continues a run that asked for variables.** The end of a run whose agent
+ended it with the verdict `escalate`, with a `run_again` point whose `variables` names
+variables the agent does not receive (`Apiary.Stages.variables_asked/1`),
+queues, in the same transaction, the run that continues it, as for a paused run
+(`Apiary.Dispatches.requeue_for_variables/2`), with the workflow model and the `secrets`
+feature on. It keeps those names (`dispatch_runs.waits_for_variables`), and a claim
+takes it only once a write of the variables gives the agent each of them: a value of the
+name or of its `AGENT_` name, at any level
+(`Apiary.Variables.not_for_agent/3`, `Apiary.Dispatches.release_variables/1`). While it
+waits, it goes before no other run on a place and counts in no run's place in the queue.
+It has no `resume`, as the run it continues did not pause: its session starts new, at the
+same stage, with the work item's artifacts and the commits that run pushed. A run whose
+agent receives every name already queues no continuation, and its stage escalates.
 
 **Through a gateway.** A registration whose node's choice resolves to a gateway is
 answered with no run configuration: a signed `200`, `application/json`,

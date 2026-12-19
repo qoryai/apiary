@@ -275,7 +275,10 @@ defmodule Apiary.Dispatches.WireTest do
   # At 791052d (#141), for the run contract only:
   # - qory's output check may stop a run after the push: outputs_invalid no longer says
   #   the run stopped before the push.
-  @integrations_ref "791052db002ad8e15cb8fc2fd56373fc8cf84175"
+  # At cda0373b (#142), for the run contract only:
+  # - outcome's `outputs` lists only the outputs that do not meet their type, without
+  #   "is missing or".
+  @integrations_ref "cda0373bb92735ffc1008a8ed067cfa72688fc74"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},

@@ -14,7 +14,8 @@ defmodule Apiary.Variables.Agent do
   `.forager-contract-ref`.
 
   Qory Apiary sends every variable under the name as typed, in the run configuration's
-  `variables`; Forager splits them and removes the prefix on the machine. Qory Apiary
+  `variables`, and each variable under its `AGENT_` name too (`copy/1`), so the agent
+  reads every variable under its name, whichever level set it; Forager splits them and removes the prefix on the machine. Qory Apiary
   checks the name on save (`refusal/1`), at every level, and leaves out of a run a name
   whose name without the prefix is on Forager's deny list (`left_out?/1`).
 
@@ -46,6 +47,16 @@ defmodule Apiary.Variables.Agent do
   end
 
   def name(name) when is_binary(name), do: nil
+
+  @doc """
+  copy/1 is the name a variable `name` is sent under again for the agent:
+  `name` with `AGENT_` before it, so that a walled run gives the agent `name` too
+  (`Apiary.Variables.for_run/2`). nil for a name that has the prefix, which the agent
+  reads already.
+  """
+  @spec copy(String.t()) :: String.t() | nil
+  def copy(@prefix <> _rest), do: nil
+  def copy(name) when is_binary(name), do: @prefix <> name
 
   @doc """
   refusal/1 is why a save of `name` is refused for its prefix, or nil: `:no_name` for

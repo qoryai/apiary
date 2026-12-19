@@ -311,7 +311,7 @@ defmodule Apiary.Kinds.ServicesTest do
                     events/session.transcript.schema.json
                     events/run.target_write.schema.json events/runtime.result.schema.json
                     events/run.policy_applied.schema.json
-                    events/run.egress_ended.schema.json)
+                    events/run.egress_ended.schema.json events/run.refused.schema.json)
                  |> Enum.map(&("priv/contract/" <> &1))
                  |> Enum.concat(
                    for file <-
@@ -414,7 +414,14 @@ defmodule Apiary.Kinds.ServicesTest do
                                   invalid/event-egress-ended-negative-bytes.json
                                   invalid/event-egress-ended-unknown-state.json
                                   invalid/event-egress-ended-without-request-id.json
-                                  invalid/event-egress-ended-without-sent-bytes.json),
+                                  invalid/event-egress-ended-without-sent-bytes.json
+                                  run-configuration/session-secrets.json
+                                  invalid/run-configuration-session-secrets-name.json
+                                  secrets-request/start-session-secrets.json
+                                  sealed/invalid/session-value-not-requested.json
+                                  sealed/plaintext-session-not-requested.json
+                                  batch/refused-internal.json batch/refused-wall-required.json
+                                  link/link-refusal-credential-conflict.json),
                        do: "test/fixtures/forager-contract/" <> file
                  )
                )

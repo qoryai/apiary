@@ -37,8 +37,8 @@ defmodule Apiary.VariablesCheckAboveTest do
   defp above(name, value, opts \\ []),
     do: %Variable{name: name, value: value, locked: Keyword.get(opts, :locked, false)}
 
-  # 15 names of 4 bytes with 4096 bytes each: 61500 bytes.
-  defp large, do: for(i <- 10..24, do: above("A_#{i}", String.duplicate("a", 4096)))
+  # 15 names of 10 bytes with 4090 bytes each: 61500 bytes. An AGENT_ name has no copy.
+  defp large, do: for(i <- 10..24, do: above("AGENT_A_#{i}", String.duplicate("a", 4090)))
 
   test "for no workspace it is :ok, whatever the level holds" do
     assert Variables.check_above([], []) == :ok
@@ -86,21 +86,22 @@ defmodule Apiary.VariablesCheckAboveTest do
        %{scope: scope, other: other, site: site} do
     first = scope.workspace
     second = other.workspace
+    # Each name counts once, whatever its copy.
     for i <- 1..5, do: set!(scope, :workspace, "W#{i}", "")
     for i <- 1..5, do: set!(other, :workspace, "W#{i}", "")
     for i <- 1..3, do: set!(scope, site, "T#{i}", "")
-    set = for i <- 1..118, do: above("O#{i}", "")
+    set = for i <- 1..55, do: above("O#{i}", "")
 
-    # 123 names for each workspace, 126 for the repository: the limit.
+    # 60 names for each workspace, 63 for the repository: the limit.
     assert Variables.check_above([second, first], set) == :ok
 
     # One more takes the repository over, and neither workspace.
-    one_more = set ++ [above("O119", "")]
+    one_more = set ++ [above("O56", "")]
     assert {:error, {:too_many_names, ^first}} = Variables.check_above([second, first], one_more)
     assert Variables.check_above([second], one_more) == :ok
 
     # Four more take a workspace itself over.
-    more = set ++ for i <- 119..122, do: above("O#{i}", "")
+    more = set ++ for i <- 56..59, do: above("O#{i}", "")
     assert {:error, {:too_many_names, ^second}} = Variables.check_above([second, first], more)
   end
 
@@ -108,19 +109,20 @@ defmodule Apiary.VariablesCheckAboveTest do
        %{scope: scope, other: other, site: site} do
     first = scope.workspace
     second = other.workspace
-    # 61500 + 4001 = 65501 for each workspace; 65536 with the repository's own 35, the limit.
-    set!(scope, :workspace, "W", String.duplicate("w", 4000))
-    set!(other, :workspace, "W", String.duplicate("w", 4000))
-    set!(scope, site, "S", String.duplicate("s", 34))
+    # 61500 + 4000 = 65500 for each workspace; 65536 with the repository's own 36, S and
+    # AGENT_S: the limit.
+    set!(scope, :workspace, "AGENT_W", String.duplicate("w", 3993))
+    set!(other, :workspace, "AGENT_W", String.duplicate("w", 3993))
+    set!(scope, site, "S", String.duplicate("s", 14))
     assert Variables.check_above([second, first], large()) == :ok
 
-    # A byte more takes the repository over, and neither workspace.
-    one_more = large() ++ [above("X", "")]
+    # 7 bytes more take the repository over, and neither workspace.
+    one_more = large() ++ [above("AGENT_X", "")]
     assert {:error, {:too_large, ^first}} = Variables.check_above([second, first], one_more)
     assert Variables.check_above([second], one_more) == :ok
 
-    # 36 more take a workspace itself over.
-    more = large() ++ [above("X", String.duplicate("x", 35))]
+    # 37 more take a workspace itself over.
+    more = large() ++ [above("AGENT_X", String.duplicate("x", 30))]
     assert {:error, {:too_large, ^second}} = Variables.check_above([second, first], more)
   end
 
@@ -130,11 +132,12 @@ defmodule Apiary.VariablesCheckAboveTest do
     set!(scope, :workspace, "BIG", String.duplicate("w", 4096))
     set!(scope, site, "BIG", String.duplicate("s", 4096))
 
-    # Unlocked, the workspace's value replaces the level's: 61500 + 3 + 4096 = 65599.
+    # Unlocked, the workspace's value replaces the level's: 61500 + 4099 + 4105 for BIG
+    # and AGENT_BIG.
     assert {:error, {:too_large, ^workspace}} =
              Variables.check_above([workspace], large() ++ [above("BIG", "x")])
 
-    # Locked, the workspace's and the repository's are set aside: 61504. Not an error.
+    # Locked, the workspace's and the repository's are set aside: 61514. Not an error.
     assert Variables.check_above([workspace], large() ++ [above("BIG", "x", locked: true)]) ==
              :ok
   end

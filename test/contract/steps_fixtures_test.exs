@@ -42,7 +42,7 @@ defmodule Apiary.Contract.StepsFixturesTest do
 
   # Forager refuses these two past the schema, which takes them: a harness credential and
   # a push credential with `steps`. Qory Apiary sends `steps` on no entry with a `purpose`
-  # (`Apiary.Runs.RunPackageSources`).
+  # (`Apiary.Runs.RunSecrets`).
   test "the fixtures of steps on a harness or a push credential are vendored" do
     for file <- ~w(run-configuration-beyond-schema-credentials-harness-steps.json
                    run-configuration-beyond-schema-credentials-push-steps.json) do
@@ -64,7 +64,7 @@ defmodule Apiary.Contract.StepsFixturesTest do
     end
 
     credential = %{
-      "name" => "package-1",
+      "name" => "secret-1",
       "hosts" => ["npm.example.com"],
       "scheme" => "bearer",
       "paths" => ["/npm/*"]

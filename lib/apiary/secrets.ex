@@ -1,9 +1,11 @@
 defmodule Apiary.Secrets do
   @moduledoc """
-  Stored secrets, of a workspace or of an organisation: values kept by name, encrypted at
-  rest, and never shown again once saved. A run's sessions and steps receive none of them:
-  a model provider's keys and a workspace's package sources go to the run's gateway alone,
-  sealed, which sets them on requests. A run's variables are `Apiary.Variables`.
+  Stored secrets, of an organisation, a workspace or a target: values kept by name,
+  encrypted at rest, and never shown again once saved. A run receives the secrets in force
+  for its target (`run_secrets`): a secret with hosts goes to the run's gateway,
+  sealed, which sets it on requests to those hosts, and a secret without hosts goes to the
+  run's sessions, sealed, under its name. A model provider's keys go to the gateway alone.
+  A run's variables are `Apiary.Variables`.
 
   A secret (`Apiary.Secrets.Secret`) has a name, unique in the workspace whatever its
   case, a public id (`sec_…`), a note on what it is used for, and either one value or
@@ -14,7 +16,7 @@ defmodule Apiary.Secrets do
   ## Write-only
 
   No function of this module returns a value, but `reveal_for_sealing/3`,
-  `reveal_package_source/2` and the reveals
+  `reveal_run_secret/2` and the reveals
   of a model provider's key, by its value id or its row id, which the secrets endpoint calls
   to seal a value to the gateway (a model key through `Apiary.ModelKeys.reveal_for_sealing/4`),
   and only that. A listing loads the
@@ -45,8 +47,8 @@ defmodule Apiary.Secrets do
   entry in the audit trail, in its transaction, the secret its subject, with
   `details.change` saying what: `created`, `updated`, `value_set`, `value_added`,
   `value_renamed`, `value_deleted` or `deleted`, and the names and value ids it touched.
-  A change of a secret's package source is an `updated` entry, with the package source as
-  it was and as it is, never a value.
+  A change of a secret's hosts is an `updated` entry, with the hosts as they were and as
+  they are, never a value.
 
   A write locks the scope's organisation `FOR SHARE`, then the workspace, then reads the
   membership again (`Apiary.Access.reload/2`), the security policy's lock order
@@ -56,17 +58,26 @@ defmodule Apiary.Secrets do
   A secret in use is not deleted, nor a value in use deleted or given another value id:
   `Apiary.Secrets.Usage` answers.
 
-  ## Package sources
+  ## Hosts
 
-  With the features `factory` and `secrets`, a workspace's secret with one value and no
-  value id may be marked as a package source (`Apiary.Secrets.PackageSource`): its hosts,
-  its paths and how the value is set. `create_secret/2` and `update_secret/3` take a
+  With the features `factory` and `secrets`, a secret of any level with one value and no
+  value id may have hosts (`Apiary.Secrets.PackageSource`): its hosts, its paths and how
+  the value is set, and whether the value is also set on the reads of a run's steps.
+  `create_secret/3`, `create_organisation_secret/2` and `update_secret/3` take a
   `package_source` with the rest, and `mark_package_source/3` and
-  `unmark_package_source/2` change it alone. Each run of the workspace then gives its
-  gateway one credential per marked secret, which the gateway also sets on the GET and
-  HEAD requests of the run's steps to those hosts and paths. A marked secret takes no
-  second value and no value id (`:package_source`). An organisation's secret and a model
-  provider's keys are never marked.
+  `unmark_package_source/2` change it alone. A run that receives the secret gives its
+  gateway one credential for it (`run_secrets`). A secret with hosts takes no
+  second value and no value id (`:package_source`). A model provider's keys never have
+  hosts.
+
+  ## A target's secrets
+
+  A workspace's secret may belong to one of its targets: its `target_id` is set.
+  `list_secrets/2`, `get_secret/3` and `create_secret/3` take the target as their holder;
+  the changes of a secret, from `update_secret/3` to `delete_secret/2`, take it as they
+  take a workspace's. A target's secret's name is unique among the target's secrets
+  whatever its case, and may be a name of the workspace's. Its values are encrypted as a
+  workspace's are, under the workspace's data key, with the same associated data.
 
   ## An organisation's secrets
 
@@ -76,7 +87,18 @@ defmodule Apiary.Secrets do
   `update_secret/3` to `delete_secret/2`, take either, and change a secret only at the
   level it is at, read again there. An organisation's secret's name is unique among the
   organisation's secrets whatever its case, and a workspace's secret may have the same
-  name: nothing finds a secret by its name across the two.
+  name.
+
+  ## One name across the levels
+
+  A secret's name and a variable's are one name (`Apiary.Variables.Resolution`,
+  `chain_names/2`): a lower level's secret or variable overrides a higher level's of the
+  same name, whichever kind each is, and a level above may lock the name. An
+  organisation's or a workspace's secret is locked as a variable is (`lock_secret/2`,
+  `unlock_secret/2`); a target's is not. A save of a workspace's or a target's secret
+  whose name a level above locks, as a secret or as a variable, is refused on `name`, as
+  a variable's is (`Apiary.Variables.locked_above?/3`). A model provider's keys are no
+  name of the chain.
 
   Who may read, change or link them the edition answers
   (`c:Apiary.Edition.organisation_secrets/2`), asked once the membership is read again,
@@ -122,9 +144,11 @@ defmodule Apiary.Secrets do
   alias Apiary.Accounts.Scope
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Connections.Connection
+  alias Apiary.Runs.Target
   alias Apiary.ModelKeys.{Group, Login}
   alias Apiary.Secrets.{Cipher, DataKey, OrganisationDataKey, PackageSource, Secret, Usage}
   alias Apiary.Secrets.Value
+  alias Apiary.Variables.Denied
 
   @max_values 32
 
@@ -132,7 +156,7 @@ defmodule Apiary.Secrets do
   Why a change is refused: the reasons of `Apiary.Access`, a changeset with what is wrong
   with the input, the uses of a secret or a value in use, the last value of a secret,
   which goes only with the secret, a secret that already has `max_values/0` values, a
-  second value or a value id for a secret marked as a package source, or a data key the
+  second value or a value id for a secret with hosts, or a data key the
   instance cannot unwrap, because `APIARY_ENCRYPTION_SECRET` is not the one it was
   wrapped under.
   """
@@ -152,18 +176,21 @@ defmodule Apiary.Secrets do
   ## Reading
 
   @doc """
-  list_secrets/1 is the scope's workspace's secrets, but the keys of its model providers,
-  by name whatever its case, each with its values, their value ids and when they were set,
-  never their ciphertext, and with its package source, nil for none: `{:ok, secrets}`, for
-  a reader who may `secret.read`; else `{:error, reason}`, `:not_found` where the
-  `secrets` feature is off.
+  list_secrets/2 is the secrets `holder` has: the scope's workspace's (`:workspace`), but
+  the keys of its model providers, or a target's of the workspace, by name whatever its
+  case, each with its values, their value ids and when they were set, never their
+  ciphertext, and with its hosts, nil for none: `{:ok, secrets}`, for a reader
+  who may `secret.read`; else `{:error, reason}`, `:not_found` where the `secrets` feature
+  is off or for a target the workspace does not have.
   """
-  @spec list_secrets(Scope.t()) :: {:ok, [Secret.t()]} | {:error, Access.reason()}
-  def list_secrets(%Scope{} = scope) do
-    with :ok <- may_read(scope) do
+  @spec list_secrets(Scope.t(), :workspace | Target.t()) ::
+          {:ok, [Secret.t()]} | {:error, Access.reason()}
+  def list_secrets(%Scope{} = scope, holder \\ :workspace) do
+    with :ok <- may_read(scope),
+         {:ok, target} <- target(scope, holder) do
       {:ok,
        Repo.all(
-         from s in shown_secrets(scope),
+         from s in shown_secrets(scope, target),
            order_by: [asc: fragment("lower(?)", s.name), asc: s.id],
            preload: [:package_source, values: ^values_query()]
        )}
@@ -171,18 +198,21 @@ defmodule Apiary.Secrets do
   end
 
   @doc """
-  get_secret/2 is the scope's workspace's secret with the public id `public_id`, with its
-  values as `list_secrets/1` loads them: `{:ok, secret}`, for a reader who may
-  `secret.read`; else `{:error, reason}`, `:not_found` for a secret the workspace does
-  not have, or the keys of a model provider.
+  get_secret/3 is the secret with the public id `public_id` that `holder` has, the scope's
+  workspace (`:workspace`) or one of its targets, with its values as `list_secrets/2`
+  loads them: `{:ok, secret}`, for a reader who may `secret.read`; else
+  `{:error, reason}`, `:not_found` for a secret the holder does not have, or the keys of
+  a model provider.
   """
-  @spec get_secret(Scope.t(), term) :: {:ok, Secret.t()} | {:error, Access.reason()}
-  def get_secret(%Scope{} = scope, public_id) do
+  @spec get_secret(Scope.t(), term, :workspace | Target.t()) ::
+          {:ok, Secret.t()} | {:error, Access.reason()}
+  def get_secret(%Scope{} = scope, public_id, holder \\ :workspace) do
     with :ok <- may_read(scope),
+         {:ok, target} <- target(scope, holder),
          true <- PublicId.valid?("sec", public_id),
          %Secret{} = secret <-
            Repo.one(
-             from s in shown_secrets(scope),
+             from s in shown_secrets(scope, target),
                where: s.public_id == ^public_id,
                preload: [:package_source, values: ^values_query()]
            ) do
@@ -196,7 +226,7 @@ defmodule Apiary.Secrets do
   @doc """
   list_organisation_secrets/1 is the scope's organisation's secrets, those without a
   workspace, but the keys of its model providers, by name whatever its case, each with its values, their value ids and when
-  they were set, never their ciphertext, as `list_secrets/1` loads them: `{:ok, secrets}`,
+  they were set, never their ciphertext, as `list_secrets/2` loads them: `{:ok, secrets}`,
   where the edition lets the scope's person read them
   (`c:Apiary.Edition.organisation_secrets/2`, `:read`); else its `{:error, reason}`.
   """
@@ -208,14 +238,14 @@ defmodule Apiary.Secrets do
        Repo.all(
          from s in shown_organisation_secrets(scope),
            order_by: [asc: fragment("lower(?)", s.name), asc: s.id],
-           preload: [values: ^values_query()]
+           preload: [:package_source, values: ^values_query()]
        )}
     end
   end
 
   @doc """
   get_organisation_secret/2 is the scope's organisation's secret, one without a
-  workspace, with the public id `public_id`, with its values as `list_secrets/1` loads
+  workspace, with the public id `public_id`, with its values as `list_secrets/2` loads
   them: `{:ok, secret}`, where the edition lets the scope's person read them; else
   `{:error, reason}`, the edition's, or `:not_found` for a secret the organisation does
   not have at its level, or the keys of a model provider.
@@ -229,7 +259,7 @@ defmodule Apiary.Secrets do
            Repo.one(
              from s in shown_organisation_secrets(scope),
                where: s.public_id == ^public_id,
-               preload: [values: ^values_query()]
+               preload: [:package_source, values: ^values_query()]
            ) do
       {:ok, secret}
     else
@@ -239,7 +269,7 @@ defmodule Apiary.Secrets do
   end
 
   @doc """
-  list_uses/2 is what uses each of `secrets`, as `list_secrets/1` or
+  list_uses/2 is what uses each of `secrets`, as `list_secrets/2` or
   `list_organisation_secrets/1` gave them (`Apiary.Secrets.Usage`), by the secret's row
   id: `{:ok, uses}`, for a reader who may read every level among them, `secret.read` for
   the scope's workspace's, and the edition's answer for the organisation's; else
@@ -327,9 +357,13 @@ defmodule Apiary.Secrets do
   defp shown_organisation_secrets(%Scope{} = scope),
     do: scope |> organisation_secrets() |> without_provider_keys(scope)
 
-  # The scope's workspace's secrets, but the keys of its model providers.
-  defp shown_secrets(%Scope{} = scope),
-    do: scope |> secrets() |> without_provider_keys(scope)
+  # The secrets of the scope's workspace (nil) or of one of its targets, but the keys of
+  # its model providers.
+  defp shown_secrets(%Scope{} = scope, target),
+    do: scope |> secrets() |> at_target(target) |> without_provider_keys(scope)
+
+  defp at_target(query, nil), do: where(query, [s], is_nil(s.target_id))
+  defp at_target(query, %Target{id: id}), do: where(query, [s], s.target_id == ^id)
 
   defp without_provider_keys(query, %Scope{organisation: %Organisation{id: organisation_id}}) do
     from s in query,
@@ -343,7 +377,7 @@ defmodule Apiary.Secrets do
 
   @typedoc """
   A model provider's keys as `list_provider_keys/2` lists them: the secret, with its
-  values as `list_secrets/1` loads them, never their ciphertext; the provider that links
+  values as `list_secrets/2` loads them, never their ciphertext; the provider that links
   it; and the value ids of its values, in their order.
   """
   @type provider_keys :: %{
@@ -413,11 +447,65 @@ defmodule Apiary.Secrets do
     from v in Value, select: struct(v, ^Value.public_fields()), order_by: [asc: v.value_id]
   end
 
+  @doc """
+  chain_names/2 is the names of the stored secrets in the chains of `workspace_id`, of the
+  organisation `organisation_id`, by level, as `Apiary.Variables.Resolution.resolve/1`
+  takes a level's secrets: each `%{name: name, locked: locked, secret: true}`. The
+  organisation's (`organisation`) only where the edition seals them
+  (`c:Apiary.Edition.organisation_secrets/2`, `:seal`), the workspace's (`workspace`),
+  and each target's (`targets`, by the target's id); never a model provider's keys. One
+  query, which reads no value. It asks nothing of `Apiary.Access`: its callers have.
+  """
+  @spec chain_names(Ecto.UUID.t(), Ecto.UUID.t()) :: %{
+          organisation: [map],
+          workspace: [map],
+          targets: %{Ecto.UUID.t() => [map]}
+        }
+  def chain_names(organisation_id, workspace_id)
+      when is_binary(organisation_id) and is_binary(workspace_id) do
+    organisation? = Edition.organisation_secrets(nil, :seal) == :ok
+
+    rows =
+      Repo.all(
+        from s in Secret,
+          where:
+            s.organisation_id == ^organisation_id and
+              (s.workspace_id == ^workspace_id or
+                 (^organisation? and is_nil(s.workspace_id))),
+          where:
+            s.id not in subquery(
+              from c in Connection,
+                where: c.organisation_id == ^organisation_id and not is_nil(c.secret_id),
+                select: c.secret_id
+            ),
+          order_by: [asc: fragment("lower(?)", s.name), asc: s.id],
+          select: {s.workspace_id, s.target_id, s.name, s.locked}
+      )
+
+    Enum.reduce(rows, %{organisation: [], workspace: [], targets: %{}}, fn
+      {nil, _target_id, name, locked}, acc ->
+        Map.update!(acc, :organisation, &(&1 ++ [item(name, locked)]))
+
+      {_workspace_id, nil, name, locked}, acc ->
+        Map.update!(acc, :workspace, &(&1 ++ [item(name, locked)]))
+
+      {_workspace_id, target_id, name, locked}, acc ->
+        update_in(
+          acc.targets,
+          &Map.update(&1, target_id, [item(name, locked)], fn items ->
+            items ++ [item(name, locked)]
+          end)
+        )
+    end)
+  end
+
+  defp item(name, locked), do: %{name: name, locked: locked, secret: true}
+
   ## Writing
 
   @doc """
-  create_secret/2 stores a new secret of the scope's workspace (`secret.write`) with its
-  values, in one transaction. `attrs` has `name`, `note` (optional), and either
+  create_secret/3 stores a new secret of `holder`, the scope's workspace (`:workspace`) or
+  one of its targets (`secret.write`), with its values, in one transaction. `attrs` has `name`, `note` (optional), and either
 
   - `value`, and `value_id`, optional: a secret of one value; or
   - `values`, a list of maps, each with `value_id`, required, and `value`, or a map of
@@ -425,14 +513,14 @@ defmodule Apiary.Secrets do
     several values, at most `max_values/0`, each value id unique in the secret. A
     `value` or `value_id` beside them is not looked at.
 
-  With `package_source`, a map of `hosts`, `paths`, `scheme` and `username` or `header`
-  (`Apiary.Secrets.PackageSource.changeset/2`), the secret is marked as a package source
+  With `package_source`, a map of `hosts`, `paths`, `scheme`, `username` or `header`, and
+  `reads_only` (`Apiary.Secrets.PackageSource.changeset/2`), the secret gets those hosts
   in the same transaction: only a secret of one value without a value id, with the
   features `factory` and `secrets` shown to the scope, else `:not_found`.
 
   `{:ok, secret}`, its values loaded without their ciphertext; or `{:error, refusal}`, a
   changeset whose errors are on `name`, `note`, `value` or `value_id`, on `hosts`, `paths`,
-  `scheme`, `username`, `header` or `package_source` for a package source, or, for several
+  `scheme`, `username`, `header` or `package_source` for its hosts, or, for several
   values, on `values` and on each value's changeset. More than `max_values/0` values
   are refused with an error on `values` before any of them is looked at, and none is
   under it. Otherwise, several values refused by their checks or by the secret's name
@@ -441,17 +529,24 @@ defmodule Apiary.Secrets do
   value ID or a value that is not text is invalid. The changeset holds no value, nor do
   the changesets of the values under it.
   """
-  @spec create_secret(Scope.t(), map) :: {:ok, Secret.t()} | {:error, refusal}
-  def create_secret(%Scope{} = scope, attrs) do
+  @spec create_secret(Scope.t(), map, :workspace | Target.t()) ::
+          {:ok, Secret.t()} | {:error, refusal}
+  def create_secret(%Scope{} = scope, attrs, holder \\ :workspace) do
     attrs = Map.new(attrs, fn {key, value} -> {to_string(key), value} end)
 
     write(scope, fn scope, workspace ->
-      new_secret(
-        scope,
-        %Secret{organisation_id: workspace.organisation_id, workspace_id: workspace.id},
-        attrs,
-        Access.check(scope, :"secret.write", workspace)
-      )
+      with {:ok, target} <- target(scope, holder) do
+        new_secret(
+          scope,
+          %Secret{
+            organisation_id: workspace.organisation_id,
+            workspace_id: workspace.id,
+            target_id: target && target.id
+          },
+          attrs,
+          Access.check(scope, :"secret.write", target || workspace)
+        )
+      end
     end)
     |> reload()
   end
@@ -460,14 +555,14 @@ defmodule Apiary.Secrets do
   create_organisation_secret/2 stores a new secret of the scope's organisation, without a
   workspace, with its values, in one transaction, where the edition lets the scope's
   person change the organisation's secrets (`c:Apiary.Edition.organisation_secrets/2`,
-  `:write`). `attrs` and the answer are `create_secret/2`'s; a refusal of the edition is
+  `:write`). `attrs` and the answer are `create_secret/3`'s; a refusal of the edition is
   its `{:error, reason}`, as it is.
   """
   @spec create_organisation_secret(Scope.t(), map) :: {:ok, Secret.t()} | {:error, refusal}
   def create_organisation_secret(%Scope{} = scope, attrs) do
     attrs = Map.new(attrs, fn {key, value} -> {to_string(key), value} end)
 
-    write_organisation(scope, fn scope, organisation ->
+    write_organisation(scope, :release, fn scope, organisation ->
       new_secret(scope, %Secret{organisation_id: organisation.id, workspace_id: nil}, attrs, :ok)
     end)
     |> reload()
@@ -483,6 +578,7 @@ defmodule Apiary.Secrets do
           updated_by_id: scope.user.id
       }
       |> Secret.changeset(attrs)
+      |> checked_name(scope, opts)
 
     {how, value_changesets} = new_values(attrs)
     package = package_change(secret, attrs, unnamed_one?(how, value_changesets))
@@ -492,6 +588,7 @@ defmodule Apiary.Secrets do
          :ok <- valid_new(how, secret_changeset, value_changesets, package),
          {:ok, secret} <-
            secret_changeset |> PublicId.Insert.insert() |> with_values(how, value_changesets),
+         :ok <- within_limits(secret_changeset, secret, opts),
          {:ok, value_ids} <- insert_values(scope, secret, value_changesets, hint?(opts)),
          {:ok, source} <- write_package_source(secret, nil, package),
          {:ok, _entry} <-
@@ -509,15 +606,132 @@ defmodule Apiary.Secrets do
     end
   end
 
-  # Whether a new secret has one value without a value id, as a package source takes.
+  # After the write, in its transaction: a secret is one of the variables and secrets a
+  # run takes, so a new one, or a new name, is refused where it would take a holder it
+  # reaches over the limit (`Apiary.Variables.secret_limits/1`), on `name`, and the write
+  # rolls back. A model provider's keys are no name of the chain.
+  defp within_limits(changeset, secret, opts) do
+    if opts[:provider] do
+      :ok
+    else
+      case Apiary.Variables.secret_limits(secret) do
+        :ok -> :ok
+        {message, keys} -> {:error, Ecto.Changeset.add_error(changeset, :name, message, keys)}
+      end
+    end
+  end
+
+  defp renamed_within_limits(changeset, current, updated) do
+    if updated.name == current.name,
+      do: :ok,
+      else: within_limits(changeset, updated, [])
+  end
+
+  # Whether a new secret has one value without a value id, as a secret with hosts takes.
   defp unnamed_one?(:one, [%Ecto.Changeset{} = value]),
     do: is_nil(Ecto.Changeset.get_field(value, :value_id))
 
   defp unnamed_one?(_how, _values), do: false
 
-  # An entry's details, with `level: "organisation"` for a secret of an organisation.
+  # An entry's details, with `level: "organisation"` for a secret of an organisation, and
+  # `level: "target"` and its `target_id` for a target's.
   defp level(%Secret{workspace_id: nil}, details), do: Map.put(details, :level, "organisation")
+
+  defp level(%Secret{target_id: target_id}, details) when not is_nil(target_id),
+    do: Map.merge(details, %{level: "target", target_id: target_id})
+
   defp level(%Secret{}, details), do: details
+
+  # A new name that the variables refuse: one a level above locks, as a secret or as a
+  # variable; one a variable of the same level sets, compared without case, as a name is
+  # one thing whichever kind sets it; or one a variable of the chain spells otherwise
+  # (`Apiary.Variables.secret_name_refusal/3`). Refused on `name`, in the variables' words.
+  # A model provider's keys are no name of the chain.
+  defp checked_name(changeset, scope, opts) do
+    name = Ecto.Changeset.get_change(changeset, :name)
+
+    refusal =
+      if changeset.valid? and is_binary(name) and is_nil(opts[:provider]),
+        do: name_refusal(changeset, scope, name)
+
+    case refusal do
+      {message, keys} -> Ecto.Changeset.add_error(changeset, :name, message, keys)
+      nil -> changeset
+    end
+  end
+
+  defp name_refusal(changeset, scope, name) do
+    target_id = Ecto.Changeset.get_field(changeset, :target_id)
+
+    case {Ecto.Changeset.get_field(changeset, :workspace_id), scope} do
+      {nil, %Scope{organisation: %Organisation{id: organisation_id}}} ->
+        organisation_name_refusal(organisation_id, name)
+
+      {workspace_id, %Scope{workspace: %Workspace{id: workspace_id} = workspace}} ->
+        if Apiary.Variables.locked_above?(workspace, target_id, name),
+          do: {dgettext_noop("errors", "is locked above, so it cannot be set here"), []},
+          else: Apiary.Variables.secret_name_refusal(workspace, target_id, name)
+
+      _other ->
+        nil
+    end
+  end
+
+  # An organisation's secret: a variable of the organisation of the name, compared without
+  # case, read under the lock its writes take (`write_organisation/3`); or a variable of a
+  # workspace or target of the organisation that spells it otherwise.
+  defp organisation_name_refusal(organisation_id, name) do
+    key = String.downcase(name)
+
+    if Enum.any?(
+         Edition.organisation_variable_names(organisation_id),
+         &(String.downcase(&1) == key)
+       ) do
+      {dgettext_noop("errors", "is already set here, compared without case"), []}
+    else
+      case Repo.one(
+             from v in Apiary.Variables.Variable,
+               join: w in Workspace,
+               on: w.id == v.workspace_id and is_nil(w.deletion_marked_at),
+               where: v.organisation_id == ^organisation_id,
+               where: fragment("lower(?)", v.name) == ^key and v.name != ^name,
+               order_by: [asc: v.name, asc: w.name],
+               select: {v.name, w.name},
+               limit: 1
+           ) do
+        {other, workspace} ->
+          {dgettext_noop("errors", "is %{name} in %{workspace}: use the same spelling"),
+           name: other, workspace: workspace}
+
+        nil ->
+          nil
+      end
+    end
+  end
+
+  @doc """
+  lock_organisation_names/1 takes the lock every write of the organisation's stored
+  secrets takes, held until the transaction ends, and is the names of its secrets, but a
+  model provider's keys: for a write of the organisation's variables
+  (`ApiaryPro.OrganisationVariables`), which takes it after the lock of its variables, as
+  a write of the secrets does (`c:Apiary.Edition.lock_organisation_variables/1`).
+  """
+  @spec lock_organisation_names(Ecto.UUID.t()) :: [String.t()]
+  def lock_organisation_names(organisation_id) when is_binary(organisation_id) do
+    :ok = lock_organisation_secrets(organisation_id)
+
+    Repo.all(
+      from s in Secret,
+        where: s.organisation_id == ^organisation_id and is_nil(s.workspace_id),
+        where:
+          s.id not in subquery(
+            from c in Connection,
+              where: c.organisation_id == ^organisation_id and not is_nil(c.secret_id),
+              select: c.secret_id
+          ),
+        select: s.name
+    )
+  end
 
   # A new secret's values: its one value, its value id optional; or several, each with a
   # value id, unique among them.
@@ -588,8 +802,8 @@ defmodule Apiary.Secrets do
   # errors on the secret's changeset, so a form shows every error at once; for several,
   # the values' changesets under the secret's, each with its own, and the count of them
   # on `values`.
-  # A new secret's verdict with its package source's: several values refused for the
-  # package source alone keep their changesets under the secret's, as when one of them is
+  # A new secret's verdict with its hosts': several values refused for the
+  # hosts alone keep their changesets under the secret's, as when one of them is
   # refused.
   defp valid_new(how, secret, values, package) do
     case how |> valid_new(secret, values) |> valid_package(secret, package) do
@@ -654,7 +868,7 @@ defmodule Apiary.Secrets do
   secret, the edition's `:write`): `{:ok, secret}`, or `{:error, refusal}`. A change that
   changes nothing leaves no entry.
 
-  With the key `package_source` among `attrs`, it also sets the secret's package source in
+  With the key `package_source` among `attrs`, it also sets the secret's hosts in
   the same transaction: to the map there, as `mark_package_source/3` does, or to none for
   nil, as `unmark_package_source/2` does. A refused one puts its errors on the changeset
   with those of the name and the note.
@@ -663,17 +877,19 @@ defmodule Apiary.Secrets do
   def update_secret(%Scope{} = scope, %Secret{} = secret, attrs) do
     attrs = Map.new(attrs, fn {key, value} -> {to_string(key), value} end)
 
-    write_secret(scope, secret, [], fn scope, current ->
+    write_secret(scope, secret, [release: true], fn scope, current ->
       changeset =
         current
         |> Secret.changeset(Map.delete(attrs, "package_source"))
         |> Ecto.Changeset.put_change(:updated_by_id, scope.user.id)
+        |> checked_name(scope, [])
 
       package = package_change(current, attrs)
 
       with :ok <- may_mark(scope, current, package),
            :ok <- valid_package(valid(changeset), changeset, package),
-           {:ok, updated} <- updated(scope, current, changeset) do
+           {:ok, updated} <- updated(scope, current, changeset),
+           :ok <- renamed_within_limits(changeset, current, updated) do
         put_package_source(scope, updated, package)
       end
     end)
@@ -710,17 +926,18 @@ defmodule Apiary.Secrets do
     end
   end
 
-  ## Package sources
+  ## Hosts
 
   @doc """
-  mark_package_source/3 marks a workspace's secret as a package source, or changes the
-  one it has (`secret.write`, with the features `factory` and `secrets` shown to the
-  scope): `attrs` has `hosts`, `paths`, `scheme` and `username` or `header`
+  mark_package_source/3 gives a secret of any level its hosts, or changes the ones it has
+  (`secret.write`, or the edition's `:write` for an organisation's secret, with the
+  features `factory` and `secrets` shown to the scope): `attrs` has `hosts`, `paths`,
+  `scheme`, `username` or `header`, and `reads_only`
   (`Apiary.Secrets.PackageSource.changeset/2`). `{:ok, secret}`, or `{:error, refusal}`: a
-  changeset of the package source, whose errors are on `hosts`, `paths`, `scheme`,
-  `username` or `header`, and on `package_source` for a secret with several values or with
-  a value id; `:not_found` for an organisation's secret, a model provider's keys, or
-  without the features. A run claimed before the change keeps the entry it has.
+  changeset of the hosts, whose errors are on `hosts`, `paths`, `scheme`, `username` or
+  `header`, and on `package_source` for a secret with several values or with a value id;
+  `:not_found` for a model provider's keys, or without the features. A run claimed before
+  the change keeps the entry it has.
   """
   @spec mark_package_source(Scope.t(), Secret.t(), map) :: {:ok, Secret.t()} | {:error, refusal}
   def mark_package_source(%Scope{} = scope, %Secret{} = secret, attrs) when is_map(attrs) do
@@ -729,7 +946,7 @@ defmodule Apiary.Secrets do
   end
 
   @doc """
-  unmark_package_source/2 removes a secret's package source (`secret.write`, with the
+  unmark_package_source/2 removes a secret's hosts (`secret.write`, with the
   features `factory` and `secrets` shown to the scope): `{:ok, secret}`, also for a secret
   that has none, or `{:error, refusal}`. The secret and its value stay.
   """
@@ -749,7 +966,7 @@ defmodule Apiary.Secrets do
     |> reload()
   end
 
-  # What a write does to a secret's package source: `:keep` without the key
+  # What a write does to a secret's hosts: `:keep` without the key
   # `package_source` among `attrs`, nil to remove it, or the changeset of the one the
   # secret gets. Only a secret of one value without a value id takes one: `one?` says so
   # for a new secret, and the values of `secret` for one that is stored.
@@ -783,18 +1000,17 @@ defmodule Apiary.Secrets do
       Ecto.Changeset.add_error(
         changeset,
         :package_source,
-        dgettext_noop("errors", "A package source takes one value. Remove the others.")
+        dgettext_noop("errors", "A secret with hosts takes one value. Remove the others.")
       )
 
-  # A package source is a workspace's secret's, where the features `factory` and `secrets`
-  # are both shown to the scope.
+  # A secret of any level has hosts where the features `factory` and `secrets` are both
+  # shown to the scope.
   defp may_mark(_scope, _secret, :keep), do: :ok
-  defp may_mark(_scope, %Secret{workspace_id: nil}, _package), do: {:error, :not_found}
   defp may_mark(scope, %Secret{}, _package), do: keys_shown(scope)
 
   # `result`, the verdict on the secret's name, note and values, with the errors of a
-  # refused package source: on `secret`, the secret's changeset, so a form shows every
-  # error at once, or, where there is none, as the package source's changeset.
+  # refused hosts: on `secret`, the secret's changeset, so a form shows every
+  # error at once, or, where there is none, as the hosts' changeset.
   defp valid_package(result, secret, %Ecto.Changeset{valid?: false} = package) do
     case {result, secret} do
       {:ok, nil} ->
@@ -810,7 +1026,7 @@ defmodule Apiary.Secrets do
 
   defp valid_package(result, _secret, _package), do: result
 
-  # The package source of `current` as `package` has it (`package_change/3`), with the
+  # The hosts of `current` as `package` has it (`package_change/3`), with the
   # `updated` entry of what changed.
   defp put_package_source(_scope, %Secret{} = current, :keep), do: {:ok, current}
 
@@ -840,18 +1056,19 @@ defmodule Apiary.Secrets do
         Audit.record(Repo, scope, :"secret.write", secret, %{
           before: %{package_source: was},
           after: %{package_source: is},
-          details: %{change: "updated", secret_id: secret.public_id, name: secret.name}
+          details:
+            level(secret, %{change: "updated", secret_id: secret.public_id, name: secret.name})
         })
     end
   end
 
-  # A package source as an audit entry has it: where and how the value is set.
+  # Hosts as an audit entry has them: where and how the value is set.
   defp package_summary(%PackageSource{} = source),
     do: source |> Map.take(PackageSource.fields()) |> Map.update!(:scheme, &Atom.to_string/1)
 
   defp package_summary(nil), do: nil
 
-  # A secret marked as a package source has one value without a value id.
+  # A secret with hosts has one value without a value id.
   defp not_package_source(%Secret{package_source: %PackageSource{}}),
     do: {:error, :package_source}
 
@@ -895,7 +1112,7 @@ defmodule Apiary.Secrets do
   when the secret's one value has no value id yet, `first_value_id`, the value id that value
   takes. `{:ok, secret}`, or `{:error, refusal}`: a changeset whose errors are on `value`,
   `value_id` or `first_value_id`; `:too_many_values` past `max_values/0`;
-  `:package_source` for a secret marked as a package source, which has one value.
+  `:package_source` for a secret with hosts, which has one value.
   """
   @spec add_value(Scope.t(), Secret.t(), map, keyword) :: {:ok, Secret.t()} | {:error, refusal}
   def add_value(%Scope{} = scope, %Secret{} = secret, attrs, opts \\ []) do
@@ -975,7 +1192,7 @@ defmodule Apiary.Secrets do
   which its associated data binds. `{:ok, secret}`, or `{:error, refusal}`: `:not_found` for
   a value id the secret does not have, a changeset whose error is on `value_id`,
   `{:in_use, uses}` for a value something uses by its value id, `:package_source` for the
-  value of a secret marked as a package source, which has no value id.
+  value of a secret with hosts, which has no value id.
   """
   @spec rename_value(Scope.t(), Secret.t(), String.t() | nil, String.t(), keyword) ::
           {:ok, Secret.t()} | {:error, refusal}
@@ -1058,8 +1275,62 @@ defmodule Apiary.Secrets do
   @spec delete_secret(Scope.t(), Secret.t()) :: {:ok, Secret.t()} | {:error, refusal}
   def delete_secret(%Scope{} = scope, %Secret{} = secret) do
     scope
-    |> write_secret(secret, [], &deleted/2)
+    |> write_secret(secret, [release: true], &deleted/2)
     |> reload_deleted()
+  end
+
+  @doc """
+  lock_secret/2 locks an organisation's or a workspace's secret's name against the levels
+  below it (`secret.write`; for an organisation's secret, the edition's `:write`), as
+  `Apiary.Variables.lock_variable/2` locks a variable's: their secrets and variables of
+  the name are set aside. `{:ok, secret}`, or `{:error, refusal}`, `:not_found` for a
+  target's secret or a model provider's keys. A secret already locked is left as it is,
+  with no entry.
+  """
+  @spec lock_secret(Scope.t(), Secret.t()) :: {:ok, Secret.t()} | {:error, refusal}
+  def lock_secret(%Scope{} = scope, %Secret{} = secret), do: set_lock(scope, secret, true)
+
+  @doc """
+  unlock_secret/2 unlocks a secret that `lock_secret/2` locked: what it set aside is in
+  force again. `{:ok, secret}`, or `{:error, refusal}` as `lock_secret/2` answers.
+  """
+  @spec unlock_secret(Scope.t(), Secret.t()) :: {:ok, Secret.t()} | {:error, refusal}
+  def unlock_secret(%Scope{} = scope, %Secret{} = secret), do: set_lock(scope, secret, false)
+
+  # shortcut: a lock, an unlock, a deletion or a rename of a secret does not check the run
+  # limits of the targets whose variables it sets aside or puts back; a run over them stops
+  # at its claim. Replace once secrets reach runs and count toward the limits.
+  defp set_lock(scope, secret, locked) do
+    scope
+    |> write_secret(secret, [release: true], fn scope, current ->
+      cond do
+        not is_nil(current.target_id) ->
+          {:error, :not_found}
+
+        current.locked == locked ->
+          {:ok, current}
+
+        true ->
+          with {:ok, updated} <-
+                 current
+                 |> Ecto.Changeset.change(locked: locked, updated_by_id: scope.user.id)
+                 |> Repo.update(),
+               {:ok, _entry} <-
+                 Audit.record(Repo, scope, :"secret.write", updated, %{
+                   before: %{name: current.name, locked: current.locked},
+                   after: %{name: updated.name, locked: updated.locked},
+                   details:
+                     level(updated, %{
+                       change: if(locked, do: "locked", else: "unlocked"),
+                       secret_id: updated.public_id,
+                       name: updated.name
+                     })
+                 }) do
+            {:ok, updated}
+          end
+      end
+    end)
+    |> reload()
   end
 
   # A secret deleted with its values, once nothing uses it, and its entry. The values'
@@ -1115,8 +1386,8 @@ defmodule Apiary.Secrets do
   provider, at `place`: `:organisation`, a secret of the scope's organisation, without a
   workspace; or `:workspace`, a secret of the scope's workspace. `attrs` has `name` and
   `values`, a list of maps of `value_id` and `value`, each value id required, as
-  `create_secret/2` takes several values. `{:ok, secret}`, or `{:error, refusal}` as
-  `create_secret/2` answers; `:not_found` for `:workspace` with a scope whose workspace
+  `create_secret/3` takes several values. `{:ok, secret}`, or `{:error, refusal}` as
+  `create_secret/3` answers; `:not_found` for `:workspace` with a scope whose workspace
   is not of its organisation or is marked for deletion. It leaves no `secret.write` entry:
   the provider's `provider.write` entry records it. Each value keeps a hint of its last 4
   characters (`Apiary.Secrets.Value.hint/1`) unless `opts` has `hint: false`, as it does
@@ -1420,7 +1691,7 @@ defmodule Apiary.Secrets do
 
   @doc """
   reveal_for_sealing/3 is the plaintext of a stored value, for the secrets endpoint to seal
-  to the gateway's key, and for nothing else: with `reveal_package_source/2` and the reveal
+  to the gateway's key, and for nothing else: with `reveal_run_secret/2` and the reveal
   of a model provider's key, one of the functions that return a value. The
   value is the secret with the public id `secret_id` of `place`, a workspace or an
   organisation, at that level only, and its value with `value_id`, nil for a secret's one
@@ -1437,7 +1708,7 @@ defmodule Apiary.Secrets do
   value. For an organisation, the edition is asked first, `:seal` with a nil scope
   (`c:Apiary.Edition.organisation_secrets/2`), and its refusal is the answer, as it is.
 
-  It asks nothing of `Apiary.Access`, and is, with `reveal_package_source/2` and the reveal
+  It asks nothing of `Apiary.Access`, and is, with `reveal_run_secret/2` and the reveal
   of a model provider's key, one of the functions of this module that do not: it is the
   server's sealing path,
   called by the secrets endpoint once it has verified the gateway's signed request and
@@ -1460,7 +1731,7 @@ defmodule Apiary.Secrets do
       on: k.id == v.data_key_id,
       where:
         s.organisation_id == ^organisation_id and s.workspace_id == ^workspace_id and
-          s.public_id == ^secret_id,
+          is_nil(s.target_id) and s.public_id == ^secret_id,
       select: {v, k}
     )
     |> reveal(organisation_id, workspace_id, secret_id, value_id)
@@ -1484,92 +1755,225 @@ defmodule Apiary.Secrets do
   end
 
   @doc """
-  claim_package_sources/1 is the secrets a workspace has marked as a package source, for a
-  run's claim: each `%{secret_id:, source:, fingerprint:}`, the secret's row id, its
-  package source (`Apiary.Secrets.PackageSource`) and the fingerprint of its value
-  (`reveal_package_source/2`), in the order of the secrets' names, compared in lower
-  case, then of their ids. No value is decrypted.
+  run_secrets/3 is how the stored secrets `entries` reach a run of `place`, a workspace of
+  an organisation and its target, nil for none: each entry `%{name:, set_by:}` a secret
+  in force for the run (`Apiary.Variables.for_run_with_secrets/2`), read at the level
+  that set it, `:above` the organisation's, `:workspace` the workspace's, `:target` the
+  target's. `%{hosts: hosts, session: session}`, each a list of `%{secret_id:, name:,
+  source:, fingerprint:}`, in the order of the names, compared in lower case: `hosts` the
+  secrets with hosts (`source`, an `Apiary.Secrets.PackageSource`), and `session` the
+  secrets without (`source` nil). A secret with hosts whose name Forager refuses as a
+  placeholder (`Apiary.Variables.Denied.denied?/1`, or a model key's name), a secret
+  without hosts whose name Forager leaves out (`Apiary.Variables.Denied.left_out?/1`), a
+  secret with several values, a model provider's keys,
+  an organisation's secret where the edition does not seal them
+  (`c:Apiary.Edition.organisation_secrets/2`, `:seal`), and an entry with no row at its
+  level are in neither list. `fingerprint` is that of the secret's one value
+  (`reveal_run_secret/2`); no value is decrypted.
 
-  The secrets' rows are locked `FOR SHARE`, in the order of their ids, until the caller's
-  transaction ends: a change of a secret's value, of its package source, or its deletion
-  waits for the claim, so the rows a claim writes name secrets that exist, with the
-  fingerprint of the value they have.
+  With `lock: true`, for a run's claim, the secrets' rows are locked `FOR SHARE`, in the
+  order of their ids, until the caller's transaction ends: a change of a secret's value,
+  of its hosts, or its deletion waits for the claim, so the rows a claim writes name
+  secrets that exist, with the fingerprint of the value they have. It asks nothing of
+  `Apiary.Access`: its callers are the claim and the wait for variables.
   """
-  @spec claim_package_sources(%{organisation_id: Ecto.UUID.t(), workspace_id: Ecto.UUID.t()}) ::
-          [%{secret_id: Ecto.UUID.t(), source: PackageSource.t(), fingerprint: binary}]
-  def claim_package_sources(%{organisation_id: organisation_id, workspace_id: workspace_id}) do
-    from(p in PackageSource,
-      join: s in Secret,
-      on: s.id == p.secret_id,
-      join: v in Value,
-      on: v.secret_id == s.id and is_nil(v.value_id),
-      where: s.organisation_id == ^organisation_id and s.workspace_id == ^workspace_id,
-      order_by: [asc: s.id],
-      lock: fragment("FOR SHARE OF ?", s),
-      select: {p, s.name, v.nonce, v.ciphertext}
-    )
-    |> Repo.all()
-    |> Enum.sort_by(fn {source, name, _nonce, _ciphertext} ->
-      {String.downcase(name), source.secret_id}
-    end)
-    |> Enum.map(fn {source, _name, nonce, ciphertext} ->
-      %{
-        secret_id: source.secret_id,
-        source: source,
-        fingerprint: fingerprint(nonce, ciphertext)
-      }
-    end)
+  @spec run_secrets(
+          %{organisation_id: Ecto.UUID.t(), workspace_id: Ecto.UUID.t()},
+          [%{name: String.t(), set_by: :above | :workspace | :target}],
+          keyword
+        ) :: %{hosts: [map], session: [map]}
+  def run_secrets(place, entries, opts \\ [])
+
+  def run_secrets(_place, [], _opts), do: %{hosts: [], session: []}
+
+  def run_secrets(
+        %{organisation_id: organisation_id, workspace_id: workspace_id} = place,
+        entries,
+        opts
+      ) do
+    target_id = Map.get(place, :target_id)
+    wanted = Map.new(entries, &{{&1.set_by, String.downcase(&1.name)}, &1.name})
+    keys = wanted |> Map.keys() |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
+    organisation? = Edition.organisation_secrets(nil, :seal) == :ok
+
+    places =
+      if target_id,
+        do:
+          dynamic(
+            [s],
+            s.workspace_id == ^workspace_id and
+              (is_nil(s.target_id) or s.target_id == ^target_id)
+          ),
+        else: dynamic([s], s.workspace_id == ^workspace_id and is_nil(s.target_id))
+
+    places = if organisation?, do: dynamic([s], ^places or is_nil(s.workspace_id)), else: places
+
+    query =
+      from s in Secret,
+        where: s.organisation_id == ^organisation_id,
+        where: fragment("lower(?)", s.name) in ^keys,
+        where: ^places,
+        where:
+          s.id not in subquery(
+            from c in Connection,
+              where: c.organisation_id == ^organisation_id and not is_nil(c.secret_id),
+              select: c.secret_id
+          ),
+        order_by: [asc: s.id]
+
+    query = if opts[:lock], do: lock(query, "FOR SHARE"), else: query
+
+    secrets =
+      query
+      |> Repo.all()
+      |> Enum.flat_map(fn secret ->
+        case Map.fetch(wanted, {level_of(secret), String.downcase(secret.name)}) do
+          {:ok, name} -> [{name, secret}]
+          :error -> []
+        end
+      end)
+
+    ids = Enum.map(secrets, fn {_name, secret} -> secret.id end)
+
+    values =
+      from(v in Value, where: v.secret_id in ^ids, select: {v.secret_id, v.nonce, v.ciphertext})
+      |> Repo.all()
+      |> Enum.group_by(&elem(&1, 0))
+
+    sources =
+      Map.new(Repo.all(from p in PackageSource, where: p.secret_id in ^ids), &{&1.secret_id, &1})
+
+    delivered =
+      for {name, secret} <- secrets,
+          [{_id, nonce, ciphertext}] <- [Map.get(values, secret.id, [])] do
+        %{
+          secret_id: secret.id,
+          name: name,
+          source: Map.get(sources, secret.id),
+          fingerprint: fingerprint(nonce, ciphertext)
+        }
+      end
+      |> Enum.sort_by(&{String.downcase(&1.name), &1.secret_id})
+
+    %{
+      hosts: Enum.filter(delivered, &(&1.source && not placeholder_refused?(&1.name))),
+      session: Enum.filter(delivered, &(is_nil(&1.source) and not Denied.left_out?(&1.name)))
+    }
   end
 
+  # Whether Forager refuses `name` as a placeholder: a name of the deny list's names or
+  # patterns, or of its model keys, which a runtime reads its key from. A forge token's
+  # name takes a placeholder.
+  defp placeholder_refused?(name) do
+    upcased = String.upcase(name)
+    Denied.denied?(name) or Enum.any?(Denied.model_keys(), &(String.upcase(&1) == upcased))
+  end
+
+  # The level of the chain a secret is at, as `Apiary.Variables.Resolution` names it.
+  defp level_of(%Secret{workspace_id: nil}), do: :above
+  defp level_of(%Secret{target_id: nil}), do: :workspace
+  defp level_of(%Secret{}), do: :target
+
   @doc """
-  reveal_package_source/2 is the plaintext of the one value of the secret with the row id
-  `secret_id`, for the secrets endpoint to seal to the gateway's key as a run's package
-  source, and for nothing else, with the value's fingerprint: `{:ok, plaintext,
-  fingerprint}`. The secret is read in `place`, a workspace of an organisation, and
-  nowhere else: a secret of another workspace is not found.
+  reveal_run_secret/2 is the plaintext of the one value of the secret with the row id
+  `secret_id`, for the secrets endpoint to seal to the gateway's key as a secret a run's
+  claim gave the run (`run_secrets/3`), and for nothing else, with the value's
+  fingerprint: `{:ok, plaintext, fingerprint}`. The secret is read in the chain of
+  `place`, the run's organisation and workspace and the target the claim read the secret
+  for (`run_secrets`), nil for none, and nowhere else: an
+  organisation's secret where the edition seals them (`:seal`), under the organisation's
+  data key; a secret of the run's workspace, or of its target, under the workspace's.
 
   The fingerprint is the SHA-256 of the nonce and the ciphertext of the row that was
   decrypted, 32 bytes. A new value has a new nonce, so the fingerprint changes with every
   write of the value, and says nothing of the value. The caller compares it with the one
-  the run's claim stored (`claim_package_sources/1`).
+  the run's claim stored.
 
-  `{:error, :not_found}` for a secret that is gone, is of another workspace, or has no
-  value without a value id; `{:error, :unavailable}` when the value cannot be decrypted,
-  as `reveal_for_sealing/3` says. It asks nothing of `Apiary.Access`, as
+  `{:error, :not_found}` for a secret that is gone, is outside the chain, is a model
+  provider's keys, or has no value or several; `{:error, :unavailable}` when the value
+  cannot be decrypted, as `reveal_for_sealing/3` says; the edition's refusal for an
+  organisation's secret, as it is. It asks nothing of `Apiary.Access`, as
   `reveal_for_sealing/3` does not: the secrets endpoint has verified the gateway's signed
   request and decided what that gateway may receive. The plaintext goes into the seal and
   nowhere else.
   """
-  @spec reveal_package_source(
-          %{organisation_id: Ecto.UUID.t(), workspace_id: Ecto.UUID.t()},
+  @spec reveal_run_secret(
+          %{
+            organisation_id: Ecto.UUID.t(),
+            workspace_id: Ecto.UUID.t(),
+            target_id: Ecto.UUID.t() | nil
+          },
           Ecto.UUID.t()
-        ) :: {:ok, binary, binary} | {:error, :not_found | :unavailable}
-  def reveal_package_source(
-        %{organisation_id: organisation_id, workspace_id: workspace_id},
+        ) :: {:ok, binary, binary} | {:error, term}
+  def reveal_run_secret(
+        %{organisation_id: organisation_id, workspace_id: workspace_id, target_id: target_id},
         secret_id
       )
       when is_binary(organisation_id) and is_binary(workspace_id) and is_binary(secret_id) do
-    query =
-      from v in Value,
-        join: s in Secret,
-        on: s.id == v.secret_id,
-        join: k in DataKey,
-        on: k.id == v.data_key_id,
-        where:
-          s.id == ^secret_id and s.organisation_id == ^organisation_id and
-            s.workspace_id == ^workspace_id and is_nil(v.value_id),
-        select: {v, k, s.public_id}
-
-    case Repo.one(query) do
-      {%Value{} = row, data_key, public_id} ->
-        with {:ok, plaintext} <-
-               decrypt_for_sealing(row, data_key, organisation_id, workspace_id, public_id),
-             do: {:ok, plaintext, fingerprint(row.nonce, row.ciphertext)}
-
-      nil ->
-        {:error, :not_found}
+    with %Secret{} = secret <-
+           Repo.one(
+             from s in Secret,
+               where: s.id == ^secret_id and s.organisation_id == ^organisation_id
+           ),
+         :ok <- in_chain(secret, workspace_id, target_id),
+         false <- Usage.provider_keys?(secret.id),
+         [%Value{} = row] <- Repo.all(from v in Value, where: v.secret_id == ^secret.id),
+         {:ok, data_key} <- sealing_key(secret, row),
+         {:ok, plaintext} <-
+           decrypt_for_sealing(
+             row,
+             data_key,
+             organisation_id,
+             secret.workspace_id,
+             secret.public_id
+           ) do
+      {:ok, plaintext, fingerprint(row.nonce, row.ciphertext)}
+    else
+      {:error, reason} -> {:error, reason}
+      _other -> {:error, :not_found}
     end
   end
+
+  defp in_chain(%Secret{workspace_id: nil}, _workspace_id, _target_id),
+    do: Edition.organisation_secrets(nil, :seal)
+
+  defp in_chain(%Secret{workspace_id: workspace_id, target_id: nil}, workspace_id, _target_id),
+    do: :ok
+
+  defp in_chain(
+         %Secret{workspace_id: workspace_id, target_id: target_id},
+         workspace_id,
+         target_id
+       )
+       when is_binary(target_id),
+       do: :ok
+
+  defp in_chain(_secret, _workspace_id, _target_id), do: {:error, :not_found}
+
+  # The data key of the value `row` of `secret`, at the secret's level: the organisation's
+  # for an organisation's secret, the workspace's otherwise, each of the secret's place.
+  defp sealing_key(%Secret{workspace_id: nil, organisation_id: organisation_id}, %Value{
+         organisation_data_key_id: id
+       })
+       when is_binary(id) do
+    case Repo.one(
+           from k in OrganisationDataKey,
+             where: k.id == ^id and k.organisation_id == ^organisation_id
+         ) do
+      %OrganisationDataKey{} = key -> {:ok, key}
+      nil -> {:error, :not_found}
+    end
+  end
+
+  defp sealing_key(%Secret{workspace_id: workspace_id}, %Value{data_key_id: id})
+       when is_binary(workspace_id) and is_binary(id) do
+    case Repo.one(from k in DataKey, where: k.id == ^id and k.workspace_id == ^workspace_id) do
+      %DataKey{} = key -> {:ok, key}
+      nil -> {:error, :not_found}
+    end
+  end
+
+  defp sealing_key(_secret, _row), do: {:error, :not_found}
 
   defp fingerprint(nonce, ciphertext), do: :crypto.hash(:sha256, nonce <> ciphertext)
 
@@ -1892,23 +2296,38 @@ defmodule Apiary.Secrets do
 
   # A write to the scope's workspace: in one transaction, the organisation `FOR SHARE`,
   # the workspace `FOR NO KEY UPDATE`, the membership read again under its lock, then
-  # `fun` with the scope as read and the workspace, which asks its question first.
+  # `fun` with the scope as read and the workspace, which asks its question first; then
+  # the runs of the workspace that wait for variables a write gave back to the agent
+  # (`Apiary.Dispatches.release_variables/1`), told after the commit, as a write of the
+  # variables does: a secret's deletion, unlock or new name can put a variable back in
+  # force.
   defp write(%Scope{workspace: %Workspace{id: workspace_id}} = scope, fun) do
-    Repo.transact(fn ->
-      :ok = Access.lock_places(scope)
+    result =
+      Repo.transact(fn ->
+        :ok = Access.lock_places(scope)
 
-      case Repo.one(
-             from w in Workspace,
-               where: w.id == ^workspace_id and w.organisation_id == ^scope.organisation.id,
-               lock: "FOR NO KEY UPDATE"
-           ) do
-        %Workspace{} = workspace ->
-          fun.(Access.reload(scope, lock: :share), workspace)
+        case Repo.one(
+               from w in Workspace,
+                 where: w.id == ^workspace_id and w.organisation_id == ^scope.organisation.id,
+                 lock: "FOR NO KEY UPDATE"
+             ) do
+          %Workspace{} = workspace ->
+            with {:ok, written} <- fun.(Access.reload(scope, lock: :share), workspace),
+                 do: {:ok, {written, Apiary.Dispatches.release_variables([workspace_id])}}
 
-        nil ->
-          {:error, :not_found}
-      end
-    end)
+          nil ->
+            {:error, :not_found}
+        end
+      end)
+
+    case result do
+      {:ok, {written, told}} ->
+        :ok = Apiary.Dispatches.broadcast(told)
+        {:ok, written}
+
+      other ->
+        other
+    end
   end
 
   defp write(_scope, _fun), do: {:error, :not_found}
@@ -1921,28 +2340,67 @@ defmodule Apiary.Secrets do
   # secrets, which every write of them takes, so they take turns: the first secret makes
   # the data key alone, and a name is checked against the names before it. Then `fun` with
   # the scope as read and the organisation.
-  defp write_organisation(scope, whose \\ :edition, fun)
-
   defp write_organisation(
          %Scope{organisation: %Organisation{id: organisation_id}} = scope,
          whose,
          fun
        ) do
-    Repo.transact(fn ->
-      :ok = Access.lock_places(scope)
-      scope = Access.reload(scope, lock: :share)
+    # Asked first without a lock too, as a write of the organisation's variables is, so a
+    # refused person takes no workspace's row.
+    result =
+      with :ok <- write_verdict(scope, whose) do
+        Repo.transact(fn ->
+          :ok = Access.lock_places(scope)
+          workspace_ids = if whose == :release, do: lock_workspaces(organisation_id), else: []
+          scope = Access.reload(scope, lock: :share)
 
-      with %Organisation{} = organisation <-
-             Repo.get(Organisation, organisation_id) || {:error, :not_found},
-           :ok <- write_verdict(scope, whose) do
-        :ok = lock_organisation_secrets(organisation_id)
-        fun.(scope, organisation)
+          with %Organisation{} = organisation <-
+                 Repo.get(Organisation, organisation_id) || {:error, :not_found},
+               :ok <- write_verdict(scope, whose) do
+            :ok = Edition.lock_organisation_variables(organisation_id)
+            :ok = lock_organisation_secrets(organisation_id)
+
+            with {:ok, written} <- fun.(scope, organisation) do
+              told =
+                if workspace_ids == [],
+                  do: [],
+                  else: Apiary.Dispatches.release_variables(workspace_ids)
+
+              {:ok, {written, told}}
+            end
+          end
+        end)
       end
-    end)
+
+    case result do
+      {:ok, {written, told}} ->
+        :ok = Apiary.Dispatches.broadcast(told)
+        {:ok, written}
+
+      other ->
+        other
+    end
   end
 
   defp write_organisation(_scope, _whose, _fun), do: {:error, :not_found}
 
+  # The organisation's workspaces in use or restorable, `FOR NO KEY UPDATE` in the order of
+  # their ids, as a write of the organisation's variables takes them: their ids.
+  defp lock_workspaces(organisation_id) do
+    Repo.all(
+      from w in Workspace,
+        where: w.organisation_id == ^organisation_id,
+        where:
+          is_nil(w.deletion_marked_at) or
+            (is_nil(w.purge_started_at) and
+               w.purge_after > fragment("(clock_timestamp() AT TIME ZONE 'UTC')")),
+        order_by: w.id,
+        lock: "FOR NO KEY UPDATE",
+        select: w.id
+    )
+  end
+
+  defp write_verdict(scope, :release), do: organisation_verdict(scope, :write)
   defp write_verdict(scope, :edition), do: organisation_verdict(scope, :write)
   defp write_verdict(scope, :provider), do: provider_verdict(scope)
 
@@ -1967,20 +2425,27 @@ defmodule Apiary.Secrets do
   defp write_secret(%Scope{} = scope, %Secret{} = secret, opts, fun) do
     case Keyword.get(opts, :provider) do
       %Connection{} = provider -> write_keys(scope, secret.id, provider, fun)
-      nil -> write_plain(scope, secret, fun)
+      nil -> write_plain(scope, secret, fun, Keyword.get(opts, :release, false))
     end
   end
 
-  defp write_plain(scope, %Secret{workspace_id: nil, id: id}, fun) do
+  # A change of an organisation's secret that can put a variable back in force, or set one
+  # aside (`release`: its name, its lock, its deletion), takes the organisation's
+  # workspaces, and lets go their runs that wait for a variable it gives back.
+  defp write_plain(scope, %Secret{workspace_id: nil, id: id}, fun, release) do
     if Usage.provider_keys?(id),
       do: {:error, :not_found},
       else:
-        write_organisation(scope, :edition, fn scope, _organisation ->
-          locked_secret(scope, organisation_secrets(scope), id, fun)
-        end)
+        write_organisation(
+          scope,
+          if(release, do: :release, else: :edition),
+          fn scope, _organisation ->
+            locked_secret(scope, organisation_secrets(scope), id, fun)
+          end
+        )
   end
 
-  defp write_plain(scope, %Secret{id: id}, fun) do
+  defp write_plain(scope, %Secret{id: id}, fun, _release) do
     if Usage.provider_keys?(id),
       do: {:error, :not_found},
       else: write_workspace_secret(scope, id, fun)
@@ -2047,8 +2512,11 @@ defmodule Apiary.Secrets do
   # The secret `id` among `query`, read again `FOR UPDATE` with its values, then `fun`.
   defp locked_secret(scope, query, id, fun) do
     case Repo.one(from s in query, where: s.id == ^id, lock: "FOR UPDATE") do
-      %Secret{} = current -> fun.(scope, Repo.preload(current, values: values_query()))
-      nil -> {:error, :not_found}
+      %Secret{} = current ->
+        fun.(scope, Repo.preload(current, [:package_source, values: values_query()]))
+
+      nil ->
+        {:error, :not_found}
     end
   end
 
@@ -2380,4 +2848,21 @@ defmodule Apiary.Secrets do
         {:error, :key_unavailable}
     end
   end
+
+  # The holder's target, read in the scope's workspace: nil for the workspace.
+  defp target(_scope, :workspace), do: {:ok, nil}
+
+  defp target(%Scope{workspace: %Workspace{id: workspace_id}} = scope, %Target{id: id}) do
+    case Repo.one(
+           from t in Target,
+             where:
+               t.id == ^id and t.workspace_id == ^workspace_id and
+                 t.organisation_id == ^scope.organisation.id
+         ) do
+      %Target{} = target -> {:ok, target}
+      nil -> {:error, :not_found}
+    end
+  end
+
+  defp target(_scope, _holder), do: {:error, :not_found}
 end

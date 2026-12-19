@@ -1140,7 +1140,16 @@ registers the run, and the run configuration carries the result in its `variable
 (`runs.registration_variables`, kept with the run), each name as typed. A later change
 reaches the next run. In a walled run, Forager gives the agent only the variables whose
 names begin with `AGENT_`, with the prefix removed once: the agent reads `AGENT_TEST_USER`
-as `TEST_USER` (`Apiary.Variables.Agent`). A run without a wall receives none of these
+as `TEST_USER` (`Apiary.Variables.Agent`). Each name is sent twice, as typed and under
+its `AGENT_` name, with the same value, so the agent reads every variable under its name,
+whichever level set it. A run takes at most 63 variables and secrets, each counted once,
+and 64 KiB of names and values, the copies counted. A lock holds against the `AGENT_` name
+of the name it locks, set below it, as against the name. A name is one, whichever kind
+sets it: one level cannot set it as both a secret and a variable, and a name spelled
+otherwise in the chain is refused across kinds. A change of an organisation secret lets
+go the runs that wait for a name it gives back (`Apiary.Dispatches.release_variables/1`). The copy wins over a higher level's
+value of that `AGENT_` name, but not over a locked one, nor over one set at the name's
+level or below. A run without a wall receives none of these
 variables, unless its machine accepts them; then it receives every variable under the name
 as typed. The setup container receives every variable, with `AGENT_` removed from the
 names that begin with it; where a variable without the prefix has the same name, the setup
@@ -1184,8 +1193,8 @@ the variables of its workspace and target as any run does.
   checked as one in use, since `Apiary.Deletion.restore_workspace/2` checks nothing of its
   variables; it takes the workspace's row as the write does, so the two take turns. A
   name beginning `QORY_` is refused (`Apiary.Variables.Denied`). After the write, in its
-  transaction, the variables as they are now are checked alone, at most 126 names
-  and 64 KiB, which the core's check does not see where there is no workspace, and
+  transaction, the variables as they are now are checked alone with the organisation's
+  secrets, at most 63 variables and secrets and 64 KiB, which the core's check does not see where there is no workspace, and
   against every workspace locked with the core's `Apiary.Variables.check_above/2`: a
   workspace or a repository that spells a name otherwise refuses the write, and so does
   any holder, a workspace or a repository, the level would take over the limits, each
@@ -1222,10 +1231,13 @@ a run (`Apiary.Secrets`, the organisation's level). For who may, it calls the ed
 stays beside `Apiary.Access`, with the 3 others that [access.md](access.md) lists (The 4
 callbacks beside `Apiary.Access`), because sealing has no person to check.
 
-- **Two levels, side by side.** A workspace gets no secret of the organisation's by its
-  name: nothing is inherited, and nothing is locked. A workspace's secret with the same
-  name is a different secret; names are compared without case among the organisation's
-  secrets, as among a workspace's, and never across the two levels.
+- **One name across the levels.** A secret's name and a variable's are one name, resolved
+  down the organisation, the workspace and a target as variables are
+  (`Apiary.Variables.Resolution`, `Apiary.Secrets.chain_names/2`): a lower level's secret
+  or variable overrides a higher one's, and the organisation or a workspace may lock a
+  secret as it locks a variable (`secrets.locked`). A save of a workspace's or a target's
+  secret whose name is locked above is refused. A variable that a secret overrides or
+  sets aside reaches no run; no secret reaches a run by its name yet.
 - **Read, write and use** are checked with the person's scope: `Apiary.Access.check/3`
   checks the action on the organisation, so the core's reload, its locks and a suspension
   hold as for any action of the organisation's. `ApiaryPro.Access.check/3` returns not

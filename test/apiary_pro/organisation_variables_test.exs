@@ -93,13 +93,10 @@ defmodule ApiaryPro.OrganisationVariablesTest do
     end)
   end
 
-  # The refusal of too many names, as the settings page shows it: the fix, then the cause.
+  # The refusal of too many variables and secrets, as the settings page shows it.
   defp too_many(workspace \\ nil) do
     in_workspace = if workspace, do: " in #{workspace}", else: ""
-
-    "Remove variables at any level until each target has at most 126. " <>
-      "A run takes at most 126 variables, " <>
-      "and this change would raise a target's variables#{in_workspace} above 126."
+    "A run#{in_workspace} takes at most 63 variables and secrets: remove some at any level."
   end
 
   describe "reading" do
@@ -318,12 +315,12 @@ defmodule ApiaryPro.OrganisationVariablesTest do
   end
 
   describe "the limits" do
-    test "the organisation's own: at most 126 names", ctx do
+    test "the organisation's own: at most 63 variables and secrets", ctx do
       now = DateTime.utc_now()
 
       Repo.insert_all(
         Variable,
-        for n <- 1..126 do
+        for n <- 1..63 do
           %{
             id: Ecto.UUID.generate(),
             organisation_id: ctx.organisation.id,
@@ -343,7 +340,8 @@ defmodule ApiaryPro.OrganisationVariablesTest do
     end
 
     test "a workspace's: its own names and the organisation's together", ctx do
-      own!(ctx.platform, nil, for(n <- 1..125, do: {"OWN_#{n}", "x"}))
+      # Each counts once, whatever its copy.
+      own!(ctx.platform, nil, for(n <- 1..62, do: {"OWN_#{n}", "x"}))
 
       assert %Variable{} = create!(ctx.owner, "LOG_LEVEL", "info")
 
@@ -360,7 +358,8 @@ defmodule ApiaryPro.OrganisationVariablesTest do
     test "a repository's: 64 KiB of names and values, what a lock sets aside not counted",
          ctx do
       site = target!(ctx.main, "example/site")
-      big = String.duplicate("x", 4000)
+      # Each counts twice, as typed and as AGENT_PART_n: 64302 bytes.
+      big = String.duplicate("x", 2000)
       own!(ctx.main, site, for(n <- 1..16, do: {"PART_#{n}", big}))
 
       assert {:error, changeset} =
@@ -372,7 +371,7 @@ defmodule ApiaryPro.OrganisationVariablesTest do
       # Locked, the organisation's short value is the one in force for PART_1, and the
       # repository's long one is set aside: within the limits, where unlocked it is not.
       part = create!(ctx.owner, "PART_1", "short", true)
-      assert %Variable{} = create!(ctx.owner, "EXTRA", String.duplicate("x", 3000))
+      assert %Variable{} = create!(ctx.owner, "EXTRA", String.duplicate("x", 1500))
 
       assert {:error, changeset} = OrganisationVariables.unlock(ctx.owner, part)
       assert error(changeset, :value) == "would raise a target's variables in Main above 64 KiB"
@@ -394,15 +393,17 @@ defmodule ApiaryPro.OrganisationVariablesTest do
          ctx do
       %{owner: owner} = ctx
       site = target!(ctx.main, "example/site")
-      big = String.duplicate("x", 4000)
+      big = String.duplicate("x", 2000)
 
-      # 9 × (6 + 4000) + 6 × (7 + 4000) = 60096 bytes in the repository.
+      # 9 × (6 + 12 + 4000) + 6 × (7 + 13 + 4000) = 60282 bytes in the repository, each
+      # name with its AGENT_ copy.
       for n <- 1..15 do
         {:ok, _} = Variables.create_variable(owner, site, %{name: "PART_#{n}", value: big})
       end
 
       # Locked, the workspace's 1 byte is the one in force for PART_1, and the
-      # repository's 4000 are set aside: 56097 bytes, and room it fills to 61611.
+      # repository's value and its copy are set aside: 56284 bytes, and room it fills to
+      # 61724.
       {:ok, part} = Variables.create_variable(owner, :workspace, %{name: "PART_1", value: "s"})
       {:ok, part} = Variables.lock_variable(owner, part)
       {:ok, _} = Variables.create_variable(owner, site, %{name: "PART_16", value: big})
@@ -410,14 +411,14 @@ defmodule ApiaryPro.OrganisationVariablesTest do
       {:ok, _} =
         Variables.create_variable(owner, site, %{
           name: "PART_17",
-          value: String.duplicate("x", 1500)
+          value: String.duplicate("x", 700)
         })
 
       {:ok, resolution} = Variables.resolve(owner, site)
-      assert Resolution.size(resolution).bytes == 61_611
+      assert Resolution.size(resolution).bytes == 61_724
 
       # The core's own refusal, a workspace's write: its words at the core's pin.
-      # Unlocked or deleted, the repository's PART_1 would be back: 65610 bytes.
+      # Unlocked or deleted, the repository's PART_1 would be back: 65722 bytes.
       assert {:error, changeset} = Variables.unlock_variable(owner, part)
       assert error(changeset, :value) == "would raise a target's variables above 64 KiB"
 
@@ -426,11 +427,11 @@ defmodule ApiaryPro.OrganisationVariablesTest do
       assert Repo.reload!(part).locked
 
       {:ok, resolution} = Variables.resolve(owner, site)
-      assert Resolution.size(resolution).bytes == 61_611
+      assert Resolution.size(resolution).bytes == 61_724
     end
 
     test "a workspace marked for deletion that may be restored is checked", ctx do
-      own!(ctx.platform, nil, for(n <- 1..125, do: {"OWN_#{n}", "x"}))
+      own!(ctx.platform, nil, for(n <- 1..62, do: {"OWN_#{n}", "x"}))
       own!(ctx.platform, nil, [{"log_level", "debug"}])
       {:ok, _} = Apiary.Deletion.delete_workspace(ctx.owner, ctx.platform.id, ctx.platform.slug)
 
@@ -461,7 +462,7 @@ defmodule ApiaryPro.OrganisationVariablesTest do
       Application.put_env(:apiary, :features, Features.all() -- [:organisation_variables])
 
       owner = Apiary.Access.reload(owner)
-      own!(ctx.main, nil, for(n <- 1..124, do: {"OWN_#{n}", "x"}))
+      own!(ctx.main, nil, for(n <- 1..61, do: {"OWN_#{n}", "x"}))
 
       # Longer than the organisation's "info", so deleting it makes Main no larger: the
       # core refuses a deletion that makes a holder larger and leaves it over a limit.
@@ -469,10 +470,10 @@ defmodule ApiaryPro.OrganisationVariablesTest do
                Variables.create_variable(owner, :workspace, %{name: "LOG_LEVEL", value: "debug"})
 
       assert {:ok, last} =
-               Variables.create_variable(owner, :workspace, %{name: "OWN_125", value: "x"})
+               Variables.create_variable(owner, :workspace, %{name: "OWN_62", value: "x"})
 
       # Switched on again, nothing is checked: Main spells Log_Level otherwise, and with
-      # REGION its names are 127.
+      # REGION it sets 64.
       Application.put_env(:apiary, :features, Features.all())
 
       owner = Apiary.Access.reload(owner)
@@ -659,6 +660,145 @@ defmodule ApiaryPro.OrganisationVariablesTest do
 
       assert %{set_by: :above, locked_by: :above} =
                Variables.Resolution.entry(resolution, "REGION")
+    end
+  end
+
+  describe "a run that waits for variables" do
+    test "goes on once the organisation sets each name, or its agent's name",
+         %{owner: owner, main: main} do
+      work_item = Apiary.StagesFixtures.taken_in_fixture(owner)
+      run = Apiary.StagesFixtures.newest_run(work_item)
+      site = target!(main, "example/site")
+
+      {1, _rows} =
+        Repo.update_all(from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^run.id),
+          set: [
+            target_id: site.id,
+            waits_for_variables: ["SITE_URL", "API_URL"],
+            state: :waiting
+          ]
+        )
+
+      waits = fn -> Repo.reload!(run).waits_for_variables end
+
+      # One of the two: the run still waits.
+      {:ok, _variable} = OrganisationVariables.create(owner, %{name: "SITE_URL", value: "x"})
+      assert waits.() == ["SITE_URL", "API_URL"]
+
+      {:ok, _variable} =
+        OrganisationVariables.create(owner, %{name: "AGENT_API_URL", value: "x"})
+
+      assert waits.() == nil
+    end
+  end
+
+  describe "the organisation's secrets" do
+    test "a name is one: a secret and a variable of the organisation refuse each other",
+         ctx do
+      {:ok, _secret} =
+        Apiary.Secrets.create_organisation_secret(ctx.owner, %{name: "TOKEN", value: "s"})
+
+      assert {:error, changeset} =
+               OrganisationVariables.create(ctx.owner, %{name: "token", value: "v"})
+
+      assert error(changeset, :name) == "is already set here, compared without case"
+
+      create!(ctx.owner, "REGION", "eu-west-1")
+
+      assert {:error, changeset} =
+               Apiary.Secrets.create_organisation_secret(ctx.owner, %{name: "Region", value: "s"})
+
+      assert {"is already set here, compared without case", []} = changeset.errors[:name]
+
+      # A workspace's variable spelled otherwise refuses the organisation's secret.
+      own!(ctx.platform, nil, [{"Log_Level", "debug"}])
+
+      assert {:error, changeset} =
+               Apiary.Secrets.create_organisation_secret(ctx.owner, %{
+                 name: "LOG_LEVEL",
+                 value: "s"
+               })
+
+      assert {"is %{name} in %{workspace}: use the same spelling",
+              [name: "Log_Level", workspace: "Platform"]} = changeset.errors[:name]
+    end
+
+    test "a secret of the organisation counts toward each workspace's limit", ctx do
+      own!(ctx.main, nil, for(n <- 1..62, do: {"OWN_#{n}", "x"}))
+
+      assert {:ok, _secret} =
+               Apiary.Secrets.create_organisation_secret(ctx.owner, %{name: "TOKEN", value: "s"})
+
+      assert {:error, changeset} =
+               Apiary.Secrets.create_organisation_secret(ctx.owner, %{name: "KEY", value: "s"})
+
+      assert {"A run takes at most %{limit} variables and secrets: remove some at any level.",
+              [limit: 63]} = changeset.errors[:name]
+    end
+
+    test "with no workspace, the organisation's variables and secrets count together",
+         ctx do
+      Repo.update_all(
+        from(w in Organisations.Workspace, where: w.organisation_id == ^ctx.organisation.id),
+        set: [
+          deletion_marked_at: DateTime.utc_now(),
+          purge_after: DateTime.utc_now(),
+          purge_trigger: "grace_period",
+          purge_started_at: DateTime.utc_now()
+        ]
+      )
+
+      owner = %{ctx.owner | workspace: nil}
+      for n <- 1..40, do: create!(owner, "NAME_#{n}", "x")
+
+      for n <- 1..23 do
+        assert {:ok, _secret} =
+                 Apiary.Secrets.create_organisation_secret(owner, %{name: "KEY_#{n}", value: "s"})
+      end
+
+      assert {:error, changeset} =
+               Apiary.Secrets.create_organisation_secret(owner, %{name: "KEY_24", value: "s"})
+
+      assert {"A run takes at most %{limit} variables and secrets: remove some at any level.",
+              [limit: 63]} = changeset.errors[:name]
+
+      assert {:error, changeset} =
+               OrganisationVariables.create(owner, %{name: "NAME_41", value: "x"})
+
+      assert error(changeset, :name) == too_many()
+    end
+
+    test "a secret below counts as an override, and a workspace's lock of it too", ctx do
+      create!(ctx.owner, "TOKEN", "organisation")
+      site = target!(ctx.main, "example/site")
+
+      {:ok, locked} = Apiary.Secrets.create_secret(ctx.owner, %{name: "TOKEN", value: "s"})
+      {:ok, _locked} = Apiary.Secrets.lock_secret(ctx.owner, locked)
+      own!(ctx.main, site, [{"TOKEN", "target"}])
+
+      assert {:ok, %{"token" => %{workspaces: 1, repositories: 1, workspace_locked: 1}}} =
+               OrganisationVariables.overrides(ctx.admin)
+    end
+
+    test "an unlock of the organisation's secret lets go a run that waits for its name",
+         %{owner: owner, main: main} do
+      work_item = Apiary.StagesFixtures.taken_in_fixture(owner)
+      run = Apiary.StagesFixtures.newest_run(work_item)
+      site = target!(main, "example/site")
+      own!(main, nil, [{"API_URL", "https://api.example.com"}])
+
+      {:ok, secret} =
+        Apiary.Secrets.create_organisation_secret(owner, %{name: "API_URL", value: "s"})
+
+      {:ok, secret} = Apiary.Secrets.lock_secret(owner, secret)
+
+      {1, _rows} =
+        Repo.update_all(from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^run.id),
+          set: [target_id: site.id, waits_for_variables: ["API_URL"], state: :waiting]
+        )
+
+      {:ok, _secret} = Apiary.Secrets.unlock_secret(owner, secret)
+      assert Repo.reload!(run).waits_for_variables == nil
     end
   end
 

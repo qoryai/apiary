@@ -62,7 +62,7 @@
       "$ref": "https://qory.dev/contracts/forager/v1/events/run.exited.schema.json#/properties/exit_code"
     },
     "outputs": {
-      "description": "The outputs that failed qory's output check, the outputs of the run's dev.qory.run.exited: the name of each output that is missing or does not meet its type, each once, 1 to 32. Valid only with the reason outputs_invalid.",
+      "description": "The outputs that failed qory's output check, the outputs of the run's dev.qory.run.exited: the name of each output that does not meet its type, each once, 1 to 32. Valid only with the reason outputs_invalid.",
       "$ref": "https://qory.dev/contracts/forager/v1/events/run.exited.schema.json#/properties/outputs"
     },
     "must_understand": {

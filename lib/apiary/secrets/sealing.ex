@@ -24,8 +24,10 @@ defmodule Apiary.Secrets.Sealing do
   lp is a u16 big-endian length, then the bytes; lp32 a u32 big-endian length.
 
   **The plaintext** (`sealed-plaintext.schema.json`) is written as Forager writes it:
-  compact JSON of `version`, `run_configuration`, the credentials sorted, and the values
-  sorted by credential, quoted as Go's `jsontext` quotes. Each value is `credential`, then
+  compact JSON of `version`, `run_configuration`, the credentials sorted and the values
+  sorted by credential, where it has them, then the session secrets sorted and the
+  session values sorted by session secret, where it has them, quoted as Go's `jsontext`
+  quotes. A session value is `session_secret`, then `value`. Each value is `credential`, then
   `value`, then `expires_at` and `apply` where it has them. `expires_at` is RFC 3339 with
   a zone, written as given. Each item of `apply` is `hosts`, `scheme`, `username`,
   `header`, `paths`, `methods` and `push_refs`, in that order, each where the item has it.
@@ -33,8 +35,9 @@ defmodule Apiary.Secrets.Sealing do
   **What it refuses**, each with an atom and nothing of the input: a recipient that is not
   a map (`:recipient`); identifiers outside their forms (`:identifiers`); an access key
   that fails a key check, or whose seal fails in `:crypto` (`:key`); a plaintext whose
-  digest is not the given one (`:digest`); credentials that are not 1 to 16 names, each
-  once (`:credentials`); values that are not one for each credential (`:values`); a value
+  digest is not the given one (`:digest`); credentials that are not 1 to 16 names, or
+  session secrets that are not 1 to 128 variable names, each once (`:credentials`);
+  values that are not one for each credential or session secret (`:values`); a value
   that is not 1 to 16,384 bytes of UTF-8 without a NUL, or whose `expires_at` or `apply`
   is outside the schema's form (`:value`); any other plaintext (`:plaintext`).
 
@@ -62,6 +65,10 @@ defmodule Apiary.Secrets.Sealing do
   @lifetime 600
   @max_credentials 16
   @max_value_bytes 16_384
+  @max_session_secrets 128
+  @variable ~r/\A[A-Za-z_][A-Za-z0-9_]{0,127}\z/
+  # The plaintext's members beside `version` and `run_configuration`, by pairs.
+  @plaintext_pairs ~w(credentials values session_secrets session_values)
   @max_integer Integer.pow(2, 53) - 1
 
   @access_key_id ~r/\Aak_[0-9a-hjkmnp-tv-z]{16}\z/
@@ -182,30 +189,27 @@ defmodule Apiary.Secrets.Sealing do
 
   @doc """
   plaintext/2 is the bytes `seal/2` seals: `plaintext` as Forager writes it, its
-  `run_configuration` checked against `digest`. `{:ok, bytes}`, or `{:error, refusal}`.
+  `run_configuration` checked against `digest`. It has `credentials` with `values`,
+  `session_secrets` with `session_values`, or both. `{:ok, bytes}`, or
+  `{:error, refusal}`.
   """
   @spec plaintext(map, String.t()) :: {:ok, binary} | {:error, refusal}
-  def plaintext(
-        %{
-          "version" => 1,
-          "run_configuration" => digest,
-          "credentials" => credentials,
-          "values" => values
-        } = plaintext,
-        digest
-      )
-      when map_size(plaintext) == 4 and is_list(credentials) and is_list(values) do
-    with {:ok, credentials} <- credentials(credentials),
-         {:ok, values} <- values(values, credentials) do
+  def plaintext(%{"version" => 1, "run_configuration" => digest} = plaintext, digest)
+      when is_binary(digest) do
+    pairs = Map.drop(plaintext, ["version", "run_configuration"])
+
+    with true <- Enum.all?(Map.keys(pairs), &(&1 in @plaintext_pairs)) || {:error, :plaintext},
+         {:ok, credentials} <- pair(pairs, "credentials", "values", &credentials/1, &values/2),
+         {:ok, sessions} <-
+           pair(pairs, "session_secrets", "session_values", &session_secrets/1, &session_values/2),
+         true <- (credentials != nil or sessions != nil) || {:error, :plaintext} do
       {:ok,
        IO.iodata_to_binary([
          ~s({"version":1,"run_configuration":),
          quote_json(digest),
-         ~s(,"credentials":[),
-         Enum.map_intersperse(credentials, ",", &quote_json/1),
-         ~s(],"values":[),
-         Enum.map_intersperse(values, ",", &value_json/1),
-         "]}"
+         credentials_json(credentials),
+         sessions_json(sessions),
+         "}"
        ])}
     end
   end
@@ -264,6 +268,78 @@ defmodule Apiary.Secrets.Sealing do
   defp recipient_key(_recipient), do: {:error, :key}
 
   # The credentials sorted: 1 to 16 names of the grammar, each once.
+  # A pair of the plaintext: `{:ok, nil}` without either member, `{:ok, {names, values}}`
+  # with both, each checked; one without the other is `:plaintext`.
+  defp pair(pairs, names_member, values_member, names_check, values_check) do
+    case {Map.fetch(pairs, names_member), Map.fetch(pairs, values_member)} do
+      {:error, :error} ->
+        {:ok, nil}
+
+      {{:ok, names}, {:ok, values}} when is_list(names) and is_list(values) ->
+        with {:ok, names} <- names_check.(names),
+             {:ok, values} <- values_check.(values, names),
+             do: {:ok, {names, values}}
+
+      _other ->
+        {:error, :plaintext}
+    end
+  end
+
+  defp credentials_json(nil), do: []
+
+  defp credentials_json({credentials, values}) do
+    [
+      ~s(,"credentials":[),
+      Enum.map_intersperse(credentials, ",", &quote_json/1),
+      ~s(],"values":[),
+      Enum.map_intersperse(values, ",", &value_json/1),
+      "]"
+    ]
+  end
+
+  defp sessions_json(nil), do: []
+
+  defp sessions_json({names, values}) do
+    [
+      ~s(,"session_secrets":[),
+      Enum.map_intersperse(names, ",", &quote_json/1),
+      ~s(],"session_values":[),
+      Enum.map_intersperse(values, ",", fn {name, value} ->
+        [~s({"session_secret":), quote_json(name), ~s(,"value":), quote_json(value), "}"]
+      end),
+      "]"
+    ]
+  end
+
+  # The session secrets, sorted: 1 to 128 variable names, each once.
+  defp session_secrets(names) do
+    sorted = Enum.sort(names)
+
+    if length(sorted) in 1..@max_session_secrets and
+         Enum.all?(sorted, &(is_binary(&1) and Regex.match?(@variable, &1))) and
+         Enum.dedup(sorted) == sorted,
+       do: {:ok, sorted},
+       else: {:error, :credentials}
+  end
+
+  # The session values as `{session_secret, value}`, sorted by session secret: exactly one
+  # for each of `names`, each value in its form.
+  defp session_values(values, names) do
+    entries =
+      for %{"session_secret" => name, "value" => value} = entry <- values,
+          map_size(entry) == 2,
+          do: {name, value}
+
+    sorted = Enum.sort_by(entries, &elem(&1, 0))
+
+    cond do
+      length(entries) != length(values) -> {:error, :plaintext}
+      Enum.map(sorted, &elem(&1, 0)) != names -> {:error, :values}
+      Enum.all?(sorted, fn {_name, value} -> value?(value) end) -> {:ok, sorted}
+      true -> {:error, :value}
+    end
+  end
+
   defp credentials(credentials) do
     sorted = Enum.sort(credentials)
 

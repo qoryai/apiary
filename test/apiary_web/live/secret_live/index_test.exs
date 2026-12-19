@@ -77,8 +77,6 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       |> Enum.join(" ")
 
   # The line that says which variables the agent reads, on every view of the Variables tab.
-  @agent_words "The agent reads only variables whose names start with AGENT_, without the prefix. " <>
-                 "For example, it reads AGENT_TEST_USER as TEST_USER."
 
   # The nonce and the ciphertext of each of a secret's values, as the database has them.
   defp sealed_rows(secret) do
@@ -251,9 +249,12 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert has_element?(lv, "#secrets-empty")
       assert html =~ "New secret"
 
-      # A run receives only its security policy, which the view says once, and nothing says
-      # otherwise.
-      assert has_element?(lv, "#not-on-runs", "A run receives only its security policy.")
+      # What a run receives, which the view says once.
+      assert has_element?(
+               lv,
+               "#not-on-runs",
+               "A run receives these secrets when it starts. A change reaches the next run."
+             )
 
       refute html =~ "the runs of this workspace are given"
       refute html =~ "runs are given"
@@ -273,7 +274,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert has_element?(
                lv,
                "#secret-page #not-on-runs",
-               "A run receives only its security policy."
+               "A run receives these secrets when it starts. A change reaches the next run."
              )
 
       refute render(lv) =~ "runs are given"
@@ -761,7 +762,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert has_element?(
                lv,
                "#secret-page #not-on-runs",
-               "A run receives only its security policy."
+               "A run receives these secrets when it starts. A change reaches the next run."
              )
 
       assert page_title(lv) =~ "Edit the name and note of FORGE_TOKEN · Workspace settings"
@@ -963,7 +964,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
     end
   end
 
-  describe "a package source" do
+  describe "hosts" do
     @describetag needs: [:secrets, :factory]
 
     @source %{hosts: ["npm.example.com"], paths: ["/npm/*"], scheme: "bearer"}
@@ -972,17 +973,12 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
          %{conn: conn, scope: scope} do
       {:ok, lv, _html} = live(conn, secrets_path(scope, "/new"))
 
-      # The checkbox, off to start, and its hint.
-      assert has_element?(lv, "#secret_package_source[type=checkbox]:not([checked])")
-      assert has_element?(lv, "label[for=secret_package_source]", "Package source for checks")
-
-      assert has_element?(
-               lv,
-               "#secret_package_source-hint",
-               "Verify's checks can install packages from these hosts. Use a token that can only read packages."
-             )
-
-      # Its fields, which the browser shows once the checkbox is ticked.
+      # No checkbox: Hosts, optional, with its hint, and a placeholder of one space, by
+      # which the browser shows the rest once Hosts has text.
+      refute has_element?(lv, "#secret_package_source")
+      refute render(lv) =~ "Package source"
+      refute render(lv) =~ "Verify&#39;s checks"
+      assert has_element?(lv, "#secret-hosts textarea#secret_hosts[name='secret[hosts]']")
       assert has_element?(lv, "label[for=secret_hosts]", "Hosts")
 
       assert has_element?(
@@ -991,24 +987,39 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
                "One host per line, such as npm.example.com. At most 16."
              )
 
-      assert has_element?(lv, "label[for=secret_paths]", "Paths")
+      assert has_element?(lv, "#secret_hosts.secret-hosts-lines[placeholder=' ']")
 
-      assert has_element?(
-               lv,
-               "#secret_paths-hint",
-               "The package paths on these hosts, one per line, such as /npm/*. Leave out the sign-in and token paths."
-             )
+      # The fields hide while Hosts is empty, by a class Tailwind reads whole: an `_` in
+      # the selector would read as a space, and the fields would never hide.
+      [fields_class] =
+        lv
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#secret-hosts-fields")
+        |> LazyHTML.attribute("class")
 
-      assert has_element?(lv, "label[for=secret_scheme]", "Sign-in")
+      assert fields_class =~ "group-has-[.secret-hosts-lines:placeholder-shown]/hosts:hidden"
+      refute fields_class =~ "_"
+
+      # Then the fields the browser shows once Hosts has text.
+      assert has_element?(lv, "#secret-hosts-fields label[for=secret_paths]", "Paths")
+      refute has_element?(lv, "#secret_paths-hint")
+      assert has_element?(lv, "#secret-hosts-fields label[for=secret_scheme]", "Sign-in")
       assert has_element?(lv, "#secret_scheme option[value=bearer][selected]", "Bearer token")
       assert has_element?(lv, "#secret_scheme option[value=basic]", "User name and password")
       assert has_element?(lv, "#secret_scheme option[value=header]", "Header")
-      assert has_element?(lv, "#secret-package-username label[for=secret_username]", "User name")
-      assert has_element?(lv, "#secret-package-header label[for=secret_header]", "Header name")
+      assert has_element?(lv, "#secret-hosts-username label[for=secret_username]", "User name")
+      assert has_element?(lv, "#secret-hosts-header label[for=secret_header]", "Header name")
       assert has_element?(lv, "#secret_header-hint", "Such as X-Api-Key.")
 
+      assert has_element?(
+               lv,
+               "#secret-hosts-fields #secret_reads_only[type=checkbox]:not([checked])"
+             )
+
+      assert has_element?(lv, "label[for=secret_reads_only]", "Reads only")
+
       # The classes the browser shows and hides the fields by.
-      assert has_element?(lv, "input#secret_package_source.package-source-toggle")
       assert has_element?(lv, "#secret_scheme option.sign-in-basic[value=basic]")
       assert has_element?(lv, "#secret_scheme option.sign-in-header[value=header]")
 
@@ -1019,7 +1030,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert has_element?(
                lv,
                "#secret-page #not-on-runs",
-               "A run receives only its security policy."
+               "A run receives these secrets when it starts. A change reaches the next run."
              )
 
       html =
@@ -1028,12 +1039,12 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
           secret: %{
             name: "NPM_TOKEN",
             value: @value,
-            package_source: "true",
             hosts: "npm.example.com\r\nNPM-CDN.example.com\n",
             paths: "/npm/*\n/tarballs/*",
             scheme: "basic",
             username: "reader",
-            header: "left-over"
+            header: "left-over",
+            reads_only: "true"
           }
         )
         |> render_submit()
@@ -1049,32 +1060,44 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
                paths: ["/npm/*", "/tarballs/*"],
                scheme: :basic,
                username: "reader",
-               header: nil
+               header: nil,
+               reads_only: true
              } = secret.package_source
+
+      assert %Apiary.Secrets.PackageSource{reads_only: true} =
+               Repo.get_by!(Apiary.Secrets.PackageSource, secret_id: secret.id)
 
       assert reveal(scope, secret) == {:ok, @value}
 
-      # The list marks the row, and a package source's menu has no Add value.
-      assert has_element?(lv, "#secret-#{secret.public_id}", "Package source · One value")
+      # The list marks the row, and its menu has no Add value.
+      assert has_element?(lv, "#secret-#{secret.public_id}", "Hosts · One value")
       refute has_element?(lv, "#secret-#{secret.public_id}-add")
       assert has_element?(lv, "#secret-#{secret.public_id}-edit")
     end
 
-    test "a secret saved with the checkbox off is no package source, whatever its fields say",
+    test "a secret saved with Hosts empty has no hosts, whatever the other fields say",
          %{conn: conn, scope: scope} do
       {:ok, lv, _html} = live(conn, secrets_path(scope, "/new"))
 
       lv
       |> form("#secret-form",
-        secret: %{name: "PLAIN_TOKEN", value: @value, hosts: "not a host", paths: "npm"}
+        secret: %{
+          name: "PLAIN_TOKEN",
+          value: @value,
+          hosts: "",
+          paths: "npm",
+          scheme: "header",
+          reads_only: "true"
+        }
       )
       |> render_submit()
 
       assert_patch(lv, secrets_path(scope))
       [secret] = secrets(scope)
       assert secret.package_source == nil
+      assert Repo.all(Apiary.Secrets.PackageSource) == []
       assert has_element?(lv, "#secret-#{secret.public_id}", "One value")
-      refute has_element?(lv, "#secret-#{secret.public_id}", "Package source")
+      refute has_element?(lv, "#secret-#{secret.public_id}", "Hosts")
       assert has_element?(lv, "#secret-#{secret.public_id}-add")
     end
 
@@ -1086,19 +1109,14 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
         html =
           lv
           |> form("#secret-form",
-            secret: Map.merge(%{name: "NPM_TOKEN", value: @value, package_source: "true"}, fields)
+            secret: Map.merge(%{name: "NPM_TOKEN", value: @value, reads_only: "false"}, fields)
           )
           |> render_submit()
 
         refute_value(html)
         assert has_element?(lv, "#secret-form")
-        assert has_element?(lv, "#secret_package_source[checked]")
         html
       end
-
-      save.(%{hosts: "", paths: ""})
-      assert has_element?(lv, "#secret_hosts-error", "Add at least one host.")
-      assert has_element?(lv, "#secret_paths-error", "Add at least one path.")
 
       save.(%{hosts: "https://npm.example.com/npm", paths: "npm/*"})
 
@@ -1114,23 +1132,31 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert lv |> element("#secret_hosts") |> render() =~ "https://npm.example.com/npm"
       assert lv |> element("#secret_paths") |> render() =~ "npm/*"
 
+      # Reads only needs paths.
+      save.(%{hosts: "npm.example.com", paths: "", reads_only: "true"})
+      assert has_element?(lv, "#secret_paths-error", "Reads only needs at least one path.")
+      refute has_element?(lv, "#secret_hosts-error")
+      assert lv |> element("#secret_hosts") |> render() =~ "npm.example.com"
+      assert has_element?(lv, "#secret_reads_only[checked]")
+
       save.(%{hosts: "npm.example.com", paths: "/npm/*", scheme: "basic", username: ""})
       assert has_element?(lv, "#secret_username-error", "Write the user name.")
       assert has_element?(lv, "#secret_scheme option[value=basic][selected]")
       refute has_element?(lv, "#secret_hosts-error")
+      refute has_element?(lv, "#secret_paths-error")
+      refute has_element?(lv, "#secret_reads_only[checked]")
 
       save.(%{hosts: "npm.example.com", paths: "/npm/*", scheme: "header", header: "Host"})
       assert has_element?(lv, "#secret_header-error", "Write the header name.")
       assert lv |> element("#secret_header") |> render() =~ ~s(value="Host")
 
-      # Several values and a package source: the checkbox says what to do.
+      # Several values and hosts: the message under Hosts says what to do.
       html =
         lv
         |> form("#secret-form",
           secret: %{
             name: "NPM_TOKEN",
             values_kind: "several",
-            package_source: "true",
             hosts: "npm.example.com",
             paths: "/npm/*",
             scheme: "bearer"
@@ -1149,24 +1175,24 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
 
       assert has_element?(
                lv,
-               "#secret_package_source-error",
-               "A package source takes one value. Remove the others."
+               "#secret_hosts-error",
+               "A secret with hosts takes one value. Remove the others."
              )
 
       assert secrets(scope) == []
     end
 
-    test "Edit name and note shows the package source, changes it and removes it",
+    test "Edit name and note shows the hosts, changes them and removes them",
          %{conn: conn, scope: scope} do
       secret = secret!(scope, %{name: "NPM_TOKEN", package_source: @source})
       plain = secret!(scope, %{name: "FORGE_TOKEN"})
 
       {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{plain.public_id}/edit"))
-      assert has_element?(lv, "#secret_package_source:not([checked])")
+      refute lv |> element("#secret_hosts") |> render() =~ "example.com"
       assert has_element?(lv, "#secret_scheme option[value=bearer][selected]")
+      assert has_element?(lv, "#secret_reads_only:not([checked])")
 
       {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{secret.public_id}/edit"))
-      assert has_element?(lv, "#secret_package_source[checked]")
       assert lv |> element("#secret_hosts") |> render() =~ "npm.example.com"
       assert lv |> element("#secret_paths") |> render() =~ "/npm/*"
       assert has_element?(lv, "#secret_scheme option[value=bearer][selected]")
@@ -1180,29 +1206,44 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
 
       lv
       |> form("#secret-form",
-        secret: %{name: "NPM_TOKEN", scheme: "header", header: "X-Api-Key", paths: "/npm/*\n/-/*"}
+        secret: %{
+          name: "NPM_TOKEN",
+          scheme: "header",
+          header: "X-Api-Key",
+          paths: "/npm/*\n/-/*",
+          reads_only: "true"
+        }
       )
       |> render_submit()
 
       assert_patch(lv, secrets_path(scope))
       assert render(lv) =~ "NPM_TOKEN is saved."
 
-      assert {:ok, %{package_source: %{scheme: :header, header: "X-Api-Key", paths: paths}}} =
-               Secrets.get_secret(scope, secret.public_id)
+      assert {:ok,
+              %{
+                package_source: %{
+                  scheme: :header,
+                  header: "X-Api-Key",
+                  paths: paths,
+                  reads_only: true
+                }
+              }} = Secrets.get_secret(scope, secret.public_id)
 
       assert paths == ["/npm/*", "/-/*"]
-      assert has_element?(lv, "#secret-#{secret.public_id}", "Package source · One value")
+      assert has_element?(lv, "#secret-#{secret.public_id}", "Hosts · One value")
 
-      # The checkbox off removes it; the secret and its value stay.
+      # Hosts cleared removes them; the secret and its value stay.
       {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{secret.public_id}/edit"))
+      assert has_element?(lv, "#secret_reads_only[checked]")
 
       lv
-      |> form("#secret-form", secret: %{name: "NPM_TOKEN", package_source: "false"})
+      |> form("#secret-form", secret: %{name: "NPM_TOKEN", hosts: ""})
       |> render_submit()
 
       assert_patch(lv, secrets_path(scope))
       assert {:ok, %{package_source: nil}} = Secrets.get_secret(scope, secret.public_id)
-      refute has_element?(lv, "#secret-#{secret.public_id}", "Package source")
+      assert Repo.get_by(Apiary.Secrets.PackageSource, secret_id: secret.id) == nil
+      refute has_element?(lv, "#secret-#{secret.public_id}", "Hosts")
       assert has_element?(lv, "#secret-#{secret.public_id}-add")
       assert reveal(scope, secret) == {:ok, @value}
       refute_value(render(lv))
@@ -1373,36 +1414,22 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert has_element?(lv, "#variable-#{variable.id}-denied", "No run receives it")
     end
 
-    test "the Variables tab says which variables the agent reads, on every view",
+    test "no view has a line on which variables the agent reads; New variable hints a name",
          %{conn: conn, scope: scope} do
-      # Empty.
       {:ok, lv, _html} = live(conn, variables_path(scope))
-      assert words(lv, "#variables-agent") == @agent_words
-
-      for name <- ["AGENT_", "AGENT_TEST_USER", "TEST_USER"],
-          do: assert(has_element?(lv, "#variables-agent code", name))
-
-      # Not on the Secrets tab.
-      {:ok, lv, _html} = live(conn, secrets_path(scope))
       refute has_element?(lv, "#variables-agent")
 
-      # With variables, on Change value, and on New variable, with the name's hint.
       variable = variable!(scope, :workspace, "AGENT_TEST_USER", "tester")
-      {:ok, lv, _html} = live(conn, variables_path(scope))
-      assert words(lv, "#variables-agent") == @agent_words
-
       {:ok, lv, _html} = live(conn, variables_path(scope, "/#{variable.id}/change"))
       assert has_element?(lv, "#variable-page")
-      assert words(lv, "#variables-agent") == @agent_words
+      refute has_element?(lv, "#variables-agent")
 
       {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
-      assert words(lv, "#variables-agent") == @agent_words
+      refute has_element?(lv, "#variables-agent")
 
       assert words(lv, "#variable_name-hint") ==
-               "Letters, digits and _, starting with a letter or _. " <>
-                 "If the agent needs the value, start the name with AGENT_."
+               "Letters, digits and _, starting with a letter or _."
 
-      assert has_element?(lv, "#variable_name-hint code", "AGENT_")
       assert has_element?(lv, "#variable_name[aria-describedby=variable_name-hint]")
     end
 
@@ -1498,26 +1525,25 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
     test "a new variable over a repository's limit of names is refused in its own words",
          %{conn: conn, scope: scope} do
       site = target!(scope, "acme/site")
-      for i <- 1..118, do: variable!(scope, :workspace, "W#{i}", "")
+      # 55 of the workspace and 8 of the repository make it full.
+      for i <- 1..55, do: variable!(scope, :workspace, "W#{i}", "")
       for i <- 1..8, do: variable!(scope, site, "T#{i}", "")
       {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
 
       lv
-      |> form("#variable-form", variable: %{name: "W119", value: "x"})
+      |> form("#variable-form", variable: %{name: "W56", value: "x"})
       |> render_submit()
 
-      # The context's refusal, as a software workspace reads it, under the name.
+      # The context's refusal, under the name.
       assert has_element?(
                lv,
                "#variable_name-error",
-               "Remove variables at any level until each repository has at most 126." <>
-                 " A run takes at most 126 variables, and this change would raise a repository's" <>
-                 " variables above 126."
+               "A run takes at most 63 variables and secrets: remove some at any level."
              )
 
       refute render(lv) =~ "a target&#39;s variables"
       assert {:ok, variables} = Variables.list_variables(scope, :workspace)
-      assert length(variables) == 118
+      assert length(variables) == 55
     end
 
     test "changes a value, locks and unlocks, saying what the lock does to the repositories",
@@ -1750,12 +1776,17 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
     test "refuses to delete a locked variable as it refuses to unlock it, the confirmation open",
          %{conn: conn, scope: scope} do
       site = target!(scope, "acme/site")
-      for i <- 10..24, do: variable!(scope, :workspace, "V_#{i}", String.duplicate("v", 4096))
+      # AGENT_ names have no copy: 14 × (10 + 4090) bytes.
+      for i <- 10..23,
+          do: variable!(scope, :workspace, "AGENT_V_#{i}", String.duplicate("v", 4090))
+
       variable = variable!(scope, :workspace, "LOCKED", "l")
+      # A value is sent twice, as typed and as its AGENT_ name, and counted so.
       variable!(scope, site, "LOCKED", String.duplicate("s", 4000))
       {:ok, variable} = Variables.lock_variable(scope, variable)
-      # The repository is full while its own LOCKED is set aside, which either act gives back.
-      variable!(scope, site, "OWN", String.duplicate("o", 4026))
+      # The repository is full, 2 bytes short of 64 KiB, while its own LOCKED is set aside,
+      # which either act gives back.
+      variable!(scope, site, "OWN", String.duplicate("o", 4051))
       # The context's refusal, as a software workspace reads it.
       reason = "would raise a repository's variables above 64 KiB"
 
@@ -1985,6 +2016,48 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
         assert row =~ "by #{String.upcase(String.first(user.email))} #{user.email}"
         refute row =~ "Former member"
       end
+    end
+  end
+
+  describe "a secret's lock" do
+    test "Lock and Unlock act from the row's menu, as a variable's",
+         %{conn: conn, scope: scope} do
+      secret = secret!(scope, %{name: "FORGE_TOKEN"})
+      {:ok, lv, _html} = live(conn, secrets_path(scope))
+
+      assert has_element?(lv, "#secret-#{secret.public_id}-lock.sr-only", "Not locked")
+
+      lv |> element("#secret-#{secret.public_id}-lock-item") |> render_click()
+      assert render(lv) =~ "FORGE_TOKEN is locked."
+      assert Repo.reload!(secret).locked
+      assert has_element?(lv, "#secret-#{secret.public_id}-lock", "Locked")
+
+      # The Lock filter keeps it.
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "?lock=no"))
+      refute has_element?(lv, "#secret-#{secret.public_id}")
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "?lock=yes"))
+      assert has_element?(lv, "#secret-#{secret.public_id}")
+
+      lv |> element("#secret-#{secret.public_id}-unlock-item") |> render_click()
+      assert render(lv) =~ "FORGE_TOKEN is unlocked."
+      refute Repo.reload!(secret).locked
+    end
+
+    test "the lock's path asks on the row first, with the target it sets aside",
+         %{conn: conn, scope: scope} do
+      secret = secret!(scope, %{name: "FORGE_TOKEN"})
+      target = target!(scope, "example/shop")
+      variable!(scope, target, "FORGE_TOKEN", "from the target")
+
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{secret.public_id}/lock"))
+
+      assert has_element?(lv, "#secret-#{secret.public_id}-confirm", "Lock FORGE_TOKEN?")
+      assert has_element?(lv, "#lock-targets", "1 repository overrides it now")
+      refute Repo.reload!(secret).locked
+
+      lv |> element("#secret-#{secret.public_id}-confirm button", "Lock") |> render_click()
+      assert render(lv) =~ "FORGE_TOKEN is locked: 1 repository override is set aside."
+      assert Repo.reload!(secret).locked
     end
   end
 end

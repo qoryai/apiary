@@ -7064,6 +7064,17 @@ defmodule Apiary.Stages.SharedRunTest do
       assert id == resolve.id
       assert WritePlace.ahead(resolve, places) == nil
 
+      # A run that waits for variables goes before none.
+      waits = fn names ->
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^resolve.id),
+          set: [waits_for_variables: names]
+        )
+      end
+
+      waits.(["SITE_URL"])
+      assert WritePlace.ahead(build, places) == nil
+      waits.(nil)
+
       # Its run runs Resolve conflicts on the conflicted merge.
       claim_listing!(scope, resolve)
 

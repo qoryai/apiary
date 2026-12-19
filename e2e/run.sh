@@ -38,7 +38,10 @@ export E2E_RETRY_SECONDS="${E2E_RETRY_SECONDS:-3}"
 export E2E_BUDGET_SECONDS="${E2E_BUDGET_SECONDS:-35}"
 export E2E_LEVEL="${E2E_LEVEL:-target}"
 database_url="${E2E_DATABASE_URL:-ecto://postgres:postgres@localhost:5432/apiary_e2e}"
-wall_image="${E2E_WALL_IMAGE:-curlimages/curl:8.16.0}"
+# The wall's image, built from e2e/wall below: curl for the session, git and sh for the git
+# session qory runs in the image after the agent of a run that may write, and the
+# session's program.
+wall_image="${E2E_WALL_IMAGE:-apiary-e2e-wall:local}"
 
 # The job drops its database before and after. It is never somebody's.
 case "$database_url" in
@@ -150,10 +153,8 @@ trap cleanup EXIT
 
 # The job's images are pulled here, each pull tried again after a wait when it fails, as a
 # registry that limits pulls without a login answers at times, so that starting the
-# machines need not pull. The node's base image is pulled by its build.
-if ! docker image inspect "$wall_image" >/dev/null 2>&1; then
-  retry docker pull --quiet "$wall_image" || { echo "could not pull the wall's image $wall_image" >&2; exit 1; }
-fi
+# machines need not pull. The node's and the wall's base images are pulled by their builds.
+retry docker build --quiet --tag "$wall_image" "$here/wall" >/dev/null || { echo "could not build the wall's image" >&2; exit 1; }
 retry "${compose[@]}" pull --quiet --ignore-buildable || { echo "could not pull the images of the job's machines" >&2; exit 1; }
 retry "${compose[@]}" build --quiet || { echo "could not build the node" >&2; exit 1; }
 
@@ -169,21 +170,25 @@ one_run() {
   # section first, and the access key's secret beside it, access-key-secret, in this
   # directory, mode 0700; node/prepare.sh copies the three into the node. The harness is
   # composed in /var/cache/qory-homes, outside the checkout: Forager refuses a plugin
-  # directory in a place a walled run can write, and the checkout is one.
+  # directory in a place a walled run can write, and the checkout is one. The runtime is
+  # gemini, one qory installs no program of: for claude and codex qory installs the
+  # runtime's program and starts it in place of the launch command.
   cat >"$E2E_WORK/config/qory/qory.yaml" <<YAML
 apiVersion: qory.dev/v1alpha1
 harness:
   home: /var/cache/qory-homes
   launch:
-    claude:
-      command: /work/checkout/bin/fake-runtime
+    gemini:
+      command: /usr/local/bin/fake-runtime
 YAML
+  # The session's variables go through wall.env under AGENT_ names: a walled agent gets
+  # only those, without the prefix, so the session reads E2E_UPSTREAM_URL and the others.
   cat >"$E2E_WORK/forager-tail.yaml" <<YAML
 wall:
   adapter: docker
   image: $wall_image
   user: "1000:1000"
-  env: [E2E_UPSTREAM_URL, E2E_RETRY_SECONDS, E2E_THEN_DENIED]
+  env: [AGENT_E2E_UPSTREAM_URL, AGENT_E2E_RETRY_SECONDS, AGENT_E2E_THEN_DENIED]
 YAML
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$E2E_UPSTREAM_HOST" \
     -keyout "$E2E_WORK/tls/upstream.key" -out "$E2E_WORK/tls/upstream.crt" >/dev/null 2>&1
@@ -218,7 +223,7 @@ YAML
   export E2E_FORAGER_TAIL="$E2E_WORK/forager-tail.yaml"
   export E2E_SESSION_LOG="$E2E_WORK/session-$n.log"
   export E2E_PREPARE_COMMAND="${compose[*]} exec -T -e E2E_PORT -e E2E_FORGE -e E2E_REPOSITORY node /e2e/prepare.sh"
-  export E2E_SESSION_COMMAND="${compose[*]} exec -T -e E2E_UPSTREAM_URL=https://$E2E_UPSTREAM_HOST/ -e E2E_RETRY_SECONDS -e E2E_THEN_DENIED=1 node /e2e/session.sh"
+  export E2E_SESSION_COMMAND="${compose[*]} exec -T --user qory -e HOME=/home/qory -e AGENT_E2E_UPSTREAM_URL=https://$E2E_UPSTREAM_HOST/ -e AGENT_E2E_RETRY_SECONDS=$E2E_RETRY_SECONDS -e AGENT_E2E_THEN_DENIED=1 node /e2e/session.sh"
 
   # The instance's output, its log, goes to the file the scenario reads the set-up link
   # from, as a person reads it from `docker compose logs apiary`.

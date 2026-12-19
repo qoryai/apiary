@@ -1,7 +1,7 @@
 apiVersion: qory.dev/v1alpha1
 harness:
   target:
-    runtime: claude
+    runtime: gemini
   modules:
     - name: core
       source: {path: modules/core}

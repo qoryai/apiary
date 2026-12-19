@@ -106,6 +106,7 @@ defmodule ApiaryWeb.PreparationComponents do
   alias Apiary.ExternalText
   alias Apiary.Runs.Preparation
   alias ApiaryWeb.{Format, MachineTypeWords, OutputComponents, RunComponents, RunPageComponents}
+  alias ApiaryWeb.VariablesWords
   alias Phoenix.LiveView.JS
 
   # The most of a machine log the list shows, in bytes.
@@ -1518,6 +1519,7 @@ defmodule ApiaryWeb.PreparationComponents do
       |> Map.get(:reason)
       |> with_key_page(Map.get(queued, :organisation))
       |> with_run_page(Map.get(queued, :organisation), Map.get(queued, :workspace))
+      |> with_variables_page(Map.get(queued, :organisation), Map.get(queued, :workspace))
 
     type = Map.get(queued, :machine_type)
 
@@ -1557,15 +1559,25 @@ defmodule ApiaryWeb.PreparationComponents do
   When a queued run starts, as rich text, for a wait on its model keys
   (Apiary.Runs.Waiting): "Starts at 14:00" for a wait on a limit, else "Starts when Team
   sign-ins is valid." or "Starts after Night runs has a new value.", the key's
-  name a link to its page in `organisation`, nil for none. Nil for any other reason.
+  name a link to its page in `organisation`, nil for none; for a wait on variables, the
+  line that asks for them, "Add SITE_URL to example/site's variables.", the
+  target's name a link to its Secrets and variables tab in `organisation` and `workspace`.
+  Nil for any other reason.
   """
-  @spec starts_words(term, map | nil) :: term
-  def starts_words({kind, _provider, _key} = reason, organisation)
+  @spec starts_words(term, map | nil, map | nil) :: term
+  def starts_words(reason, organisation, workspace \\ nil)
+
+  def starts_words({kind, _provider, _key} = reason, organisation, _workspace)
       when kind in [:cooldown, :cooldown_or_new_key, :sign_in, :refreshing, :restart, :new_key],
       do: reason |> with_key_page(organisation) |> waiting_words()
 
-  def starts_words({:report_wait, _until} = reason, _organisation), do: waiting_words(reason)
-  def starts_words(_reason, _organisation), do: nil
+  def starts_words({:report_wait, _until} = reason, _organisation, _workspace),
+    do: waiting_words(reason)
+
+  def starts_words({:variables, _target, _names} = reason, organisation, workspace),
+    do: reason |> with_variables_page(organisation, workspace) |> waiting_words()
+
+  def starts_words(_reason, _organisation, _workspace), do: nil
 
   defp starts_at(until), do: gettext("Starts at %{time}", time: cooldown_time(until))
 
@@ -1655,6 +1667,18 @@ defmodule ApiaryWeb.PreparationComponents do
 
   defp with_run_page(reason, _organisation, _workspace), do: reason
 
+  # A wait on variables with the path of its target's Secrets and variables tab where the
+  # organisation and the workspace are known, else nil.
+  defp with_variables_page({:variables, target, names}, organisation, workspace) do
+    path =
+      if is_map(organisation) and is_map(workspace),
+        do: VariablesWords.path(organisation, workspace, target)
+
+    {:variables, target, names, path}
+  end
+
+  defp with_variables_page(reason, _organisation, _workspace), do: reason
+
   defp pool_words(:instance), do: gettext("Qory Pool")
   defp pool_words(pool), do: ExternalText.line(pool)
 
@@ -1673,6 +1697,11 @@ defmodule ApiaryWeb.PreparationComponents do
        do: starts_at(until)
 
   defp waiting_words({:report_wait, until}), do: starts_at(until)
+
+  # A wait on variables reads as the run it continues stopped: which names to add, the
+  # target's name a link to its Secrets and variables tab where there is a path.
+  defp waiting_words({:variables, target, names, path}),
+    do: VariablesWords.line(names, target, path)
 
   # The key's name, its label or else its identity line, is a link to the key's edit page.
   # A refresh, and one after the server starts again, end with the key signed in again,

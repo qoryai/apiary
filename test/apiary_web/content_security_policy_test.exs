@@ -553,6 +553,9 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
       String.contains?(path, "/settings/secrets/") -> p.secret_id
       String.ends_with?(path, "/settings/variables/:id/unlock") -> p.locked_variable_id
       String.contains?(path, "/settings/variables/") -> p.variable_id
+      String.contains?(path, "/targets/:target_id/variables/") -> p.target_variable_id
+      String.ends_with?(path, "/secrets/:id/change-value") -> p.target_single_secret_id
+      String.contains?(path, "/targets/:target_id/secrets/") -> p.target_secret_id
       String.contains?(path, "/settings/integrations/definitions/") -> p.definition_id
       String.ends_with?(path, "/settings/integrations/:id/version") -> p.integration_id
       String.contains?(path, "/settings/integrations/") -> p.runtime_id
@@ -628,7 +631,7 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
     base
     |> Map.merge(security_params(scope))
     |> Map.merge(factory)
-    |> Map.merge(secrets_params(scope))
+    |> Map.merge(secrets_params(scope, target))
     |> Map.merge(workflow_params(scope, factory.work_item_number))
   end
 
@@ -798,7 +801,7 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
   end
 
   # The records of the `secrets` feature, as `security_params/1` has the policy's.
-  defp secrets_params(scope) do
+  defp secrets_params(scope, target) do
     if Features.on?(:secrets) do
       {:ok, secret} =
         Secrets.create_secret(scope, %{name: "FORGE_TOKEN", value: "x", value_id: "main-app"})
@@ -813,6 +816,19 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
         Variables.create_variable(scope, :workspace, %{name: "LOG_LEVEL", value: "info"})
 
       {:ok, _locked} = Variables.lock_variable(scope, locked)
+
+      {:ok, target_variable} =
+        Variables.create_variable(scope, target, %{name: "SITE_URL", value: "https://example.com"})
+
+      {:ok, target_secret} =
+        Secrets.create_secret(
+          scope,
+          %{name: "SITE_TOKEN", value: "x", value_id: "main-app"},
+          target
+        )
+
+      {:ok, _value} = Secrets.add_value(scope, target_secret, %{value_id: "bot-app", value: "y"})
+      {:ok, target_single} = Secrets.create_secret(scope, %{name: "SITE_KEY", value: "x"}, target)
 
       {:ok, definition} =
         Connections.create_service_definition(scope, %{
@@ -846,6 +862,9 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
         value_id: "bot-app",
         variable_id: variable.id,
         locked_variable_id: locked.id,
+        target_variable_id: target_variable.id,
+        target_secret_id: target_secret.public_id,
+        target_single_secret_id: target_single.public_id,
         definition_id: definition.public_id,
         runtime_id: runtime.public_id,
         integration_id: integration.public_id,
@@ -858,6 +877,9 @@ defmodule ApiaryWeb.ContentSecurityPolicyTest do
         value_id: "none",
         variable_id: Ecto.UUID.generate(),
         locked_variable_id: Ecto.UUID.generate(),
+        target_variable_id: Ecto.UUID.generate(),
+        target_secret_id: "sec_none",
+        target_single_secret_id: "sec_none",
         definition_id: "svc_none",
         runtime_id: "con_none",
         integration_id: "con_none",
