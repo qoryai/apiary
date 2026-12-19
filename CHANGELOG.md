@@ -2767,8 +2767,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 - Network access, on the workspace page and a run's tab, shows one row per host: its ports
   and paths are one row, and the Outcome column is gone. A host's chevron opens its paths,
-  grouped by pattern with their attempts: an id in a path reads as `{name}`, such as
-  `pulls/{pull}`. A run's requests to Qory Apiary are one row, last. The counts of the
+  grouped by pattern with their attempts, in place of the runs that reached it: an id in
+  a path reads as `{name}`, such as `pulls/{pull}`. A run's requests to Qory Apiary are one row, last. The counts of the
   views, the run's tab and its denied line count hosts.
 <!-- feature: secrets -->
 - A stored secret and a variable of the same name are one name across the organisation,

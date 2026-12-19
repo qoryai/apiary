@@ -4331,7 +4331,11 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       run =
         projected(scope, [
           {1, "run.started", started_data()},
-          {2, "run.egress", api.("/v1/runs/rn_6fvqdn2y/work-item")},
+          {2, "run.egress",
+           Map.merge(api.("/v1/runs/rn_6fvqdn2y/work-item"), %{
+             "decision" => "denied",
+             "outcome" => "refused"
+           })},
           {3, "run.egress", pull.(41, 443)},
           {4, "run.egress", pull.(41, 8443)},
           {5, "run.egress", pull.(38, 443)},
@@ -4345,15 +4349,16 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}/network")
 
       # The badge, the header and the views count hosts.
-      assert has_element?(lv, "#run-tab-connections", "2 denied")
-      assert has_element?(lv, "#run-denied", "2 denied")
+      assert has_element?(lv, "#run-tab-connections", "3 denied")
+      assert has_element?(lv, "#run-denied", "3 denied")
       assert has_element?(lv, ".q-summary", "8 attempts to 4 hosts")
       assert has_element?(lv, "#decision button", "Denied")
 
       %{rows: rows} = Apiary.Runs.Record.hosts(scope, run)
       [_cdn, _files, forge, run_api] = rows
 
-      # The run API's requests are one row, named for the product, last, with no reason.
+      # The run API's requests are one row, named for the product, last though denied, with
+      # no reason.
       order =
         lv
         |> render()

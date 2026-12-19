@@ -225,7 +225,11 @@ defmodule Apiary.Runs.RecordTest do
              "rule" => "forge.example"
            })},
           {5, "run.egress", api.("/v1/runs/rn_6fvqdn2y/artifacts/av_k2p8w5r1zt6n")},
-          {6, "run.egress", api.("/v1/runs/rn_6fvqdn2y/artifacts/av_7hq2m4x9kd3c")},
+          {6, "run.egress",
+           Map.merge(api.("/v1/runs/rn_6fvqdn2y/artifacts/av_7hq2m4x9kd3c"), %{
+             "decision" => "denied",
+             "outcome" => "refused"
+           })},
           {7, "run.egress", egress_data(%{"host" => "registry.example", "path" => ""})},
           {8, "run.egress",
            egress_data(%{
@@ -239,7 +243,7 @@ defmodule Apiary.Runs.RecordTest do
 
       assert %{rows: rows, total: 3, page: 1, pages: 1} = Record.hosts(scope, run)
 
-      # Denied first, the run API's requests last, as one host.
+      # Denied first, the run API's requests last, as one host, though denied too.
       assert [forge, registry, run_api] = rows
       assert %{host: "forge.example", attempts: 4, allowed: 1, denied: 3, paths: true} = forge
       assert %{run_api: false} = forge
@@ -249,12 +253,12 @@ defmodule Apiary.Runs.RecordTest do
 
       assert %{host: "registry.example", attempts: 1, paths: false, run_api: false} = registry
 
-      assert %{host: "run-api.qory.invalid", attempts: 3, run_api: true, paths: true} = run_api
+      assert %{host: "run-api.qory.invalid", attempts: 3, denied: 1, run_api: true} = run_api
 
       # The counts count hosts, as the list's views do.
-      assert %{all: 3, denied: 1, allowed: 3, attempts: 8} = Record.connection_counts(scope, run)
+      assert %{all: 3, denied: 2, allowed: 3, attempts: 8} = Record.connection_counts(scope, run)
 
-      assert %{rows: [%{host: "forge.example"}], total: 1} =
+      assert %{rows: [%{host: "forge.example"}, %{run_api: true}], total: 2} =
                Record.hosts(scope, run, decision: "denied")
 
       assert Record.host_paths(scope, run, "session", "forge.example") == [

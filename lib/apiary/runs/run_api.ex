@@ -24,6 +24,9 @@ defmodule Apiary.Runs.RunApi do
   host_key/0 is the host a connection row is counted under on the Network access pages, as
   a query expression of the row: the placeholder for every request to the run API, which
   the pages list as one host, else the host as recorded.
+
+  shortcut: a request to the placeholder that another rule decided is counted under the
+  same host, so it is in the run API's row.
   """
   @spec host_key() :: Ecto.Query.dynamic_expr()
   def host_key do

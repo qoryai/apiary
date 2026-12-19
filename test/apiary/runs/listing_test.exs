@@ -1612,6 +1612,18 @@ defmodule Apiary.Runs.ListingTest do
       assert hosts(scope, %{"host" => "registry.example"}) == [{"registry.example", false}]
     end
 
+    test "they are one row, last, though denied", %{scope: scope} do
+      assert [%{host: "registry.example"}, %{host: "run-api.qory.invalid", run_api: true} = api] =
+               Runs.page_destinations(scope, cx(%{}), @now).rows
+
+      assert %{attempts: 2, denied: 1, paths: true} = api
+
+      assert Runs.destination_paths(scope, cx(%{}), "run-api.qory.invalid", now: @now) == [
+               {"/v1/runs/r1/work-item", 1},
+               {"outside", 1}
+             ]
+    end
+
     test "the free text finds them by the instance's host and by the placeholder", %{
       scope: scope
     } do
