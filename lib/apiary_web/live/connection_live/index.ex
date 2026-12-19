@@ -32,7 +32,7 @@ defmodule ApiaryWeb.ConnectionLive.Index do
   Narrowed to a target (`target`, the target's id, `tg_…`), the page says so in one line
   under its title, "Showing acme/shop only.", the name leading to the target's page, with
   the same target's runs (the Runs list narrowed alike), its policy (the target's Policy
-  tab) and "Show all destinations", which drops the target alone; the sidebar's Runs
+  tab) and "Show all hosts", which drops the target alone; the sidebar's Runs
   carries the target meanwhile (`ApiaryWeb.Narrowing.carried/2`). Nothing else carries it.
   What the address names is read with it (`ApiaryWeb.Narrowing`), so the line, its policy
   and the rail's current target are right from the first render, and an id that names no
@@ -398,7 +398,7 @@ defmodule ApiaryWeb.ConnectionLive.Index do
           >
             <span id="connections-empty">
               {if narrowed?(@filters),
-                do: gettext("No destination matches them in this range."),
+                do: gettext("No host matches them in this range."),
                 else:
                   gettext(
                     "Widen the range, or wait for a run to reach out. Only programs that honour the proxy variables are seen."
@@ -1616,11 +1616,11 @@ defmodule ApiaryWeb.ConnectionLive.Index do
 
   # The line of the list narrowed to a target, under the title (the narrowing ruling):
   # what it shows, the name leading to the target's page; the same target's runs, its
-  # policy, and "Show all destinations", which takes the target away and nothing else. The
+  # policy, and "Show all hosts", which takes the target away and nothing else. The
   # targets of one path on two systems, named together, name each system, each a link to
   # the list narrowed to its target, and have no one policy. Targets on different paths
   # have no line: their token names them. The links beside the sentence are named by it
-  # for a screen reader; when "Show all destinations" takes the line away, focus goes to
+  # for a screen reader; when "Show all hosts" takes the line away, focus goes to
   # the page's title.
   attr :scope, :any, required: true
   attr :filters, Filters, required: true
@@ -1716,7 +1716,7 @@ defmodule ApiaryWeb.ConnectionLive.Index do
         class="q-link"
         aria-describedby="connections-target-what"
       >
-        {gettext("Show all destinations")}
+        {gettext("Show all hosts")}
       </.link>
     </p>
     """

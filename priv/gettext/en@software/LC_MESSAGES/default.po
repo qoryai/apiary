@@ -15456,11 +15456,6 @@ msgstr ""
 msgid "No default is set. Set one in Workspace settings › Model."
 msgstr ""
 
-#: lib/apiary_web/live/connection_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "No destination matches them in this range."
-msgstr ""
-
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "No destination that runs reached in the last 14 days was denied."
@@ -15527,6 +15522,11 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "No heartbeat for %{since}"
+msgstr ""
+
+#: lib/apiary_web/live/connection_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "No host matches them in this range."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/show.ex
@@ -21449,7 +21449,7 @@ msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "Show all destinations"
+msgid "Show all hosts"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/index.ex

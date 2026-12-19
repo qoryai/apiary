@@ -39,7 +39,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
   defp target_note(target),
     do:
       "Showing #{target} only. Runs" <>
-        if(security?(), do: " Its policy", else: "") <> " Show all destinations"
+        if(security?(), do: " Its policy", else: "") <> " Show all hosts"
 
   # The narrowed line's words: a target's faint system joined to its path again, and a
   # link's punctuation to it.
@@ -890,7 +890,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       assert attribute(view, "#connections-target-all", "href") ==
                workspace_path(scope, "/network")
 
-      # "Show all destinations" is a patch that pushes history, so Back narrows again.
+      # "Show all hosts" is a patch that pushes history, so Back narrows again.
       assert attribute(view, "#connections-target-all", "data-phx-link") == "patch"
       assert attribute(view, "#connections-target-all", "data-phx-link-state") == "push"
 
@@ -924,7 +924,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       assert attribute(view, "#connections-target-runs", "href") ==
                workspace_path(scope, "/runs?target=#{shop}")
 
-      # "Show all destinations" drops the target and keeps the rest.
+      # "Show all hosts" drops the target and keeps the rest.
       assert attribute(view, "#connections-target-all", "href") ==
                workspace_path(scope, "/network?decision=denied&since=7d")
 
@@ -977,7 +977,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
 
       # No target, so no policy of its own to link to.
       assert note(view) ==
-               "Showing Unassigned only. Runs Show all destinations"
+               "Showing Unassigned only. Runs Show all hosts"
 
       refute has_element?(view, "#connections-target-policy")
       assert has_element?(view, "##{dst("loose.example")}")
@@ -1007,7 +1007,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
 
       # It says it covers both, each system leading to the list narrowed to its target.
       assert note(view) ==
-               "Showing acme/shop only, on github.com and gitlab.com. Runs Show all destinations"
+               "Showing acme/shop only, on github.com and gitlab.com. Runs Show all hosts"
 
       for id <- [shop, gitlab] do
         assert has_element?(
@@ -1096,7 +1096,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       render_async(view, 2_000)
 
       refute has_element?(view, "#connections-dropped")
-      assert note(view) == "Showing acme/nowhere only. Runs Show all destinations"
+      assert note(view) == "Showing acme/nowhere only. Runs Show all hosts"
       refute has_element?(view, "a#connections-target-name")
       refute has_element?(view, "##{dst("registry.example")}")
       assert text(view, "#connections-token-target") =~ "acme/nowhere"

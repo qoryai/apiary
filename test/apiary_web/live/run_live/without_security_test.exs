@@ -258,7 +258,7 @@ defmodule ApiaryWeb.RunLive.WithoutSecurityTest do
       assert has_element?(view, "#connections-target-note", "acme/shop")
       refute has_element?(view, "#connections-target-note", "github.example/")
       assert has_element?(view, "#connections-target-runs", "Runs")
-      assert has_element?(view, "#connections-target-all", "Show all destinations")
+      assert has_element?(view, "#connections-target-all", "Show all hosts")
       refute has_element?(view, "#connections-target-policy")
     end
 
