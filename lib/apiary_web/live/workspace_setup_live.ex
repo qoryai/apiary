@@ -2398,8 +2398,8 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
             type="text"
             inputmode="url"
             label={ProviderPage.setting_title(@chosen, name)}
-            placeholder="https://litellm.example.com"
-            hint={gettext("The proxy's https address without /v1.")}
+            placeholder={ProviderPage.setting_example(@chosen, name)}
+            hint={ProviderPage.setting_hint(@chosen, name)}
             autocomplete="off"
             spellcheck="false"
             required

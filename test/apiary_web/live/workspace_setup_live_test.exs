@@ -5909,6 +5909,30 @@ defmodule ApiaryWeb.WorkspaceSetupLive.ModelTest do
     assert {:ok, []} = Connections.list_providers(scope)
   end
 
+  # LiteLLM is offered with model_proxies alone.
+  @tag needs: [:factory, :secrets, :model_proxies]
+  test "LiteLLM's address field and key help come from its description", %{conn: conn} do
+    %{user: user, organisation: organisation} = sign_up_fixture()
+    {:ok, lv, _html} = conn |> log_in_user(user) |> live(model_path(organisation))
+
+    lv |> form("#set-up-model-form", model: %{provider: "litellm"}) |> render_change()
+
+    assert has_element?(lv, ~s{#set-up-model-address[placeholder="https://litellm.example.com"]})
+
+    assert has_element?(
+             lv,
+             "#set-up-model-address-hint",
+             "The proxy's https address without /v1."
+           )
+
+    assert has_element?(
+             lv,
+             "#set-up-get-key",
+             "First get a key that your LiteLLM proxy accepts, and the proxy's https address " <>
+               "without /v1, such as https://litellm.example.com."
+           )
+  end
+
   test "save_model and choose_model sent by a member change nothing: Add a key, or a provider to reuse",
        %{conn: conn} do
     %{organisation: organisation, scope: scope} = sign_up_fixture()

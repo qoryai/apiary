@@ -10,7 +10,7 @@
   ],
   "properties": {
     "bases": {
-      "description": "The base of each target that has one, at most 20, and of each change request folder of the target other than the working folder: the entries of one target differ in name. A target with no earlier version has no entry. A base is written for each take in of the work item and each target and name by the first POST that has it. The control plane replaces the stored base of the entry with that name when a next-session request reports base merged with a base_version. A POST with any other base that differs from the stored base is refused with 409 base_changed.",
+      "description": "The base of each target that has one, at most 20, and of each change request folder of the target other than the working folder: the entries of one target differ in name. A target with no earlier version has no entry. A base is written for each take in of the work item and each target and name by the first POST that has it. Qory Apiary replaces the stored base of the entry with that name when a next-session request reports base merged with a base_version. A POST with any other base that differs from the stored base is refused with 409 base_changed.",
       "type": "array",
       "maxItems": 20,
       "uniqueItems": true,

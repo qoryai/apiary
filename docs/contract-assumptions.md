@@ -2267,7 +2267,7 @@ Apiary logs no body, summary or comment.
 Where Qory Apiary reads more into a member of the run contract than its schema says:
 
 - `name` of a folder, in a base of the findings and in `change_requests` of a
-  next-session request: the schema says the control plane reads no meaning into it beyond
+  next-session request: the schema says Qory Apiary reads no meaning into it beyond
   telling the folders apart, and gives no rule for it. Qory Apiary computes the name of
   the folder of each change request that the run's documents list by qory's rule
   (`Apiary.Runs.RunCredentials.folder_name/1`), takes a base in a findings post only with

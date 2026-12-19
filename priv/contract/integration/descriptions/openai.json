@@ -18,7 +18,8 @@
         {"id": "gpt-6.1-sol", "title": "GPT-6.1 Sol", "effort": ["low", "medium", "high", "xhigh", "max"]},
         {"id": "gpt-6.1-terra", "title": "GPT-6.1 Terra", "effort": ["none", "low", "medium", "high", "xhigh", "max"]},
         {"id": "gpt-6-luna", "title": "GPT-6 Luna", "effort": ["none", "low", "medium", "high", "xhigh", "max"]}
-      ]
+      ],
+      "key_help": {"text": "Get the key from the provider first: create an API key in the OpenAI Platform."}
     }
   }
 }

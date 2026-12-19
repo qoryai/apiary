@@ -157,6 +157,7 @@ defmodule Apiary.Harnesses.ReaderTest do
         "upper" => %{"plan" => "Build-Plan"},
         "underscore" => %{"plan" => "build_plan"},
         "leading" => %{"plan" => "-plan"},
+        "digit" => %{"plan" => "9-plan"},
         "trailing" => %{"plan" => "plan-"},
         "double" => %{"plan" => "build--plan"},
         "blank" => %{"plan" => ""},
@@ -173,7 +174,7 @@ defmodule Apiary.Harnesses.ReaderTest do
       assert Reader.workflow_plan(workflows, "review") == "a-b-c-1"
 
       for name <-
-            ~w(fix upper underscore leading trailing double blank newline long number list null text absent),
+            ~w(fix upper underscore leading digit trailing double blank newline long number list null text absent),
           do: assert(Reader.workflow_plan(workflows, name) == nil, name)
 
       assert Reader.workflow_plan(%{}, "explore") == nil

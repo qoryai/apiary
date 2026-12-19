@@ -33,7 +33,8 @@ defmodule Apiary.ModelKeys.DeviceSignInTest do
                "usercode_url" => "https://auth.openai.com/api/accounts/deviceauth/usercode",
                "poll_url" => "https://auth.openai.com/api/accounts/deviceauth/token",
                "verification_url" => "https://auth.openai.com/codex/device",
-               "redirect_uri" => "https://auth.openai.com/deviceauth/callback"
+               "redirect_uri" => "https://auth.openai.com/deviceauth/callback",
+               "setting" => "Enable device code sign-in for Codex"
              }
     end
 

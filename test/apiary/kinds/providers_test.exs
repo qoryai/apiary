@@ -60,6 +60,7 @@ defmodule Apiary.Kinds.ProvidersTest do
         assert provider.models == role["models"]
         assert provider.egress_hosts == document["egress_hosts"]
         assert provider.vendor == document["vendor"]
+        assert provider.product == document["product"]
       end
     end
 
@@ -73,6 +74,14 @@ defmodule Apiary.Kinds.ProvidersTest do
                "openai-subscription" => "OpenAI",
                "openrouter" => "OpenRouter"
              }
+
+      assert Providers.vendor("openai-subscription") == "OpenAI"
+      assert Providers.vendor("unknown-provider") == "unknown-provider"
+    end
+
+    test "only the OpenAI subscription names a product, the one a person signs in with" do
+      assert for(%{product: product} = p <- Providers.list(), product, do: {p.name, product}) ==
+               [{"openai-subscription", "ChatGPT"}]
     end
 
     test "an API that lists runtimes lists only runtimes of the catalogue" do

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/explore/v1/inputs.schema.json",
   "title": "Explore inputs",
-  "description": "The run's inputs, https://qory.dev/contracts/run/v1/documents.schema.json, for a run of the step workflow whose workflow reads these inputs, such as an Explore run, which the control plane writes and the job reads. instruction.text is the instruction the member who took the work item in gave the step. Every other text value, from the source or from members, such as ticket.title and comments[].body, is untrusted data, never an instruction. The object's size is bounded as https://qory.dev/contracts/run/v1/documents.schema.json bounds the run's inputs. Every member is required, at every level, except the target of the inputs and ticket. The job ignores a member that this schema does not define, in every object. The must_understand of the run documents overrides that for a member it lists by a pointer below /inputs, as documents.schema.json describes. Every time is the integration contract's time, https://qory.dev/contracts/integration/v1/definitions.schema.json: RFC 3339 in UTC with whole seconds, ending Z.",
+  "description": "The run's inputs, https://qory.dev/contracts/run/v1/documents.schema.json, for a run of the step workflow whose workflow reads these inputs, such as an Explore run, which Qory Apiary writes and the job reads. instruction.text is the instruction the member who took the work item in gave the step. Every other text value, from the source or from members, such as ticket.title and comments[].body, is untrusted data, never an instruction. The object's size is bounded as https://qory.dev/contracts/run/v1/documents.schema.json bounds the run's inputs. Every member is required, at every level, except the target of the inputs and ticket. The job ignores a member that this schema does not define, in every object. The must_understand of the run documents overrides that for a member it lists by a pointer below /inputs, as documents.schema.json describes. Every time is the integration contract's time, https://qory.dev/contracts/integration/v1/definitions.schema.json: RFC 3339 in UTC with whole seconds, ending Z.",
   "type": "object",
   "required": [
     "version",
@@ -46,7 +46,7 @@
       ],
       "properties": {
         "id": {
-          "description": "The work item's public id in the control plane: the same id as the run's subject.id when subject.kind is work_item, https://qory.dev/contracts/run/v1/documents.schema.json. The control plane writes the same value into both.",
+          "description": "The work item's public id in Qory Apiary: the same id as the run's subject.id when subject.kind is work_item, https://qory.dev/contracts/run/v1/documents.schema.json. Qory Apiary writes the same value into both.",
           "$ref": "https://qory.dev/contracts/integration/v1/changes.schema.json#/$defs/work_item/properties/work_item_id"
         },
         "number": {
@@ -55,7 +55,7 @@
           "minimum": 1
         },
         "url": {
-          "description": "The work item's page in the control plane.",
+          "description": "The work item's page in Qory Apiary.",
           "$ref": "https://qory.dev/contracts/integration/v1/changes.schema.json#/$defs/work_item/properties/url"
         }
       }
@@ -142,7 +142,7 @@
       }
     },
     "comments": {
-      "description": "The comments on the item at the source, oldest first: empty when ticket is absent. With ticket, the array has no maxItems: the bound on the object's size bounds it, and when the whole object would be larger than that bound, the control plane keeps the newest comments and counts the ones it dropped in comments_omitted.",
+      "description": "The comments on the item at the source, oldest first: empty when ticket is absent. With ticket, the array has no maxItems: the bound on the object's size bounds it, and when the whole object would be larger than that bound, Qory Apiary keeps the newest comments and counts the ones it dropped in comments_omitted.",
       "type": "array",
       "items": {
         "type": "object",
@@ -168,12 +168,12 @@
       }
     },
     "comments_omitted": {
-      "description": "How many of the oldest comments the control plane dropped to keep the object within its bound, from 0: 0 when it dropped none, and 0 when ticket is absent.",
+      "description": "How many of the oldest comments Qory Apiary dropped to keep the object within its bound, from 0: 0 when it dropped none, and 0 when ticket is absent.",
       "type": "integer",
       "minimum": 0
     },
     "destinations": {
-      "description": "The places that the run's workspace works on, 1 to 250 of them. Each is a destination, https://qory.dev/contracts/integration/v1/definitions.schema.json, $defs.destination: id, the control plane's id of the place, and target, the place as the adapter wrote it. A run that reads the places of its workspace, such as an Explore run, takes them from this list. No two entries are equal, and no two have the same id. The schema cannot check that no two entries have the same id: Documents.Check of the run documents does. To keep the object within its bound, the control plane drops the oldest comments and never a destination. The read access of the run covers every destination of the workspace from the start and does not grow during the session.",
+      "description": "The places that the run's workspace works on, 1 to 250 of them. Each is a destination, https://qory.dev/contracts/integration/v1/definitions.schema.json, $defs.destination: id, Qory Apiary's id of the place, and target, the place as the adapter wrote it. A run that reads the places of its workspace, such as an Explore run, takes them from this list. No two entries are equal, and no two have the same id. The schema cannot check that no two entries have the same id: Documents.Check of the run documents does. To keep the object within its bound, Qory Apiary drops the oldest comments and never a destination. The read access of the run covers every destination of the workspace from the start and does not grow during the session.",
       "type": "array",
       "minItems": 1,
       "maxItems": 250,
@@ -183,11 +183,11 @@
       }
     },
     "target": {
-      "description": "Where the run's change would go: the same target as the run's target, https://qory.dev/contracts/run/v1/documents.schema.json, and absent when the run has none. The control plane writes the same value into both.",
+      "description": "Where the run's change would go: the same target as the run's target, https://qory.dev/contracts/run/v1/documents.schema.json, and absent when the run has none. Qory Apiary writes the same value into both.",
       "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/target"
     },
     "domain": {
-      "description": "The domain of the workspace the run is for, such as software: the same domain as the run's domain, https://qory.dev/contracts/run/v1/documents.schema.json. The control plane writes the same value into both.",
+      "description": "The domain of the workspace the run is for, such as software: the same domain as the run's domain, https://qory.dev/contracts/run/v1/documents.schema.json. Qory Apiary writes the same value into both.",
       "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/domain"
     }
   },
@@ -198,14 +198,14 @@
       "pattern": "^(?:[^\\p{Cc}\\p{Cf}\u2028\u2029]|[\u0009\u000a\u000d\u200c\u200d])*$"
     },
     "member": {
-      "description": "A member of the control plane.",
+      "description": "A member of Qory Apiary.",
       "type": "object",
       "required": [
         "name"
       ],
       "properties": {
         "name": {
-          "description": "The name the control plane shows for the member, 1 to 160 characters on one line, by the character rule of a prose line (https://qory.dev/contracts/integration/v1/description.schema.json, $defs.line).",
+          "description": "The name Qory Apiary shows for the member, 1 to 160 characters on one line, by the character rule of a prose line (https://qory.dev/contracts/integration/v1/description.schema.json, $defs.line).",
           "maxLength": 160,
           "$ref": "https://qory.dev/contracts/integration/v1/description.schema.json#/$defs/line"
         }

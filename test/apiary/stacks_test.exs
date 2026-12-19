@@ -323,7 +323,7 @@ defmodule Apiary.StacksTest do
                Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace}, document)
     end
 
-    test "take a workflow with judges, review_group, runs_locked_checks and before_session",
+    test "take a workflow with judges, review_group, before_session and docker",
          ctx do
       document = """
       modules:
@@ -335,7 +335,7 @@ defmodule Apiary.StacksTest do
           tier: thinking
           judges: false
           review_group: verify-reviewers
-          runs_locked_checks: true
+          docker: true
           before_session:
             artifact: check-lock
             member: step_manifest
@@ -721,6 +721,11 @@ defmodule Apiary.StacksTest do
              "#/workflows/explore/access"},
             {"modules: [{source: {git: #{@stacks}, ref: v1}}]\nworkflows: {Explore: {}}\n",
              "#/workflows"},
+            {"modules: [{source: {git: #{@stacks}, ref: v1}}]\n" <>
+               "workflows: {build: {access: write, plan: 1-plan}}\n", "#/workflows/build/plan"},
+            {"modules: [{source: {git: #{@stacks}, ref: v1}}]\n" <>
+               "workflows: {build: {access: write, docker: \"yes\"}}\n",
+             "#/workflows/build/docker"},
             {base <> "modules: [{name: lint}]\n", "#/modules/0"},
             {base <> "modules: [{source: {path: ./m}}]\n", "#/modules/0"},
             {base <> "modules: []\n", "#/modules"}

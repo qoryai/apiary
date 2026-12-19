@@ -18,7 +18,9 @@
         {"id": "claude-fable-5-2", "title": "Claude Fable 5.2", "effort": ["low", "medium", "high", "xhigh", "max"]}
       ],
       "limit_windows": ["five_hour", "seven_day"],
-      "key_lifetime_days": 365
+      "key_lifetime_days": 365,
+      "key_help": {"text": "Get the key from the provider first. In a terminal where Claude Code is installed, run:", "command": "claude setup-token",
+                   "after": "Then copy the token it prints. %{terms} allow this for personal use only."}
     }
   }
 }

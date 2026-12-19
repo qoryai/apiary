@@ -181,6 +181,24 @@ defmodule ApiaryWeb.ActivityModelKeyRefreshTest do
     end
   end
 
+  test "names the vendor and product the entry has, and OpenAI and ChatGPT without them" do
+    acme = Map.merge(@details, %{"vendor" => "Acme", "product" => "Acme Chat"})
+
+    assert sentence(Map.merge(acme, %{"outcome" => "sign_in_needed", "cause" => "invalid_grant"})) =~
+             "because Acme no longer accepts this sign-in (invalid_grant)"
+
+    assert sentence(Map.merge(acme, %{"outcome" => "sign_in_needed", "cause" => "no_account"})) =~
+             ~r/^Sign in to Acme Chat again for .*because Acme returned no account id \(no_account\)$/
+
+    assert sentence(
+             Map.merge(acme, %{
+               "outcome" => "failed",
+               "cause" => "timeout",
+               "retry_at" => "2026-11-18T14:05:30Z"
+             })
+           ) =~ ": the refresh request to Acme timed out (timeout)."
+  end
+
   test "a failure that may pass with no stored retry time has no sentence" do
     assert sentence(Map.merge(@details, %{"outcome" => "failed", "cause" => "timeout"})) == nil
   end

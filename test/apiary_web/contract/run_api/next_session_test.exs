@@ -86,7 +86,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
 
   defp answer_valid?(body), do: valid?("next-session-answer", body)
 
-  # A refusal of the control plane, signed, as the gateway passes it on: its body with
+  # A refusal of Qory Apiary, signed, as the gateway passes it on: its body with
   # `from` set to `apiary`, valid against the run contract's next-session refusal.
   defp refusal_valid?(conn) do
     signed_answer?(conn) and

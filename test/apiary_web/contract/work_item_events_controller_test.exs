@@ -3,7 +3,7 @@ defmodule ApiaryWeb.Contract.WorkItemEventsControllerTest do
   # `ApiaryWeb.Contract.AdapterRequest`: every body of the contract's `work-item-events/`
   # and `closed/work-item-events-*` fixtures, each a signed 204 that keeps its record;
   # every body of `invalid/work-item-events-*` and
-  # `refused-by-control-plane/work-item-events-*`, each a 400; the answers in the
+  # `refused-by-apiary/work-item-events-*`, each a 400; the answers in the
   # contract's order; the signed 204 that changes nothing; and what an event does to its
   # change request.
   #
@@ -318,12 +318,12 @@ defmodule ApiaryWeb.Contract.WorkItemEventsControllerTest do
 
     test "a member twice is 400, and so is a kind that the description does not list", ctx do
       conn =
-        send_post(ctx, raw("refused-by-control-plane/work-item-events-repeated-member.json"))
+        send_post(ctx, raw("refused-by-apiary/work-item-events-repeated-member.json"))
 
       assert json_response(conn, 400) == @invalid
       assert signed_answer?(conn)
 
-      written = body(ctx, "refused-by-control-plane/work-item-events-kind-not-declared.json")
+      written = body(ctx, "refused-by-apiary/work-item-events-kind-not-declared.json")
       conn = send_post(ctx, written)
       assert json_response(conn, 400) == @invalid
       assert signed_answer?(conn)

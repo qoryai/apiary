@@ -30,7 +30,7 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "%{source} has no version yet. Add a version with a qory.yaml or harness.yaml at its root that lists the stack under exports.",
     "A file outside the folder the runs work in, given with: %{command}",
     "A harness source",
-    "Approve the sign-in at OpenAI before %{time}.",
+    "Approve the sign-in at %{vendor} before %{time}.",
     "Always the latest: a run uses the newest version. On the Qory harness, that is the version when a machine claims the run. On a harness source, it is the version when the run is queued. A fixed version uses that version.",
     "At each new harness version on %{branch}, Qory Apiary saves it as a new version of the stages. Edits saved on the Workflows page stop it.",
     "Builds on: the starting point",

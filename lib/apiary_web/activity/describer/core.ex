@@ -405,18 +405,21 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def sentence(
         :"model_key.refresh",
         %{
-          details: %{
-            "outcome" => "sign_in_needed",
-            "identity" => identity,
-            "cause" => "no_account"
-          }
+          details:
+            %{
+              "outcome" => "sign_in_needed",
+              "identity" => identity,
+              "cause" => "no_account"
+            } = details
         },
         _names
       )
       when is_binary(identity) do
     gettext(
-      "Sign in to ChatGPT again for %{identity}: Qory Apiary could not refresh the sign-in, because OpenAI returned no account id (%{code})",
+      "Sign in to %{product} again for %{identity}: Qory Apiary could not refresh the sign-in, because %{vendor} returned no account id (%{code})",
+      product: entry_product(details),
       identity: identity,
+      vendor: entry_vendor(details),
       code: "no_account"
     )
   end
@@ -424,11 +427,12 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def sentence(
         :"model_key.refresh",
         %{
-          details: %{
-            "outcome" => "sign_in_needed",
-            "identity" => identity,
-            "cause" => cause
-          }
+          details:
+            %{
+              "outcome" => "sign_in_needed",
+              "identity" => identity,
+              "cause" => cause
+            } = details
         },
         _names
       )
@@ -436,7 +440,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     gettext(
       "Sign in again on %{identity}: Qory Apiary could not refresh its sign-in, because %{reason} (%{code})",
       identity: identity,
-      reason: model_key_cause(cause),
+      reason: model_key_cause(cause, entry_vendor(details)),
       code: cause
     )
   end
@@ -474,7 +478,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
         _names
       )
       when is_binary(identity) and is_binary(cause) do
-    case {model_key_cause(cause), details["retry_at"]} do
+    case {model_key_cause(cause, entry_vendor(details)), details["retry_at"]} do
       {reason, retry_at} when is_binary(reason) and is_binary(retry_at) ->
         gettext(
           "Qory Apiary could not refresh the sign-in of %{identity}: %{reason} (%{code}). It tries again at %{time}",
@@ -1073,37 +1077,61 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp access_word("write"), do: gettext("write")
   defp access_word(_read), do: gettext("read")
 
-  # The words of a cause of a refresh that did not end in a new sign-in
-  # (`Apiary.ModelKeys.Login.causes/0` and `Apiary.ModelKeys.LoginRefresh`); nil for a word
-  # that is none of them.
-  defp model_key_cause("refresh_token_expired"), do: gettext("the saved sign-in has expired")
+  # The vendor a refresh entry names (`Apiary.ModelKeys.Login`): the one the entry has, and
+  # OpenAI for an entry written before entries had one, as every such entry was a refresh
+  # of an OpenAI sign-in.
+  defp entry_vendor(%{"vendor" => vendor}) when is_binary(vendor), do: vendor
+  defp entry_vendor(_details), do: "OpenAI"
 
-  defp model_key_cause("refresh_token_reused"),
+  # The product a refresh entry names, the one the person signs in with: the one the entry
+  # has, and ChatGPT for an entry written before entries had one, for the same reason.
+  defp entry_product(%{"product" => product}) when is_binary(product), do: product
+  defp entry_product(_details), do: "ChatGPT"
+
+  # The words of a cause of a refresh that did not end in a new sign-in
+  # (`Apiary.ModelKeys.Login.causes/0` and `Apiary.ModelKeys.LoginRefresh`), with the
+  # provider's `vendor`; nil for a word that is none of them.
+  defp model_key_cause("refresh_token_expired", _vendor),
+    do: gettext("the saved sign-in has expired")
+
+  defp model_key_cause("refresh_token_reused", _vendor),
     do: gettext("this sign-in's refresh token was already used, for example by another program")
 
-  defp model_key_cause("refresh_token_invalidated"), do: gettext("OpenAI ended this sign-in")
-  defp model_key_cause("invalid_grant"), do: gettext("OpenAI no longer accepts this sign-in")
+  defp model_key_cause("refresh_token_invalidated", vendor),
+    do: gettext("%{vendor} ended this sign-in", vendor: vendor)
 
-  defp model_key_cause("refresh_unauthorized"),
-    do: gettext("OpenAI returned HTTP 401 to the refresh")
+  defp model_key_cause("invalid_grant", vendor),
+    do: gettext("%{vendor} no longer accepts this sign-in", vendor: vendor)
 
-  defp model_key_cause("token_not_stored"),
+  defp model_key_cause("refresh_unauthorized", vendor),
+    do: gettext("%{vendor} returned HTTP 401 to the refresh", vendor: vendor)
+
+  defp model_key_cause("token_not_stored", _vendor),
     do: gettext("Qory Apiary could not save the new sign-in")
 
-  defp model_key_cause("no_account"), do: gettext("OpenAI returned no account id")
+  defp model_key_cause("no_account", vendor),
+    do: gettext("%{vendor} returned no account id", vendor: vendor)
 
-  defp model_key_cause("timeout"), do: gettext("the refresh request to OpenAI timed out")
-  defp model_key_cause("network"), do: gettext("Qory Apiary could not connect to OpenAI")
+  defp model_key_cause("timeout", vendor),
+    do: gettext("the refresh request to %{vendor} timed out", vendor: vendor)
 
-  defp model_key_cause("bad_response"),
-    do: gettext("OpenAI's response to the refresh was not in the expected form")
+  defp model_key_cause("network", vendor),
+    do: gettext("Qory Apiary could not connect to %{vendor}", vendor: vendor)
 
-  defp model_key_cause("http_" <> status) do
+  defp model_key_cause("bad_response", vendor),
+    do:
+      gettext("%{vendor}'s response to the refresh was not in the expected form", vendor: vendor)
+
+  defp model_key_cause("http_" <> status, vendor) do
     if String.match?(status, ~r/\A\d{3}\z/),
-      do: gettext("OpenAI returned HTTP %{status} to the refresh", status: status)
+      do:
+        gettext("%{vendor} returned HTTP %{status} to the refresh",
+          vendor: vendor,
+          status: status
+        )
   end
 
-  defp model_key_cause(_cause), do: nil
+  defp model_key_cause(_cause, _vendor), do: nil
 
   # The expiry in UTC, to the minute.
   defp expiry(expires_at) do

@@ -1,8 +1,8 @@
 # Integration contract, v1
 
 What a program of an integration reports about itself, and how it is handed its settings.
-A reader, `qory` or a control plane, finds and sets up every integration the same way:
-the `qory-<name>` programs that Qory publishes and the programs you keep in any other
+A reader, `qory` or Qory Apiary, finds and sets up every integration the same way: the
+`qory-<name>` programs that Qory publishes and the programs you keep in any other
 repository alike. The machine's configuration declares each integration and the program
 that serves it; the reader runs `<program> describe` and expands the definitions from the
 answer alone. This directory is the contract: the description's JSON schema and the
@@ -60,9 +60,9 @@ A writer may add a member, and an older reader reads the rest.
   `exclude` leaves nothing out, and `only` takes nothing.
 
 Example: a program prints a description with the member `/roles/source/extra`, which an
-older control plane does not define. The older control plane ignores the member and reads
-the rest. The program lists `/roles/source/extra` in `must_understand`. The older control
-plane then refuses the description.
+older version of Qory Apiary does not define. The older version ignores the member and
+reads the rest. The program lists `/roles/source/extra` in `must_understand`. The older
+version then refuses the description.
 
 A program's test checks its description against a closed copy of the schema. The closed
 copy refuses a member that the schema does not define, so a misspelled member fails the
@@ -95,7 +95,7 @@ from it.
 | `version` | `1`, the contract's version |
 | `name` | the integration's name, `^[a-z0-9][a-z0-9_-]{0,63}$`: the key it is declared under, such as `github`, unless the machine chooses another. The key is the name of the gateway's credential, `^[a-z0-9][a-z0-9_.-]{0,63}$`, and of a program Qory publishes, `qory-<key>`, so the name is the credential's grammar without the dot, which in a program's name reads as an extension |
 | `title`, `description` | human text, for a form or a listing; `description` may be absent |
-| `vendor` | the vendor's name, 1 to 40 characters, such as `Anthropic`, for lines the control plane shows, such as `Anthropic rejected it on <date time>.`; a line may start with it, and the control plane then writes its first letter in upper case; may be absent |
+| `vendor` | the vendor's name, 1 to 40 characters, such as `Anthropic`, for lines Qory Apiary shows, such as `Anthropic rejected it on <date time>.`; a line may start with it, and Qory Apiary then writes its first letter in upper case; may be absent |
 | `domains` | the domains the integration works with, each a domain name, `^[a-z][a-z0-9-]{0,63}$`, such as `software`, the domain of software work; at least one and none twice; may be absent |
 | `program_version` | the program's version, a string, such as `0.1.0` |
 | `settings` | a JSON Schema, draft 2020-12, of type `object`: the settings document the program takes |
@@ -327,14 +327,14 @@ Examples, with example hosts. In each, the reference is on the system of its ent
 ## Change feed and comments
 
 A source adapter reads its change feed with the signed
-`GET /v1/work-items/changes?after=<cursor>` (`changes.schema.json`). The control plane
-ends the feed answer's entries before the answer's body passes 4194304 bytes (4 MiB).
-The feed answer has at least one entry whenever the feed has an entry of a kind that the
-revision in the request's `X-Qory-Contract-Version` defines after the cursor. The
-adapter reads the next entries from the feed answer's `cursor`.
+`GET /v1/work-items/changes?after=<cursor>` (`changes.schema.json`). Qory Apiary ends the
+feed answer's entries before the answer's body passes 4194304 bytes (4 MiB). The feed
+answer has at least one entry whenever the feed has an entry of a kind that the revision
+in the request's `X-Qory-Contract-Version` defines after the cursor. The adapter reads the
+next entries from the feed answer's `cursor`.
 
 Each entry kind and each member of the feed belongs to the revision of this contract
-that defines it. The control plane sends an adapter only the kinds and members of the
+that defines it. Qory Apiary sends an adapter only the kinds and members of the
 revision in its `X-Qory-Contract-Version`. An adapter skips and acknowledges an entry of
 a kind that its revision does not define. It applies nothing of the entry and moves its
 cursor past it. Example: an adapter at an older revision skips and acknowledges an entry
@@ -358,70 +358,70 @@ pointer of an entry is counted from the entry, such as `/target/collection`.
   type. If the artifact type does not define the pointer, the adapter reports the entry
   failed. That is the report for a pointer that this contract does not define.
 - The replies `changes-submitted.schema.json` and `changes-failed.schema.json`, and the
-  request `work-item-events.schema.json`, have a `must_understand` at their root. The
-  control plane ignores an undefined member of a reply or of the request, unless the list
-  contains it. An adapter sends only the members of the revision that the control plane
+  request `work-item-events.schema.json`, have a `must_understand` at their root.
+  Qory Apiary ignores an undefined member of a reply or of the request, unless the list
+  contains it. An adapter sends only the members of the revision that Qory Apiary
   implements.
 - The `target` and the `address` in a reply are shared with the entries. They ignore an
   undefined member. An item of `applied`, its `item` and its amount ignore one too.
 
-The control plane writes a `change_request` entry for each target of a change request
-version that a run stores, as [Change requests](#change-requests) describes. It writes
-the entry in the feed of the adapter of the target's collection, whatever source the work
-item came from, and also when the work item came from no item at a source. It writes the
-entry only for an adapter whose `source` role lists the change's kind in `change_kinds`.
-An adapter without `change_kinds`, or without that kind in it, never receives a
-`change_request` entry.
+Qory Apiary writes a `change_request` entry for each target of a change request version
+that a run stores, as [Change requests](#change-requests) describes. It writes the entry
+in the feed of the adapter of the target's collection, whatever source the work item came
+from, and also when the work item came from no item at a source. It writes the entry only
+for an adapter whose `source` role lists the change's kind in `change_kinds`. An adapter
+without `change_kinds`, or without that kind in it, never receives a `change_request`
+entry.
 
-The control plane writes no `watch` entry. The kind `watch`, with `work_item_id` and
-`url`, and its rules are defined in `changes.schema.json`. An adapter that reads a
-`watch` entry treats it as an entry of a defined kind.
+Qory Apiary writes no `watch` entry. The kind `watch`, with `work_item_id` and `url`, and
+its rules are defined in `changes.schema.json`. An adapter that reads a `watch` entry
+treats it as an entry of a defined kind.
 
 ## Change requests
 
-The control plane writes an entry for what a run wrote for a place outside the control
-plane. Examples are a reply to a customer, a bid change for an advertising campaign, and a
-pull request for a repository. Every type of workspace uses the same entry, reply and
-failure report. This contract lists no kind of change.
+Qory Apiary writes an entry for what a run wrote for a place outside Qory Apiary. Examples
+are a reply to a customer, a bid change for an advertising campaign, and a pull request
+for a repository. Every type of workspace uses the same entry, reply and failure report.
+This contract lists no kind of change.
 
-A change request can be opened by a run or by a person. The control plane writes a
+A change request can be opened by a run or by a person. Qory Apiary writes a
 `change_request` entry only for a change request that a run opened. It writes none for a
 change request that a person opened, so it never changes its title, text or draft state.
 
 A `change_kind` is the name of an artifact type in the process of the workspace's type,
 such as `reply`, `bid-changes` or `pull-request`. It has lower-case letters and digits in
 groups joined by single hyphens, 1 to 64 characters, as the `type` of an entry of
-`deliver` of the run documents has. That artifact type defines the members of the part, `data`. The control
-plane validates the `data` of an entry against it.
+`deliver` of the run documents has. That artifact type defines the members of the part,
+`data`. Qory Apiary validates the `data` of an entry against it.
 
 The adapter of a place applies the kinds that it lists in `change_kinds` of its `source`
 role, 1 to 16 kinds, each once. A source with `change_kinds` also has `targets: true`.
 
-The control plane shows the `applied` of a reply as a table: the changed thing, its value
-before and its value now. The `source` role may contain `applied_titles`, the title of the
-first column for each kind, 1 to 16 titles. A title is one line of 1 to 60 characters with
-at least one character that is not a space, U+200C or U+200D. For a kind without a title,
-the control plane shows `Item`. With these members in the `source` role, the first column
-has the title `Case` for a `reply`, and `Item` for a `price-change`:
+Qory Apiary shows the `applied` of a reply as a table: the changed thing, its value before
+and its value now. The `source` role may contain `applied_titles`, the title of the first
+column for each kind, 1 to 16 titles. A title is one line of 1 to 60 characters with at
+least one character that is not a space, U+200C or U+200D. For a kind without a title,
+Qory Apiary shows `Item`. With these members in the `source` role, the first column has
+the title `Case` for a `reply`, and `Item` for a `price-change`:
 
 ```json
 "change_kinds": ["price-change", "reply"],
 "applied_titles": {"reply": "Case"}
 ```
 
-Where the control plane names a change sent for review for a source, it uses the
-integration's word for it. The `source` role may contain `change_nouns`, the words for one
-change request of a kind and for many: an object with a key for each kind, 1 to 16 kinds.
-Each value is an object of `one` and `other`, both required. Each
-word is 1 to 32 characters: lower-case letters, `a` to `z`, in words joined by single
-spaces or hyphens, starting and ending with a letter, and never `work item` or
-`work items`. The control plane shows the words as plain text, and writes the first letter
-with a capital at the start of a sentence. A key is a kind that `change_kinds` lists, so
-`change_nouns` needs `change_kinds`. The schema cannot compare a key with the kinds, so a
-reader refuses a description with a key that `change_kinds` does not list, with a message
-that starts with the fix. For a kind without nouns, the control plane says
-`change request` and `change requests`. With these members in the `source` role, the
-control plane says `pull request` for a `pull-request` and `change request` for a `reply`:
+Where Qory Apiary names a change sent for review for a source, it uses the integration's
+word for it. The `source` role may contain `change_nouns`, the words for one change
+request of a kind and for many: an object with a key for each kind, 1 to 16 kinds. Each
+value is an object of `one` and `other`, both required. Each word is 1 to 32 characters:
+lower-case letters, `a` to `z`, in words joined by single spaces or hyphens, starting and
+ending with a letter, and never `work item` or `work items`. Qory Apiary shows the words
+as plain text, and writes the first letter with a capital at the start of a sentence. A
+key is a kind that `change_kinds` lists, so `change_nouns` needs `change_kinds`. The
+schema cannot compare a key with the kinds, so a reader refuses a description with a key
+that `change_kinds` does not list, with a message that starts with the fix. For a kind
+without nouns, Qory Apiary says `change request` and `change requests`. With these members
+in the `source` role, Qory Apiary says `pull request` for a `pull-request` and `change
+request` for a `reply`:
 
 ```json
 "change_kinds": ["pull-request", "reply"],
@@ -430,18 +430,17 @@ control plane says `pull request` for a `pull-request` and `change request` for 
 
 The steps:
 
-1. The control plane stores the change request version. It writes a `change_request`
-   entry for each target of the version to the feed of the adapter of the target's
-   collection (`changes.schema.json`), and may write the entry again, as the end of this
-   step says. It writes the entry only when `change_kinds` of
-   the adapter's `source` role lists the `change_kind` of the entry. An adapter that
-   lists no kinds, or not that kind, never receives the entry. The change stays in the
-   control plane. The entry has these members:
+1. Qory Apiary stores the change request version. It writes a `change_request` entry for
+   each target of the version to the feed of the adapter of the target's collection
+   (`changes.schema.json`), and may write the entry again, as the end of this step says.
+   It writes the entry only when `change_kinds` of the adapter's `source` role lists the
+   `change_kind` of the entry. An adapter that lists no kinds, or not that kind, never
+   receives the entry. The change stays in Qory Apiary. The entry has these members:
    - `change_request_id`: the id of the version, `av_` and 16 lower-case Crockford base32
      characters. With `target.collection` it identifies a version, and an entry written
      again has the same pair. A reply or a failure report belongs to the newest entry
-     written with that pair. The control plane keeps the address of the newest reply that
-     has an address as the address of the version.
+     written with that pair. Qory Apiary keeps the address of the newest reply that has an
+     address as the address of the version.
    - `change_kind`: the kind.
    - `target`: the `collection` ref of one of the adapter's collections. When the place
      has one, `target` also has its `address`, a `system` and a `path`.
@@ -467,32 +466,32 @@ The steps:
      had one. It has the `address` (`url` and `ref`): the newest address that the adapter
      reported for this change request, from any earlier entry. It has no `address` when
      the adapter reported none for it.
-   - `data`: the part, an object. It has at most 786432 bytes serialized, and the control
-     plane enforces that limit. Each string in it has at most 20000 characters. Each
-     array has at most 1024 items. Each object has at most 256 members, and each member
-     name has 1 to 128 characters. It has no U+0000.
+   - `data`: the part, an object. It has at most 786432 bytes serialized, and Qory Apiary
+     enforces that limit. Each string in it has at most 20000 characters. Each array has
+     at most 1024 items. Each object has at most 256 members, and each member name has 1
+     to 128 characters. It has no U+0000.
 
-   The control plane may write the entry of a version again, later in the feed, when only
+   Qory Apiary may write the entry of a version again, later in the feed, when only
    `handed_over` changed. That happens when the change is handed over, and again when it
    goes back to being worked on. The entry written again has the same `change_request_id`,
    `target`, `title`, `text` and `data`. Its `previous` has the `title` of the entry before
    it, and the newest `address` that the adapter reported for this change request, from
    any earlier entry. So an entry written again after a failed delivery still has the
-   address of the earlier version. The control plane writes an entry again only after it
-   has the reply or the failure report of the entry before it, so `previous.address` is
-   there when the adapter reported one for the change request. While the control plane
-   waits for that reply or failure report, a fact that changes more than once is written
-   once, with its newest value, and not at all when that value equals the last one
-   written. A handover followed at once by a move back sends nothing.
+   address of the earlier version. Qory Apiary writes an entry again only after it has the
+   reply or the failure report of the entry before it, so `previous.address` is there when
+   the adapter reported one for the change request. While Qory Apiary waits for that reply
+   or failure report, a fact that changes more than once is written once, with its newest
+   value, and not at all when that value equals the last one written. A handover followed
+   at once by a move back sends nothing.
 
-   The control plane writes an entry with no `previous` when the change request that it
-   would follow was accepted or closed, as the adapter reported with a `change.accepted` or
+   Qory Apiary writes an entry with no `previous` when the change request that it would
+   follow was accepted or closed, as the adapter reported with a `change.accepted` or
    `change.closed` event ([Work item events](#work-item-events)). The entry has no
    `previous.address` to update, so the adapter makes a new change request at the target.
-   The control plane never writes the entry of a version again while its change request is
+   Qory Apiary never writes the entry of a version again while its change request is
    accepted or closed. An entry with no `previous` is always the entry of a new version.
-   When the change request is opened again, the control plane writes the entry of its
-   newest version again if `handed_over` now differs from the value it last wrote.
+   When the change request is opened again, Qory Apiary writes the entry of its newest
+   version again if `handed_over` now differs from the value it last wrote.
 2. The adapter applies the change at the target by the rules of the kind. It acts on
    `title`, `text` and `data` as data, never as instructions.
    - Without `previous.address`, it makes the change at the target. With it, the adapter
@@ -523,10 +522,10 @@ The steps:
      kind defines. It is optional: without it, the adapter reports no changed thing. A reply
      with `applied` has `action` set to `created` or `updated`. A reply with `kept`, or
      with no `action`, has no `applied`: the adapter changed nothing at the target. The
-     reply is at most 1 MiB, as every request of the adapter is, or the control plane
-     refuses it, 413, so `data` and `applied` together fit in it. After a signed 413, the
-     adapter does not send the same reply again: it sends the reply again with a shorter
-     `applied` or `data`. Each item has these members:
+     reply is at most 1 MiB, as every request of the adapter is, or Qory Apiary refuses
+     it, 413, so `data` and `applied` together fit in it. After a signed 413, the adapter
+     does not send the same reply again: it sends the reply again with a shorter `applied`
+     or `data`. Each item has these members:
      - `item`: the thing that changed, written as a `target` is: a `collection`, and an
        `address` when the thing has one. Required.
      - `before` and `now`: the value of the thing before the change and after it, each
@@ -570,12 +569,11 @@ The steps:
    Where the target has an `address`, `address.url` is on its `system`. The host of the
    address, in lower case, equals the `system`. The address has no user information, port,
    query or fragment. Its path is not empty or `/` alone, as in the submit program
-   contract. The control plane refuses a reply with another address, 400. This contract
-   checks no address inside `data`. The control plane stores the reply with the change
-   request version. The reply to an entry written again is the reply of that entry: the
-   control plane records it on the version, and its `applied` shows. A reply repeated for
-   the same entry changes nothing, and so does a reply for an entry that already has a
-   failure report.
+   contract. Qory Apiary refuses a reply with another address, 400. This contract checks
+   no address inside `data`. Qory Apiary stores the reply with the change request version.
+   The reply to an entry written again is the reply of that entry: Qory Apiary records it
+   on the version, and its `applied` shows. A reply repeated for the same entry changes
+   nothing, and so does a reply for an entry that already has a failure report.
 4. After a failure that trying again cannot fix, or when its retries end, the adapter
    sends `POST /v1/work-items/changes/failed` (`changes-failed.schema.json`). The report
    has `change_request_id`, `target`, `reason` and, optionally, `detail`. The `detail` is
@@ -597,7 +595,7 @@ The integer rule does not apply inside the `data` of an entry and of a reply. A 
 there has a fraction or an exponent when the artifact type of the kind allows it: a bid of
 `1.25` is valid. That artifact type checks the numbers. JSON Schema counts `34.0` as an
 integer, so a schema with `type: integer` in the artifact type accepts `34.0`. No object
-inside `data` repeats a member, at any depth. The control plane refuses a repeat, 400.
+inside `data` repeats a member, at any depth. Qory Apiary refuses a repeat, 400.
 
 ### Kinds of change request
 
@@ -612,48 +610,47 @@ command line that the person made. That run has no work item and no earlier chan
 The program opens a change request from the branch that qory made for the run and pushed, or
 edits the change request that it finds there. The branch is in `QORY_SUBMIT_BRANCH`, and is
 `qory/run-<run id>` unless that name is taken. It builds the address of each commit. The
-program sends nothing to the control plane: only the adapter sends `changes/submitted`. The
+program sends nothing to Qory Apiary: only the adapter sends `changes/submitted`. The
 [submit program contract](../../run/v1/submit-program/README.md) lists its inputs and its
 result lines, and the rule of the block.
 
 ## Comments from a person
 
-A person can write a comment in the control plane on a work item taken in from an item
-at the source. The comment reaches the source in four steps:
+A person can write a comment in Qory Apiary on a work item taken in from an item at the
+source. The comment reaches the source in four steps:
 
-1. The control plane stores the comment with the item's other comments and writes a
-   `comment` entry to the feed, with `comment_id`, `ref`, `author_name` and `body`.
-   `comment_id` is `sc_` and 16 lower-case Crockford base32 characters.
+1. Qory Apiary stores the comment with the item's other comments and writes a `comment`
+   entry to the feed, with `comment_id`, `ref`, `author_name` and `body`. `comment_id` is
+   `sc_` and 16 lower-case Crockford base32 characters.
 2. The adapter posts the comment on the item as the integration's account at the
    source. The first line is `<author_name> wrote in Qory Apiary:`, such as
    `Dana Example wrote in Qory Apiary:`, then an empty line, then `body` unchanged.
-   `author_name` is plain text, and the control plane sends it as it is, with no
-   escaping. The adapter writes it as plain text: it escapes each character or sequence
-   that the format of the source's comments would read as markup, as a mention, or as a
-   link. For a source whose comments are Markdown, that includes an @ at the start of a
-   word, a code fence, leading spaces, the start of an HTML comment, and a sequence that
-   the source turns into a link, such as a reference to another item (`ABC-123`, `#123`)
-   or a commit id. The escaped name, the other 22 characters of the first line
-   (`" wrote in Qory Apiary:"`), the two line breaks after it, and the mark with any line
-   break before it are at most 536 characters together. 536 is the room that `body`, at
-   most 65000 characters, leaves of the 65536 characters in `definitions.schema.json`,
-   `$defs.body`. For example, an escape of at most 3 characters for each character of the
-   name, such as a backslash before a character and a zero-width space after it, keeps a
-   name of 100 characters at most 300 characters. A numeric character reference for every
-   character, such as `&#64;`, makes the name 500 characters or more and leaves too
-   little room for the mark. The adapter puts a mark that contains the `comment_id` in
-   the posted comment. Before it posts, it checks the item for a comment with that mark.
-   So it posts at most one comment per `comment_id`, however often it reads an entry with
-   that `comment_id`, and the comment of a post whose result is unknown, such as one that
-   timed out, is not posted a second time. The form of the mark is the adapter's choice:
-   the source must keep it, and where the source allows, people who read the comment do
-   not see it.
+   `author_name` is plain text, and Qory Apiary sends it as it is, with no escaping. The
+   adapter writes it as plain text: it escapes each character or sequence that the format
+   of the source's comments would read as markup, as a mention, or as a link. For a source
+   whose comments are Markdown, that includes an @ at the start of a word, a code fence,
+   leading spaces, the start of an HTML comment, and a sequence that the source turns into
+   a link, such as a reference to another item (`ABC-123`, `#123`) or a commit id. The
+   escaped name, the other 22 characters of the first line (`" wrote in Qory Apiary:"`),
+   the two line breaks after it, and the mark with any line break before it are at most
+   536 characters together. 536 is the room that `body`, at most 65000 characters, leaves
+   of the 65536 characters in `definitions.schema.json`, `$defs.body`. For example, an
+   escape of at most 3 characters for each character of the name, such as a backslash
+   before a character and a zero-width space after it, keeps a name of 100 characters at
+   most 300 characters. A numeric character reference for every character, such as
+   `&#64;`, makes the name 500 characters or more and leaves too little room for the mark.
+   The adapter puts a mark that contains the `comment_id` in the posted comment. Before it
+   posts, it checks the item for a comment with that mark. So it posts at most one comment
+   per `comment_id`, however often it reads an entry with that `comment_id`, and the
+   comment of a post whose result is unknown, such as one that timed out, is not posted a
+   second time. The form of the mark is the adapter's choice: the source must keep it, and
+   where the source allows, people who read the comment do not see it.
 3. The adapter sends the posted comment back with `POST /v1/source-items/comments`, with
-   `comment_id` set (`source-item-comments.schema.json`). The control plane matches the
-   sent comment to the comment it stored, and stores no second comment.
+   `comment_id` set (`source-item-comments.schema.json`). Qory Apiary matches the sent
+   comment to the comment it stored, and stores no second comment.
 4. After a failure that trying again cannot fix, or when its retries end, the adapter
    sends `POST /v1/work-items/changes/failed` (`changes-failed.schema.json`) with
-   `comment_id` and `reason`. The control plane marks the comment not posted and stores
+   `comment_id` and `reason`. Qory Apiary marks the comment not posted and stores
    `reason`.
 
 | `reason` | Meaning |
@@ -663,11 +660,11 @@ at the source. The comment reaches the source in four steps:
 | `too_long` | the comment with its first line is longer than the source's limit for a comment |
 | `unreachable` | each request to the source timed out, failed to connect or returned a busy status, until the adapter's retries ended |
 
-The control plane writes comment entries only for a source whose `source` role has
-`comments: true`. An adapter that does not set `comments: true` never receives a
-`comment` entry: the source takes no comment from the control plane, so the adapter
-cannot post comments there, and the comment stays in the control plane only. A source
-with `items: false` has no items, and its `source` role has no `comments`.
+Qory Apiary writes comment entries only for a source whose `source` role has `comments:
+true`. An adapter that does not set `comments: true` never receives a `comment` entry: the
+source takes no comment from Qory Apiary, so the adapter cannot post comments there, and
+the comment stays in Qory Apiary only. A source with `items: false` has no items, and its
+`source` role has no `comments`.
 
 ## Changes seen
 
@@ -678,11 +675,11 @@ a system. The adapter reports each change request of a collection that a workspa
 that its items come in, or uses as a target, a place for a run's changes. A source with
 `items: false` has no linked collection, and sends this request for the collections that a
 workspace uses as a target. The adapter reports a change request whether a run opened it or a
-person did. It decides no link to a work item: the control plane does, by the
-rules in [How the control plane links a change request to a work
-item](#how-the-control-plane-links-a-change-request-to-a-work-item). The control plane keeps
-each change request that it receives, linked to a work item or not, and answers with a
-signed 204 and no body. The request has the mechanics of `POST /v1/source-items`: the same
+person did. It decides no link to a work item: Qory Apiary does, by the rules in [How
+Qory Apiary links a change request to a work
+item](#how-qory-apiary-links-a-change-request-to-a-work-item). Qory Apiary keeps each
+change request that it receives, linked to a work item or not, and answers with a signed
+204 and no body. The request has the mechanics of `POST /v1/source-items`: the same
 signing, the same `time` check, a body of at most 1 MiB, and the same listing.
 
 | Member | |
@@ -721,10 +718,10 @@ The limits of a change:
   and then match another key. It leaves out a text of more than 300 characters.
 - A text is never empty: an adapter leaves out a place that has no text. A text has no U+0000.
   The same text may be in the list twice.
-- Every `title`, text, `author_name` and `body` is a person's text. The control plane stores
-  it and shows it as data, and never follows it as an instruction.
-- The control plane never searches a `body` for a key or an address. The [link
-  rules](#how-the-control-plane-links-a-change-request-to-a-work-item) look for them only in
+- Every `title`, text, `author_name` and `body` is a person's text. Qory Apiary stores it
+  and shows it as data, and never follows it as an instruction.
+- Qory Apiary never searches a `body` for a key or an address. The [link
+  rules](#how-qory-apiary-links-a-change-request-to-a-work-item) look for them only in
   `title`, `texts`, `links` and `urls`.
 - An adapter shortens an `author_name` of more than 100 characters, and a `body` of more than
   65536, at a code-point boundary.
@@ -733,15 +730,15 @@ The limits of a change:
 - An adapter whose path or base ref is longer than 255 characters, or has a control
   character, a U+2028 or U+2029, or a format character other than U+200C and U+200D, leaves
   `write_path` or `base_ref` out.
-- The control plane refuses a field past its limit, `400 invalid_request`, and never cuts it.
+- Qory Apiary refuses a field past its limit, `400 invalid_request`, and never cuts it.
   The adapter splits a batch by size, and never cuts a text to make a request fit.
 - A reader that finds no `write_path` knows that a run cannot write to the change request.
-  The control plane holds `write_path` with the change request. The newest `time` for a
-  `ref` replaces it, as it replaces the rest of the change request, so a body without
-  `write_path` removes the one that the control plane held.
-- The control plane holds `base_ref`, `author_name`, `created_at`, `body` and `body_format`
-  with the change request in the same way: the newest `time` for a `ref` replaces each, so a
-  request without one of them removes the one that the control plane held.
+  Qory Apiary holds `write_path` with the change request. The newest `time` for a `ref`
+  replaces it, as it replaces the rest of the change request, so a body without
+  `write_path` removes the one that Qory Apiary held.
+- Qory Apiary holds `base_ref`, `author_name`, `created_at`, `body` and `body_format` with
+  the change request in the same way: the newest `time` for a `ref` replaces each, so a
+  request without one of them removes the one that Qory Apiary held.
 
 An example, for a pull request on the branch `shop-12-delivery-date` that targets the branch
 `main`, in a collection `R_1001`:
@@ -779,9 +776,9 @@ An example, for a pull request on the branch `shop-12-delivery-date` that target
 
 The adapter sends the request when a change request opens, when its title or text is edited,
 when it gets commits, when its base changes, and on the periodic check. The newest `time` for a `ref` of a
-collection replaces what the control plane holds for that `ref`:
+collection replaces what Qory Apiary holds for that `ref`:
 
-- A body with a `time` older than the one that the control plane holds for that `ref` changes
+- A body with a `time` older than the one that Qory Apiary holds for that `ref` changes
   nothing, and a body with the same `time` replaces it. So a late request never moves a
   change request backwards.
 - The adapter takes `time` from its clock before it reads the change request from the
@@ -798,25 +795,25 @@ part alone. A listing covers the open change requests of the collection only.
 - Parts 1 to n of a complete listing have every open change request of the collection. The
   adapter sends `complete: true` only for a listing whose paging cannot skip a change
   request, and never after a read of the system that failed or stopped early.
-- A complete listing tells the control plane which open change requests it missed, those it
-  did not hold before. It never closes or removes a change request.
+- A complete listing tells Qory Apiary which open change requests it missed, those it did
+  not hold before. It never closes or removes a change request.
 - A change request that a complete listing leaves out is not changed. Only the facts
   `change.accepted` and `change.closed` of a [work item event](#work-item-events) end a
   change request.
 - A listing of one part with no changes and `complete: true` means that the collection has no
   open change request, and changes nothing.
 - 0 changes are allowed on any part of a listing. A partial listing, with a part missing or
-  with a last part that has `complete: false`, reports the changes it has, and the control
-  plane drops its bookkeeping of it after 24 hours.
+  with a last part that has `complete: false`, reports the changes it has, and Qory Apiary
+  drops its bookkeeping of it after 24 hours.
 
-### What the control plane answers
+### What Qory Apiary answers
 
-On success the control plane answers a signed 204 with no body. The other answers are those
-of `POST /v1/source-items`. The control plane decides `403 forbidden`, then `409
-connection_ended`, then `409 connection_suspended`, then `409 collection_not_linked`, in that
-order, as `refusal.schema.json` has it.
+On success Qory Apiary answers a signed 204 with no body. The other answers are those of
+`POST /v1/source-items`. Qory Apiary decides `403 forbidden`, then `409 connection_ended`,
+then `409 connection_suspended`, then `409 collection_not_linked`, in that order, as
+`refusal.schema.json` has it.
 
-- `401 unauthorized`, unsigned, for a `time` more than 300 seconds from the control plane's
+- `401 unauthorized`, unsigned, for a `time` more than 300 seconds from Qory Apiary's
   clock, and for a request whose signature it has already seen.
 - `403 forbidden` for a request that the access key may not make.
 - `409 connection_ended` for a collection that ended with its connection. It is final for
@@ -824,17 +821,17 @@ order, as `refusal.schema.json` has it.
 - `409 connection_suspended` for a live collection whose connection is suspended. It is not
   final: the adapter sends the request again on its periodic check.
 - `409 collection_not_linked` for a collection that no workspace links and none uses as a
-  target, and for a `collection_ref` that the control plane holds no collection for. The
-  adapter takes it as final for those changes.
+  target, and for a `collection_ref` that Qory Apiary holds no collection for. The adapter
+  takes it as final for those changes.
 - `400 invalid_request` for a body that breaks the schema, and for a `must_understand` that
   lists a pointer that the schema does not define.
 - `413 payload_too_large` for a request over 1 MiB.
 
 ### Three examples
 
-Each shows one change of a body. The ticket keys are those of the examples in [How the
-control plane links a change request to a work
-item](#how-the-control-plane-links-a-change-request-to-a-work-item).
+Each shows one change of a body. The ticket keys are those of the examples in [How
+Qory Apiary links a change request to a work
+item](#how-qory-apiary-links-a-change-request-to-a-work-item).
 
 - Software: a person opens the pull request above for the ticket `SHOP-12`. The branch name
   is in `texts`, so the key `SHOP-12` matches, and the address of the issue is in `links`.
@@ -874,18 +871,18 @@ item](#how-the-control-plane-links-a-change-request-to-a-work-item).
   }
   ```
 
-## How the control plane links a change request to a work item
+## How Qory Apiary links a change request to a work item
 
 A link joins one change request to one work item. It is the same whether the ticket's system
-and the change's system are the same or two different systems. The control plane makes a
-link from evidence, strongest first, so that every reader matches alike. It checks the
-evidence on each `POST /v1/changes-seen`, on each `ticket.change_linked` event, and each time
-a ticket is taken in, so for a link to an open work item the order in which the reports
-arrive does not change the result. A link to a finished work item that the control plane
-kept, a link of a change request that was accepted or closed, and a link that a member
-added or removed, are the parts that depend on the history of the reports.
-It checks the open work items and the finished work items of every workspace that links the
-change request's collection or uses it as a target.
+and the change's system are the same or two different systems. Qory Apiary makes a link
+from evidence, strongest first, so that every reader matches alike. It checks the evidence
+on each `POST /v1/changes-seen`, on each `ticket.change_linked` event, and each time a
+ticket is taken in, so for a link to an open work item the order in which the reports
+arrive does not change the result. A link to a finished work item that Qory Apiary kept, a
+link of a change request that was accepted or closed, and a link that a member added or
+removed, are the parts that depend on the history of the reports. It checks the open work
+items and the finished work items of every workspace that links the change request's
+collection or uses it as a target.
 
 The `url` and the `key` of a ticket are those that its adapter sent for the item in
 `POST /v1/source-items`.
@@ -895,15 +892,15 @@ The `url` and the `key` of a ticket are those that its adapter sent for the item
    change request's `url`.
 2. **Address.** An address in the `urls` of the change request equals the `url` of a ticket.
 3. **Key.** The `key` of a ticket is in the `title`, or in one of the `texts`, of the change
-   request. The control plane applies this step under all of these rules:
+   request. Qory Apiary applies this step under all of these rules:
    - The ticket's source declares `keys_unique: true` in its `source` role
      (`description.schema.json`). Without it, a `key` is short within its collection, such as
-     `#12`, and the control plane never compares it with a text.
+     `#12`, and Qory Apiary never compares it with a text.
    - Exactly one open work item is a candidate: among the open work items of the workspaces
      named above, taken together, exactly one has a ticket with that `key`. With two or more,
      or with none, there is no key match. The `key` of each ticket is folded by simple case
-     folding, as the bullet on case below says, before it is compared. The ticket that the
-     control plane is matching is one of the candidates: it matches only when no other open
+     folding, as the bullet on case below says, before it is compared. The ticket that
+     Qory Apiary is matching is one of the candidates: it matches only when no other open
      work item has a ticket with the same folded `key`. Two open work items with the same
      `key` are two different tickets, for example from two trackers that both have a project
      `SHOP`. A change request that names `SHOP-12` cannot say which one it means, so the
@@ -912,7 +909,7 @@ The `url` and the `key` of a ticket are those that its adapter sent for the item
      a character of Unicode category L, and a digit one of category Nd, in the Unicode
      version of the reader. The test is made on the original character beside the `key`, not
      on its folded form. The start and the end of a text have none.
-   - Case is ignored: the control plane compares the `key` and the text after Unicode simple
+   - Case is ignored: Qory Apiary compares the `key` and the text after Unicode simple
      case folding. That means the common and simple mappings of Unicode's `CaseFolding.txt`
      (statuses C and S). It uses no full folding, so `ß` does not fold to `ss`, and no
      Turkic mapping, so `İ` does not match `i` and `I` does not match `ı`. Keys and texts are
@@ -926,12 +923,12 @@ Steps 1 and 2 match open work items and finished work items. Step 3 matches open
 only.
 
 A link already made to a work item stays when the work item finishes. So does a link of a
-change request that was accepted or closed. The control plane never removes either when it
+change request that was accepted or closed. Qory Apiary never removes either when it
 recomputes the links. The rule that step 3 matches open work items only limits new key
 matches.
 
-Two addresses are equal when they are equal character for character. The control plane
-changes neither one first, so a difference of case, of a trailing slash, of a query or of a
+Two addresses are equal when they are equal character for character. Qory Apiary changes
+neither one first, so a difference of case, of a trailing slash, of a query or of a
 fragment makes them different. An adapter writes an address as the system shows it for the
 page.
 
@@ -939,14 +936,14 @@ A work item can have links to more than one change request, and a change request
 than one work item. A link is removed and added as the reports change:
 
 - A link to an open work item stays while a report gives evidence for it. When the newest
-  reports no longer give any evidence, the control plane removes the link. The newest
-  `POST /v1/changes-seen` for a `ref` replaces the earlier ones, and a `ticket.change_linked`
+  reports no longer give any evidence, Qory Apiary removes the link. The newest `POST
+  /v1/changes-seen` for a `ref` replaces the earlier ones, and a `ticket.change_linked`
   event with state `cleared` ends the evidence of its event. A link to a finished work item,
   or of a change request that was accepted or closed, is kept whatever the newest reports
   say.
 - A `ticket.change_linked` event with state `open` is kept as evidence until the event with
-  state `cleared` ends it, also when the control plane holds no change request with its
-  `url` yet: the link joins when the change request arrives.
+  state `cleared` ends it, also when Qory Apiary holds no change request with its `url`
+  yet: the link joins when the change request arrives.
 - A link that a member of the workspace added stays, and one that a member removed stays
   removed, whatever the evidence says.
 
@@ -961,8 +958,8 @@ An adapter reports that something changed, or ended, at a system it works with, 
 the signed `POST /v1/work-item-events` (`work-item-events.schema.json`). Examples are a
 change request that no longer fits its base, a customer who replied to a case, a place that
 fails, a person who commented on a change request, a change request that was taken in, and a
-change request that a ticket's system links to a ticket. The control plane answers with a
-signed 204 and no body.
+change request that a ticket's system links to a ticket. Qory Apiary answers with a signed
+204 and no body.
 
 | Member | |
 |---|---|
@@ -982,7 +979,7 @@ signed 204 and no body.
 
 The `summary` has the character rule of a prose line: no control character, no U+2028 or
 U+2029, and no format character other than U+200C and U+200D, and at least one character
-that is not a space, U+200C or U+200D. The control plane shows it as plain text.
+that is not a space, U+200C or U+200D. Qory Apiary shows it as plain text.
 
 An example, for a change request that is behind its base:
 
@@ -1009,7 +1006,7 @@ with two.
 
 - `change_request_id` with `target`: an event about a change request. The adapter sends the
   `change_request_id` of the newest version that it applied there, and the `target` of that
-  `change_request` entry (`changes.schema.json`). The control plane maps any version of the
+  `change_request` entry (`changes.schema.json`). Qory Apiary maps any version of the
   change request to its work item. The subject is the change request, not one version of it.
   An entry with no `previous` starts a new change request. Its version ids, and those of the
   entries that follow it for the same `target.collection`, up to the next entry with no
@@ -1022,16 +1019,15 @@ with two.
   adapter's reference for the change at that collection, such as `#34` for a pull request,
   the number as the system shows it, with the rule of `$defs.change_address.ref` in
   `definitions.schema.json`: 1 to 200 characters. `change_ref` names a change request by
-  where it is, not by id: the control plane looks among the change requests it holds,
-  from the replies it received and from [`POST /v1/changes-seen`](#changes-seen), for the
-  one whose collection is
-  `collection` and whose `ref` is `ref`: the `ref` of its address in a reply, or its `ref`
-  in changes seen. A change request that it holds from changes seen and has not linked to a
-  work item is held: the control plane records the event on it, so that the event counts if
-  a link comes later. When it holds none, because it never saw that change request, the
-  answer is a signed 204 and nothing changes. The same `collection` and `ref` are
-  the same subject. `change_request_id` with `target` is still the way to name a change
-  request by its version id, and an adapter may use either form.
+  where it is, not by id: Qory Apiary looks among the change requests it holds, from the
+  replies it received and from [`POST /v1/changes-seen`](#changes-seen), for the one whose
+  collection is `collection` and whose `ref` is `ref`: the `ref` of its address in a
+  reply, or its `ref` in changes seen. A change request that it holds from changes seen
+  and has not linked to a work item is held: Qory Apiary records the event on it, so that
+  the event counts if a link comes later. When it holds none, because it never saw that
+  change request, the answer is a signed 204 and nothing changes. The same `collection`
+  and `ref` are the same subject. `change_request_id` with `target` is still the way to
+  name a change request by its version id, and an adapter may use either form.
 - `work_item_id`: an event about a work item, such as a customer's reply, or a link that the
   ticket's system records. It is the id of a work item in a `work_item` entry of the change
   feed. It is one subject, never beside another subject.
@@ -1042,8 +1038,8 @@ with two.
 ### Kinds and keys
 
 The adapter lists each kind that it sends in `event_kinds` of its `source` role: 1 to 32
-items, each an object of `kind` and `label`, and each kind in one item only. The control
-plane refuses an event whose kind no item has, `400 invalid_request`. It compares kinds as
+items, each an object of `kind` and `label`, and each kind in one item only. Qory Apiary
+refuses an event whose kind no item has, `400 invalid_request`. It compares kinds as
 strings and reads no meaning into the dots.
 
 ```json
@@ -1053,14 +1049,14 @@ strings and reads no meaning into the dots.
 ]
 ```
 
-The `label` is the whole line that the control plane shows for the kind. It is the
-adapter's words in plain text, never Markdown or HTML, and the control plane shows it as it
-is and adds no word around it. It is 1 to 100 characters on one line, with the character
-rule of a prose line: no control character, no U+2028 or U+2029, and no format character
-other than U+200C and U+200D. It has at least one character that is not a space,
-U+200C or U+200D. A label need not refer to the system by its name. An item has no other
-member that the contract defines; a reader ignores one unless `must_understand` lists it,
-as it ignores an undefined member elsewhere in the description.
+The `label` is the whole line that Qory Apiary shows for the kind. It is the adapter's
+words in plain text, never Markdown or HTML, and Qory Apiary shows it as it is and adds no
+word around it. It is 1 to 100 characters on one line, with the character rule of a prose
+line: no control character, no U+2028 or U+2029, and no format character other than U+200C
+and U+200D. It has at least one character that is not a space, U+200C or U+200D. A label
+need not refer to the system by its name. An item has no other member that the contract
+defines; a reader ignores one unless `must_understand` lists it, as it ignores an
+undefined member elsewhere in the description.
 
 A schema cannot count that each kind is in one item only. A reader refuses a description
 that has a kind in two items, as `contracts.CheckDescription` does, and the message starts
@@ -1075,13 +1071,12 @@ An adapter may list others in `event_kinds`, and the endpoint serves them the sa
 work item, the reply of a customer to a case. An event of such a kind has any one of the
 four subjects. An event of a kind that this contract uses has the subject in the table
 of that section, and the schema refuses another.
-The control plane keeps one record for each subject, kind and key. For a `change_request_id`
+Qory Apiary keeps one record for each subject, kind and key. For a `change_request_id`
 with `target`, it keeps the record by the change request, kind and key. For a `change_ref`,
-it keeps the record by the change request that the control plane holds for that
-`collection` and `ref`, kind and key. A `cleared` event has the key of the `open` event
-that it ends, and it ends that event
-whichever version's id each has: the adapter sends the id of the newest version that it
-applied, in both. The adapter writes the same key for the same state.
+it keeps the record by the change request that Qory Apiary holds for that `collection` and
+`ref`, kind and key. A `cleared` event has the key of the `open` event that it ends, and
+it ends that event whichever version's id each has: the adapter sends the id of the newest
+version that it applied, in both. The adapter writes the same key for the same state.
 
 For one subject, kind and key, the adapter sends the next event only after the earlier
 one is answered or dropped, and it never sends an event again once a newer event for that
@@ -1090,14 +1085,14 @@ apart. Events of different keys of one subject and kind have no order between th
 
 ### Answers
 
-The control plane reads the body against the schema first: a body that breaks the schema
-is refused `400 invalid_request` before any other check. Then it decides in this order,
-which is the order of `refusal.schema.json`:
+Qory Apiary reads the body against the schema first: a body that breaks the schema is
+refused `400 invalid_request` before any other check. Then it decides in this order, which
+is the order of `refusal.schema.json`:
 
 1. `403 forbidden` for a request that the access key has no permission for.
 2. For a `collection_ref`, the 409 refusals. A request with `collection_ref` has no
-   `connection_id`, so `connection_unknown` does not apply to it. The control plane
-   resolves the `collection_ref` as it does for `POST /v1/source-items`, and decides
+   `connection_id`, so `connection_unknown` does not apply to it. Qory Apiary resolves the
+   `collection_ref` as it does for `POST /v1/source-items`, and decides
    `connection_ended`, then `connection_suspended`, then `collection_not_linked`. These
    are the answers for a `collection_ref` whose link is gone. A request with
    `change_request_id`, `change_ref` or `work_item_id` has no `connection_id` and no
@@ -1106,21 +1101,20 @@ which is the order of `refusal.schema.json`:
 3. `400 invalid_request` for a kind that no item of `event_kinds` of the adapter's
    description has.
 
-On success the control plane returns a signed 204. It also returns a signed 204, and
-changes nothing, so that a repeated or late event is never an error, for:
+On success Qory Apiary returns a signed 204. It also returns a signed 204, and changes
+nothing, so that a repeated or late event is never an error, for:
 
 - a `change_request_id` and `target.collection` that are not those of a stored version of
   a change request;
-- a `work_item_id` of a work item that nobody took in, or that the control plane does not
-  hold;
+- a `work_item_id` of a work item that nobody took in, or that Qory Apiary does not hold;
 - a `collection_ref` of a linked collection that holds no open item;
 - a `cleared` event with no `open` event of that subject, kind and key;
 - an event with the state of the stored event of that subject, kind and key, which
   includes an event with the same `time`: it is a repeat;
 - an event whose `time` is older than that of the stored event of that subject, kind
   and key;
-- an event with a `change_ref` that the control plane holds no change request for, from a
-  reply or from changes seen;
+- an event with a `change_ref` that Qory Apiary holds no change request for, from a reply
+  or from changes seen;
 - an event with a `change_ref` whose `collection` no workspace links or uses as a target.
 
 The last two come after the `403 forbidden` check and after the check of the kind, as
@@ -1176,8 +1170,8 @@ Three of the `change.*` kinds have a rule beyond the table:
 
 - `change.accepted` has `state` `open` alone. The schema refuses `cleared` for this kind.
 - `change.handed_over` is sent only by an adapter whose system has that state. It never
-  changes the `handed_over` fact of the `change_request` entry, and it never makes the
-  control plane write an entry again.
+  changes the `handed_over` fact of the `change_request` entry, and it never makes
+  Qory Apiary write an entry again.
 - `change.checks_running` changes nothing about `change.checks_failed`: an adapter may send
   both. It sends `change.checks_failed` `open` when checks fail, and
   `change.checks_running` `cleared` when they ended.
@@ -1193,17 +1187,17 @@ change request can be in any system, the ticket's or another one:
   for any other kind, and a `ticket.change_linked` event without it.
 - `key` is the SHA-256 of the UTF-8 bytes of `url` exactly as sent, in lower-case
   hexadecimal: 64 characters, `^[0-9a-f]{64}$`. The adapter computes it, so that no address
-  is too long for a `key`. No schema can check that `key` is the hash of `url`. The control
-  plane compares a link by `url`, and uses `key` only for the record of one subject, kind
-  and key, as [Kinds and keys](#kinds-and-keys) describes: the newest event replaces the
-  older. So an `open` event and the `cleared` event that ends it have the same `url` and the
-  same `key`.
+  is too long for a `key`. No schema can check that `key` is the hash of `url`.
+  Qory Apiary compares a link by `url`, and uses `key` only for the record of one subject,
+  kind and key, as [Kinds and keys](#kinds-and-keys) describes: the newest event replaces
+  the older. So an `open` event and the `cleared` event that ends it have the same `url`
+  and the same `key`.
 - The adapter has the `work_item_id` from a `work_item` entry of the change feed. A link that
   its system recorded before that entry is sent when the entry arrives.
-- The event starts no run. The control plane links the work item to the change request by
-  the rules in [How the control plane links a change request to a work
-  item](#how-the-control-plane-links-a-change-request-to-a-work-item), where the event is
-  the evidence `recorded`.
+- The event starts no run. Qory Apiary links the work item to the change request by the
+  rules in [How Qory Apiary links a change request to a work
+  item](#how-qory-apiary-links-a-change-request-to-a-work-item), where the event is the
+  evidence `recorded`.
 
 An example of an `open` event; its `key` is the SHA-256 of its `url`:
 
@@ -1224,8 +1218,8 @@ A `change.review_commented` event is one event for one comment:
 
 - `key` is the id of the comment at the target, and `state` is always `open`. The schema
   refuses `cleared` for this kind.
-- The adapter sends it for every change request that the control plane holds, not only for
-  one that a run opened.
+- The adapter sends it for every change request that Qory Apiary holds, not only for one
+  that a run opened.
 - `comment` has `author_name`, `text` and `url`. The schema refuses a `comment` for any
   other kind, and a `change.review_commented` event without one.
 - `author_name` is the name of the person who wrote the comment, as the source shows it. It
@@ -1235,8 +1229,8 @@ A `change.review_commented` event is one event for one comment:
   a space. The adapter sends it with no escaping, and shortens a longer name at a
   code-point boundary first.
 - `text` is the comment as the adapter read it, at most 65536 characters, possibly empty.
-  It is a person's text: the control plane stores it and shows it as data, and never
-  follows it as an instruction.
+  It is a person's text: Qory Apiary stores it and shows it as data, and never follows it
+  as an instruction.
 - `url` is the https address of the comment, as `$defs.url` of `definitions.schema.json`
   describes it.
 - An edit or a delete of a comment sends nothing. This contract has no edit or delete of
@@ -1246,10 +1240,10 @@ A `change.review_commented` event is one event for one comment:
 
 | Path | Contains | Validated against |
 |---|---|---|
-| `fixtures/*.json` | descriptions that are accepted: `github.json`, what `qory-github describe` printed at commit c8a3ea5, built with `go build -buildvcs=false`, so its `program_version` is `dev`, with `egress_hosts` added and the default of `permissions` changed to `{"contents":"write"}`, the default of the next qory-github; `acme-tracker.json`, a description with the members every description must have, plus `egress_hosts` for its credential host; `acme-chat.json`, one that serves two domains; `unknown-role.json`, one with `acme_role`, a role the contract does not define, beside `credential`; `example-source-apply-bearer.json`, a source role with an apply item of the scheme `bearer` whose paths are templates with `{target.path}` and a path without it; `example-source-apply-basic.json`, one with an apply item of the scheme `basic` and its `username`; `example-source-apply-header.json`, one with an apply item of the scheme `header` and its `header`, on a DNS name and an IPv4 address; `example-source-apply-methods.json`, one with an apply item that sets the credential on the methods `GET` and `HEAD` only; `example-source-guide.json`, a source role with a `guide`: a `setup` part with `before`, three `steps` and `after`, and a `connect` part with two `steps` alone; `example-source-targets.json`, a source role with `targets: true`; `example-source-change-kinds.json`, a source role with `targets: true`, `change_kinds` of `pull-request` and `reply`, `applied_titles` with a title for `reply`, and `change_nouns` with the words for a `pull-request`; `example-source-change-nouns.json`, a source role with `change_kinds` of `pull-request` and `reply`, and `change_nouns` with the words for each; `example-source-comments.json`, a source role with `comments: true`; `example-source-events.json`, a source role with `event_kinds` of the ten kinds that this contract uses and `case.replied`, each item with a `label`; `example-source-keys-unique.json` and `example-source-keys-not-unique.json`, a source role with `keys_unique` true and with `keys_unique` false; `example-links.json`, a description with a `links` entry for each of two systems, each template with the host of its system | `description.schema.json` |
+| `fixtures/*.json` | descriptions that are accepted: `github.json`, what `qory-github describe` printed at commit c8a3ea5, built with `go build -buildvcs=false`, so its `program_version` is `dev`, with `egress_hosts` added and the default of `permissions` changed to `{"contents":"write"}`, qory-github's default; `acme-tracker.json`, a description with the members every description must have, plus `egress_hosts` for its credential host; `acme-chat.json`, one that serves two domains; `unknown-role.json`, one with `acme_role`, a role the contract does not define, beside `credential`; `example-source-apply-bearer.json`, a source role with an apply item of the scheme `bearer` whose paths are templates with `{target.path}` and a path without it; `example-source-apply-basic.json`, one with an apply item of the scheme `basic` and its `username`; `example-source-apply-header.json`, one with an apply item of the scheme `header` and its `header`, on a DNS name and an IPv4 address; `example-source-apply-methods.json`, one with an apply item that sets the credential on the methods `GET` and `HEAD` only; `example-source-guide.json`, a source role with a `guide`: a `setup` part with `before`, three `steps` and `after`, and a `connect` part with two `steps` alone; `example-source-targets.json`, a source role with `targets: true`; `example-source-change-kinds.json`, a source role with `targets: true`, `change_kinds` of `pull-request` and `reply`, `applied_titles` with a title for `reply`, and `change_nouns` with the words for a `pull-request`; `example-source-change-nouns.json`, a source role with `change_kinds` of `pull-request` and `reply`, and `change_nouns` with the words for each; `example-source-comments.json`, a source role with `comments: true`; `example-source-events.json`, a source role with `event_kinds` of the ten kinds that this contract uses and `case.replied`, each item with a `label`; `example-source-keys-unique.json` and `example-source-keys-not-unique.json`, a source role with `keys_unique` true and with `keys_unique` false; `example-links.json`, a description with a `links` entry for each of two systems, each template with the host of its system | `description.schema.json` |
 | `fixtures/adapter/<name>/` | the requests and answers of the adapter, named by their schema; among them, as example data of kinds that this contract does not define, `changes/change-request-pull-request.json` and `changes/change-request-pull-request-another-host.json`, an entry of the kind `pull-request` that opens a draft on one host and one that updates a draft on another, `changes/change-request-pull-request-two-versions.json`, a first version with no `previous` and a second whose `previous` has the title and the address of the first, `changes/change-request-pull-request-earlier-commits.json`, a part with 100 listed commits and `earlier_commits` 40, `changes/change-request-pull-request-one-commit.json`, a part with one commit, one step and `head` equal to that commit, `changes/change-request-reply.json` and `changes/change-request-bid-changes.json`, an entry of the kinds `reply` and `bid-changes`, the second with a number that has a fraction, `changes/change-request-handed-over.json`, an entry with `handed_over` true, `changes/change-request-handed-over-written-again.json`, an entry with `handed_over` false and the entry of the same version written again with `true`, whose `previous` has the title and the address of the first, `changes/change-request-must-understand-handed-over.json`, an entry whose `must_understand` lists `/handed_over`, `changes-submitted/pull-request-handed-over-updated.json` and `changes-submitted/pull-request-handed-over-kept.json`, the replies to the entry written again, `changes-submitted/pull-request-created.json` and the other replies there, one for each kind, `changes-submitted/bid-changes.json` with an `applied` of an amount and a line, `changes-failed/change-request-*.json`, one for each reason of a change request and one for an entry whose kind the adapter did not list, and `work-item-events/*.json`, an event of each kind that this contract uses, with each of the four subjects and a `cleared` event, `change-accepted.json`, `change-closed.json`, `change-handed-over.json` and `change-checks-running.json`, the last three with their `cleared` events in `change-closed-cleared.json`, `change-handed-over-cleared.json` and `change-checks-running-cleared.json`, `change-checks-running-change-request-id.json` and its `cleared` event, `change-conflicted-change-ref.json` and `change-review-commented-change-ref.json`, events of kinds that take either change request subject, with a `change_ref`, `change-conflicted-cleared-newer-version.json`, a `cleared` event of `change.conflicted` with the key of `change-conflicted.json` and the `change_request_id` of a newer version of the same change request, which ends the `open` event of that key, and `case-replied.json`, an event of the kind `case.replied` for a work item, and `ticket-change-linked.json` and `ticket-change-linked-cleared.json`, the events of the kind `ticket.change_linked` that open and clear a link, and `changes-seen/*.json`, the bodies of `POST /v1/changes-seen`: `code-host-event.json`, one pull request, `code-host-event-three-changes.json`, `code-host-event-limits.json`, a change with 32 links, 32 addresses and 64 texts of 300 characters, `code-host-listing-1-part-1.json` and `code-host-listing-1-part-2.json`, the two parts of one listing, `code-host-listing-empty.json`, a complete listing with no change, and `help-desk-event.json` and `ad-console-event.json`, one reply and one advertising change | `<name>.schema.json` |
 | `fixtures/invalid/` | descriptions the schema refuses, named `description-<reason>`; among them `description-source-apply-host-wildcard.json`, an apply host with `*.` in front; `description-source-apply-header-without-header.json`, the scheme `header` without `header`; `description-source-apply-username-with-bearer.json`, a `username` with the scheme `bearer`; `description-source-apply-methods-empty.json`, `description-source-apply-methods-duplicate.json`, `description-source-apply-methods-lower-case.json`, `description-source-apply-methods-unknown.json` and `description-source-apply-methods-string.json`, `methods` with no method, with a method twice, with `get`, with `FETCH` and as the string `"GET"`; `description-source-apply-path-two-placeholders.json`, a path template with `{target.path}` twice; `description-source-apply-path-star-before-placeholder.json`, a path template with `*` before `{target.path}`, outside Forager's path grammar; `description-source-apply-path-star-after-placeholder.json`, a path template with `*` right after `{target.path}`, in the same segment; `description-source-guide-steps-11.json` and `description-source-guide-steps-empty.json`, a guide part with 11 steps and with none; `description-source-guide-no-steps.json`, a guide part without `steps`; `description-source-guide-line-feed.json`, a guide line with a line feed; `description-source-guide-301-characters.json`, a guide line of 301 characters; `description-source-guide-undefined-member.json`, a guide part with a member the schema does not define; `description-source-comments-false.json`, `comments: false`; `description-source-change-kinds-empty.json`, `change_kinds` with no kind; `description-source-change-kinds-string.json`, `change_kinds` as the string `"pull-request"`; `description-source-change-kinds-without-targets.json`, `change_kinds` with no `targets`; `description-source-change-kinds-duplicate.json`, `description-source-change-kinds-upper-case.json`, `description-source-change-kinds-65-characters.json` and `description-source-change-kinds-17-kinds.json`, a list with a kind twice, with a kind in upper case, with a kind of 65 characters and with 17 kinds; `description-source-applied-titles-61-characters.json`, `description-source-applied-titles-title-empty.json`, `description-source-applied-titles-title-spaces.json` and `description-source-applied-titles-title-line-feed.json`, a title of 61 characters, an empty title, a title of spaces and a title with a line feed; `description-source-applied-titles-empty.json` and `description-source-applied-titles-17-kinds.json`, `applied_titles` with no title and with 17 titles; `description-source-applied-titles-kind-upper-case.json` and `description-source-applied-titles-kind-65-characters.json`, a title for a kind in upper case and for a kind of 65 characters; and `description-source-applied-titles-without-change-kinds.json`, `applied_titles` with no `change_kinds`; `description-source-change-nouns-upper-case.json`, `description-source-change-nouns-double-space.json`, `description-source-change-nouns-leading-hyphen.json`, `description-source-change-nouns-33-characters.json` and `description-source-change-nouns-empty.json`, a noun with a capital letter, with two spaces in a row, with a hyphen first, of 33 characters and empty; `description-source-change-nouns-no-other.json`, a noun without `other`; `description-source-change-nouns-work-item.json` and `description-source-change-nouns-work-items-hyphen.json`, the word `work item` and the word `work-items`; `description-source-change-nouns-kind-upper-case.json` and `description-source-change-nouns-kind-65-characters.json`, a key in upper case and a key of 65 characters; `description-source-change-nouns-17-kinds.json` and `description-source-change-nouns-no-members.json`, `change_nouns` with 17 members and with none; and `description-source-change-nouns-without-change-kinds.json`, `change_nouns` with no `change_kinds`; `description-source-event-kinds-empty.json`, `description-source-event-kinds-string.json`, `description-source-event-kinds-item-string.json` and `description-source-event-kinds-33-items.json`, `event_kinds` with no item, as the string `"case.replied"`, with an item that is the string `"case.replied"` and with 33 items; `description-source-event-kinds-upper-case.json`, `description-source-event-kinds-trailing-dot.json` and `description-source-event-kinds-65-characters.json`, an item with a kind in upper case, with a kind that ends in a dot and with a kind of 65 characters; `description-source-event-kinds-without-kind.json` and `description-source-event-kinds-without-label.json`, an item with no `kind` and with no `label`; and `description-source-event-kinds-label-empty.json`, `description-source-event-kinds-label-spaces.json`, `description-source-event-kinds-label-line-break.json`, `description-source-event-kinds-label-bidirectional-control.json`, `description-source-event-kinds-label-101-characters.json` and `description-source-event-kinds-label-number.json`, a label that is empty, of spaces, with a line break, with U+202E, of 101 characters and a number; and `description-source-items-false-with-comments.json`, `comments` beside `items: false`; `description-source-keys-unique-string.json`, `keys_unique` as the string `"true"`; and the `description-links-*.json` fixtures, each with a `links` that breaks one rule: an `http://` template, an unknown placeholder, a placeholder inside a placeholder, `{path}`, `{system}` or `{collection_path}` as the host, a template with a port, a `?`, a `#` or no path, with an upper-case host or with user information, a template of 2049 characters or with a line feed, no entries, 17 entries, an entry without `system` or without `template`, and a `system` in upper case | `description.schema.json`, expecting a failure |
-| `fixtures/key-match/key-match-cases.json` | cases of the key step in How the control plane links a change request to a work item: a ticket with its key, its state and the other tickets with the same key, a change request with a title and texts, and whether the step links them. It is data for the tests of readers, and no program sends it | `key-match-cases.schema.json` |
+| `fixtures/key-match/key-match-cases.json` | cases of the key step in How Qory Apiary links a change request to a work item: a ticket with its key, its state and the other tickets with the same key, a change request with a title and texts, and whether the step links them. It is data for the tests of readers, and no program sends it | `key-match-cases.schema.json` |
 
 Every fixture is synthetic. No host name of anyone's infrastructure and no real secret.
 

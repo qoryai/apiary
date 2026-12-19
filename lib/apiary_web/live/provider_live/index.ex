@@ -254,7 +254,7 @@ defmodule ApiaryWeb.ProviderLive.Index do
   # address_names/1 is the address settings of the catalogue's provider whose name is
   # `name`, none for one not in the catalogue. The set-up's Model step calls it too
   # (`ApiaryWeb.WorkspaceSetupLive`), as it calls `field_errors/1`, `setting_title/2`,
-  # `get_key/1` and `provider_options/0`.
+  # `setting_example/2`, `setting_hint/2`, `get_key/1` and `provider_options/0`.
   def address_names(name) do
     case chosen(name) do
       %Provider{} = provider -> Provider.address_settings(provider)
@@ -534,6 +534,26 @@ defmodule ApiaryWeb.ProviderLive.Index do
     end
   end
 
+  @doc false
+  # setting_example/2 is the first of the setting's `examples` in the description, the
+  # field's placeholder, nil for a setting with none.
+  def setting_example(%Provider{description: description}, name) do
+    case get_in(description.document, ["settings", "properties", name, "examples"]) do
+      [example | _rest] when is_binary(example) -> example
+      _none -> nil
+    end
+  end
+
+  @doc false
+  # setting_hint/2 is the setting's `description` in the description, the field's hint, nil
+  # for a setting with none.
+  def setting_hint(%Provider{description: description}, name) do
+    case get_in(description.document, ["settings", "properties", name, "description"]) do
+      hint when is_binary(hint) -> hint
+      _none -> nil
+    end
+  end
+
   @impl true
   def render(%{live_action: :new} = assigns) do
     ~H"""
@@ -585,8 +605,8 @@ defmodule ApiaryWeb.ProviderLive.Index do
             type="text"
             inputmode="url"
             label={setting_title(@chosen, name)}
-            placeholder="https://litellm.example.com"
-            hint={gettext("The proxy's https address without /v1.")}
+            placeholder={setting_example(@chosen, name)}
+            hint={setting_hint(@chosen, name)}
             autocomplete="off"
             spellcheck="false"
             required
@@ -851,27 +871,24 @@ defmodule ApiaryWeb.ProviderLive.Index do
   end
 
   @doc false
-  # get_key/1 is where to get the key of the chosen provider, nothing for one not in this
-  # list. For the Claude subscription it is two sentences with the command between them,
-  # on a line with Copy (`ApiaryWeb.CoreComponents.command_line/1`).
+  # get_key/1 is where to get the key of the chosen provider: its description's `key_help`
+  # (`key_help/1`), each text shown as written, nothing for a provider with none. A help
+  # with a `command` or an `after` is `text`, then the command on a line with Copy
+  # (`ApiaryWeb.CoreComponents.command_line/1`), then `after`, whose `%{terms}` is the
+  # link to the vendor's terms.
   attr :id, :string, required: true
   attr :chosen, :any, required: true
 
-  def get_key(%{chosen: %Provider{name: "claude-subscription"}} = assigns) do
+  def get_key(assigns) do
+    assigns = assign(assigns, :help, key_help(assigns.chosen))
+
     ~H"""
-    <div id={@id} class="grid gap-2.5">
-      <p id={"#{@id}-run"}>
-        {gettext(
-          "Get the key from the provider first. In a terminal where Claude Code is installed, run:"
-        )}
-      </p>
-      <.command_line id={"#{@id}-command"} command="claude setup-token" />
-      <p id={"#{@id}-copy-token"}>
-        <.rich text={
-          rich_gettext("Then copy the token it prints. %{terms} allow this for personal use only.",
-            terms: {:part, :terms}
-          )
-        }>
+    <p :if={@help && !@help["command"] && !@help["after"]} id={@id}>{@help["text"]}</p>
+    <div :if={@help && (@help["command"] || @help["after"])} id={@id} class="grid gap-2.5">
+      <p id={"#{@id}-run"}>{@help["text"]}</p>
+      <.command_line :if={@help["command"]} id={"#{@id}-command"} command={@help["command"]} />
+      <p :if={@help["after"]} id={"#{@id}-copy-token"}>
+        <.rich text={ApiaryWeb.RichText.split(@help["after"], terms: {:part, :terms})}>
           <:part name={:terms}>
             <.terms href={terms_url(@chosen)} vendor={vendor(@chosen)} />
           </:part>
@@ -881,35 +898,12 @@ defmodule ApiaryWeb.ProviderLive.Index do
     """
   end
 
-  def get_key(assigns) do
-    assigns = assign(assigns, :text, get_key_text(assigns.chosen))
+  # The description's help for adding a key of `provider`, `roles.model_provider.key_help`,
+  # nil for a provider with none.
+  defp key_help(%Provider{description: %{document: document}}),
+    do: get_in(document, ["roles", "model_provider", "key_help"])
 
-    ~H"""
-    <p :if={@text} id={@id}><.rich text={@text} /></p>
-    """
-  end
-
-  defp get_key_text(%Provider{name: "anthropic"}),
-    do: gettext("Get the key from the provider first: create an API key in the Claude Console.")
-
-  defp get_key_text(%Provider{name: "openai"}),
-    do: gettext("Get the key from the provider first: create an API key in the OpenAI Platform.")
-
-  defp get_key_text(%Provider{name: "deepseek"}),
-    do: gettext("Get the key from the provider first: create a DeepSeek API key.")
-
-  defp get_key_text(%Provider{name: "openrouter"}),
-    do: gettext("Get the key from the provider first: create an OpenRouter API key.")
-
-  defp get_key_text(%Provider{name: "litellm"}),
-    do:
-      rich_gettext(
-        "First get a key that your LiteLLM proxy accepts, and the proxy's https address without %{v1}, such as %{example}.",
-        v1: {:m, "/v1"},
-        example: {:m, "https://litellm.example.com"}
-      )
-
-  defp get_key_text(_chosen), do: nil
+  defp key_help(_chosen), do: nil
 
   # The vendor's terms, such as Anthropic's, a link out to `href`, or plain words where
   # the description has no address.

@@ -45,7 +45,7 @@ defmodule Apiary.Integrations.DescriptionTest do
 
     test "every refused fixture is refused, those a reader refuses included" do
       names = fixture_names("invalid/*.json") ++ fixture_names("refused-by-reader/*.json")
-      assert length(names) == 217
+      assert length(names) == 223
 
       for name <- names do
         assert {:error, {:description_invalid, _}} = parse_fixture(name), name
@@ -56,7 +56,7 @@ defmodule Apiary.Integrations.DescriptionTest do
     # a closed copy of the schema, which the tests of qoryai/integrations use, refuses these.
     test "a fixture that only a closed copy of the schema refuses is read" do
       names = fixture_names("closed/*.json")
-      assert length(names) == 17
+      assert length(names) == 18
 
       for name <- names, do: assert({:ok, %Description{}} = parse_fixture(name), name)
     end

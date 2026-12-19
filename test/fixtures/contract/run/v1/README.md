@@ -1,18 +1,17 @@
 # Run contract, v1
 
-What the control plane tells qory about a run, and what qory reports back. The files in
-this directory are the schemas and the fixtures that a writer and a reader are tested
-against. The folder `fixtures/check` has documents that the schema accepts and that the
-`Check` method of their Go type refuses, because the schema cannot express the rule they
-break: `Documents.Check`, `Findings.Check`, `FindingsPost.Check` and
-`FindingsPostAnswer.Check`.
+What Qory Apiary tells qory about a run, and what qory reports back. The files in this
+directory are the schemas and the fixtures that a writer and a reader are tested against.
+The folder `fixtures/check` has documents that the schema accepts and that the `Check`
+method of their Go type refuses, because the schema cannot express the rule they break:
+`Documents.Check`, `Findings.Check`, `FindingsPost.Check` and `FindingsPostAnswer.Check`.
 
 | Schema | Document |
 |---|---|
 | `documents.schema.json` | the run's documents, which the machine receives with the run key |
 | `next-session-request.schema.json` | the request that qory sends before the first session and after a session ends |
 | `next-session-answer.schema.json` | the next session of the run, or the end of the run |
-| `next-session-refusal.schema.json` | the control plane's coded refusal of the request |
+| `next-session-refusal.schema.json` | Qory Apiary's coded refusal of the request |
 | `outcome.schema.json` | how the run ended |
 | `findings.schema.json` | the findings of the run's work item, with their events, and the base of each target and name |
 | `findings-post.schema.json` | the batch of events that qory writes about the findings |
@@ -38,7 +37,7 @@ A workflow session after session 1 starts only after a next-session answer with 
 set to `session`. qory can run an agent hook as a session between two workflow sessions.
 The hook session takes the next Forager session number, and qory sends no next-session
 request for it, so the `session` numbers in the requests from 1 up can have gaps. The `session`
-numbers in the answers are the control plane's sequence numbers and have none.
+numbers in the answers are Qory Apiary's sequence numbers and have none.
 
 ## Session 0
 
@@ -73,13 +72,12 @@ about the working folder `.`. For the other folders, see
   `merged` when qory merged the base into the change request, and `conflicted` when the merge
   stopped on a conflict and qory leaves it in progress.
 - `base_version` is the version of the base that qory merged, or tried to merge. When
-  `base` is `merged`, the control plane replaces the stored base of the findings with it
-  (the entry of `bases` that has no `name`), so checks of scope and freeze measure from
-  the new merge base, and `POST findings` no longer answers 409 `base_changed`. A
-  `merged` request with no `base_version` replaces nothing. The control plane refuses a
-  `base_version` that does not fit the stored base of the target's kind with 400
-  `invalid_request`: for a repository, the base follows the grammar of `target_version` in
-  `documents.schema.json`.
+  `base` is `merged`, Qory Apiary replaces the stored base of the findings with it (the
+  entry of `bases` that has no `name`), so checks of scope and freeze measure from the new
+  merge base, and `POST findings` no longer answers 409 `base_changed`. A `merged` request
+  with no `base_version` replaces nothing. Qory Apiary refuses a `base_version` that does
+  not fit the stored base of the target's kind with 400 `invalid_request`: for a
+  repository, the base follows the grammar of `target_version` in `documents.schema.json`.
 - For a target that is not a repository, qory leaves out `draft_version`, `base` and
   `base_version`.
 - When the request has `session` 0 and the run documents have `base_held` `true`, or when the
@@ -102,7 +100,7 @@ folder.
 - An entry has `name`, required, and optionally `draft_version`, `base` and `base_version`.
 - `name` is the folder's name, as qory gives it in the `qory.change_requests` member of the
   run's inputs: 1 to 64 characters, lower-case letters, digits and `-`, not starting with
-  `-`. The control plane reads no meaning into it beyond telling the folders apart.
+  `-`. Qory Apiary reads no meaning into it beyond telling the folders apart.
 - `draft_version`, `base` and `base_version` of an entry have the limits and the left-out
   cases of the members of the request with the same names, for that folder. An entry leaves
   out `base` and `base_version` when qory made no merge in the folder, and when `base_held`
@@ -111,12 +109,11 @@ folder.
 - No two entries have the same `name`. The schema cannot check that: a reader refuses a
   request that breaks it.
 - qory lists `/change_requests` in `must_understand` whenever it sends `change_requests`,
-  because a control plane that dropped the list would not see what the merge did in the
-  other folders. A control plane that does not define the list refuses the request with 400
-  `invalid_request`, by the rule in
-  [Members a reader does not define](#members-a-reader-does-not-define). The schema cannot
-  check that qory lists it.
-- When `base` of an entry is `merged`, the control plane replaces the stored base of the
+  because a version of Qory Apiary that dropped the list would not see what the merge did
+  in the other folders. A version of Qory Apiary that does not define the list refuses the
+  request with 400 `invalid_request`, by the rule in [Members a reader does not
+  define](#members-a-reader-does-not-define). The schema cannot check that qory lists it.
+- When `base` of an entry is `merged`, Qory Apiary replaces the stored base of the
   findings of that folder with its `base_version`: the entry of `bases` with the same
   `name`. See [Findings](#findings).
 - `must_understand` accepts `/change_requests`, `/change_requests/N`, and the members `name`,
@@ -152,10 +149,10 @@ brought in the base, and the second folder had it already.
 ## Holding the base merge
 
 qory merges the base into the change request before session 1 and after each workflow
-session. The control plane can tell qory to make no merge: `base_held`, an optional boolean.
-For example, the control plane sets it to `true` while the checks of the base fail. It
-matters for a run whose run documents have `shared_run` `true`: a run with no `shared_run`
-gets no answers.
+session. Qory Apiary can tell qory to make no merge: `base_held`, an optional boolean. For
+example, Qory Apiary sets it to `true` while the checks of the base fail. It matters for a
+run whose run documents have `shared_run` `true`: a run with no `shared_run` gets no
+answers.
 
 - `base_held` is a member of the run documents and of a next-session answer that has `next`
   `session`. The answer that has `next` `end` has no `base_held`: an answer with `next`
@@ -177,8 +174,8 @@ gets no answers.
   `base_version`, and each entry of `change_requests` without `base` and `base_version`. The
   request and each entry have `draft_version` for a session that ended.
 - Each answer sets `base_held` anew: an answer without `base_held` means qory merges after
-  its session, whatever the earlier answers set. `base_held` is the fact when the control
-  plane answered. qory does not ask again at the end of the session.
+  its session, whatever the earlier answers set. `base_held` is the fact when Qory Apiary
+  answered. qory does not ask again at the end of the session.
 - `must_understand` of the run documents and of the answer accepts `/base_held`.
 
 ## Change requests of a run
@@ -195,9 +192,9 @@ refused, so there is one way to say none. Each item has `collection`, `write_pat
 |---|---|
 | `collection` | the ref of the collection that has the change request, with the rule of `target.collection` |
 | `ref` | the change request's ref in that collection, 1 to 200 characters, the `ref` that a change in `POST /v1/changes-seen` and the `change_ref` of a work item event have. |
-| `write_path` | the path inside the collection where the run writes to update the change request, with the rule of `$defs.write_path` in the integration contract's `definitions.schema.json`: 1 to 255 characters (code points), with no control character, no U+2028 or U+2029, and no format character other than U+200C and U+200D. The control plane takes it from the `write_path` of the change in changes seen. For a pull request it is the head branch. |
+| `write_path` | the path inside the collection where the run writes to update the change request, with the rule of `$defs.write_path` in the integration contract's `definitions.schema.json`: 1 to 255 characters (code points), with no control character, no U+2028 or U+2029, and no format character other than U+200C and U+200D. Qory Apiary takes it from the `write_path` of the change in changes seen. For a pull request it is the head branch. |
 | `why` | `source` when the work item came from this change request, `named` when a member named it for this run, `grouped` when the run's subject groups the work item whose place this is |
-| `base_ref` | optional: the ref that the change request merges into, with the rule of `write_path`. The control plane takes it from the `base_ref` of the change in changes seen, and leaves it out when the change has none. For a pull request it is the branch that the pull request targets. qory merges the base into the change request before session 1 and after sessions, as `base_held` describes. When `base_ref` is absent, the base is the default of the collection. |
+| `base_ref` | optional: the ref that the change request merges into, with the rule of `write_path`. Qory Apiary takes it from the `base_ref` of the change in changes seen, and leaves it out when the change has none. For a pull request it is the branch that the pull request targets. qory merges the base into the change request before session 1 and after sessions, as `base_held` describes. When `base_ref` is absent, the base is the default of the collection. |
 
 - Besides `write_place`, qory writes only to the `write_path` of a listed item. It opens or
   updates no `change_request` entry for it.
@@ -205,11 +202,11 @@ refused, so there is one way to say none. Each item has `collection`, `write_pat
   `collection` and `write_path` that no other item has. The schema cannot check that: a reader
   calls `Documents.Check` after it decodes the documents, and refuses documents that break it.
   Qory Apiary writes no two such items.
-- The control plane lists `/change_requests` in `must_understand` whenever it sets
+- Qory Apiary lists `/change_requests` in `must_understand` whenever it sets
   `change_requests`. A qory that does not define the list refuses documents that list it, by
   the rule in [Members a reader does not define](#members-a-reader-does-not-define). The
-  schema cannot check that the control plane lists it.
-- The control plane lists `/change_requests/N/base_ref` in `must_understand` whenever it sets
+  schema cannot check that Qory Apiary lists it.
+- Qory Apiary lists `/change_requests/N/base_ref` in `must_understand` whenever it sets
   `base_ref` for item N, because a qory that does not define the member would merge the wrong
   base. The schema cannot check that.
 - `must_understand` accepts `/change_requests`, `/change_requests/N`, and the members
@@ -290,18 +287,17 @@ each other object inside them.
   `harness.harness.extensions`. The schema accepts any pointer there. No Go reader
   refuses a pointer such as `/inputs/zz` or `/type_settings/zz`, because both are free
   maps of the run.
-- The control plane refuses a request whose `must_understand` lists a pointer that it does
-  not define, with 400 `invalid_request`. A batch's `dev.qory.run.exited` can have an
-  outcome whose `must_understand` lists a pointer that the outcome schema does not
-  define. The control plane answers that batch with `400 invalid_request`, as Forager
-  defines for a body its contract refuses. This contract defines no body for that
-  refusal.
+- Qory Apiary refuses a request whose `must_understand` lists a pointer that it does not
+  define, with 400 `invalid_request`. A batch's `dev.qory.run.exited` can have an outcome
+  whose `must_understand` lists a pointer that the outcome schema does not define.
+  Qory Apiary answers that batch with `400 invalid_request`, as Forager defines for a body
+  its contract refuses. This contract defines no body for that refusal.
 - The outcome has the members `state`, `reason`, `exit_code` and `outputs` of Forager's
   `dev.qory.run.exited`. `outputs` is valid only with the reason `outputs_invalid`. A
   reader of the data of that event ignores a member that Forager's schema does not
   define, unless the data's `must_understand` lists it. The outcome schema accepts a member
-  that it does not define. The control plane reads `state`, `reason`, `exit_code` and
-  `outputs` from the event.
+  that it does not define. Qory Apiary reads `state`, `reason`, `exit_code` and `outputs`
+  from the event.
 - A reader refuses a bad value of a member that it defines.
 - `minProperties` counts members, defined or not. A harness selection with only an
   undefined member reads as empty. `exclude: {"zz": 1}` leaves nothing out. `only: {"zz": 1}`
@@ -318,10 +314,10 @@ Examples:
 - The run document lists `/subject/language` in `must_understand`. The older qory refuses
   the run documents, and the run ends with `run_documents_invalid`.
 
-A control plane's tests check its documents against a closed copy of the schema. The
-closed copy refuses a member that the schema does not define, so a misspelled member
-fails the test. It covers each object of the schema and of the integration contract that
-it reaches by reference. `contracts.CompileRunClosed` returns the closed copy of
+Qory Apiary's tests check its documents against a closed copy of the schema. The closed
+copy refuses a member that the schema does not define, so a misspelled member fails the
+test. It covers each object of the schema and of the integration contract that it reaches
+by reference. `contracts.CompileRunClosed` returns the closed copy of
 `documents.schema.json`, `findings.schema.json`, `findings-post.schema.json`,
 `findings-post-answer.schema.json`, `next-session-answer.schema.json`,
 `next-session-request.schema.json` or `outcome.schema.json`.

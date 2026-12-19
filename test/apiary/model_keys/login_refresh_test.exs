@@ -1357,6 +1357,8 @@ defmodule Apiary.ModelKeys.LoginRefreshTest do
       assert entry.details == %{
                "provider_id" => provider.public_id,
                "provider" => provider.name,
+               "vendor" => "OpenAI",
+               "product" => "ChatGPT",
                "value_id" => "main",
                "identity" => "OpenAI subscription · dana@example.com",
                "trigger" => "run",

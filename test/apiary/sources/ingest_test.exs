@@ -23,9 +23,9 @@ defmodule Apiary.Sources.IngestTest do
 
   @moduletag needs: :factory
 
-  # refusal.schema.json at the contract's commit, word for word: the order the control
-  # plane decides refusals in.
-  @rights_first "the control plane decides rights first, from the access key and the " <>
+  # refusal.schema.json at the contract's commit, word for word: the order Qory Apiary
+  # decides refusals in.
+  @rights_first "Qory Apiary decides rights first, from the access key and the " <>
                   "action alone, before it looks up any connection: a request the key may " <>
                   "not make is answered 403 forbidden whatever its connection_id"
   @then "it then decides 403 connection_unknown, for a request naming a connection_id, " <>

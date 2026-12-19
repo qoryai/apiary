@@ -8,7 +8,7 @@
   },
   "roles": {
     "source": {
-      "description": "Reads the open items of Example Tracker projects into the control plane.",
+      "description": "Reads the open items of Example Tracker projects into Qory Apiary.",
       "program": "qory-example-server",
       "setup": {
         "command": "qory-example-server setup"
