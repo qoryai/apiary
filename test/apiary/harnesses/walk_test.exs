@@ -3890,11 +3890,15 @@ defmodule Apiary.Harnesses.WalkTest do
       serve([ctx.run], covered: covering(ctx), files: @base_files)
 
       assert %{choice: :qory, stack: "core", saved: false} = Sources.chosen(workspace)
-      assert {:ok, %{document: %{"extends" => ^core}}} = Walk.run(input)
+      assert {:ok, %{document: document}} = Walk.run(input)
+      assert document == %{"extends" => core}
 
+      # The saved row's document only extends the Qory harness, as a stop in it pauses
+      # the stage (`Apiary.Stages.StopCause`).
       assert {:ok, _row} = Sources.choose(%{ctx.scope | workspace: workspace}, :qory)
       assert %{choice: :qory, stack: "core", saved: true} = Sources.chosen(workspace)
-      assert {:ok, %{document: %{"extends" => ^core}}} = Walk.run(input)
+      assert {:ok, %{document: document}} = Walk.run(input)
+      assert document == %{"extends" => core}
     end
 
     test "the Qory harness: saved on main with no call to an adapter; the target's file first, else its row's document on main",
