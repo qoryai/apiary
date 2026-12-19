@@ -2765,12 +2765,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
-- Network access, on the workspace page and a run's tab, shows one row per host: its ports,
-  paths and channels are one row, and the Outcome column is gone. A host's chevron opens
-  its paths, grouped by pattern with their attempts, in place of the runs that reached it:
-  an id in a path reads as `{name}`, such as `runs/{run}`. A run's requests to Qory
-  Apiary are one row, last. On a run's tab, "First and last seen" is now "Last seen". The
-  counts of the views, the run's tab and its denied line count hosts, and so do the
+- Network access, on the workspace page and a run's tab, shows one row per host: its
+  ports, paths and channels are one row, and the Outcome column is gone. A host's chevron
+  opens its paths, grouped by pattern with their attempts, in place of the runs that
+  reached it: an id in a path reads as `{name}`, such as `runs/{run}`. A run's requests to
+  Qory Apiary are one row, last. On a run's tab, "First and last seen" is now "Last seen".
+  The counts of the views, the run's tab and its denied line count hosts, and so do the
   denied counts of the overview, a target's page, whose rows are hosts too, and the Policy
   page.
 <!-- feature: secrets -->
