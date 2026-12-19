@@ -4534,6 +4534,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   run started with. The Forager contract is pinned at the commit where it has
   `push_refs` (`.forager-contract-ref`).
 <!-- /feature -->
+<!-- feature: workflow_model -->
+- Verify shows a delivered change, such as a pull request, by its title: at the gate and
+  in its input frame, linked once delivered, else "· not delivered yet". The change's page
+  shows only the title, the link and the description, formatted.
+- A gate no longer says "Read the inputs below, then approve."
+<!-- /feature -->
 
 ### Removed
 

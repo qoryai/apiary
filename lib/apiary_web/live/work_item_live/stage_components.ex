@@ -37,7 +37,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   }
 
   alias ApiaryWeb.WorkItemComponents
-  alias ApiaryWeb.WorkItemLive.{GateChanges, VerifyTab, Workflow}
+  alias ApiaryWeb.WorkItemLive.{GateChanges, StageTab, VerifyTab, Workflow}
 
   @note_units 2 * 2_000
 
@@ -587,7 +587,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           ),
         # A gate `none` takes no decision: the stage passes on once its outputs exist.
         decides: assigns.page.gate_kind != "none",
-        started_no_run: started_no_run?(assigns.page),
         # A run goes on: Approve waits for its end, and Request changes where that run
         # reads no note.
         hold: assigns.page[:hold],
@@ -602,15 +601,30 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     ~H"""
     <div id={@id} class="flex flex-col gap-2">
       <p :for={{line, i} <- Enum.with_index(@lines)} id={"#{@id}-line-#{i}"}>
-        {line_words(line)}
+        <%= if StageTab.verify?(@page.stage) and titled?(line) do %>
+          <.rich text={
+            rich_gettext("%{type}: %{target}",
+              type: WorkItemComponents.output_heading(line.type),
+              target: {:part, :title}
+            )
+          }>
+            <:part name={:title}>
+              <.change_title
+                id={"#{@id}-line-#{i}-title"}
+                title={line.title}
+                url={line.url}
+                standing={line.standing}
+              />
+            </:part>
+          </.rich>
+        <% else %>
+          {line_words(line)}
+        <% end %>
       </p>
       <div :if={@page.track && @page.offers == []} id={"#{@id}-track"} class="flex flex-col gap-1">
         <p id={"#{@id}-path"} class="flex items-center gap-2">
           <span class="text-sm font-semibold">{gettext("Track")}</span>
           <.badge color="success">{@page.track.name}</.badge>
-        </p>
-        <p :if={@started_no_run} id={"#{@id}-no-run"} class="text-xs opacity-70">
-          {gettext("Read the inputs below, then approve.")}
         </p>
       </div>
       <GateChanges.changed_since
@@ -2133,6 +2147,56 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # "acceptance criteria" for `acceptance-criteria` (`Apiary.Artifacts.Type.words/1`).
   def type_words(type) when is_binary(type), do: Apiary.Artifacts.Type.words(type)
   def type_words(type), do: to_string(type)
+
+  @doc false
+  # titled?/1 is whether a gate line (`Apiary.OutputVersions.gate_line/3`) shows the
+  # change's title: it has one, and the version did not fail as `invalid`, whose line says
+  # which member to fix. Verify's gate and input frame show it (`StageTab.verify?/1`).
+  @spec titled?(map) :: boolean
+  def titled?(%{title: title, delivery: delivery}) when is_binary(title),
+    do: not match?({:failed, :invalid, _failure}, delivery)
+
+  def titled?(_line), do: false
+
+  @doc false
+  # standing_words/1 is where a delivered version's delivery stands
+  # (`Apiary.Artifacts.Delivery.standing/2`) in words, for a row or a title that it
+  # follows after " · ": "not delivered yet" while it is sent again, "not delivered" for
+  # any other failure, nil for none.
+  @spec standing_words(:trying | :not_delivered | nil) :: String.t() | nil
+  def standing_words(:trying), do: gettext("not delivered yet")
+  def standing_words(:not_delivered), do: gettext("not delivered")
+  def standing_words(nil), do: nil
+
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  attr :url, :string, default: nil, doc: "the change's address; nil until it is delivered"
+
+  attr :standing, :atom,
+    default: nil,
+    doc: "where its delivery stands (`Apiary.Artifacts.Delivery.standing/2`)"
+
+  @doc false
+  # change_title/1 is a delivered version's change by its title (`OutputVersions.change/3`):
+  # a link to the change once its destination gave an address, else where its delivery
+  # stands (`standing_words/1`), "not delivered yet" before any answer.
+  def change_title(assigns) do
+    link = external_url?(assigns.url)
+
+    assigns =
+      assign(assigns,
+        link: link,
+        words: if(!link, do: standing_words(assigns.standing || :trying))
+      )
+
+    ~H"""
+    <.external_link :if={@link} id={@id} href={@url} class="font-medium">{@title}</.external_link><span
+      :if={!@link}
+      id={@id}
+      class="font-medium"
+    >{@title}</span><span :if={@words} class="text-muted"> · {@words}</span>
+    """
+  end
 
   # The line of a version at the gate: "<type heading>: <target>", with the member whose value
   # the output type does not allow, where the version failed as `invalid` on a member that has

@@ -3038,6 +3038,73 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-gate-line-0 a")
     end
 
+    # `work_item`, delivering `pull-request` with the harness's schema, which has a title.
+    defp delivering_titled!(work_item, scope) do
+      work_item = delivering!(work_item, scope)
+      version = Processes.version_for(work_item)
+
+      entry = %{
+        "name" => "pull-request",
+        "base_view" => "structured",
+        "deliver" => %{"send" => "after_gate"},
+        "json_schema" => Apiary.QoryHarnessFixture.pull_request_schema()
+      }
+
+      {1, _rows} =
+        Repo.update_all(from(v in Processes.Version, where: v.id == ^version.id),
+          set: [template: Map.put(version.template, "artifact_types", [entry])]
+        )
+
+      work_item
+    end
+
+    # A run of Build under the work item's process version, so the version it pushes is
+    # read by the harness's schema.
+    defp titled_run!(work_item) do
+      work_item
+      |> build_run!()
+      |> Ecto.Changeset.change(process_version_id: Processes.version_for(work_item).id)
+      |> Repo.update!()
+    end
+
+    # A pull request of the harness's schema for the target example/shop.
+    defp titled_value do
+      commit = %{
+        "collection" => "example/shop",
+        "address" => %{"system" => "forge.example.com", "path" => String.duplicate("a1", 20)}
+      }
+
+      Map.merge(target("example/shop"), %{
+        "title" => "Show math in the note",
+        "text" => "The note says math.",
+        "commits" => [commit],
+        "head" => commit,
+        "base" => commit,
+        "branch" => "qory/wi_example",
+        "base_branch" => "main",
+        "steps" => [%{"commit" => String.duplicate("a1", 20), "step" => "deliverable:d-1"}],
+        "draft" => true
+      })
+    end
+
+    test "Build's gate keeps the target on the line of a version with a title",
+         %{conn: conn, scope: scope} do
+      url = "https://forge.example.com/example/shop/pull/42"
+      work_item = scope |> at_build(:at_gate) |> delivering_titled!(scope)
+      version = deliver!(titled_run!(work_item), work_item, titled_value())
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-stage-gate-line-0", "Pull request: example/shop")
+      refute has_element?(view, "#work-item-stage-gate-line-0", "Show math")
+      refute has_element?(view, "#work-item-stage-gate-line-0", "not delivered yet")
+
+      Apiary.DeliveryFixtures.delivered_fixture(scope, version, url)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-stage-gate-line-0", "Pull request: example/shop")
+      refute has_element?(view, "#work-item-stage-gate-line-0 a")
+    end
+
     test "a version that will not be sent names the member the output type does not allow",
          %{conn: conn, scope: scope} do
       work_item = scope |> at_build(:at_gate) |> delivering!(scope)

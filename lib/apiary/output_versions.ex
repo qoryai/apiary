@@ -419,22 +419,76 @@ defmodule Apiary.OutputVersions do
 
   @doc """
   The destination of `version`, a stored version, and its schema, for the line of the gate
-  card, from its stored `content` (`Apiary.Outputs.destination_label/1`), and where its
-  delivery stands: `%{target:, delivery:}`. Pure but for the schema, which is read from the
-  record of the version's run (`Apiary.Processes.run_record/1`).
+  card, from its stored `content` (`Apiary.Outputs.destination_label/1`), where its
+  delivery stands, as `delivery` and as `standing` (`Apiary.Artifacts.Delivery.standing/2`,
+  now), and its `title` and `url` as `change/3` has them:
+  `%{target:, delivery:, standing:, title:, url:}`. Pure but for the schema, which is read
+  from the record of the version's run (`Apiary.Processes.run_record/1`).
   """
-  @spec gate_line(map, String.t(), map | nil) :: %{target: String.t() | nil, delivery: term}
+  @spec gate_line(map, String.t(), map | nil) :: %{
+          target: String.t() | nil,
+          delivery: term,
+          standing: :trying | :not_delivered | nil,
+          title: String.t() | nil,
+          url: String.t() | nil
+        }
   def gate_line(version, type, content) do
     content = content || %{}
+    schema = shown_schema(version, type)
 
-    schema =
-      case without_hidden(schema_of(version, type)) do
-        {:ok, schema} -> schema
-        :none -> %{}
-      end
-
-    %{target: Outputs.destination_label(content), delivery: delivery(version, schema, content)}
+    Map.merge(
+      %{
+        target: Outputs.destination_label(content),
+        delivery: delivery(version, schema, content),
+        standing: Apiary.Artifacts.Delivery.standing(version, DateTime.utc_now())
+      },
+      Map.take(change_of(version, schema, content), [:title, :url])
+    )
   end
+
+  @doc """
+  The change that `version`, a stored version of a delivered type `type`, makes, as its
+  pages show it, from its stored `content`: `%{title:, text:, url:}`. `title` and `text`
+  are the values of its first members with the primitives `title` and `text`
+  (`Apiary.Outputs.read/2`), nil for none or a blank title. `url` is the address of the
+  change that the adapter's reply gave (`delivery_reply`, `Apiary.Artifacts.Delivery`),
+  nil until a reply has one. Pure but for the schema, as `gate_line/3`.
+  """
+  @spec change(map, String.t(), map | nil) :: %{
+          title: String.t() | nil,
+          text: String.t() | nil,
+          url: String.t() | nil
+        }
+  def change(version, type, content),
+    do: change_of(version, shown_schema(version, type), content || %{})
+
+  defp change_of(version, schema, content) do
+    %{rows: rows} = Outputs.read(schema, content)
+
+    %{
+      title: rows |> text(:title) |> Apiary.ExternalText.present(),
+      text: text(rows, :text),
+      url: address_url(Map.get(version, :delivery_reply))
+    }
+  end
+
+  defp shown_schema(version, type) do
+    case without_hidden(schema_of(version, type)) do
+      {:ok, schema} -> schema
+      :none -> %{}
+    end
+  end
+
+  # The value of the first row with `primitive`, where it is a text.
+  defp text(rows, primitive) do
+    case Outputs.first_row(rows, primitive) do
+      %{value: value} when is_binary(value) -> value
+      _none -> nil
+    end
+  end
+
+  defp address_url(%{"address" => %{"url" => url}}) when is_binary(url), do: url
+  defp address_url(_reply), do: nil
 
   # `Apiary.Outputs.delivery/3`. A version that failed as `invalid` on the title and has no
   # member with the primitive `title` has `title_pointer`: the entry's title is the ticket's.
