@@ -254,7 +254,7 @@ defmodule Apiary.Runs.RecordTest do
           {2, "run.egress",
            egress_data(%{
              "host" => "forge.example",
-             "path" => "/repos/acme/shop/pulls/41",
+             "path" => "/repos/acme/shop/pulls/pr_41",
              "decision" => "denied",
              "outcome" => "refused",
              "rule" => ""
@@ -263,7 +263,7 @@ defmodule Apiary.Runs.RecordTest do
            egress_data(%{
              "host" => "forge.example",
              "port" => 8443,
-             "path" => "/repos/acme/shop/pulls/38",
+             "path" => "/repos/acme/shop/pulls/pr_38",
              "decision" => "denied",
              "outcome" => "refused",
              "rule" => ""
@@ -271,7 +271,7 @@ defmodule Apiary.Runs.RecordTest do
           {4, "run.egress",
            egress_data(%{
              "host" => "forge.example",
-             "path" => "/repos/acme/shop/issues/41/comments",
+             "path" => "/repos/acme/shop/issues/is_41/comments",
              "rule" => "forge.example"
            })},
           {5, "run.egress", api.("/v1/runs/rn_6fvqdn2y/artifacts/av_k2p8w5r1zt6n")},
@@ -284,7 +284,7 @@ defmodule Apiary.Runs.RecordTest do
           {8, "run.egress",
            egress_data(%{
              "host" => "forge.example",
-             "path" => "/repos/acme/shop/pulls/41",
+             "path" => "/repos/acme/shop/pulls/pr_41",
              "decision" => "denied",
              "outcome" => "refused",
              "rule" => ""
@@ -298,8 +298,8 @@ defmodule Apiary.Runs.RecordTest do
       assert %{host: "forge.example", attempts: 4, allowed: 1, denied: 3, paths: true} = forge
       assert %{run_api: false} = forge
       # The reason is the last attempt's, and so is the connection the rule is made from.
-      assert %{decision: "denied", path: "/repos/acme/shop/pulls/41", port: 443} = forge
-      assert {:ok, %{path: "/repos/acme/shop/pulls/41"}} = Record.connection(scope, run, forge.id)
+      assert %{decision: "denied", path: "/repos/acme/shop/pulls/pr_41", port: 443} = forge
+      assert {:ok, %{path: "/repos/acme/shop/pulls/pr_41"}} = Record.connection(scope, run, forge.id)
 
       assert %{host: "registry.example", attempts: 1, paths: false, run_api: false} = registry
 

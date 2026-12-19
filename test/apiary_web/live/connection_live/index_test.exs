@@ -331,10 +331,10 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       pkg = &Map.put(@registry, "path", &1)
 
       started_run(scope, shop(),
-        egress: [pkg.("/-/v1/packages/41"), pkg.("/-/v1/packages/42"), pkg.("/react")]
+        egress: [pkg.("/-/v1/packages/pk_41"), pkg.("/-/v1/packages/pk_42"), pkg.("/react")]
       )
 
-      started_run(scope, shop("gitlab.example"), egress: [pkg.("/-/v1/packages/7")])
+      started_run(scope, shop("gitlab.example"), egress: [pkg.("/-/v1/packages/pk_7")])
 
       view = open(conn, scope)
       id = dst("registry.example")

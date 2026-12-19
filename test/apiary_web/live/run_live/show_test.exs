@@ -4300,7 +4300,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
           "host" => "forge.example",
           "port" => port,
           "method" => "HTTP",
-          "path" => "/repos/acme/shop/pulls/#{n}",
+          "path" => "/repos/acme/shop/pulls/pr_#{n}",
           "rule" => "forge.example"
         })
       end

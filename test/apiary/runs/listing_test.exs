@@ -1424,7 +1424,7 @@ defmodule Apiary.Runs.ListingTest do
         %{
           "host" => "forge.example",
           "port" => port,
-          "path" => "/repos/acme/shop/pulls/#{n}",
+          "path" => "/repos/acme/shop/pulls/pr_#{n}",
           "rule" => "forge.example"
         }
       end
@@ -1432,7 +1432,7 @@ defmodule Apiary.Runs.ListingTest do
       started(scope, shop(), 300, egress: [pull.(41, 443), pull.(41, 443), pull.(38, 8443)])
 
       started(scope, shop("gitlab.example"), 200,
-        egress: [%{pull.(7, 443) | "path" => "/repos/acme/shop/issues/7/comments"}]
+        egress: [%{pull.(7, 443) | "path" => "/repos/acme/shop/issues/is_7/comments"}]
       )
 
       assert [forge] =
@@ -1457,7 +1457,7 @@ defmodule Apiary.Runs.ListingTest do
 
       # The targets that reached the host, on any port and path, the most runs on the
       # given path first, each counting those runs.
-      comments = "/repos/acme/shop/issues/7/comments"
+      comments = "/repos/acme/shop/issues/is_7/comments"
 
       assert [
                %{system: "gitlab.example", runs: 1, on_path: true},

@@ -3,16 +3,19 @@ defmodule Apiary.Runs.PathPattern do
   The pattern of a path a run reached, as the Network access pages list a host's paths:
   each id in it replaced by `{name}`, the name the segment before it in the singular, so
   the requests to one resource with different ids read as one pattern.
-  `/repos/acme/shop/pulls/41` is `/repos/acme/shop/pulls/{pull}`.
+  `/v1/runs/4f4d5746-95d1-4104-82a9-f4faa2c3a542/artifacts` is `/v1/runs/{run}/artifacts`.
 
-  A segment is an id when it is all digits, a UUID, a hex string of 7 or more characters,
-  or a prefixed id: letters, `_`, then letters and digits with a digit among them
-  (`rn_6fvqdn2y`). An id with no word before it, first or right after another id, is
-  `{id}`. Worked out when a page is read; nothing of it is stored.
+  A segment is an id in the forms recorded paths have: a UUID (a run of the run API), a
+  prefixed id, letters, `_`, then letters and digits with a digit among them (an artifact
+  version, `av_t4ps1xf3r0s65ebs`), a hex string of 16 or more characters (a registry's
+  names, `a2821c4abc332987`) or a digest (`sha256:` and its hex). An id with no word before
+  it, first or right after another id, is `{id}`. Worked out when a page is read; nothing
+  of it is stored.
   """
 
   @uuid ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
-  @hex ~r/\A[0-9a-f]{7,}\z/i
+  @hex ~r/\A[0-9a-f]{16,}\z/i
+  @digest ~r/\A[a-z0-9]+:[0-9a-f]{32,}\z/i
   @prefixed ~r/\A[a-z]+_[a-z0-9]*[0-9][a-z0-9]*\z/i
 
   @doc """
@@ -54,12 +57,8 @@ defmodule Apiary.Runs.PathPattern do
   @spec id?(String.t()) :: boolean
   def id?(""), do: false
 
-  def id?(segment) do
-    all_digits?(segment) or Regex.match?(@uuid, segment) or Regex.match?(@hex, segment) or
-      Regex.match?(@prefixed, segment)
-  end
-
-  defp all_digits?(segment), do: segment |> String.to_charlist() |> Enum.all?(&(&1 in ?0..?9))
+  def id?(segment),
+    do: Enum.any?([@uuid, @prefixed, @hex, @digest], &Regex.match?(&1, segment))
 
   defp name(nil), do: "id"
   defp name(""), do: "id"

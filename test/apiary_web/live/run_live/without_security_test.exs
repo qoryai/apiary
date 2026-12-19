@@ -204,7 +204,7 @@ defmodule ApiaryWeb.RunLive.WithoutSecurityTest do
             "rule" => "",
             "outcome" => "refused"
           },
-          %{"host" => "registry.example", "rule" => "registry.example", "path" => "/packages/1"},
+          %{"host" => "registry.example", "rule" => "registry.example", "path" => "/packages/pk_1"},
           %{
             "host" => "169.254.169.254",
             "port" => 80,

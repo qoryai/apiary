@@ -3,29 +3,32 @@ defmodule Apiary.Runs.PathPatternTest do
 
   alias Apiary.Runs.PathPattern
 
+  @run "4f4d5746-95d1-4104-82a9-f4faa2c3a542"
+
   describe "of/1" do
     test "an id is named after the segment before it, in the singular" do
-      assert PathPattern.of("/repos/acme/shop/pulls/41") == "/repos/acme/shop/pulls/{pull}"
+      assert PathPattern.of("/v1/runs/#{@run}/work-item") == "/v1/runs/{run}/work-item"
 
-      assert PathPattern.of("/repos/acme/shop/issues/37/comments") ==
-               "/repos/acme/shop/issues/{issue}/comments"
+      assert PathPattern.of("/v1/runs/#{@run}/artifacts/av_t4ps1xf3r0s65ebs/files/proposal.md") ==
+               "/v1/runs/{run}/artifacts/{artifact}/files/proposal.md"
 
-      assert PathPattern.of("/v1/runs/rn_6fvqdn2yna7n5mtt/artifacts/av_k2p8w5r1zt6n") ==
-               "/v1/runs/{run}/artifacts/{artifact}"
+      assert PathPattern.of(
+               "/v2/a2821c4abc332987/e090eff24d467007/targets/725ab5c19dc08835/blobs/sha256:69245854ad5855991d16224f6abf55855d2d73922785206adea9c5c5988434a0"
+             ) == "/v2/{v2}/{id}/targets/{target}/blobs/{blob}"
 
-      assert PathPattern.of("/v1/repositories/12/branches/9") ==
+      assert PathPattern.of("/v1/repositories/#{@run}/branches/#{@run}") ==
                "/v1/repositories/{repository}/branches/{branch}"
 
-      assert PathPattern.of("/v1/statuses/7/caches/8") == "/v1/statuses/{status}/caches/{cache}"
+      assert PathPattern.of("/v1/statuses/#{@run}/caches/#{@run}") ==
+               "/v1/statuses/{status}/caches/{cache}"
     end
 
-    test "the four kinds of id: digits, a UUID, hex of 7 or more, a prefixed id" do
+    test "the forms of id: a UUID, a prefixed id, hex of 16 or more, a digest" do
       for id <- [
-            "41",
-            "0d5055a4-23b2-43c1-80d1-cf750164562e",
-            "9f86d081",
-            "DEADBEEF00",
-            "rn_6fvqdn2yna7n5mtt"
+            @run,
+            "av_t4ps1xf3r0s65ebs",
+            "725ab5c19dc08835",
+            "sha256:707ad7e061a871d06bb8bc6ef2d0b8ea9b75402b106bfc31fae0b3e0806740e9"
           ] do
         assert PathPattern.of("/items/" <> id) == "/items/{item}", id
       end
@@ -34,36 +37,38 @@ defmodule Apiary.Runs.PathPatternTest do
     test "what is no id stays" do
       for path <- [
             "/v1/messages",
-            "/simple/requests/",
-            "/acme/shop.git/info/refs",
-            "/v2/cafe12",
-            "/files/proposal.md",
-            "/items/av_files",
-            "/react-dom"
+            "/v1/messages/count_tokens",
+            "/8wonders/website.git/info/refs",
+            "/v2/shared/runtimes/claude/manifests/2.1.337",
+            "/repos/acme/shop/pulls/41",
+            "/commits/9f86d081",
+            "/items/av_files"
           ] do
         assert PathPattern.of(path) == path
       end
     end
 
     test "an id with no word before it is {id}" do
-      assert PathPattern.of("/41") == "/{id}"
-      assert PathPattern.of("/items/41/42") == "/items/{item}/{id}"
+      assert PathPattern.of("/#{@run}") == "/{id}"
+      assert PathPattern.of("/items/#{@run}/#{@run}") == "/items/{item}/{id}"
       assert PathPattern.of("") == ""
     end
   end
 
   describe "group/1" do
     test "sums the counts of the paths of each pattern, the highest first" do
+      other = "72a41797-6aee-478d-a185-a5d147049ad3"
+
       assert PathPattern.group([
-               {"/repos/acme/shop/pulls/41", 3},
-               {"/repos/acme/shop/issues/41/comments", 2},
-               {"/repos/acme/shop/pulls/38", 1},
-               {"/repos/acme/shop/issues/37/comments", 1},
-               {"/zen", 3}
+               {"/v1/runs/#{@run}/artifacts", 3},
+               {"/v1/runs/#{@run}/work-item", 2},
+               {"/v1/runs/#{other}/artifacts", 1},
+               {"/v1/runs/#{other}/work-item", 1},
+               {"/v1/messages", 3}
              ]) == [
-               {"/repos/acme/shop/pulls/{pull}", 4},
-               {"/repos/acme/shop/issues/{issue}/comments", 3},
-               {"/zen", 3}
+               {"/v1/runs/{run}/artifacts", 4},
+               {"/v1/messages", 3},
+               {"/v1/runs/{run}/work-item", 3}
              ]
     end
 

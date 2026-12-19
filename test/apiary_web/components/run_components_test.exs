@@ -1793,7 +1793,7 @@ defmodule ApiaryWeb.RunComponentsTest do
         id: "c1",
         host: "api.github.example",
         port: 443,
-        path: "/repos/acme/shop/pulls/41",
+        path: "/repos/acme/shop/pulls/pr_41",
         attempts: 7,
         allowed: 0,
         denied: 7,
@@ -1807,9 +1807,9 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       open =
         PathPattern.group([
-          {"/repos/acme/shop/pulls/41", 3},
-          {"/repos/acme/shop/pulls/38", 1},
-          {"/repos/acme/shop/issues/41/comments", 3}
+          {"/repos/acme/shop/pulls/pr_41", 3},
+          {"/repos/acme/shop/pulls/pr_38", 1},
+          {"/repos/acme/shop/issues/is_41/comments", 3}
         ])
 
       for variant <- ~w(table workspace) do
