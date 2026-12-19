@@ -1201,8 +1201,11 @@ defmodule ApiaryWeb.ConnectionLive.Index do
     %{current_scope: scope, filters: filters, effective: effective, policy_target: filtered} =
       socket.assigns
 
+    # Only the targets that reached the row's path: the rule written carries that path.
     reached =
-      Runs.destination_targets(scope, filters, {:host, row.host, row.port, row.path || ""})
+      scope
+      |> Runs.destination_targets(filters, {:host, row.host, row.port, row.path || ""})
+      |> Enum.filter(& &1.on_path)
 
     targets =
       for %{target_id: id} = r when is_binary(id) <- reached do
@@ -1220,10 +1223,7 @@ defmodule ApiaryWeb.ConnectionLive.Index do
     panel =
       %{
         anchor: "#{destination_id(row)}-#{action}",
-        # The rule is made from a connection on the row's path where any target has one.
-        any_connection_id:
-          (Enum.find(reached, & &1.on_path) || List.first(reached))
-          |> then(&(&1 && &1.connection_id)),
+        any_connection_id: reached |> List.first() |> then(&(&1 && &1.connection_id)),
         action: action,
         host: act.host,
         path: row.path || "",

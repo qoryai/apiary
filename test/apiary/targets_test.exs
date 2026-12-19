@@ -365,6 +365,27 @@ defmodule Apiary.TargetsTest do
     end
   end
 
+  describe "the denied card" do
+    test "counts no harness fetch, as Network access counts none" do
+      %{scope: scope} = sign_up_fixture()
+      denied = %{"decision" => "denied", "outcome" => "refused"}
+
+      ended(scope, repo("github.example", "acme/shop"), "failed",
+        ago: 90,
+        egress: [
+          Map.put(denied, "host", "files.cdn.example"),
+          Map.merge(denied, %{"host" => "fetch.example", "channel" => "stack"})
+        ]
+      )
+
+      shop = target(scope, "github.example", "acme/shop")
+      since = DateTime.add(@now, -14 * @day, :second)
+
+      assert %{rows: [%{host: "files.cdn.example"}], hosts: 1, attempts: 1} =
+               Targets.denied_destinations(scope, shop, since)
+    end
+  end
+
   describe "days in the reader's zone" do
     test "the index's and a target's fourteen days end with the reader's today" do
       %{scope: scope} = sign_up_fixture()

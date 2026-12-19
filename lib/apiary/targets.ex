@@ -649,7 +649,9 @@ defmodule Apiary.Targets do
         where: c.organisation_id == ^scope.organisation.id,
         where: c.workspace_id == ^scope.workspace.id,
         where: c.last_seen_at >= ^since and c.denied > 0,
-        where: r.target_id == ^target.id
+        where: r.target_id == ^target.id,
+        # A harness fetch is none of Network access's (`Apiary.Runs.Connection`).
+        where: c.channel == "session"
 
     grouped =
       from [c, r] in denied,

@@ -726,6 +726,32 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
       assert [%{paths: ["/ok/*", "/v2/new"]}] = Policy.list_rules(scope, github)
     end
 
+    test "a host's panel offers only the targets that reached the row's path",
+         %{conn: conn, scope: scope} do
+      denied = fn path ->
+        %{
+          "host" => "api.pathed.example",
+          "path" => path,
+          "decision" => "denied",
+          "rule" => "",
+          "outcome" => "refused"
+        }
+      end
+
+      # acme/shop reached the host only on another path; gitlab's acme/shop made the last
+      # attempt, which the row shows.
+      started_run(scope, shop(), ago: 300, egress: [denied.("/v2/old")])
+      started_run(scope, shop("gitlab.example"), ago: 100, egress: [denied.("/v2/new")])
+      github = target(scope, "github.example")
+      gitlab = target(scope, "gitlab.example")
+
+      view = open(conn, scope)
+      view |> element("##{dst("api.pathed.example")}-allow") |> render_click()
+
+      assert has_element?(view, ~s(#rule-panel-target option[value="#{gitlab.id}"]))
+      refute has_element?(view, ~s(#rule-panel-target option[value="#{github.id}"]))
+    end
+
     test "a stale panel is not sent", %{conn: conn, scope: scope} do
       view = open(conn, scope)
       view |> element("##{dst("files.cdn.example")}-allow") |> render_click()
