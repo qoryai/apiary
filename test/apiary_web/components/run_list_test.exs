@@ -949,6 +949,67 @@ defmodule ApiaryWeb.RunListTest do
                "prepare-machine-session-2-outputs"
              ]
     end
+
+    # Two sessions whose first ended with `exit`, the run then going on in the second.
+    defp first_paused(exit) do
+      first = session_end(Map.merge(%{result_at: at(198), exited_at: at(200)}, exit))
+      [_first, second] = two_sessions().sessions
+
+      two_sessions(%{
+        sessions: [%{session: 1, sequence: 70, started_at: at(70), end: first}, second]
+      })
+    end
+
+    test "on a completed run, a first session paused for its key reads Stopped, with why" do
+      for {exit, words} <- [
+            {%{state: "paused", reason: "model_key_limit"}, "usage limit"},
+            {%{state: "paused", reason: "model_key_switch"}, "key not valid"},
+            # The shape of a gateway of the earlier contract.
+            {%{state: "cancelled", reason: "model_key_limit"}, "usage limit"}
+          ] do
+        html = list(first_paused(exit), run_state: "completed")
+
+        assert count(html, "#prepare-machine-session[data-state=paused]") == 1, inspect(exit)
+        assert count(html, "#prepare-machine-session-agent[data-state=paused]") == 1
+
+        summary = LazyHTML.query(html, "#prepare-machine-session > summary")
+        assert summary |> LazyHTML.query(".sr-only") |> text() =~ "Stopped"
+        assert summary |> LazyHTML.query(".q-s") |> text() == words
+
+        assert count(html, "#prepare-machine-session-2-agent[data-state=succeeded]") == 1
+        assert count(html, "#prepare-machine-session-2 > summary .q-s") == 0
+        assert count(html, "#prepare-machine-session-2 > summary .q-st-paused") == 0
+      end
+    end
+
+    test "on a completed run where both sessions paused for the key, only the first has why" do
+      paused = %{state: "paused", reason: "model_key_limit"}
+      [first, second] = first_paused(paused).sessions
+      second = %{second | end: Map.merge(second.end, paused)}
+      html = list(two_sessions(%{sessions: [first, second]}), run_state: "completed")
+
+      assert count(html, "#prepare-machine-session-agent[data-state=paused]") == 1
+
+      assert html |> LazyHTML.query("#prepare-machine-session > summary .q-s") |> text() ==
+               "usage limit"
+
+      assert count(html, "#prepare-machine-session-2-agent[data-state=succeeded]") == 1
+      assert count(html, "#prepare-machine-session-2 > summary .q-s") == 0
+    end
+
+    test "on a completed run, a first session paused for another reason still reads Failed" do
+      html = list(first_paused(%{state: "paused", reason: "stopped"}), run_state: "completed")
+
+      assert count(html, "#prepare-machine-session-agent[data-state=failed]") == 1
+      assert count(html, "#prepare-machine-session > summary .q-s") == 0
+    end
+
+    test "on a live run, a first session paused for its key has no words beside it" do
+      html = list(first_paused(%{state: "paused", reason: "model_key_limit"}), alive: true)
+
+      assert count(html, "#prepare-machine-session-agent[data-state=paused]") == 1
+      assert count(html, "#prepare-machine-session > summary .q-s") == 0
+    end
   end
 
   describe "Skipped" do

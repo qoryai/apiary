@@ -4503,6 +4503,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- On a completed run's page, a session that stopped for its model key before the run went
+  on in another session reads Stopped, with "usage limit" or "key not valid" beside it.
 - The day tooltip of the workspace overview's Activity chart shows whole, with its date.
 - A hook's reason with several lines shows its line breaks on the run page.
 - A run page shows the checks after a session as their own step, Run the checks, under
