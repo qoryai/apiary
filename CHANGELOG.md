@@ -12,6 +12,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+- A mockup of pages has **Show clickable areas**, on when the page opens: every link of
+  the screen glows, pulsing, and steady with reduced motion.
+- A mockup's screens show which ones you opened, with "5 screens · 2 of 5 seen", and
+  mark the screen shown. Each new version starts unseen.
+- A mockup has **Full screen**: the screens fill the window, with a bar of the screens,
+  "2 of 5 seen" and Close. The bar fades while the pointer stays still and comes back
+  on a move or when Tab reaches it. Escape leaves.
+- The inputs of every run of a stage have `highlight`, Qory Apiary's highlight colour,
+  for the click rings of the demo films a run records.
 <!-- feature: factory, workflow_model -->
 - A change that the destination refused or did not answer is sent again on each periodic
   check of its integration, for 24 hours from its first failure, also a failure from
@@ -117,7 +126,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   allows that branch and the branches of its change requests alone. A run that a member
   starts from a work item's "..." menu has the trigger `member`, and every run with access
   `write` at a stage has `shared_run`. The run, provisioner, diagnostics, explore and
-  integration contracts are copies of integrations main at `9582f93c`.
+  integration contracts are copies of integrations main at `36ff3431`.
 
 <!-- feature: workflow_model -->
 - A run can name one change request that no run opened, which a member chose for it. Its
@@ -2802,6 +2811,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- A stage's tab shows a mockup first, open, and the next output open after it.
+<!-- /feature -->
+- Every text an agent wrote, such as a spec, a proposal and its sources, a question and
+  its context, has one style: a large title, a lead paragraph, headings, quotes set apart,
+  15px text in a column of at most 720px.
 - The docs say Qory Apiary in place of "the control plane".
 - A model provider's sign-in and its refresh lines in Activity name the provider's
   `vendor`, `product` and `oauth_device.setting` from its description, so the words stay
@@ -4590,6 +4605,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- The workflow preview task, `apiary.demo.workflow`, fills a new database again: its
+  process versions keep Shape's outputs, which a later stage's condition reads.
 - A version a run wrote no longer counts when the run could not push its work: the
   target's branch changed, the target refused the push, or the push was not recorded.
   The run page and the work item's page mark it "not pushed, not counted".
@@ -5159,6 +5176,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `seen_mockup_screens` (20261229100000): a new table of the mockup screens each person
+  opened, per mockup version. Deleting the version, the person or the workspace deletes
+  its rows. No row changes elsewhere.
 <!-- feature: factory -->
 - `artifact_versions` (20261229143000): a nullable column `delivery_failed_at`, when the
   adapter first reported the version's delivery failed since it was last delivered, and

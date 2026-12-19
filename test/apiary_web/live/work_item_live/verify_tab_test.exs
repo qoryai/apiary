@@ -588,6 +588,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
              ]
 
       assert texts(view, "#{answer}-proposal blockquote") == [@proposal_ac2]
+      assert has_element?(view, "#{answer}-proposal.q-written")
       assert texts(view, "#work-item-questions-question-1 blockquote") == [@ac2, @proposal_ac2]
     end
 

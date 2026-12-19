@@ -26,6 +26,7 @@ import {Mermaid} from "./hooks/mermaid"
 import {SpendDialog} from "./hooks/spend_dialog"
 import {VideoSpeed} from "./hooks/video_speed"
 import {ArtifactPlayer} from "./hooks/artifact_player"
+import {MockupFullScreen} from "./hooks/mockup_full_screen"
 import {QueueMedia} from "./hooks/queue_media"
 import {WatchHandoff} from "./hooks/watch_handoff"
 
@@ -60,6 +61,7 @@ export const hooks = {
   SpendDialog,
   VideoSpeed,
   ArtifactPlayer,
+  MockupFullScreen,
   QueueMedia,
   WatchHandoff,
 }

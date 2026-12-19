@@ -94,6 +94,12 @@ defmodule Apiary.Dispatches.SchemaTest do
   @build_version 20_261_205_100_000
   @build Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt
 
+  # The later migration that keeps the mockup screens each person saw, whose key links to
+  # the artifact versions: down first, and left down, as `up!` brings back only what the
+  # runs of the queue need.
+  @seen_screens_version 20_261_229_100_000
+  @seen_screens Apiary.Repo.Migrations.KeepSeenMockupScreens
+
   # The later migration that keeps on a comment the run it went to, whose key links to the
   # runs of the queue: down first, up last.
   @comment_run_version 20_261_218_100_000
@@ -148,7 +154,8 @@ defmodule Apiary.Dispatches.SchemaTest do
           {@records_version, @records, "keep_a_record_of_each_session_of_a_run"},
           {@drop_columns_version, @drop_columns, "drop_a_run_s_one_provider_columns"},
           {@build_version, @build, "build_the_environment_in_the_run_that_needs_it"},
-          {@comment_run_version, @comment_run, "keep_the_run_a_comment_went_to"}
+          {@comment_run_version, @comment_run, "keep_the_run_a_comment_went_to"},
+          {@seen_screens_version, @seen_screens, "keep_seen_mockup_screens"}
         ],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
@@ -1264,6 +1271,7 @@ defmodule Apiary.Dispatches.SchemaTest do
   @options [log: false, migration_lock: false]
 
   defp down! do
+    assert :ok = Ecto.Migrator.down(Repo, @seen_screens_version, @seen_screens, @options)
     assert :ok = Ecto.Migrator.down(Repo, @comment_run_version, @comment_run, @options)
     assert :ok = Apiary.EnvironmentStaleMark.back!()
     assert :ok = Ecto.Migrator.down(Repo, @build_version, @build, @options)

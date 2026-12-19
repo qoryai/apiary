@@ -47,7 +47,9 @@ defmodule Apiary.Dispatches.Inputs do
   #     Explore's (`Apiary.Stages.input_track/2`), left out where the work item has none.
   #     Explore's `inputs.schema.json` has no `track`, so a run of Explore's stage has
   #     none. The run cannot write it: a verdict's `track` is only a proposal until a
-  #     person approves a gate with it (`Apiary.Stages.track/1`).
+  #     person approves a gate with it (`Apiary.Stages.track/1`);
+  #   - `highlight`: Qory Apiary's highlight colour, the light value of `Apiary.Highlight`,
+  #     for every run: a demo film the run records draws its click rings in it.
   #
   #   The answers, the proposal and the review comments are not in the input: the run
   #   reads them as artifacts of the work item (`Apiary.Explore.Questions`,
@@ -244,7 +246,10 @@ defmodule Apiary.Dispatches.Inputs do
           {"comments", comments},
           {"comments_omitted", omitted},
           {"destinations", Enum.map(run.destinations, &destination/1)}
-        ] ++ target(run.target) ++ [{"domain", run.domain}] ++ track(run[:track])
+        ] ++
+        target(run.target) ++
+        [{"domain", run.domain}] ++
+        track(run[:track]) ++ [{"highlight", Apiary.Highlight.light()}]
     )
   end
 

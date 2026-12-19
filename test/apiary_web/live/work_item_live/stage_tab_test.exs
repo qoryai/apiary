@@ -155,6 +155,41 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     version
   end
 
+  # A mockup of pages of two screens, home and cart, that `run` pushes.
+  defp mockup!(run, work_item) do
+    page = fn title, body ->
+      ~s(<!doctype html><html><head><meta charset="utf-8"><title>#{title}</title></head>) <>
+        "<body>#{body}</body></html>"
+    end
+
+    screen = fn id, title, links ->
+      %{"id" => id, "title" => title, "file" => id <> ".html", "criteria" => [], "links" => links}
+    end
+
+    index = %{
+      "start" => "home",
+      "screens" => [
+        screen.("home", "Home", [%{"to" => "cart", "label" => "Cart"}]),
+        screen.("cart", "Cart", [])
+      ]
+    }
+
+    {:ok, version} =
+      Artifacts.push(
+        {:run, run},
+        reload(work_item),
+        "mockup",
+        [
+          %{filename: "screens.json", binary: Jason.encode!(index)},
+          %{filename: "home.html", binary: page.("Home", ~s(<a href="cart.html">Cart</a>))},
+          %{filename: "cart.html", binary: page.("Cart", "<p>Cart</p>")}
+        ],
+        stage_id: run.stage_id
+      )
+
+    version
+  end
+
   # A film or pictures of the scenario `name` that `run` pushes, as one file `filename`:
   # the first bytes of an MP4 film or a PNG picture.
   defp pushed_media!(run, work_item, type, name, filename) do
@@ -697,6 +732,76 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert render(view) =~ "The features text"
     end
 
+    test "a mockup of pages comes first and open, with its frame; the next output is open too",
+         %{conn: conn, scope: scope} do
+      work_item = at_shape!(scope)
+
+      work_item =
+        work_item
+        |> end_run!(fn run, _registered ->
+          push!(run, work_item, "spec", "# Cart\n\n## The spec text\n\n> A quote")
+          push!(run, work_item, "test-features", "## The features text")
+          mockup!(run, work_item)
+          passed!(run)
+        end)
+        |> reload()
+
+      {:ok, view, html} = live(conn, stage(scope, work_item.number))
+
+      order =
+        for type <- ~w(mockup spec test-features) do
+          {at, _length} = :binary.match(html, ~s(id="work-item-tab-output-#{type}"))
+          at
+        end
+
+      assert order == Enum.sort(order)
+      assert has_element?(view, "#work-item-tab-output-mockup-fold[open]")
+      assert has_element?(view, "#work-item-tab-output-spec-fold[open]")
+      refute has_element?(view, "#work-item-tab-output-test-features-fold[open]")
+
+      # The written output has the typography of every written output.
+      assert has_element?(view, "#work-item-tab-output-spec-text.q-ticket-formatted.q-written")
+
+      # The mockup's frame, its switch and its screens, and no artifact row in their place.
+      viewer = "#work-item-tab-output-mockup-mockup"
+      assert has_element?(view, "#{viewer}-frame[sandbox]")
+      assert has_element?(view, "#{viewer}-areas[aria-checked=true]")
+      assert has_element?(view, "#{viewer}-seen", "0 of 2 seen")
+      refute has_element?(view, "#work-item-tab-output-mockup-row")
+
+      # One header line: the type and its version, then the controls, inside the frame's
+      # fold; the version has no line of its own.
+      frame = "#work-item-tab-output-mockup"
+      assert has_element?(view, "#{frame}-h", "Mockup")
+      assert has_element?(view, "#{frame}-h #{frame}-version", "Version 1")
+      refute has_element?(view, "#{frame}-fold > summary p.q-xp-cap")
+
+      assert has_element?(
+               view,
+               "#{frame}-fold > .q-xp-frame-bar #{viewer}-controls #{viewer}-full-screen",
+               "Full screen"
+             )
+
+      # The spec's frame keeps its version line.
+      assert has_element?(view, "#work-item-tab-output-spec-fold > summary p.q-xp-cap", "Version")
+
+      view |> element("#{viewer}-areas") |> render_click()
+      assert has_element?(view, "#{viewer}-frame-plain")
+      refute has_element?(view, "#{viewer}-frame")
+
+      [version] =
+        for artifact <- Artifacts.list(work_item),
+            artifact.type == "mockup",
+            v <- artifact.versions,
+            do: v
+
+      send(view.pid, {:mockup_screen_opened, version.public_id, "cart"})
+      assert has_element?(view, "#{viewer}-seen", "1 of 2 seen")
+      assert has_element?(view, "#{viewer}-screen-cart[aria-current=true]")
+      # The switch stays off across the mark.
+      assert has_element?(view, "#{viewer}-areas[aria-checked=false]")
+    end
+
     test "an About line's link to a criterion opens the folded criteria at its row", %{
       conn: conn,
       scope: scope
@@ -870,10 +975,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         end)
         |> reload()
 
+      # The mockup comes first and open: a mockup of pictures shows its row.
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
-      refute has_element?(view, "#work-item-tab-output-mockup-row")
-
-      view |> element("#work-item-tab-output-mockup-s") |> render_click()
+      assert has_element?(view, "#work-item-tab-output-mockup-fold[open]")
       assert has_element?(view, "#work-item-tab-output-mockup-row")
     end
   end
@@ -1056,7 +1160,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         for {type, number} <- [{"spec", 2}, {"review-comments", 1}, {"mockup", 1}],
             do: %{type: type, name: "main", version: %{number: number, writer: :run}}
 
-      assert [%{type: "spec", version: 2, open: true}, %{type: "mockup", open: false}] =
+      assert [%{type: "mockup", open: true}, %{type: "spec", version: 2, open: true}] =
                ApiaryWeb.WorkItemLive.StageTab.frames(recorded)
     end
   end

@@ -1460,6 +1460,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert text(html, "#{p} .q-xp-cap") == "Version 2"
       refute html =~ "wrote this"
       assert texts(html, "#{p}-text h4") == ["Facts", "Proposed solution"]
+      # The proposal has the typography of every written output.
+      assert count(html, "#{p}-text.q-ticket-formatted.q-written") == 1
 
       assert texts(html, "#{p}-text li") == [
                "Read the currency from the order.",
@@ -1583,6 +1585,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(html, s) == 1
       assert attr(html, s, "open") == []
       assert text(html, "#{s} > summary") == "Sources (2)"
+      # The agent wrote them: the typography of every written output.
+      assert count(html, "#{s} .q-xp-md.q-written") == 1
 
       assert attr(html, "#{s} a", "href") == [
                "https://docs.example.org/invoice",
@@ -2529,6 +2533,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       assert text(html, "#{option}:first-child blockquote") == proposal
       assert count(html, "#{option} blockquote") == 1
+      assert count(html, "#{option}:first-child .q-written blockquote") == 1
 
       # With the form, the proposal is the wording in the field of Change AC-4:, with no
       # quote.
@@ -2579,6 +2584,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert attr(html, "#{about} a", "href") == [line.path]
       assert text(html, "#{about} a") == "acceptance criteria"
       assert text(html, "#{about}-quote blockquote") == line.quote
+      assert count(html, "#{about}-quote.q-written") == 1
 
       ticket = %{words: "the ticket", path: "/acme/main/work/41", item: nil, quote: nil}
       html = questions_tab(questions: [q(4, %{about_line: ticket})], form: false)
@@ -2619,6 +2625,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
         assert text(html, "#work-item-questions-question-9 .q-xp-md p") =~
                  "Which alert(1) one?"
+
+        # The question and its context have the typography of every written output.
+        assert count(html, "#work-item-questions-question-9 .q-written p") >= 2
 
         refute html =~ "javascript:"
         refute html =~ "<img"

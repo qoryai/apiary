@@ -435,13 +435,22 @@ defmodule ApiaryWeb.ArtifactComponents do
     * video: each MP4 or WebM file with the controls, the version's WebVTT files as its
       captions;
     * file: the downloads;
-    * mockup, a version of `mockup` a run pushed with a `screens.json`: the start screen
-      in a frame, `<iframe sandbox>` with no token, so its page runs no script, has an
-      opaque origin and sends no form, and beside it the list of the screens, in the
-      order of `screens.json`, each title a link that opens its screen in the frame, by
-      the frame's name, with no script; the start screen has "Start screen" after its
-      title. `mockup` is the screens (`ApiaryWeb.ArtifactLive.Load.mockup/2`), and
-      `screen_path` a function from a screen's id to its address (`mockup_path/5`);
+    * mockup, a version of `mockup` a run pushed with a `screens.json`: the screen
+      `current` (the start screen unless given) in a frame, `<iframe sandbox>` with no
+      token, so its page runs no script, has an opaque origin and sends no form; and
+      under the frame "N screens · N of M seen" and the numbered list of the screens, in
+      the order of `screens.json`, each title a link that opens its screen in the frame,
+      by the frame's name, with no script; the start screen has "Start screen" after its
+      title, a screen in `seen` a check mark, and `current` is marked the current one.
+      Its controls, Show clickable areas and Full screen, are `mockup_controls/1`, in
+      the header of the page or frame the view sits in. `mockup` is the screens (`ApiaryWeb.ArtifactLive.Load.mockup/2`),
+      `screen_path` a function from a screen's id to its address (`mockup_path/5`), whose
+      token shows the clickable areas where `areas` is true. The frame's id differs with
+      `areas`, so turning the switch loads the frame again, at `current`. Full screen
+      (the `MockupFullScreen` hook, `assets/js/hooks/mockup_full_screen.js`) shows the
+      `<figure>` alone: the frame fills the window, and a bar at its foot, which hides
+      itself while the pointer stays still, has a link per screen with its check mark and
+      `current` marked, "N of M seen" and Close;
     * structured: the JSON document as a table, nested objects and lists as nested
       rows, every value as text, and a `questions` document's `context` is Markdown, as on
       Explore's tab.
@@ -469,6 +478,9 @@ defmodule ApiaryWeb.ArtifactComponents do
   attr :script, :string, default: nil
   attr :mockup, :map, default: nil
   attr :screen_path, :any, default: nil
+  attr :areas, :boolean, default: true
+  attr :seen, :any, default: MapSet.new()
+  attr :current, :string, default: nil
   attr :player, :map, default: nil
 
   # Before the page has read the files, the view is an empty block of another id: the
@@ -534,39 +546,99 @@ defmodule ApiaryWeb.ArtifactComponents do
     """
   end
 
-  def view(%{type: %Type{base_view: :mockup}, mockup: %{start: _start}} = assigns) do
-    assigns = assign(assigns, :frame, "#{assigns.id}-frame")
+  def view(
+        %{type: %Type{base_view: :mockup}, mockup: %{start: start, screens: screens}} = assigns
+      ) do
+    seen = Enum.count(screens, &MapSet.member?(assigns.seen, &1.id))
+    total = length(screens)
+
+    assigns =
+      assign(assigns,
+        frame: if(assigns.areas, do: "#{assigns.id}-frame", else: "#{assigns.id}-frame-plain"),
+        current: assigns.current || start,
+        screens_line:
+          ngettext("%{count} screen", "%{count} screens", total,
+            count: ApiaryWeb.Format.number(total)
+          ),
+        seen_line:
+          ngettext("%{seen} of %{count} seen", "%{seen} of %{count} seen", total,
+            seen: ApiaryWeb.Format.number(seen),
+            count: ApiaryWeb.Format.number(total)
+          )
+      )
 
     ~H"""
-    <div id={@id} class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(10rem,14rem)]">
-      <iframe
-        id={@frame}
-        name={@frame}
-        sandbox
-        src={@screen_path.(@mockup.start)}
-        title={gettext("Mockup screen")}
-        phx-update="ignore"
-        class="h-[70vh] w-full rounded-field border border-base-300 bg-white"
-      ></iframe>
+    <div id={@id} class="grid gap-3">
+      <figure
+        id={"#{@id}-figure"}
+        class="q-mockup grid gap-3"
+        phx-hook="MockupFullScreen"
+        phx-mounted={JS.ignore_attributes(["data-bar-hidden"])}
+      >
+        <iframe
+          id={@frame}
+          name={@frame}
+          sandbox
+          src={@screen_path.(@current)}
+          title={gettext("Mockup screen")}
+          phx-update="ignore"
+          class="h-[70vh] w-full rounded-field border border-base-300 bg-white"
+        ></iframe>
+        <div id={"#{@id}-full-bar"} class="q-mockup-full-bar" data-bar>
+          <ul class="flex min-w-0 items-center gap-1.5 overflow-x-auto p-0.5">
+            <li :for={screen <- @mockup.screens} class="shrink-0">
+              <a
+                href={@screen_path.(screen.id)}
+                target={@frame}
+                aria-current={screen.id == @current && "true"}
+                class="q-mockup-pill"
+              >
+                <span>{screen.title}</span>
+                <.icon
+                  :if={MapSet.member?(@seen, screen.id)}
+                  name="hero-check-micro"
+                  class="size-3.5 shrink-0 text-success"
+                />
+                <span :if={MapSet.member?(@seen, screen.id)} class="sr-only">{gettext("Seen")}</span>
+              </a>
+            </li>
+          </ul>
+          <span class="ml-auto shrink-0 text-[12.5px] tabular-nums text-muted">{@seen_line}</span>
+          <button type="button" data-close class="q-mockup-close" aria-label={gettext("Close")}>
+            <.icon name="hero-x-mark-micro" class="size-4" />
+          </button>
+        </div>
+      </figure>
       <nav
         id={"#{@id}-screens"}
         aria-labelledby={"#{@id}-screens-title"}
-        class="grid content-start gap-3"
+        class="q-mockup-screens grid content-start gap-2"
       >
-        <h3 id={"#{@id}-screens-title"} class="q-part-h">
-          {gettext("Screens")}
-          <span class="q-part-n">{ApiaryWeb.Format.number(length(@mockup.screens))}</span>
+        <h3 id={"#{@id}-screens-title"} class="q-mockup-screens-h">
+          <span>{@screens_line}</span>
+          <span aria-hidden="true">·</span>
+          <span id={"#{@id}-seen"}>{@seen_line}</span>
         </h3>
-        <ul class="grid gap-1.5 text-[13px]/5">
-          <li :for={screen <- @mockup.screens} id={"#{@id}-screen-#{screen.id}"}>
-            <a href={@screen_path.(screen.id)} target={@frame} class="text-accent break-words">
-              {screen.title}
-            </a>
-            <span :if={screen.id == @mockup.start} class="text-[12.5px] text-muted">
-              {gettext("Start screen")}
+        <ol>
+          <li
+            :for={screen <- @mockup.screens}
+            id={"#{@id}-screen-#{screen.id}"}
+            aria-current={screen.id == @current && "true"}
+          >
+            <span class="min-w-0">
+              <a href={@screen_path.(screen.id)} target={@frame} class="break-words">
+                {screen.title}
+              </a>
+              <span :if={screen.id == @mockup.start} class="text-[12.5px] text-muted">
+                {gettext("Start screen")}
+              </span>
+            </span>
+            <span :if={MapSet.member?(@seen, screen.id)} id={"#{@id}-seen-#{screen.id}"}>
+              <.icon name="hero-check-micro" class="size-3.5 text-success" />
+              <span class="sr-only">{gettext("Seen")}</span>
             </span>
           </li>
-        </ul>
+        </ol>
       </nav>
     </div>
     """
@@ -727,6 +799,40 @@ defmodule ApiaryWeb.ArtifactComponents do
     """
   end
 
+  attr :id, :string, required: true, doc: "the id of the mockup's view (`view/1`)"
+  attr :version_id, :string, required: true, doc: "the version's public id"
+  attr :areas, :boolean, required: true, doc: "whether the clickable areas are shown"
+
+  @doc """
+  The controls of a mockup of pages, for the header the mockup sits under: the switch Show
+  clickable areas, which sends `mockup-areas` with the version's id, and Full screen,
+  which names the view's `<figure>` (`data-full-screen`) for the `MockupFullScreen` hook.
+  """
+  def mockup_controls(assigns) do
+    ~H"""
+    <div id={"#{@id}-controls"} class="q-mockup-controls">
+      <.switch
+        id={"#{@id}-areas"}
+        label={gettext("Show clickable areas")}
+        checked={@areas}
+        phx-click="mockup-areas"
+        phx-value-id={@version_id}
+      />
+      <.button
+        id={"#{@id}-full-screen"}
+        type="button"
+        size="xs"
+        data-full-screen={"#{@id}-figure"}
+        title={gettext("Full screen")}
+        class={size_class()}
+      >
+        <.icon name="hero-arrows-pointing-out-micro" class="size-4 shrink-0" />
+        <span>{gettext("Full screen")}</span>
+      </.button>
+    </div>
+    """
+  end
+
   # Only the first film of a version has Cinema and Full screen, so the page has one of each.
   defp controls?(player, n), do: player != nil and n == 0
 
@@ -847,7 +953,7 @@ defmodule ApiaryWeb.ArtifactComponents do
     ~H"""
     <%= case @rendered do %>
       <% {:html, html} -> %>
-        <div class="q-ticket-formatted">{html}</div>
+        <div class="q-ticket-formatted q-written">{html}</div>
         <WorkItemComponents.sources_fold
           :if={@sources}
           id={"#{@id}-sources"}
@@ -922,7 +1028,7 @@ defmodule ApiaryWeb.ArtifactComponents do
               <% {:rows, nested} -> %>
                 <.value_table rows={nested} />
               <% {:markdown, text} -> %>
-                <WorkItemComponents.run_text value={%{text: text}} key={:text} />
+                <WorkItemComponents.run_text value={%{text: text}} key={:text} written />
               <% {:null} -> %>
                 <span class="text-muted">{gettext("(none)")}</span>
               <% {:text, text} -> %>

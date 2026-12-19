@@ -13691,6 +13691,182 @@
   .q-player:fullscreen [data-cinema-toggle] {
     display: none;
   }
+  /* A mockup of pages (`ArtifactComponents.view/1`). Its header is one line: the title, then
+     the controls at its right end (`mockup_controls/1`). */
+  .q-mockup-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+  .q-mockup-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px 16px;
+  }
+  /* A stage tab's frame of a mockup: the controls sit in the frame's header line, beside
+     the type and the version, and go with the frame's text when it folds. */
+  .q-xp-frame-barred {
+    position: relative;
+  }
+  .q-xp-frame-barred .q-xp-frame-h {
+    min-height: 45px;
+    padding-right: 340px;
+  }
+  .q-xp-frame-v {
+    margin-left: 10px;
+    color: var(--q-muted);
+    font-size: 0.78125rem;
+    font-weight: 400;
+  }
+  .q-xp-frame-bar {
+    position: absolute;
+    top: 8px;
+    right: 14px;
+  }
+  @media (max-width: 639.98px) {
+    .q-xp-frame-barred .q-xp-frame-h {
+      padding-right: 14px;
+    }
+    .q-xp-frame-bar {
+      position: static;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--q-border-subtle);
+    }
+  }
+  /* The line "5 screens · 1 of 5 seen" and the numbered screens, as the approved picture
+     draws them: the number in its own column, the check mark at the end, and the current
+     screen on a tinted ground with a bar of the highlight colour at its left. */
+  .q-mockup-screens-h {
+    display: flex;
+    gap: 6px;
+    color: var(--q-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
+  .q-mockup-screens ol {
+    display: grid;
+    gap: 2px 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: q-screen;
+  }
+  @media (min-width: 640px) {
+    .q-mockup-screens ol {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 1280px) {
+    .q-mockup-screens ol {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .q-mockup-screens li {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) 14px;
+    gap: 6px;
+    padding: 7px 8px;
+    border-radius: 7px;
+    color: var(--color-base-content);
+    font-size: 0.84375rem;
+    line-height: 1.35;
+    counter-increment: q-screen;
+  }
+  .q-mockup-screens li::before {
+    content: counter(q-screen);
+    color: var(--q-faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .q-mockup-screens li:hover {
+    background: var(--color-base-200);
+  }
+  .q-mockup-screens li[aria-current] {
+    background: var(--color-base-200);
+    box-shadow: inset 2px 0 0 var(--q-ring);
+    font-weight: 500;
+  }
+  .q-mockup-screens li a {
+    color: inherit;
+  }
+  .q-mockup-screens li a:hover {
+    color: var(--color-accent);
+  }
+  /* A mockup of pages in the browser's full screen (`mockup_full_screen.js`): the frame fills
+     the window, and the bar at its foot has a link per screen, the seen count and Close.
+     While the pointer stays still the bar fades out (`data-bar-hidden`): it lets the
+     pointer through and stays in the tab order, so the focus moving into it shows it
+     again. Out of full screen, the bar is not shown. */
+  .q-mockup-full-bar {
+    display: none;
+  }
+  .q-mockup:fullscreen {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 24px 24px 12px;
+    background: rgb(0 0 0 / 0.92);
+  }
+  .q-mockup:fullscreen > iframe {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+    border: 0;
+    border-radius: 8px;
+  }
+  .q-mockup:fullscreen[data-bar-hidden] > .q-mockup-full-bar:not(:focus-within) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .q-mockup:fullscreen > .q-mockup-full-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 0 6px 0 8px;
+    border: 1px solid var(--q-border-subtle);
+    border-radius: 10px;
+    background: var(--color-base-100);
+    color: var(--color-base-content);
+    font-size: 0.8125rem;
+    transition: opacity 0.2s;
+  }
+  .q-mockup-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--q-border-strong);
+    border-radius: 999px;
+    color: var(--q-muted);
+    white-space: nowrap;
+  }
+  .q-mockup-pill:hover,
+  .q-mockup-pill[aria-current] {
+    color: var(--color-base-content);
+  }
+  .q-mockup-pill[aria-current] {
+    border-color: var(--q-ring);
+    background: color-mix(in oklch, var(--q-ring) 14%, transparent);
+  }
+  .q-mockup-close {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    color: var(--q-muted);
+  }
+  .q-mockup-close:hover {
+    background: var(--q-code-bg);
+    color: var(--color-base-content);
+  }
   /* A version's page: the text stays in its column, a wide table scrolls in a frame and a long
      word wraps, so neither runs under Details. The Explore tab's `.q-xp-md` has the same frame
      for a table, and wraps a long word outside a table with `overflow-wrap: anywhere`. */
@@ -14668,34 +14844,9 @@
     margin-top: 14px;
     font-size: 0.8125rem;
   }
-  /* The headings of a run's report are small bold lines, as `.q-xp-sub`, in two places:
-     inside the block "What the run needs from you" and inside the body of a frame of a
-     stage's tab (`.q-xp-stage .q-xp-prop`, `stage_tab/1`). Other pages, and the question
-     context, review comments and option proposals of the tab, show them as
-     `.q-ticket-formatted` does. */
-  :is(.q-xp-needs-outputs, .q-xp-stage .q-xp-prop) .q-ticket-formatted :where(h3, h4, h5, h6) {
-    margin: 14px 0 6px;
-    font-size: 0.8125rem;
-    font-weight: 600;
-  }
-  /* A stage tab's frame header shows the report's title, so the first heading there is a
-     heading like the others, with no space above it (the picture's `.q-xp-sub:first-child`). */
-  .q-xp-stage .q-xp-prop .q-ticket-formatted > :where(h3, h4, h5, h6):first-child {
-    margin-top: 0;
-  }
-  /* Values of the approved picture of the block "What the run needs from you": the
-     report's title, its first heading, is `.q-xp-sub` at 0.9375rem with 8px under it; the
-     text is `.q-xp-md`, 0.875rem on 1.375rem (a stage tab's frames have the same text
-     from `.q-xp-md`); the points follow the outputs 14px below, as the picture's inline
+  /* The block "What the run needs from you": its outputs are written outputs
+     (`.q-written`); the points follow them 14px below, as the approved picture's inline
      style sets (the page's `mt-6` is 24px). */
-  .q-xp-needs-outputs .q-ticket-formatted {
-    font-size: 0.875rem;
-    line-height: 1.375rem;
-  }
-  .q-xp-needs-outputs .q-ticket-formatted > :where(h3, h4, h5, h6):first-child {
-    margin: 0 0 8px;
-    font-size: 0.9375rem;
-  }
   .q-xp-needs-outputs + .q-xp-needs-points {
     margin-top: 14px;
   }
@@ -14752,6 +14903,67 @@
   .q-prep-facts .q-xp-md {
     font-size: inherit;
     line-height: inherit;
+  }
+  /* A written output: an agent's Markdown document, such as a spec, a proposal, a decision
+     record or a question's context, wherever it is shown (`run_text/1` with `written`, a
+     version's document view). The text is 15px on 1.55, in a column of at most 720px; a
+     Markdown `#` (`h3`) is a large title, `##` and `###` are headings, bold is in the
+     text's colour, and a quote is set apart. The paragraph after the title, or the first of
+     several, is the lead, larger. Every text an agent wrote has it, in the block "What the
+     run needs from you" too; a ticket's body and a session's transcript do not. */
+  .q-ticket-formatted.q-written {
+    max-width: 720px;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+  }
+  .q-ticket-formatted.q-written > :first-child {
+    margin-top: 0;
+  }
+  .q-ticket-formatted.q-written > h3:first-child + p,
+  .q-ticket-formatted.q-written > p:first-child:not(:only-child) {
+    color: var(--color-base-content);
+    font-size: 1.09375rem;
+    line-height: 1.55;
+  }
+  .q-ticket-formatted.q-written h3 {
+    margin-top: 34px;
+    font-size: 1.75rem;
+    line-height: 1.2;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+  }
+  .q-ticket-formatted.q-written h4 {
+    margin-top: 30px;
+    font-size: 1.125rem;
+    line-height: 1.4;
+    font-weight: 600;
+  }
+  .q-ticket-formatted.q-written h5 {
+    margin-top: 20px;
+    color: var(--q-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .q-ticket-formatted.q-written h6 {
+    margin-top: 16px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  .q-ticket-formatted.q-written li + li {
+    margin-top: 6px;
+  }
+  .q-ticket-formatted.q-written strong {
+    color: var(--color-base-content);
+    font-weight: 600;
+  }
+  .q-ticket-formatted.q-written blockquote {
+    padding: 12px 16px;
+    border-left: 3px solid var(--q-ring);
+    border-radius: 8px;
+    background: var(--color-base-200);
+    color: var(--color-base-content);
   }
 
   /* The options a run offers for a question, each a card: a radio input, the title and

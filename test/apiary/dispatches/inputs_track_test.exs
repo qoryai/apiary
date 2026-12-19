@@ -159,7 +159,21 @@ defmodule Apiary.Dispatches.InputsTrackTest do
     {run, inputs} = claimed!(ctx)
     assert %DispatchRun{stage_id: @explore} = run
     refute Map.has_key?(inputs, "track")
+    assert inputs["highlight"] == Apiary.Highlight.light()
     assert ExploreInputsSchema.validate(inputs) == :ok
+  end
+
+  test "a Build run's inputs have Qory Apiary's highlight colour, and so does its later session",
+       ctx do
+    process!(ctx.scope, true)
+    in_build!(ctx.scope, "fast-track")
+
+    {run, inputs} = claimed!(ctx)
+    assert %DispatchRun{stage_id: @build} = run
+    assert inputs["highlight"] == Apiary.Highlight.light()
+    assert ExploreInputsSchema.validate(inputs) == :ok
+
+    assert next_inputs!(run, %{"verdict" => "passed"})["highlight"] == Apiary.Highlight.light()
   end
 
   test "a run of a later workflow of Explore's stage gets no track, also once a version with Build first is current",

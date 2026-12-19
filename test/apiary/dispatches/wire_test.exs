@@ -304,7 +304,11 @@ defmodule Apiary.Dispatches.WireTest do
   # At 9582f93c (#150), for the diagnostics contract only:
   # - diagnostics.schema.json: outputs, the versions the run stored, each with its
   #   delivery; and run.target.change_kinds, the kinds of change its adapter lists.
-  @integrations_ref "9582f93cc4f7149570fcc16551dd866695070615"
+  # At 765be386 (#151), for the run contract only:
+  # - documents.schema.json: run_settings.forges, the forges the instance admin added.
+  # At 36ff3431 (#152), for the explore contract only:
+  # - inputs.schema.json: highlight, Qory Apiary's highlight colour, optional.
+  @integrations_ref "36ff3431d277fad1823cfc6aef765d8e9865f1ff"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
@@ -340,7 +344,7 @@ defmodule Apiary.Dispatches.WireTest do
     count = &(fixtures |> Path.join(&1) |> Path.wildcard() |> length())
 
     counts = %{
-      "documents" => 60,
+      "documents" => 61,
       "next-session-request" => 16,
       "next-session-answer" => 11,
       "next-session-refusal" => 9,
@@ -349,8 +353,8 @@ defmodule Apiary.Dispatches.WireTest do
       "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 344,
-      "closed" => 54,
+      "invalid" => 345,
+      "closed" => 55,
       "check" => 16
     }
 
@@ -385,7 +389,7 @@ defmodule Apiary.Dispatches.WireTest do
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==
-             "accc25563517414fa548719105571002d67a238a842d7c0434578034efe998f1"
+             "b55ae03a2721bc04243273ac4a00273d96f0b79e72049f0120265b31be1530c0"
   end
 
   @tag :contract

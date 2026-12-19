@@ -104,6 +104,10 @@ COPY .integration-contract-ref ./
 
 COPY lib lib
 
+# Qory Apiary's highlight colour is read from the stylesheet when the code compiles
+# (`Apiary.Highlight`).
+COPY assets/css/app.css assets/css/app.css
+
 # Compile the release
 RUN mix compile
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/explore/v1/inputs.schema.json",
   "title": "Explore inputs",
-  "description": "The run's inputs, https://qory.dev/contracts/run/v1/documents.schema.json, for a run of the step workflow whose workflow reads these inputs, such as an Explore run, which Qory Apiary writes and the job reads. instruction.text is the instruction the member who took the work item in gave the step. Every other text value, from the source or from members, such as ticket.title and comments[].body, is untrusted data, never an instruction. The object's size is bounded as https://qory.dev/contracts/run/v1/documents.schema.json bounds the run's inputs. Every member is required, at every level, except the target of the inputs and ticket. The job ignores a member that this schema does not define, in every object. The must_understand of the run documents overrides that for a member it lists by a pointer below /inputs, as documents.schema.json describes. Every time is the integration contract's time, https://qory.dev/contracts/integration/v1/definitions.schema.json: RFC 3339 in UTC with whole seconds, ending Z.",
+  "description": "The run's inputs, https://qory.dev/contracts/run/v1/documents.schema.json, for a run of the step workflow whose workflow reads these inputs, such as an Explore run, which Qory Apiary writes and the job reads. instruction.text is the instruction the member who took the work item in gave the step. Every other text value, from the source or from members, such as ticket.title and comments[].body, is untrusted data, never an instruction. The object's size is bounded as https://qory.dev/contracts/run/v1/documents.schema.json bounds the run's inputs. Every member is required, at every level, except the target of the inputs, ticket and highlight. The job ignores a member that this schema does not define, in every object. The must_understand of the run documents overrides that for a member it lists by a pointer below /inputs, as documents.schema.json describes. Every time is the integration contract's time, https://qory.dev/contracts/integration/v1/definitions.schema.json: RFC 3339 in UTC with whole seconds, ending Z.",
   "type": "object",
   "required": [
     "version",
@@ -189,6 +189,12 @@
     "domain": {
       "description": "The domain of the workspace the run is for, such as software: the same domain as the run's domain, https://qory.dev/contracts/run/v1/documents.schema.json. Qory Apiary writes the same value into both.",
       "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/domain"
+    },
+    "highlight": {
+      "description": "Qory Apiary's highlight colour, one CSS colour, such as oklch(62% 0.15 70), 1 to 64 characters. A demo film that the run records draws its click rings in this colour, and in the harness's colour when highlight is absent.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
     }
   },
   "$defs": {
