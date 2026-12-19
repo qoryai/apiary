@@ -3,8 +3,11 @@ defmodule ApiaryWeb.UserLive.Settings do
   A person's settings, one section a page, whose list is the sidebar of a person's
   pages under Your settings (`ApiaryWeb.Layouts`): Account, `/users/settings` (`:edit`),
   their email address, which a link sent to the new one confirms, so that it cannot be
-  changed while the instance sends no email (`Apiary.Mail.configured?/0`), their password
-  and, last, its danger zone
+  changed while the instance sends no email (`Apiary.Mail.configured?/0`), their password,
+  their keys for qory on an instance with the feature `secrets`
+  (`ApiaryWeb.UserLive.MemberKeysPart`, its command at
+  `/users/settings/member-keys/new-code` and its revoke at
+  `/users/settings/member-keys/:key_id/revoke`) and, last, its danger zone
   (`ApiaryWeb.SettingsComponents.danger_zone/1`), deleting their account, confirmed inline
   in it, its line expanded in place at `/users/settings/delete` (`:delete`), where they
   type their email to confirm, once nothing stops the deletion; and Preferences, `/users/settings/preferences` (`:preferences`), their language
@@ -23,6 +26,7 @@ defmodule ApiaryWeb.UserLive.Settings do
   alias Apiary.{Accounts, Organisations}
   alias Apiary.Accounts.Preferences
   alias ApiaryWeb.{SettingsComponents, UserAuth}
+  alias ApiaryWeb.UserLive.MemberKeysPart
 
   @impl true
   def render(assigns) do
@@ -206,6 +210,14 @@ defmodule ApiaryWeb.UserLive.Settings do
           </.switch>
         </SettingsComponents.part>
 
+        <MemberKeysPart.part
+          :if={@live_action != :preferences and @member_keys?}
+          keys={@member_keys}
+          full={@member_full}
+          issued={@member_issued}
+          asked={@member_key}
+        />
+
         <SettingsComponents.danger_zone :if={@live_action != :preferences}>
           <SettingsComponents.danger_action
             id="delete-account"
@@ -335,6 +347,7 @@ defmodule ApiaryWeb.UserLive.Settings do
       |> assign(sole_owned: nil, marked_alone: [])
       |> assign_confirm()
       |> load_sole_owned()
+      |> MemberKeysPart.mount()
 
     {:ok, socket}
   end
@@ -342,15 +355,15 @@ defmodule ApiaryWeb.UserLive.Settings do
   # A patch from Preferences to Account or the deletion asks for the recent sign-in the
   # mount asked of them.
   @impl true
-  def handle_params(_params, _uri, socket) do
+  def handle_params(params, _uri, socket) do
     socket = socket |> assign(:page_title, page_title(socket.assigns.live_action))
 
     if socket.assigns.live_action != :preferences and
          not Accounts.sudo_mode?(socket.assigns.current_scope.user, -15) do
       {:noreply, reauthenticate(socket)}
     else
-      {:noreply,
-       if(socket.assigns.live_action == :delete, do: socket, else: assign_confirm(socket))}
+      socket = if socket.assigns.live_action == :delete, do: socket, else: assign_confirm(socket)
+      {:noreply, MemberKeysPart.params(socket, params)}
     end
   end
 
@@ -385,6 +398,9 @@ defmodule ApiaryWeb.UserLive.Settings do
     do: SettingsComponents.page_title(nil, :person, [gettext("Account")])
 
   @impl true
+  def handle_info(message, socket), do: MemberKeysPart.info(message, socket)
+
+  @impl true
   def handle_async(:sole_owned, {:ok, {sole_owned, marked_alone}}, socket),
     do: {:noreply, assign(socket, sole_owned: sole_owned, marked_alone: marked_alone)}
 
@@ -407,6 +423,9 @@ defmodule ApiaryWeb.UserLive.Settings do
   end
 
   @impl true
+  def handle_event("member_" <> _ = event, params, socket),
+    do: MemberKeysPart.event(event, params, socket)
+
   def handle_event("validate_email", params, socket) do
     %{"user" => user_params} = params
 

@@ -183,9 +183,10 @@ defmodule Apiary.Accounts do
   Nothing is set then.
 
   Every token of the account ends, its sessions included, but for an account whose address
-  is not confirmed: its log-in links stay. Whoever set its password may not be the
-  address's owner, and the owner's link is what removes that password (case 3 of
-  `login_user_by_magic_link/1`); a change of password does not end it.
+  is not confirmed: its log-in links stay. Its member keys are revoked
+  (`Apiary.AccessKeys.revoke_member_keys/2`), as its sessions end. Whoever set its
+  password may not be the address's owner, and the owner's link is what removes that
+  password (case 3 of `login_user_by_magic_link/1`); a change of password does not end it.
 
   ## Examples
 
@@ -209,6 +210,8 @@ defmodule Apiary.Accounts do
           with {:ok, locked} <- lock_account(user.id),
                true <- locked.confirmed_at == user.confirmed_at,
                true <- session_alive?(user, Keyword.get(opts, :session_token)) do
+            {:ok, _key_ids} = revoke_member_keys(locked, &%Scope{user: locked, organisation: &1})
+
             update_user_and_delete_all_tokens(%{changeset | data: locked},
               keep_login_links: is_nil(locked.confirmed_at)
             )
@@ -259,9 +262,10 @@ defmodule Apiary.Accounts do
   its id stays, with the time it was deleted, and its email address, password and
   preferences are erased. Its memberships are deleted, each an entry in its
   organisation's trail (`Apiary.Organisations.end_memberships/2`), and so are its session
-  and email tokens. What the person made in a workspace, an access key or a rule, stays with
-  the workspace and names the tombstone. All of it in one
-  transaction.
+  and email tokens, and its member keys are revoked
+  (`Apiary.AccessKeys.revoke_member_keys/2`). What the person made in a workspace, an
+  access key or a rule, stays with the workspace and names the tombstone. All of it in
+  one transaction.
 
   Given the person's scope, the person deletes their account: the page asks for a
   recent sign-in first (`sudo_mode?/2`), and the entries are the person's. Given a user
@@ -312,6 +316,7 @@ defmodule Apiary.Accounts do
              ) ||
                {:error, :not_found},
            [] <- sole_owned,
+           {:ok, _key_ids} <- revoke_member_keys(user, actor),
            {:ok, memberships} <- Organisations.end_memberships(user, actor),
            tokens = Repo.all_by(UserToken, user_id: id),
            {_count, _} = Repo.delete_all(from t in UserToken, where: t.user_id == ^id),
@@ -329,6 +334,19 @@ defmodule Apiary.Accounts do
 
       {:error, _reason} = error ->
         error
+    end
+  end
+
+  # The person's member keys, revoked with the account or its password, each an entry in
+  # the trail of the instance's organisation, where a member key's entries are
+  # (`Apiary.AccessKeys`). An instance without that organisation has made no member key.
+  defp revoke_member_keys(user, actor) do
+    case Apiary.Access.instance_organisation() do
+      %Apiary.Organisations.Organisation{} = instance ->
+        Apiary.AccessKeys.revoke_member_keys(actor.(instance), user)
+
+      nil ->
+        {:ok, []}
     end
   end
 
@@ -672,7 +690,8 @@ defmodule Apiary.Accounts do
   (`build_password_link/3`), from `attrs`' `password` and `password_confirmation`, checked
   as `User.password_changeset/3` checks them, and uses the link up. It ends every token of
   the account, its sessions included, as a change of password in Account settings ends
-  its sessions; the caller disconnects them: `{:ok, {user, tokens}}`.
+  its sessions; the caller disconnects them: `{:ok, {user, tokens}}`. Its member keys are
+  revoked too, as a change of password revokes them.
 
   A password that is refused is `{:error, changeset}`, and the link still works. A link
   that does not work is `{:error, :invalid}`; of two uses at once, one sets the password
@@ -709,6 +728,7 @@ defmodule Apiary.Accounts do
            :ok <- not_refused(user),
            {1, _} <- Repo.delete_all(from t in UserToken, where: t.id == ^user_token.id),
            true <- user.email == user_token.sent_to do
+        {:ok, _key_ids} = revoke_member_keys(user, &%Scope{user: user, organisation: &1})
         update_user_and_delete_all_tokens(%{changeset | data: user})
       else
         {:error, :not_found} -> {:error, :invalid}

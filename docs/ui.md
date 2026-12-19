@@ -415,9 +415,9 @@ replaces the navigation it is in.
   given its `sections`): the list is in the page, never a second column.
 - **A person's** (`/users/settings`, `/users/settings/preferences`,
   `/users/organisations`), from the account menu's Settings: Account (email,
-  password, and its danger zone), Preferences (language and time zone, kept with the
-  account; the theme, the account menu's, and the keyboard shortcuts, reading preferences
-  of the browser), Organisations. Each is a settings page (`PageComponents.settings_page/1`),
+  password, Keys for qory (with the feature `secrets`), and its danger zone), Preferences
+  (language and time zone, kept with the account; the theme, the account menu's, and the
+  keyboard shortcuts, reading preferences of the browser), Organisations. Each is a settings page (`PageComponents.settings_page/1`),
   its `<h1>` its section's title; the sidebar stays the one the person came from, and the sections are
   its second column (`#nav-group-account`, `nav-<key>`); with no workspace to show, the
   sidebar is the person's, and lists them itself. Account and the account's deletion ask

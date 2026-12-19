@@ -101,6 +101,16 @@ defmodule Apiary.Contract.EnrolmentFixturesTest do
     })
   end
 
+  defp built("answer-member.json") do
+    Enrolment.answer_body(%{
+      access_key_id: "ak_f1xt0re000000000",
+      node_id: "mb_f1xt0re000000000",
+      node_kind: :member,
+      stored_secrets: false,
+      apiary_public_key: server_keys(:one)
+    })
+  end
+
   defp built("refusal-key-invalid.json"),
     do: Enrolment.refusal_body(:key_invalid, server_keys(:one))
 
@@ -116,15 +126,13 @@ defmodule Apiary.Contract.EnrolmentFixturesTest do
     do: Enrolment.refusal_body(:key_limit, server_keys(:rotation))
 
   @requests ~w(request.json request-two-fingerprints.json request-gateway.json)
-  # The answers the known answers sign, and an adapter's and a diagnostics key's, which
-  # none signs.
+  # The answers the known answers sign, and an adapter's, a diagnostics key's and a member
+  # key's, which none signs.
   @signed_answers ~w(answer.json refusal-key-invalid.json refusal-key-limit.json
                      refusal-rate-limited.json refusal-key-invalid-rotation.json
                      refusal-key-limit-rotation.json answer-gateway.json)
-  @answers @signed_answers ++ ~w(answer-adapter.json answer-diagnostics.json)
-  # The answer to a member's enrolment, a node kind Qory Apiary does not enrol yet: the
-  # contract has it, and no builder makes it.
-  @not_built ~w(answer-member.json)
+  @answers @signed_answers ++
+             ~w(answer-adapter.json answer-diagnostics.json answer-member.json)
 
   # The request each answer answers, whose proof is its line 3.
   defp request_of("answer-gateway.json"), do: "request-gateway.json"
@@ -151,7 +159,7 @@ defmodule Apiary.Contract.EnrolmentFixturesTest do
       |> Enum.map(&Path.basename/1)
       |> Enum.sort()
 
-    assert names == Enum.sort(@requests ++ @answers ++ @not_built)
+    assert names == Enum.sort(@requests ++ @answers)
   end
 
   describe "the requests" do

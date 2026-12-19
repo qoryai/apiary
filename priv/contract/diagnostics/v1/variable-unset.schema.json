@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qory.dev/contracts/diagnostics/v1/variable-unset.schema.json",
+  "title": "Variable unset",
+  "description": "The body of the signed POST /v1/variables/<name>/unset?scope=<scope>, application/json, signed with a member key. <name> has the form of $defs/name of variables.schema.json, and scope has the form and is read as in GET /v1/variables (variables.schema.json). The request removes the variable or secret that the scope sets with that name. A name that the scope inherits is not set by the scope, and is refused with 404 not_found. On success Qory Apiary answers a signed 204 with no body, and otherwise with the body of variables-refusal.schema.json. The request is signed as https://qory.dev/contracts/integration/v1/definitions.schema.json describes for a POST. Qory Apiary refuses a time more than 300 seconds from its clock, either way, or a request whose signature it has already seen, with an unsigned 401. Version 1 changes only by adding members, so Qory Apiary ignores a member this schema does not define.",
+  "type": "object",
+  "required": [
+    "version",
+    "time"
+  ],
+  "properties": {
+    "version": {
+      "description": "The document format. Qory Apiary refuses a version it does not read.",
+      "const": 1
+    },
+    "time": {
+      "description": "When qory built the body, RFC 3339 in UTC with whole seconds. Qory Apiary refuses a time more than 300 seconds from its clock, either way, with an unsigned 401.",
+      "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/time"
+    }
+  }
+}

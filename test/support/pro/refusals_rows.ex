@@ -387,9 +387,9 @@ defmodule ApiaryProWeb.RefusalsRows do
       {:"instance.purge_organisation", :instance_admin,
        "/instance/organisations/:operator_id/purge", "purge",
        %{"confirm" => %{"slug" => :operator}}, needs: :managed_organisations},
-      # Suspending and activating an account and an organisation, the arbiter's transfer
-      # and the features: the instance organisation's owners', never on the instance
-      # organisation.
+      # Suspending and activating an account and an organisation, revoking an account's
+      # keys for qory, the arbiter's transfer and the features: the instance organisation's
+      # owners', never on the instance organisation.
       {:"instance.suspend_account", :io_admin, "/instance/accounts/:member_user_id/suspend",
        "suspend_account", %{}, answer: :not_found_at_mount},
       {:"instance.suspend_account", :owner, "/instance/accounts/:member_user_id/suspend",
@@ -398,6 +398,12 @@ defmodule ApiaryProWeb.RefusalsRows do
        "/instance/accounts/:member_user_id/suspend", "suspend_account", %{}},
       {:"instance.activate_account", :revoked_instance_admin, "/instance/accounts",
        "activate_account", %{"id" => :member_user_id}},
+      {:"member_key.revoke", :io_admin, "/instance/accounts/:member_user_id/revoke-keys",
+       "revoke_member_keys", %{}, answer: :not_found_at_mount},
+      {:"member_key.revoke", :owner, "/instance/accounts/:member_user_id/revoke-keys",
+       "revoke_member_keys", %{}, answer: :not_found_at_mount},
+      {:"member_key.revoke", :revoked_instance_admin,
+       "/instance/accounts/:member_user_id/revoke-keys", "revoke_member_keys", %{}},
       {:"instance.suspend_organisation", :io_member,
        "/instance/organisations/:organisation_id/suspend", "suspend_organisation", %{},
        answer: :not_found_at_mount},

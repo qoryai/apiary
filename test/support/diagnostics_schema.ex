@@ -1,8 +1,9 @@
 defmodule Apiary.DiagnosticsSchema do
   @moduledoc """
   The run diagnostics contract's schemas (`priv/contract/diagnostics/v1/`): the document,
-  the run list and its refusal, each built for validation, with the integration and
-  provisioner definitions it refers to, vendored under `test/fixtures/contract/`. Nothing is fetched. Test support.
+  the run list and its refusal, the variable list, a variable's set and unset and their
+  refusal, each built for validation, with the integration and provisioner definitions it
+  refers to, vendored under `test/fixtures/contract/`. Nothing is fetched. Test support.
   """
 
   @behaviour JSV.Resolver
@@ -24,6 +25,18 @@ defmodule Apiary.DiagnosticsSchema do
 
   @doc "The validator of a refusal of `GET /v1/runs`."
   def runs_refusal, do: build("runs-refusal.schema.json")
+
+  @doc "The validator of the variable list, the `200` answer to `GET /v1/variables`."
+  def variables, do: build("variables.schema.json")
+
+  @doc "The validator of a refusal of `GET /v1/variables` and of a variable's set and unset."
+  def variables_refusal, do: build("variables-refusal.schema.json")
+
+  @doc "The validator of the body of a variable's set, `POST /v1/variables/<name>`."
+  def variable_set, do: build("variable-set.schema.json")
+
+  @doc "The validator of the body of a variable's unset, `POST /v1/variables/<name>/unset`."
+  def variable_unset, do: build("variable-unset.schema.json")
 
   defp build(file) do
     JSV.build!(%{"$ref" => @base <> "diagnostics/v1/" <> file},

@@ -53,11 +53,20 @@ defmodule ApiaryWeb.Contract.SignedRequest do
   (`ApiaryWeb.Contract.SignedAnswer.register/2`), whatever its status but `401`. A refusal
   after verification is coded: `application/json`, `{"error": "<code>"}`.
 
-  **A diagnostics key.** The run diagnostics route and the run list alone are given
-  `kinds: [:diagnostics]` (`ApiaryWeb.Contract.DiagnosticsController`,
-  `ApiaryWeb.Contract.RunListController`), and no other pipeline takes that kind. Their
-  request is verified, refused and answered as any other GET, but nothing records an
-  instance as seen on its node: the diagnostics node runs nothing.
+  **A diagnostics key.** The run diagnostics route, the run list and the variable list
+  alone are given `kinds: [:diagnostics]` (`ApiaryWeb.Contract.DiagnosticsController`,
+  `ApiaryWeb.Contract.RunListController`, `ApiaryWeb.Contract.VariablesController`), and
+  no other pipeline takes that kind. Their request is verified, refused and answered as
+  any other GET, but nothing records an instance as seen on its node: the diagnostics
+  node runs nothing.
+
+  **A member key.** A pipeline given `kinds: [:member]` takes a person's member key and no
+  other kind, and no other pipeline takes a member key: it is looked up by
+  `Apiary.AccessKeys.fetch_member_key_for_verification/1`, which holds it to its person's
+  account in use, so a deleted or suspended account's key is refused as one the instance
+  does not hold, from the next request on. Its request is verified and refused as any
+  other, under the same request string; its bucket is `rate_limit: :member`, its own; and
+  nothing records an instance as seen: a member node runs nothing.
 
   **What a verified request leaves.** The conn's `access_key` (with its workspace and
   node), `request_signature`, `instance_id` and `contract_version`. The instance is
@@ -109,11 +118,11 @@ defmodule ApiaryWeb.Contract.SignedRequest do
   # key of the seed of 32 zero bytes: a key nobody holds as theirs.
   @unknown_key elem(:crypto.generate_key(:eddsa, :ed25519, <<0::256>>), 0)
 
-  @buckets [false, :events, :registration]
+  @buckets [false, :events, :registration, :member]
   # The kinds of node whose keys a pipeline takes: the Forager contract's, unless it names
   # others with `kinds:`.
   @node_kinds [:node, :pool, :gateway]
-  @kinds @node_kinds ++ [:diagnostics]
+  @kinds @node_kinds ++ [:diagnostics, :member]
 
   def init(opts) do
     opts = Keyword.validate!(opts, rate_limit: false, content_type: nil, kinds: @node_kinds)
@@ -123,6 +132,9 @@ defmodule ApiaryWeb.Contract.SignedRequest do
 
     unless opts[:kinds] != [] and opts[:kinds] -- @kinds == [],
       do: raise(ArgumentError, "kinds are some of #{inspect(@kinds)}")
+
+    unless :member not in opts[:kinds] or opts[:kinds] == [:member],
+      do: raise(ArgumentError, "a pipeline that takes :member takes no other kind")
 
     opts
   end
@@ -245,9 +257,9 @@ defmodule ApiaryWeb.Contract.SignedRequest do
 
   # A key of a node of one of `kinds`: a node, a node pool or a gateway, the Forager
   # contract's, unless the pipeline names others. Any other kind's key is refused as one
-  # the instance does not hold.
+  # the instance does not hold. A pipeline of member keys looks up a member key alone.
   defp lookup(key_id, kinds) do
-    case AccessKeys.fetch_for_verification(key_id) do
+    case fetch(key_id, kinds) do
       {:ok,
        %AccessKey{public_key: <<_::binary-size(32)>> = public_key, node: %Node{kind: kind}} =
            key} ->
@@ -257,6 +269,9 @@ defmodule ApiaryWeb.Contract.SignedRequest do
         {nil, @unknown_key}
     end
   end
+
+  defp fetch(key_id, [:member]), do: AccessKeys.fetch_member_key_for_verification(key_id)
+  defp fetch(key_id, _kinds), do: AccessKeys.fetch_for_verification(key_id)
 
   defp message(%Plug.Conn{method: "POST"} = conn, key_id) do
     case conn.assigns do
@@ -302,6 +317,11 @@ defmodule ApiaryWeb.Contract.SignedRequest do
     RateLimit.check({:registration, id}, limit)
   end
 
+  # A member key's requests, a person's writes through `qory`: a bucket of its own.
+  # shortcut: a fixed limit, 5 a second and 20 at once; make it configurable once a real
+  # use needs more.
+  defp spend(:member, id), do: RateLimit.check({:member, id}, rate: 5, burst: 20)
+
   defp instance_id(instance_id) when is_binary(instance_id) do
     if String.valid?(instance_id) and Regex.match?(@instance_id_format, instance_id),
       do: {:ok, instance_id},
@@ -315,7 +335,10 @@ defmodule ApiaryWeb.Contract.SignedRequest do
   # the window closed, is an authentication failure, refused with 401 further on. `Apiary.Nodes.seen/3` never
   # fails.
   defp seen(_conn, _access_key, _instance_id, :unauthorized), do: :ok
-  defp seen(_conn, %AccessKey{node: %Node{kind: :diagnostics}}, _instance_id, :ok), do: :ok
+
+  defp seen(_conn, %AccessKey{node: %Node{kind: kind}}, _instance_id, :ok)
+       when kind in [:diagnostics, :member],
+       do: :ok
 
   defp seen(conn, %AccessKey{node: node} = access_key, instance_id, :ok) do
     Nodes.seen(node, %{

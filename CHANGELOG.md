@@ -13,6 +13,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Added
 
 <!-- feature: secrets -->
+- Your account page has **Keys for qory**: keys that let `qory` act as you. **Get the
+  command**, after a recent sign-in, shows `qory apiary enrol <address> <code>`: the code
+  starts with `qecm_` and works once, within 15 minutes, and the computer makes the key
+  and sends Qory Apiary only its public half. Each key shows when it was made, when it
+  was last used, and **Revoke…**. You have at most 20 keys. A key stops working when you
+  revoke it, when you change or reset your password, while your account is suspended, and
+  once it is deleted. The audit log
+  records each code, each key added and each key revoked.
+- An instance admin revokes all of a person's keys for qory from **Instance settings ›
+  Accounts**, with **Revoke keys for qory…** in the account's menu.
+- A key for qory sets and removes variables and secrets as you:
+  `POST /v1/variables/<name>?scope=example-org/example` and `…/<name>/unset?scope=…`.
 - A target's **Secrets and variables** tab has the Secrets view too: the target's secrets,
   with New secret and their changes as pages, as on the workspace's page.
 - The workspace's and the organisation's secrets have a lock, as their variables do:
@@ -29,6 +41,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   its images, Start the app. A failed one no longer shows as a failed preparation.
 - A run's diagnostics name the versions of qory and Forager it ran, as `qory_version` and
   `forager_version` of `run`.
+- A run's diagnostics name the variables a waiting run still needs, in
+  `queue.waits_for_variables`, the run it continues, in `queue.continues`, and the run's
+  target as a scope of `GET /v1/variables`, in `run.target.scope`. When a run has no target
+  recorded, such as a queued run, `run.target` (its collection and scope) comes from the
+  target it was queued for.
 
 <!-- feature: workflow_model -->
 - A process entry can turn off the full suite with `full_suite: false`, in a loop too,
@@ -1554,9 +1571,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   in the copy. When the copy fails, the menu shows the fix first, such as “Sign in again,
   then copy again. Your session ended.”
 - Instance settings › **Diagnostics keys**, for instance admins, lists the diagnostics
-  keys. With a diagnostics key, a computer lists the runs on this instance, with their
-  organisation, workspace and work item title, and reads the diagnostics of any of them,
-  and nothing else. It reads the diagnostics at `GET /v1/runs/<run id>/diagnostics`, in a
+  keys. With a diagnostics key, a computer reads the runs on this instance, their
+  diagnostics, and the names and values of variables, never a secret's value. Nothing
+  else. It reads the diagnostics at `GET /v1/runs/<run id>/diagnostics`, in a
   request signed with the key. **Get the command**, after a recent sign-in, shows
   `qory apiary enrol <address> <code>` with **Copy command**: the code starts with
   `qecd_` and works once, within 15 minutes, and the computer makes the key and sends
@@ -1574,6 +1591,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   empty or outside its rule, for `work_item` without `workspace`, for a workspace that
   does not exist, and for a `before` that is the id of no run.
   Qory Apiary records no read of a run for the list.
+<!-- feature: secrets -->
+- A diagnostics key lists the variables and secrets of an organisation, a workspace or a
+  target at `GET /v1/variables?scope=example-org/example`, in a request signed with the
+  key. Each name shows where its value is set, whether it is locked and whether it is a
+  secret, and a variable's value. A secret's value is never shown.
+<!-- /feature -->
 - Qory Apiary scans the text a run stores, as it arrives, for keys of a known form: Qory
   Apiary's keys and codes, and Anthropic, OpenAI, GitHub and GitLab tokens. It scans the
   run's output, its events, its machine log and the reason its machine was released. It
@@ -5111,6 +5134,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `nodes` (20261228100000, 20261228100100): adds the nullable column `nodes.user_id`, a
+  key to `users`, and the node kind `member`, with the public id prefix `mb_`: a person's
+  node, which holds their member keys, with no organisation and no workspace. The check
+  `nodes_user_check` holds `user_id` to member nodes, and the unique index
+  `nodes_member_index` holds each person to one member node in use. No row changes. A
+  rollback refuses while a member node is there.
 - `secrets` (20261226100100): adds the column `secrets.locked`, false on every row, and
   the check `secrets_locked_is_not_a_targets`. No row changes. Rolling back drops both.
 - `secrets` (20261226100000): adds the nullable column `secrets.target_id`, a key to

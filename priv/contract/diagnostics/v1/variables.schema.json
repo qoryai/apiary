@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qory.dev/contracts/diagnostics/v1/variables.schema.json",
+  "title": "Variables",
+  "description": "The variables and secrets in force at one scope, an organisation, a workspace or a target. It is the body of the 200 answer to GET /v1/variables?scope=<scope>, application/json, a request signed with a diagnostics key, as GET /v1/runs is. The query parameter scope is required and appears once. The number of slashes in scope sets the level: an organisation, such as example-org; a workspace, such as example-org/example; or a target, such as example-org/example/tg_0123456789abcdef. Each slug is 1 to 40 lower-case letters, digits and hyphens, with no hyphen at either end. The third part is the id that Qory Apiary gives the target and shows in the address of its page, tg_ and 16 lower-case Crockford base32 characters. The query is read as application/x-www-form-urlencoded, so each + is a space, and the value is read after percent-decoding. A request is refused with 400 invalid_request and the body of variables-refusal.schema.json, whose parameter is the name of the parameter, when a parameter is not scope, or when scope is missing, given twice or outside its form. For a workspace, the list contains the names that its organisation and the workspace set; for a target, the names that its organisation, its workspace and the target set. Each name appears once, compared without case, with the value in force: the value of the lowest scope that sets the name, unless a scope above locks the name, and then the value of the locking scope. The entries are ordered by name, compared without case. A secret's value never appears. Version 1 changes only by adding members, as for the run diagnostics, so a reader ignores a member this schema does not define, and no object in this schema sets additionalProperties to false.",
+  "type": "object",
+  "required": [
+    "variables"
+  ],
+  "properties": {
+    "variables": {
+      "description": "The variables and secrets in force, ordered by name compared without case; empty when no scope sets a name.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "description": "The name of a variable or secret: a letter or underscore, then letters, digits and underscores, 1 to 128 characters in all. A variable and a secret share one name, compared without case.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+    },
+    "entry": {
+      "description": "One variable or secret in force. value is present exactly when secret is false.",
+      "type": "object",
+      "required": [
+        "name",
+        "scope",
+        "secret",
+        "locked"
+      ],
+      "properties": {
+        "name": {
+          "description": "The name, spelled as the highest scope that sets it spells it.",
+          "$ref": "#/$defs/name"
+        },
+        "scope": {
+          "description": "The scope that sets the value in force. A scope above the requested one means that the name is inherited.",
+          "type": "string",
+          "enum": [
+            "organisation",
+            "workspace",
+            "target"
+          ]
+        },
+        "secret": {
+          "description": "true for a secret, false for a variable.",
+          "type": "boolean"
+        },
+        "locked": {
+          "description": "true when scope locks the name against the scopes below it. A target never locks a name.",
+          "type": "boolean"
+        },
+        "value": {
+          "description": "The value of the variable, which may be empty: at most 4096 bytes as UTF-8, with no U+0000, carriage return or line feed. This schema checks the bound in characters. Present exactly when secret is false.",
+          "type": "string",
+          "maxLength": 4096,
+          "pattern": "^[^\\x00\\r\\n]*$"
+        }
+      },
+      "if": {
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "const": false
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "value"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "value"
+          ]
+        }
+      }
+    }
+  }
+}

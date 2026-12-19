@@ -55,6 +55,10 @@ defmodule ApiaryProWeb.Router do
 
     live "/instance/accounts", ApiaryProWeb.InstanceLive.Accounts, :index
     live "/instance/accounts/:id/suspend", ApiaryProWeb.InstanceLive.Accounts, :suspend
+
+    live "/instance/accounts/:id/revoke-keys",
+         ApiaryProWeb.InstanceLive.Accounts,
+         :revoke_keys
   end
 
   organisation_routes do

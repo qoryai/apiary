@@ -1,0 +1,11 @@
+{
+  "variables": [
+    {
+      "name": "API_URL",
+      "scope": "instance",
+      "secret": false,
+      "locked": false,
+      "value": "https://api.example.com"
+    }
+  ]
+}

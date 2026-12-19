@@ -186,11 +186,20 @@ defmodule ApiaryWeb.Contract.EnrolmentController do
   # `run_answer_body/1`), and makes no access key. The same public key is answered the
   # same run id and run key again while the code's 15 minutes last, with the server's keys
   # as they are at that moment. A run code is redeemed only as the gateway the claim bound
-  # it to relays it (the moduledoc); the relay's headers are read for a run code alone.
+  # it to relays it (the moduledoc); the relay's headers are read for a run code alone. A
+  # member key's code (`qecm_`) is a person's, redeemed by `Apiary.AccessKeys.enrol_member/2`
+  # and answered as any other key's.
   defp redeem(%Enrolment{code_head: head} = request, origin, conn) do
-    if EnrolmentCode.run_code?(head),
-      do: RunCode.redeem(request, code_limit: code_limit(), relayed_by: relayed_by(conn)),
-      else: AccessKeys.enrol(request, origin: origin, code_limit: code_limit())
+    cond do
+      EnrolmentCode.run_code?(head) ->
+        RunCode.redeem(request, code_limit: code_limit(), relayed_by: relayed_by(conn))
+
+      EnrolmentCode.of_kind?(head, :member) ->
+        AccessKeys.enrol_member(request, origin: origin, code_limit: code_limit())
+
+      true ->
+        AccessKeys.enrol(request, origin: origin, code_limit: code_limit())
+    end
   end
 
   # The id of the node whose live access key signed the request as a relay, or nil.

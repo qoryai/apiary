@@ -589,10 +589,13 @@ defmodule Apiary.AccessKeys do
   # A diagnostics key reads the diagnostics of any run of the instance, by a signed request
   # (`GET /v1/runs/<run id>/diagnostics`, `ApiaryWeb.Contract.DiagnosticsController`), and
   # the list of the instance's runs (`GET /v1/runs`, `ApiaryWeb.Contract.RunListController`),
+  # and the list of the variables and the secrets' names of any place of the instance
+  # (`GET /v1/variables`, `ApiaryWeb.Contract.VariablesController`),
   # and nothing else: it is an access key of the instance's diagnostics node, of the kind
   # `diagnostics`, with no organisation and no workspace, which no other route's check
   # takes. `Apiary.Access` gives it the role `diagnostics_key`, with
   # `run.read_diagnostics` on a run and `run.list_instance` on the instance's runs, and
+  # `variable.list_instance` asked of `%Run{}` for the variables of any place, and
   # nothing else. Its scope is the instance
   # (`diagnostics_scope/1`). An instance admin reads them (`instance.read_observability`)
   # and makes a code for one (`diagnostics_key.create`, after a recent sign-in), on an
@@ -754,6 +757,500 @@ defmodule Apiary.AccessKeys do
       inserted_at: now,
       updated_at: now
     }
+  end
+
+  ## Member keys
+  #
+  # A member key acts as one person, by a signed request of `qory`. It is an access key of
+  # that person's member node, of the kind `member`, with no organisation and no workspace,
+  # whose `user_id` names the person. The person makes a code for one on their account
+  # page (`create_member_code/2`, after a recent sign-in, on an instance with the feature
+  # `secrets`). The computer that will use the key makes it and enrols it with the code
+  # (`enrol_member/2`), so the instance keeps its public half alone. The node is made with
+  # the first code. The person revokes their own keys, and an instance admin revokes
+  # anyone's (`revoke_member_key/2`, `revoke_account_member_keys/2`, `member_key.revoke`);
+  # deleting the account revokes them all (`revoke_member_keys/2`). A key is verified only
+  # while its person's account is in use, neither deleted nor suspended
+  # (`fetch_member_key_for_verification/1`). Each change is recorded in the trail of the
+  # instance's organisation (`Apiary.Adapters.instance_scope/1`), with the member node's
+  # public id, `mb_`, in its details. `Apiary.Access` gives the key no role.
+
+  # The member keys one person holds at once, not revoked.
+  @member_key_limit 20
+
+  @doc """
+  member_key_limit/0 is how many member keys a person holds at once, not revoked: an
+  enrolment past it is refused (`key_limit`).
+  """
+  @spec member_key_limit() :: pos_integer
+  def member_key_limit, do: @member_key_limit
+
+  @doc """
+  member_node/1 is the member node in use of the person of `scope`, or nil: none is made
+  until their first code.
+  """
+  @spec member_node(Scope.t()) :: Node.t() | nil
+  def member_node(%Scope{user: %Accounts.User{id: user_id}}),
+    do: Repo.one(member_node_query(user_id))
+
+  def member_node(%Scope{}), do: nil
+
+  @doc """
+  list_member_keys/1 is the member keys of the person of `scope`, not revoked, newest
+  first, whether or not the instance has the feature `secrets`: a key made while it was on
+  is still listed while it is off.
+  """
+  @spec list_member_keys(Scope.t()) :: [AccessKey.t()]
+  def list_member_keys(%Scope{user: %Accounts.User{id: user_id}}) do
+    Repo.all(
+      from k in AccessKey,
+        join: n in assoc(k, :node),
+        where: n.kind == :member and n.user_id == ^user_id and is_nil(n.deleted_at),
+        where: is_nil(n.organisation_id) and is_nil(n.workspace_id),
+        where: is_nil(k.organisation_id) and is_nil(k.workspace_id),
+        where: is_nil(k.revoked_at),
+        order_by: [desc: k.inserted_at, desc: k.id],
+        preload: [node: n]
+    )
+  end
+
+  def list_member_keys(%Scope{}), do: []
+
+  @doc """
+  create_member_code/2 makes an enrolment code for a member key of the person of `scope`,
+  who signed in recently, with a `label_hint` from `attrs`, the key's name, and no stored
+  secrets: their member node, made first when they have none, then the code, valid for
+  `code_ttl_minutes/0`, in one transaction that holds their account `FOR SHARE` and the
+  node's row `FOR UPDATE`. Records `access_key.create_code`.
+
+  Returns `{:ok, code_row, code}`, the code in clear, `qecm_` and 26 characters, this once:
+  it is never stored. Otherwise `{:error, changeset}`; `{:error, :not_found}` where the
+  instance does not have the feature `secrets`, or for an account not in use; or
+  `{:error, :sudo}` for a person who did not sign in recently
+  (`Apiary.Accounts.sudo_mode?/2`).
+  """
+  @spec create_member_code(Scope.t(), map) ::
+          {:ok, EnrolmentCode.t(), String.t()}
+          | {:error, Ecto.Changeset.t() | :not_found | :forbidden | :sudo}
+  def create_member_code(scope, attrs \\ %{})
+
+  def create_member_code(%Scope{user: %Accounts.User{id: user_id}} = scope, attrs) do
+    Repo.transact(fn ->
+      with :ok <- secrets_on(),
+           :ok <- signed_in_recently(scope, sudo: true),
+           {:ok, _user} <- lock_member(user_id),
+           {:ok, recorder} <- Adapters.instance_scope(scope),
+           {:ok, node} <- lock_member_node(user_id) do
+        # The name alone: a member key never has stored secrets.
+        attrs = Map.take(attrs, [:label_hint, "label_hint"])
+        insert_code(scope, recorder, node, attrs, %{node_id: node.public_id})
+      end
+    end)
+    |> case do
+      {:ok, {row, code}} -> {:ok, row, code}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def create_member_code(%Scope{}, _attrs), do: {:error, :not_found}
+
+  @doc """
+  revoke_member_key/2 revokes a member key, by its person or by an instance admin
+  (`member_key.revoke`), whether or not the instance has the feature `secrets`: its
+  requests are refused from then on, and its public key becomes a tombstone in the ledger. Records
+  `access_key.revoke`. Revoking a revoked key changes nothing. A key of another person,
+  for anyone but an instance admin, and a key of any other kind, are
+  `{:error, :not_found}`.
+  """
+  @spec revoke_member_key(Scope.t(), AccessKey.t()) ::
+          {:ok, AccessKey.t()} | {:error, Ecto.Changeset.t() | :not_found | :forbidden}
+  def revoke_member_key(%Scope{} = scope, %AccessKey{id: id}) do
+    Repo.transact(fn ->
+      with {:ok, recorder} <- Adapters.instance_scope(scope),
+           %AccessKey{node_id: node_id} <-
+             Repo.one(
+               from k in AccessKey,
+                 where: k.id == ^id and is_nil(k.organisation_id) and is_nil(k.workspace_id),
+                 select: struct(k, [:id, :node_id])
+             ) || {:error, :not_found},
+           %Node{} = node <-
+             Repo.one(
+               from n in Node,
+                 where: n.id == ^node_id and n.kind == :member,
+                 lock: "FOR UPDATE"
+             )
+             |> member_node_only(),
+           :ok <- may_revoke_member_key(scope, node),
+           %AccessKey{} = current <-
+             Repo.one(
+               from k in AccessKey,
+                 where: k.id == ^id and k.node_id == ^node.id,
+                 lock: "FOR UPDATE"
+             ) || {:error, :not_found} do
+        case AccessKey.status(current) do
+          :revoked -> {:ok, current}
+          :active -> retire(recorder, node, current, :"access_key.revoke", :revoked)
+        end
+      end
+    end)
+  end
+
+  @doc """
+  revoke_member_keys/2 revokes every member key of `user`, and cancels their outstanding
+  member codes, inside the caller's transaction, which holds the account's row locked:
+  the account's deletion (`Apiary.Accounts.delete_user/2`), a change of its password
+  (`Apiary.Accounts.update_user_password/3`), a password link's use
+  (`Apiary.Accounts.set_password_by_link/2`) and an instance admin's revocation
+  (`revoke_account_member_keys/2`). It asks no action: each caller does. Each key's public
+  key becomes a tombstone, and each key leaves an entry of `access_key.revoke`, recorded by
+  `recorder`, a scope in the instance's organisation. Returns the key ids revoked, or
+  `{:error, changeset}`.
+  """
+  @spec revoke_member_keys(Scope.t(), %Accounts.User{}) ::
+          {:ok, [String.t()]} | {:error, Ecto.Changeset.t()}
+  def revoke_member_keys(%Scope{} = recorder, %Accounts.User{id: user_id}) do
+    case Repo.one(from n in member_node_query(user_id), lock: "FOR UPDATE") do
+      nil ->
+        {:ok, []}
+
+      %Node{} = node ->
+        keys =
+          Repo.all(
+            from k in AccessKey,
+              where: k.node_id == ^node.id and is_nil(k.revoked_at),
+              order_by: [asc: k.id],
+              lock: "FOR UPDATE"
+          )
+
+        with {:ok, key_ids} <- revoke_each(recorder, node, keys, :revoked),
+             :ok <- cancel_codes(recorder, node, :instance) do
+          {:ok, key_ids}
+        end
+    end
+  end
+
+  @doc """
+  revoke_account_member_keys/2 revokes every member key of the account `user_id`, and
+  cancels its outstanding member codes (`revoke_member_keys/2`), by an instance admin
+  (`member_key.revoke`), whether or not the instance has the feature `secrets`. For
+  Instance settings › Accounts. The action is asked first; then the account's row is
+  locked `FOR SHARE`, so its deletion and a change of its password wait, or came first.
+  Returns the key ids revoked; `{:error, :not_found}` for an account that does not exist
+  or is deleted; or the refusal of `member_key.revoke`.
+  """
+  @spec revoke_account_member_keys(Scope.t(), Ecto.UUID.t()) ::
+          {:ok, [String.t()]} | {:error, Ecto.Changeset.t() | Access.reason()}
+  def revoke_account_member_keys(%Scope{} = scope, user_id) do
+    Repo.transact(fn ->
+      with :ok <- ask_instance(scope, :"member_key.revoke"),
+           {:ok, recorder} <- Adapters.instance_scope(scope),
+           {:ok, user} <- lock_account(user_id) do
+        revoke_member_keys(recorder, user)
+      end
+    end)
+  end
+
+  @doc """
+  member_key_holders/1 is the ids of the accounts that hold a member key not revoked, to
+  an instance admin (`member_key.revoke`), whether or not the instance has the feature
+  `secrets`; none to anyone else. For Instance settings › Accounts, which offers to
+  revoke them.
+  """
+  @spec member_key_holders(Scope.t()) :: MapSet.t(Ecto.UUID.t())
+  def member_key_holders(%Scope{} = scope) do
+    case ask_instance(scope, :"member_key.revoke") do
+      :ok ->
+        Repo.all(
+          from k in AccessKey,
+            join: n in assoc(k, :node),
+            where: n.kind == :member and is_nil(n.deleted_at),
+            where: is_nil(n.organisation_id) and is_nil(n.workspace_id),
+            where: is_nil(k.organisation_id) and is_nil(k.workspace_id),
+            where: is_nil(k.revoked_at),
+            distinct: true,
+            select: n.user_id
+        )
+        |> MapSet.new()
+
+      {:error, _reason} ->
+        MapSet.new()
+    end
+  end
+
+  @doc """
+  enrol_member/2 redeems a member key's code (`qecm_`) for the key a computer enrols with
+  it, as `enrol/2` redeems any other code, in the same order and with the same answers,
+  but for who approves it: the code's maker must still be the member node's person, their
+  account in use, neither deleted nor suspended, on an instance with the feature `secrets`.
+  Their account is read again `FOR SHARE`, then the node's row is locked `FOR UPDATE`,
+  then the code's. A code of any other kind is refused, `:unauthorized`. The key is made
+  without stored secrets, whatever the code says, and a person holds at most
+  `member_key_limit/0` keys. `opts` are `enrol/2`'s.
+  """
+  @spec enrol_member(Enrolment.t(), keyword) ::
+          {:ok, AccessKey.t()}
+          | {:error,
+             :unauthorized
+             | :key_unproven
+             | {:rate_limited, pos_integer}
+             | :key_invalid
+             | :key_limit}
+  def enrol_member(%Enrolment{} = request, opts \\ []) do
+    now = Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
+    fingerprint = Keyword.get_lazy(opts, :fingerprint, &Apiary.SigningKey.fingerprint/0)
+    code_limit = Keyword.merge(@code_limit, Keyword.get(opts, :code_limit, []))
+
+    with true <- Enrolment.fresh?(request, now) || {:error, :unauthorized},
+         true <- Enrolment.issued_under?(request, fingerprint) || {:error, :unauthorized},
+         true <- EnrolmentCode.of_kind?(request.code_head, :member) || {:error, :unauthorized},
+         %EnrolmentCode{} = found <- find_code(request.code_head) || {:error, :unauthorized},
+         {:ok, {made, key}} <-
+           Repo.transact(fn ->
+             redeem_member(found, request, now, Keyword.get(opts, :origin), code_limit)
+           end) do
+      # Announced once the transaction has committed, and only for a key made now.
+      if made == :new, do: broadcast_enrolled(key)
+      {:ok, key}
+    end
+  end
+
+  @doc """
+  fetch_member_key_for_verification/1 is the member key behind a key id, for request
+  verification, with its node and its person, `created_by`: `{:ok, key}` only while the
+  key is not revoked, its node is a member node in use, with no organisation and no
+  workspace, its person's account is in use, neither deleted nor suspended
+  (`c:Apiary.Edition.active_accounts/2`), and the key's row and its enrolment code's
+  match their integrity codes. The person is the code's maker, which the code's integrity
+  code covers, and must be the node's person. `:error` for any other key id, and
+  `{:error, :integrity}` for a key row that does not match, with a line in the log.
+  """
+  @spec fetch_member_key_for_verification(term) ::
+          {:ok, AccessKey.t()} | :error | {:error, :integrity}
+  def fetch_member_key_for_verification(key_id) when is_binary(key_id) do
+    query =
+      from(k in AccessKey,
+        join: n in assoc(k, :node),
+        join: c in EnrolmentCode,
+        on: c.id == k.enrolment_code_id and c.node_id == k.node_id,
+        join: u in Accounts.User,
+        as: :account,
+        on: u.id == c.created_by_id,
+        where: k.key_id == ^key_id and is_nil(k.revoked_at),
+        where: is_nil(k.organisation_id) and is_nil(k.workspace_id),
+        where: n.kind == :member and is_nil(n.deleted_at),
+        where: is_nil(n.organisation_id) and is_nil(n.workspace_id),
+        where: n.user_id == c.created_by_id and k.created_by_id == c.created_by_id,
+        where: is_nil(u.deleted_at),
+        select: {k, n, c, u}
+      )
+      |> Apiary.Edition.active_accounts(:account)
+
+    with {key, node, code, user} <- Repo.one(query) || :error,
+         :ok <- intact(key),
+         :ok <- intact_code(code),
+         true <- code.used_by_key_id == key.key_id || :error do
+      {:ok, %{key | node: node, created_by: user, organisation: nil, workspace: nil}}
+    else
+      {:error, :integrity} -> {:error, :integrity}
+      _refused -> :error
+    end
+  end
+
+  def fetch_member_key_for_verification(_key_id), do: :error
+
+  defp secrets_on, do: if(Apiary.Features.on?(:secrets), do: :ok, else: {:error, :not_found})
+
+  defp member_node_query(user_id) do
+    from n in Node,
+      where: n.kind == :member and n.user_id == ^user_id and is_nil(n.deleted_at),
+      where: is_nil(n.organisation_id) and is_nil(n.workspace_id)
+  end
+
+  defp member_node_only(%Node{kind: :member, deleted_at: nil, organisation_id: nil} = node),
+    do: node
+
+  defp member_node_only(_node), do: {:error, :not_found}
+
+  # The person's account, `FOR SHARE`, then whether it is in use: its deletion and its
+  # suspension, which take it `FOR NO KEY UPDATE`, wait for the change, or come first and
+  # refuse it. The edition's check is a statement after the lock, so it sees a suspension
+  # written while this one waited (`c:Apiary.Edition.active_accounts/2`).
+  defp lock_member(user_id) do
+    in_use =
+      from(u in Accounts.User, as: :account, where: u.id == ^user_id)
+      |> Apiary.Edition.active_accounts(:account)
+
+    with %Accounts.User{} = user <-
+           Repo.one(
+             from u in Accounts.User,
+               where: u.id == ^user_id and is_nil(u.deleted_at),
+               lock: "FOR SHARE"
+           ),
+         true <- Repo.exists?(in_use) do
+      {:ok, user}
+    else
+      _out_of_use -> {:error, :not_found}
+    end
+  end
+
+  # The account, not deleted, `FOR SHARE`, in use or not: a suspended account's keys are
+  # revoked too.
+  defp lock_account(user_id) do
+    with {:ok, id} <- Ecto.UUID.cast(user_id),
+         %Accounts.User{} = user <-
+           Repo.one(
+             from u in Accounts.User,
+               where: u.id == ^id and is_nil(u.deleted_at),
+               lock: "FOR SHARE"
+           ) do
+      {:ok, user}
+    else
+      _none -> {:error, :not_found}
+    end
+  end
+
+  # The person's member node, locked: made when they have none in use. Two first codes at
+  # once make one node: the second insert does nothing, by `nodes_member_index`, and both
+  # read the one row.
+  defp lock_member_node(user_id) do
+    row =
+      user_id
+      |> Node.member_changeset()
+      |> Ecto.Changeset.apply_changes()
+      |> node_row()
+      |> Map.put(:user_id, user_id)
+
+    {_count, _rows} =
+      Repo.insert_all(Node, [row],
+        on_conflict: :nothing,
+        conflict_target:
+          {:unsafe_fragment, "(user_id) WHERE kind = 'member' AND deleted_at IS NULL"}
+      )
+
+    case Repo.one(from n in member_node_query(user_id), lock: "FOR UPDATE") do
+      %Node{} = node -> {:ok, node}
+      nil -> {:error, :not_found}
+    end
+  end
+
+  # The person revokes their own keys; anyone else only as an instance admin. Any refusal
+  # is not found, so it tells nothing of another person's keys.
+  defp may_revoke_member_key(%Scope{user: %Accounts.User{id: id}}, %Node{user_id: id}), do: :ok
+
+  defp may_revoke_member_key(scope, _node) do
+    case ask_instance(scope, :"member_key.revoke") do
+      :ok -> :ok
+      {:error, _reason} -> {:error, :not_found}
+    end
+  end
+
+  # `redeem/5` for a member key's code: the maker's account, then the node, then the code.
+  defp redeem_member(
+         %EnrolmentCode{organisation_id: nil, workspace_id: nil, created_by_id: maker_id} =
+           found,
+         request,
+         now,
+         origin,
+         code_limit
+       )
+       when is_binary(maker_id) do
+    with :ok <- secrets_on() |> or_unauthorized(),
+         {:ok, _user} <- lock_member(maker_id) |> or_unauthorized(),
+         {:ok, node} <- lock_enrolling_member_node(found),
+         :ok <- code_of_kind(request, node),
+         {:ok, code} <- lock_code(found),
+         true <- code.created_by_id == found.created_by_id || {:error, :unauthorized},
+         true <- code.created_by_id == node.user_id || {:error, :unauthorized},
+         {:ok, state} <- code_state(code, node, request, now),
+         {:ok, public_key} <- proven(request),
+         :ok <- within_code_limit(code, code_limit) do
+      case state do
+        :outstanding ->
+          with {:ok, key} <- enrol_new_member(code, node, request, public_key, now, origin),
+               do: {:ok, {:new, key}}
+
+        {:used, key} ->
+          {:ok, {:repeat, key}}
+      end
+    end
+  end
+
+  defp redeem_member(_found, _request, _now, _origin, _code_limit), do: {:error, :unauthorized}
+
+  defp or_unauthorized({:error, _reason}), do: {:error, :unauthorized}
+  defp or_unauthorized(result), do: result
+
+  defp lock_enrolling_member_node(%EnrolmentCode{node_id: node_id, created_by_id: maker_id}) do
+    query =
+      from n in Node,
+        where: n.id == ^node_id and n.kind == :member and is_nil(n.deleted_at),
+        where: is_nil(n.organisation_id) and is_nil(n.workspace_id),
+        where: n.user_id == ^maker_id,
+        lock: "FOR UPDATE"
+
+    case Repo.one(query) do
+      %Node{} = node -> {:ok, Repo.preload(node, :workspace)}
+      nil -> {:error, :unauthorized}
+    end
+  end
+
+  # `enrol_new/6` for a member key: never with stored secrets, and held to
+  # `member_key_limit/0`.
+  defp enrol_new_member(code, node, request, public_key, now, origin) do
+    key_id = AccessKey.generate_key_id()
+
+    with :ok <- enrolment_in_ledger(key_id, public_key, now),
+         :ok <- if(held(node) >= @member_key_limit, do: {:error, :key_limit}, else: :ok) do
+      changeset =
+        %AccessKey{
+          id: Ecto.UUID.generate(),
+          organisation_id: nil,
+          workspace_id: nil,
+          node_id: node.id,
+          key_id: key_id,
+          public_key: public_key,
+          arrived_by: :code,
+          enrolment_code_id: code.id,
+          received_at: now,
+          created_by_id: code.created_by_id
+        }
+        |> AccessKey.insert_changeset(%{
+          allow_secrets: false,
+          label: enrolled_label(node, code.label_hint || request.name)
+        })
+        |> AccessKey.put_integrity()
+
+      with {:ok, added} <- Repo.insert(changeset),
+           {:ok, _used} <-
+             code
+             |> Ecto.Changeset.change(
+               used_at: now,
+               used_by_key_id: added.key_id,
+               public_key: public_key
+             )
+             |> EnrolmentCode.put_integrity()
+             |> Repo.update(),
+           added = %{added | node: node, workspace: nil},
+           {:ok, _entry} <-
+             Audit.record(
+               Repo,
+               Scope.put_origin(Scope.for_access_key(added), origin),
+               :"access_key.add",
+               added,
+               %{
+                 after: %{
+                   label: added.label,
+                   key_id: added.key_id,
+                   fingerprint: AccessKey.fingerprint(added),
+                   allow_secrets: added.allow_secrets,
+                   arrived_by: added.arrived_by
+                 },
+                 details: %{node_id: node.public_id, code_id: code.id}
+               }
+             ) do
+        {:ok, added}
+      end
+    end
   end
 
   ## The codes of an adapter installed with Qory Apiary

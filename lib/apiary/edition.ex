@@ -34,7 +34,9 @@ defmodule Apiary.Edition do
   - **Stored secrets** (`Apiary.Secrets`): `organisation_secrets/2`, whether an
     organisation's stored secrets may be read, changed, linked or sealed;
     `lock_organisation_variables/1` and `organisation_variable_names/1`, the
-    organisation's variables a write of its secrets takes turns with and checks.
+    organisation's variables a write of its secrets takes turns with and checks;
+    `organisation_variables/2`, the organisation's variables listed for a diagnostics
+    key, and set or removed by a member.
   - **Access** (`Apiary.Access`): `actions/0`, `roles/0`, `check/3`, `reach/1`, `role/1`,
     `reload/2`, `places_to_lock/1`, `lock_rows/1`, `every_workspace_levels/0`,
     `reaches_workspace?/3`, `reached_workspaces/2`, `reaches_all_workspaces?/1`.
@@ -328,6 +330,26 @@ defmodule Apiary.Edition do
   holds `lock_organisation_variables/1`. None in the core.
   """
   @callback organisation_variable_names(organisation_id :: Ecto.UUID.t()) :: [String.t()]
+
+  @doc """
+  The organisation's variables, the level above its workspaces' (`Apiary.Policy.Above`):
+  `:list`, asked with the organisation and no person, is its variables as the core
+  resolves them above a workspace, each an `Apiary.Variables.Variable` with its name,
+  value and lock, by name without case, for a diagnostics key (`Apiary.VariablesApi`),
+  whose caller has asked `Apiary.Access`. `{:set, name, value}` and `{:unset, name}`,
+  asked with a person's scope in the organisation, set the value of `name`, compared
+  without case, keeping its lock, or a new variable of it, and remove it:
+  `{:ok, variable}`, or `{:error, refusal}`, a changeset or a reason of `Apiary.Access`,
+  `:not_found` for a name the organisation does not set. The core keeps no variable at
+  an organisation: none for `:list`, and `{:error, :not_found}` otherwise.
+  """
+  @callback organisation_variables(
+              %Organisation{} | Scope.t(),
+              :list | {:set, String.t(), String.t()} | {:unset, String.t()}
+            ) ::
+              [Apiary.Variables.Variable.t()]
+              | {:ok, struct}
+              | {:error, Apiary.Access.reason() | Ecto.Changeset.t()}
 
   @doc """
   The most days the audit trail keeps an entry, by `AUDIT_RETENTION_DAYS` or Instance
@@ -725,6 +747,7 @@ defmodule Apiary.Edition do
     organisation_secrets: 2,
     lock_organisation_variables: 1,
     organisation_variable_names: 1,
+    organisation_variables: 2,
     audit_retention_max_days: 0,
     attribution?: 0,
     actions: 0,

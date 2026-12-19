@@ -45,7 +45,7 @@ defmodule Apiary.Nodes.Node do
   @typedoc """
   A node's kind: one permanent machine, a pool of short-lived instances, or a gateway.
   """
-  @type kind :: :node | :pool | :gateway | feature_kind() | :diagnostics
+  @type kind :: :node | :pool | :gateway | feature_kind() | :diagnostics | :member
 
   # The kind a feature the documentation does not differ by adds (`docs: false`): an
   # adapter. A private type, so the served docs show its name alone.
@@ -62,8 +62,10 @@ defmodule Apiary.Nodes.Node do
   # The kinds the schema reads and writes: those of `all_kinds/0`, an adapter, which is
   # the instance's and is made through `Apiary.Adapters` alone (`adapter_changeset/2`), and
   # the instance's diagnostics node, which holds the diagnostics keys and is made through
-  # `Apiary.AccessKeys` alone (`diagnostics_changeset/0`).
-  @schema_kinds @all_kinds ++ [:adapter, :diagnostics]
+  # `Apiary.AccessKeys` alone (`diagnostics_changeset/0`), and a person's member node, which
+  # holds that person's member keys and is made through `Apiary.AccessKeys` alone
+  # (`member_changeset/1`).
+  @schema_kinds @all_kinds ++ [:adapter, :diagnostics, :member]
   @choices [:direct, :default, :named]
   @max_limit 10_000
   @max_url 2048
@@ -77,7 +79,14 @@ defmodule Apiary.Nodes.Node do
   # An adapter's intervals, in seconds: a minute to a day (`nodes_sync_check`).
   @min_interval 60
   @max_interval 86_400
-  @prefixes %{node: "nd", pool: "np", gateway: "ng", adapter: "na", diagnostics: "dg"}
+  @prefixes %{
+    node: "nd",
+    pool: "np",
+    gateway: "ng",
+    adapter: "na",
+    diagnostics: "dg",
+    member: "mb"
+  }
 
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
@@ -235,6 +244,8 @@ defmodule Apiary.Nodes.Node do
     belongs_to :created_by, Apiary.Accounts.User
     belongs_to :deleted_by, Apiary.Accounts.User
     belongs_to :gateway, __MODULE__
+    # A member node's alone: the person whose member keys it holds (`member_changeset/1`).
+    belongs_to :user, Apiary.Accounts.User
 
     timestamps(type: :utc_datetime_usec)
   end
@@ -328,6 +339,22 @@ defmodule Apiary.Nodes.Node do
     |> check_constraint(:kind, name: :nodes_kind_check)
     |> check_constraint(:workspace_id, name: :nodes_place_check)
     |> unique_constraint(:kind, name: :nodes_diagnostics_index)
+    |> put_public_id()
+  end
+
+  @doc false
+  # The changeset that makes a person's member node, which holds their member keys
+  # (`Apiary.AccessKeys`): of the kind `member`, named `member`, with the person's id, no
+  # organisation, no workspace, no instance limit and no gateway, its public id `mb_`. The
+  # database holds each person to one in use (`nodes_member_index`).
+  @spec member_changeset(Ecto.UUID.t()) :: Ecto.Changeset.t()
+  def member_changeset(user_id) when is_binary(user_id) do
+    %__MODULE__{kind: :member, name: "member", user_id: user_id, gateway_choice: :direct}
+    |> change()
+    |> check_constraint(:kind, name: :nodes_kind_check)
+    |> check_constraint(:workspace_id, name: :nodes_place_check)
+    |> check_constraint(:user_id, name: :nodes_user_check)
+    |> unique_constraint(:user_id, name: :nodes_member_index)
     |> put_public_id()
   end
 
@@ -769,7 +796,7 @@ defmodule Apiary.Nodes.Node do
   # gateway is gone is still renamed.
   defp put_choice(changeset, attrs) do
     case get_field(changeset, :kind) do
-      kind when kind in [:gateway, :adapter, :diagnostics] ->
+      kind when kind in [:gateway, :adapter, :diagnostics, :member] ->
         changeset
         |> put_change(:gateway_choice, :direct)
         |> put_change(:gateway_id, nil)

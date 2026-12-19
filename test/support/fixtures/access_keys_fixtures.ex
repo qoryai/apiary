@@ -152,4 +152,47 @@ defmodule Apiary.AccessKeysFixtures do
 
     %{access_key: key, pair: pair, code: code_row}
   end
+
+  @doc """
+  member_enrolment/3 is the enrolment request `qory apiary enrol` sends with `code`, the
+  code as the person got it, for a fresh key pair named `name`, read as the endpoint reads
+  it (`Apiary.Contract.Enrolment.decode/1`): the request and the pair.
+  """
+  def member_enrolment(code, name \\ "laptop") do
+    pair = ed25519_key_pair()
+    code = Apiary.Contract.Enrolment.issued_code(code, Apiary.SigningKey.fingerprint())
+    timestamp = System.os_time(:second)
+    message = Apiary.Contract.SignedMessage.enrolment(code, pair.encoded, name, timestamp)
+
+    proof =
+      :crypto.sign(:eddsa, :none, message, [pair.secret, :ed25519])
+      |> Apiary.Contract.Ed25519.encode()
+
+    {:ok, request} =
+      Jason.encode!(%{
+        version: 1,
+        code: code,
+        name: name,
+        public_key: pair.encoded,
+        timestamp: timestamp,
+        proof: proof
+      })
+      |> Apiary.Contract.Enrolment.decode()
+
+    {request, pair}
+  end
+
+  @doc """
+  member_key_fixture/2 is a member key of the scope's person, made as their account page
+  makes it (`Apiary.AccessKeys.create_member_code/2`, signed in just now) and enrolled
+  with the code (`Apiary.AccessKeys.enrol_member/2`): `%{access_key: key, secret: seed}`,
+  the key as enrolled, with its node, and the raw 32-byte seed that signs as it.
+  """
+  def member_key_fixture(scope, attrs \\ %{}) do
+    scope = put_in(scope.user.authenticated_at, DateTime.utc_now())
+    {:ok, _row, code} = AccessKeys.create_member_code(scope, attrs)
+    {request, pair} = member_enrolment(code)
+    {:ok, key} = AccessKeys.enrol_member(request)
+    %{access_key: key, secret: pair.secret}
+  end
 end

@@ -5,11 +5,12 @@ defmodule ApiaryWeb.Contract.RawBody do
   before anything parses it.
 
   The signature of a signed POST is over the raw bytes, and it is checked before the body
-  is parsed; an enrolment is read strictly, a member twice refused, which a parser that
-  keeps the last of them cannot tell. So for `POST /v1/events`, `POST /v1/runs`,
-  `POST /v1/runs/<run_id>/attach`, `POST /v1/runs/<run_id>/outcome`,
-  `POST /v1/runs/<run_id>/model-keys` and `POST /.well-known/qory-enrolment`, whatever the
-  content type, this plug reads the body
+  is parsed; an enrolment, and a person's set of a variable, are read strictly, a member
+  twice refused, which a parser that keeps the last of them cannot tell. So for
+  `POST /v1/events`, `POST /v1/runs`, `POST /v1/runs/<run_id>/attach`,
+  `POST /v1/runs/<run_id>/outcome`, `POST /v1/runs/<run_id>/model-keys`,
+  `POST /.well-known/qory-enrolment`, and a member key's `POST /v1/variables/<name>` and
+  `POST /v1/variables/<name>/unset`, whatever the content type, this plug reads the body
   itself, keeps it in `conn.assigns[:raw_body]` and leaves the body parameters empty; the
   endpoint skips `Plug.Parsers` for such a request. Signed paths of other contracts, which
   this documentation does not name, are read the same way where the instance serves them,
@@ -21,7 +22,11 @@ defmodule ApiaryWeb.Contract.RawBody do
   `max_bytes(:enrolment)` of an enrolment, 8 KiB, the last three many times the longest
   the schema allows: what an unauthenticated sender can make the
   server hold is small. Of a report of a run's model keys, `max_bytes(:model_keys)`, 32 KiB,
-  the contract's limit, are read. A longer body is answered `413` here, before the signature or the
+  the contract's limit, are read. Of a set or an unset of a variable, at most
+  `max_bytes(:member)`, 1 MiB, the limit of the integration contract, which the diagnostics
+  contract's refusal follows, read in two steps as a run's push is, below, for the key id
+  of an active member key. Neither is read where the feature `secrets` is off, unless
+  the request carries a signature. A longer body is answered `413` here, before the signature or the
   code is looked at, as the contract's reference receiver does.
 
   A run's push and verdict, `POST /v1/runs/<run_id>/artifacts` and
@@ -78,6 +83,12 @@ defmodule ApiaryWeb.Contract.RawBody do
   # `POST /v1/dispatches/<dispatch_id>/dispatched`, `/release`, `/machine-log` and
   # `/machine-end`. Read the same way where `served?/1` holds, as below.
   @pool_max_bytes 1024 * 1024
+  # A member key's set and unset of a variable or a secret, `POST /v1/variables/<name>` and
+  # `POST /v1/variables/<name>/unset`, of the `secrets` feature: at most 1 MiB, the
+  # integration contract's limit, which the diagnostics contract's refusal follows, read
+  # where the feature is on or where the request has a signature. Past the first 64 KiB,
+  # only for the key id of an active member key.
+  @member_max_bytes 1024 * 1024
   # The form of an access key id, as `ApiaryWeb.Contract.SignedRequest` checks it
   # (`valid_key_id?/1`). The lookup runs only for an id of this form: an id with an invalid
   # UTF-8 byte or a NUL fails in the database query.
@@ -114,9 +125,10 @@ defmodule ApiaryWeb.Contract.RawBody do
   The largest body that is accepted, in bytes: of a delivery (`max_bytes/0`), of a
   registration (`max_bytes(:registration)`), of an attach (`max_bytes(:attach)`), of an
   outcome (`max_bytes(:outcome)`), of a report of a run's model keys
-  (`max_bytes(:model_keys)`), of an enrolment (`max_bytes(:enrolment)`), or of a
-  run's push or verdict (`max_bytes(:run_api)`), of which at most
-  `max_bytes(:unauthenticated)` are read before the key id is looked up.
+  (`max_bytes(:model_keys)`), of an enrolment (`max_bytes(:enrolment)`), of a set or an
+  unset of a variable (`max_bytes(:member)`), or of a run's push or verdict
+  (`max_bytes(:run_api)`); of the last two, at most `max_bytes(:unauthenticated)` are read
+  before the key id is looked up.
   """
   def max_bytes, do: @max_bytes
   def max_bytes(:events), do: @max_bytes
@@ -128,6 +140,7 @@ defmodule ApiaryWeb.Contract.RawBody do
   def max_bytes(:adapter), do: @adapter_max_bytes
   def max_bytes(:pool), do: @pool_max_bytes
   def max_bytes(:secrets), do: @secrets_max_bytes
+  def max_bytes(:member), do: @member_max_bytes
   def max_bytes(:run_api), do: @run_api_max_bytes
   def max_bytes(:unauthenticated), do: @unauthenticated_max_bytes
 
@@ -144,8 +157,15 @@ defmodule ApiaryWeb.Contract.RawBody do
       endpoint when endpoint in [:secrets, :model_keys] ->
         if secrets_served?(conn), do: keep(conn, max_bytes(endpoint)), else: conn
 
+      :member ->
+        if member_served?(conn),
+          do: keep_of_a_key(conn, @member_max_bytes, &member_key?/1),
+          else: conn
+
       :run_api ->
-        if run_api_served?(conn), do: keep_of_a_gateway(conn), else: conn
+        if run_api_served?(conn),
+          do: keep_of_a_key(conn, @run_api_max_bytes, &gateway_key?/1),
+          else: conn
 
       endpoint ->
         keep(conn, max_bytes(endpoint))
@@ -171,6 +191,7 @@ defmodule ApiaryWeb.Contract.RawBody do
     case Enum.map(path_info, &decode/1) do
       @pool_claim_path -> :pool
       path when path in @adapter_three_paths -> :adapter
+      ["v1", "variables", _name] -> :member
       _other -> nil
     end
   end
@@ -184,6 +205,7 @@ defmodule ApiaryWeb.Contract.RawBody do
 
   defp kept(_path_info), do: nil
 
+  defp of_a_run(["v1", "variables", _name, "unset"]), do: :member
   defp of_a_run(["v1", "runs", _run_id, "attach"]), do: :attach
   defp of_a_run(["v1", "runs", _run_id, "outcome"]), do: :outcome
   defp of_a_run(["v1", "runs", _run_id, "model-keys"]), do: :model_keys
@@ -201,6 +223,10 @@ defmodule ApiaryWeb.Contract.RawBody do
   defp secrets_served?(conn) do
     (Apiary.Features.on?(@gate_feature) and Apiary.Features.on?(:secrets)) or
       get_req_header(conn, "x-qory-signature-ed25519") != []
+  end
+
+  defp member_served?(conn) do
+    Apiary.Features.on?(:secrets) or get_req_header(conn, "x-qory-signature-ed25519") != []
   end
 
   defp run_api_served?(conn) do
@@ -222,12 +248,11 @@ defmodule ApiaryWeb.Contract.RawBody do
     end
   end
 
-  # A run's push or verdict: refused by its `Content-Length` before a byte is read; then
-  # the first 64 KiB; then, for the key id of an active gateway key alone, the rest up
-  # to 32 MiB.
-  defp keep_of_a_gateway(conn) do
+  # A run's push or verdict, and a set or an unset of a variable: refused by its
+  # `Content-Length` before a byte is read when that is over `max`; then the first 64 KiB;
+  # then, for a key id that `key?` takes alone, the rest up to `max`.
+  defp keep_of_a_key(conn, max, key?) do
     first = @unauthenticated_max_bytes
-    max = @run_api_max_bytes
 
     if declared_length(conn) > max do
       too_large(conn)
@@ -237,7 +262,7 @@ defmodule ApiaryWeb.Contract.RawBody do
           kept_body(conn, body)
 
         {:over, acc, size, conn} ->
-          if gateway_key?(conn) do
+          if key?.(conn) do
             case read(conn, acc, size, max) do
               {:ok, body, conn} -> kept_body(conn, body)
               {:over, _acc, _size, conn} -> too_large(conn)
@@ -266,13 +291,33 @@ defmodule ApiaryWeb.Contract.RawBody do
   # Whether the request's key id is an active access key of a gateway. An id that is not of
   # the form of a key id is not one.
   defp gateway_key?(conn) do
-    with [key_id] <- get_req_header(conn, "x-qory-access-key-id"),
-         true <- String.valid?(key_id) and Regex.match?(@key_id_format, key_id),
+    with {:ok, key_id} <- key_id(conn),
          {:ok, %Apiary.AccessKeys.AccessKey{node: %Apiary.Nodes.Node{kind: :gateway}}} <-
            Apiary.AccessKeys.fetch_for_verification(key_id) do
       true
     else
       _other -> false
+    end
+  end
+
+  # Whether the request's key id is an active member key, as its verification finds it.
+  defp member_key?(conn) do
+    with {:ok, key_id} <- key_id(conn),
+         {:ok, %Apiary.AccessKeys.AccessKey{}} <-
+           Apiary.AccessKeys.fetch_member_key_for_verification(key_id) do
+      true
+    else
+      _other -> false
+    end
+  end
+
+  # The request's key id, when it has the form of one: no other is looked up.
+  defp key_id(conn) do
+    with [key_id] <- get_req_header(conn, "x-qory-access-key-id"),
+         true <- String.valid?(key_id) and Regex.match?(@key_id_format, key_id) do
+      {:ok, key_id}
+    else
+      _other -> :error
     end
   end
 

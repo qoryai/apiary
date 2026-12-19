@@ -10,7 +10,10 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
   disconnects its open pages; **Activate**, at once, lets it log in again
   (`ApiaryPro.Suspensions.suspend_account/2`, `activate_account/2`). Neither is offered
   for the reader's account. Before a suspension the confirmation names the
-  organisations it would leave without an owner who can act.
+  organisations it would leave without an owner who can act. **Revoke keys for qory**,
+  confirmed on the row, for another account that holds member keys not revoked, revokes
+  them all (`Apiary.AccessKeys.revoke_account_member_keys/2`, `member_key.revoke`),
+  whether or not the instance has the feature `secrets`.
 
   **Password links.** While no mail is set (`Apiary.Mail.configured?/0`), the menu of each
   other account that is not suspended has Make a password link
@@ -32,7 +35,7 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
   use ApiaryProWeb, :live_view
   on_mount {ApiaryWeb.Access, :instance}
 
-  alias Apiary.{Access, Accounts}
+  alias Apiary.{Access, AccessKeys, Accounts}
   alias ApiaryPro.Suspensions
   alias ApiaryProWeb.InstanceLive.Paths
   alias ApiaryWeb.SettingsComponents
@@ -149,7 +152,7 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
               rows={shown(accounts, @list)}
               row_id={&"account-#{&1.user.id}"}
               row_class={&(&1.suspended_at && "row-off")}
-              confirming={@live_action == :suspend && confirming(@accounts, @account_id, @scope)}
+              confirming={confirming(@live_action, @accounts, @account_id, @scope)}
             >
               <:col :let={a} label={gettext("Account")} kind="title">
                 <span class="q-nm q-fold-nm">
@@ -177,6 +180,25 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
               </:col>
               <:confirm :let={a}>
                 <.inline_confirm
+                  :if={@live_action == :revoke_keys}
+                  id="revoke-keys"
+                  question={gettext("Revoke %{email}'s keys for qory?", email: a.user.email)}
+                  cancel={list_path(@list, [])}
+                >
+                  {gettext("qory on their computers stops changing variables.")}
+                  <:action>
+                    <.button
+                      id="revoke-keys-confirm"
+                      variant="danger"
+                      size="xs"
+                      phx-click="revoke_member_keys"
+                    >
+                      {gettext("Revoke keys")}
+                    </.button>
+                  </:action>
+                </.inline_confirm>
+                <.inline_confirm
+                  :if={@live_action == :suspend}
                   id="suspend-account"
                   question={gettext("Suspend %{email}?", email: a.user.email)}
                   cancel={list_path(@list, [])}
@@ -223,6 +245,14 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
                     {gettext("Make a password link")}
                   </.menu_item>
                   <.menu_item
+                    :if={a.member_keys? and a.user.id != @scope.user.id}
+                    id={"account-#{a.user.id}-revoke-keys-button"}
+                    patch={Paths.account(a.user.id, :revoke_keys)}
+                    aria-label={gettext("Revoke keys for qory for %{email}", email: a.user.email)}
+                  >
+                    {gettext("Revoke keys for qory…")}
+                  </.menu_item>
+                  <.menu_item
                     :if={
                       is_nil(a.suspended_at) and
                         Access.can?(@scope, :"instance.suspend_account", a.user)
@@ -261,9 +291,11 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
         number: Format.number(account.memberships)
       )
 
-  # The account whose row asks to confirm its suspension.
-  defp confirming(accounts, id, scope) do
-    case target(accounts, id, scope) do
+  # The account whose row asks to confirm an act on it.
+  defp confirming(:index, _accounts, _id, _scope), do: nil
+
+  defp confirming(act, accounts, id, scope) do
+    case target(act, accounts, id, scope) do
       [account] -> "account-#{account.user.id}"
       _none -> nil
     end
@@ -308,12 +340,19 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
     assign(socket, account_id: id, sole_owned: Suspensions.left_without_owner(id))
   end
 
+  defp apply_action(socket, :revoke_keys, %{"id" => id}),
+    do: assign(socket, account_id: id, sole_owned: [])
+
   @impl true
   def handle_event("search", %{"q" => q}, socket) do
     {:noreply, push_patch(socket, to: list_path(socket.assigns.list, q: q), replace: true)}
   end
 
-  def handle_event("suspend_account", _params, %{assigns: %{account_id: id}} = socket)
+  def handle_event(
+        "suspend_account",
+        _params,
+        %{assigns: %{live_action: :suspend, account_id: id}} = socket
+      )
       when is_binary(id) do
     case Suspensions.suspend_account(socket.assigns.scope, id) do
       {:ok, %{user: user, tokens: tokens}} ->
@@ -337,6 +376,20 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
 
       {:error, _reason} ->
         {:noreply, refused(socket)}
+    end
+  end
+
+  # Every member key of the account, and its codes: back to the list, where its row no
+  # longer offers it.
+  def handle_event(
+        "revoke_member_keys",
+        _params,
+        %{assigns: %{live_action: :revoke_keys, account_id: id}} = socket
+      )
+      when is_binary(id) do
+    case AccessKeys.revoke_account_member_keys(socket.assigns.scope, id) do
+      {:ok, _key_ids} -> {:noreply, socket |> load() |> back()}
+      {:error, _reason} -> {:noreply, refused(socket)}
     end
   end
 
@@ -435,7 +488,8 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
 
   # A confirmation without its row open, as a second click of a button whose
   # confirmation has closed sends: the page as it is now.
-  def handle_event("suspend_account", _params, socket) do
+  def handle_event(event, _params, socket)
+      when event in ["suspend_account", "revoke_member_keys"] do
     {:noreply, socket |> load() |> back()}
   end
 
@@ -446,11 +500,19 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
     |> assign(:password_links?, password_links?())
     |> assign_async(:accounts, fn ->
       case Suspensions.list_accounts(scope) do
-        {:ok, rows} -> {:ok, %{accounts: rows}}
-        {:error, reason} -> {:error, reason}
+        {:ok, rows} ->
+          holders = AccessKeys.member_key_holders(scope)
+          {:ok, %{accounts: Enum.map(rows, &member_keys(&1, holders))}}
+
+        {:error, reason} ->
+          {:error, reason}
       end
     end)
   end
+
+  # Whether the account holds member keys not revoked, which its row offers to revoke.
+  defp member_keys(%{user: user} = row, holders),
+    do: Map.put(row, :member_keys?, MapSet.member?(holders, user.id))
 
   # Whether the page offers password links at all: while no mail is set, as the core's
   # People page does. Each row calls `can?/3`, and the core's context checks again when one
@@ -475,16 +537,24 @@ defmodule ApiaryProWeb.InstanceLive.Accounts do
     |> back()
   end
 
-  # The account a suspension's confirmation is about, in a list of one, while it may be
-  # suspended: not the reader's account, nor one suspended already.
-  defp target(%{ok?: true, result: rows}, id, scope) when is_binary(id) do
+  # The account a confirmation is about, in a list of one, while the act is possible on
+  # it: a suspension, not of the reader's account nor of one suspended already; a
+  # revocation, not of the reader's keys, which Account settings revoke, and only of an
+  # account that holds keys.
+  defp target(:suspend, %{ok?: true, result: rows}, id, scope) when is_binary(id) do
     Enum.filter(rows, fn %{user: user} = row ->
       user.id == id and is_nil(row.suspended_at) and
         Access.can?(scope, :"instance.suspend_account", user)
     end)
   end
 
-  defp target(_accounts, _id, _scope), do: []
+  defp target(:revoke_keys, %{ok?: true, result: rows}, id, scope) when is_binary(id) do
+    Enum.filter(rows, fn %{user: user} = row ->
+      user.id == id and user.id != scope.user.id and row.member_keys?
+    end)
+  end
+
+  defp target(_act, _accounts, _id, _scope), do: []
 
   ## The list's views and search, in the URL.
 

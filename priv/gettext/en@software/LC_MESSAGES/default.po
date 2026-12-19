@@ -1035,6 +1035,7 @@ msgid "%{key} leaves focus"
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "%{label} is active."
 msgstr ""
@@ -1043,6 +1044,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/instance_live/node.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "%{label} is revoked."
 msgstr ""
@@ -5581,6 +5583,11 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
+msgid "Added a key for qory"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
 msgid "Added a model provider"
 msgstr ""
 
@@ -9098,6 +9105,7 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Copy command"
 msgstr ""
@@ -10151,6 +10159,7 @@ msgstr ""
 #: lib/apiary_web/live/member_live/index.ex
 #: lib/apiary_web/live/node_live/access_key.ex
 #: lib/apiary_web/live/policy_live/views.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #: lib/apiary_web/live/work_item_live/executions.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
@@ -12038,6 +12047,7 @@ msgstr ""
 #: lib/apiary_web/live/adapter_live/access_key.ex
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
 msgid "Get the command"
@@ -12976,6 +12986,7 @@ msgid "It applies to the chosen workspaces below, and to no other."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "It arrived at %{time}."
 msgstr ""
@@ -13099,6 +13110,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/instance_live/node.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "It is revoked at once, and its public key can never be used again. This cannot be undone."
 msgstr ""
@@ -13222,6 +13234,7 @@ msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "It works once, until %{time}, %{minutes} minutes from when you got it. This is the only time it is shown."
 msgstr ""
@@ -13600,6 +13613,11 @@ msgstr ""
 msgid "Keys"
 msgstr ""
 
+#: lib/apiary_web/live/user_live/member_keys_part.ex
+#, elixir-autogen, elixir-format
+msgid "Keys for qory"
+msgstr ""
+
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/live/instance_live/node.ex
 #: lib/apiary_web/live/instance_live/nodes.ex
@@ -13745,6 +13763,7 @@ msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Last used"
 msgstr ""
@@ -14394,6 +14413,7 @@ msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/show.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Made"
 msgstr ""
@@ -14406,6 +14426,11 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Made a code for a diagnostics key"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Made a code for a key for qory"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
@@ -15109,6 +15134,7 @@ msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/instance_live/mail_form.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Never"
 msgstr ""
@@ -16665,6 +16691,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/node.ex
 #: lib/apiary_web/live/node_live/access_key.ex
 #: lib/apiary_web/live/node_live/show.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #: lib/apiary_web/live/workspace_live/overview.ex
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
@@ -16897,6 +16924,11 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #, elixir-autogen, elixir-format
 msgid "On the computer that reads run diagnostics, run:"
+msgstr ""
+
+#: lib/apiary_web/live/user_live/member_keys_part.ex
+#, elixir-autogen, elixir-format
+msgid "On the computer where you use qory, run:"
 msgstr ""
 
 #: lib/apiary_web/live/workspace_setup_live.ex
@@ -19791,6 +19823,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/instance_live/node.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Revoke %{label}?"
 msgstr ""
@@ -19808,6 +19841,11 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Revoked a diagnostics key"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Revoked a key for qory"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
@@ -19847,6 +19885,7 @@ msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Revoke…"
 msgstr ""
@@ -19855,6 +19894,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/instance_live/node.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Revoking"
 msgstr ""
@@ -26451,6 +26491,7 @@ msgid "Waiting for the command to run. This page shows when the adapter is conne
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Waiting for the command to run. This page shows when the key arrives."
 msgstr ""
@@ -26909,7 +26950,7 @@ msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #, elixir-autogen, elixir-format
-msgid "With a diagnostics key, a computer lists the runs on this instance, with their organisation, workspace and work item title, and reads the diagnostics of any of them, and nothing else."
+msgid "With a diagnostics key, a computer reads the runs on this instance, their diagnostics, and the names and values of variables, never a secret's value. Nothing else."
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -27450,6 +27491,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
 #: lib/apiary_web/live/instance_live/node.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #, elixir-autogen, elixir-format
 msgid "Yes, revoke"
 msgstr ""
@@ -27810,6 +27852,11 @@ msgstr ""
 msgid "You get one command to run on the machine that runs the adapter. It carries a one-time code, not a key, which works once within 15 minutes."
 msgstr ""
 
+#: lib/apiary_web/live/user_live/member_keys_part.ex
+#, elixir-autogen, elixir-format
+msgid "You have %{count} keys, the most allowed. Revoke one to add another."
+msgstr ""
+
 #: lib/apiary_web/dead_end.ex
 #, elixir-autogen, elixir-format
 msgid "You have no workspace at this address in %{organisation}. Its address changes when the workspace is renamed."
@@ -27859,6 +27906,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #: lib/apiary_web/live/instance_live/mail_form.ex
 #: lib/apiary_web/live/member_live/index.ex
+#: lib/apiary_web/live/user_live/member_keys_part.ex
 #: lib/apiary_web/live/user_live/settings.ex
 #: lib/apiary_web/user_auth.ex
 #, elixir-autogen, elixir-format

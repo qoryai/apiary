@@ -119,6 +119,7 @@ defmodule ApiaryPro.AccessRows do
       {:"instance.read_machine", yes: [:instance_owner]},
       {:"diagnostics_key.create", yes: [:instance_owner]},
       {:"diagnostics_key.revoke", yes: [:instance_owner]},
+      {:"member_key.revoke", yes: [:instance_owner]},
       {:"node.set_instance_limit", yes: [:instance_owner]},
       {:"organisation.rename", yes: @owners},
       {:"organisation.delete", yes: [:operated_owner]},
@@ -152,6 +153,7 @@ defmodule ApiaryPro.AccessRows do
       # Only a diagnostics key may, in the core's rows: none of the edition's actors.
       {:"run.read_diagnostics", yes: []},
       {:"run.list_instance", yes: []},
+      {:"variable.list_instance", yes: []},
       {:"retention.edit", yes: @owners},
       {:"security_policy.read", yes: @owners ++ @readers},
       {:"security_policy.edit", yes: @owners},

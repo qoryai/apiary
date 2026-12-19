@@ -271,7 +271,7 @@ defmodule ApiaryWeb.InstanceLive.DiagnosticsKeys do
       <.settings_page section={:diagnostics_keys} title={gettext("Diagnostics keys")}>
         <:subtitle>
           {gettext(
-            "With a diagnostics key, a computer lists the runs on this instance, with their organisation, workspace and work item title, and reads the diagnostics of any of them, and nothing else."
+            "With a diagnostics key, a computer reads the runs on this instance, their diagnostics, and the names and values of variables, never a secret's value. Nothing else."
           )}
         </:subtitle>
 

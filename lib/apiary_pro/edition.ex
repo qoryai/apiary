@@ -173,6 +173,10 @@ defmodule ApiaryPro.Edition do
     do: ApiaryPro.OrganisationVariables.names(organisation_id)
 
   @impl true
+  def organisation_variables(organisation_or_scope, verb),
+    do: ApiaryPro.OrganisationVariables.for_contract(organisation_or_scope, verb)
+
+  @impl true
   def audit_retention_max_days, do: 90
 
   @impl true

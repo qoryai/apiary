@@ -24,7 +24,8 @@ defmodule ApiaryWeb.Features.Routes do
 
   One request passes on to its route with the feature off: a request that contains a
   request signature (`X-Qory-Signature-Ed25519`), on a route of the server contract that
-  pipes through `:contract`, `:contract_events` or `:contract_registration`, or on a
+  pipes through `:contract`, `:contract_events` or `:contract_registration`, on a route
+  of the diagnostics contract, `:contract_diagnostics` or `:contract_member`, or on a
   signed route of another contract, which this documentation does not name. Each of these
   contracts signs every answer to a verified request, `404` included, so that `404` comes
   once the request is verified, from the controller's gate; a request that does not verify
@@ -32,13 +33,16 @@ defmodule ApiaryWeb.Features.Routes do
   """
   @behaviour Plug
 
-  # The pipelines of `ApiaryWeb.Routes` that verify a signed request of the server contract,
-  # and `:contract_adapter` and `:contract_pool`, which verify an adapter's and a node
-  # pool's (`ApiaryWeb.Contract.AdapterRequest`).
+  # The pipelines of `ApiaryWeb.Routes` that verify a signed request of the server contract;
+  # `:contract_diagnostics` and `:contract_member`, which verify a diagnostics key's and a
+  # member key's; and `:contract_adapter` and `:contract_pool`, which verify an adapter's
+  # and a node pool's (`ApiaryWeb.Contract.AdapterRequest`).
   @signed_pipelines [
     :contract,
     :contract_events,
     :contract_registration,
+    :contract_diagnostics,
+    :contract_member,
     :contract_adapter,
     :contract_pool
   ]

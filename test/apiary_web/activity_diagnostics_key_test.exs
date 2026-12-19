@@ -1,7 +1,7 @@
 defmodule ApiaryWeb.ActivityDiagnosticsKeyTest do
   # The Activity page's sentences of a diagnostics key's code, key and revocation, told by
-  # the diagnostics node's public id, `dg_`, in the entry's details; a node's say what
-  # they said before.
+  # the diagnostics node's public id, `dg_`, in the entry's details, and of a member key's,
+  # told by its member node's, `mb_`; a node's say what they said before.
   use Apiary.DataCase, async: true
 
   alias Apiary.Audit.Entry
@@ -27,6 +27,13 @@ defmodule ApiaryWeb.ActivityDiagnosticsKeyTest do
 
     assert shown(:"access_key.revoke", Map.put(diagnostics, "reason", "revoked")) ==
              "Revoked a diagnostics key"
+
+    member = %{"node_id" => "mb_0000000000000000"}
+    assert shown(:"access_key.create_code", member) == "Made a code for a key for qory"
+    assert shown(:"access_key.add", member) == "Added a key for qory"
+
+    assert shown(:"access_key.revoke", Map.put(member, "reason", "revoked")) ==
+             "Revoked a key for qory"
 
     assert shown(:"access_key.create_code", nil) ==
              "Made a command to connect a machine, pool or gateway"

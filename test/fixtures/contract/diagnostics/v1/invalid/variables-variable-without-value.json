@@ -1,0 +1,10 @@
+{
+  "variables": [
+    {
+      "name": "API_URL",
+      "scope": "workspace",
+      "secret": false,
+      "locked": false
+    }
+  ]
+}

@@ -126,6 +126,10 @@ defmodule Apiary.Edition.Core do
   def organisation_variable_names(_organisation_id), do: []
 
   @impl true
+  def organisation_variables(_organisation, :list), do: []
+  def organisation_variables(_scope, _change), do: {:error, :not_found}
+
+  @impl true
   def audit_retention_max_days, do: 90
 
   @impl true

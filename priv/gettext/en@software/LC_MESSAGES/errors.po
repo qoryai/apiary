@@ -489,6 +489,11 @@ msgstr ""
 msgid "has no default gateway"
 msgstr ""
 
+#: lib/apiary_web/contract/member_variables_controller.ex
+#, elixir-autogen, elixir-format
+msgid "has several values: set them on its page"
+msgstr ""
+
 #: lib/apiary/variables.ex
 #, elixir-autogen, elixir-format
 msgid "is %{name} elsewhere in this workspace: use the same spelling"

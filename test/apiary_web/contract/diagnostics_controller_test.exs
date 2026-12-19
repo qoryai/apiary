@@ -312,6 +312,21 @@ defmodule ApiaryWeb.Contract.DiagnosticsControllerTest do
       end
     end
 
+    # The features are the node's: observability, which every other needs, cannot be
+    # left out of a set the tag parses, so the test switches it off for its run. The
+    # contract has no refusal schema of the run diagnostics: the body is the one of a run
+    # that is not found.
+    @tag with_features: [:observability]
+    test "is not found without the observability feature", %{key: key, seed: seed, run: run} do
+      Application.put_env(:apiary, :features, [])
+
+      conn = diagnose(key.key_id, seed, run.public_id)
+      assert conn.status == 404
+      assert signed_answer?(conn)
+      assert [<<"application/json", _::binary>>] = get_resp_header(conn, "content-type")
+      assert Jason.decode!(conn.resp_body) == %{"error" => "not_found"}
+    end
+
     test "refuses a stale request, a bad signature and a contract version not served",
          %{key: key, seed: seed, run: run} do
       other = Apiary.AccessKeysFixtures.ed25519_key_pair()
@@ -373,7 +388,11 @@ defmodule ApiaryWeb.Contract.DiagnosticsControllerTest do
       routes =
         for %{verb: verb, path: path, plug: plug} <- Phoenix.Router.routes(ApiaryWeb.Router),
             String.starts_with?(path, "/v1/") or path == "/.well-known/qory-configuration",
-            {verb, path} not in [{:get, "/v1/runs/:run_id/diagnostics"}, {:get, "/v1/runs"}],
+            {verb, path} not in [
+              {:get, "/v1/runs/:run_id/diagnostics"},
+              {:get, "/v1/runs"},
+              {:get, "/v1/variables"}
+            ],
             do: {verb, path, plug}
 
       assert length(routes) > 20
@@ -703,7 +722,11 @@ defmodule ApiaryWeb.Contract.DiagnosticsControllerTest do
 
       conn = list(key, seed, "limit=1")
       assert conn.status == 404
-      refute conn.resp_body =~ "runs"
+      assert signed_answer?(conn)
+      assert [<<"application/json", _::binary>>] = get_resp_header(conn, "content-type")
+      body = Jason.decode!(conn.resp_body)
+      assert body == %{"error" => "not_found"}
+      assert DiagnosticsSchema.validate(DiagnosticsSchema.runs_refusal(), body) == :ok
     end
   end
 end

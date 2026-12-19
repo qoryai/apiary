@@ -2029,6 +2029,26 @@ msgstr ""
 msgid "Require enforce in every workspace?"
 msgstr ""
 
+#: lib/apiary_pro_web/live/instance_live/accounts.ex
+#, elixir-autogen, elixir-format
+msgid "Revoke %{email}'s keys for qory?"
+msgstr ""
+
+#: lib/apiary_pro_web/live/instance_live/accounts.ex
+#, elixir-autogen, elixir-format
+msgid "Revoke keys"
+msgstr ""
+
+#: lib/apiary_pro_web/live/instance_live/accounts.ex
+#, elixir-autogen, elixir-format
+msgid "Revoke keys for qory for %{email}"
+msgstr ""
+
+#: lib/apiary_pro_web/live/instance_live/accounts.ex
+#, elixir-autogen, elixir-format
+msgid "Revoke keys for qory…"
+msgstr ""
+
 #: lib/apiary_pro_web/live/policy_live/organisation.ex
 #, elixir-autogen, elixir-format
 msgid "Rules"
@@ -2898,6 +2918,11 @@ msgstr ""
 #: lib/apiary_pro_web/live/policy_live/organisation.ex
 #, elixir-autogen, elixir-format
 msgid "none"
+msgstr ""
+
+#: lib/apiary_pro_web/live/instance_live/accounts.ex
+#, elixir-autogen, elixir-format
+msgid "qory on their computers stops changing variables."
 msgstr ""
 
 #: lib/apiary_pro_web/components/notices.ex

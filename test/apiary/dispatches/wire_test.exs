@@ -120,6 +120,7 @@ defmodule Apiary.Dispatches.WireTest do
   # The vendored contracts are at one integrations commit, @integrations_ref: the
   # provisioner, run, explore, integration and diagnostics contracts, and the run
   # contract's documents.schema.json in lib/apiary/stacks/, which the harness save reads.
+  # The diagnostics contract is at a later commit, @diagnostics_ref, below.
   # At f00e38ad:
   # - The provisioner, run and integration contracts are open: a reader ignores a member
   #   that a schema does not define unless must_understand lists it. The fixtures with
@@ -279,12 +280,25 @@ defmodule Apiary.Dispatches.WireTest do
   # - outcome's `outputs` lists only the outputs that do not meet their type, without
   #   "is missing or".
   @integrations_ref "cda0373bb92735ffc1008a8ed067cfa72688fc74"
+  # At 8399a7cc (#146), for the diagnostics contract only:
+  # - The variable list, GET /v1/variables, and its refusal: variables.schema.json and
+  #   variables-refusal.schema.json, with their fixtures; and its set and unset,
+  #   variable-set.schema.json and variable-unset.schema.json, with theirs.
+  # - diagnostics.schema.json: queue.waits_for_variables and queue.continues.
+  # At 4653bcbb (#147), for the diagnostics contract only:
+  # - diagnostics.schema.json: run.target.scope, the run's target as the scope of
+  #   GET /v1/variables.
+  # At 93c82cc1 (#148), for the diagnostics contract only:
+  # - queue.waits_for_variables lists at most 63 names, where it listed 32.
+  # The set and the unset, variable-set.schema.json and variable-unset.schema.json, and
+  # their fixtures, copied at 8399a7cc, are the same at 93c82cc1.
+  @diagnostics_ref "93c82cc138d014be2efc2f6040bb1cb38f61c7a3"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
           {"run/v1", @integrations_ref},
           {"explore/v1", @integrations_ref},
-          {"diagnostics/v1", @integrations_ref},
+          {"diagnostics/v1", @diagnostics_ref},
           {"integration/v1", @integrations_ref}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir

@@ -44,9 +44,13 @@ defmodule ApiaryProWeb.InstanceLive.Paths do
   @spec accounts(Enumerable.t()) :: String.t()
   def accounts(query \\ []), do: with_query(~p"/instance/accounts", query)
 
-  @doc "account/2 is the suspension of the account of the id, confirmed in place on its row."
-  @spec account(String.t(), :suspend) :: String.t()
+  @doc """
+  account/2 is an act on the account of the id, confirmed in place on its row: its
+  suspension (`:suspend`) or the revocation of its keys for qory (`:revoke_keys`).
+  """
+  @spec account(String.t(), :suspend | :revoke_keys) :: String.t()
   def account(id, :suspend), do: ~p"/instance/accounts/#{id}/suspend"
+  def account(id, :revoke_keys), do: ~p"/instance/accounts/#{id}/revoke-keys"
 
   @doc """
   moved/2 is where a former address of the Instance, `/:org/instance` and the segments

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qory.dev/contracts/diagnostics/v1/variable-set.schema.json",
+  "title": "Variable set",
+  "description": "The body of the signed POST /v1/variables/<name>?scope=<scope>, application/json, signed with a member key. <name> has the form of $defs/name of variables.schema.json, and scope has the form and is read as in GET /v1/variables (variables.schema.json). The request sets the name at the scope: a new variable or secret, or a new value for the one that the scope sets. A lock on the name stays. A secret that this request creates has one value. Once every name a waiting run needs is set, the run can start (queue.waits_for_variables in diagnostics.schema.json). On success Qory Apiary answers a signed 204 with no body, and otherwise with the body of variables-refusal.schema.json. The request is signed as https://qory.dev/contracts/integration/v1/definitions.schema.json describes for a POST. Qory Apiary refuses a time more than 300 seconds from its clock, either way, or a request whose signature it has already seen, with an unsigned 401. Version 1 changes only by adding members, so Qory Apiary ignores a member this schema does not define.",
+  "type": "object",
+  "required": [
+    "version",
+    "time",
+    "secret",
+    "value"
+  ],
+  "properties": {
+    "version": {
+      "description": "The document format. Qory Apiary refuses a version it does not read.",
+      "const": 1
+    },
+    "time": {
+      "description": "When qory built the body, RFC 3339 in UTC with whole seconds. Qory Apiary refuses a time more than 300 seconds from its clock, either way, with an unsigned 401.",
+      "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/time"
+    },
+    "secret": {
+      "description": "true to set a secret, false to set a variable.",
+      "type": "boolean"
+    },
+    "value": {
+      "description": "The value. For a variable: at most 4096 bytes as UTF-8, with no U+0000, carriage return or line feed, and it may be empty. For a secret: 1 to 16384 bytes as UTF-8, with no U+0000, and line breaks are allowed. This schema checks the bounds in characters; Qory Apiary checks them in bytes and refuses a longer value with 422 not_saved and field value.",
+      "type": "string"
+    }
+  },
+  "if": {
+    "required": [
+      "secret"
+    ],
+    "properties": {
+      "secret": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "value": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 16384,
+        "pattern": "^[^\\x00]+$"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "value": {
+        "type": "string",
+        "maxLength": 4096,
+        "pattern": "^[^\\x00\\r\\n]*$"
+      }
+    }
+  }
+}

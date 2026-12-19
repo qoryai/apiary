@@ -42,6 +42,7 @@ defmodule Apiary.Runs.RunList do
 
   import Ecto.Query, only: [from: 2, where: 3]
 
+  alias Apiary.Contract.Query
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Organisations.{Organisation, Workspace}
@@ -60,7 +61,7 @@ defmodule Apiary.Runs.RunList do
   @max_limit 100
   @max_number 9_223_372_036_854_775_807
 
-  @slug "[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?"
+  @slug Query.slug()
   @workspace Regex.compile!("\\A(#{@slug})/(#{@slug})\\z")
   @number ~r/\A[1-9][0-9]{0,18}\z/
   @limit ~r/\A[1-9][0-9]{0,2}\z/
@@ -68,7 +69,6 @@ defmodule Apiary.Runs.RunList do
   @code ~r/\A[a-z][a-z0-9_]{0,63}\z/
   @since ~r/\A([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,9}))?Z\z/
   @max_title 1024
-  @max_parameter 64
 
   @typedoc "A query whose every parameter follows its rule, before the database is read."
   @type filters :: %{
@@ -115,14 +115,14 @@ defmodule Apiary.Runs.RunList do
     # An empty pair, as of `a=1&&b=2` or a trailing `&`, is no parameter, as Plug reads it.
     |> Enum.reject(&(&1 == ""))
     |> Enum.reduce_while({:ok, empty, MapSet.new()}, fn pair, {:ok, filters, seen} ->
-      {name, value} = pair(pair)
+      {name, value} = Query.pair(pair)
 
       with true <- name in @names and not MapSet.member?(seen, name),
            true <- value != "",
            {:ok, filters} <- put(filters, name, value) do
         {:cont, {:ok, filters, MapSet.put(seen, name)}}
       else
-        _refused -> {:halt, {:error, shown(name)}}
+        _refused -> {:halt, {:error, Query.shown(name)}}
       end
     end)
     |> case do
@@ -135,21 +135,6 @@ defmodule Apiary.Runs.RunList do
       {:error, _name} = refused ->
         refused
     end
-  end
-
-  # A pair's name and value, each percent-decoded as Plug decodes a query; a pair without
-  # `=` has an empty value.
-  defp pair(pair) do
-    case String.split(pair, "=", parts: 2) do
-      [name, value] -> {decode(name), decode(value)}
-      [name] -> {decode(name), ""}
-    end
-  end
-
-  defp decode(text) do
-    URI.decode_www_form(text)
-  rescue
-    ArgumentError -> text
   end
 
   defp put(filters, "workspace", value) do
@@ -216,17 +201,6 @@ defmodule Apiary.Runs.RunList do
 
   defp fraction?([digits]), do: String.trim(digits, "0") != ""
   defp fraction?(_none), do: false
-
-  # A name as a refusal shows it: valid UTF-8, each control character replaced with
-  # U+FFFD, its first 64 characters.
-  defp shown(name) do
-    name
-    |> String.replace_invalid("\u{FFFD}")
-    |> String.replace(~r/[\x00-\x1f\x7f]/u, "\u{FFFD}")
-    |> String.codepoints()
-    |> Enum.take(@max_parameter)
-    |> Enum.join()
-  end
 
   @doc """
   page/2 is the page that matches `filters`, as answer/2 returns it, or

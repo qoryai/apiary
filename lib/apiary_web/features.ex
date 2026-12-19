@@ -352,18 +352,26 @@ defmodule ApiaryWeb.Features do
   # request of an adapter or of a node pool's starter (`ApiaryWeb.Contract.AdapterRequest`,
   # which leaves the request's signature in the conn) is answered as the integration and
   # the provisioner contracts answer a route the instance does not serve: `404`,
-  # `{"error":"not_found"}`, signed.
-  defp absent(%{private: %{adapter_request_signature: <<_::binary-size(64)>>}} = conn) do
-    conn
-    |> Plug.Conn.put_status(404)
-    |> Phoenix.Controller.json(%{error: "not_found"})
-    |> Plug.Conn.halt()
-  end
+  # `{"error":"not_found"}`, signed. So is a verified request of a diagnostics key or a
+  # member key (`ApiaryWeb.Contract.SignedRequest`), as the diagnostics contract refuses.
+  defp absent(%{private: %{adapter_request_signature: <<_::binary-size(64)>>}} = conn),
+    do: not_found(conn)
+
+  defp absent(%{assigns: %{access_key: %{node: %{kind: kind}}}} = conn)
+       when kind in [:diagnostics, :member],
+       do: not_found(conn)
 
   defp absent(conn) do
     conn
     |> Plug.Conn.put_resp_content_type("text/html")
     |> Plug.Conn.send_resp(404, ApiaryWeb.ErrorHTML.render("404.html", %{}))
+    |> Plug.Conn.halt()
+  end
+
+  defp not_found(conn) do
+    conn
+    |> Plug.Conn.put_status(404)
+    |> Phoenix.Controller.json(%{error: "not_found"})
     |> Plug.Conn.halt()
   end
 end
