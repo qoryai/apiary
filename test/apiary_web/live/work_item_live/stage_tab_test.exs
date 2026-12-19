@@ -6274,6 +6274,19 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
          ], ~r/pull request v1 · not delivered(?! yet)/},
         {[delivery: :failed, delivery_failure: :too_long, delivery_failed_at: now],
          ~r/pull request v1 · not delivered(?! yet)/},
+        # A failure stored before the first failure's time was kept: `delivery_at` is its time.
+        {[
+           delivery: :failed,
+           delivery_failure: :refused,
+           delivery_failed_at: nil,
+           delivery_at: DateTime.add(now, -2 * 3600, :second)
+         ], ~r/pull request v1 · not delivered yet/},
+        {[
+           delivery: :failed,
+           delivery_failure: :refused,
+           delivery_failed_at: nil,
+           delivery_at: DateTime.add(now, -25 * 3600, :second)
+         ], ~r/pull request v1 · not delivered(?! yet)/},
         {[delivery: :delivered, delivery_failure: nil, delivery_failed_at: nil],
          ~r/pull request v1(?! ·)/}
       ]

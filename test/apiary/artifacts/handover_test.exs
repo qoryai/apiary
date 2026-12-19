@@ -997,7 +997,61 @@ defmodule Apiary.Artifacts.HandoverTest do
       )
   end
 
+  # A failure report stored before `delivery_failed_at` existed, `hours` before now: the
+  # column is nil and `delivery_at` is the report's time.
+  defp failed_before_the_column!(version, hours) do
+    at = DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
+
+    {1, _rows} =
+      Repo.update_all(from(v in Version, where: v.id == ^version.id),
+        set: [delivery_failed_at: nil, delivery_at: at]
+      )
+  end
+
   describe "the delivery sent again on the adapter's periodic check" do
+    test "sends again a failure stored before the first failure's time was kept, from then",
+         ctx do
+      {_work_item, version} = approved!(ctx)
+      {:ok, :stored} = failed!(ctx, version, :refused)
+      failed_before_the_column!(version, 2)
+
+      assert %{delivery: :failed, delivery_failure: :refused, delivery_failed_at: nil} =
+               failed = stored(version)
+
+      first = failed.delivery_at
+      assert Delivery.resend_due?(failed, DateTime.utc_now())
+      assert Delivery.standing(failed, DateTime.utc_now()) == :trying
+
+      assert :ok = resend!(ctx)
+      assert [_sent, %{seq: seq}] = changes(ctx)
+
+      assert %{delivery: :sent, delivery_seq: ^seq, delivery_failed_at: ^first} =
+               stored(version)
+
+      assert Delivery.standing(stored(version), DateTime.utc_now()) == :trying
+
+      assert {:ok, :stored} = failed!(ctx, version, :unreachable)
+
+      assert %{delivery: :failed, delivery_failure: :unreachable, delivery_failed_at: ^first} =
+               stored(version)
+    end
+
+    test "sends nothing for a failure stored before the first failure's time was kept, 24 hours on",
+         ctx do
+      {_work_item, version} = approved!(ctx)
+      {:ok, :stored} = failed!(ctx, version, :refused)
+      failed_before_the_column!(version, 25)
+
+      refute Delivery.resend_due?(stored(version), DateTime.utc_now())
+      assert Delivery.standing(stored(version), DateTime.utc_now()) == :not_delivered
+
+      assert :ok = resend!(ctx)
+      assert [_first] = changes(ctx)
+
+      assert %{delivery: :failed, delivery_failure: :refused, delivery_failed_at: nil} =
+               stored(version)
+    end
+
     test "sends a refused pull request again, with today's fact, until a reply clears it",
          ctx do
       {work_item, version} = approved!(ctx)
