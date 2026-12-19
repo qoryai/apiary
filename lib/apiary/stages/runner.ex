@@ -59,7 +59,8 @@ defmodule Apiary.Stages.Runner do
   #     `return_limit`, with a point with the count of returns, then a point for each open
   #     blocking finding of the stage, else the verdict's points.
   #     A run with no verdict escalates, `run_stopped`, with a point
-  #     that says so, on a first run and on a rerun, unless its workflow sets
+  #     that says so (on Qory's harness it pauses the stage, below), on a first run and on
+  #     a rerun, unless its workflow sets
   #     `judges: false` in the stack its harness walk read, a stack file at the run's
   #     harness commit or a harness section without `extends` (`facts.judges`), and a
   #     later entry of the sequence runs: such a run goes on to the next entry, as
@@ -73,7 +74,14 @@ defmodule Apiary.Stages.Runner do
   #   * `escalate` escalates, `escalate`, with the verdict's points; a run that stopped
   #     escalates, `run_stopped`, with a point of its cause, or, where it stopped after it
   #     pushed another verdict, which does not count, with the point of a run with no
-  #     verdict (`Apiary.Stages`).
+  #     verdict (`Apiary.Stages`). A run that pushed `escalate` and stopped on a fault in
+  #     Qory escalates `run_stopped` with its cause alone: its points wait for the next run.
+  #   * An escalation that a fault in Qory raised pauses the stage, on Qory's harness
+  #     (`Apiary.Stages.StopCause.paused_stage?/2`): a `check_failed`, a run with no
+  #     verdict, and a `run_stopped` whose run stopped on the harness, ended with an error,
+  #     stopped reporting or could not read its settings. The member sees a pause line and
+  #     Run <stage> again in place of the points. `round_limit` and `return_limit` stay
+  #     points, with any failed checks in them.
   #   * Questions wait for answers (`:waiting_answers`), in any round and at any count of
   #     runs; the answers run the same workflow again, as the loop's next round, unless
   #     they are feedback (below). Open questions come first: a run that asked them and
@@ -116,9 +124,10 @@ defmodule Apiary.Stages.Runner do
   #     stage's workflows as sessions of one run (`facts.shared_run`) and after any other
   #     escalation in a loop, the last loop for an escalation at the end, or the sequence
   #     from its start for a stage with no loop. Each reads the condition of the entry it
-  #     starts again. Another round of a stage paused by a run that stopped on a fault in
-  #     Qory (`facts.paused`) runs the same workflow again, also at round 1 with full
-  #     rounds.
+  #     starts again. Another round of a stage paused by a fault in Qory (`facts.paused`)
+  #     runs the same workflow again, also at round 1 with full rounds; after a paused
+  #     `check_failed` it runs the last loop, or the sequence, as for any escalation at the
+  #     end.
   #   * Feedback starts the stage again at its first entry, round 1, with no check of its
   #     inputs or workflows first, as Request changes does, in a stage with a workflow
   #     entry whose condition is `{feedback: new}` (`feedback_stage?/1`), while
@@ -241,8 +250,8 @@ defmodule Apiary.Stages.Runner do
   `%{severity:, text:}` (`open_findings`) and the same with the text followed by the
   finding's fix where it has one, for a round limit (`limit_findings`), whether
   the stage's newest run ran its workflows as sessions of one run (`shared_run`), whether
-  Another round resolves an escalation of a run that stopped on a fault in Qory
-  (`paused`, `Apiary.Stages.StopCause.paused?/1`), and the input types
+  Another round resolves an escalation that a fault in Qory raised
+  (`paused`, `Apiary.Stages.StopCause.paused_stage?/2`), and the input types
   of the stage's conditions that count, each whose version the stage reads has a file of
   more than 0 bytes (`counted`); the id of the track the work item is on (`track`, nil for
   none); and, for an entry of a stage that a person moved the work item into, `forced`,

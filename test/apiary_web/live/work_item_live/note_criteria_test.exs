@@ -1862,6 +1862,8 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
           @harness_invalid
         )
 
+      # The `passed` does not count after the stop: the stage stays at Build, escalated,
+      # and does not go on to its gate.
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
       assert %Escalation{cause: :run_stopped} = escalation!(work_item)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -2153,6 +2155,398 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       # Explore's run row reads stopped, as a later stage's.
       assert [row] = fold_rows(view)
       assert row =~ "Analyze request · review round 1 · stopped"
+    end
+  end
+
+  describe "other faults in Qory pause the stage on Qory's harness" do
+    @pause_line "Paused: a problem in Qory, not in this work item."
+
+    # A work item at Build, with the acceptance criteria locked there, whose run of
+    # plan-the-build has not ended, on the harness at `place`.
+    defp build_run!(scope, place) do
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+
+      work_item =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "acceptance-criteria", criteria_document())
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      work_item |> reload() |> harness!(place)
+    end
+
+    defp open_escalation!(work_item),
+      do:
+        Repo.one!(
+          from e in Escalation, where: e.work_item_id == ^work_item.id and is_nil(e.resolved_at)
+        )
+
+    # Whether the page shows the pause line in place of the points, and the Work items list
+    # reads the stage Paused (`Apiary.Stages.paused_work_items/1`).
+    defp paused?(conn, scope, work_item) do
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      shown = has_element?(view, "#work-item-needs-paused", @pause_line)
+      assert shown == not has_element?(view, "#work-item-needs-points")
+      listed = MapSet.member?(Stages.paused_work_items([work_item.id]), work_item.id)
+      assert shown == listed
+      shown
+    end
+
+    @escalated_point "The ticket names two prices."
+
+    defp escalate_verdict(run, _registered) do
+      json!(run, "verdict", %{
+        "verdict" => "escalate",
+        "points" => [%{"text" => @escalated_point, "action" => "run_again"}]
+      })
+    end
+
+    test "escalate, then the harness stopped the run: paused, with no point of the escalate",
+         %{conn: conn, scope: scope} do
+      work_item =
+        scope |> build_run!(:qory) |> end_run!(&escalate_verdict/2, @harness_invalid)
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :run_stopped, points: points} = open_escalation!(work_item)
+      refute Enum.any?(points, &(&1["text"] == @escalated_point))
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-needs-paused", @pause_line)
+      refute has_element?(view, "#work-item-needs-points")
+      refute render(view) =~ @escalated_point
+      refute has_element?(view, "#work-item-stage-escalation-note")
+      assert has_element?(view, "#work-item-stage-state", "Paused")
+
+      # Run again starts the stage's workflow again, with no note.
+      stopped = newest_run(work_item)
+
+      {:ok, _running} =
+        Stages.resolve_escalation(scope, work_item, :another_round, "Use the sale price.",
+          expect_stage: @build
+        )
+
+      assert %Escalation{resolution: :another_round, note: nil} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
+
+      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+      assert %{workflow: "plan-the-build", state: :waiting} = again = newest_run(work_item)
+      assert again.id != stopped.id
+    end
+
+    test "at Explore, escalate, then the harness stopped the run: paused, with no point of the escalate",
+         %{conn: conn, scope: scope} do
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> harness!(:qory)
+        |> end_run!(&escalate_verdict/2, @harness_invalid)
+
+      assert %WorkItem{stage_id: @explore, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :run_stopped, points: points} = open_escalation!(work_item)
+      refute Enum.any?(points, &(&1["text"] == @escalated_point))
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-needs-paused", @pause_line)
+      refute render(view) =~ @escalated_point
+      assert paused?(conn, scope, work_item)
+    end
+
+    test "escalate, then the harness stopped the run, on the workspace's harness: the points and the stop",
+         %{conn: conn, scope: scope} do
+      work_item =
+        scope |> build_run!(:workspace) |> end_run!(&escalate_verdict/2, @harness_invalid)
+
+      assert %Escalation{cause: :escalate, points: [%{"text" => @escalated_point}, _stop]} =
+               open_escalation!(work_item)
+
+      refute paused?(conn, scope, work_item)
+    end
+
+    test "a failed check pauses on Qory's harness and stays a point on the workspace's",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{"outputs" => [%{"type" => "build-report", "required" => true}]})
+
+      for {place, paused} <- [qory: true, workspace: false] do
+        work_item =
+          scope
+          |> build_run!(place)
+          |> end_run!(fn run, _registered ->
+            json!(run, "verdict", %{"verdict" => "passed"})
+          end)
+
+        assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+        assert %Escalation{cause: :check_failed} = open_escalation!(work_item)
+        assert paused?(conn, scope, work_item) == paused
+
+        # Run again runs the stage's sequence again.
+        stopped = newest_run(work_item)
+
+        {:ok, _running} =
+          Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @build)
+
+        assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+        assert %{workflow: "plan-the-build", state: :waiting} = again = newest_run(work_item)
+        assert again.id != stopped.id
+      end
+    end
+
+    test "a run with no verdict pauses on Qory's harness and stays a point on the workspace's",
+         %{conn: conn, scope: scope} do
+      for {place, paused} <- [qory: true, workspace: false] do
+        work_item = scope |> build_run!(place) |> end_run!(nil)
+
+        assert %Escalation{
+                 cause: :run_stopped,
+                 points: [%{"text" => "The agent stopped before it finished."}]
+               } = open_escalation!(work_item)
+
+        assert paused?(conn, scope, work_item) == paused
+
+        {:ok, _running} =
+          Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @build)
+
+        assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+      end
+    end
+
+    test "an error, a run that stopped reporting and unreadable settings pause on Qory's harness",
+         %{conn: conn, scope: scope} do
+      # The run ends with an error result while its registered run fails.
+      error = fn work_item ->
+        end_run!(
+          work_item,
+          fn run, _registered ->
+            run
+            |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended, result_outcome: :error)
+            |> Repo.update!()
+          end,
+          %{state: "failed", exit_state: "failed", outcome_state: "failed"}
+        )
+      end
+
+      lost = fn work_item ->
+        run = newest_run(work_item)
+        run |> Ecto.Changeset.change(state: :ended, end_cause: :lost) |> Repo.update!()
+        {:ok, _told} = Repo.transact(fn -> {:ok, Stages.run_ended(run.id)} end)
+        reload(work_item)
+      end
+
+      settings = fn work_item ->
+        end_run!(work_item, nil, %{
+          state: "failed",
+          exit_state: "failed",
+          exit_reason: "run_documents_invalid",
+          outcome_state: "failed"
+        })
+      end
+
+      for {stop, text} <- [
+            {error, "The stage ended with an error."},
+            {lost, "The stage stopped reporting."},
+            {settings, "The machine could not read the run's settings."}
+          ],
+          {place, paused} <- [qory: true, workspace: false] do
+        work_item = scope |> build_run!(place) |> stop.()
+
+        assert %Escalation{cause: :run_stopped, points: [%{"text" => shown}]} =
+                 open_escalation!(work_item)
+
+        assert String.starts_with?(shown, text)
+
+        assert paused?(conn, scope, work_item) == paused
+      end
+    end
+
+    test "a stop with a fix line keeps its point on Qory's harness", %{conn: conn, scope: scope} do
+      # The provider refused every model key, after the run pushed a verdict that does not
+      # count: the point is the refusal, not a run with no verdict.
+      refused =
+        scope
+        |> build_run!(:qory)
+        |> end_run!(
+          fn run, _registered -> json!(run, "verdict", %{"verdict" => "passed"}) end,
+          %{
+            state: "failed",
+            exit_state: "failed",
+            exit_reason: "model_key_unauthorized",
+            outcome_state: "failed"
+          }
+        )
+
+      assert %Escalation{cause: :run_stopped, points: [%{"text" => "Access was refused."}]} =
+               open_escalation!(refused)
+
+      refute paused?(conn, scope, refused)
+
+      # A machine that stopped responding.
+      lost = build_run!(scope, :qory)
+      run = newest_run(lost)
+
+      lost =
+        end_run!(lost, nil, %{state: "lost", exit_state: "lost", exit_reason: "session_lost"})
+
+      assert %Escalation{cause: :run_stopped, run_id: run_id} = open_escalation!(lost)
+      assert run_id == run.id
+      refute paused?(conn, scope, lost)
+    end
+
+    test "a round limit with failed checks stays a point on Qory's harness",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "sequence" => [
+          %{"loop" => %{"rounds" => 1, "body" => [%{"workflow" => "plan-the-build"}]}}
+        ],
+        "outputs" => [%{"type" => "build-report", "required" => true}]
+      })
+
+      work_item =
+        scope
+        |> build_run!(:qory)
+        |> end_run!(fn run, _registered -> json!(run, "verdict", %{"verdict" => "passed"}) end)
+
+      assert %Escalation{cause: :round_limit, points: [_round | checks]} =
+               open_escalation!(work_item)
+
+      assert checks != []
+      refute paused?(conn, scope, work_item)
+    end
+
+    test "a paused failed check and run with no verdict: the card's controls and no point",
+         %{conn: conn, scope: scope} do
+      no_verdict = scope |> build_run!(:qory) |> end_run!(nil)
+      process!(scope, %{"outputs" => [%{"type" => "build-report", "required" => true}]})
+
+      checked =
+        scope
+        |> build_run!(:qory)
+        |> end_run!(fn run, _registered -> json!(run, "verdict", %{"verdict" => "passed"}) end)
+
+      for {work_item, point} <- [
+            {no_verdict, "The agent stopped before it finished."},
+            {checked, "build-report"}
+          ] do
+        {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+        assert has_element?(view, "#work-item-needs-paused", @pause_line)
+        refute render(view) =~ point
+        refute has_element?(view, "#work-item-stage-escalation-note")
+        assert has_element?(view, "#work-item-stage-escalation-another", "plan-the-build again")
+        assert has_element?(view, "#work-item-stage-escalation-move")
+        assert has_element?(view, "#work-item-stage-state", "Paused")
+        assert has_element?(view, "#work-item-head-stage-status", "Build · Paused")
+      end
+    end
+
+    # The run of Build, claimed with documents that have its one entry as a session
+    # (`Stages.claim_sessions!/5` with `first`), as qory's run of a stage reports it, with
+    # that session started, and its registered run.
+    defp session_claimed!(work_item) do
+      run = newest_run(work_item)
+      registered = claimed!(run)
+      run = Repo.reload!(run)
+      {:ok, :ok} = Repo.transact(fn -> {:ok, Stages.claim_sessions!(run, %{}, %{}, %{})} end)
+      {:session, _first} = Stages.next_session(run, %{session: 0, state: nil, reason: nil})
+      {run, registered}
+    end
+
+    # The run of Build reports its one session, which pushed `verdict` and ended
+    # `succeeded`; then qory closes the run with `harness_invalid` on Qory's harness.
+    defp session_stopped!(scope, verdict) do
+      work_item = build_run!(scope, :qory)
+      {run, registered} = session_claimed!(work_item)
+      json!(run, "verdict", verdict)
+      :end = report!(run, 1)
+      failed_exit!(run, registered)
+      reload(work_item)
+    end
+
+    test "a session that pushed escalate, then the harness stopped the run: paused",
+         %{conn: conn, scope: scope} do
+      work_item =
+        session_stopped!(scope, %{
+          "verdict" => "escalate",
+          "points" => [%{"text" => @escalated_point, "action" => "run_again"}]
+        })
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :run_stopped, points: points} = open_escalation!(work_item)
+      refute Enum.any?(points, &(&1["text"] == @escalated_point))
+      assert paused?(conn, scope, work_item)
+    end
+
+    test "a session that pushed passed, then the harness stopped the run: paused, and the stage does not go on",
+         %{conn: conn, scope: scope} do
+      work_item = session_stopped!(scope, %{"verdict" => "passed"})
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :run_stopped} = open_escalation!(work_item)
+      assert paused?(conn, scope, work_item)
+    end
+
+    test "a run with no verdict pauses however it ended: a failed session, or a failed run after a verdict",
+         %{conn: conn, scope: scope} do
+      # The session failed with no verdict, and the run exited completed.
+      work_item = build_run!(scope, :qory)
+      {run, registered} = session_claimed!(work_item)
+      :end = Stages.next_session(run, %{session: 1, state: "failed", reason: nil})
+
+      registered
+      |> Ecto.Changeset.change(state: "completed", exit_state: "completed")
+      |> Repo.update!()
+
+      run
+      |> Repo.reload!()
+      |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+      |> Repo.update!()
+
+      run.id |> Apiary.Dispatches.Settle.settle() |> Apiary.Dispatches.broadcast()
+      work_item = reload(work_item)
+
+      assert %Escalation{
+               cause: :run_stopped,
+               points: [%{"text" => "The agent stopped before it finished."}]
+             } = open_escalation!(work_item)
+
+      assert paused?(conn, scope, work_item)
+
+      # The run pushed passed, which does not count, then failed with no known cause.
+      failed =
+        scope
+        |> build_run!(:qory)
+        |> end_run!(
+          fn run, _registered -> json!(run, "verdict", %{"verdict" => "passed"}) end,
+          %{state: "failed", exit_state: "failed", outcome_state: "failed"}
+        )
+
+      assert %Escalation{
+               cause: :run_stopped,
+               points: [%{"text" => "The agent stopped before it finished."}]
+             } = open_escalation!(failed)
+
+      assert paused?(conn, scope, failed)
+    end
+
+    test "the Work items list reads Paused for a failed check and a run with no verdict",
+         %{conn: conn, scope: scope} do
+      no_verdict = scope |> build_run!(:qory) |> end_run!(nil)
+      stays = scope |> build_run!(:workspace) |> end_run!(nil)
+
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/work")
+      row = &"#work-items-groups #work-item-#{&1.public_id} .q-wl-nx"
+      assert texts(view, row.(no_verdict)) == ["Paused"]
+      assert texts(view, row.(stays)) == ["Waits for a person"]
+
+      process!(scope, %{"outputs" => [%{"type" => "build-report", "required" => true}]})
+
+      checked =
+        scope
+        |> build_run!(:qory)
+        |> end_run!(fn run, _registered -> json!(run, "verdict", %{"verdict" => "passed"}) end)
+
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/work")
+      assert texts(view, row.(checked)) == ["Paused"]
     end
   end
 

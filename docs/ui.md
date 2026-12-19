@@ -3234,8 +3234,17 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   tab. The run reads stopped in the list of its runs, as do a shared run's line and its
   newest session with no report. The card has no "Waits for you" line, as the member has
   no point; the rest of the card stays: Move back.
-  Explore pauses by the same rule. `harness_invalid` on the workspace's harness, and
-  every other escalation, the round limit included, stay as above.
+  Explore pauses by the same rule. On a harness shared with every workspace these
+  escalations pause their stage too (`Apiary.Stages.StopCause.paused_stage?/2`): a failed
+  check (`check_failed`), a run with no verdict, and a run that ended with an error,
+  stopped reporting while its machine still responded, or exited with
+  `run_documents_invalid`. A run that pushed escalate and then stopped with
+  `harness_invalid` there stops its stage as `run_stopped`, so it pauses, and its points
+  wait for the next run. These read Paused on the stage's card, in the page's head and in
+  the Work items list; their runs keep their words elsewhere. `harness_invalid` on the
+  workspace's harness, a failed check or a run with no verdict on it, every other stop
+  (each has a fix line), and every other escalation, the round limit and the return limit
+  included with any failed checks in them, stay as above.
 
   A run that stopped on a fault in Qory is stored `failed` and reads Stopped wherever its
   state shows: on its page "Stopped · harness stopped the run", with no "Continues in

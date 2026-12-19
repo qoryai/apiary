@@ -327,7 +327,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   # The state as the card and the head show it: Queued while the stage's run waits for a
   # machine, as the step card and the run list say; Paused while it is escalated after a
-  # run that stopped on a fault in Qory (`Apiary.Stages.StopCause.paused?/1`); Waits for a
+  # fault in Qory (`Apiary.Stages.StopCause.paused_stage?/2`); Waits for a
   # person in a stage that the process has no more.
   defp shown_state(%{removed: true}), do: :escalated
   defp shown_state(%{state: :running, queued: true}), do: :queued
@@ -1348,9 +1348,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   to the form of the escalation card in the rail (`stage_card/1`). Run <stage> again is
   the filled button where the run asks only for another round (`another_round_first?/1`).
   While the stage waits for answers, the answers run the next round, so the block has no
-  form. An escalation whose run stopped on a fault in Qory (`paused`,
-  `Apiary.Stages.StopCause.paused?/1`) shows one pause line in place of the points and the
-  run's outputs, and only Run <stage> again under it: no note, no criteria.
+  form. An escalation that a fault in Qory raised (`paused`,
+  `Apiary.Stages.StopCause.paused_stage?/2`) shows one pause line in place of the points
+  and the run's outputs, and only Run <stage> again under it: no note, no criteria.
 
   A review whose verdict has a kind Qory Apiary does not know reads as escalate, and its
   points read differently (`review?/1`): a line with the count of problems the review

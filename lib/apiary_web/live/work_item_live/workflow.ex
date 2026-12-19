@@ -920,8 +920,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
     %{
       cause: cause,
-      # A `run_stopped` whose run stopped on a fault in Qory: the card shows a pause line
-      # and Run <stage> again, with no note (`Apiary.Stages.StopCause.paused?/1`).
+      # An escalation that a fault in Qory raised: the card shows a pause line and
+      # Run <stage> again, with no note (`Apiary.Stages.StopCause.paused_stage?/2`).
       paused: get(escalation, :paused) == true,
       # A question of a run of a process that starts besides at take in, alone, which
       # offers no accept.
