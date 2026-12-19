@@ -1629,6 +1629,11 @@ defmodule Apiary.Runs.ListingTest do
              ]
     end
 
+    test "they are last by most attempts too, with the most", %{scope: scope} do
+      assert [%{host: "registry.example", attempts: 1}, %{run_api: true, attempts: 2}] =
+               Runs.page_destinations(scope, cx(%{"sort" => "attempts"}), @now).rows
+    end
+
     test "the free text finds them by the instance's host and by the placeholder", %{
       scope: scope
     } do
