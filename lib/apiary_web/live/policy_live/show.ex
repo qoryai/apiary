@@ -166,8 +166,8 @@ defmodule ApiaryWeb.PolicyLive.Show do
       {:ok, %{denied: 0}} ->
         if Policy.reached?(scope, Common.since()), do: :none_denied, else: :none
 
-      {:ok, %{denied: denied, destinations: destinations}} ->
-        %{denied: denied, destinations: destinations}
+      {:ok, %{denied: denied, hosts: hosts}} ->
+        %{denied: denied, hosts: hosts}
 
       _ ->
         nil

@@ -124,6 +124,7 @@ defmodule ApiaryWeb.TargetLive.ShowTest do
 
     assert has_element?(view, "#target-denied", "files.cdn.example")
     assert has_element?(view, "#target-denied", "1 attempt in 1 run")
+    assert has_element?(view, ".q-tgt-card-n", "1 attempt to 1 host")
     # The heading says "Denied"; each row's mark is a faint grey bullet, never red.
     assert has_element?(view, "#target-denied li .hero-no-symbol-micro.size-3\\.5.text-faint")
     refute has_element?(view, "#target-denied .text-error")
@@ -279,6 +280,9 @@ defmodule ApiaryWeb.TargetLive.ShowTest do
              {[instance], [instance], [], []},
              {["#{instance} outside"], [instance], [], ["outside"]}
            ]
+
+    # The run API's requests are one host, as on Network access.
+    assert has_element?(view, ".q-tgt-card-n", "3 attempts to 2 hosts")
   end
 
   test "a path no other target has: named by the path alone, and the lists are narrowed to it",

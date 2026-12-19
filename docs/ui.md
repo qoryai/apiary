@@ -1153,8 +1153,8 @@ words say so. The workspace's window is **fourteen days**:
   views says when it happens.
 - **The overview's summary** counts the chart's fourteen days, in the reader's time zone,
   and each number leads to its list over the same days (`?from=` the first of them; the
-  denied attempts to Network access, whose Denied view counts the destinations the summary
-  names). **To
+  denied attempts to Network access, whose Denied view counts the hosts the summary
+  names, per host as it counts them). **To
   review** weighs the same fourteen days but lists only what is still denied, no rule
   having allowed it since, and its "and n more" says so.
 - **The Policy page's** fact on the mode card and the enforce preview read fourteen days,
@@ -1162,8 +1162,8 @@ words say so. The workspace's window is **fourteen days**:
 - **The targets index** counts runs, the share that ended well of those that ended well or
   badly (a cancelled run is in neither, nor is a run that stopped on a fault in Qory), and
   denied attempts over the same fourteen days, each column saying so; a **target's page**
-  counts its denied destinations as Network access does (host, port and path), so its card
-  and its Network access tab agree.
+  counts its denied hosts as Network access does, per host, so its card and its Network
+  access tab agree; the card's rows are each a host, port and path.
 
 Elsewhere a window is said where it is used: the runs list has none unless set, a lost
 run is listed for seven days, a key is idle after thirty.

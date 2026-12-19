@@ -143,7 +143,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewBudgetTest do
       )
 
       view = open(conn, scope)
-      assert has_element?(view, "#activity-uncounted", "Denied destinations were not counted")
+      assert has_element?(view, "#activity-uncounted", "Denied hosts were not counted")
       refute has_element?(view, "#attention li[data-kind=denied]")
 
       # The summary's denials come from the runs, not from the capped read: they stay.

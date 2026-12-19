@@ -1036,16 +1036,13 @@ defmodule ApiaryWeb.TargetLive.Show do
   defp about_value(%{ok?: true, result: about}, key), do: Map.get(about, key)
   defp about_value(_about, _key), do: nil
 
-  defp denied_words(%{attempts: attempts, destinations: destinations}) do
-    gettext("%{attempts} to %{destinations}",
+  defp denied_words(%{attempts: attempts, hosts: hosts}) do
+    gettext("%{attempts} to %{hosts}",
       attempts:
         ngettext("%{number} attempt", "%{number} attempts", attempts,
           number: Format.number(attempts)
         ),
-      destinations:
-        ngettext("%{number} destination", "%{number} destinations", destinations,
-          number: Format.number(destinations)
-        )
+      hosts: ngettext("%{number} host", "%{number} hosts", hosts, number: Format.number(hosts))
     )
   end
 

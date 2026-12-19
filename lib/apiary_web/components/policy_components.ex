@@ -299,7 +299,7 @@ defmodule ApiaryWeb.PolicyComponents do
   attr :fact, :any,
     default: nil,
     doc:
-      "the workspace's: :loading, nil, %{denied:, destinations:}, %{uncovered:, destinations:}, :covered (observe: runs reached out, every destination covered), :none_denied (enforce: runs reached out, none denied) or :none (no run reached out)"
+      "the workspace's: :loading, nil, %{denied:, hosts:}, %{uncovered:, destinations:}, :covered (observe: runs reached out, every destination covered), :none_denied (enforce: runs reached out, none denied) or :none (no run reached out)"
 
   attr :setting, :string,
     default: "follow",
@@ -770,9 +770,12 @@ defmodule ApiaryWeb.PolicyComponents do
   end
 
   defp denied_sentence(fact) do
-    rich_gettext("In the last 14 days it denied %{attempts} to %{destinations}.",
+    rich_gettext("In the last 14 days it denied %{attempts} to %{hosts}.",
       attempts: attempts(fact.denied),
-      destinations: destinations(fact.destinations)
+      hosts:
+        rich_ngettext("%{number} host", "%{number} hosts", fact.hosts,
+          number: {:b, Format.number(fact.hosts)}
+        )
     )
   end
 

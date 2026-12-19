@@ -957,7 +957,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
       assert text(view, "#overview-strip-bad .q-sum-v") == "1"
       assert text(view, "#overview-strip-bad") =~ "33% of the runs"
       assert text(view, "#overview-strip-denied .q-sum-v") == "1"
-      assert text(view, "#overview-strip-denied") =~ "to 1 destination"
+      assert text(view, "#overview-strip-denied") =~ "to 1 host"
       refute has_element?(view, "#activity-cost")
       refute text(view, "#activity-foot") =~ "UTC"
 

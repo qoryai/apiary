@@ -145,12 +145,8 @@ msgstr ""
 msgid "%{attempts} in %{runs}"
 msgstr ""
 
-#: lib/apiary_web/live/target_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "%{attempts} to %{destinations}"
-msgstr ""
-
 #: lib/apiary_web/live/run_live/show.ex
+#: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{attempts} to %{hosts}"
 msgstr ""
@@ -2078,7 +2074,6 @@ msgstr[1] ""
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/policy_live/target.ex
-#: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} destination"
 msgid_plural "%{number} destinations"
@@ -2184,9 +2179,11 @@ msgid_plural "%{number} h"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/live/node_live/access_key.ex
 #: lib/apiary_web/live/run_live/show.ex
+#: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} host"
 msgid_plural "%{number} hosts"
@@ -9856,11 +9853,6 @@ msgstr ""
 msgid "Denied by a locked rule"
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Denied destinations were not counted: this workspace recorded more than %{cap} connections in 14 days. The Network access page counts them by destination."
-msgstr ""
-
 #: lib/apiary_web/live/connection_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Denied first"
@@ -9894,6 +9886,11 @@ msgstr ""
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Denied hosts"
+msgstr ""
+
+#: lib/apiary_web/live/workspace_live/overview.ex
+#, elixir-autogen, elixir-format
+msgid "Denied hosts were not counted: this workspace recorded more than %{cap} connections in 14 days. The Network access page counts them by host."
 msgstr ""
 
 #: lib/apiary_web/live/integration_live/show.ex
@@ -12743,7 +12740,7 @@ msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
-msgid "In the last 14 days it denied %{attempts} to %{destinations}."
+msgid "In the last 14 days it denied %{attempts} to %{hosts}."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/set_up.ex
@@ -30148,8 +30145,8 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "to %{number} destination"
-msgid_plural "to %{number} destinations"
+msgid "to %{number} host"
+msgid_plural "to %{number} hosts"
 msgstr[0] ""
 msgstr[1] ""
 

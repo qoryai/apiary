@@ -700,11 +700,12 @@ defmodule Apiary.Policy do
   end
 
   @doc """
-  How many attempts were denied since `since`, and to how many destinations (host, port
-  and path): the enforce card's fact line. Bounded as `uncovered/2` is.
+  How many attempts were denied since `since`, and to how many hosts, counted as Network
+  access counts them (`Apiary.Runs.RunApi.host_key/0`): the enforce card's fact line.
+  Bounded as `uncovered/2` is.
   """
   @spec denied_summary(Scope.t(), DateTime.t()) ::
-          {:ok, %{denied: non_neg_integer, destinations: non_neg_integer}} | :unavailable
+          {:ok, %{denied: non_neg_integer, hosts: non_neg_integer}} | :unavailable
   def denied_summary(%Scope{workspace: %Workspace{}} = scope, %DateTime{} = since),
     do: Activity.denied_summary(scope, since)
 
@@ -751,9 +752,9 @@ defmodule Apiary.Policy do
   @doc """
   What the workspace overview reads of the connections in one bounded read: `denied`, the
   denied destinations of `denied_destinations/2` since `since`; `uncovered`, what
-  `uncovered/2` answers for the same moment; and `denied_destinations`, how many distinct
-  destinations (host, port and path) were denied since `window`, an earlier moment, for
-  the strip's "to 3 destinations". One read of `connections` since `window`, capped as
+  `uncovered/2` answers for the same moment; and `denied_hosts`, how many hosts were
+  denied since `window`, an earlier moment, counted as Network access counts them, for
+  the strip's "to 3 hosts". One read of `connections` since `window`, capped as
   `uncovered/2` is; `:unavailable` beyond the cap, for all three at once.
   """
   @spec overview_activity(Scope.t(), DateTime.t(), DateTime.t()) ::
@@ -761,7 +762,7 @@ defmodule Apiary.Policy do
            %{
              denied: [denied_destination],
              uncovered: [uncovered],
-             denied_destinations: non_neg_integer
+             denied_hosts: non_neg_integer
            }}
           | :unavailable
   def overview_activity(

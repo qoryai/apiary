@@ -503,8 +503,27 @@ defmodule Apiary.Policy.ActivityTest do
     assert :unavailable = Policy.rule_activity(ctx.scope, nil, since())
   end
 
-  test "denied_summary/2: the attempts denied and their destinations", ctx do
-    assert {:ok, %{denied: 4, destinations: 3}} = Policy.denied_summary(ctx.scope, since())
+  test "denied_summary/2: the attempts denied and their hosts", ctx do
+    assert {:ok, %{denied: 4, hosts: 3}} = Policy.denied_summary(ctx.scope, since())
+  end
+
+  test "denied_summary/2 and the overview count hosts as Network access does", ctx do
+    run_api = %{"host" => "run-api.qory.invalid", "port" => 80, "rule" => "wall:run-api"}
+
+    started_run(ctx.scope, @site,
+      egress: [
+        denied("ads.example", %{"path" => "/a"}),
+        denied("ads.example", %{"port" => 8443}),
+        denied("run-api.qory.invalid", Map.put(run_api, "path", "/v1/a")),
+        denied("run-api.qory.invalid", Map.put(run_api, "path", "/v1/b"))
+      ]
+    )
+
+    # ads.example, mcp.example, other.example and the run API.
+    assert {:ok, %{denied: 8, hosts: 4}} = Policy.denied_summary(ctx.scope, since())
+
+    assert {:ok, %{denied_hosts: 4}} =
+             Policy.overview_activity(ctx.scope, since(), since())
   end
 
   describe "rule_activity/3" do
@@ -557,7 +576,7 @@ defmodule Apiary.Policy.ActivityTest do
     %{scope: other} = sign_up_fixture()
 
     assert {:ok, []} = Policy.uncovered(other, since())
-    assert {:ok, %{denied: 0, destinations: 0}} = Policy.denied_summary(other, since())
+    assert {:ok, %{denied: 0, hosts: 0}} = Policy.denied_summary(other, since())
     assert {:ok, %{}} = Policy.rule_activity(other, nil, since())
     assert {:ok, counts} = Policy.rule_activity(other, ctx.target, since())
     assert counts == %{}
