@@ -672,9 +672,11 @@ defmodule Apiary.Stages do
 
   # start_points/1 is why the start run (`start_run/3`) of a live work item that is in no
   # stage ended with no stage picked, as points (`Apiary.Stages.Points`): those of the
-  # verdict it stored, [] for a verdict with none, or why it stopped. A run that did not
-  # stop and stored no verdict has the point of one with no verdict. nil for any other
-  # work item, as one whose start run has not ended, or whose end is not settled yet.
+  # verdict it stored, [] for a verdict with none, or why it stopped. A run that stopped on
+  # a fault in Qory has why it stopped, whatever it stored (`paused_escalate/3`). A run
+  # that did not stop and stored no verdict has the point of one with no verdict. nil for
+  # any other work item, as one whose start run has not ended, or whose end is not settled
+  # yet.
   @doc false
   @spec start_points(WorkItem.t()) :: [Points.t()] | nil
   def start_points(%WorkItem{id: id}) do
@@ -692,7 +694,10 @@ defmodule Apiary.Stages do
     state = with %Session{state: state} <- newest_reported(sessions(run)), do: state
     verdict = run |> start_verdict() |> counted_verdict(run) |> counted_verdict(state)
 
-    case {verdict, stopped?(run)} do
+    case {paused_escalate(verdict, run, work_item), stopped?(run)} do
+      {{:stopped, points}, _stopped} ->
+        points
+
       {{:verdict, kind, points}, _stopped} when kind != nil ->
         shown_answers(work_item, run, kind, points || [])
 
@@ -6207,8 +6212,8 @@ defmodule Apiary.Stages do
   # the same transaction, before the gate reads them. `criteria` in `opts` is the ids of
   # the acceptance criteria the note changes (`note_criteria/5`), which the escalation
   # keeps; none for an accept that approves the stage (`escalation_criteria/7`). Another
-  # round of a paused escalation, a `run_stopped` whose run stopped on a fault in Qory
-  # (`Apiary.Stages.StopCause.paused?/1`), keeps no note and no criteria, whatever the
+  # round of a paused escalation, one that a fault in Qory raised
+  # (`Apiary.Stages.StopCause.paused_stage?/2`), keeps no note and no criteria, whatever the
   # request sends (`paused_round/4`).
   @doc false
   @spec resolve_escalation(Scope.t(), WorkItem.t(), resolution, String.t() | nil, expect) ::
@@ -6254,7 +6259,7 @@ defmodule Apiary.Stages do
   @doc false
   # paused_work_items/1 is the ids of the work items of `ids` whose open escalation paused
   # their stage (`paused_escalation?/1`), read in one query and those of
-  # `Apiary.Stages.StopCause.paused_all/1`, for a list that shows many work items.
+  # `Apiary.Stages.StopCause.paused_stages/1`, for a list that shows many work items.
   @spec paused_work_items([Ecto.UUID.t()]) :: MapSet.t(Ecto.UUID.t())
   def paused_work_items([]), do: MapSet.new()
 
@@ -6266,12 +6271,20 @@ defmodule Apiary.Stages do
           on: d.id == e.run_id,
           left_join: r in subquery(Run.registered()),
           on: r.dispatch_run_id == d.id,
-          where: e.work_item_id in ^ids and is_nil(e.resolved_at) and e.cause == :run_stopped,
-          select: {e.work_item_id, d, r}
+          where: e.work_item_id in ^ids and is_nil(e.resolved_at),
+          where: e.cause in [:run_stopped, :check_failed],
+          select: {e, d, r}
       )
 
-    paused = StopCause.paused_all(for {_id, run, registered} <- rows, do: {registered, run})
-    for {id, run, _registered} <- rows, MapSet.member?(paused, run.id), into: MapSet.new(), do: id
+    paused =
+      StopCause.paused_stages(
+        for {escalation, run, registered} <- rows, do: {escalation, registered, run}
+      )
+
+    for {escalation, run, _registered} <- rows,
+        MapSet.member?(paused, run.id),
+        into: MapSet.new(),
+        do: escalation.work_item_id
   end
 
   # The note and `opts` that another round of `escalation` keeps: none of either for a
@@ -6284,11 +6297,11 @@ defmodule Apiary.Stages do
 
   defp paused_round(_escalation, _resolution, note, opts), do: {note, opts}
 
-  # Whether `escalation` paused its stage: a `run_stopped` whose run stopped on a fault in
-  # Qory (`Apiary.Stages.StopCause.paused?/1`). Another round of it carries no note and
+  # Whether `escalation` paused its stage: a fault in Qory, not in the work item
+  # (`Apiary.Stages.StopCause.paused_stage?/2`). Another round of it carries no note and
   # counts the round once (`Runner.step/4` with `facts.paused`).
-  defp paused_escalation?(%Escalation{cause: :run_stopped, run_id: id}) when is_binary(id),
-    do: StopCause.paused?(Repo.get(DispatchRun, id))
+  defp paused_escalation?(%Escalation{run_id: id} = escalation) when is_binary(id),
+    do: StopCause.paused_stage?(escalation, Repo.get(DispatchRun, id))
 
   defp paused_escalation?(_escalation), do: false
 
@@ -7539,8 +7552,8 @@ defmodule Apiary.Stages do
   # limit of the loop it left, which a later entry's runs do not count by.
   # `escalation` is the open escalation, also while the stage waits for answers, with its
   # `points` (`shown_points/5`), a run's stop with the action of the scope's person in
-  # place of its fix (`with_reader_action/5`), and `paused`, true for a `run_stopped`
-  # whose run stopped on a fault in Qory (`Apiary.Stages.StopCause.paused?/1`); `gaps`
+  # place of its fix (`with_reader_action/5`), and `paused`, true for an escalation that
+  # a fault in Qory raised (`Apiary.Stages.StopCause.paused_stage?/2`); `gaps`
   # is why a stage waits for
   # a workflow, else the failed checks that started its round, nil with an escalation.
   # `version_id` is the process version to read the stage in, a run's, where it has the
@@ -10740,7 +10753,7 @@ defmodule Apiary.Stages do
       {run, %Session{} = session} ->
         {pushed, _seen} = session_verdict(run, nil, newest_verdict_version(run))
         open = entry_questions(work_item, run)
-        result = session_result(session.state, pushed, open)
+        result = session.state |> session_result(pushed, open) |> paused_escalate(run, work_item)
         {:ok, result, %{judges: run_judges?(run.id, session.workflow)}}
 
       {%DispatchRun{end_cause: :run_ended}, nil} ->
@@ -10900,7 +10913,7 @@ defmodule Apiary.Stages do
           {:questions, question_texts(open), escalate_points(verdict, open)}
 
         match?({:verdict, :escalate, _points}, verdict) ->
-          open_points(verdict, open)
+          verdict |> open_points(open) |> paused_escalate(run, work_item)
 
         stopped?(run) ->
           case failed_proposal(run) do
@@ -11108,7 +11121,8 @@ defmodule Apiary.Stages do
   # pushed `escalate` and then stopped with a cause has the point of that cause after the
   # points of `escalate` (`stopped_escalate/3`). A run that pushed a verdict that does not
   # count has the point of a run with no verdict where its cause would be that it ended
-  # without a result (`pushed_points/2`).
+  # without a result (`pushed_points/2`). A run that pushed `escalate` and stopped on a
+  # fault in Qory stopped, with its cause alone (`paused_escalate/3`).
   defp reported_result(work_item, run) do
     open = open_questions(work_item, run)
     pushed = ended_verdict!(run)
@@ -11142,16 +11156,32 @@ defmodule Apiary.Stages do
   end
 
   # The verdict `escalate` of a run that stopped with a cause, with the point of that cause
-  # after its points: the run's work may not have been sent. Any other verdict as it is.
+  # after its points: the run's work may not have been sent. A run that stopped on a fault
+  # in Qory stops the stage instead (`paused_escalate/3`). Any other verdict as it is.
   defp stopped_escalate({:verdict, :escalate, points} = verdict, run, work_item)
        when is_list(points) do
-    case stop_parts(run, work_item) do
+    with {:verdict, :escalate, _points} <- paused_escalate(verdict, run, work_item),
+         parts when parts != nil <- stop_parts(run, work_item) do
+      {:verdict, :escalate, points ++ Points.stopped(parts)}
+    else
+      {:stopped, _points} = stopped -> stopped
       nil -> verdict
-      parts -> {:verdict, :escalate, points ++ Points.stopped(parts)}
     end
   end
 
   defp stopped_escalate(verdict, _run, _work_item), do: verdict
+
+  # The verdict `escalate` of a run that stopped on a fault in Qory
+  # (`Apiary.Stages.StopCause.paused?/1`) reads as the run's stop, so the stage stops as
+  # `run_stopped` and pauses: its points wait for the next run, which meets the same fault
+  # first. Any other result as it is.
+  defp paused_escalate({:verdict, :escalate, _points} = verdict, run, work_item) do
+    if StopCause.paused?(run),
+      do: {:stopped, stopped_points(run, work_item, %{})},
+      else: verdict
+  end
+
+  defp paused_escalate(result, _run, _work_item), do: result
 
   # The parts of why `run` stopped (`Apiary.Stages.StopCause.parts/3`); nil for a run that
   # did not stop, and for one whose cause is that it ended without a result.
@@ -11870,7 +11900,7 @@ defmodule Apiary.Stages do
         |> shown_points(run, stopped, work_item, stage, outputs)
         |> with_reader_action(escalation, run, work_item, scope),
       no_verdict: escalation.cause == :run_stopped and is_struct(run) and not stopped,
-      paused: escalation.cause == :run_stopped and StopCause.paused?(run),
+      paused: StopCause.paused_stage?(escalation, run),
       round: escalation.round,
       run: run && %{id: run.id, attempt: run.attempt, workflow: run.workflow},
       build_run: build_run(run, escalation),

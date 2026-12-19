@@ -4841,8 +4841,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp step_card?(%{explore: false}, _item), do: false
   defp step_card?(flow, item), do: not escalated?(flow, status(item))
 
-  # Whether the stage is escalated after a run that stopped on a fault in Qory
-  # (`Apiary.Stages.StopCause.paused?/1`): the block "Your decision on <stage>" shows a
+  # Whether the stage is escalated after a fault in Qory
+  # (`Apiary.Stages.StopCause.paused_stage?/2`): the block "Your decision on <stage>" shows a
   # pause line and Run <stage> again, with no note.
   defp paused?(%{state: :escalated, escalation: %{paused: true}}), do: true
   defp paused?(_flow), do: false

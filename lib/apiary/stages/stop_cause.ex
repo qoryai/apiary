@@ -25,6 +25,7 @@ defmodule Apiary.Stages.StopCause do
   alias Apiary.Processes.Version
   alias Apiary.Repo
   alias Apiary.Runs.{ReadNeeds, Run, RunVariables, StartRefusal, Target, WriteNeeds}
+  alias Apiary.Stages.{Escalation, Points}
   alias Apiary.Targets
   alias Apiary.Variables.Resolution
   alias Apiary.WorkItems.WorkItem
@@ -251,9 +252,11 @@ defmodule Apiary.Stages.StopCause do
   # on a harness shared with every workspace (`stopped_by/2`, place `:instance`): the run
   # whose stop cause is "a problem in the harness." A
   # `harness_invalid` on the workspace's harness, which its maintainer can fix, does not
-  # pause. paused?/2 is the same for `run` with its registered run `registered`, as
-  # `stopped_by/2` takes it with `cancel_requested_at`; paused_all/1 is the ids of the runs
-  # of the queue of `pairs` that paused, read as `stopped_by_all/1` reads them.
+  # pause. An escalation pauses its stage on more stops than this one (`paused_stage?/2`);
+  # the runs' pages read this one alone. paused?/2 is the same for `run` with its
+  # registered run `registered`, as `stopped_by/2` takes it with `cancel_requested_at`;
+  # paused_all/1 is the ids of the runs of the queue of `pairs` that paused, read as
+  # `stopped_by_all/1` reads them.
   @spec paused?(DispatchRun.t() | nil) :: boolean
   def paused?(%DispatchRun{} = run), do: paused?(registered_run(run), run)
   def paused?(nil), do: false
@@ -273,6 +276,76 @@ defmodule Apiary.Stages.StopCause do
         into: MapSet.new(),
         do: run.id
   end
+
+  @doc false
+  # paused_stage?/2 is whether the escalation `escalation` from the run of the queue `run`
+  # paused its stage: a fault in Qory, not in the work item, so the work item page shows
+  # the pause line and Run <stage> again, with no note, in place of the points. The run
+  # ran on a harness shared with every workspace (place `:instance`, as `stopped_by/2`
+  # reads it for `harness_invalid`), no member cancelled it, and either
+  #
+  #   * the cause is `check_failed`: the stage wrote no version of a required output; or
+  #   * the cause is `run_stopped`, with the point of a run with no verdict ("The agent
+  #     stopped before it finished.", `Apiary.Stages.Points.no_verdict/0`), or from a run
+  #     that paused (`paused?/2`), ended with an error ("The stage ended with an error."),
+  #     was lost but for its machine ("The stage stopped reporting.") or exited with
+  #     `run_documents_invalid`.
+  #
+  # False for no run, for any other cause and for any other stop: their points have a fix
+  # that a member, an admin, a pool's owner or the forge makes. On the workspace's harness
+  # each cause keeps its points. paused_stages/1 is the ids of the runs of the queue of
+  # `rows`, each `{escalation, registered, run}`, whose escalation paused its stage, read
+  # in at most four queries.
+  @spec paused_stage?(Escalation.t(), DispatchRun.t() | nil) :: boolean
+  def paused_stage?(%Escalation{cause: cause} = escalation, %DispatchRun{} = run)
+      when cause in [:run_stopped, :check_failed] do
+    registered = registered_run(run)
+    paused_stage?(escalation, registered, run, facts([{registered, run}], [run.id]))
+  end
+
+  def paused_stage?(_escalation, _run), do: false
+
+  @doc false
+  @spec paused_stages([{Escalation.t(), map | nil, DispatchRun.t()}]) ::
+          MapSet.t(Ecto.UUID.t())
+  def paused_stages(rows) do
+    pairs = for {_escalation, registered, run} <- rows, do: {registered, run}
+    facts = facts(pairs, for({_registered, run} <- pairs, do: run.id))
+
+    for {escalation, registered, run} <- rows,
+        paused_stage?(escalation, registered, run, facts),
+        into: MapSet.new(),
+        do: run.id
+  end
+
+  defp paused_stage?(escalation, registered, run, facts),
+    do:
+      harness_place(run, facts) == :instance and not Run.cancel_requested?(registered) and
+        qory_fault?(escalation, registered, run, facts)
+
+  defp qory_fault?(%Escalation{cause: :check_failed}, _registered, _run, _facts), do: true
+
+  defp qory_fault?(%Escalation{cause: :run_stopped, points: points}, registered, run, facts),
+    do: points == Points.no_verdict() or qory_stop?(registered, run, facts)
+
+  defp qory_fault?(_escalation, _registered, _run, _facts), do: false
+
+  defp qory_stop?(
+         _registered,
+         %DispatchRun{end_cause: :run_ended, result_outcome: :error},
+         _facts
+       ),
+       do: true
+
+  defp qory_stop?(registered, %DispatchRun{end_cause: :run_ended} = run, facts) do
+    by = stopped_by(registered, run, facts)
+    paused?(registered, run, by) or match?({:end_code, "run_documents_invalid", _place}, by)
+  end
+
+  defp qory_stop?(registered, %DispatchRun{end_cause: :lost} = run, facts),
+    do: stopped_by(registered, run, facts) != :machine_lost
+
+  defp qory_stop?(_registered, _run, _facts), do: false
 
   @doc false
   # paused_condition/0 is the condition, on a registered run bound as `:run`, that a run
@@ -399,10 +472,14 @@ defmodule Apiary.Stages.StopCause do
   defp end_code_place(code, registered, run, facts) when code in @pooled_codes,
     do: pool_place(registered, run, facts)
 
-  # The harness shared with every workspace: the one built into Qory Apiary, or the Qory
-  # harness of the workspace's type, which a walk takes where the workspace chose none
-  # (`Apiary.Harnesses.WorkflowGap.source/2`).
-  defp end_code_place("harness_invalid", _registered, %DispatchRun{id: id}, facts) do
+  defp end_code_place("harness_invalid", _registered, run, facts), do: harness_place(run, facts)
+  defp end_code_place(_code, _registered, _run, _facts), do: nil
+
+  # Where the harness of the run's walk is (`facts/2`): `:instance` for the harness shared
+  # with every workspace, the one built into Qory Apiary or the Qory harness of the
+  # workspace's type, which a walk takes where the workspace chose none
+  # (`Apiary.Harnesses.WorkflowGap.source/2`); `:workspace` for any other, and for no walk.
+  defp harness_place(%DispatchRun{id: id}, facts) do
     case facts.walks[id] do
       %RunHarness{origin: :builtin} ->
         :instance
@@ -414,8 +491,6 @@ defmodule Apiary.Stages.StopCause do
         :workspace
     end
   end
-
-  defp end_code_place(_code, _registered, _run, _facts), do: nil
 
   # Where the pool of the run's dispatch is (`facts/1`).
   defp pool_place(registered, run, facts),
@@ -433,8 +508,16 @@ defmodule Apiary.Stages.StopCause do
   # a push is the step the run page's cause line is under); `places`, where the pool of
   # each run's dispatch is (`place_key/2`), `:instance` for the pool shared with every
   # workspace, else `:workspace`, as for a dispatch with no pool found; `walks`, the
-  # harness walk of each run of the queue that ended `harness_invalid`, by its id.
+  # harness walk of each run of the queue that ended `harness_invalid`, by its id; for
+  # facts/2, of each run of the queue whose id is in `walked`.
   defp facts(pairs) do
+    facts(
+      pairs,
+      for({%{exit_state: "failed", exit_reason: "harness_invalid"}, run} <- pairs, do: run.id)
+    )
+  end
+
+  defp facts(pairs, walked) do
     failed =
       for {%{exit_state: "failed", exit_reason: reason} = registered, run} <- pairs,
           do: {reason, registered, run}
@@ -447,7 +530,7 @@ defmodule Apiary.Stages.StopCause do
     %{
       kinds: failed_step_kinds(for {"no_session", registered, _run} <- failed, do: registered.id),
       places: pool_places(pooled),
-      walks: walks(for {"harness_invalid", _registered, run} <- failed, do: run.id)
+      walks: walks(walked)
     }
   end
 

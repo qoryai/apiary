@@ -13,7 +13,9 @@ defmodule Apiary.Stages.Points do
   # at most 500 characters. For
   # the causes the stage runner sets itself (`round_limit`, `check_failed`, `run_stopped`,
   # `return_limit`), this module writes `run_again` points in the default locale's words
-  # (`ApiaryWeb.Lingo.default_locale/0`) whatever the calling process's locale. A stopped
+  # (`ApiaryWeb.Lingo.default_locale/0`) whatever the calling process's locale. Where a
+  # fault in Qory raised the escalation (`Apiary.Stages.StopCause.paused_stage?/2`), the
+  # page shows a pause line in place of its points. A stopped
   # run's point has `fix`, the stop cause's fix line, where the cause has one, and the
   # point of a return limit has `fix` with the count of returns. A `round_limit` point
   # with open blocking findings has `findings`, up to 20 of them, each

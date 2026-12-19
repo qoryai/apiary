@@ -3102,7 +3102,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Run another round, with no note and no criteria, and the stage and the Work items list
   read Paused, and the run reads Stopped. That round starts the loop again at round 1,
   with its full rounds. Before, it asked for a note, as for a stop the work item can fix,
-  and counted a round.
+  and counted a round. On Qory's harness, a failed check, a run with no verdict, a run that
+  ended with an error or stopped reporting, and an escalate followed by a fault in Qory
+  pause the stage too.
 - The dialog before an act that starts a run names the stage the run is in first: “Starts
   Build on the Qory Pool.” For Approve and Confirm that is the stage they enter, or a later
   one where that stage passes on; for Accept as it is, the same stage, or the next one

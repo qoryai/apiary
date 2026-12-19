@@ -806,6 +806,30 @@ defmodule Apiary.Stages.StartRunTest do
                Stages.start_points(ctx.work_item)
     end
 
+    test "say why the harness stopped the run, not its escalate, on Qory's harness", ctx do
+      for {origin, document, escalated} <- [
+            {:setting, %{"extends" => %{"stack" => "software"}}, false},
+            {:file, nil, true}
+          ] do
+        run = start!(ctx)
+        registered = claim!(ctx, run)
+        {:session, _first} = report(run, 0)
+        push!(run, "verdict", escalate("Say which price counts."))
+        :end = report(run, 1, "succeeded")
+
+        {1, _walks} =
+          Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^run.id),
+            set: [state: :resolved, origin: origin, document: document]
+          )
+
+        exit!(run, registered, "failed", %{exit_reason: "harness_invalid"})
+        points = Stages.start_points(ctx.work_item)
+        assert [_ | _] = points
+        assert Enum.any?(points, &(&1["text"] == "Say which price counts.")) == escalated
+        assert Enum.any?(points, &(&1["text"] =~ "harness")) == not escalated
+      end
+    end
+
     test "say why a run that failed stopped", ctx do
       run = start!(ctx)
       registered = claim!(ctx, run)
