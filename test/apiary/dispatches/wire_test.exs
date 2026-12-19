@@ -292,7 +292,10 @@ defmodule Apiary.Dispatches.WireTest do
   # - queue.waits_for_variables lists at most 63 names, where it listed 32.
   # The set and the unset, variable-set.schema.json and variable-unset.schema.json, and
   # their fixtures, copied at 8399a7cc, are the same at 93c82cc1.
-  @diagnostics_ref "93c82cc138d014be2efc2f6040bb1cb38f61c7a3"
+  # At 9582f93c (#150), for the diagnostics contract only:
+  # - diagnostics.schema.json: outputs, the versions the run stored, each with its
+  #   delivery; and run.target.change_kinds, the kinds of change its adapter lists.
+  @diagnostics_ref "9582f93cc4f7149570fcc16551dd866695070615"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},

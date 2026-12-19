@@ -46,6 +46,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   target as a scope of `GET /v1/variables`, in `run.target.scope`. When a run has no target
   recorded, such as a queued run, `run.target` (its collection and scope) comes from the
   target it was queued for.
+- A run's diagnostics list the versions the run stored, in `outputs`, oldest first and
+  without withdrawn versions: each with its `id`, its `type`, and how far its `delivery`
+  went (`sent`, `delivered` or `failed`, absent when Qory Apiary has not tried to send
+  it). A failed delivery has its `reason`, and its `detail` where there is one.
+  `run.target.change_kinds` lists the kinds of change that the target's adapter lists.
 
 <!-- feature: workflow_model -->
 - A process entry can turn off the full suite with `full_suite: false`, in a loop too,

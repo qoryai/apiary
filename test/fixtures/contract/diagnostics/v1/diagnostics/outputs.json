@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "time": "2026-12-19T10:20:00Z",
+  "instance": {
+    "edition": "Qory Apiary",
+    "version": "0.0.0-example"
+  },
+  "run": {
+    "id": "rn_6123456789abcdef",
+    "state": "completed",
+    "created_at": "2026-12-19T10:00:00Z",
+    "organisation": {
+      "slug": "example-org"
+    },
+    "workspace": {
+      "id": "ws_0123456789abcdef"
+    },
+    "target": {
+      "collection": "R_1001",
+      "address": {
+        "system": "forge.example.com",
+        "path": "acme/example"
+      },
+      "change_kinds": [
+        "pull-request",
+        "reply"
+      ]
+    }
+  },
+  "dispatches": [],
+  "preparation": {
+    "steps": []
+  },
+  "leaked_secrets": [],
+  "leaked_secrets_omitted": 0,
+  "outputs": [
+    {
+      "id": "av_0123456789abcdef",
+      "type": "pull-request",
+      "delivery": "delivered"
+    },
+    {
+      "id": "av_1123456789abcdef",
+      "type": "pull-request",
+      "delivery": "sent"
+    },
+    {
+      "id": "av_2123456789abcdef",
+      "type": "pull-request",
+      "delivery": "failed",
+      "reason": "refused",
+      "detail": "Ask for access to the branch, then try again. The target returned 403: the branch is protected."
+    },
+    {
+      "id": "av_3123456789abcdef",
+      "type": "reply"
+    }
+  ]
+}

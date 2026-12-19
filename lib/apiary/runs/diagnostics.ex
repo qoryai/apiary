@@ -11,7 +11,8 @@ defmodule Apiary.Runs.Diagnostics do
   **What it contains.** `instance`, the product's name in the edition and the version;
   `run`, the run's id, state, reason, exit, times, organisation, workspace, step,
   workflow, work item, target (its row's in the queue while the run has none, with
-  `scope`, the target as the scope of `GET /v1/variables`), gateway, machine type, model keys, the names of its variables,
+  `scope`, the target as the scope of `GET /v1/variables`, and `change_kinds`, the kinds of
+  change its adapter lists, an empty list where it lists none), gateway, machine type, model keys, the names of its variables,
   and the versions of qory and Forager it ran (`qory_version`, `forager_version`, as
   stored, absent when the run's events named none); `queue`, the state and end cause of
   the run's row in its workspace's queue, the names a waiting row still waits for
@@ -23,7 +24,10 @@ defmodule Apiary.Runs.Diagnostics do
   the run's last events, at most `max_events/0`, with `events_omitted`; `log`, the run's
   output that belongs to no step, its last `max_log_bytes/0` bytes, with `truncated`;
   `machine_logs`; and `leaked_secrets`, the secrets found in the run's text when it was
-  stored, with `leaked_secrets_omitted` (`Apiary.Runs.LeakedSecrets`). A secret of a
+  stored, with `leaked_secrets_omitted` (`Apiary.Runs.LeakedSecrets`); and `outputs`, the
+  versions the run stored, oldest first, without the withdrawn ones, each with its id,
+  its artifact's type, its `delivery` once Qory Apiary tried to send it, and a failed
+  delivery's `reason`, with its `detail` where one is stored. A secret of a
   machine log is listed only in a document with `machine_logs`. Each member is written
   from the run's columns one by one, so a column marked `redact: true` on the run (the run
   key, the run code's hash, the registry credential's hash) is never in it, and the
@@ -66,7 +70,8 @@ defmodule Apiary.Runs.Diagnostics do
   than the events are written first. While they are larger than that, the log loses its
   first part (`truncated` true), then each machine log, then each step's output, the
   first step first, each keeping its last part (`truncated` true). A step's output is
-  whole otherwise. The events then take what is left, the latest first, so the oldest are
+  whole otherwise. `outputs` is never cut: it counts in the size, so the texts are cut to
+  make room for it. The events then take what is left, the latest first, so the oldest are
   the ones left out, counted in `events_omitted`. Reading the events costs at most what the document can
   hold: their sizes are read first, and only the events that fit are read whole.
   """
@@ -76,9 +81,11 @@ defmodule Apiary.Runs.Diagnostics do
   alias Apiary.{Access, AccessKeys, Repo}
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
+  alias Apiary.Artifacts.Version
   alias Apiary.Connections.Connection
   alias Apiary.Dispatches.{Dispatch, DispatchRun, MachineLogs}
   alias Apiary.Harnesses.RunHarness
+  alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.{Event, LeakedSecrets, LogChunk, ModelKey, Preparation, Record, Run, Target}
   alias Apiary.Secrets.Value
@@ -169,7 +176,7 @@ defmodule Apiary.Runs.Diagnostics do
 
     run =
       run
-      |> Repo.preload([:organisation, :workspace, :gateway, :dispatch_run, :target],
+      |> Repo.preload([:organisation, :workspace, :gateway, :dispatch_run, target: :adapter],
         force: true
       )
       |> with_row_target()
@@ -200,7 +207,8 @@ defmodule Apiary.Runs.Diagnostics do
         "dispatches" => if(dispatch, do: [dispatch_member(dispatch)], else: []),
         "preparation" => preparation(scope, run, max_bytes),
         "leaked_secrets" => Enum.map(leaked, &leaked_member/1),
-        "leaked_secrets_omitted" => leaked_omitted
+        "leaked_secrets_omitted" => leaked_omitted,
+        "outputs" => outputs(run)
       }
       |> put("queue", queue(run.dispatch_run, run))
       |> put("log", if(is_nil(run.log_pruned_at), do: log(run)))
@@ -345,7 +353,7 @@ defmodule Apiary.Runs.Diagnostics do
   # target, which it runs in (`Apiary.Dispatches.DispatchRun`).
   defp with_row_target(%Run{target: nil, dispatch_run: %DispatchRun{target_id: id}} = run)
        when is_binary(id),
-       do: %{run | target: Repo.get(Target, id)}
+       do: %{run | target: Target |> Repo.get(id) |> Repo.preload(:adapter)}
 
   defp with_row_target(%Run{} = run), do: run
 
@@ -357,10 +365,16 @@ defmodule Apiary.Runs.Diagnostics do
       %{"collection" => collection}
       |> put("address", address(run))
       |> put("scope", scope(run, target))
+      |> put("change_kinds", change_kinds(target))
     end
   end
 
   defp target(%Run{}), do: nil
+
+  # The kinds of change the target's adapter lists (`Apiary.Nodes.Node`), an empty list
+  # where it lists none. Nil where the target has no adapter row.
+  defp change_kinds(%Target{adapter: %Node{change_kinds: kinds}}), do: kinds || []
+  defp change_kinds(%Target{}), do: nil
 
   # The target as the scope of `GET /v1/variables` (`Apiary.VariablesApi`): the
   # organisation's slug, the workspace's slug and the target's id.
@@ -426,6 +440,39 @@ defmodule Apiary.Runs.Diagnostics do
     do: Repo.one(from r in Run, where: r.dispatch_run_id == ^id, select: r.public_id)
 
   defp continues(%DispatchRun{}), do: nil
+
+  # The versions the run stored, oldest first, without the withdrawn ones, as
+  # `Apiary.Artifacts.Delivery.approved/2` leaves them out: each with its id, its
+  # artifact's type, and how far its delivery went, once Qory Apiary tried to send it. A
+  # failed delivery has its reason. The detail is there where one is stored.
+  defp outputs(%Run{dispatch_run_id: nil}), do: []
+
+  defp outputs(%Run{dispatch_run_id: id}) do
+    Repo.all(
+      from v in Version,
+        join: a in assoc(v, :artifact),
+        where: v.run_id == ^id and not v.withdrawn,
+        order_by: [asc: v.inserted_at, asc: v.id],
+        select: %{
+          id: v.public_id,
+          type: a.type,
+          delivery: v.delivery,
+          failure: v.delivery_failure,
+          detail: v.delivery_detail
+        }
+    )
+    |> Enum.map(&output_member/1)
+  end
+
+  defp output_member(%{delivery: delivery} = version) do
+    %{"id" => version.id, "type" => version.type}
+    |> put("delivery", delivery && Atom.to_string(delivery))
+    |> put(
+      "reason",
+      if(delivery == :failed, do: version.failure && Atom.to_string(version.failure))
+    )
+    |> put("detail", nonempty(version.detail))
+  end
 
   # The dispatch whose claim registered the run. A run whose start failed keeps it in
   # `dispatch_id`. Any other run a claim registered: of the run's row in the queue, the
