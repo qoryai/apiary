@@ -294,14 +294,8 @@ defmodule Apiary.Policy.Activity do
     end
   end
 
-  # The hosts among connection rows, counted as Network access counts them
-  # (`Apiary.Runs.RunApi.host_key/0`): the run API's requests are one host.
-  defp count_hosts(rows) do
-    rows
-    |> Enum.map(&if(RunApi.run_api?(&1.rule), do: RunApi.placeholder(), else: &1.host))
-    |> Enum.uniq()
-    |> length()
-  end
+  # The hosts among connection rows, each once, as Network access counts them.
+  defp count_hosts(rows), do: rows |> Enum.map(& &1.host) |> Enum.uniq() |> length()
 
   @doc false
   def rule_activity(

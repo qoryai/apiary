@@ -1216,7 +1216,7 @@ defmodule Apiary.Runs do
   @doc """
   A page of the workspace's hosts across the runs in range: one row per host, its ports
   and paths one row, and the requests to the run API one host (`run_api` true,
-  `Apiary.Runs.RunApi.host_key/0`), with how many runs reached it, the attempts, whether any
+  `Apiary.Runs.RunApi`), with how many runs reached it, the attempts, whether any
   of its connections has a path (`paths`, `destination_paths/4`), and the port, path,
   decision, rule, outcome and the rest of the most recent attempt across those runs, the
   tool whose host it was for (`last_tool`) and what answered it (`last_status`) among
@@ -1418,7 +1418,7 @@ defmodule Apiary.Runs do
   def destination_views(%Scope{} = scope, %Filters{} = filters, now \\ DateTime.utc_now()) do
     grouped =
       from c in subquery(keyed(connections_in(scope, %{filters | decision: nil}, now))),
-        group_by: c.key,
+        group_by: c.host,
         select: %{allowed: sum(c.allowed), denied: sum(c.denied)}
 
     Repo.one(
@@ -1444,9 +1444,8 @@ defmodule Apiary.Runs do
     rail(connections_in(scope, %{filters | target: nil}, now), opts, destination_count())
   end
 
-  # The hosts among connection rows (`Apiary.Runs.RunApi.host_key/0`), each once.
-  defp destination_count,
-    do: dynamic([c], fragment("count(DISTINCT ?)", ^RunApi.host_key()))
+  # The hosts among connection rows, each once.
+  defp destination_count, do: dynamic([c], fragment("count(DISTINCT ?)", c.host))
 
   @doc """
   The paths of a host (`page_destinations/3`'s `host`) under the same filters, as
@@ -1459,7 +1458,7 @@ defmodule Apiary.Runs do
 
     Repo.all(
       from c in subquery(keyed(connections_in(scope, filters, now))),
-        where: c.key == ^host,
+        where: c.host == ^host,
         group_by: c.path,
         order_by: [desc: sum(c.attempts), asc: c.path],
         limit: ^PathPattern.most(),
@@ -1489,7 +1488,7 @@ defmodule Apiary.Runs do
         targets_reached(
           scope,
           filters,
-          dynamic([c], ^RunApi.host_key() == ^host),
+          dynamic([c], c.host == ^host),
           {port, path},
           opts
         )
@@ -1831,15 +1830,15 @@ defmodule Apiary.Runs do
       on: t.host == c.host
   end
 
-  # One row per host (`Apiary.Runs.RunApi.host_key/0`), its ports and paths one row: the
+  # One row per host, its ports and paths one row: the
   # port, path and the rest of its last attempt. "Last" across runs is by the clock of the
   # record: sequences order the attempts of one run, and nothing but time orders two runs.
   defp destinations(scope, %Filters{} = f, now) do
     query =
       from c in subquery(keyed(connections_in(scope, f, now))),
-        group_by: c.key,
+        group_by: c.host,
         select: %{
-          host: c.key,
+          host: c.host,
           run_api: fragment("coalesce(bool_or(? = ?), false)", c.last_rule, ^RunApi.rule()),
           paths: fragment("bool_or(? <> '')", c.path),
           port:
@@ -1927,8 +1926,7 @@ defmodule Apiary.Runs do
   defp having_decision(query, "allowed"), do: having(query, [c], sum(c.allowed) > 0)
   defp having_decision(query, _all), do: query
 
-  # Connection rows with the host each is counted under (`key`,
-  # `Apiary.Runs.RunApi.host_key/0`), for a subquery to group by it.
+  # Connection rows with their run, for a subquery to group by host.
   defp keyed(query) do
     query
     |> select([c], %{
@@ -1953,7 +1951,6 @@ defmodule Apiary.Runs do
       first_seen_at: c.first_seen_at,
       last_seen_at: c.last_seen_at
     })
-    |> select_merge(^%{key: RunApi.host_key()})
   end
 
   @doc "The last heartbeat each access key of the workspace delivered, by the key's row id; keys that never did are absent."

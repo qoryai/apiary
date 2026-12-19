@@ -2244,7 +2244,7 @@ defmodule ApiaryWeb.RunLive.Show do
           key = RunComponents.destination_key(row),
           is_map_key(socket.assigns.open_paths, key),
           into: %{},
-          do: {key, Record.host_paths(scope, run, row.channel, row.host)}
+          do: {key, Record.host_paths(scope, run, row.host)}
 
     socket
     |> assign(
@@ -3271,7 +3271,7 @@ defmodule ApiaryWeb.RunLive.Show do
         open =
           if is_map_key(open, key),
             do: Map.delete(open, key),
-            else: Map.put(open, key, Record.host_paths(scope, run, row.channel, row.host))
+            else: Map.put(open, key, Record.host_paths(scope, run, row.host))
 
         {:noreply, assign(socket, :open_paths, open)}
     end

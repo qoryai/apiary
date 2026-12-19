@@ -155,7 +155,7 @@ defmodule Apiary.Runs.RecordTest do
       assert total == length(connections)
 
       # The counts are the hosts' (`hosts/3`): a host's paths are one.
-      hosts = connections |> Enum.map(&{&1.channel, &1.host}) |> Enum.uniq() |> length()
+      hosts = connections |> Enum.map(& &1.host) |> Enum.uniq() |> length()
       assert %{all: ^hosts, attempts: attempts} = Record.connection_counts(scope, run)
       assert attempts == connections |> Enum.map(& &1.attempts) |> Enum.sum()
 
@@ -186,6 +186,26 @@ defmodule Apiary.Runs.RecordTest do
   end
 
   describe "hosts/3" do
+    test "a host the session and a harness fetch reached is one row, made from the session's",
+         %{scope: scope} do
+      git = fn extra ->
+        Map.merge(egress_data(%{"host" => "git.example", "rule" => "git.example"}), extra)
+      end
+
+      run =
+        projected(scope, [
+          {1, "run.egress", git.(%{"path" => "/a"})},
+          {2, "run.egress", git.(%{"channel" => "stack", "path" => "/b"})},
+          {3, "run.egress", egress_data(%{"host" => "only.example", "channel" => "stack"})}
+        ])
+
+      assert %{rows: [only, git_row], total: 2} = Record.hosts(scope, run)
+      assert %{host: "git.example", channel: "session", path: "/a", attempts: 2} = git_row
+      assert %{host: "only.example", channel: "stack"} = only
+      assert %{all: 2, attempts: 3} = Record.connection_counts(scope, run)
+      assert Record.host_paths(scope, run, "git.example") == [{"/a", 1}, {"/b", 1}]
+    end
+
     test "a host's patterns are made from its 500 paths with the most attempts", %{scope: scope} do
       run = projected(scope, [{1, "run.started", started_data()}])
       now = DateTime.utc_now()
@@ -210,7 +230,7 @@ defmodule Apiary.Runs.RecordTest do
       rows = [row.("/top", 9) | for(n <- 1..499, do: row.("/files/f#{n}x", 2))]
       Apiary.Repo.insert_all(Apiary.Runs.Connection, [row.("/zzz", 1) | rows])
 
-      paths = Record.host_paths(scope, run, "session", "busy.example")
+      paths = Record.host_paths(scope, run, "busy.example")
       assert length(paths) == 500
       assert hd(paths) == {"/top", 9}
       refute {"/zzz", 1} in paths
@@ -291,17 +311,17 @@ defmodule Apiary.Runs.RecordTest do
       assert %{rows: [%{host: "forge.example"}, %{run_api: true}], total: 2} =
                Record.hosts(scope, run, decision: "denied")
 
-      assert Record.host_paths(scope, run, "session", "forge.example") == [
+      assert Record.host_paths(scope, run, "forge.example") == [
                {"/repos/acme/shop/pulls/{pull}", 3},
                {"/repos/acme/shop/issues/{issue}/comments", 1}
              ]
 
-      assert Record.host_paths(scope, run, "session", "run-api.qory.invalid") == [
+      assert Record.host_paths(scope, run, "run-api.qory.invalid") == [
                {"/v1/runs/{run}/artifacts/{artifact}", 2},
                {"/v1/runs/{run}/work-item", 1}
              ]
 
-      assert Record.host_paths(scope, run, "session", "registry.example") == []
+      assert Record.host_paths(scope, run, "registry.example") == []
     end
   end
 

@@ -701,7 +701,7 @@ defmodule Apiary.Policy do
 
   @doc """
   How many attempts were denied since `since`, and to how many hosts, counted as Network
-  access counts them (`Apiary.Runs.RunApi.host_key/0`): the enforce card's fact line.
+  access counts them: the enforce card's fact line.
   Bounded as `uncovered/2` is.
   """
   @spec denied_summary(Scope.t(), DateTime.t()) ::

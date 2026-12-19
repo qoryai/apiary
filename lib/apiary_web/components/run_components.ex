@@ -4177,8 +4177,8 @@ defmodule ApiaryWeb.RunComponents do
   def destination_id(row), do: "dst-" <> dom_token(destination_key(row))
 
   @doc """
-  What a row of a Network access table is: `{channel, host}`, the host as the row is
-  counted under it (`Apiary.Runs.RunApi.host_key/0`). What a page opens a row by.
+  What a row of a Network access table is: `{channel, host}`, its channel the row's
+  (`Apiary.Runs.Record.hosts/3`). What a page opens a row by.
   """
   def destination_key(%{host: host} = row), do: {Map.get(row, :channel) || "session", host}
 
