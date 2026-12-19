@@ -577,15 +577,35 @@ defmodule Apiary.Policy do
 
   @doc """
   The rule a connection's row asks for (C4, C5): allow or deny its host, in the run's
-  target (`:target`) or in the workspace (`:workspace`). When the host is held to paths in
-  the holder and the connection names a path, the path is added to or taken out of those
-  paths instead. The connection is one of the scope's workspace, and of the session: a
-  harness fetch (channel `stack`) is refused, since the stack proxy reads no rule of the
-  workspace or of a target.
+  target (`:target`) or in the workspace (`:workspace`). `path` says what the rule is of:
+
+    * `:connection`, the default: when the host is held to paths in the holder and the
+      connection names a path, that path is added to or taken out of those paths;
+      otherwise the host.
+    * `nil`: the host on every path, whatever paths it is held to.
+    * a rule path a pattern of the host's paths names
+      (`Apiary.Runs.PathPattern.rule_path/1`): added to the paths the host is held to,
+      or taken out of them (`allow_path/4`, `deny_path/4`).
+
+  A path goes to the rule of a `*.` suffix that holds the host to paths, where one does.
+  The connection is one of the scope's workspace, and of the session: a harness fetch
+  (channel `stack`) is refused, since the stack proxy reads no rule of the workspace or
+  of a target.
   """
-  @spec rule_from_connection(Scope.t(), Connection.t(), :allow | :deny, :target | :workspace) ::
-          {:ok, Rule.t()} | refusal
-  def rule_from_connection(%Scope{} = scope, %Connection{} = connection, action, level)
+  @spec rule_from_connection(
+          Scope.t(),
+          Connection.t(),
+          :allow | :deny,
+          :target | :workspace,
+          :connection | String.t() | nil
+        ) :: {:ok, Rule.t()} | refusal
+  def rule_from_connection(
+        %Scope{} = scope,
+        %Connection{} = connection,
+        action,
+        level,
+        path \\ :connection
+      )
       when action in [:allow, :deny] and level in [:target, :workspace] do
     # The rules are read before the write asks who may write: a reader who may not read
     # the policy, or an instance without it, learns nothing of them. Asked of the scope as
@@ -602,10 +622,13 @@ defmodule Apiary.Policy do
           else: Enum.find(Map.keys(held), &Grammar.covers?(&1, host))
 
       cond do
-        key && connection.path not in [nil, ""] ->
+        is_binary(path) ->
+          put_path(scope, holder, key || host, path, action, &a_rule_path/1)
+
+        path == :connection and key != nil and connection.path not in [nil, ""] ->
           put_path(scope, holder, key, connection.path, action)
 
-        key && action == :allow ->
+        path == :connection and key != nil and action == :allow ->
           {:error,
            Error.new(
              :invalid,
@@ -617,7 +640,7 @@ defmodule Apiary.Policy do
            )}
 
         action == :allow ->
-          put_rule(scope, holder, "allow", %{host: host})
+          put_rule(scope, holder, "allow", %{"host" => host, "paths" => nil})
 
         true ->
           put_rule(scope, holder, "deny", %{host: host})
@@ -700,11 +723,12 @@ defmodule Apiary.Policy do
   end
 
   @doc """
-  How many attempts were denied since `since`, and to how many destinations (host, port
-  and path): the enforce card's fact line. Bounded as `uncovered/2` is.
+  How many attempts were denied since `since`, and to how many hosts, counted as Network
+  access counts them: the enforce card's fact line.
+  Bounded as `uncovered/2` is.
   """
   @spec denied_summary(Scope.t(), DateTime.t()) ::
-          {:ok, %{denied: non_neg_integer, destinations: non_neg_integer}} | :unavailable
+          {:ok, %{denied: non_neg_integer, hosts: non_neg_integer}} | :unavailable
   def denied_summary(%Scope{workspace: %Workspace{}} = scope, %DateTime{} = since),
     do: Activity.denied_summary(scope, since)
 
@@ -751,9 +775,9 @@ defmodule Apiary.Policy do
   @doc """
   What the workspace overview reads of the connections in one bounded read: `denied`, the
   denied destinations of `denied_destinations/2` since `since`; `uncovered`, what
-  `uncovered/2` answers for the same moment; and `denied_destinations`, how many distinct
-  destinations (host, port and path) were denied since `window`, an earlier moment, for
-  the strip's "to 3 destinations". One read of `connections` since `window`, capped as
+  `uncovered/2` answers for the same moment; and `denied_hosts`, how many hosts were
+  denied since `window`, an earlier moment, counted as Network access counts them, for
+  the strip's "to 3 hosts". One read of `connections` since `window`, capped as
   `uncovered/2` is; `:unavailable` beyond the cap, for all three at once.
   """
   @spec overview_activity(Scope.t(), DateTime.t(), DateTime.t()) ::
@@ -761,7 +785,7 @@ defmodule Apiary.Policy do
            %{
              denied: [denied_destination],
              uncovered: [uncovered],
-             denied_destinations: non_neg_integer
+             denied_hosts: non_neg_integer
            }}
           | :unavailable
   def overview_activity(
@@ -1605,11 +1629,11 @@ defmodule Apiary.Policy do
 
   # The paths in force are read under the workspace's lock, so a path added here is added
   # to what is there now and not to what was there when the page was drawn.
-  defp put_path(scope, holder, host, path, action) do
+  defp put_path(scope, holder, host, path, action, check \\ &a_path/1) do
     host = host |> to_string() |> String.trim() |> String.downcase()
 
     with {:ok, target_id} <- holder_id(scope, holder),
-         :ok <- a_path(path) do
+         :ok <- check.(path) do
       write(scope, target_id, [:edit], fn workspace, scope ->
         effective = effective(scope, holder)
 
@@ -1626,6 +1650,15 @@ defmodule Apiary.Policy do
   # A path asked for, as a rule: itself, never a pattern it happened to spell.
   defp a_path(path) do
     if Grammar.path?(path) and not String.contains?(path, "*"),
+      do: :ok,
+      else:
+        {:error,
+         Error.new(:invalid, gettext("This path cannot be written as a path rule."), :paths)}
+  end
+
+  # A rule path a pattern names: a path, or a prefix up to its final `*`.
+  defp a_rule_path(path) do
+    if Grammar.path?(path),
       do: :ok,
       else:
         {:error,

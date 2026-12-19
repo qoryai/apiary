@@ -57,9 +57,6 @@ defmodule ApiaryWeb.RunComponents do
   alias Apiary.Runs.RunApi
   alias Phoenix.LiveView.JS
 
-  @outcome_tip gettext_noop(
-                 "What became of the connection. Connected: the dial succeeded, with the status the host answered when the proxy read the request. Answered: the tool the request was handed to answered with that status. Handed over: the tool took the request, and no answer is recorded. Dial failed: allowed, but the host or the tool did not answer. Refused: the policy or the wall denied it, or a new policy closed it."
-               )
   @at_least_tip gettext_noop(
                   "Elapsed at the last heartbeat. The clock stops counting when heartbeats stop."
                 )
@@ -3149,36 +3146,42 @@ defmodule ApiaryWeb.RunComponents do
   end
 
   @doc """
-  One connection, the same wherever it appears. `inline` is the 32 px row of the timeline,
-  `table` a row of a run's Network access, `workspace` a row of the workspace's (and of a
-  target's tab), with the disclosure of the runs that reached the destination.
+  One connection, the same wherever it appears. `inline` is the 32 px row of the timeline;
+  `table` a host of a run's Network access and `workspace` a host of the workspace's, each
+  with the disclosure of the host's paths.
 
-  The `workspace` row is on the row spec (docs/ui.md, Lists): one line, no tint and no
-  mark; the destination, its host in mono with the port faint and the path muted, is the
-  only strong text; the runs and the attempts are muted numbers; allowed and denied are a
-  thin split with their numbers, the denied one red only when there is one; the reason is
-  one muted line, whole on hover, and folds under the destination below 600 px of table.
-  Columns join as the table widens (`connections_table/1`). The host has a copy icon
-  beside it (`<id>-copy`, it copies the host); a row's acts are `rule_actions/1`, Allow and
-  Deny as icons; what they open (`panel`, `rule_panel/1`) is a separate row right under
-  the row, in the table's flow. Where the rule in force is the rule the reason names, its
-  name links to it (`<id>-rule`).
+  The `table` and `workspace` rows are on the row spec (docs/ui.md, Lists): one line, no
+  tint and no mark; the host in mono is the only strong text; the runs and the attempts are
+  muted numbers; allowed and denied are a thin split with their numbers, the denied one
+  red only when there is one; the reason is the last attempt's, one muted line, whole on
+  hover, and folds under the host below 600 px of table. Columns join as the table widens
+  (`connections_table/1`). The host has a copy icon beside it (`<id>-copy`, it copies the
+  host); a row's acts are `rule_actions/1`, Allow and Deny as icons, for the host on
+  every path, made from the host's last attempt's connection; what they open (`panel`, `rule_panel/1`) is a separate
+  row right under the row, in the table's flow. Where the rule in force is the rule the
+  reason names, its name links to it (`<id>-rule`). The chevron (`<id>-toggle`) of a host
+  with paths opens them (`open`, `<id>-paths`): each pattern
+  (`Apiary.Runs.PathPattern`) with its attempts, and with the act's `patterns`
+  (`ApiaryWeb.ConnectionLive.Rules.pattern_acts/3`) Allow and Deny of the path its rule
+  writes, whose panel (`path_panel`) opens under it.
+
+  The requests to the run API are one host, named as the product is
+  (`Apiary.ProductName.name/0`), with no copy icon and no reason.
 
   `connection` is a projection row (`last_decision`, `last_rule`, …) or a map read from one
   egress event (`decision`, `rule`, …); both spellings are read.
 
   A `table` row of the stack proxy's channel (`channel` `stack`, `Apiary.Runs.Connection`)
-  says "Harness fetch" under its destination: the request fetched the run's harness
-  definition before its first session joined.
+  says "Harness fetch" under its host: the request fetched the run's harness definition
+  before its first session joined.
 
   A tool invocation, a connection whose `tool` (or `last_tool`) is named and whose decision
-  is allowed (`Apiary.Runs.tool_invocation?/2`), reads as a call to that tool: the tool's
-  name first, then the request line, the host after them; the reason says it was handed to
-  the tool, and the outcome what the tool answered. A request to a tool's host that a path
-  rule refused never reached the tool and reads as any denial, host first, its reason
-  saying which tool's host it was for. The rule actions still act on the host and the
-  path, which is what a rule decides. `q-dest-tool` marks the destination of a tool
-  invocation, and only of one, for the tests and the pages that look for one.
+  is allowed (`Apiary.Runs.tool_invocation?/2`), reads inline as a call to that tool: the
+  tool's name first, then the request line, the host after them; the reason says it was
+  handed to the tool, and the outcome what the tool answered. A request to a tool's host
+  that a path rule refused never reached the tool and reads as any denial, host first, its
+  reason saying which tool's host it was for. `q-dest-tool` marks the destination of a
+  tool invocation, and only of one, for the tests and the pages that look for one.
   """
   attr :id, :string, required: true
   attr :connection, :map, required: true
@@ -3190,13 +3193,12 @@ defmodule ApiaryWeb.RunComponents do
       "inside a run, the run's start: an inline row then has its time of day (`event_time/1`), a table row its offset (`offset/1`)"
 
   attr :caption, :string, default: nil, doc: "inline: \"while 2 calls were open\""
-  attr :open, :any, default: nil, doc: "workspace: nil when closed, else %{runs: [...], total: n}"
-  attr :toggle, :string, default: "toggle_destination"
-  attr :more, :string, default: "more_destination_runs"
 
-  attr :run_path, :any,
+  attr :open, :any,
     default: nil,
-    doc: "workspace: a function from a run to its Network access tab"
+    doc: "table and workspace: nil when closed, else the paths, `[{pattern, attempts}]`"
+
+  attr :toggle, :string, default: "toggle_destination"
 
   attr :act, :map,
     default: nil,
@@ -3211,10 +3213,9 @@ defmodule ApiaryWeb.RunComponents do
     doc:
       "table and workspace: the row's open panel (`rule_panel/1`), shown under it; nil for none"
 
-  attr :shared, :any,
+  attr :path_panel, :map,
     default: nil,
-    doc:
-      "workspace: the paths on more than one system (a MapSet), so a run's target is named in its notation; nil names it in full"
+    doc: "table and workspace: the open panel of one of the row's patterns, shown under it"
 
   slot :trailing, doc: "what the slot holds when `act` is not given"
 
@@ -3241,9 +3242,9 @@ defmodule ApiaryWeb.RunComponents do
     """
   end
 
-  # A run's row is the workspace's row spec without the runs: the destination the title,
-  # the attempts, the split, the reason, the outcome and when, inside the run, it was
-  # seen; no mark and no tint.
+  # A run's row is the workspace's row spec without the runs: the host the title, the
+  # attempts, the split, the reason and when, inside the run, it was last seen; no mark
+  # and no tint.
   def connection_row(%{variant: "table"} = assigns) do
     c = normalise(assigns.connection)
 
@@ -3260,19 +3261,26 @@ defmodule ApiaryWeb.RunComponents do
       class={["q-row q-cxr", @c.decision == "denied" && "q-denied"]}
       data-decision={@c.decision}
     >
+      <td class="q-cx-ex">
+        <.paths_toggle :if={@c.paths} id={@id} c={@c} open={@open != nil} toggle={@toggle} />
+      </td>
       <td class="q-cx-d">
-        <.destination_title c={@c} line copy_id={"#{@id}-copy"} />
+        <.host_title c={@c} copy_id={"#{@id}-copy"} />
         <span :if={@c.stack} id={"#{@id}-stack"} class="q-cx-path">{gettext("Harness fetch")}</span>
-        <span :if={@security} class="q-cx-fold">
+        <span :if={@security && !@c.run_api} class="q-cx-fold">
           <.reason c={@c} variant="workspace" rule_path={rule_link(@act, @c)} past={@past} />
         </span>
       </td>
-      <td class="q-num q-from-lg">{Format.number(@c.attempts)}</td>
+      <td class="q-num q-from-sm">{Format.number(@c.attempts)}</td>
       <td class="q-cx-nw">
         <.split allowed={@c.allowed} denied={@c.denied} share={@share} />
       </td>
       <td :if={@security} class="q-why q-from-sm">
-        <span :if={!elsewhere?(@act)} class="q-why-l" title={reason_title(@c, @mixed, @past)}>
+        <span
+          :if={!@c.run_api && !elsewhere?(@act)}
+          class="q-why-l"
+          title={reason_title(@c, @mixed, @past)}
+        >
           <.reason
             c={@c}
             variant="workspace"
@@ -3282,7 +3290,7 @@ defmodule ApiaryWeb.RunComponents do
           />
         </span>
         <span
-          :if={elsewhere?(@act)}
+          :if={!@c.run_api && elsewhere?(@act)}
           class="q-why-l q-above-why"
           id={"#{@id}-elsewhere"}
           title={reason_title(@c, @mixed, @past)}
@@ -3297,9 +3305,6 @@ defmodule ApiaryWeb.RunComponents do
           rule_path={@act[:rule_path]}
           rule_id={"#{@id}-after-rule"}
         />
-      </td>
-      <td class="q-cx-nw q-from-lg">
-        <.outcome value={@c.outcome} invocation={@c.invocation} status={@c.status} />
       </td>
       <td class="q-meta q-cx-nw q-cx-seen"><.seen c={@c} started_at={@started_at} /></td>
       <td :if={@security} class="q-cx-acts">
@@ -3316,6 +3321,14 @@ defmodule ApiaryWeb.RunComponents do
     <tr :if={@security && @panel} id={"#{@id}-panel"} class="q-rule-sub">
       <td colspan="7"><.rule_panel panel={@panel} /></td>
     </tr>
+    <.paths_row
+      :if={@open}
+      id={@id}
+      paths={@open}
+      colspan={if @security, do: 7, else: 5}
+      acts={@security && @act && @act[:patterns]}
+      panel={@path_panel}
+    />
     """
   end
 
@@ -3336,29 +3349,16 @@ defmodule ApiaryWeb.RunComponents do
       data-decision={@c.decision}
     >
       <td class="q-cx-ex">
-        <button
-          type="button"
-          id={"#{@id}-toggle"}
-          class="q-expander"
-          phx-click={@toggle}
-          phx-value-host={@c.raw_host}
-          phx-value-port={@c.raw_port}
-          phx-value-path={@c.raw_path}
-          aria-expanded={to_string(@open != nil)}
-          aria-controls={"#{@id}-runs"}
-          aria-label={gettext("Runs that reached %{destination}", destination: destination_words(@c))}
-        >
-          <.icon name="hero-chevron-right-micro" class="size-3.5" />
-        </button>
+        <.paths_toggle :if={@c.paths} id={@id} c={@c} open={@open != nil} toggle={@toggle} />
       </td>
       <td class="q-cx-d">
-        <.destination_title c={@c} copy_id={"#{@id}-copy"} />
-        <span :if={@security} class="q-cx-fold">
+        <.host_title c={@c} copy_id={"#{@id}-copy"} />
+        <span :if={@security && !@c.run_api} class="q-cx-fold">
           <.reason c={@c} variant="workspace" rule_path={rule_link(@act, @c)} past={@past} />
         </span>
       </td>
       <td class="q-num q-cx-runs">{Format.number(@c.runs)}</td>
-      <td class="q-num q-from-lg">{Format.number(@c.attempts)}</td>
+      <td class="q-num q-from-sm">{Format.number(@c.attempts)}</td>
       <td class="q-cx-nw">
         <.split allowed={@c.allowed} denied={@c.denied} share={@share} />
       </td>
@@ -3385,7 +3385,7 @@ defmodule ApiaryWeb.RunComponents do
         <%!-- What holds is the level above's: only it allows a host here, which the row says
              where it can be read, not in a tooltip alone; the record's reason is the title. --%>
         <span
-          :if={!(@act && @act[:above]) && elsewhere?(@act)}
+          :if={!(@act && @act[:above]) && !@c.run_api && elsewhere?(@act)}
           class="q-why-l q-above-why"
           id={"#{@id}-elsewhere"}
           title={reason_title(@c, @mixed, @past)}
@@ -3394,7 +3394,7 @@ defmodule ApiaryWeb.RunComponents do
           {gettext("%{name} allows only the hosts on its list", name: @act.allow_elsewhere.name)}
         </span>
         <span
-          :if={!(@act && @act[:above]) && !elsewhere?(@act)}
+          :if={!(@act && @act[:above]) && !@c.run_api && !elsewhere?(@act)}
           class="q-why-l"
           title={reason_title(@c, @mixed, @past)}
         >
@@ -3417,9 +3417,6 @@ defmodule ApiaryWeb.RunComponents do
           rule_id={"#{@id}-after-rule"}
         />
       </td>
-      <td class="q-cx-nw q-from-lg">
-        <.outcome value={@c.outcome} invocation={@c.invocation} status={@c.status} />
-      </td>
       <td class="q-meta q-cx-nw q-cx-seen"><.relative_time at={@c.last_seen_at} /></td>
       <td :if={@security} class="q-cx-acts">
         <.rule_actions
@@ -3433,81 +3430,138 @@ defmodule ApiaryWeb.RunComponents do
       </td>
     </tr>
     <tr :if={@security && @panel} id={"#{@id}-panel"} class="q-rule-sub">
-      <td colspan="9"><.rule_panel panel={@panel} /></td>
+      <td colspan="8"><.rule_panel panel={@panel} /></td>
     </tr>
-    <tr :if={@open} id={"#{@id}-runs"} class="q-sub">
-      <td colspan={if @security, do: 9, else: 7}>
+    <.paths_row
+      :if={@open}
+      id={@id}
+      paths={@open}
+      colspan={if @security, do: 8, else: 6}
+      acts={@security && @act && @act[:patterns]}
+      panel={@path_panel}
+    />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :c, :map, required: true
+  attr :open, :boolean, required: true
+  attr :toggle, :string, required: true
+
+  # The chevron that opens a host's paths: it names the host as it is counted
+  # (`destination_key/1`), its channel and its host.
+  defp paths_toggle(assigns) do
+    ~H"""
+    <button
+      type="button"
+      id={"#{@id}-toggle"}
+      class="q-expander"
+      phx-click={@toggle}
+      phx-value-host={@c.raw_host}
+      phx-value-channel={@c.channel}
+      aria-expanded={to_string(@open)}
+      aria-controls={"#{@id}-paths"}
+      aria-label={gettext("Paths of %{host}", host: host_name(@c))}
+    >
+      <.icon name="hero-chevron-right-micro" class="size-3.5" />
+    </button>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :paths, :list, required: true
+  attr :colspan, :integer, required: true
+  attr :acts, :any, default: nil, doc: "pattern => its act (`Rules.pattern_acts/3`); nil: none"
+  attr :panel, :map, default: nil, doc: "the open panel of one of the patterns"
+
+  # An open host's paths, each pattern and its attempts, with no heading. A path is a text
+  # Forager sent, shown as one is (`shown_sent/1`); a `{name}` that stands for ids is faint.
+  # With `acts`, each pattern has the slots of a row's acts, Allow and Deny of the path its
+  # rule writes, and its panel opens under it.
+  defp paths_row(assigns) do
+    ~H"""
+    <tr id={"#{@id}-paths"} class="q-sub">
+      <td colspan={@colspan}>
         <div class="q-sub-in">
-          <h3>
-            {ngettext(
-              "%{number} run reached this destination",
-              "%{number} runs reached this destination",
-              @open.total,
-              number: Format.number(@open.total)
-            )}
-          </h3>
-          <div class="q-hits">
-            <.link
-              :for={hit <- @open.runs}
-              id={"#{@id}-run-#{hit.run.public_id}"}
-              navigate={@run_path && @run_path.(hit.run)}
-              class="q-hit"
-            >
-              <.run_mark
-                state={hit.run.state}
-                qory_paused={hit.run.qory_paused}
-                quiet_for={quiet_for(hit.run)}
-                cancelling={Cancel.cancelling?(hit.run)}
-              />
-              <span class="truncate" title={shown_run_title(hit.run)}>
-                <b
-                  :if={shown_run_title(hit.run)}
-                  class="font-medium"
-                ><.external_text text={shown_run_title(hit.run)} /></b>
-                <span class={["text-xs text-faint", shown_run_title(hit.run) && "ml-1"]}>
-                  {run_title(hit.run)}
+          <div class={["q-pats", is_map(@acts) && "q-pats-acts"]}>
+            <%= for {pattern, attempts} <- @paths do %>
+              <div id={pattern_id(@id, pattern)} class="q-pat">
+                <span class="q-pat-p" phx-no-format><%= for {part, i} <- Enum.with_index(pattern_parts(pattern)) do %><i :if={rem(i, 2) == 1}>{part}</i><span :if={rem(i, 2) == 0}>{part}</span><% end %></span>
+                <span class="q-pat-n">{Format.number(attempts)}</span>
+                <span :if={is_map(@acts)} class="q-pat-a">
+                  <.pattern_actions
+                    :if={@acts[pattern]}
+                    id={pattern_id(@id, pattern)}
+                    act={@acts[pattern]}
+                    panel={@panel}
+                  />
                 </span>
-              </span>
-              <span class="truncate font-mono text-xs text-muted">
-                <.run_target run={hit.run} shared={@shared} />
-                {if !shown_target(hit.run), do: gettext("Unassigned")}
-              </span>
-              <span class={["tabular-nums", hit.denied > 0 && "q-bad"]}>
-                {if hit.denied > 0,
-                  do:
-                    ngettext("%{number} denied", "%{number} denied", hit.denied,
-                      number: Format.number(hit.denied)
-                    ),
-                  else:
-                    ngettext("%{number} allowed", "%{number} allowed", hit.allowed,
-                      number: Format.number(hit.allowed)
-                    )}
-              </span>
-              <.relative_time at={hit.last_seen_at} class="text-[12.5px] text-muted" />
-            </.link>
+              </div>
+              <div
+                :if={panel_of(@panel, pattern_id(@id, pattern))}
+                id={pattern_id(@id, pattern) <> "-panel"}
+                class="q-pat-panel"
+              >
+                <.rule_panel panel={@panel} />
+              </div>
+            <% end %>
           </div>
-          <button
-            :if={length(@open.runs) < @open.total}
-            type="button"
-            id={"#{@id}-more"}
-            class="q-link q-hits-more"
-            phx-click={@more}
-            phx-value-host={@c.raw_host}
-            phx-value-port={@c.raw_port}
-            phx-value-path={@c.raw_path}
-          >
-            {ngettext(
-              "Show %{number} more",
-              "Show %{number} more",
-              min(10, @open.total - length(@open.runs)),
-              number: Format.number(min(10, @open.total - length(@open.runs)))
-            )}
-          </button>
         </div>
       </td>
     </tr>
     """
   end
+
+  attr :id, :string, required: true
+  attr :act, :map, required: true
+  attr :panel, :map, default: nil
+
+  # A pattern's Allow and Deny: a row's, named by the path the rule writes.
+  defp pattern_actions(assigns) do
+    open = panel_of(assigns.panel, assigns.id) != nil
+    assigns = assign(assigns, open: open, action: open && assigns.panel[:action])
+
+    ~H"""
+    <.rule_actions
+      id={@id}
+      connection={%{host: @act.path}}
+      rule_option={@act.rule_option}
+      values={@act.values}
+      expanded={@open}
+      expanded_action={@action}
+      controls={"#{@id}-panel"}
+      deny={@act[:deny] == true}
+    />
+    """
+  end
+
+  # A pattern as it shows, cut at each `{name}`: the parts between them, then a name, in
+  # turn.
+  defp pattern_parts(pattern),
+    do: Regex.split(~r/(\{[^\/{}]*\})/, shown_sent(pattern) || "", include_captures: true)
+
+  attr :c, :map, required: true
+  attr :copy_id, :string, default: nil
+
+  # A host as a row's title, in mono, with its copy icon; the run API's requests as the
+  # product's name.
+  defp host_title(assigns) do
+    ~H"""
+    <span
+      class={["q-dest q-cx-t", @c.run_api && "q-cx-qory"]}
+      title={host_name(@c)}
+    >
+      <span class="q-cx-h"><bdi>{host_name(@c)}</bdi><.host_copy
+        :if={@copy_id && !@c.run_api}
+        id={@copy_id}
+        c={@c}
+      /></span>
+    </span>
+    """
+  end
+
+  defp host_name(%{run_api: true}), do: Apiary.ProductName.name()
+  defp host_name(c), do: c.host
 
   # A row only the level above can allow: the reason a reader needs is that level's.
   defp elsewhere?(%{rule_option: :can_allow, allow_elsewhere: %{}}), do: true
@@ -3541,7 +3595,8 @@ defmodule ApiaryWeb.RunComponents do
   # tool invocation are decided by what was sent (`raw_path_rule`, `raw_tool`), never by
   # what is left to show. A request to the run API shows the instance's host, with no port
   # (`port` nil), and copies it (`copy_host`); it is still found and acted on by what was
-  # sent (`raw_host`, `raw_port`).
+  # sent (`raw_host`, `raw_port`). A host of a Network access table (`run_api`, `paths`,
+  # `channel`) is read too.
   defp normalise(connection) do
     get = fn keys -> Enum.find_value(keys, &Map.get(connection, &1)) end
     tool = blank(get.([:tool, :last_tool]))
@@ -3550,7 +3605,7 @@ defmodule ApiaryWeb.RunComponents do
     path = get.([:path]) || ""
     rule = blank(get.([:rule, :last_rule]))
     path_rule = blank(get.([:path_rule, :last_path_rule]))
-    run_api = RunApi.run_api?(rule)
+    run_api = RunApi.run_api?(rule) or Map.get(connection, :run_api) == true
 
     %{
       host: shown_host(host, rule),
@@ -3577,6 +3632,8 @@ defmodule ApiaryWeb.RunComponents do
       status: get.([:status, :last_status]),
       request_id: get.([:request_id]),
       stack: get.([:channel]) == "stack",
+      channel: get.([:channel]) || "session",
+      paths: Map.get(connection, :paths) == true,
       attempts: get.([:attempts]) || 0,
       allowed: get.([:allowed]) || 0,
       denied: get.([:denied]) || 0,
@@ -3644,50 +3701,6 @@ defmodule ApiaryWeb.RunComponents do
     """
   end
 
-  attr :c, :map, required: true
-  attr :line, :boolean, default: false, doc: "a run's row: the request line after the host"
-  attr :copy_id, :string, default: nil, doc: "the id of the host's copy icon; nil for none"
-
-  # The destination as a row's title: the host in mono, the port faint, the path muted and
-  # cut in the middle. A tool invocation leads with its tool, as everywhere.
-  # A tool invocation's line is cut with an ellipsis; its copy icon is beside it, never
-  # inside the cut box.
-  defp destination_title(%{c: %{invocation: true}} = assigns) do
-    ~H"""
-    <span class="q-cx-tl">
-      <.destination c={@c} /><.host_copy :if={@copy_id} id={@copy_id} c={@c} />
-    </span>
-    """
-  end
-
-  # `line`: a run's row, one request, says its request line (the method and the path)
-  # where the workspace's says the path.
-  defp destination_title(assigns) do
-    assigns =
-      assign(assigns,
-        trail:
-          if(assigns.line,
-            do: request_line(assigns.c),
-            else: if(assigns.c.path != "", do: assigns.c.path)
-          )
-      )
-
-    ~H"""
-    <span
-      class={["q-dest q-cx-t", @c.run_api && "q-cx-runapi"]}
-      title={destination_title_words(@c)}
-      data-request-id={@c.request_id}
-    >
-      <span class="q-cx-h"><bdi>{@c.host}</bdi><span :if={@c.port} class="q-cx-p">:{@c.port}</span><.host_copy
-        :if={@copy_id}
-        id={@copy_id}
-        c={@c}
-      /></span>
-      <span :if={@trail} class="q-cx-path">{middle(@trail, 96)}</span>
-    </span>
-    """
-  end
-
   attr :id, :string, required: true
   attr :c, :map, required: true
 
@@ -3715,13 +3728,6 @@ defmodule ApiaryWeb.RunComponents do
     </button>
     """
   end
-
-  defp destination_title_words(%{path: ""} = c), do: host_port(c)
-  defp destination_title_words(c), do: "#{host_port(c)} #{c.path}"
-
-  # The host and its port as a row shows them: no port for a request to the run API.
-  defp host_port(%{port: nil} = c), do: "#{c.host}"
-  defp host_port(c), do: "#{c.host}:#{c.port}"
 
   # The reason as words alone, for the title that shows a cut reason whole: the sentences
   # `reason/1` shows for a row of the workspace, in the same order and the same tense.
@@ -3802,12 +3808,6 @@ defmodule ApiaryWeb.RunComponents do
     |> Enum.join(", ")
   end
 
-  defp destination_words(c) do
-    [c.invocation && c.tool, request_line(c), c.host]
-    |> Enum.reject(&(&1 in [nil, false, "", "CONNECT", "HTTP"]))
-    |> Enum.join(" ")
-  end
-
   # The request line on a terminated host, else the proxy's method.
   defp request_line(%{path: path} = c) when path != "" do
     "#{c.request_method || c.method} #{path}"
@@ -3846,6 +3846,10 @@ defmodule ApiaryWeb.RunComponents do
     </span>
     """
   end
+
+  # The host and its port as a row shows them: no port for a request to the run API.
+  defp host_port(%{port: nil} = c), do: "#{c.host}"
+  defp host_port(c), do: "#{c.host}:#{c.port}"
 
   # The whole destination, for the hover a cut cell needs; one request's id with it, where
   # the row is one request (the timeline's).
@@ -4110,38 +4114,31 @@ defmodule ApiaryWeb.RunComponents do
 
   defp seen(%{started_at: %DateTime{}} = assigns) do
     ~H"""
-    <.offset at={@c.first_seen_at} from={@started_at} class="!text-[12.5px] !text-muted" />
-    <span :if={@c.first_seen_at != @c.last_seen_at}>
-      <span class="text-faint">{gettext("to")}</span>
-      <.offset at={@c.last_seen_at} from={@started_at} class="!text-[12.5px] !text-muted" />
-    </span>
+    <.offset at={@c.last_seen_at} from={@started_at} class="!text-[12.5px] !text-muted" />
     """
   end
 
   defp seen(assigns) do
     ~H"""
-    <.relative_time at={@c.first_seen_at} />
-    <span :if={@c.first_seen_at != @c.last_seen_at}>
-      <span class="text-faint">{gettext("to")}</span> <.relative_time at={@c.last_seen_at} />
-    </span>
+    <.relative_time at={@c.last_seen_at} />
     """
   end
 
   ## Connections tables
 
   @doc """
-  The table of a run's connections (`variant="table"`, C1) or of the workspace's across
-  runs (`variant="workspace"`, C2), the content of a Network access page or tab. `rows`
-  are connections as `<.connection_row>` reads them; `row_id` gives each its DOM id
-  (`"cx-<id>"` for a projection row, `"dst-<hash>"` for a destination).
+  The table of a run's hosts (`variant="table"`, C1, `Apiary.Runs.Record.hosts/3`) or of
+  the workspace's across runs (`variant="workspace"`, C2,
+  `Apiary.Runs.page_destinations/3`), the content of a Network access page or tab. `rows`
+  are hosts as `<.connection_row>` reads them; `row_id` gives each its DOM id (`"cx-<id>"`
+  for a run's row, `"dst-<hash>"` for the workspace's).
 
   Both are one row spec, with no tint and no mark, and fit their width: columns join as the
   table's width grows (a container query, as `CoreComponents.table/1`'s `from`), so
-  nothing is cut at the right. The reason from 600 px (below it, a line under the
-  destination), the last seen from 780, the runs from 840, the attempts and the outcome
-  from 1300; the destination and its split never go, and the host is never cut, its path
-  going under it where the line is short. A run's is the same without the runs, its times
-  the offsets inside the run.
+  nothing is cut at the right. The reason and the attempts from 600 px (below it, the
+  reason is a line under the host), the last seen from 780, the runs from 840; the host
+  and its split never go, and the host is never cut. A run's is the same without the runs,
+  its times the offsets inside the run. A host opens to its paths (`open`).
   """
   attr :id, :string, required: true
   attr :label, :string, required: true, doc: "the accessible name of the scroll region"
@@ -4152,9 +4149,7 @@ defmodule ApiaryWeb.RunComponents do
 
   attr :open, :map,
     default: %{},
-    doc: "workspace: `destination_key/1` of an open destination => %{runs, total}"
-
-  attr :run_path, :any, default: nil
+    doc: "`destination_key/1` of an open host => its paths, `[{pattern, attempts}]`"
 
   attr :acts, :map,
     default: nil,
@@ -4169,18 +4164,10 @@ defmodule ApiaryWeb.RunComponents do
     default: nil,
     doc: "the page's open panel of a row's Allow or Deny (`rule_panel/1`), shown under its row"
 
-  attr :shared, :any,
-    default: nil,
-    doc:
-      "the paths on more than one system (a MapSet): how a destination's runs name their target"
-
   attr :class, :any, default: nil
 
   def connections_table(assigns) do
-    assigns =
-      assigns
-      |> assign(:row_id, assigns.row_id || (&default_row_id/1))
-      |> assign(:outcome_tip, Gettext.gettext(ApiaryWeb.Gettext, @outcome_tip))
+    assigns = assign(assigns, :row_id, assigns.row_id || (&default_row_id/1))
 
     ~H"""
     <div
@@ -4194,37 +4181,15 @@ defmodule ApiaryWeb.RunComponents do
         @variant == "table" && "q-cxt-run"
       ]}>
         <thead>
-          <tr :if={@variant == "table"}>
-            <th scope="col">{gettext("Destination")}</th>
-            <th scope="col" class="q-num q-from-lg">{gettext("Attempts")}</th>
-            <th scope="col">{gettext("Allowed / denied")}</th>
-            <th :if={@security} scope="col" class="q-from-sm">{gettext("Reason")}</th>
-            <th scope="col" class="q-from-lg">
-              <.term
-                word={gettext("Outcome")}
-                standard={@outcome_tip}
-                class="q-tip-wide tooltip-bottom"
-              />
-            </th>
-            <th scope="col" class="q-cx-seen">{gettext("First and last seen")}</th>
-            <th :if={@security} scope="col" class="q-cx-acts">
-              <span class="sr-only">{gettext("Rule actions")}</span>
-            </th>
-          </tr>
-          <tr :if={@variant == "workspace"}>
+          <tr>
             <th scope="col" class="q-cx-ex"><span class="sr-only">{gettext("Open")}</span></th>
-            <th scope="col">{gettext("Destination")}</th>
-            <th scope="col" class="q-num q-cx-runs">{gettext("Runs")}</th>
-            <th scope="col" class="q-num q-from-lg">{gettext("Attempts")}</th>
+            <th scope="col">{gettext("Host")}</th>
+            <th :if={@variant == "workspace"} scope="col" class="q-num q-cx-runs">
+              {gettext("Runs")}
+            </th>
+            <th scope="col" class="q-num q-from-sm">{gettext("Attempts")}</th>
             <th scope="col">{gettext("Allowed / denied")}</th>
             <th :if={@security} scope="col" class="q-from-sm">{gettext("Reason")}</th>
-            <th scope="col" class="q-from-lg">
-              <.term
-                word={gettext("Outcome")}
-                standard={@outcome_tip}
-                class="q-tip-wide tooltip-bottom"
-              />
-            </th>
             <th scope="col" class="q-cx-seen">{gettext("Last seen")}</th>
             <th :if={@security} scope="col" class="q-cx-acts">
               <span class="sr-only">{gettext("Rule actions")}</span>
@@ -4239,11 +4204,10 @@ defmodule ApiaryWeb.RunComponents do
             variant={@variant}
             started_at={@started_at}
             open={@open[destination_key(row)]}
-            run_path={@run_path}
             act={@security && @acts && @acts[@row_id.(row)]}
             panel={@security && panel_of(@panel, @row_id.(row))}
+            path_panel={@security && path_panel_of(@panel, @row_id.(row))}
             security={@security}
-            shared={@shared}
           />
         </tbody>
       </table>
@@ -4254,6 +4218,20 @@ defmodule ApiaryWeb.RunComponents do
   # The panel is of the row whose Allow, Deny or lock opened it.
   defp panel_of(%{anchor: anchor} = panel, id), do: if(row_of_anchor(anchor) == id, do: panel)
   defp panel_of(_panel, _id), do: nil
+
+  # The panel of one of the row's patterns.
+  defp path_panel_of(%{anchor: anchor} = panel, id) do
+    if String.starts_with?(row_of_anchor(anchor) || "", id <> "-p-"), do: panel
+  end
+
+  defp path_panel_of(_panel, _id), do: nil
+
+  @doc """
+  The DOM id of a pattern of an open host's paths, under the host's row `row_id`
+  (`dom_token/1` of the pattern). Its Allow and Deny are `<id>-allow` and `<id>-deny`, its
+  panel `<id>-panel`.
+  """
+  def pattern_id(row_id, pattern), do: "#{row_id}-p-" <> dom_token(pattern)
 
   @doc """
   The row a panel's anchor is of: the anchor is the id of the control that opened the
@@ -4271,15 +4249,17 @@ defmodule ApiaryWeb.RunComponents do
   defp default_row_id(row), do: destination_id(row)
 
   @doc """
-  The DOM id of a destination across runs. Never an index, and not a short hash either: the
-  host and the path are Forager's strings, and two of them must not be made to share an
-  id. See `dom_token/1`.
+  The DOM id of a host across runs. Never an index, and not a short hash either: the host
+  is Forager's string, and two of them must not be made to share an id. See
+  `dom_token/1`.
   """
   def destination_id(row), do: "dst-" <> dom_token(destination_key(row))
 
-  @doc "What a destination is: `{host, port, path}`. What the page opens and finds rows by."
-  def destination_key(%{host: host, port: port} = row),
-    do: {host, port, Map.get(row, :path) || ""}
+  @doc """
+  What a row of a Network access table is: `{channel, host}`, its channel the row's
+  (`Apiary.Runs.Record.hosts/3`). What a page opens a row by.
+  """
+  def destination_key(%{host: host} = row), do: {Map.get(row, :channel) || "session", host}
 
   @doc """
   A token for a DOM id made from strings the page does not control: the first 16
@@ -4712,13 +4692,16 @@ defmodule ApiaryWeb.RunComponents do
   is of (`connection_row/1`'s `panel`, a To review item), never an overlay. `panel`
   is the page's state of it:
 
-      %{anchor:, action: :allow | :deny, host:, path:, page: :run | :workspace, level:,
+      %{anchor:, action: :allow | :deny, host:, path:, pattern:, page: :run | :workspace, level:,
         target: %{label:} | nil, targets: [%{id, label, runs}], choice:,
         what: %{target:, workspace:}, own_rule:, workspace:, alive:, fetched:, interval:, consequence:, error:,
         refusal: nil | %{rule_option:, rule:, locked_by:, locked_at:, owner:, who:, rule_path:,
           reader:}}
 
-  or, where only the level above the workspace allows the host, `%{anchor:, host:,
+  A host row's panel is of the host on every path (`path` empty); a pattern's
+  (`pattern` true) of the path its rule writes, which it names.
+
+  Or, where only the level above the workspace allows the host, `%{anchor:, host:,
   elsewhere: %{name:, path:}}`. A refusal's `who` is the edition's sentence of who may
   change a locked rule (`c:ApiaryWeb.Edition.who_may_sentence/2`), said to a reader who
   may not (`owner` false), or nil for the core's. Its `locked_by` is the address of who
@@ -4854,7 +4837,7 @@ defmodule ApiaryWeb.RunComponents do
         <header class="q-rp-head">
           <PolicyComponents.rule_mark action={if @deny, do: "deny", else: "allow"} />
           <h3 id={"#{@id}-title"}>
-            <.spliced text={panel_title(@deny, @what && @what.kind == :path)}>
+            <.spliced text={panel_title(@deny, @panel[:pattern] || (@what && @what.kind == :path))}>
               <span
                 class="q-rp-host"
                 title={shown_sent(@panel.host)}
@@ -4866,8 +4849,11 @@ defmodule ApiaryWeb.RunComponents do
           <.notice kind={:error}>{@panel.error}</.notice>
         </div>
 
-        <fieldset :if={@what && @what.kind == :path} id={"#{@id}-what-set"}>
-          <legend>
+        <fieldset
+          :if={@panel[:pattern] || (@what && @what.kind == :path)}
+          id={"#{@id}-what-set"}
+        >
+          <legend :if={@what && is_list(@what.paths)}>
             {gettext("What. This host has path rules:")}
             <.mono :for={path <- Enum.take(@what.paths, 6)} bare class="q-rule">
               {middle(path, 40)}

@@ -624,17 +624,16 @@ defmodule Apiary.Targets do
   end
 
   @doc """
-  denied_destinations/4 is the destinations the target's runs were denied since `since`,
-  one per host, port and path as Network access counts them, the most attempts first, at
-  most `limit`: `%{host:, port:, path:, attempts:, runs:, last_at:, run_api:}`, `run_api`
-  true for the requests to the run API (`Apiary.Runs.RunApi`), and in all,
-  `%{destinations:, attempts:}`, the number the target's Network access tab shows under
-  Denied for the same window. Read from the workspace's connections last seen in that
-  time, so the window bounds it.
+  denied_destinations/4 is the hosts the target's runs were denied since `since`, one per
+  host as Network access counts them, the requests to the run API one host
+  (`Apiary.Runs.RunApi`), the most attempts first, at most `limit`: `%{host:, attempts:,
+  runs:, last_at:, run_api:}`, and in all, `%{hosts:, attempts:}`, the numbers the target's
+  Network access tab shows under Denied for the same window. Read from the session's
+  connections last seen in that time, so the window bounds it.
   """
   @spec denied_destinations(Scope.t(), Target.t(), DateTime.t(), pos_integer) :: %{
           rows: [map],
-          destinations: non_neg_integer,
+          hosts: non_neg_integer,
           attempts: non_neg_integer
         }
   def denied_destinations(%Scope{} = scope, %Target{} = target, since, limit \\ 6) do
@@ -650,11 +649,11 @@ defmodule Apiary.Targets do
         where: c.workspace_id == ^scope.workspace.id,
         where: c.last_seen_at >= ^since and c.denied > 0,
         where: r.target_id == ^target.id,
-        group_by: [c.host, c.port, c.path],
+        # A harness fetch is none of Network access's (`Apiary.Runs.Connection`).
+        where: c.channel == "session",
+        group_by: c.host,
         select: %{
           host: c.host,
-          port: c.port,
-          path: c.path,
           attempts: type(sum(c.denied), :integer),
           runs: count(c.run_id, :distinct),
           last_at: max(c.last_seen_at),
@@ -664,17 +663,15 @@ defmodule Apiary.Targets do
     rows =
       Repo.all(
         from d in subquery(grouped),
-          order_by: [desc: d.attempts, desc: d.last_at, asc: d.host, asc: d.port, asc: d.path],
+          order_by: [desc: d.attempts, desc: d.last_at, asc: d.host],
           limit: ^limit,
           select: %{
             host: d.host,
-            port: d.port,
-            path: d.path,
             attempts: d.attempts,
             runs: d.runs,
             last_at: d.last_at,
             run_api: d.run_api,
-            destinations: over(count()),
+            hosts: over(count()),
             all_attempts: type(over(sum(d.attempts)), :integer)
           }
       )
@@ -682,13 +679,13 @@ defmodule Apiary.Targets do
     case rows do
       [first | _] ->
         %{
-          rows: Enum.map(rows, &Map.drop(&1, [:destinations, :all_attempts])),
-          destinations: first.destinations,
+          rows: Enum.map(rows, &Map.drop(&1, [:hosts, :all_attempts])),
+          hosts: first.hosts,
           attempts: first.all_attempts
         }
 
       [] ->
-        %{rows: [], destinations: 0, attempts: 0}
+        %{rows: [], hosts: 0, attempts: 0}
     end
   end
 

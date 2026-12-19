@@ -11,7 +11,7 @@ defmodule ApiaryWeb.RunLive.CancellingListsTest do
 
   alias Apiary.{Repo, Targets}
   alias Apiary.Runs.Run
-  alias ApiaryWeb.{RunComponents, TargetComponents}
+  alias ApiaryWeb.TargetComponents
 
   @moduletag needs: :observability
 
@@ -251,20 +251,6 @@ defmodule ApiaryWeb.RunLive.CancellingListsTest do
       Repo.update_all(from(r in Run, where: r.id == ^run.id), set: [events_pruned_at: now])
 
     assert [%{last: %{state: "lost", cancelling: false}}] = Targets.page(scope, %{}).rows
-  end
-
-  test "the runs that reached a destination read Cancelling", %{conn: conn, scope: scope} do
-    run =
-      scope
-      |> started_run(shop(), egress: [%{"host" => "registry.example"}])
-      |> marked!(scope)
-
-    view = open(conn, workspace_path(scope, "/network"))
-    id = RunComponents.destination_id(%{host: "registry.example", port: 443, path: ""})
-    view |> element("##{id}-toggle") |> render_click()
-    render_async(view)
-
-    assert text(view, "##{id}-run-#{run.public_id} .q-st-w") == "Cancelling"
   end
 
   test "Search or jump to says Cancelling for a run with no target", %{

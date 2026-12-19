@@ -18,6 +18,7 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
   alias Apiary.Repo
   alias Apiary.Runs
   alias Apiary.Runs.{Connection, Projector, Record, Run}
+  alias ApiaryWeb.RunComponents
 
   setup :register_and_log_in_user
 
@@ -596,29 +597,40 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
       conn: conn,
       scope: scope
     } do
-      run = policy_run(scope, egress: [Map.put(@denied, "channel", "stack"), @denied])
+      fetch = Map.merge(@denied, %{"channel" => "stack", "host" => "git.example"})
+
+      run =
+        policy_run(scope,
+          egress: [Map.put(@denied, "channel", "stack"), @denied, fetch]
+        )
 
       ids =
         Repo.all(
           from c in Connection,
-            where: c.run_id == ^run.id and c.host == "files.cdn.example",
-            select: {c.channel, c.id}
+            where: c.run_id == ^run.id,
+            select: {{c.host, c.channel}, c.id}
         )
         |> Map.new()
 
       view = connections(conn, scope, run)
-      stack = "#cx-#{ids["stack"]}"
-      session = "#cx-#{ids["session"]}"
+      stack = "#cx-#{ids[{"git.example", "stack"}]}"
+      session = "#cx-#{ids[{"files.cdn.example", "session"}]}"
 
-      assert has_element?(view, stack <> "-stack", "Harness fetch")
+      # A host the session reached too is one row, the session's, with its Allow and Deny.
+      refute has_element?(view, "#cx-#{ids[{"files.cdn.example", "stack"}]}")
+      refute has_element?(view, session <> "-stack")
       assert has_element?(view, "button" <> session <> "-allow")
       assert has_element?(view, "button" <> session <> "-deny")
+
+      # A host only a harness fetch reached says so, and no rule is made from it.
+      assert has_element?(view, stack <> "-stack", "Harness fetch")
 
       for suffix <- ~w(-allow -deny -lock),
           do: refute(has_element?(view, stack <> suffix), suffix)
 
-      for action <- ~w(allow deny),
-          do: render_click(view, "rule_open", %{"id" => ids["stack"], "action" => action})
+      for id <- [ids[{"git.example", "stack"}], ids[{"files.cdn.example", "stack"}]],
+          action <- ~w(allow deny),
+          do: render_click(view, "rule_open", %{"id" => id, "action" => action})
 
       refute has_element?(view, "#rule-panel")
     end
@@ -1093,8 +1105,9 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
       conn: conn,
       scope: scope
     } do
-      # A path allowed by a pattern cannot be taken out of it: the domain refuses.
-      {:ok, _} = Policy.allow(scope, nil, %{host: "files.cdn.example", paths: ["/v1/*"]})
+      # The workspace reaches the host on every path, so no path can be added to it there:
+      # the domain refuses.
+      {:ok, _} = Policy.allow(scope, nil, %{host: "files.cdn.example"})
 
       run =
         policy_run(scope,
@@ -1102,27 +1115,33 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
             %{
               "host" => "files.cdn.example",
               "rule" => "files.cdn.example",
+              "decision" => "denied",
               "method" => "GET",
               "request_method" => "GET",
-              "path" => "/v1/a",
-              "path_rule" => "/v1/*"
+              "path" => "/v1/runs/41"
             }
           ]
         )
 
+      {:ok, _} = Policy.deny(scope, target(scope, run), %{host: "files.cdn.example"})
       id = connection_id(run, "files.cdn.example")
       {:ok, connection} = Record.connection(scope, run, id)
 
       {:error, %Policy.Error{message: sentence}} =
-        Policy.rule_from_connection(scope, connection, :deny, :target)
+        Policy.rule_from_connection(scope, connection, :allow, :workspace, "/v1/runs/*")
 
       view = connections(conn, scope, run)
-      view |> element("#cx-#{id}-deny") |> render_click()
+      view |> element("#cx-#{id}-toggle") |> render_click()
+      pattern = RunComponents.pattern_id("cx-#{id}", "/v1/runs/{run}")
+      view |> element("##{pattern}-allow") |> render_click()
+      view |> form("#rule-panel-form", %{"for" => "workspace"}) |> render_change()
       view |> form("#rule-panel-form") |> render_submit()
 
       assert text(view, "#rule-panel-error") == sentence
       assert has_element?(view, "#rule-panel-error[role=alert]")
-      assert Policy.list_rules(scope, target(scope, run)) == []
+
+      assert [%{action: "allow", paths: nil}] =
+               Enum.filter(Policy.list_rules(scope, nil), &(&1.host == "files.cdn.example"))
     end
 
     test "a locked rule: the owner is told where to change it, and there is no form", %{
@@ -1333,7 +1352,7 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
       "outcome" => "refused"
     }
 
-    test "a path for the target that holds the host to paths, the whole host for the workspace that does not",
+    test "a host row's Allow writes a rule for the host on every path, though it is held to paths",
          %{conn: conn, scope: scope} do
       enforce(scope)
       run = policy_run(scope, egress: [@pathed])
@@ -1344,49 +1363,179 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
       id = connection_id(run, "api.pathed.example")
       view |> element("#cx-#{id}-allow") |> render_click()
 
-      assert text(view, "#rule-panel-title") == "Allow on api.pathed.example"
-      assert text(view, "#rule-panel-what") =~ "This path /v2/x is added to the paths in force"
-
-      # for the workspace the host has no paths: the
-      # rule would be the whole host, and it says so
-      view |> form("#rule-panel-form", %{"for" => "workspace"}) |> render_change()
       assert text(view, "#rule-panel-title") == "Allow api.pathed.example"
       refute has_element?(view, "#rule-panel-what-set")
-
-      assert text(view, "#rule-panel-own-rule") ==
-               "A rule on this repository still decides here."
-
-      assert text(view, "#rule-panel-submit") == "Allow for the workspace"
+      assert text(view, "#rule-panel-submit") == "Allow for this repository"
 
       view |> form("#rule-panel-form") |> render_submit()
 
-      assert [%{host: "api.pathed.example", paths: nil}] =
-               Enum.filter(Policy.list_rules(scope, nil), &(&1.host == "api.pathed.example"))
+      assert [%{host: "api.pathed.example", action: "allow", paths: nil}] =
+               Policy.list_rules(scope, target)
 
-      html = render(view)
-      assert html =~ "api.pathed.example is allowed for the workspace."
-      assert html =~ "A rule on this repository still decides here."
-
-      # and the row is not said to be answered: for this target the path is still not allowed
-      refute has_element?(view, "#cx-#{id}-after")
-      assert has_element?(view, "button#cx-#{id}-allow")
+      assert render(view) =~ "api.pathed.example is allowed for acme/shop."
     end
 
-    test "the toast names the path when a path is what was added", %{conn: conn, scope: scope} do
+    test "a pattern's Allow writes its path up to its first id, then *", %{
+      conn: conn,
+      scope: scope
+    } do
+      enforce(scope)
+      run = policy_run(scope, egress: [%{@pathed | "path" => "/v2/runs/41/x"}])
+      target = target(scope, run)
+      {:ok, _} = Policy.allow(scope, target, %{host: "api.pathed.example", paths: ["/ok/*"]})
+
+      view = connections(conn, scope, run)
+      id = connection_id(run, "api.pathed.example")
+      view |> element("#cx-#{id}-toggle") |> render_click()
+      pattern = RunComponents.pattern_id("cx-#{id}", "/v2/runs/{run}/x")
+      assert has_element?(view, "button##{pattern}-allow[aria-label='Allow /v2/runs/*']")
+      refute has_element?(view, "##{pattern}-deny")
+
+      view |> element("##{pattern}-allow") |> render_click()
+      assert has_element?(view, "##{pattern}-panel #rule-panel")
+      refute has_element?(view, "#cx-#{id}-panel")
+      assert has_element?(view, "##{pattern}-allow[aria-expanded=true]")
+      assert has_element?(view, "#cx-#{id}-allow[aria-expanded=false]")
+
+      assert text(view, "#rule-panel-title") == "Allow on api.pathed.example"
+
+      assert text(view, "#rule-panel-what") =~
+               "This path /v2/runs/* is added to the paths in force"
+
+      # the workspace holds the host to no path and does not allow it: no path of it is
+      view |> form("#rule-panel-form", %{"for" => "workspace"}) |> render_change()
+      assert text(view, "#rule-panel-title") == "Allow on api.pathed.example"
+      assert text(view, "#rule-panel-what-set") =~ "none, so no path is allowed"
+
+      view |> form("#rule-panel-form", %{"for" => "target"}) |> render_change()
+      view |> form("#rule-panel-form") |> render_submit()
+
+      assert [%{paths: ["/ok/*", "/v2/runs/*"]}] = Policy.list_rules(scope, target)
+      assert render(view) =~ "/v2/runs/* on api.pathed.example is allowed for acme/shop."
+
+      # the path is now held: the pattern offers its Deny, which takes it out again
+      refute has_element?(view, "##{pattern}-allow")
+      view |> element("##{pattern}-deny") |> render_click()
+      assert text(view, "#rule-panel-title") == "Deny on api.pathed.example"
+      view |> form("#rule-panel-form") |> render_submit()
+
+      assert [%{paths: ["/ok/*"]}] = Policy.list_rules(scope, target)
+    end
+
+    test "a pattern's Allow on a row a rule just answered is sent", %{conn: conn, scope: scope} do
+      enforce(scope)
+      run = policy_run(scope, egress: [%{@pathed | "path" => "/b/1"}])
+      target = target(scope, run)
+      {:ok, _} = Policy.allow(scope, target, %{host: "api.pathed.example", paths: ["/a/*"]})
+
+      # The run's last attempt to the host is on /a/1, which the rule allows.
+      event_fixture(
+        run,
+        40,
+        "run.egress",
+        egress_data(%{
+          "host" => "api.pathed.example",
+          "path" => "/a/1",
+          "request_method" => "GET",
+          "decision" => "allowed",
+          "rule" => "api.pathed.example",
+          "path_rule" => "/a/*"
+        })
+      )
+
+      {:ok, run} = Projector.project(run)
+      view = connections(conn, scope, run)
+
+      id =
+        Repo.one!(
+          from c in Connection, where: c.run_id == ^run.id and c.path == "/a/1", select: c.id
+        )
+
+      # the row is answered: its line says so
+      assert has_element?(view, "#cx-#{id}-after")
+      view |> element("#cx-#{id}-toggle") |> render_click()
+      pattern = RunComponents.pattern_id("cx-#{id}", "/b/{b}")
+      view |> element("##{pattern}-allow") |> render_click()
+      view |> form("#rule-panel-form") |> render_submit()
+
+      assert [%{paths: ["/a/*", "/b/*"]}] = Policy.list_rules(scope, target)
+    end
+
+    test "a crafted open of a pattern not among the open host's, or naming a path, opens and writes nothing",
+         %{conn: conn, scope: scope} do
+      enforce(scope)
+      run = policy_run(scope, egress: [%{@pathed | "path" => "/v2/runs/41/x"}])
+      view = connections(conn, scope, run)
+      id = connection_id(run, "api.pathed.example")
+      open_pattern = &render_hook(view, "rule_open", Map.put(&1, "id", id))
+
+      # The host is closed: none of its patterns is open.
+      open_pattern.(%{"action" => "allow", "pattern" => "/v2/runs/{run}/x"})
+      refute has_element?(view, "#rule-panel")
+
+      view |> element("#cx-#{id}-toggle") |> render_click()
+
+      for crafted <- [
+            %{"action" => "allow", "pattern" => "/v2/*"},
+            %{"action" => "allow", "pattern" => "/*"},
+            %{"action" => "allow", "pattern" => "/v2/runs/{run}/x", "path" => "/*"},
+            %{"action" => "deny", "pattern" => "/v2/runs/{run}/x"}
+          ] do
+        open_pattern.(crafted)
+        refute has_element?(view, "#rule-panel"), inspect(crafted)
+      end
+
+      render_hook(view, "rule_submit", %{})
+      assert Policy.list_rules(scope, target(scope, run)) == []
+    end
+
+    test "a host a locked rule decides has no pattern Allow or Deny, and a crafted one opens nothing",
+         %{conn: conn, scope: scope} do
+      enforce(scope)
+      {:ok, rule} = Policy.deny(scope, nil, %{host: "api.pathed.example"})
+      {:ok, _} = Policy.lock(scope, rule)
+      run = policy_run(scope, egress: [%{@pathed | "path" => "/v2/runs/41/x"}])
+      view = connections(conn, scope, run)
+      id = connection_id(run, "api.pathed.example")
+      assert has_element?(view, "#cx-#{id}-lock")
+
+      view |> element("#cx-#{id}-toggle") |> render_click()
+      assert has_element?(view, "##{RunComponents.pattern_id("cx-#{id}", "/v2/runs/{run}/x")}")
+      refute has_element?(view, "#cx-#{id}-paths button")
+
+      render_hook(view, "rule_open", %{
+        "id" => id,
+        "action" => "allow",
+        "pattern" => "/v2/runs/{run}/x"
+      })
+
+      refute has_element?(view, "#rule-panel")
+      assert Policy.list_rules(scope, target(scope, run)) == []
+    end
+
+    test "a pattern with no id writes its whole path; closing the host closes its panel", %{
+      conn: conn,
+      scope: scope
+    } do
       enforce(scope)
       {:ok, _} = Policy.allow(scope, nil, %{host: "api.pathed.example", paths: ["/v1/*"]})
       run = policy_run(scope, egress: [@pathed])
       view = connections(conn, scope, run)
       id = connection_id(run, "api.pathed.example")
-      view |> element("#cx-#{id}-allow") |> render_click()
+      view |> element("#cx-#{id}-toggle") |> render_click()
+      pattern = RunComponents.pattern_id("cx-#{id}", "/v2/x")
+
+      view |> element("##{pattern}-allow") |> render_click()
+      assert text(view, "#rule-panel-what") =~ "This path /v2/x is added"
+      view |> element("#cx-#{id}-toggle") |> render_click()
+      refute has_element?(view, "#rule-panel")
+
+      view |> element("#cx-#{id}-toggle") |> render_click()
+      view |> element("##{pattern}-allow") |> render_click()
       view |> form("#rule-panel-form") |> render_submit()
 
       assert [%{paths: ["/v1/*", "/v2/x"]}] = Policy.list_rules(scope, target(scope, run))
-
-      assert render(view) =~
-               "/v2/x on api.pathed.example is allowed for acme/shop."
-
-      assert text(view, "#cx-#{id}-after") =~ "Allowed for this repository"
+      assert render(view) =~ "/v2/x on api.pathed.example is allowed for acme/shop."
     end
   end
 

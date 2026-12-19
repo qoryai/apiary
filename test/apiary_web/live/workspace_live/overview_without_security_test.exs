@@ -151,7 +151,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewWithoutSecurityTest do
       # What the record says stays: the lost run is still an act, the denials are counted.
       assert has_element?(view, "#att-run-#{lost.public_id}")
       assert has_element?(view, "#overview-strip-denied", "1")
-      assert has_element?(view, "#overview-strip", "to 1 destination")
+      assert has_element?(view, "#overview-strip", "to 1 host")
       assert has_element?(view, "#overview-retention")
     end
 

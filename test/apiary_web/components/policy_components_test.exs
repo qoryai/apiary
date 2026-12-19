@@ -689,7 +689,7 @@ defmodule ApiaryWeb.PolicyComponentsTest do
             mode="enforce"
             can_edit={true}
             following={3}
-            fact={%{denied: 9, destinations: 3}}
+            fact={%{denied: 9, hosts: 3}}
           />
           """)
         )
@@ -704,7 +704,7 @@ defmodule ApiaryWeb.PolicyComponentsTest do
                "A connection no rule allows is denied. All 3 repositories follow it."
 
       assert text_of(doc, "#policy-mode-fact") ==
-               "In the last 14 days it denied 9 attempts to 3 destinations. See them"
+               "In the last 14 days it denied 9 attempts to 3 hosts. See them"
 
       assert [button] = all(doc, "button#policy-mode-change")
       assert LazyHTML.attribute(button, "aria-expanded") == ["false"]

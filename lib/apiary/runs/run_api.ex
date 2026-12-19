@@ -18,7 +18,10 @@ defmodule Apiary.Runs.RunApi do
   @spec run_api?(String.t() | nil) :: boolean
   def run_api?(rule), do: rule == @rule
 
-  @doc "placeholder/0 is the host a request to the run API is recorded with, `#{@placeholder}`."
+  @doc """
+  placeholder/0 is the host a request to the run API is recorded with, `#{@placeholder}`:
+  the Network access pages list that host as one row, the run API's.
+  """
   @spec placeholder() :: String.t()
   def placeholder, do: @placeholder
 

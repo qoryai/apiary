@@ -5,6 +5,7 @@ defmodule ApiaryWeb.RunComponentsTest do
   import Phoenix.Component
   import Phoenix.LiveViewTest
 
+  alias Apiary.Runs.PathPattern
   alias ApiaryWeb.RunComponents
 
   defp text(html) do
@@ -1005,7 +1006,9 @@ defmodule ApiaryWeb.RunComponentsTest do
       # No mark: the denied number of the split, and its words, say it.
       refute html =~ "q-mark-no"
       assert text(html) =~ "0 allowed, 3 denied"
-      assert text(html) =~ "Refused"
+      # The outcome is the inline row's alone: a host's row has no Outcome column.
+      refute text(html) =~ "Refused"
+      assert text(row(%{last_decision: "denied", last_rule: ""}, "inline")) =~ "Refused"
     end
 
     test "denied on a path of an allowed host" do
@@ -1041,6 +1044,8 @@ defmodule ApiaryWeb.RunComponentsTest do
     end
 
     test "a request to the run API: the wall's rule, never a missing path rule" do
+      :ok = Ecto.Adapters.SQL.Sandbox.checkout(Apiary.Repo)
+
       run_api = %{
         host: "run-api.qory.invalid",
         port: 80,
@@ -1050,30 +1055,15 @@ defmodule ApiaryWeb.RunComponentsTest do
         last_rule: "wall:run-api"
       }
 
-      denied = "Rule wall:run-api. The wall denies it in either mode."
       connect = %{run_api | port: 443, method: "CONNECT", last_request_method: nil, path: ""}
 
-      for connection <- [run_api, connect] do
-        html = row(Map.put(connection, :last_decision, "denied"))
+      # A host's row of the run API's requests gives no reason: they are the product's.
+      for connection <- [run_api, connect], variant <- ~w(table workspace) do
+        html = row(Map.put(connection, :last_decision, "denied"), variant)
 
-        assert text(html) =~ denied
-        refute text(html) =~ "Host allowed"
-
-        assert html
-               |> LazyHTML.from_fragment()
-               |> LazyHTML.query(".q-why-l")
-               |> LazyHTML.attribute("title") == [denied]
+        refute text(html) =~ "wall:run-api"
+        assert html |> LazyHTML.from_fragment() |> LazyHTML.query(".q-why-l") |> Enum.empty?()
       end
-
-      # With a path rule, the words and the title both add it.
-      with_path_rule = "Rule wall:run-api, path /v1/*. The wall denies it in either mode."
-      html = row(Map.merge(run_api, %{last_decision: "denied", last_path_rule: "/v1/*"}))
-      assert text(html) =~ with_path_rule
-
-      assert html
-             |> LazyHTML.from_fragment()
-             |> LazyHTML.query(".q-why-l")
-             |> LazyHTML.attribute("title") == [with_path_rule]
 
       assigns = %{}
 
@@ -1099,6 +1089,7 @@ defmodule ApiaryWeb.RunComponentsTest do
         />
         """)
 
+      denied = "Rule wall:run-api. The wall denies it in either mode."
       why = inline |> LazyHTML.from_fragment() |> LazyHTML.query(".q-why")
       assert text(LazyHTML.to_html(why)) == "Denied. #{denied}"
 
@@ -1115,10 +1106,11 @@ defmodule ApiaryWeb.RunComponentsTest do
             allowed: 1,
             denied: 0,
             last_outcome: "connected"
-          })
+          }),
+          "inline"
         )
 
-      assert text(allowed) =~ "Rule wall:run-api"
+      assert text(allowed) =~ "by rule wall:run-api"
       refute text(allowed) =~ "The wall denies it"
 
       # A walled session's refusal of a request that no session sent, 403, reads as any
@@ -1130,7 +1122,8 @@ defmodule ApiaryWeb.RunComponentsTest do
             | path: "/v1/runs/0193b1c2/verdict",
               last_request_method: "POST"
           }
-          |> Map.merge(%{last_decision: "denied", last_outcome: "refused", last_status: 403})
+          |> Map.merge(%{last_decision: "denied", last_outcome: "refused", last_status: 403}),
+          "inline"
         )
 
       assert text(no_session) =~ denied
@@ -1215,8 +1208,8 @@ defmodule ApiaryWeb.RunComponentsTest do
     test "allowed by a rule, a path rule and a credential" do
       allowed = %{last_decision: "allowed", allowed: 3, denied: 0, last_outcome: "connected"}
 
-      assert text(row(Map.merge(allowed, %{last_rule: "registry.example"}))) =~
-               "Rule registry.example Connected"
+      assert text(row(Map.merge(allowed, %{last_rule: "registry.example"}), "inline")) =~
+               "by rule registry.example Connected"
 
       html =
         row(
@@ -1233,7 +1226,14 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       assert text(html) =~ "Rule api.example, path /v1/*, secret model-key"
       assert html =~ ~s(title="Rule api.example, path /v1/*, secret model-key")
-      assert text(html) =~ "api.example:443 POST /v1/messages"
+      # A host's row is its host; its paths are behind its chevron.
+      assert html
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query(".q-dest")
+             |> LazyHTML.text()
+             |> String.trim() ==
+               "api.example"
+
       refute html =~ "q-mark-ok"
       refute html =~ "q-denied"
     end
@@ -1257,18 +1257,24 @@ defmodule ApiaryWeb.RunComponentsTest do
 
     test "an allowed connection closed by a new policy, and a failed dial" do
       html =
-        row(%{last_decision: "allowed", last_rule: "registry.example", last_outcome: "refused"})
+        row(
+          %{last_decision: "allowed", last_rule: "registry.example", last_outcome: "refused"},
+          "inline"
+        )
 
-      assert text(html) =~ "Rule registry.example Closed when a new policy denied the host."
+      assert text(html) =~ "by rule registry.example Closed when a new policy denied the host."
 
       html =
-        row(%{
-          last_decision: "allowed",
-          last_rule: "*.internal.example",
-          last_outcome: "dial_failed"
-        })
+        row(
+          %{
+            last_decision: "allowed",
+            last_rule: "*.internal.example",
+            last_outcome: "dial_failed"
+          },
+          "inline"
+        )
 
-      assert text(html) =~ "Rule *.internal.example Dial failed"
+      assert text(html) =~ "by rule *.internal.example Dial failed"
       assert html =~ "q-outcome-dial"
     end
 
@@ -1351,7 +1357,6 @@ defmodule ApiaryWeb.RunComponentsTest do
       # The reason is one line, whole in its title, and folds under the destination.
       assert html =~ ~s(title="Rule registry.example · last attempt")
       assert html =~ ~s(class="q-cx-fold")
-      assert html =~ ~s(aria-expanded="false")
       assert html =~ "width:89%"
     end
 
@@ -1376,41 +1381,51 @@ defmodule ApiaryWeb.RunComponentsTest do
         html = row(invocation, variant)
         [dest] = html |> LazyHTML.from_fragment() |> LazyHTML.query(".q-dest") |> Enum.to_list()
 
-        assert LazyHTML.query(dest, ".hero-wrench-screwdriver-micro") |> Enum.count() == 1
-
-        assert text(LazyHTML.to_html(dest)) =~
-                 ~r/^Tool files PUT \/media\/acme\/shop\/checkout.png files.tools.internal:443$/
+        # A host's row is its host; the reason names the tool.
+        assert text(LazyHTML.to_html(dest)) == "files.tools.internal"
 
         assert text(html) =~
                  "Handed to files by rule files.tools.internal, path /media/acme/shop/*"
 
-        assert text(html) =~ "Answered 200"
         refute text(html) =~ "Connected"
 
         # Neither a run's row nor the workspace's has a decision's mark.
         refute html =~ "q-mark-ok"
       end
 
+      # Inline, the call leads with its tool, and the outcome is what the tool answered.
+      html = row(invocation, "inline")
+      [dest] = html |> LazyHTML.from_fragment() |> LazyHTML.query(".q-dest") |> Enum.to_list()
+      assert LazyHTML.query(dest, ".hero-wrench-screwdriver-micro") |> Enum.count() == 1
+
+      assert text(LazyHTML.to_html(dest)) =~
+               ~r/^Tool files PUT \/media\/acme\/shop\/checkout.png files.tools.internal:443$/
+
+      assert text(html) =~ "Answered 200"
+      refute text(html) =~ "Connected"
+
+      row = &row(&1, "inline")
+
       # A tool that answered with an error is told apart; one with no path rule says none.
-      html = row(%{invocation | last_status: 502, last_path_rule: nil})
+      html = row.(%{invocation | last_status: 502, last_path_rule: nil})
       assert text(html) =~ "Handed to files by rule files.tools.internal Answered 502"
       assert html =~ "q-outcome-error"
 
       # No answer recorded: handed over, not connected.
-      assert text(row(%{invocation | last_status: nil})) =~ "Handed over"
+      assert text(row.(%{invocation | last_status: nil})) =~ "Handed over"
 
       # Under observe with no rule, the mode lets it through and the tool still has it,
       # with the path rule when one matched, and without one when none did.
       observe = Map.merge(invocation, %{last_rule: "", last_mode: "observe"})
 
-      assert text(row(observe)) =~
+      assert text(row.(observe)) =~
                "No rule matches. Observe mode lets it through. Handed to files, path /media/acme/shop/*"
 
-      assert text(row(%{observe | last_path_rule: ""})) =~
+      assert text(row.(%{observe | last_path_rule: ""})) =~
                ~r/No rule matches\. Observe mode lets it through\. Handed to files Answered 200/
 
       # The tool that is gone is a failed dial: the request was for the tool, never handed.
-      html = row(%{invocation | last_outcome: "dial_failed", last_status: nil})
+      html = row.(%{invocation | last_outcome: "dial_failed", last_status: nil})
 
       assert text(html) =~
                "For files by rule files.tools.internal, path /media/acme/shop/* Dial failed"
@@ -1418,14 +1433,14 @@ defmodule ApiaryWeb.RunComponentsTest do
       refute text(html) =~ "Handed"
 
       # Closed by a reload: for the tool, and closed.
-      html = row(%{invocation | last_outcome: "refused", last_status: nil, last_path_rule: ""})
+      html = row.(%{invocation | last_outcome: "refused", last_status: nil, last_path_rule: ""})
 
       assert text(html) =~
                "For files by rule files.tools.internal Closed when a new policy denied the host."
 
       # No rule at all, no path rule, no answer: still for the tool.
       assert text(
-               row(
+               row.(
                  Map.merge(invocation, %{
                    last_rule: "",
                    last_path_rule: "",
@@ -1458,13 +1473,8 @@ defmodule ApiaryWeb.RunComponentsTest do
         html = row(refused, variant)
         [dest] = html |> LazyHTML.from_fragment() |> LazyHTML.query(".q-dest") |> Enum.to_list()
 
-        # The host leads, as for any denial; no wrench, no q-dest-tool. A run's row names
-        # the request; the workspace's title is the host, the port and the path.
-        assert text(LazyHTML.to_html(dest)) =~
-                 if(variant == "table",
-                   do: ~r/^files.tools.internal:443 GET \/media\/acme\/other\/checkout.png$/,
-                   else: ~r/^files.tools.internal:443 \/media\/acme\/other\/checkout.png$/
-                 )
+        # The host, as for any denial; no wrench, no q-dest-tool.
+        assert text(LazyHTML.to_html(dest)) == "files.tools.internal"
 
         refute html =~ "q-dest-tool"
         refute html =~ "hero-wrench-screwdriver-micro"
@@ -1474,7 +1484,6 @@ defmodule ApiaryWeb.RunComponentsTest do
 
         refute text(html) =~ "Handed to"
         refute text(html) =~ "For files"
-        assert text(html) =~ "Refused"
       end
 
       # The same request read from its event, inline on the timeline.
@@ -1753,9 +1762,13 @@ defmodule ApiaryWeb.RunComponentsTest do
     end
   end
 
-  describe "the Outcome column's tooltip" do
-    test "says what a refusal is, in a run's table and in a workspace's" do
-      for variant <- ~w(table workspace) do
+  describe "a Network access table" do
+    test "is one row per host: no Outcome column, and a run's last seen alone" do
+      for {variant, heads} <- [
+            {"table", ["Open", "Host", "Attempts", "Allowed / denied", "Reason", "Last seen"]},
+            {"workspace",
+             ["Open", "Host", "Runs", "Attempts", "Allowed / denied", "Reason", "Last seen"]}
+          ] do
         doc =
           render_component(&RunComponents.connections_table/1,
             id: "cx",
@@ -1765,17 +1778,92 @@ defmodule ApiaryWeb.RunComponentsTest do
           )
           |> LazyHTML.from_fragment()
 
-        [tip] = doc |> LazyHTML.query("th abbr.term") |> LazyHTML.attribute("data-tip")
+        shown =
+          doc
+          |> LazyHTML.query("thead th")
+          |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+          |> Enum.reject(&(&1 in ["", "Rule actions"]))
 
-        assert tip =~ "Dial failed: allowed, but the host or the tool did not answer."
-
-        assert String.ends_with?(
-                 tip,
-                 " Refused: the policy or the wall denied it, or a new policy closed it."
-               )
-
-        refute tip =~ "never dialled"
+        assert shown == heads, variant
       end
+    end
+
+    test "a host with paths has a chevron; open, its patterns with their attempts" do
+      row = %{
+        id: "c1",
+        host: "api.github.example",
+        port: 443,
+        path: "/repos/acme/shop/pulls/pr_41",
+        attempts: 7,
+        allowed: 0,
+        denied: 7,
+        runs: 1,
+        last_decision: "denied",
+        last_rule: "",
+        last_mode: "enforce",
+        last_seen_at: ~U[2026-09-20 14:02:21Z],
+        paths: true
+      }
+
+      open =
+        PathPattern.group([
+          {"/repos/acme/shop/pulls/pr_41", 3},
+          {"/repos/acme/shop/pulls/pr_38", 1},
+          {"/repos/acme/shop/issues/is_41/comments", 3}
+        ])
+
+      for variant <- ~w(table workspace) do
+        closed =
+          render_component(&RunComponents.connections_table/1,
+            id: "cx",
+            label: "Connections",
+            rows: [row],
+            variant: variant
+          )
+          |> LazyHTML.from_fragment()
+
+        [toggle] = closed |> LazyHTML.query("button.q-expander") |> Enum.to_list()
+        assert LazyHTML.attribute(toggle, "aria-label") == ["Paths of api.github.example"]
+        assert LazyHTML.attribute(toggle, "aria-expanded") == ["false"]
+        assert closed |> LazyHTML.query("tr.q-sub") |> Enum.empty?()
+
+        doc =
+          render_component(&RunComponents.connections_table/1,
+            id: "cx",
+            label: "Connections",
+            rows: [row],
+            variant: variant,
+            open: %{{"session", "api.github.example"} => open}
+          )
+          |> LazyHTML.from_fragment()
+
+        assert doc |> LazyHTML.query("button.q-expander") |> LazyHTML.attribute("aria-expanded") ==
+                 ["true"]
+
+        assert doc |> LazyHTML.query(".q-pat-p") |> Enum.map(&LazyHTML.text/1) == [
+                 "/repos/acme/shop/pulls/{pull}",
+                 "/repos/acme/shop/issues/{issue}/comments"
+               ]
+
+        assert doc |> LazyHTML.query(".q-pat-p i") |> Enum.map(&LazyHTML.text/1) ==
+                 ["{pull}", "{issue}"]
+
+        assert doc |> LazyHTML.query(".q-pat-n") |> Enum.map(&LazyHTML.text/1) == ["4", "3"]
+        # No heading over them.
+        assert doc |> LazyHTML.query("tr.q-sub h3") |> Enum.empty?()
+      end
+
+      # A host whose connections have no path has nothing to open.
+      doc =
+        render_component(&RunComponents.connections_table/1,
+          id: "cx",
+          label: "Connections",
+          rows: [%{row | paths: false}],
+          variant: "table"
+        )
+        |> LazyHTML.from_fragment()
+
+      assert doc |> LazyHTML.query("button.q-expander") |> Enum.empty?()
     end
   end
 
@@ -2315,14 +2403,11 @@ defmodule ApiaryWeb.RunComponentsTest do
       |> LazyHTML.from_fragment()
     end
 
-    test "on a tool invocation it is beside the destination, outside its cut box" do
+    test "on a tool invocation it is beside the host, as on any row" do
       doc = copy_row(%{last_tool: "files", path: "/media/a.png"})
 
-      assert doc
-             |> LazyHTML.query(".q-cx-d .q-cx-tl > .q-dest-tool + button#cx-1-copy")
-             |> Enum.any?()
-
-      refute doc |> LazyHTML.query(".q-dest #cx-1-copy") |> Enum.any?()
+      assert doc |> LazyHTML.query(".q-cx-d .q-cx-h > button#cx-1-copy") |> Enum.any?()
+      refute doc |> LazyHTML.query(".q-dest-tool") |> Enum.any?()
     end
 
     test "beside the host it copies the host alone, and says Copied in the shell's announcer" do
@@ -2408,57 +2493,42 @@ defmodule ApiaryWeb.RunComponentsTest do
     defp texts_of(doc, selector),
       do: doc |> LazyHTML.query(selector) |> Enum.map(&LazyHTML.text/1)
 
-    test "the row shows the host with no port, its request line on the line under it" do
-      instance = Apiary.Instance.host()
+    test "a host's row is one row named as the product is, with no copy icon and no reason" do
+      :ok = Ecto.Adapters.SQL.Sandbox.checkout(Apiary.Repo)
+      product = Apiary.ProductName.name()
 
-      for variant <- ["workspace", "table"] do
-        doc = run_api_row(%{}, variant)
+      for variant <- ["workspace", "table"],
+          connection <- [
+            %{run_api: true},
+            %{port: 443, path: "", method: "CONNECT", last_decision: "denied", denied: 1}
+          ] do
+        doc = run_api_row(connection, variant)
 
-        assert texts_of(doc, ".q-cx-t.q-cx-runapi .q-cx-h > bdi") == [instance]
-        assert texts_of(doc, ".q-cx-t .q-cx-p") == []
-        assert texts_of(doc, ".q-cx-t > .q-cx-path") != []
-
-        [title] = doc |> LazyHTML.query(".q-cx-t") |> LazyHTML.attribute("title")
-        assert String.starts_with?(title, instance <> " ")
+        assert texts_of(doc, ".q-cx-t.q-cx-qory .q-cx-h > bdi") == [product]
+        assert doc |> LazyHTML.query(".q-cx-t") |> LazyHTML.attribute("title") == [product]
+        assert texts_of(doc, ".q-cx-p") == []
+        assert doc |> LazyHTML.query("button#cx-1-copy") |> Enum.empty?()
+        assert doc |> LazyHTML.query(".q-why-l, .q-cx-fold") |> Enum.empty?()
         refute text(LazyHTML.to_html(doc)) =~ "run-api.qory.invalid"
       end
     end
 
-    test "the expander still sends the host, port and path as recorded" do
-      [toggle] = run_api_row(%{}) |> LazyHTML.query("#cx-1-toggle") |> Enum.to_list()
+    test "its chevron sends the host it is counted under, the placeholder" do
+      :ok = Ecto.Adapters.SQL.Sandbox.checkout(Apiary.Repo)
+
+      [toggle] =
+        run_api_row(%{paths: true}) |> LazyHTML.query("#cx-1-toggle") |> Enum.to_list()
 
       assert LazyHTML.attribute(toggle, "phx-value-host") == ["run-api.qory.invalid"]
-      assert LazyHTML.attribute(toggle, "phx-value-port") == ["80"]
-      assert LazyHTML.attribute(toggle, "phx-value-path") == ["/v1/runs/0193b1c2/work-item"]
+      assert LazyHTML.attribute(toggle, "phx-value-channel") == ["session"]
+
+      assert LazyHTML.attribute(toggle, "aria-label") == [
+               "Paths of #{Apiary.ProductName.name()}"
+             ]
     end
 
-    test "Copy shows and copies the instance's host" do
+    test "a denied CONNECT to the placeholder host shows the instance's host inline" do
       instance = Apiary.Instance.host()
-      [button] = run_api_row(%{}) |> LazyHTML.query("button#cx-1-copy") |> Enum.to_list()
-
-      assert LazyHTML.attribute(button, "data-copy") == [instance]
-      assert LazyHTML.attribute(button, "aria-label") == ["Copy #{instance}"]
-      assert LazyHTML.attribute(button, "data-tip") == ["Copy #{instance}"]
-    end
-
-    test "a denied CONNECT to the placeholder host shows the instance's host too" do
-      instance = Apiary.Instance.host()
-
-      connect = %{
-        port: 443,
-        path: "",
-        method: "CONNECT",
-        last_request_method: nil,
-        allowed: 0,
-        denied: 1,
-        last_decision: "denied",
-        last_outcome: "refused"
-      }
-
-      doc = run_api_row(connect)
-      assert texts_of(doc, ".q-cx-h > bdi") == [instance]
-      assert texts_of(doc, ".q-cx-p") == []
-      assert doc |> LazyHTML.query(".q-cx-t") |> LazyHTML.attribute("title") == [instance]
 
       inline =
         run_api_inline(%{
@@ -2489,13 +2559,12 @@ defmodule ApiaryWeb.RunComponentsTest do
       assert texts_of(tool, ".q-dest-tool .q-on") == [instance]
     end
 
-    test "a row on another host keeps its host and port" do
+    test "a row on another host keeps its host, and inline its port" do
       other = %{host: "api.example.com", port: 443, last_rule: "api.example.com"}
       doc = run_api_row(other)
 
       assert texts_of(doc, ".q-cx-h > bdi") == ["api.example.com"]
-      assert texts_of(doc, ".q-cx-h > .q-cx-p") == [":443"]
-      assert doc |> LazyHTML.query(".q-cx-runapi") |> Enum.count() == 0
+      assert doc |> LazyHTML.query(".q-cx-qory") |> Enum.count() == 0
 
       assert doc |> LazyHTML.query("button#cx-1-copy") |> LazyHTML.attribute("data-copy") ==
                ["api.example.com"]
@@ -2558,7 +2627,7 @@ defmodule ApiaryWeb.RunComponentsTest do
           connection <- [%{}, %{path: "/v1/<b>", request_method: "GET"}] do
         html = bidi_row(variant, connection)
         assert isolated(html, ".q-cx-h > bdi") == [@shown], variant
-        assert html =~ "#{@escaped}</bdi><span class=\"q-cx-p\">:443</span>", variant
+        assert html =~ "<bdi>#{@escaped}</bdi>", variant
         refute html =~ "<script>", variant
       end
     end
@@ -2621,7 +2690,6 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       html = bidi_row("workspace", %{host: long})
       assert isolated(html, ".q-cx-h > bdi") == [Apiary.ExternalText.line(long)]
-      assert html =~ "</bdi><span class=\"q-cx-p\">:443</span>"
     end
 
     test "in the title of each rule panel" do
@@ -2673,7 +2741,7 @@ defmodule ApiaryWeb.RunComponentsTest do
   describe "a connection's texts, as a page shows an external system's text" do
     # What Forager sent with a bidirectional override, a zero-width space or a control
     # character in it, and what is left of them on the page.
-    defp cx(connection, variant) do
+    defp cx(connection, variant, open \\ nil) do
       base = %{
         host: "api.example",
         port: 443,
@@ -2691,10 +2759,10 @@ defmodule ApiaryWeb.RunComponentsTest do
         last_seen_at: ~U[2026-09-20 14:02:21Z]
       }
 
-      assigns = %{c: Map.merge(base, connection), variant: variant}
+      assigns = %{c: Map.merge(base, connection), variant: variant, open: open}
 
       rendered_to_string(~H"""
-      <RunComponents.connection_row id="cx-1" connection={@c} variant={@variant} />
+      <RunComponents.connection_row id="cx-1" connection={@c} variant={@variant} open={@open} />
       """)
       |> LazyHTML.from_fragment()
     end
@@ -2709,14 +2777,14 @@ defmodule ApiaryWeb.RunComponentsTest do
         doc = cx(%{host: sent, last_rule: sent}, variant)
 
         assert texts(doc, ".q-cx-h > bdi") == ["api.example"]
-        assert attr_of(doc, ".q-cx-t", "title") == ["api.example:443"]
+        assert attr_of(doc, ".q-cx-t", "title") == ["api.example"]
         assert attr_of(doc, "#cx-1-copy", "data-copy") == [sent]
         assert attr_of(doc, "#cx-1-copy", "aria-label") == ["Copy api.example"]
         assert text(LazyHTML.to_html(doc)) =~ "Rule api.example"
         refute text(LazyHTML.to_html(doc)) =~ "\u202E"
       end
 
-      workspace = cx(%{host: sent}, "workspace")
+      workspace = cx(%{host: sent, paths: true}, "workspace")
       assert attr_of(workspace, "#cx-1-toggle", "phx-value-host") == [sent]
     end
 
@@ -2732,13 +2800,15 @@ defmodule ApiaryWeb.RunComponentsTest do
         denied: 1
       }
 
-      assert texts(cx(denied, "table"), ".q-cx-path") == ["GET /v1/\uFFFDitems"]
+      assert texts(cx(denied, "inline"), ".q-rq") == ["GET /v1/\uFFFDitems"]
 
-      doc = cx(denied, "workspace")
-      assert texts(doc, ".q-cx-path") == ["/v1/\uFFFDitems"]
-      assert attr_of(doc, ".q-cx-t", "title") == ["api.example:443 /v1/\uFFFDitems"]
-      assert attr_of(doc, "#cx-1-toggle", "phx-value-path") == [sent]
-      assert text(LazyHTML.to_html(doc)) =~ "Host allowed, no path rule matches."
+      # A host's open paths show it the same; the row acts on the host as sent.
+      for variant <- ~w(table workspace) do
+        doc = cx(Map.put(denied, :paths, true), variant, PathPattern.group([{sent, 1}]))
+        assert texts(doc, ".q-pat-p") == ["/v1/\uFFFDitems"]
+        assert attr_of(doc, "#cx-1-toggle", "phx-value-host") == ["api.example"]
+        assert text(LazyHTML.to_html(doc)) =~ "Host allowed, no path rule matches."
+      end
     end
 
     test "a method, a secret, a request's id and an outcome: cleaned to read" do
@@ -2753,15 +2823,15 @@ defmodule ApiaryWeb.RunComponentsTest do
         last_outcome: sent.("reset")
       }
 
-      for variant <- ~w(inline table) do
-        doc = cx(connection, variant)
-        shown = doc |> LazyHTML.to_html() |> text()
+      shown = cx(connection, "inline") |> LazyHTML.to_html() |> text()
+      assert shown =~ "GET\uFFFD /v1/items"
+      assert shown =~ "secret model-key\uFFFD"
+      assert shown =~ "reset\uFFFD"
+      refute shown =~ "\u202E"
 
-        assert shown =~ "GET\uFFFD /v1/items", variant
-        assert shown =~ "secret model-key\uFFFD", variant
-        assert shown =~ "reset\uFFFD", variant
-        refute shown =~ "\u202E", variant
-      end
+      shown = cx(connection, "table") |> LazyHTML.to_html() |> text()
+      assert shown =~ "secret model-key\uFFFD"
+      refute shown =~ "\u202E"
 
       doc = cx(connection, "inline")
 
@@ -2867,9 +2937,9 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       doc = cx(sent, "table")
       assert texts(doc, ".q-cx-h > bdi") == ["\uFFFD"]
-      assert texts(doc, ".q-cx-path") == ["GET \uFFFD\uFFFD"]
       assert text(LazyHTML.to_html(doc)) =~ "Rule api.example, path \uFFFD"
       refute LazyHTML.to_html(doc) =~ "\u202E"
+      assert texts(cx(sent, "inline"), ".q-rq") == ["GET \uFFFD\uFFFD"]
     end
 
     test "a path the wall refused as one that reads two ways: marked" do
@@ -2883,7 +2953,7 @@ defmodule ApiaryWeb.RunComponentsTest do
         denied: 1
       }
 
-      assert texts(cx(refused, "table"), ".q-cx-path") == ["GET /a/%2e%2e/b\uFFFD"]
+      assert texts(cx(refused, "inline"), ".q-rq") == ["GET /a/%2e%2e/b\uFFFD"]
     end
 
     test "a tool's name, as a connection leads with it: cleaned; one sent blank marked" do

@@ -36,14 +36,13 @@ defmodule Apiary.Runs do
   alias Apiary.Organisations.{Workspace, Organisation}
   alias Apiary.Repo
   alias Apiary.Dispatches.{Dispatch, DispatchRun}
-  alias Apiary.Runs.{Cancel, Connection, Filters, ListFacts, RunApi, Target, Run}
+  alias Apiary.Runs.{Cancel, Connection, Filters, ListFacts, PathPattern, RunApi, Target, Run}
   alias Apiary.Stages.StopCause
   alias Apiary.WorkItems.WorkItem
 
   @default_limit 50
   @max_limit 200
   @page_size 50
-  @hits_page 10
 
   ## Topics
 
@@ -1215,21 +1214,23 @@ defmodule Apiary.Runs do
   def page_size, do: @page_size
 
   @doc """
-  A page of the workspace's destinations across the runs in range: one row per host, port
-  and path, with how many runs reached it, the attempts, and the decision, rule, outcome
-  and the rest of the most recent attempt across those runs, the tool whose host it was
-  for (`last_tool`) and what answered it (`last_status`) among them; the attempt is a tool
-  invocation when `tool_invocation?/2` says so of `last_tool` and `last_decision`.
-  Filters: `decision` (destinations with any attempt so decided), `target`, `host` (the
-  destination's), `q` (a destination whose host or path holds the text), `tools` (tool
-  invocations only: the destinations where the last attempt of a run was a tool
-  invocation, that run's connection naming a tool with the decision allowed; each is kept
-  whole, so its counts are those without the filter) and the range, which is over when a
-  run last reached the destination and never wider than
-  `Apiary.Runs.Filters.max_window_days/0` days, so the aggregate is over a bounded set.
-  The order is `sort`: denied destinations first, the most denied attempts first, then
-  the rest by when they were first seen, newest first (the default); the most recently seen first; the most runs first; the most
-  attempts first.
+  A page of the workspace's hosts across the runs in range: one row per host, its ports
+  and paths one row, and the requests to the run API one host (`run_api` true,
+  `Apiary.Runs.RunApi`), with how many runs reached it, the attempts, whether any
+  of its connections has a path (`paths`, `destination_paths/4`), and the port, path,
+  decision, rule, outcome and the rest of the most recent attempt across those runs, the
+  tool whose host it was for (`last_tool`) and what answered it (`last_status`) among
+  them; the attempt is a tool invocation when `tool_invocation?/2` says so of `last_tool`
+  and `last_decision`. Filters: `decision` (hosts with any attempt so decided), `target`,
+  `host`, `q` (a connection whose host or path holds the text), `tools` (tool
+  invocations only: the hosts where the last attempt of a run was a tool invocation, that
+  run's connection naming a tool with the decision allowed; each is kept whole, so its
+  counts are those without the filter) and the range, which is over when a run last
+  reached the host and never wider than `Apiary.Runs.Filters.max_window_days/0` days, so
+  the aggregate is over a bounded set. The order is `sort`: denied hosts first, the most
+  denied attempts first, then the rest by when they were first seen, newest first (the
+  default); the most recently seen first; the most runs first; the most attempts first.
+  The run API's requests are last in every order.
   """
   def page_destinations(%Scope{} = scope, %Filters{} = filters, now \\ DateTime.utc_now()) do
     query = destinations(scope, filters, now)
@@ -1373,10 +1374,10 @@ defmodule Apiary.Runs do
     end)
   end
 
-  # Denied first: the destinations whose last attempt was denied, the most denied attempts
+  # Denied first: the hosts whose last attempt was denied, the most denied attempts
   # first and then the most recently seen, as To review weighs them; the rest by
   # first seen, newest first, so such a row does not move when it is seen again (see
-  # Record.connections/3). Or the order the reader chose.
+  # Record.connections/3). Or the order the reader chose. The run API's requests last.
   defp destination_order(sort) do
     lead =
       case sort do
@@ -1405,24 +1406,19 @@ defmodule Apiary.Runs do
           ]
       end
 
-    lead ++
-      [
-        desc: dynamic([d], d.first_seen_at),
-        asc: dynamic([d], d.host),
-        asc: dynamic([d], d.port),
-        asc: dynamic([d], d.path)
-      ]
+    [asc: dynamic([d], d.run_api)] ++
+      lead ++ [desc: dynamic([d], d.first_seen_at), asc: dynamic([d], d.host)]
   end
 
   @doc """
-  The views of the workspace's connections, each counted in destinations under every other
-  filter (the views set the decision): `%{all:, denied:, allowed:}`, a destination counted
+  The views of the workspace's connections, each counted in hosts under every other
+  filter (the views set the decision): `%{all:, denied:, allowed:}`, a host counted
   in each decision any of its attempts had.
   """
   def destination_views(%Scope{} = scope, %Filters{} = filters, now \\ DateTime.utc_now()) do
     grouped =
-      from [c, r] in connections_in(scope, %{filters | decision: nil}, now),
-        group_by: [c.host, c.port, c.path],
+      from c in subquery(keyed(connections_in(scope, %{filters | decision: nil}, now))),
+        group_by: c.host,
         select: %{allowed: sum(c.allowed), denied: sum(c.denied)}
 
     Repo.one(
@@ -1437,10 +1433,10 @@ defmodule Apiary.Runs do
 
   @doc """
   The rail of the workspace's connections: the targets of the runs that reached out under
-  the filters without their target, each counted in the destinations its runs reached (a
-  host, port and path once however many runs reached it), as the page's views count, with
-  the options of `target_counts/3`; `runs` in the result is that count, and `all` the
-  destinations of every target.
+  the filters without their target, each counted in the hosts its runs reached (a host
+  once however many runs reached it), as the page's views count, with the options of
+  `target_counts/3`; `runs` in the result is that count, and `all` the hosts of every
+  target.
   """
   def destination_target_counts(%Scope{} = scope, %Filters{} = filters, opts \\ []) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
@@ -1448,68 +1444,162 @@ defmodule Apiary.Runs do
     rail(connections_in(scope, %{filters | target: nil}, now), opts, destination_count())
   end
 
-  # The destinations among connection rows: a host, port and path once.
-  defp destination_count,
-    do: dynamic([c], fragment("count(DISTINCT (?, ?, ?))", c.host, c.port, c.path))
+  # The hosts among connection rows, each once.
+  defp destination_count, do: dynamic([c], fragment("count(DISTINCT ?)", c.host))
 
   @doc """
-  The runs that reached a destination, the most recent first, under the same filters:
-  `%{runs: [%{run:, allowed:, denied:, last_seen_at:}], total:}`, each run with
-  `qory_paused`, whether it stopped on a fault in Qory, which reads Stopped. `limit:`
-  defaults to #{@hits_page}.
+  The paths of a host (`page_destinations/3`'s `host`) under the same filters, as
+  patterns with their attempts (`Apiary.Runs.PathPattern.group/1`), made from its
+  `Apiary.Runs.PathPattern.most/0` paths with the most attempts.
   """
-  def destination_runs(%Scope{} = scope, %Filters{} = filters, {host, port, path}, opts \\ [])
-      when is_binary(host) and is_integer(port) and is_binary(path) do
+  def destination_paths(%Scope{} = scope, %Filters{} = filters, host, opts \\ [])
+      when is_binary(host) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
-    limit = opts |> Keyword.get(:limit, @hits_page) |> max(1) |> min(@max_limit)
 
-    query =
-      from c in connections_in(scope, filters, now),
-        where: c.host == ^host and c.port == ^port and c.path == ^path
-
-    hits =
-      from([c, r] in query,
-        order_by: [desc: c.last_seen_at, desc: c.id],
-        limit: ^limit,
-        select: %{run: r, allowed: c.allowed, denied: c.denied, last_seen_at: c.last_seen_at}
-      )
-      |> select_merge(^%{qory_paused: StopCause.paused_condition()})
-      |> Repo.all()
-      |> Enum.map(fn %{run: run} = hit ->
-        {paused, hit} = Map.pop(hit, :qory_paused)
-        %{hit | run: %{run | qory_paused: paused}}
-      end)
-
-    %{runs: hits, total: Repo.aggregate(query, :count)}
+    Repo.all(
+      from c in subquery(keyed(connections_in(scope, filters, now))),
+        where: c.host == ^host,
+        group_by: c.path,
+        order_by: [desc: sum(c.attempts), asc: c.path],
+        limit: ^PathPattern.most(),
+        select: {c.path, type(sum(c.attempts), :integer)}
+    )
+    |> PathPattern.group()
   end
 
   @doc """
   The targets whose runs reached a destination under the same filters, the ones with
   the most runs first, 25 at most: `%{target_id:, system:, path:, runs:,
-  connection_id:}`, runs that name no target as one entry with nil for the three.
-  `connection_id` is the most recent connection of the destination among the target's
-  runs: the row a rule made from the destination is made from (`fetch_connection/2`).
+  connection_id:, on_path:, paths_empty:}`, runs that name no target as one entry with
+  nil for the three.
+
+  The destination is `{host, port, path}`: `runs` counts the target's runs on the path,
+  or, for a target whose connections to it all have an empty path (`paths_empty`), its
+  runs to the host; the most first. `connection_id` is the row a rule made from the
+  destination is made from (`fetch_connection/2`): the target's most recent connection
+  on the path, and on its port, else its most recent one; `on_path` is whether the target
+  reached that path.
+
+  It is `{:host, host}` for a host as `page_destinations/3` lists it, any port and path,
+  and `{:pattern, host, pattern}` for the paths of the host whose pattern is `pattern`
+  (`Apiary.Runs.PathPattern`), among the `Apiary.Runs.PathPattern.most/0` paths with the
+  most attempts that `destination_paths/4` reads: `runs` counts the target's runs there,
+  `connection_id` is its most recent connection there, and `on_path` is true.
   """
-  def destination_targets(
-        %Scope{} = scope,
-        %Filters{} = filters,
-        {host, port, path},
-        opts \\ []
+  def destination_targets(scope, filters, destination, opts \\ [])
+
+  def destination_targets(%Scope{} = scope, %Filters{} = filters, {:host, host}, opts)
+      when is_binary(host),
+      do: targets_on(scope, filters, dynamic([c], c.host == ^host), opts)
+
+  def destination_targets(%Scope{} = scope, %Filters{} = filters, {:pattern, host, pattern}, opts)
+      when is_binary(host) and is_binary(pattern) do
+    now = Keyword.get(opts, :now, DateTime.utc_now())
+
+    # The host's paths a page reads its patterns from (`destination_paths/4`), and of
+    # them those whose pattern this is: the id forms are read in one place.
+    paths =
+      Repo.all(
+        from c in subquery(keyed(connections_in(scope, filters, now))),
+          where: c.host == ^host,
+          group_by: c.path,
+          order_by: [desc: sum(c.attempts), asc: c.path],
+          limit: ^PathPattern.most(),
+          select: c.path
       )
-      when is_binary(host) and is_integer(port) and is_binary(path) do
+      |> Enum.filter(&(&1 not in [nil, ""] and PathPattern.of(&1) == pattern))
+
+    if paths == [],
+      do: [],
+      else:
+        targets_on(
+          scope,
+          filters,
+          dynamic([c], c.host == ^host and c.path in ^paths),
+          Keyword.put(opts, :now, now)
+        )
+  end
+
+  def destination_targets(%Scope{} = scope, %Filters{} = filters, {host, port, path}, opts)
+      when is_binary(host) and is_integer(port) and is_binary(path),
+      do:
+        targets_reached(
+          scope,
+          filters,
+          dynamic([c], c.host == ^host and c.port == ^port and c.path == ^path),
+          {port, path},
+          opts
+        )
+
+  defp targets_reached(scope, filters, condition, {port, path}, opts) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
 
     Repo.all(
       from [c, r] in connections_in(scope, filters, now),
-        where: c.host == ^host and c.port == ^port and c.path == ^path,
+        where: ^condition,
         group_by: [r.target_id, r.target_system, r.target_path],
-        order_by: [desc: count(c.run_id, :distinct), asc: r.target_system, asc: r.target_path],
+        order_by: [
+          desc: fragment("count(DISTINCT ?) FILTER (WHERE ? = ?)", c.run_id, c.path, ^path),
+          desc: count(c.run_id, :distinct),
+          asc: r.target_system,
+          asc: r.target_path
+        ],
+        limit: 25,
+        select: %{
+          target_id: r.target_id,
+          system: r.target_system,
+          path: r.target_path,
+          runs:
+            fragment(
+              "CASE WHEN bool_and(? = '') THEN count(DISTINCT ?) ELSE count(DISTINCT ?) FILTER (WHERE ? = ?) END",
+              c.path,
+              c.run_id,
+              c.run_id,
+              c.path,
+              ^path
+            ),
+          on_path: fragment("bool_or(? = ?)", c.path, ^path),
+          paths_empty: fragment("bool_and(? = '')", c.path),
+          connection_id:
+            type(
+              fragment(
+                "(array_agg(? ORDER BY ? = ? DESC, ? = ? DESC, ? DESC, ? DESC))[1]",
+                c.id,
+                c.path,
+                ^path,
+                c.port,
+                ^port,
+                c.last_seen_at,
+                c.id
+              ),
+              :binary_id
+            )
+        }
+    )
+  end
+
+  # Every connection the condition holds of counts: each target's runs, and its most
+  # recent connection among them.
+  defp targets_on(scope, filters, condition, opts) do
+    now = Keyword.get(opts, :now, DateTime.utc_now())
+
+    Repo.all(
+      from [c, r] in connections_in(scope, filters, now),
+        where: ^condition,
+        group_by: [r.target_id, r.target_system, r.target_path],
+        order_by: [
+          desc: count(c.run_id, :distinct),
+          asc: r.target_system,
+          asc: r.target_path
+        ],
         limit: 25,
         select: %{
           target_id: r.target_id,
           system: r.target_system,
           path: r.target_path,
           runs: count(c.run_id, :distinct),
+          on_path: true,
+          paths_empty: fragment("bool_and(? = '')", c.path),
           connection_id:
             type(
               fragment("(array_agg(? ORDER BY ? DESC, ? DESC))[1]", c.id, c.last_seen_at, c.id),
@@ -1780,10 +1870,10 @@ defmodule Apiary.Runs do
     end
   end
 
-  # Tool invocations only: every row of a destination where any row under the same filters
-  # says its last attempt was a tool invocation, so a destination is kept whole and counts
+  # Tool invocations only: every row of a host where any row under the same filters
+  # says its last attempt was a tool invocation, so a host is kept whole and counts
   # the same with the filter as without it, and so do the runs and the facets. A
-  # destination whose rows name a tool only on refused attempts never reached the tool.
+  # host whose rows name a tool only on refused attempts never reached the tool.
   defp where_tools(query, false), do: query
 
   defp where_tools(query, true) do
@@ -1791,23 +1881,28 @@ defmodule Apiary.Runs do
       from c in query,
         where: ^tool_invocation(),
         distinct: true,
-        select: %{host: c.host, port: c.port, path: c.path}
+        select: %{host: c.host}
 
     from c in query,
       join: t in subquery(tooled),
-      on: t.host == c.host and t.port == c.port and t.path == c.path
+      on: t.host == c.host
   end
 
-  # One row per destination. "Last" across runs is by the clock of the record: sequences
-  # order the attempts of one run, and nothing but time orders two runs.
+  # One row per host, its ports and paths one row: the
+  # port, path and the rest of its last attempt. "Last" across runs is by the clock of the
+  # record: sequences order the attempts of one run, and nothing but time orders two runs.
   defp destinations(scope, %Filters{} = f, now) do
     query =
-      from [c, r] in connections_in(scope, f, now),
-        group_by: [c.host, c.port, c.path],
+      from c in subquery(keyed(connections_in(scope, f, now))),
+        group_by: c.host,
         select: %{
           host: c.host,
-          port: c.port,
-          path: c.path,
+          run_api: fragment("coalesce(bool_or(? = ?), false)", c.last_rule, ^RunApi.rule()),
+          paths: fragment("bool_or(? <> '')", c.path),
+          port:
+            fragment("(array_agg(? ORDER BY ? DESC, ? DESC))[1]", c.port, c.last_seen_at, c.id),
+          path:
+            fragment("(array_agg(? ORDER BY ? DESC, ? DESC))[1]", c.path, c.last_seen_at, c.id),
           runs: count(c.run_id, :distinct),
           attempts: sum(c.attempts),
           allowed: sum(c.allowed),
@@ -1888,6 +1983,33 @@ defmodule Apiary.Runs do
   defp having_decision(query, "denied"), do: having(query, [c], sum(c.denied) > 0)
   defp having_decision(query, "allowed"), do: having(query, [c], sum(c.allowed) > 0)
   defp having_decision(query, _all), do: query
+
+  # Connection rows with their run, for a subquery to group by host.
+  defp keyed(query) do
+    query
+    |> select([c], %{
+      id: c.id,
+      run_id: c.run_id,
+      host: c.host,
+      port: c.port,
+      path: c.path,
+      attempts: c.attempts,
+      allowed: c.allowed,
+      denied: c.denied,
+      method: c.method,
+      last_request_method: c.last_request_method,
+      last_decision: c.last_decision,
+      last_rule: c.last_rule,
+      last_path_rule: c.last_path_rule,
+      last_credential: c.last_credential,
+      last_outcome: c.last_outcome,
+      last_mode: c.last_mode,
+      last_tool: c.last_tool,
+      last_status: c.last_status,
+      first_seen_at: c.first_seen_at,
+      last_seen_at: c.last_seen_at
+    })
+  end
 
   @doc "The last heartbeat each access key of the workspace delivered, by the key's row id; keys that never did are absent."
   def last_heartbeats_by_key(%Scope{

@@ -171,7 +171,7 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
             alive={@alive}
             quiet={MapSet.size(@quiet_ids)}
             facts={@facts}
-            destinations={@destinations}
+            denied_hosts={@denied_hosts}
             from={chart_from(@today)}
           />
 
@@ -236,7 +236,7 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
                 <span class="q-live-off">{gettext("Reconnecting.")}</span>
                 <span :if={@connections == :unavailable} id="activity-uncounted">
                   {gettext(
-                    "Denied destinations were not counted: this workspace recorded more than %{cap} connections in 14 days. The Network access page counts them by destination.",
+                    "Denied hosts were not counted: this workspace recorded more than %{cap} connections in 14 days. The Network access page counts them by host.",
                     cap: Format.number(Policy.Activity.cap())
                   )}
                 </span>
@@ -415,7 +415,7 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
         facts: nil,
         drift: %{},
         connections: nil,
-        destinations: nil,
+        denied_hosts: nil,
         above_level: nil,
         lost: [],
         policy: nil,
@@ -612,12 +612,12 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
   end
 
   # Without `security` no rule holds a denied destination and there is no act to offer on
-  # one: the connections are read for the summary's count of destinations alone, in the
+  # one: the connections are read for the summary's count of hosts alone, in the
   # shape the attention read has, with nothing to list. `Policy.denied_summary/2` reads
   # the recorded connections and no rule.
   defp record_denials(scope, window) do
     case Policy.denied_summary(scope, window) do
-      {:ok, %{destinations: n}} -> {:ok, %{denied: [], uncovered: [], denied_destinations: n}}
+      {:ok, %{hosts: n}} -> {:ok, %{denied: [], uncovered: [], denied_hosts: n}}
       :unavailable -> :unavailable
     end
   end
@@ -752,9 +752,9 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
   end
 
   def handle_async(:attention, {:ok, read}, socket) do
-    destinations =
+    denied_hosts =
       case read.connections do
-        {:ok, %{denied_destinations: n}} -> n
+        {:ok, %{denied_hosts: n}} -> n
         _ -> nil
       end
 
@@ -762,7 +762,7 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
       socket
       |> assign(
         connections: unwrap(read.connections),
-        destinations: destinations,
+        denied_hosts: denied_hosts,
         above_level: read.above_level,
         lost: read.lost,
         keys: sort_keys(read.keys),
@@ -1208,7 +1208,7 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
          |> close_panel()
          |> put_flash(
            :error,
-           gettext("This destination is no longer among the connections shown.")
+           gettext("This host is no longer among the connections shown.")
          )}
     end
   end

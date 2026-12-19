@@ -77,7 +77,7 @@ defmodule ApiaryWeb.OverviewComponents do
     required: true,
     doc: "the caller's scope: its organisation and workspace name the links"
 
-  attr :destinations, :any, default: nil
+  attr :denied_hosts, :any, default: nil
   attr :days, :integer, default: 14
 
   attr :from, Date,
@@ -161,7 +161,7 @@ defmodule ApiaryWeb.OverviewComponents do
             )
           }
           value={@facts && @facts.denied}
-          sub={@facts && denied_sub(@facts, @destinations)}
+          sub={@facts && denied_sub(@facts, @denied_hosts)}
         />
       </div>
     </section>
@@ -214,15 +214,12 @@ defmodule ApiaryWeb.OverviewComponents do
         percent: Format.number(round(facts.ended_badly / facts.runs * 100))
       )
 
-  defp denied_sub(%{denied: 0}, _destinations), do: gettext("none")
+  defp denied_sub(%{denied: 0}, _hosts), do: gettext("none")
 
-  defp denied_sub(_facts, destinations) when is_integer(destinations) and destinations > 0 do
-    ngettext("to %{number} destination", "to %{number} destinations", destinations,
-      number: Format.number(destinations)
-    )
-  end
+  defp denied_sub(_facts, hosts) when is_integer(hosts) and hosts > 0,
+    do: ngettext("to %{number} host", "to %{number} hosts", hosts, number: Format.number(hosts))
 
-  defp denied_sub(_facts, _destinations), do: ""
+  defp denied_sub(_facts, _hosts), do: ""
 
   @doc "A sum of dollars: two decimals, four when the sum is under a cent."
   def cost_text(%Decimal{} = cost) do

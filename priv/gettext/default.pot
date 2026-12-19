@@ -148,7 +148,7 @@ msgstr ""
 #: lib/apiary_web/live/run_live/show.ex
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
-msgid "%{attempts} to %{destinations}"
+msgid "%{attempts} to %{hosts}"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -1897,7 +1897,6 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/components/policy_components.ex
-#: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} allowed"
 msgid_plural "%{number} allowed"
@@ -2048,7 +2047,6 @@ msgstr[1] ""
 
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
-#: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/live/organisation_live.ex
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
@@ -2073,21 +2071,11 @@ msgid_plural "%{number} denied attempts in the last 14 days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/policy_live/target.ex
-#: lib/apiary_web/live/run_live/show.ex
-#: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} destination"
 msgid_plural "%{number} destinations"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/connection_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} destination matches"
-msgid_plural "%{number} destinations match"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -2190,8 +2178,11 @@ msgid_plural "%{number} h"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/live/node_live/access_key.ex
+#: lib/apiary_web/live/run_live/show.ex
+#: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} host"
 msgid_plural "%{number} hosts"
@@ -2625,13 +2616,6 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "%{number} run of another workspace"
 msgid_plural "%{number} runs of other workspaces"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/components/run_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{number} run reached this destination"
-msgid_plural "%{number} runs reached this destination"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -4471,11 +4455,6 @@ msgstr ""
 msgid "A destination no run has reached yet is not in this list."
 msgstr ""
 
-#: lib/apiary_web/live/connection_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "A destination with both allowed and denied attempts counts in each."
-msgstr ""
-
 #: lib/apiary/policy/export.ex
 #, elixir-autogen, elixir-format
 msgid "A file outside the folder the runs work in, given with: %{command}"
@@ -4516,6 +4495,11 @@ msgstr ""
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "A host whose requests the proxy reads, because the run holds a secret, a tool or path rules for it. Every other host is a blind tunnel."
+msgstr ""
+
+#: lib/apiary_web/live/connection_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "A host with both allowed and denied attempts counts in each."
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -9294,16 +9278,6 @@ msgstr ""
 msgid "Counted from this target's recorded connections that today's rules still do not cover."
 msgstr ""
 
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Counted per host, port and path from the run's egress events. The outcome is that of the last attempt."
-msgstr ""
-
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Counted per host, port and path from the run's egress events. The reason and outcome are those of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
-msgstr ""
-
 #: lib/apiary_web/live/user_live/registration.ex
 #, elixir-autogen, elixir-format
 msgid "Create account"
@@ -9866,11 +9840,6 @@ msgstr ""
 msgid "Denied by a locked rule"
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "Denied destinations were not counted: this workspace recorded more than %{cap} connections in 14 days. The Network access page counts them by destination."
-msgstr ""
-
 #: lib/apiary_web/live/connection_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Denied first"
@@ -9904,6 +9873,11 @@ msgstr ""
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Denied hosts"
+msgstr ""
+
+#: lib/apiary_web/live/workspace_live/overview.ex
+#, elixir-autogen, elixir-format
+msgid "Denied hosts were not counted: this workspace recorded more than %{cap} connections in 14 days. The Network access page counts them by host."
 msgstr ""
 
 #: lib/apiary_web/live/integration_live/show.ex
@@ -10011,12 +9985,6 @@ msgstr ""
 #: lib/apiary_web/live/integration_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Description digest"
-msgstr ""
-
-#: lib/apiary_web/components/run_components.ex
-#: lib/apiary_web/live/connection_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Destination"
 msgstr ""
 
 #: lib/apiary_web/components/set_up_components.ex
@@ -11403,12 +11371,12 @@ msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "Filter destinations"
+msgid "Filter hosts"
 msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "Filter destinations, e.g. host:registry.example"
+msgid "Filter hosts, e.g. host:registry.example"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/index.ex
@@ -11560,11 +11528,6 @@ msgstr ""
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "Finished work items, and work items that stopped: a member closed one or undid its take in, its %{item} closed, or its integration was removed. Where the %{item} of a stopped one is still in the Backlog, Take in again brings it back."
-msgstr ""
-
-#: lib/apiary_web/components/run_components.ex
-#, elixir-autogen, elixir-format
-msgid "First and last seen"
 msgstr ""
 
 #: lib/apiary_web/live/provider_live/index.ex
@@ -12752,19 +12715,19 @@ msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
-msgid "In the last 14 days %{attempts} to %{destinations} had no rule, in the %{number} target that follows it."
-msgid_plural "In the last 14 days %{attempts} to %{destinations} had no rule, in the %{number} targets that follow it."
+msgid "In the last 14 days %{attempts} to %{hosts} had no rule, in the %{number} target that follows it."
+msgid_plural "In the last 14 days %{attempts} to %{hosts} had no rule, in the %{number} targets that follow it."
 msgstr[0] ""
 msgstr[1] ""
 
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
-msgid "In the last 14 days %{attempts} to %{destinations} had no rule."
+msgid "In the last 14 days %{attempts} to %{hosts} had no rule."
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
-msgid "In the last 14 days it denied %{attempts} to %{destinations}."
+msgid "In the last 14 days it denied %{attempts} to %{hosts}."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/set_up.ex
@@ -14836,14 +14799,14 @@ msgstr ""
 msgid "Most denials in 14 days"
 msgstr ""
 
-#: lib/apiary_web/live/connection_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Most destinations"
-msgstr ""
-
 #: lib/apiary_web/live/artifact_live/types.ex
 #, elixir-autogen, elixir-format
 msgid "Most files"
+msgstr ""
+
+#: lib/apiary_web/live/connection_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Most hosts"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -15480,16 +15443,6 @@ msgstr ""
 msgid "No default is set. Set one in Workspace settings › Model."
 msgstr ""
 
-#: lib/apiary_web/live/connection_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "No destination matches them in this range."
-msgstr ""
-
-#: lib/apiary_web/components/policy_components.ex
-#, elixir-autogen, elixir-format
-msgid "No destination that runs reached in the last 14 days was denied."
-msgstr ""
-
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "No end recorded"
@@ -15553,9 +15506,19 @@ msgstr ""
 msgid "No heartbeat for %{since}"
 msgstr ""
 
+#: lib/apiary_web/live/connection_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "No host matches them in this range."
+msgstr ""
+
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "No host rules yet. Add the first with Add rule."
+msgstr ""
+
+#: lib/apiary_web/components/policy_components.ex
+#, elixir-autogen, elixir-format
+msgid "No host that runs reached in the last 14 days was denied."
 msgstr ""
 
 #: lib/apiary_web/live/adapter_live/index.ex
@@ -17654,12 +17617,6 @@ msgstr ""
 msgid "Other targets do not change."
 msgstr ""
 
-#: lib/apiary_web/components/run_components.ex
-#: lib/apiary_web/live/connection_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Outcome"
-msgstr ""
-
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
 msgid "Output tokens per minute"
@@ -17884,6 +17841,11 @@ msgstr ""
 #: lib/apiary/policy/export.ex
 #, elixir-autogen, elixir-format
 msgid "Paths need a wall: without one Forager refuses to start the run."
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "Paths of %{host}"
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/common.ex
@@ -20449,11 +20411,6 @@ msgstr ""
 msgid "Runs start on the default when neither the workflow nor its workspace picks a type."
 msgstr ""
 
-#: lib/apiary_web/components/run_components.ex
-#, elixir-autogen, elixir-format
-msgid "Runs that reached %{destination}"
-msgstr ""
-
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Runs use the pool's default image: this target no longer has an environment set."
@@ -21460,13 +21417,6 @@ msgid_plural "Show %{number} earlier comments"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/run_components.ex
-#, elixir-autogen, elixir-format
-msgid "Show %{number} more"
-msgid_plural "Show %{number} more"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/components/backlog_components.ex
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
@@ -21486,7 +21436,7 @@ msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "Show all destinations"
+msgid "Show all hosts"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/index.ex
@@ -23986,11 +23936,6 @@ msgstr ""
 msgid "The organisations you are a member of, and the workspaces you reach in each."
 msgstr ""
 
-#: lib/apiary_web/live/connection_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "The outcome is that of the last attempt across the runs shown."
-msgstr ""
-
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The page of %{attempt} shows what it did."
@@ -24122,7 +24067,12 @@ msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "The reason and outcome are those of the last attempt across the runs shown. A rule added here changes what happens next; what the record already says stays as it was."
+msgid "The reason is that of the last attempt across the runs shown. A rule added here changes what happens next; what the record already says stays as it was."
+msgstr ""
+
+#: lib/apiary_web/live/run_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/features.ex
@@ -25020,12 +24970,6 @@ msgstr ""
 msgid "This could not be loaded. Reload the page; if it keeps happening, Qory Apiary's log has the reason."
 msgstr ""
 
-#: lib/apiary_web/live/connection_live/index.ex
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "This destination is no longer among the connections shown."
-msgstr ""
-
 #: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -25050,6 +24994,12 @@ msgstr ""
 #: lib/apiary/policy.ex
 #, elixir-autogen, elixir-format
 msgid "This host cannot be named in a policy: a rule takes a host name, not an address of this form."
+msgstr ""
+
+#: lib/apiary_web/live/connection_live/index.ex
+#: lib/apiary_web/live/workspace_live/overview.ex
+#, elixir-autogen, elixir-format
+msgid "This host is no longer among the connections shown."
 msgstr ""
 
 #: lib/apiary/edition/core.ex
@@ -26673,11 +26623,6 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/features.ex
 #, elixir-autogen, elixir-format
 msgid "What a person is shown depends on who they are, not only on the organisation they are in."
-msgstr ""
-
-#: lib/apiary_web/components/run_components.ex
-#, elixir-autogen, elixir-format
-msgid "What became of the connection. Connected: the dial succeeded, with the status the host answered when the proxy read the request. Answered: the tool the request was handed to answered with that status. Handed over: the tool took the request, and no answer is recorded. Dial failed: allowed, but the host or the tool did not answer. Refused: the policy or the wall denied it, or a new policy closed it."
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -30183,11 +30128,6 @@ msgstr ""
 msgid "time limit reached"
 msgstr ""
 
-#: lib/apiary_web/components/run_components.ex
-#, elixir-autogen, elixir-format
-msgid "to"
-msgstr ""
-
 #: lib/apiary/runs/filters.ex
 #, elixir-autogen, elixir-format
 msgid "to %{date}"
@@ -30195,8 +30135,8 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "to %{number} destination"
-msgid_plural "to %{number} destinations"
+msgid "to %{number} host"
+msgid_plural "to %{number} hosts"
 msgstr[0] ""
 msgstr[1] ""
 

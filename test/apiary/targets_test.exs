@@ -349,12 +349,11 @@ defmodule Apiary.TargetsTest do
 
       since = DateTime.add(@now, -14 * @day, :second)
 
-      # A destination is its host, port and path, as Network access counts it.
-      assert %{rows: rows, destinations: 2, attempts: 2} =
+      # A row is a host, its paths one, as Network access counts.
+      assert %{rows: [row], hosts: 1, attempts: 2} =
                Targets.denied_destinations(scope, shop, since)
 
-      assert rows |> Enum.map(&{&1.host, &1.port, &1.path, &1.attempts, &1.runs}) |> Enum.sort() ==
-               [{"files.cdn.example", 443, "", 1, 1}, {"files.cdn.example", 443, "/x", 1, 1}]
+      assert %{host: "files.cdn.example", attempts: 2, runs: 1, run_api: false} = row
 
       assert Targets.machines(scope, shop) == [{"ci-01", 2}, {"ci-02", 1}]
       assert Targets.runtimes(scope, shop) == [{"claude 2.1.0", 3}]
@@ -362,6 +361,27 @@ defmodule Apiary.TargetsTest do
       assert Targets.count_runs(scope, shop) == 3
       assert Targets.shared?(scope, "acme/shop")
       refute Targets.shared?(scope, "acme/api")
+    end
+  end
+
+  describe "the denied card" do
+    test "counts no harness fetch, as Network access counts none" do
+      %{scope: scope} = sign_up_fixture()
+      denied = %{"decision" => "denied", "outcome" => "refused"}
+
+      ended(scope, repo("github.example", "acme/shop"), "failed",
+        ago: 90,
+        egress: [
+          Map.put(denied, "host", "files.cdn.example"),
+          Map.merge(denied, %{"host" => "fetch.example", "channel" => "stack"})
+        ]
+      )
+
+      shop = target(scope, "github.example", "acme/shop")
+      since = DateTime.add(@now, -14 * @day, :second)
+
+      assert %{rows: [%{host: "files.cdn.example"}], hosts: 1, attempts: 1} =
+               Targets.denied_destinations(scope, shop, since)
     end
   end
 

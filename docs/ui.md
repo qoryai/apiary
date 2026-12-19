@@ -1027,7 +1027,7 @@ version in force is exported; another version's path sends on to it.
   items of the runs ("#3 Say hello") and sets `item:`.
 - **The rail** (`<.target_rail>`, from 1280 px) holds the targets with their counts under
   every filter but the target, in the list's unit: runs on the runs list ("Most runs"),
-  destinations on Network access ("Most destinations"), as its views and its Filter
+  hosts on Network access ("Most hosts"), as its views and its Filter
   menu's Target section count them. A search on the server, every target, the pinned ones
   first under Pinned (`counts.pins`), then the busiest twenty and "n more", the rail's
   headings under an `<h2>` for a screen reader so the outline never skips a level.
@@ -1073,17 +1073,17 @@ version in force is exported; another version's path sends on to it.
   runs, such as a machine's recent runs, keeps the line it had: the title, else the id,
   the target after it, what the run is about under it, and Runtime and Host from 1150
   px.
-- **A destination is one line** (`<.connections_table>`, `RunComponents.connection_row/1`):
-  its host in mono, the port faint and the path muted, the only strong text; its runs and
-  attempts muted numbers; allowed and denied a thin split with its two numbers, the denied
-  one red only when there is one, and the words for a screen reader; the reason of the last
-  attempt one muted line, the rule in mono and nothing bold, whole on hover, a line under
-  the destination below 600 px of table. No tint and no decision mark. The host is never
-  cut: where the line is short the path goes under it. Columns join as the table widens,
-  so nothing is cut at the right: the reason from 600 px, the last seen from 780, the runs
-  from 840, the attempts and the outcome from 1300. A run's Network access tab draws the
-  same row without the runs, its title the request line, its times the offsets inside the
-  run; only the timeline's inline connections keep a glyph. A row's acts are two icons,
+- **A host is one line** (`<.connections_table>`, `RunComponents.connection_row/1`): its
+  ports and paths are one row, its host in mono the only strong text; the requests to the
+  run API are one row, named as the product is, last, with no reason. Its runs and
+  attempts are muted numbers; allowed and denied a thin split with its two numbers, the
+  denied one red only when there is one, and the words for a screen reader; the reason of
+  the last attempt one muted line, the rule in mono and nothing bold, whole on hover, a
+  line under the host below 600 px of table. No tint and no decision mark. The host is
+  never cut. Columns join as the table widens, so nothing is cut at the right: the reason
+  and the attempts from 600 px, the last seen from 780, the runs from 840. A run's Network
+  access tab draws the same row without the runs, its times the offsets inside the run;
+  only the timeline's inline connections keep a glyph. A row's acts are two icons,
   Allow (a check in a circle) and Deny (the deny mark), each with a hint and the host in
   its name, in two fixed slots so they line up: only the one that would change something
   shows, both where no rule decides the host. They show on hover, on focus inside the row
@@ -1105,8 +1105,16 @@ version in force is exported; another version's path sends on to it.
   host, where the edition gives one, for a reader who may change it there, and with the
   way back to this page (`back`, `c:ApiaryWeb.Edition.above_policy_link/1`); never a
   navigation on the click alone. A
-  row opened by its chevron lists the runs that reached it as lines under it, a dot for each state, no box. The
-  default order, Denied first, puts the destinations whose last attempt was denied
+  host opened by its chevron lists its paths under it, each id in a path replaced by
+  `{name}` (`Apiary.Runs.PathPattern`), each pattern with its attempts, no heading, no box.
+  A host row's Allow and Deny are for the host on every path. Each pattern has a row's
+  Allow and Deny (`#<row>-p-<token>-allow`), named by the path its rule writes: the
+  pattern up to its first id, then `*` (`/v1/runs/{run}/artifacts` writes `/v1/runs/*`),
+  or the whole path where it has no id. Allow shows where that path is not allowed now,
+  Deny where it is one of the paths the host is held to; a pattern of a row that has a
+  lock has none. Its panel opens under it, names that path, and offers the targets that
+  reached a path of the pattern; closing the host closes it.
+  The default order, Denied first, puts the hosts whose last attempt was denied
   first, the most denied attempts first and then the most recently seen, as To
   review weighs them; the rest by when they were first seen, so they hold still.
 - **A row's rule is asked for in place** (`RunComponents.rule_panel/1`), never in a
@@ -1148,12 +1156,12 @@ words say so. The workspace's window is **fourteen days**:
   token like any other (`Apiary.Runs.Filters`); taking it away leaves the widest window,
   `seen:90d`, which is said too and cannot be taken away, since the aggregate is bounded.
   The default window is no filter: the Filter menu does not count it. Its views count
-  destinations, and a destination with attempts of both kinds counts in each, which a
-  line under the views says when it happens.
+  hosts, and a host with attempts of both kinds counts in each, which a line under the
+  views says when it happens.
 - **The overview's summary** counts the chart's fourteen days, in the reader's time zone,
   and each number leads to its list over the same days (`?from=` the first of them; the
-  denied attempts to Network access, whose Denied view counts the destinations the summary
-  names). **To
+  denied attempts to Network access, whose Denied view counts the hosts the summary
+  names, per host as it counts them). **To
   review** weighs the same fourteen days but lists only what is still denied, no rule
   having allowed it since, and its "and n more" says so.
 - **The Policy page's** fact on the mode card and the enforce preview read fourteen days,
@@ -1161,8 +1169,8 @@ words say so. The workspace's window is **fourteen days**:
 - **The targets index** counts runs, the share that ended well of those that ended well or
   badly (a cancelled run is in neither, nor is a run that stopped on a fault in Qory), and
   denied attempts over the same fourteen days, each column saying so; a **target's page**
-  counts its denied destinations as Network access does (host, port and path), so its card
-  and its Network access tab agree.
+  counts its denied hosts as Network access does, so its card and its Network access tab
+  agree: a row is a host, the run API's requests one row named Qory Apiary.
 
 Elsewhere a window is said where it is used: the runs list has none unless set, a lost
 run is listed for seven days, a key is idle after thirty.
@@ -2264,8 +2272,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   page's header, Details and the heading of its list of steps, the runs list's row and
   preview, a
   machine's runs, a target's last runs, the last run on Repositories and on the
-  overview's Active targets, the runs that reached a destination on Network access,
-  Search or jump to, and on its work item's page the run's line, its row in the take in's
+  overview's Active targets, Search or jump to, and on its work item's page the run's line, its row in the take in's
   runs and its row in the Runs list over the tabs. The dot keeps the colour of the stored
   state, and the runs list's State filter finds the run under Cancelling, not under
   Running or Lost. While the machine sends no heartbeat, the run page adds under the meta

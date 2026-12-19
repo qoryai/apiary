@@ -154,7 +154,9 @@ defmodule Apiary.Runs.RecordTest do
 
       assert total == length(connections)
 
-      assert %{all: ^total, denied: 2, attempts: attempts} = Record.connection_counts(scope, run)
+      # The counts are the hosts' (`hosts/3`): a host's paths are one.
+      hosts = connections |> Enum.map(& &1.host) |> Enum.uniq() |> length()
+      assert %{all: ^hosts, attempts: attempts} = Record.connection_counts(scope, run)
       assert attempts == connections |> Enum.map(& &1.attempts) |> Enum.sum()
 
       assert %{rows: denied, total: 2} = Record.connections(scope, run, decision: "denied")
@@ -180,6 +182,148 @@ defmodule Apiary.Runs.RecordTest do
 
       assert %{outcome: "dial_failed", decision: "allowed"} =
                Enum.find(connections, &(&1.host == "cdn.packages.example.com"))
+    end
+  end
+
+  describe "hosts/3" do
+    test "a host the session and a harness fetch reached is one row, made from the session's",
+         %{scope: scope} do
+      git = fn extra ->
+        Map.merge(egress_data(%{"host" => "git.example", "rule" => "git.example"}), extra)
+      end
+
+      run =
+        projected(scope, [
+          {1, "run.egress", git.(%{"path" => "/a"})},
+          {2, "run.egress", git.(%{"channel" => "stack", "path" => "/b"})},
+          {3, "run.egress", egress_data(%{"host" => "only.example", "channel" => "stack"})}
+        ])
+
+      assert %{rows: [only, git_row], total: 2} = Record.hosts(scope, run)
+      assert %{host: "git.example", channel: "session", path: "/a", attempts: 2} = git_row
+      assert %{host: "only.example", channel: "stack"} = only
+      assert %{all: 2, attempts: 3} = Record.connection_counts(scope, run)
+      assert Record.host_paths(scope, run, "git.example") == [{"/a", 1}, {"/b", 1}]
+    end
+
+    test "a host's patterns are made from its 500 paths with the most attempts", %{scope: scope} do
+      run = projected(scope, [{1, "run.started", started_data()}])
+      now = DateTime.utc_now()
+
+      row = fn path, attempts ->
+        %{
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          run_id: run.id,
+          channel: "session",
+          host: "busy.example",
+          port: 443,
+          path: path,
+          attempts: attempts,
+          allowed: attempts,
+          last_decision: "allowed",
+          first_seen_at: now,
+          last_seen_at: now
+        }
+      end
+
+      rows = [row.("/top", 9) | for(n <- 1..499, do: row.("/files/f#{n}x", 2))]
+      Apiary.Repo.insert_all(Apiary.Runs.Connection, [row.("/zzz", 1) | rows])
+
+      paths = Record.host_paths(scope, run, "busy.example")
+      assert length(paths) == 500
+      assert hd(paths) == {"/top", 9}
+      refute {"/zzz", 1} in paths
+    end
+
+    test "one row per host, its counts summed and its last attempt's reason; the run API's last",
+         %{scope: scope} do
+      api = fn path ->
+        egress_data(%{
+          "host" => "run-api.qory.invalid",
+          "port" => 80,
+          "method" => "HTTP",
+          "path" => path,
+          "rule" => "wall:run-api"
+        })
+      end
+
+      run =
+        projected(scope, [
+          {1, "run.egress", api.("/v1/runs/rn_6fvqdn2y/work-item")},
+          {2, "run.egress",
+           egress_data(%{
+             "host" => "forge.example",
+             "path" => "/repos/acme/shop/pulls/pr_41",
+             "decision" => "denied",
+             "outcome" => "refused",
+             "rule" => ""
+           })},
+          {3, "run.egress",
+           egress_data(%{
+             "host" => "forge.example",
+             "port" => 8443,
+             "path" => "/repos/acme/shop/pulls/pr_38",
+             "decision" => "denied",
+             "outcome" => "refused",
+             "rule" => ""
+           })},
+          {4, "run.egress",
+           egress_data(%{
+             "host" => "forge.example",
+             "path" => "/repos/acme/shop/issues/is_41/comments",
+             "rule" => "forge.example"
+           })},
+          {5, "run.egress", api.("/v1/runs/rn_6fvqdn2y/artifacts/av_k2p8w5r1zt6n")},
+          {6, "run.egress",
+           Map.merge(api.("/v1/runs/rn_6fvqdn2y/artifacts/av_7hq2m4x9kd3c"), %{
+             "decision" => "denied",
+             "outcome" => "refused"
+           })},
+          {7, "run.egress", egress_data(%{"host" => "registry.example", "path" => ""})},
+          {8, "run.egress",
+           egress_data(%{
+             "host" => "forge.example",
+             "path" => "/repos/acme/shop/pulls/pr_41",
+             "decision" => "denied",
+             "outcome" => "refused",
+             "rule" => ""
+           })}
+        ])
+
+      assert %{rows: rows, total: 3, page: 1, pages: 1} = Record.hosts(scope, run)
+
+      # Denied first, the run API's requests last, as one host, though denied too.
+      assert [forge, registry, run_api] = rows
+      assert %{host: "forge.example", attempts: 4, allowed: 1, denied: 3, paths: true} = forge
+      assert %{run_api: false} = forge
+      # The reason is the last attempt's, and so is the connection the rule is made from.
+      assert %{decision: "denied", path: "/repos/acme/shop/pulls/pr_41", port: 443} = forge
+
+      assert {:ok, %{path: "/repos/acme/shop/pulls/pr_41"}} =
+               Record.connection(scope, run, forge.id)
+
+      assert %{host: "registry.example", attempts: 1, paths: false, run_api: false} = registry
+
+      assert %{host: "run-api.qory.invalid", attempts: 3, denied: 1, run_api: true} = run_api
+
+      # The counts count hosts, as the list's views do.
+      assert %{all: 3, denied: 2, allowed: 3, attempts: 8} = Record.connection_counts(scope, run)
+
+      assert %{rows: [%{host: "forge.example"}, %{run_api: true}], total: 2} =
+               Record.hosts(scope, run, decision: "denied")
+
+      assert Record.host_paths(scope, run, "forge.example") == [
+               {"/repos/acme/shop/pulls/{pull}", 3},
+               {"/repos/acme/shop/issues/{issue}/comments", 1}
+             ]
+
+      assert Record.host_paths(scope, run, "run-api.qory.invalid") == [
+               {"/v1/runs/{run}/artifacts/{artifact}", 2},
+               {"/v1/runs/{run}/work-item", 1}
+             ]
+
+      assert Record.host_paths(scope, run, "registry.example") == []
     end
   end
 

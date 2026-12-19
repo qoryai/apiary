@@ -42,8 +42,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
     view
   end
 
-  defp dst(host, port \\ 443, path \\ ""),
-    do: RunComponents.destination_id(%{host: host, port: port, path: path})
+  defp dst(host), do: RunComponents.destination_id(%{host: host})
 
   defp values(host, port \\ 443, path \\ ""),
     do: %{"host" => host, "port" => Integer.to_string(port), "path" => path}
@@ -218,7 +217,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
       refute has_element?(view, "##{cdn}-deny")
 
       # The wall: a lock the keyboard reaches, whose hint says why no rule changes it.
-      wall = dst("169.254.169.254", 80)
+      wall = dst("169.254.169.254")
 
       assert has_element?(
                view,
@@ -301,7 +300,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
 
       assert has_element?(
                view,
-               ~s(span##{dst("169.254.169.254", 80)}-lock[data-tip="#{@wall_own_address}"])
+               ~s(span##{dst("169.254.169.254")}-lock[data-tip="#{@wall_own_address}"])
              )
 
       view |> element("##{cdn}-allow") |> render_click()
@@ -584,6 +583,74 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
     end
   end
 
+  describe "a pattern's acts" do
+    @pathed_denied %{
+      "host" => "api.pathed.example",
+      "path" => "/v2/x/41",
+      "request_method" => "GET",
+      "decision" => "denied",
+      "rule" => "",
+      "outcome" => "refused"
+    }
+
+    test "a crafted open of a pattern not among the open host's, or of another path, opens and writes nothing",
+         %{conn: conn, scope: scope} do
+      started_run(scope, shop(), egress: [@pathed_denied])
+      view = open(conn, scope)
+      d = dst("api.pathed.example")
+      row = values("api.pathed.example", 443, "/v2/x/41")
+      open_pattern = &render_hook(view, "rule_open", Map.merge(row, &1))
+
+      # The host is closed: none of its patterns is open.
+      open_pattern.(%{"action" => "allow", "pattern" => "/v2/x/{x}"})
+      refute has_element?(view, "#rule-panel")
+
+      view |> element("##{d}-toggle") |> render_click()
+      assert has_element?(view, "button##{RunComponents.pattern_id(d, "/v2/x/{x}")}-allow")
+
+      for crafted <- [
+            %{"action" => "allow", "pattern" => "/v2/*"},
+            %{"action" => "allow", "pattern" => "/*"},
+            %{"action" => "allow", "pattern" => "/v2/x/{x}", "path" => "/*"},
+            %{"action" => "deny", "pattern" => "/v2/x/{x}"}
+          ] do
+        open_pattern.(crafted)
+        refute has_element?(view, "#rule-panel"), inspect(crafted)
+      end
+
+      render_hook(view, "rule_submit", %{})
+      assert Enum.filter(Policy.list_rules(scope, nil), &(&1.host == "api.pathed.example")) == []
+    end
+
+    test "a host a locked rule decides has no pattern Allow or Deny, and a crafted one opens nothing",
+         %{conn: conn, scope: scope} do
+      {:ok, rule} = Policy.deny(scope, nil, %{host: "api.pathed.example"})
+      {:ok, _} = Policy.lock(scope, rule)
+      started_run(scope, shop(), egress: [@pathed_denied])
+
+      view = open(conn, scope)
+      d = dst("api.pathed.example")
+      assert has_element?(view, "##{d}-lock")
+      view |> element("##{d}-toggle") |> render_click()
+      assert has_element?(view, "##{RunComponents.pattern_id(d, "/v2/x/{x}")}")
+      refute has_element?(view, "##{d}-paths button")
+
+      render_hook(
+        view,
+        "rule_open",
+        Map.merge(values("api.pathed.example", 443, "/v2/x/41"), %{
+          "action" => "allow",
+          "pattern" => "/v2/x/{x}"
+        })
+      )
+
+      refute has_element?(view, "#rule-panel")
+
+      assert [%{action: "deny", paths: nil, locked: true}] =
+               Enum.filter(Policy.list_rules(scope, nil), &(&1.host == "api.pathed.example"))
+    end
+  end
+
   describe "a target's own rule on the unfiltered page" do
     @extra %{"host" => "extra.example", "rule" => "extra.example"}
 
@@ -647,7 +714,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
       refute has_element?(view, "##{dst("files.cdn.example")}-after")
     end
 
-    test "what the rule will be is said for the target chosen, and the toast says what was made",
+    test "what a pattern's rule will be is said for the target chosen, and the toast says what was made",
          %{conn: conn, scope: scope} do
       github = target(scope, "github.example")
       {:ok, _} = Policy.allow(scope, github, %{host: "api.pathed.example", paths: ["/ok/*"]})
@@ -656,7 +723,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
         egress: [
           %{
             "host" => "api.pathed.example",
-            "path" => "/v2/x",
+            "path" => "/v2/x/41",
             "request_method" => "GET",
             "decision" => "denied",
             "rule" => "api.pathed.example",
@@ -666,30 +733,107 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
       )
 
       view = open(conn, scope)
-      d = dst("api.pathed.example", 443, "/v2/x")
-      view |> element("##{d}-allow") |> render_click()
+      d = dst("api.pathed.example")
+      view |> element("##{d}-toggle") |> render_click()
+      pattern = RunComponents.pattern_id(d, "/v2/x/{x}")
+      assert has_element?(view, "button##{pattern}-allow[aria-label='Allow /v2/x/*']")
+      view |> element("##{pattern}-allow") |> render_click()
+      assert has_element?(view, "##{pattern}-panel #rule-panel")
 
-      # nothing chosen: nothing is promised
-      assert text(view, "#rule-panel-title") == "Allow api.pathed.example"
-      refute has_element?(view, "#rule-panel-what-set")
+      # nothing chosen: the path is named, and what the host is held to is not promised
+      assert text(view, "#rule-panel-title") == "Allow on api.pathed.example"
+
+      assert text(view, "#rule-panel-what-set") ==
+               "This path /v2/x/* is added to the paths in force for the host."
 
       view
       |> form("#rule-panel-form", %{"for" => "target", "target" => github.id})
       |> render_change()
 
-      assert text(view, "#rule-panel-title") == "Allow on api.pathed.example"
-      assert text(view, "#rule-panel-what") =~ "This path /v2/x is added"
+      assert text(view, "#rule-panel-what") =~ "This path /v2/x/* is added"
 
-      view |> form("#rule-panel-form", %{"for" => "workspace"}) |> render_change()
-      assert text(view, "#rule-panel-title") == "Allow api.pathed.example"
-
-      view |> form("#rule-panel-form", %{"for" => "target"}) |> render_change()
       view |> form("#rule-panel-form") |> render_submit()
 
-      assert [%{paths: ["/ok/*", "/v2/x"]}] = Policy.list_rules(scope, github)
+      assert [%{paths: ["/ok/*", "/v2/x/*"]}] = Policy.list_rules(scope, github)
 
       assert render(view) =~
-               "/v2/x on api.pathed.example is allowed for github.example/acme/shop."
+               "/v2/x/* on api.pathed.example is allowed for github.example/acme/shop."
+    end
+
+    test "a host row's Allow writes a rule for the host on every path, for any target that reached it",
+         %{conn: conn, scope: scope} do
+      github = target(scope, "github.example")
+      {:ok, _} = Policy.allow(scope, github, %{host: "api.pathed.example", paths: ["/ok/*"]})
+
+      denied = fn path ->
+        %{
+          "host" => "api.pathed.example",
+          "path" => path,
+          "request_method" => "GET",
+          "decision" => "denied",
+          "rule" => "api.pathed.example",
+          "outcome" => "refused"
+        }
+      end
+
+      started_run(scope, shop(), ago: 300, egress: [denied.("/v2/old")])
+      started_run(scope, shop(), ago: 250, egress: [denied.("/v2/old")])
+      started_run(scope, shop("gitlab.example"), ago: 100, egress: [denied.("")])
+      gitlab = target(scope, "gitlab.example")
+
+      view = open(conn, scope)
+      d = dst("api.pathed.example")
+      view |> element("##{d}-allow") |> render_click()
+
+      # Every target that reached the host, the most runs first.
+      assert [github_option, gitlab_option] =
+               view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query("#rule-panel-target option[value]:not([value=''])")
+               |> Enum.map(&{LazyHTML.attribute(&1, "value"), LazyHTML.text(&1)})
+
+      assert {[id], text} = github_option
+      assert id == github.id and text =~ "2 runs"
+      assert {[id], text} = gitlab_option
+      assert id == gitlab.id and text =~ "1 run"
+
+      view
+      |> form("#rule-panel-form", %{"for" => "target", "target" => github.id})
+      |> render_change()
+
+      assert text(view, "#rule-panel-title") == "Allow api.pathed.example"
+      refute has_element?(view, "#rule-panel-what-set")
+      view |> form("#rule-panel-form") |> render_submit()
+
+      assert [%{paths: nil}] = Policy.list_rules(scope, github)
+      assert render(view) =~ "api.pathed.example is allowed for github.example/acme/shop."
+    end
+
+    test "a pattern's panel offers only the targets that reached a path of it",
+         %{conn: conn, scope: scope} do
+      denied = fn path ->
+        %{
+          "host" => "api.pathed.example",
+          "path" => path,
+          "decision" => "denied",
+          "rule" => "",
+          "outcome" => "refused"
+        }
+      end
+
+      started_run(scope, shop(), ago: 300, egress: [denied.("/v2/old/1")])
+      started_run(scope, shop("gitlab.example"), ago: 100, egress: [denied.("/v2/new/2")])
+      github = target(scope, "github.example")
+      gitlab = target(scope, "gitlab.example")
+
+      view = open(conn, scope)
+      d = dst("api.pathed.example")
+      view |> element("##{d}-toggle") |> render_click()
+      view |> element("##{RunComponents.pattern_id(d, "/v2/new/{new}")}-allow") |> render_click()
+
+      assert has_element?(view, ~s(#rule-panel-target option[value="#{gitlab.id}"]))
+      refute has_element?(view, ~s(#rule-panel-target option[value="#{github.id}"]))
     end
 
     test "a stale panel is not sent", %{conn: conn, scope: scope} do

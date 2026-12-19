@@ -511,6 +511,7 @@ defmodule ApiaryWeb.RunLive.Show do
                 run={@run}
                 policy={@policy}
                 connections={@connections}
+                open={@open_paths}
                 counts={@counts}
                 decision={@decision}
                 acts={@acts}
@@ -1000,6 +1001,7 @@ defmodule ApiaryWeb.RunLive.Show do
   attr :run, :map, required: true
   attr :policy, :any, required: true
   attr :connections, :list, required: true
+  attr :open, :map, default: %{}, doc: "the open hosts' paths, by `destination_key/1`"
   attr :counts, :map, required: true
   attr :decision, :string, default: nil
   attr :acts, :map, default: nil
@@ -1041,13 +1043,13 @@ defmodule ApiaryWeb.RunLive.Show do
         <span class="q-summary">
           <span>
             <.rich text={
-              rich_gettext("%{attempts} to %{destinations}",
+              rich_gettext("%{attempts} to %{hosts}",
                 attempts:
                   rich_ngettext("%{number} attempt", "%{number} attempts", @counts.attempts,
                     number: {:b, Format.number(@counts.attempts)}
                   ),
-                destinations:
-                  rich_ngettext("%{number} destination", "%{number} destinations", @counts.all,
+                hosts:
+                  rich_ngettext("%{number} host", "%{number} hosts", @counts.all,
                     number: {:b, Format.number(@counts.all)}
                   )
               )
@@ -1078,6 +1080,7 @@ defmodule ApiaryWeb.RunLive.Show do
         id="run-connections"
         label={gettext("Network access of this run")}
         rows={@connections.rows}
+        open={@open}
         started_at={@run.started_at}
         acts={@acts}
         panel={@panel}
@@ -1123,16 +1126,14 @@ defmodule ApiaryWeb.RunLive.Show do
           </.button>
         </div>
       </div>
-      <p :if={@counts.all > 0} id="connections-footnote" class="max-w-[80ch] text-[12.5px] text-faint">
-        {if @security,
-          do:
-            gettext(
-              "Counted per host, port and path from the run's egress events. The reason and outcome are those of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
-            ),
-          else:
-            gettext(
-              "Counted per host, port and path from the run's egress events. The outcome is that of the last attempt."
-            )}
+      <p
+        :if={@security && @counts.all > 0}
+        id="connections-footnote"
+        class="max-w-[80ch] text-[12.5px] text-faint"
+      >
+        {gettext(
+          "The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
+        )}
       </p>
     </div>
     """
@@ -1785,6 +1786,7 @@ defmodule ApiaryWeb.RunLive.Show do
        details_open: false,
        counts: %{all: 0, allowed: 0, denied: 0, attempts: 0},
        connections: %{rows: [], page: 1, pages: 1, total: 0},
+       open_paths: %{},
        log: %{chunks: 0, bytes: 0, through: 0, through_at: nil, streams: []},
        focused: nil,
        lane: nil,
@@ -1936,6 +1938,7 @@ defmodule ApiaryWeb.RunLive.Show do
             opened_for: {nil, nil},
             policy: if(security, do: Record.policy(scope, run)),
             counts: Record.connection_counts(scope, run),
+            open_paths: %{},
             session_id: Record.session_id(scope, run),
             without_conversation: Record.without_conversation?(scope, run),
             target: if(security, do: target_of(scope, run)),
@@ -2234,13 +2237,23 @@ defmodule ApiaryWeb.RunLive.Show do
 
   defp read_tab(socket, :connections, decision, page) do
     %{current_scope: scope, run: run} = socket.assigns
+    connections = Record.hosts(scope, run, decision: decision, page: page)
+
+    # The hosts that were open stay open, read again, for as long as they are on the page.
+    open_paths =
+      for row <- connections.rows,
+          key = RunComponents.destination_key(row),
+          is_map_key(socket.assigns.open_paths, key),
+          into: %{},
+          do: {key, Record.host_paths(scope, run, row.host)}
 
     socket
     |> assign(
       window_loaded: false,
       window_tab: nil,
       counts: Record.connection_counts(scope, run),
-      connections: Record.connections(scope, run, decision: decision, page: page),
+      connections: connections,
+      open_paths: open_paths,
       # The effective policy is read when the tab opens and when the policy changes, and
       # every row's rule option is derived from it: no query per row. Without security it
       # is not read, and no row has a rule option.
@@ -3242,6 +3255,39 @@ defmodule ApiaryWeb.RunLive.Show do
     {:reply, %{offset: offset}, socket}
   end
 
+  # A host's chevron: its paths are read as it opens. What the browser names is looked up
+  # among the rows the page holds.
+  def handle_event("toggle_destination", %{"host" => host, "channel" => channel}, socket)
+      when is_binary(host) and is_binary(channel) do
+    %{current_scope: scope, run: run, connections: %{rows: rows}, open_paths: open} =
+      socket.assigns
+
+    case Enum.find(rows, &(&1.host == host and &1.channel == channel)) do
+      nil ->
+        {:noreply, socket}
+
+      row ->
+        key = RunComponents.destination_key(row)
+
+        closing = is_map_key(open, key)
+
+        open =
+          if closing,
+            do: Map.delete(open, key),
+            else: Map.put(open, key, Record.host_paths(scope, run, row.host))
+
+        # A host that closes takes the open panel of one of its patterns with it.
+        socket =
+          if closing and pattern_panel_of?(socket.assigns.rule_panel, row),
+            do: close_panel(socket),
+            else: socket
+
+        {:noreply, socket |> assign(:open_paths, open) |> put_patterns()}
+    end
+  end
+
+  def handle_event("toggle_destination", _params, socket), do: {:noreply, socket}
+
   ## A row's Allow and Deny. What the browser names is looked up among the rows the page
   ## holds, which are the run's: an id of another run or another workspace finds nothing.
 
@@ -3250,6 +3296,30 @@ defmodule ApiaryWeb.RunLive.Show do
   def handle_event(event, _params, %{assigns: %{security: false}} = socket)
       when event in ~w(rule_open rule_change rule_cancel rule_submit),
       do: {:noreply, socket}
+
+  # A pattern's Allow or Deny: the pattern is looked up among the open host's patterns,
+  # and the path its rule writes is the page's, never the browser's. Its acts name no
+  # path: one that does is crafted, and opens nothing.
+  def handle_event("rule_open", %{"pattern" => _, "path" => _}, socket), do: {:noreply, socket}
+
+  def handle_event("rule_open", %{"id" => id, "action" => action, "pattern" => pattern}, socket)
+      when is_binary(id) and is_binary(pattern) and action in ~w(allow deny) do
+    %{connections: %{rows: rows}, acts: acts, tab: tab} = socket.assigns
+    row = tab == :connections && Enum.find(rows, &(&1.id == id))
+    act = row && acts && acts["cx-#{row.id}"]
+    pattern_act = act && act[:patterns] && act.patterns[pattern]
+
+    case {pattern_act, action} do
+      {%{rule_option: :can_allow}, "allow"} ->
+        {:noreply, open_panel(socket, row, act, :allow, {pattern, pattern_act})}
+
+      {%{rule_option: :can_deny}, "deny"} ->
+        {:noreply, open_panel(socket, row, act, :deny, {pattern, pattern_act})}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
 
   def handle_event("rule_open", %{"id" => id, "action" => action}, socket)
       when is_binary(id) and action in ~w(allow deny) do
@@ -3307,7 +3377,14 @@ defmodule ApiaryWeb.RunLive.Show do
     # that is still the policy: a stale Allow must not undo a deny made meanwhile.
     with :ok <- still(socket, panel),
          {:ok, connection} <- Record.connection(scope, run, panel.connection_id),
-         {:ok, rule} <- Policy.rule_from_connection(scope, connection, panel.action, level) do
+         {:ok, rule} <-
+           Policy.rule_from_connection(
+             scope,
+             connection,
+             panel.action,
+             level,
+             if(panel.pattern, do: panel.path)
+           ) do
       {:noreply,
        socket
        |> close_panel()
@@ -3364,24 +3441,43 @@ defmodule ApiaryWeb.RunLive.Show do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp open_panel(socket, row, act, action) do
+  # A host row's rule is for the host on every path; a pattern's (`{pattern, act}`) for
+  # the path its act names.
+  defp open_panel(socket, row, act, action, pattern \\ nil) do
     %{run: run, target: target, current_scope: scope, effective: effective} =
       socket.assigns
 
     shared = socket.assigns.target_shared
-    path = row.path || ""
     # The page holds the target's policy; the workspace's is read when a panel opens,
     # since what a rule for the workspace would be is decided by the paths of the
     # workspace's policy.
     baseline = if target, do: Policy.effective(scope, nil), else: effective
 
+    {anchor, path, what} =
+      case pattern do
+        {pattern, %{path: path}} ->
+          {RunComponents.pattern_id("cx-#{row.id}", pattern), path,
+           %{
+             target: target && Rules.pattern_what(effective, act.host),
+             workspace: Rules.pattern_what(baseline, act.host)
+           }}
+
+        nil ->
+          {"cx-#{row.id}", "",
+           %{
+             target: target && Rules.what(effective, act.host, ""),
+             workspace: Rules.what(baseline, act.host, "")
+           }}
+      end
+
     assign(socket,
       rule_panel: %{
-        anchor: "cx-#{row.id}-#{action}",
+        anchor: "#{anchor}-#{action}",
         connection_id: row.id,
         action: action,
         host: act.host,
         path: path,
+        pattern: pattern != nil,
         mode: Rules.mode(row),
         page: :run,
         level: if(target, do: :target, else: :workspace),
@@ -3390,13 +3486,16 @@ defmodule ApiaryWeb.RunLive.Show do
             %{label: shown_target_label(target.system, target.path, shared)},
         targets: [],
         choice: nil,
-        what: %{
-          target: target && Rules.what(effective, act.host, path),
-          workspace: Rules.what(baseline, act.host, path)
-        },
+        what: what,
         own_rule: target != nil and Rules.own_rule?(effective, act.host),
         seen: {Rules.seen(effective, act.host), Rules.seen(baseline, act.host)},
-        rule_option: act.rule_option,
+        # What `still/2` compares: a pattern's panel opens on a row a rule may have just
+        # answered, so it holds the option the policy gives the row, before the answer.
+        rule_option:
+          if(pattern,
+            do: Rules.rule_option(row, effective, :run).rule_option,
+            else: act.rule_option
+          ),
         workspace: scope.workspace.name,
         alive: alive?(run),
         fetched: fetched?(socket),
@@ -3433,6 +3532,37 @@ defmodule ApiaryWeb.RunLive.Show do
   end
 
   defp close_panel(socket), do: socket |> assign(rule_panel: nil) |> mark_expanded()
+
+  defp pattern_panel_of?(%{anchor: anchor}, row),
+    do: String.starts_with?(row_of_anchor(anchor) || "", "cx-#{row.id}-p-")
+
+  defp pattern_panel_of?(_panel, _row), do: false
+
+  # The acts of the patterns of each open host, from the policy the page holds.
+  defp put_patterns(
+         %{assigns: %{acts: acts, effective: %Policy.Effective{} = effective}} = socket
+       )
+       when is_map(acts) do
+    %{connections: %{rows: rows}, open_paths: open} = socket.assigns
+
+    acts =
+      Enum.reduce(rows, acts, fn row, acts ->
+        key = "cx-#{row.id}"
+        paths = open[RunComponents.destination_key(row)] || []
+
+        case acts do
+          %{^key => act} ->
+            Map.put(acts, key, Map.put(act, :patterns, Rules.pattern_acts(act, effective, paths)))
+
+          _ ->
+            acts
+        end
+      end)
+
+    assign(socket, acts: acts)
+  end
+
+  defp put_patterns(socket), do: socket
 
   # The slot's button says whether its panel is open.
   defp mark_expanded(%{assigns: %{acts: acts, rule_panel: panel}} = socket) when is_map(acts) do
@@ -3659,7 +3789,7 @@ defmodule ApiaryWeb.RunLive.Show do
         {"cx-#{row.id}", act(socket, row, rule_option, changes) |> locked(locks, scope)}
       end
 
-    socket |> assign(acts: acts) |> mark_expanded()
+    socket |> assign(acts: acts) |> put_patterns() |> mark_expanded()
   end
 
   defp assign_acts(socket), do: assign(socket, acts: nil)

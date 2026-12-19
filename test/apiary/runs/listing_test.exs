@@ -1384,14 +1384,28 @@ defmodule Apiary.Runs.ListingTest do
 
       started(scope, shop(), 300, egress: [call, refused])
 
-      # The refused request keeps the tool whose host it was for.
+      # One host: its last attempt, the refused request, keeps the tool whose host it was
+      # for.
       assert %{rows: rows} = Runs.page_destinations(scope, cx(%{}), @now)
+      assert [row] = Enum.filter(rows, &(&1.host == "files.tools.internal"))
 
-      assert %{last_tool: "files", last_decision: "denied"} =
-               Enum.find(rows, &(&1.path == "/media/acme/other/checkout.png"))
+      assert %{
+               last_tool: "files",
+               last_decision: "denied",
+               path: "/media/acme/other/checkout.png",
+               attempts: 2
+             } = row
 
-      assert %{rows: [%{path: "/media/acme/shop/checkout.png"}], summary: %{destinations: 1}} =
+      # The host of a tool invocation is kept whole.
+      assert %{rows: [%{host: "files.tools.internal", attempts: 2}], summary: %{destinations: 1}} =
                Runs.page_destinations(scope, cx(%{"tools" => "1"}), @now)
+
+      # A host with refused requests alone is none.
+      started(scope, shop(), 200, egress: [%{refused | "host" => "media.tools.internal"}])
+
+      assert ["files.tools.internal"] =
+               Runs.page_destinations(scope, cx(%{"tools" => "1"}), @now).rows
+               |> Enum.map(& &1.host)
     end
 
     test "tool_invocation?/2 is a request that names a tool and was allowed" do
@@ -1402,26 +1416,85 @@ defmodule Apiary.Runs.ListingTest do
       refute Runs.tool_invocation?("files", nil)
     end
 
-    test "the runs that reached a destination, the most recent first, paged", %{
+    test "one row per host across runs: its ports and paths, its paths as patterns", %{
       scope: scope,
-      other: other,
-      a: a,
-      b: b
+      other: other
     } do
-      assert %{runs: [first, second], total: 2} =
-               Runs.destination_runs(scope, cx(%{}), {"registry.example", 443, ""}, now: @now)
+      pull = fn n, port ->
+        %{
+          "host" => "forge.example",
+          "port" => port,
+          "path" => "/repos/acme/shop/pulls/pr_#{n}",
+          "rule" => "forge.example"
+        }
+      end
 
-      assert {first.run.id, first.allowed, first.denied} == {b.id, 2, 1}
-      assert {second.run.id, second.allowed, second.denied} == {a.id, 1, 0}
+      started(scope, shop(), 300, egress: [pull.(41, 443), pull.(41, 443), pull.(38, 8443)])
 
-      assert %{runs: [_one], total: 2} =
-               Runs.destination_runs(scope, cx(%{}), {"registry.example", 443, ""},
-                 now: @now,
-                 limit: 1
+      started(scope, shop("gitlab.example"), 200,
+        egress: [%{pull.(7, 443) | "path" => "/repos/acme/shop/issues/is_7/comments"}]
+      )
+
+      assert [forge] =
+               Runs.page_destinations(scope, cx(%{"host" => "forge.example"}), @now).rows
+
+      assert %{host: "forge.example", runs: 2, attempts: 4, paths: true, run_api: false} = forge
+
+      assert Runs.destination_paths(scope, cx(%{}), "forge.example", now: @now) == [
+               {"/repos/acme/shop/pulls/{pull}", 3},
+               {"/repos/acme/shop/issues/{issue}/comments", 1}
+             ]
+
+      # The filters hold: the target's runs alone; another workspace's none.
+      assert Runs.destination_paths(
+               scope,
+               cx(%{"target" => tg(scope, "gitlab.example")}),
+               "forge.example",
+               now: @now
+             ) == [{"/repos/acme/shop/issues/{issue}/comments", 1}]
+
+      assert Runs.destination_paths(other, cx(%{}), "forge.example", now: @now) == []
+
+      # The targets that reached the host, on any port and path, the most runs first.
+      assert [%{system: "github.example", runs: 1}, %{system: "gitlab.example", runs: 1}] =
+               Runs.destination_targets(scope, cx(%{}), {:host, "forge.example"}, now: @now)
+
+      # Those that reached a path of a pattern, each counting its runs there.
+      assert [%{system: "gitlab.example", runs: 1, on_path: true, connection_id: id}] =
+               Runs.destination_targets(
+                 scope,
+                 cx(%{}),
+                 {:pattern, "forge.example", "/repos/acme/shop/issues/{issue}/comments"},
+                 now: @now
                )
 
-      assert %{runs: [], total: 0} =
-               Runs.destination_runs(other, cx(%{}), {"registry.example", 443, ""}, now: @now)
+      assert {:ok, %{path: "/repos/acme/shop/issues/is_7/comments"}} =
+               Runs.fetch_connection(scope, id)
+
+      assert [%{system: "github.example", runs: 1}] =
+               Runs.destination_targets(
+                 scope,
+                 cx(%{}),
+                 {:pattern, "forge.example", "/repos/acme/shop/pulls/{pull}"},
+                 now: @now
+               )
+
+      # A pattern's text is matched exactly: its `.` and `+` are themselves.
+      started(scope, shop("bitbucket.example"), 100,
+        egress: [%{pull.(1, 443) | "path" => "/acme/shop+.git/info/1"}]
+      )
+
+      started(scope, shop("codeberg.example"), 100,
+        egress: [%{pull.(2, 443) | "path" => "/acme/shoppXgit/info/2"}]
+      )
+
+      assert [%{system: "bitbucket.example", runs: 1}] =
+               Runs.destination_targets(
+                 scope,
+                 cx(%{}),
+                 {:pattern, "forge.example", "/acme/shop+.git/info/{info}"},
+                 now: @now
+               )
     end
 
     test "a run's harness fetch to a destination counts neither the run nor its attempts", %{
@@ -1435,17 +1508,17 @@ defmodule Apiary.Runs.ListingTest do
       assert [%{host: "forge.example", port: 443, path: "", runs: 1, attempts: 1, allowed: 1}] =
                Runs.page_destinations(scope, cx(%{"host" => "forge.example"}), @now).rows
 
-      assert %{runs: [%{run: %{id: id}, allowed: 1}], total: 1} =
-               Runs.destination_runs(scope, cx(%{}), key, now: @now)
+      assert [%{runs: 1, connection_id: id}] =
+               Runs.destination_targets(scope, cx(%{}), key, now: @now)
 
-      assert id == run.id
-      assert [%{runs: 1}] = Runs.destination_targets(scope, cx(%{}), key, now: @now)
+      assert {:ok, %{run_id: run_id, channel: "session"}} = Runs.fetch_connection(scope, id)
+      assert run_id == run.id
 
       # A destination reached by the harness fetch alone is none of the workspace's.
       started(scope, shop(), 200, egress: [%{stack | "host" => "fetch.example"}])
 
-      assert %{runs: [], total: 0} =
-               Runs.destination_runs(scope, cx(%{}), {"fetch.example", 443, ""}, now: @now)
+      assert [] =
+               Runs.destination_targets(scope, cx(%{}), {:host, "fetch.example"}, now: @now)
 
       refute "fetch.example" in Enum.map(
                Runs.page_destinations(scope, cx(%{}), @now).rows,
@@ -1558,15 +1631,13 @@ defmodule Apiary.Runs.ListingTest do
       :ok
     end
 
+    # The hosts a page lists, each with whether it is the run API's requests, which are one.
     defp hosts(scope, params) do
       %{rows: rows} = Runs.page_destinations(scope, cx(params), @now)
-      rows |> Enum.map(&{&1.host, &1.path}) |> Enum.sort()
+      rows |> Enum.map(&{&1.host, &1.run_api}) |> Enum.sort()
     end
 
-    @found [
-      {"run-api.qory.invalid", "/v1/runs/r1/work-item"},
-      {"run-api.qory.invalid", "outside"}
-    ]
+    @found [{"run-api.qory.invalid", true}]
 
     test "host: finds them by the instance's host, in any case, and by the placeholder", %{
       scope: scope
@@ -1576,7 +1647,24 @@ defmodule Apiary.Runs.ListingTest do
       assert hosts(scope, %{"host" => instance}) == @found
       assert hosts(scope, %{"host" => String.upcase(instance)}) == @found
       assert hosts(scope, %{"host" => "run-api.qory.invalid"}) == @found
-      assert hosts(scope, %{"host" => "registry.example"}) == [{"registry.example", ""}]
+      assert hosts(scope, %{"host" => "registry.example"}) == [{"registry.example", false}]
+    end
+
+    test "they are one row, last, though denied", %{scope: scope} do
+      assert [%{host: "registry.example"}, %{host: "run-api.qory.invalid", run_api: true} = api] =
+               Runs.page_destinations(scope, cx(%{}), @now).rows
+
+      assert %{attempts: 2, denied: 1, paths: true} = api
+
+      assert Runs.destination_paths(scope, cx(%{}), "run-api.qory.invalid", now: @now) == [
+               {"/v1/runs/r1/work-item", 1},
+               {"outside", 1}
+             ]
+    end
+
+    test "they are last by most attempts too, with the most", %{scope: scope} do
+      assert [%{host: "registry.example", attempts: 1}, %{run_api: true, attempts: 2}] =
+               Runs.page_destinations(scope, cx(%{"sort" => "attempts"}), @now).rows
     end
 
     test "the free text finds them by the instance's host and by the placeholder", %{
@@ -1586,7 +1674,7 @@ defmodule Apiary.Runs.ListingTest do
 
       assert hosts(scope, %{"q" => instance}) == @found
       assert hosts(scope, %{"q" => "run-api.qory"}) == @found
-      assert hosts(scope, %{"q" => "registry"}) == [{"registry.example", ""}]
+      assert hosts(scope, %{"q" => "registry"}) == [{"registry.example", false}]
     end
 
     test "the Host facet and its suggestions list them under the instance's host", %{
@@ -1671,7 +1759,7 @@ defmodule Apiary.Runs.ListingTest do
                  {"run-api.qory.invalid", "run-api.qory.invalid", 1}
                ]
 
-        assert hosts(scope, %{"host" => chosen}) == [{instance, ""} | @found]
+        assert hosts(scope, %{"host" => chosen}) == [{instance, false} | @found]
       end
 
       # The placeholder, in any case: the rows recorded with it, an entry apart.
@@ -1684,7 +1772,8 @@ defmodule Apiary.Runs.ListingTest do
                  {"run-api.qory.invalid", chosen, 2}
                ]
 
-        assert hosts(scope, %{"host" => chosen}) == [{"run-api.qory.invalid", ""} | @found]
+        # The rows recorded with it are one host with the run API's requests.
+        assert hosts(scope, %{"host" => chosen}) == @found
       end
     end
 
@@ -1703,7 +1792,7 @@ defmodule Apiary.Runs.ListingTest do
              ]
 
       for chosen <- [instance, String.upcase(instance)] do
-        assert hosts(scope, %{"host" => chosen}) == Enum.sort([{mixed, ""} | @found])
+        assert hosts(scope, %{"host" => chosen}) == Enum.sort([{mixed, false} | @found])
       end
     end
 

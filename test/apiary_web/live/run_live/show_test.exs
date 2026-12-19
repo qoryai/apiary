@@ -4157,7 +4157,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
     end
 
     @tag :feature_sets
-    test "one row per destination, denied first, with the reason and the outcome", %{
+    test "one row per host, denied first, with the reason", %{
       conn: conn,
       scope: scope
     } do
@@ -4167,7 +4167,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}/network")
 
       assert html =~ "attempts to"
-      assert html =~ "destinations"
+      assert html =~ "hosts"
 
       assert [first, second | _] =
                html
@@ -4177,9 +4177,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       assert first =~ "q-denied" and second =~ "q-denied"
 
-      assert html =~ "Refused"
-      assert html =~ "Dial failed"
-      assert html =~ "POST /acme/shop.git/git-upload-pack"
+      # No Outcome column.
+      refute html =~ "Dial failed"
 
       # the reason is what the policy made of the attempt: which rule, in which mode
       if security?() do
@@ -4190,17 +4189,13 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         assert has_element?(
                  lv,
                  "#connections-footnote",
-                 "A rule added here changes what happens next; what the record already says stays as it was."
+                 "The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
                )
       else
         refute html =~ "No rule matches."
         refute has_element?(lv, "#run-connections .q-why")
 
-        assert has_element?(
-                 lv,
-                 "#connections-footnote",
-                 "The outcome is that of the last attempt."
-               )
+        refute has_element?(lv, "#connections-footnote")
       end
 
       lv |> element("#decision button", "Denied") |> render_click()
@@ -4211,7 +4206,6 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       )
 
       html = render(lv)
-      refute html =~ "git-upload-pack"
       assert html =~ "registry.example"
 
       {:ok, lv, _html} =
@@ -4268,7 +4262,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
     end
 
     @tag :feature_sets
-    test "a tool invocation reads as a call to its tool, a refused request as a denial", %{
+    test "a tool's host is one row; its last attempt, a refused request, gives its reason", %{
       conn: conn,
       scope: scope
     } do
@@ -4277,39 +4271,133 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       {:ok, lv, _html} =
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}/network")
 
-      %{rows: rows} = Apiary.Runs.Record.connections(scope, run)
-      call = Enum.find(rows, &(&1.path == "/media/acme/shop/checkout.png"))
-      refused = Enum.find(rows, &(&1.path == "/media/acme/other/checkout.png"))
-      plain = Enum.find(rows, &(&1.host == "api.example.com"))
+      %{rows: rows} = Apiary.Runs.Record.hosts(scope, run)
+      assert [tool, plain] = rows
 
-      assert has_element?(lv, "#cx-#{call.id} .q-dest-tool .q-tool-name", "files")
+      assert %{host: "files.tools.internal", attempts: 3, path: "/media/acme/other/checkout.png"} =
+               tool
+
+      assert has_element?(lv, "#cx-#{tool.id}.q-denied .q-dest", "files.tools.internal")
+      refute has_element?(lv, "#cx-#{tool.id} .q-dest-tool")
+
+      if security?(),
+        do: assert(has_element?(lv, "#cx-#{tool.id} .q-why", "Refused before reaching the tool")),
+        else: refute(has_element?(lv, "#cx-#{tool.id} .q-why"))
+
+      refute has_element?(lv, "#cx-#{plain.id} .q-dest-tool")
+      refute has_element?(lv, "#cx-#{plain.id}-toggle")
+
+      lv |> element("#cx-#{tool.id}-toggle") |> render_click()
+
+      assert has_element?(lv, "#cx-#{tool.id}-paths", "/media/acme/shop/checkout.png")
+      assert has_element?(lv, "#cx-#{tool.id}-paths", "/media/acme/other/checkout.png")
+    end
+
+    test "a host's ports and paths are one row; its chevron opens the paths, each id named",
+         %{conn: conn, scope: scope} do
+      pull = fn n, port ->
+        egress_data(%{
+          "host" => "forge.example",
+          "port" => port,
+          "method" => "HTTP",
+          "path" => "/repos/acme/shop/pulls/pr_#{n}",
+          "rule" => "forge.example"
+        })
+      end
+
+      api = fn path ->
+        egress_data(%{
+          "host" => "run-api.qory.invalid",
+          "port" => 80,
+          "method" => "HTTP",
+          "path" => path,
+          "rule" => "wall:run-api"
+        })
+      end
+
+      denied = fn host ->
+        egress_data(%{
+          "host" => host,
+          "decision" => "denied",
+          "outcome" => "refused",
+          "rule" => ""
+        })
+      end
+
+      run =
+        projected(scope, [
+          {1, "run.started", started_data()},
+          {2, "run.egress",
+           Map.merge(api.("/v1/runs/rn_6fvqdn2y/work-item"), %{
+             "decision" => "denied",
+             "outcome" => "refused"
+           })},
+          {3, "run.egress", pull.(41, 443)},
+          {4, "run.egress", pull.(41, 8443)},
+          {5, "run.egress", pull.(38, 443)},
+          {6, "run.egress", denied.("cdn.example")},
+          {7, "run.egress", denied.("cdn.example")},
+          {8, "run.egress", denied.("files.example")},
+          {9, "run.egress", api.("/v1/runs/rn_6fvqdn2y/artifacts/av_k2p8w5r1zt6n")}
+        ])
+
+      {:ok, lv, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}/network")
+
+      # The badge, the header and the views count hosts.
+      assert has_element?(lv, "#run-tab-connections", "3 denied")
+      assert has_element?(lv, "#run-denied", "3 denied")
+      assert has_element?(lv, ".q-summary", "8 attempts to 4 hosts")
+      assert has_element?(lv, "#decision button", "Denied")
+
+      %{rows: rows} = Apiary.Runs.Record.hosts(scope, run)
+      [_cdn, _files, forge, run_api] = rows
+
+      # The run API's requests are one row, named for the product, last though denied, with
+      # no reason.
+      order =
+        lv
+        |> render()
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("#run-connections > tr.q-row")
+        |> Enum.map(&(&1 |> LazyHTML.attribute("id") |> hd()))
+
+      assert List.last(order) == "cx-#{run_api.id}"
+      product = Apiary.ProductName.name()
+      assert has_element?(lv, "#cx-#{run_api.id} .q-cx-qory", product)
+      refute has_element?(lv, "#cx-#{run_api.id} .q-why-l")
+      refute has_element?(lv, "#cx-#{run_api.id} .q-cx-fold")
+
+      assert has_element?(lv, "#cx-#{forge.id}", "forge.example")
+      refute has_element?(lv, "#cx-#{forge.id}-paths")
 
       assert has_element?(
                lv,
-               "#cx-#{call.id} .q-dest-tool .q-rq",
-               "PUT /media/acme/shop/checkout.png"
+               ~s(#cx-#{forge.id}-toggle[aria-expanded=false][aria-label="Paths of forge.example"])
              )
 
-      assert has_element?(lv, "#cx-#{call.id} .q-dest-tool .q-on", "files.tools.internal:443")
+      lv |> element("#cx-#{forge.id}-toggle") |> render_click()
+      assert has_element?(lv, "#cx-#{forge.id}-toggle[aria-expanded=true]")
 
-      if security?(),
-        do: assert(has_element?(lv, "#cx-#{call.id} .q-why", "Handed to")),
-        else: refute(has_element?(lv, "#cx-#{call.id} .q-why"))
+      patterns =
+        lv
+        |> render()
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("#cx-#{forge.id}-paths :is(.q-pat-p, .q-pat-n)")
+        |> Enum.map(&LazyHTML.text/1)
 
-      assert has_element?(lv, "#cx-#{call.id} .q-outcome", "Answered 201")
+      assert patterns == ["/repos/acme/shop/pulls/{pull}", "3"]
 
-      assert has_element?(lv, "#cx-#{refused.id}.q-denied .q-dest", "files.tools.internal")
-      refute has_element?(lv, "#cx-#{refused.id} .q-dest-tool")
+      lv |> element("#cx-#{run_api.id}-toggle") |> render_click()
 
-      if security?(),
-        do:
-          assert(has_element?(lv, "#cx-#{refused.id} .q-why", "Refused before reaching the tool")),
-        else: refute(has_element?(lv, "#cx-#{refused.id} .q-why"))
+      assert has_element?(
+               lv,
+               "#cx-#{run_api.id}-paths .q-pat-p",
+               "/v1/runs/{run}/artifacts/{artifact}"
+             )
 
-      assert has_element?(lv, "#cx-#{refused.id} .q-outcome", "Refused")
-
-      refute has_element?(lv, "#cx-#{plain.id} .q-dest-tool")
-      assert has_element?(lv, "#cx-#{plain.id} .q-outcome", "Connected")
+      lv |> element("#cx-#{forge.id}-toggle") |> render_click()
+      refute has_element?(lv, "#cx-#{forge.id}-paths")
     end
 
     test "no egress: the sentence, never an empty table", %{conn: conn, scope: scope} do
@@ -4906,7 +4994,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}/network")
 
       assert has_element?(lv, ".q-cx-h > bdi", shown)
-      assert html =~ "#{shown_escaped}</bdi><span class=\"q-cx-p\">:443</span>"
+      assert html =~ "<bdi>#{shown_escaped}</bdi>"
       refute html =~ "elpmaxe.<script>"
     end
 
@@ -4945,7 +5033,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}/network")
 
       assert has_element?(lv, ".q-cx-h > bdi", cut)
-      assert html =~ "#{cut}</bdi><span class=\"q-cx-p\">:443</span>"
+      assert html =~ "<bdi>#{cut}</bdi>"
       refute html =~ String.duplicate("a", 253)
     end
   end

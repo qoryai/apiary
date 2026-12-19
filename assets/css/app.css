@@ -5548,11 +5548,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* A request to the run API: the instance's host is short, and the method and path
-     stay on the line under it, where they were under the longer placeholder host. */
-  .q-cx-t.q-cx-runapi .q-cx-path {
-    flex-basis: 100%;
-  }
   .q-cxt-ws .q-dest-tool {
     display: block;
     color: var(--color-base-content);
@@ -5635,7 +5630,7 @@
   .q-cxt-ws .q-expander[aria-expanded="true"] {
     color: var(--q-muted);
   }
-  /* A row opened: the runs that reached it, lines under the title, no box. */
+  /* A host opened: its paths, lines under the title, no box. */
   .q-cxt-ws tr:has(+ tr.q-sub) > td {
     border-bottom: 0;
   }
@@ -5647,31 +5642,59 @@
     gap: 4px;
     padding: 0 12px 12px 40px;
   }
-  .q-cxt-ws .q-sub-in h3 {
-    color: var(--q-faint);
-    font-weight: 400;
+  /* Each pattern and its attempts, in two columns; a name that stands for ids faint. */
+  .q-pats {
+    display: grid;
+    grid-template-columns: max-content max-content;
+    justify-content: start;
+    column-gap: 32px;
+    row-gap: 6px;
+    padding-top: 2px;
   }
-  /* The lines share their columns, the state's word or dot first. */
-  .q-cxt-ws .q-hits {
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 0.6fr) 88px 120px;
-    column-gap: 14px;
-  }
-  .q-cxt-ws .q-hit {
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
+  .q-pat-p {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
     color: var(--q-muted);
-    font-size: 0.78125rem;
+    white-space: nowrap;
   }
-  .q-cxt-ws .q-hit:hover {
-    background-color: var(--color-base-200);
+  .q-pat-p i {
+    font-style: normal;
+    color: var(--q-faint);
   }
-  .q-cxt-ws .q-hit b {
-    color: var(--color-base-content);
-    font-weight: 400;
+  .q-pat-n {
+    font-size: 12.5px;
+    color: var(--q-muted);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
   }
-  .q-hits-more {
-    justify-self: start;
-    font-size: 0.78125rem;
+  /* A pattern is a line of the grid; with acts, its Allow and Deny are a third column,
+  and its panel opens under it, across the grid. */
+  .q-pat {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    align-items: center;
+  }
+  .q-pats-acts {
+    grid-template-columns: max-content max-content max-content;
+    row-gap: 2px;
+  }
+  .q-pats-acts .q-pat {
+    min-height: 28px;
+    border-radius: var(--radius-field);
+  }
+  .q-pat-a {
+    display: inline-flex;
+    justify-content: end;
+  }
+  .q-pat-panel {
+    grid-column: 1 / -1;
+    padding: 4px 0 8px;
+  }
+  /* The run API's requests are the product's: its name, not a host. */
+  .q-cx-qory bdi {
+    font-family: var(--font-sans);
+    font-weight: 500;
   }
   .q-cxt-ws .q-expander:hover {
     background-color: var(--color-base-300);
@@ -5745,6 +5768,25 @@
   .q-cxt tbody tr:has(+ tr.q-rule-sub) > td {
     background-color: color-mix(in oklab, var(--color-base-300) 55%, transparent);
   }
+  /* A host's paths: a pattern shows its acts as a row does, on its own line, and the
+  pattern whose panel is open is the one chosen, not the host's paths whole. */
+  @media (hover: hover) {
+    .q-cxt tr.q-sub:is(:hover, :focus-within) .q-hov,
+    .q-cxt tr.q-sub:has(:is(.q-act-i, .q-act-lock)[aria-expanded="true"]) .q-hov {
+      opacity: 0;
+    }
+    .q-cxt tr.q-sub .q-pat:is(:hover, :focus-within) .q-hov,
+    .q-cxt tr.q-sub .q-pat:has(.q-act-i[aria-expanded="true"]) .q-hov {
+      opacity: 1;
+    }
+  }
+  .q-cxt tr.q-sub:has(.q-act-i[aria-expanded="true"]) > td {
+    background-color: transparent;
+  }
+  .q-cxt tr.q-sub .q-pat:has(.q-act-i[aria-expanded="true"]),
+  .q-cxt tr.q-sub .q-pats-acts .q-pat:hover {
+    background-color: color-mix(in oklab, var(--color-base-300) 55%, transparent);
+  }
   /* The host's copy icon, at the end of the host's line (`row-reveal` shows it); it
      keeps the line's height. */
   .q-cx-copy {
@@ -5757,19 +5799,6 @@
     color: var(--q-faint);
     cursor: pointer;
     vertical-align: middle;
-  }
-  /* A tool invocation's line: the destination cut with an ellipsis, its copy beside it. */
-  .q-cx-tl {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-  }
-  .q-cx-tl > .q-dest {
-    min-width: 0;
-    flex: 0 1 auto;
-  }
-  .q-cx-tl > .q-cx-copy {
-    flex: none;
   }
   .q-cx-copy:is(:hover, :focus-visible) {
     background-color: var(--color-base-300);
@@ -5847,34 +5876,6 @@
     display: grid;
     gap: 8px;
     padding: 12px 16px 14px 44px;
-  }
-  .q-sub-in h3 {
-    color: var(--q-muted);
-    font-size: 0.75rem;
-    line-height: 1rem;
-    font-weight: 500;
-  }
-  .q-hits {
-    display: grid;
-    gap: 2px;
-  }
-  .q-hit {
-    display: grid;
-    grid-template-columns: 120px minmax(0, 1.2fr) minmax(0, 1fr) 88px 120px;
-    align-items: center;
-    gap: 12px;
-    margin-inline: -8px;
-    padding: 5px 8px;
-    border-radius: var(--radius-field);
-    font-size: 0.8125rem;
-    outline-offset: -2px;
-  }
-  .q-hit:hover {
-    background-color: var(--color-base-300);
-  }
-  .q-hit > :nth-child(4),
-  .q-hit > :nth-child(5) {
-    text-align: right;
   }
 
   /* ---- New items pill ---- */
@@ -6008,13 +6009,6 @@
       left: 0;
       width: calc(100vw - 34px);
       padding-left: 16px;
-    }
-    .q-hit {
-      grid-template-columns: auto minmax(0, 1fr) auto;
-    }
-    .q-hit > :nth-child(3),
-    .q-hit > :nth-child(5) {
-      display: none;
     }
   }
 

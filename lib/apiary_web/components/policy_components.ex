@@ -299,7 +299,7 @@ defmodule ApiaryWeb.PolicyComponents do
   attr :fact, :any,
     default: nil,
     doc:
-      "the workspace's: :loading, nil, %{denied:, destinations:}, %{uncovered:, destinations:}, :covered (observe: runs reached out, every destination covered), :none_denied (enforce: runs reached out, none denied) or :none (no run reached out)"
+      "the workspace's: :loading, nil, %{denied:, hosts:}, %{uncovered:, hosts:}, :covered (observe: runs reached out, every destination covered), :none_denied (enforce: runs reached out, none denied) or :none (no run reached out)"
 
   attr :setting, :string,
     default: "follow",
@@ -740,7 +740,7 @@ defmodule ApiaryWeb.PolicyComponents do
 
   defp mode_fact(%{fact: :none_denied} = assigns) do
     ~H"""
-    {gettext("No destination that runs reached in the last 14 days was denied.")}
+    {gettext("No host that runs reached in the last 14 days was denied.")}
     """
   end
 
@@ -770,26 +770,26 @@ defmodule ApiaryWeb.PolicyComponents do
   end
 
   defp denied_sentence(fact) do
-    rich_gettext("In the last 14 days it denied %{attempts} to %{destinations}.",
+    rich_gettext("In the last 14 days it denied %{attempts} to %{hosts}.",
       attempts: attempts(fact.denied),
-      destinations: destinations(fact.destinations)
+      hosts: hosts(fact.hosts)
     )
   end
 
   defp uncovered_sentence(fact, nil) do
-    rich_gettext("In the last 14 days %{attempts} to %{destinations} had no rule.",
+    rich_gettext("In the last 14 days %{attempts} to %{hosts} had no rule.",
       attempts: attempts(fact.uncovered),
-      destinations: destinations(fact.destinations)
+      hosts: hosts(fact.hosts)
     )
   end
 
   defp uncovered_sentence(fact, following) do
     rich_ngettext(
-      "In the last 14 days %{attempts} to %{destinations} had no rule, in the %{number} target that follows it.",
-      "In the last 14 days %{attempts} to %{destinations} had no rule, in the %{number} targets that follow it.",
+      "In the last 14 days %{attempts} to %{hosts} had no rule, in the %{number} target that follows it.",
+      "In the last 14 days %{attempts} to %{hosts} had no rule, in the %{number} targets that follow it.",
       following,
       attempts: attempts(fact.uncovered),
-      destinations: destinations(fact.destinations),
+      hosts: hosts(fact.hosts),
       number: Format.number(following)
     )
   end
@@ -798,11 +798,8 @@ defmodule ApiaryWeb.PolicyComponents do
     do:
       rich_ngettext("%{number} attempt", "%{number} attempts", n, number: {:b, Format.number(n)})
 
-  defp destinations(n),
-    do:
-      rich_ngettext("%{number} destination", "%{number} destinations", n,
-        number: {:b, Format.number(n)}
-      )
+  defp hosts(n),
+    do: rich_ngettext("%{number} host", "%{number} hosts", n, number: {:b, Format.number(n)})
 
   # Under a required mode: a target's own observe is kept and said to be out of force;
   # its own enforce, or following the workspace, is what holds anyway.

@@ -160,8 +160,8 @@ defmodule Apiary.Policy.Activity do
   @doc false
   # What the overview's attention list and strip need of the connections, from one read
   # over the wider window: the denied destinations held to today's rules and what enforce
-  # would deny, both since `since`, and how many destinations were denied since `window`
-  # (the earlier moment). See `Apiary.Policy.overview_activity/3`.
+  # would deny, both since `since`, and how many hosts were denied since `window` (the
+  # earlier moment). See `Apiary.Policy.overview_activity/3`.
   def overview(%Scope{workspace: %Workspace{} = workspace}, since, window, opts \\ []) do
     with {:ok, rows} <- rows(workspace.id, nil, window, opts) do
       recent = Enum.filter(rows, &(DateTime.compare(&1.last_seen_at, since) != :lt))
@@ -171,12 +171,7 @@ defmodule Apiary.Policy.Activity do
        %{
          denied: denied_from(workspace, recent, policies),
          uncovered: uncovered_from(workspace, recent, policies, nil),
-         denied_destinations:
-           rows
-           |> Enum.filter(&(&1.denied > 0))
-           |> Enum.map(&{&1.host, &1.port, &1.path})
-           |> Enum.uniq()
-           |> length()
+         denied_hosts: rows |> Enum.filter(&(&1.denied > 0)) |> count_hosts()
        }}
     end
   end
@@ -295,14 +290,12 @@ defmodule Apiary.Policy.Activity do
   def denied_summary(%Scope{workspace: %Workspace{} = workspace}, since, opts \\ []) do
     with {:ok, rows} <- rows(workspace.id, nil, since, opts) do
       denied = Enum.filter(rows, &(&1.denied > 0))
-
-      {:ok,
-       %{
-         denied: denied |> Enum.map(& &1.denied) |> Enum.sum(),
-         destinations: denied |> Enum.map(&{&1.host, &1.port, &1.path}) |> Enum.uniq() |> length()
-       }}
+      {:ok, %{denied: denied |> Enum.map(& &1.denied) |> Enum.sum(), hosts: count_hosts(denied)}}
     end
   end
+
+  # The hosts among connection rows, each once, as Network access counts them.
+  defp count_hosts(rows), do: rows |> Enum.map(& &1.host) |> Enum.uniq() |> length()
 
   @doc false
   def rule_activity(

@@ -39,7 +39,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
   defp target_note(target),
     do:
       "Showing #{target} only. Runs" <>
-        if(security?(), do: " Its policy", else: "") <> " Show all destinations"
+        if(security?(), do: " Its policy", else: "") <> " Show all hosts"
 
   # The narrowed line's words: a target's faint system joined to its path again, and a
   # link's punctuation to it.
@@ -59,8 +59,16 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
     |> List.first()
   end
 
-  defp dst(host, port \\ 443, path \\ ""),
-    do: RunComponents.destination_id(%{host: host, port: port, path: path})
+  defp dst(host), do: RunComponents.destination_id(%{host: host})
+
+  # An open host's patterns, each with its attempts, in turn.
+  defp paths(view, id) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("##{id}-paths :is(.q-pat-p, .q-pat-n)")
+    |> Enum.map(&LazyHTML.text/1)
+  end
 
   defp text(view, selector) do
     view
@@ -163,42 +171,31 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
     end
 
     @tag :feature_sets
-    test "are destinations that read as calls to their tool; a refused request is a denial",
+    test "a tool's host is one row; its last attempt, a refused request, gives its reason",
          %{conn: conn, scope: scope} do
       view = open(conn, scope)
-      id = dst("files.tools.internal", 443, "/media/acme/shop/checkout.png")
+      id = dst("files.tools.internal")
 
-      assert text(view, "##{id} .q-dest") =~
-               "Tool files PUT /media/acme/shop/checkout.png files.tools.internal"
-
-      assert has_element?(view, "##{id} .q-dest .q-on", "files.tools.internal:443")
-
-      assert has_element?(view, "##{id} .q-dest-tool .q-tool-name", "files")
-
-      if security?(),
-        do: assert(text(view, "##{id} .q-why") =~ "Handed to files by rule files.tools.internal"),
-        else: refute(has_element?(view, "##{id} .q-why"))
-
-      assert text(view, "##{id} .q-outcome") == "Answered 200"
-
-      # Refused on its path, the request never reached the tool: host first, no tool mark.
-      refused = dst("files.tools.internal", 443, "/media/acme/other/checkout.png")
-      assert has_element?(view, "##{refused}.q-denied .q-dest")
-      refute has_element?(view, "##{refused} .q-dest-tool")
-
-      assert text(view, "##{refused} .q-dest") =~
-               ~r"^files.tools.internal\s?:443 /media/acme/other/checkout.png$"
+      # The host leads, no tool mark: the reason names the tool.
+      assert text(view, "##{id} .q-dest") == "files.tools.internal"
+      refute has_element?(view, "##{id} .q-dest-tool")
+      assert has_element?(view, "##{id}.q-denied")
+      assert text(view, "##{id}") =~ "2 / 1"
 
       if security?() do
-        assert text(view, "##{refused} .q-why") =~ "Host allowed, no path rule matches."
-        assert text(view, "##{refused} .q-why") =~ "Refused before reaching the tool files"
+        assert text(view, "##{id} .q-why") =~ "Host allowed, no path rule matches."
+        assert text(view, "##{id} .q-why") =~ "Refused before reaching the tool files"
+      else
+        refute has_element?(view, "##{id} .q-why")
       end
 
-      assert text(view, "##{refused} .q-outcome") == "Refused"
+      # Its paths, the call's and the refused one's, behind its chevron.
+      view |> element("##{id}-toggle") |> render_click()
 
-      # The plain host beside them reads as it did.
+      assert text(view, "##{id}-paths") ==
+               "/media/acme/shop/checkout.png 2 /media/acme/other/checkout.png 1"
+
       refute has_element?(view, "##{dst("registry.example")} .q-dest-tool")
-      assert text(view, "##{dst("registry.example")} .q-outcome") == "Connected"
     end
 
     test "tools=1 keeps the tool invocations, not the refused requests, and the Filter menu sets it",
@@ -212,18 +209,10 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
 
       assert has_element?(view, "#connections-tools-form input[name=tools][checked]")
       assert text(view, "#connections-token-tools") =~ "tools: yes"
-      assert text(view, "#connections-summary") =~ "1 destination matches"
+      assert text(view, "#connections-summary") =~ "1 host matches"
       refute has_element?(view, "##{dst("registry.example")}")
-
-      refute has_element?(
-               view,
-               "##{dst("files.tools.internal", 443, "/media/acme/other/checkout.png")}"
-             )
-
-      assert has_element?(
-               view,
-               "##{dst("files.tools.internal", 443, "/media/acme/shop/checkout.png")}"
-             )
+      # The host of a tool invocation is kept whole.
+      assert text(view, "##{dst("files.tools.internal")}") =~ "2 / 1"
 
       view |> element("#connections-token-tools a") |> render_click()
       assert_patch(view, ~p"/#{scope.organisation}/#{scope.workspace}/network")
@@ -247,7 +236,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
     row = dst(cut)
 
     assert text(view, "#connections-view-denied") == "Denied 1"
-    assert text(view, "##{row} .q-dest") == "#{cut} :443"
+    assert text(view, "##{row} .q-dest") == cut
     assert text(view, "##{row}") =~ "0 / 2 0 allowed, 2 denied"
     refute has_element?(view, "##{row}-allow")
     refute has_element?(view, "##{row}-deny")
@@ -308,10 +297,10 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
 
       assert rows == [dst("files.cdn.example"), dst("registry.example")]
 
-      # The title is the host and its port (a path when there is one); the split says
-      # allowed and denied in words, the denied number red only when there is one.
+      # The title is the host; the split says allowed and denied in words, the denied
+      # number red only when there is one.
       cdn = text(view, "##{dst("files.cdn.example")}")
-      assert text(view, "##{dst("files.cdn.example")} .q-dest") == "files.cdn.example :443"
+      assert text(view, "##{dst("files.cdn.example")} .q-dest") == "files.cdn.example"
       assert cdn =~ "0 / 2 0 allowed, 2 denied"
       assert has_element?(view, "##{dst("files.cdn.example")} .q-cx-split .q-cx-bad", "2")
       assert has_element?(view, "##{dst("registry.example")} .q-cx-split .q-cx-bad", "1")
@@ -320,7 +309,8 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
         do: assert(cdn =~ "No rule matches. Enforce mode denies it."),
         else: refute(cdn =~ "No rule matches")
 
-      assert cdn =~ "Refused"
+      # No Outcome column.
+      refute cdn =~ "Refused"
       assert has_element?(view, "##{dst("files.cdn.example")}.q-denied")
 
       registry = text(view, "##{dst("registry.example")}")
@@ -330,80 +320,56 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
         do: assert(registry =~ "Rule registry.example · last attempt"),
         else: refute(registry =~ "Rule")
 
-      assert registry =~ "Connected"
+      refute registry =~ "Connected"
 
       refute render(view) =~ "secret.example"
       assert text(view, "#connections-footer") == "1–2 of 2"
     end
 
-    test "a row opens onto the runs that reached it", %{conn: conn, a: a, b: b, scope: scope} do
+    test "a host opens onto its paths, each id named, with their attempts across runs",
+         %{conn: conn, scope: scope} do
+      pkg = &Map.put(@registry, "path", &1)
+
+      started_run(scope, shop(),
+        egress: [pkg.("/-/v1/packages/pk_41"), pkg.("/-/v1/packages/pk_42"), pkg.("/react")]
+      )
+
+      started_run(scope, shop("gitlab.example"), egress: [pkg.("/-/v1/packages/pk_7")])
+
       view = open(conn, scope)
       id = dst("registry.example")
-      refute has_element?(view, "##{id}-runs")
-
-      view |> element("##{id}-toggle") |> render_click()
-      assert has_element?(view, "##{id}-toggle[aria-expanded=true][aria-controls='#{id}-runs']")
-      assert text(view, "##{id}-runs") =~ "2 runs reached this destination"
-
-      # Each run names its target by its path, with its system where another system shares
-      # the path: acme/shop is on two systems.
-      first = view |> text("##{id}-run-#{b.public_id}") |> String.replace(" / ", "/")
-      assert first =~ "Running"
-      assert first =~ "gitlab.example/acme/shop"
-      assert first =~ "1 denied"
-
-      second = text(view, "##{id}-run-#{a.public_id}")
-      assert second =~ "checkout-tax Run #{a.number}"
-      # The run's title, cut to the line, is whole in its title.
-      assert has_element?(view, "##{id}-run-#{a.public_id} > span.truncate[title='checkout-tax']")
-      assert second =~ "1 allowed"
+      # A host with no path has nothing to open.
+      refute has_element?(view, "##{dst("files.cdn.example")}-toggle")
+      refute has_element?(view, "##{id}-paths")
 
       assert has_element?(
                view,
-               "##{id}-run-#{a.public_id}[href='#{workspace_path(scope)}/runs/#{a.number}/network']"
+               ~s(##{id}-toggle[aria-expanded=false][aria-label="Paths of registry.example"])
              )
 
       view |> element("##{id}-toggle") |> render_click()
-      refute has_element?(view, "##{id}-runs")
-
-      # A target no other system has is its path alone.
-      api =
-        started_run(scope, %{"forge" => "github.example", "repository" => "acme/api"},
-          egress: [@registry]
-        )
-
-      view = open(conn, scope)
-      view |> element("##{id}-toggle") |> render_click()
-      named = text(view, "##{id}-run-#{api.public_id}")
-      assert named =~ "acme/api"
-      refute named =~ "github.example"
-    end
-
-    test "more than ten runs page in place", %{conn: conn, scope: scope} do
-      for n <- 1..11, do: started_run(scope, %{}, ago: n, egress: [%{"host" => "busy.example"}])
-      view = open(conn, scope)
-      id = dst("busy.example")
+      assert has_element?(view, "##{id}-toggle[aria-expanded=true][aria-controls='#{id}-paths']")
+      assert paths(view, id) == ["/-/v1/packages/{package}", "3", "/react", "1"]
+      assert has_element?(view, "##{id}-paths .q-pat-p i", "{package}")
+      # No heading, and the Runs column stays.
+      refute has_element?(view, "##{id}-paths h3")
+      assert has_element?(view, "##{id} .q-cx-runs", "4")
 
       view |> element("##{id}-toggle") |> render_click()
-      assert text(view, "##{id}-runs") =~ "11 runs reached this destination"
-      assert text(view, "##{id}-more") == "Show 1 more"
-
-      view |> element("##{id}-more") |> render_click()
-      refute has_element?(view, "##{id}-more")
+      refute has_element?(view, "##{id}-paths")
     end
 
     test "a destination the page does not hold opens nothing", %{conn: conn, scope: scope} do
       view = open(conn, scope)
 
       for params <- [
-            %{"host" => "nowhere.example", "port" => "443", "path" => ""},
-            %{"host" => "registry.example", "port" => "444", "path" => ""},
-            %{"host" => ["registry.example"], "port" => "443", "path" => ""},
+            %{"host" => "nowhere.example", "channel" => "session"},
+            %{"host" => "REGISTRY.example"},
+            %{"host" => ["registry.example"]},
             %{"id" => "dst-0"},
             %{}
           ] do
         render_click(view, "toggle_destination", params)
-        render_click(view, "more_destination_runs", params)
       end
 
       refute has_element?(view, "tr.q-sub")
@@ -416,18 +382,21 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       assert [same, same] = Enum.map(pair, &:erlang.phash2/1)
 
       started_run(scope, %{},
-        egress: [%{"host" => "h8601.example"}, %{"host" => "h24259.example"}]
+        egress: [
+          %{"host" => "h8601.example", "path" => "/a"},
+          %{"host" => "h24259.example", "path" => "/a"}
+        ]
       )
 
       view = open(conn, scope)
 
-      [a, b] = ids = Enum.map(pair, fn {host, port, path} -> dst(host, port, path) end)
+      [a, b] = ids = Enum.map(pair, fn {host, _port, _path} -> dst(host) end)
       assert a != b
       for id <- ids, do: assert(has_element?(view, "##{id}"))
 
       view |> element("##{a}-toggle") |> render_click()
-      assert has_element?(view, "##{a}-runs")
-      refute has_element?(view, "##{b}-runs")
+      assert has_element?(view, "##{a}-paths")
+      refute has_element?(view, "##{b}-paths")
       assert has_element?(view, "##{b}-toggle[aria-expanded=false]")
     end
 
@@ -446,7 +415,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
 
       assert has_element?(view, "##{dst("registry.example")}")
       refute has_element?(view, "##{dst("files.cdn.example")}")
-      assert text(view, "#connections-summary") =~ "1 destination matches across 1 run"
+      assert text(view, "#connections-summary") =~ "1 host matches across 1 run"
       assert text(view, "#connections-view-all") == "All 1"
       assert text(view, "#connections-view-denied") == "Denied 1"
       assert has_element?(view, "#connections-view-all[aria-current=page]")
@@ -586,8 +555,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       # The row drops the override (`Apiary.ExternalText.line/1`) and isolates the rest.
       assert has_element?(view, ".q-cx-h > bdi", "evillpmaxe.<script>")
 
-      assert render(view) =~
-               "<bdi>evillpmaxe.&lt;script&gt;</bdi><span class=\"q-cx-p\">:443</span>"
+      assert render(view) =~ "<bdi>evillpmaxe.&lt;script&gt;</bdi>"
 
       view |> form("#connections-query", %{"q" => "evil"}) |> render_change()
       render_async(view, 2_000)
@@ -636,17 +604,15 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
                Enum.sort([{host, "evil"}, {blank, "\uFFFD\uFFFD"}])
     end
 
-    test "a host's option, a token, a run's target and the narrowed names as a page shows them",
+    test "a host's option, a token, its row and the narrowed names as a page shows them",
          %{conn: conn, scope: scope} do
       # A host and a target's path may carry a bidirectional override and a zero-width
       # space.
       host = "files\u202E.cdn\u200B.example"
       path = "acme/\u202Eshop\u200B"
       repository = &%{"forge" => "github.example", "repository" => &1}
-      run = started_run(scope, repository.(path), egress: [%{"host" => host, "rule" => ""}])
-
-      blank =
-        started_run(scope, repository.("\u202E\u200B"), egress: [%{"host" => host, "rule" => ""}])
+      started_run(scope, repository.(path), egress: [%{"host" => host, "rule" => ""}])
+      started_run(scope, repository.("\u202E\u200B"), egress: [%{"host" => host, "rule" => ""}])
 
       view = open(conn, scope)
 
@@ -654,13 +620,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       assert has_element?(view, "#filter-host-form .q-filter-option bdi", "files.cdn.example")
       assert has_element?(view, ~s(#filter-host-form input[value="#{host}"]))
 
-      id = dst(host)
-      view |> element("##{id}-toggle") |> render_click()
-      assert text(view, "##{id}-run-#{run.public_id}") =~ "acme/shop"
-      # A path sent with nothing left to show is marked, never Unassigned.
-      blank_hit = text(view, "##{id}-run-#{blank.public_id}")
-      assert blank_hit =~ "\uFFFD"
-      refute blank_hit =~ "Unassigned"
+      assert has_element?(view, "##{dst(host)} .q-cx-h > bdi", "files.cdn.example")
 
       narrowed =
         open(
@@ -788,13 +748,14 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       shop = "#connections-rail-t-#{RunComponents.dom_token({"github.example", "acme/shop"})}"
 
       assert has_element?(view, "#connections-rail h3", "Pinned")
-      assert has_element?(view, "#connections-rail h3", "Most destinations")
+      assert has_element?(view, "#connections-rail h3", "Most hosts")
       refute has_element?(view, "#connections-rail h3", "Most runs")
       # github.example/acme/shop's one run reached two destinations.
       assert text(view, shop) =~ ~r{acme/shop 2$}
       assert text(view, pinned) =~ "1"
       # The views overlap, and the page says how they count.
-      assert text(view, "#connections-views-note") =~ "counts in each"
+      assert text(view, "#connections-views-note") ==
+               "A host with both allowed and denied attempts counts in each."
     end
 
     test "a menu narrows on the server", %{conn: conn, scope: scope} do
@@ -852,19 +813,22 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
 
     test "while batches land nothing moves; the reader asks again, and what was open stays open",
          %{conn: conn, scope: scope} do
+      react = Map.put(@registry, "path", "/react")
+      started_run(scope, shop(), ago: 2, egress: [react])
       view = open(conn, scope)
       id = dst("registry.example")
       view |> element("##{id}-toggle") |> render_click()
+      assert text(view, "##{id}-paths") == "/react 1"
       refute has_element?(view, "#connections-refresh")
 
-      started_run(scope, shop(), ago: 1, egress: [%{"host" => "new.example"}, @registry])
+      started_run(scope, shop(), ago: 1, egress: [%{"host" => "new.example"}, react])
       assert has_element?(view, "#connections-refresh", "New activity")
       refute has_element?(view, "##{dst("new.example")}")
 
       view |> element("#connections-refresh") |> render_click()
       render_async(view, 2_000)
       assert has_element?(view, "##{dst("new.example")}")
-      assert text(view, "##{id}-runs") =~ "3 runs reached this destination"
+      assert text(view, "##{id}-paths") == "/react 2"
       refute has_element?(view, "#connections-refresh")
     end
   end
@@ -926,7 +890,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       assert attribute(view, "#connections-target-all", "href") ==
                workspace_path(scope, "/network")
 
-      # "Show all destinations" is a patch that pushes history, so Back narrows again.
+      # "Show all hosts" is a patch that pushes history, so Back narrows again.
       assert attribute(view, "#connections-target-all", "data-phx-link") == "patch"
       assert attribute(view, "#connections-target-all", "data-phx-link-state") == "push"
 
@@ -960,7 +924,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       assert attribute(view, "#connections-target-runs", "href") ==
                workspace_path(scope, "/runs?target=#{shop}")
 
-      # "Show all destinations" drops the target and keeps the rest.
+      # "Show all hosts" drops the target and keeps the rest.
       assert attribute(view, "#connections-target-all", "href") ==
                workspace_path(scope, "/network?decision=denied&since=7d")
 
@@ -1013,7 +977,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
 
       # No target, so no policy of its own to link to.
       assert note(view) ==
-               "Showing Unassigned only. Runs Show all destinations"
+               "Showing Unassigned only. Runs Show all hosts"
 
       refute has_element?(view, "#connections-target-policy")
       assert has_element?(view, "##{dst("loose.example")}")
@@ -1043,7 +1007,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
 
       # It says it covers both, each system leading to the list narrowed to its target.
       assert note(view) ==
-               "Showing acme/shop only, on github.com and gitlab.com. Runs Show all destinations"
+               "Showing acme/shop only, on github.com and gitlab.com. Runs Show all hosts"
 
       for id <- [shop, gitlab] do
         assert has_element?(
@@ -1132,7 +1096,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       render_async(view, 2_000)
 
       refute has_element?(view, "#connections-dropped")
-      assert note(view) == "Showing acme/nowhere only. Runs Show all destinations"
+      assert note(view) == "Showing acme/nowhere only. Runs Show all hosts"
       refute has_element?(view, "a#connections-target-name")
       refute has_element?(view, "##{dst("registry.example")}")
       assert text(view, "#connections-token-target") =~ "acme/nowhere"
