@@ -625,10 +625,10 @@ defmodule Apiary.Policy do
         is_binary(path) ->
           put_path(scope, holder, key || host, path, action, &a_rule_path/1)
 
-        path == :connection and key && connection.path not in [nil, ""] ->
+        path == :connection and key != nil and connection.path not in [nil, ""] ->
           put_path(scope, holder, key, connection.path, action)
 
-        path == :connection and key && action == :allow ->
+        path == :connection and key != nil and action == :allow ->
           {:error,
            Error.new(
              :invalid,
