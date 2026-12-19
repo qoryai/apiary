@@ -23,8 +23,9 @@ defmodule Apiary.Runs.PathPatternTest do
                "/v1/statuses/{status}/caches/{cache}"
     end
 
-    test "the forms of id: a UUID, a prefixed id, hex of 16 or more, a digest" do
+    test "the forms of id: digits, a UUID, a prefixed id, hex of 16 or more, a digest" do
       for id <- [
+            "41",
             @run,
             "av_t4ps1xf3r0s65ebs",
             "725ab5c19dc08835",
@@ -40,7 +41,6 @@ defmodule Apiary.Runs.PathPatternTest do
             "/v1/messages/count_tokens",
             "/8wonders/website.git/info/refs",
             "/v2/shared/runtimes/claude/manifests/2.1.337",
-            "/repos/acme/shop/pulls/41",
             "/commits/9f86d081",
             "/items/av_files"
           ] do
@@ -48,10 +48,56 @@ defmodule Apiary.Runs.PathPatternTest do
       end
     end
 
+    test "GitHub's numbers are ids" do
+      assert PathPattern.of("/repos/acme/shop/pulls/41") == "/repos/acme/shop/pulls/{pull}"
+
+      assert PathPattern.of("/repos/acme/shop/issues/41/comments") ==
+               "/repos/acme/shop/issues/{issue}/comments"
+    end
+
     test "an id with no word before it is {id}" do
       assert PathPattern.of("/#{@run}") == "/{id}"
       assert PathPattern.of("/items/#{@run}/#{@run}") == "/items/{item}/{id}"
       assert PathPattern.of("") == ""
+    end
+  end
+
+  describe "rule_path/1" do
+    test "a pattern with an id names its path up to the first id, then *" do
+      assert PathPattern.rule_path("/v1/runs/{run}/artifacts/{artifact}") == "/v1/runs/*"
+      assert PathPattern.rule_path("/repos/acme/shop/pulls/{pull}") == "/repos/acme/shop/pulls/*"
+      assert PathPattern.rule_path("/{id}") == "/*"
+    end
+
+    test "a pattern with no id names its whole path" do
+      assert PathPattern.rule_path("/v1/messages") == "/v1/messages"
+      assert PathPattern.rule_path("/simple/requests/") == "/simple/requests/"
+    end
+
+    test "a path the policy cannot say, or one with a *, names none" do
+      assert PathPattern.rule_path("/a*") == nil
+      assert PathPattern.rule_path("/a b") == nil
+    end
+  end
+
+  describe "sql_regex/1" do
+    test "matches the paths of the pattern and no other" do
+      digest = "sha256:69245854ad5855991d16224f6abf55855d2d73922785206adea9c5c5988434a0"
+
+      for path <- [
+            "/v1/runs/#{@run}/artifacts/av_t4ps1xf3r0s65ebs/files/proposal.md",
+            "/repos/acme/shop/pulls/41",
+            "/v2/a2821c4abc332987/e090eff24d467007/blobs/#{digest}",
+            "/acme/shop.git/info/refs"
+          ] do
+        regex = path |> PathPattern.of() |> PathPattern.sql_regex() |> Regex.compile!()
+        assert Regex.match?(regex, path), path
+      end
+
+      regex = "/repos/acme/shop.git/pulls/{pull}" |> PathPattern.sql_regex() |> Regex.compile!()
+      refute Regex.match?(regex, "/repos/acme/shopXgit/pulls/41")
+      refute Regex.match?(regex, "/repos/acme/shop.git/pulls/41/files")
+      refute Regex.match?(regex, "/repos/acme/shop.git/pulls/head")
     end
   end
 
