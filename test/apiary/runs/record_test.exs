@@ -299,7 +299,9 @@ defmodule Apiary.Runs.RecordTest do
       assert %{run_api: false} = forge
       # The reason is the last attempt's, and so is the connection the rule is made from.
       assert %{decision: "denied", path: "/repos/acme/shop/pulls/pr_41", port: 443} = forge
-      assert {:ok, %{path: "/repos/acme/shop/pulls/pr_41"}} = Record.connection(scope, run, forge.id)
+
+      assert {:ok, %{path: "/repos/acme/shop/pulls/pr_41"}} =
+               Record.connection(scope, run, forge.id)
 
       assert %{host: "registry.example", attempts: 1, paths: false, run_api: false} = registry
 
