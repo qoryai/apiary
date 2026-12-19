@@ -1381,6 +1381,46 @@ defmodule Apiary.PolicyTest do
       assert message =~ "denied already"
     end
 
+    test "a host row's rule is on every path, whatever paths the host is held to", ctx do
+      {:ok, _} = Policy.allow(ctx.scope, nil, %{host: "git.example", paths: ["/acme/*"]})
+
+      assert {:ok, %Rule{host: "git.example", action: "allow", paths: nil, target_id: nil}} =
+               Policy.rule_from_connection(ctx.scope, ctx.git, :allow, :workspace, nil)
+
+      assert {:ok, %Rule{host: "git.example", action: "deny", target_id: target_id}} =
+               Policy.rule_from_connection(ctx.scope, ctx.git, :deny, :target, nil)
+
+      assert target_id == ctx.target.id
+    end
+
+    test "a pattern's rule path is added to the host's paths, or taken out of them", ctx do
+      assert {:ok, %Rule{host: "git.example", action: "allow", paths: ["/acme/*"]}} =
+               Policy.rule_from_connection(ctx.scope, ctx.git, :allow, :workspace, "/acme/*")
+
+      assert {:ok, %Rule{paths: ["/acme/*", "/acme/shop.git/info/refs"]}} =
+               Policy.rule_from_connection(
+                 ctx.scope,
+                 ctx.git,
+                 :allow,
+                 :workspace,
+                 "/acme/shop.git/info/refs"
+               )
+
+      assert {:ok, %Rule{paths: ["/acme/shop.git/info/refs"]}} =
+               Policy.rule_from_connection(ctx.scope, ctx.git, :deny, :workspace, "/acme/*")
+
+      # A host reached on every path keeps every path: no path rule can take one out.
+      {:ok, _} = Policy.allow(ctx.scope, nil, %{host: "new.example"})
+
+      assert {:error, %Error{field: :paths, message: message}} =
+               Policy.rule_from_connection(ctx.scope, ctx.new, :deny, :workspace, "/v1/*")
+
+      assert message =~ "every path but one"
+
+      assert {:error, %Error{field: :paths}} =
+               Policy.rule_from_connection(ctx.scope, ctx.git, :allow, :workspace, "/a*b")
+    end
+
     test "allowing a connection that names no path, on a host held to paths, is refused", ctx do
       {:ok, _} = Policy.allow(ctx.scope, nil, %{host: "new.example", paths: ["/v1/*"]})
 

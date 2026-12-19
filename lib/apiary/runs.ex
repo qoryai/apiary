@@ -1552,6 +1552,43 @@ defmodule Apiary.Runs do
   end
 
   @doc """
+  The targets whose runs reached a path of `host` whose pattern is `pattern`
+  (`Apiary.Runs.PathPattern`), under the same filters, as `destination_targets/4` lists
+  them: `runs` counts the target's runs on those paths, `connection_id` is its most recent
+  connection on one of them, and `on_path` is true of each.
+  """
+  def pattern_targets(%Scope{} = scope, %Filters{} = filters, host, pattern, opts \\ [])
+      when is_binary(host) and is_binary(pattern) do
+    now = Keyword.get(opts, :now, DateTime.utc_now())
+    regex = PathPattern.sql_regex(pattern)
+
+    Repo.all(
+      from [c, r] in connections_in(scope, filters, now),
+        where: c.host == ^host and fragment("? ~ ?", c.path, ^regex),
+        group_by: [r.target_id, r.target_system, r.target_path],
+        order_by: [
+          desc: count(c.run_id, :distinct),
+          asc: r.target_system,
+          asc: r.target_path
+        ],
+        limit: 25,
+        select: %{
+          target_id: r.target_id,
+          system: r.target_system,
+          path: r.target_path,
+          runs: count(c.run_id, :distinct),
+          on_path: true,
+          paths_empty: false,
+          connection_id:
+            type(
+              fragment("(array_agg(? ORDER BY ? DESC, ? DESC))[1]", c.id, c.last_seen_at, c.id),
+              :binary_id
+            )
+        }
+    )
+  end
+
+  @doc """
   The target of the scope's workspace that runs name with this system and path, or nil:
   one indexed read, however many targets the workspace has.
   """
