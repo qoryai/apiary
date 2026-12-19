@@ -230,8 +230,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   end
 
   # The newest version of each of the stage's output types, of the artifact named `main`,
-  # that one of `runs` wrote, as `%{type, version}` in the stage's order. A version that a
-  # run a member cancelled wrote counts for none, as for the gate
+  # that one of `runs` wrote, as `%{type, version}` in the stage's order. A version that
+  # does not count counts for none, as for the gate
   # (`Apiary.Artifacts.cancelled?/1`). The gate may show a higher version than this, such
   # as a change or an earlier take in's (`frames/1`).
   defp wrote(stage, runs, artifacts) do
@@ -490,7 +490,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   # newest/3 is `newest`, the newest version of each type's `main` (`verify_frames/2`), with
   # each type of the tab's `artifacts` that has no `main` there: the highest number among
   # the newest version of each of its names that a run of the take in `take_in` wrote
-  # (`of_take_in/2`) and no member cancelled (`Apiary.Artifacts.newest_counted/1`).
+  # (`of_take_in/2`) and that counts (`Apiary.Artifacts.newest_counted/1`).
   @spec newest(%{String.t() => pos_integer}, [map], integer | nil) ::
           %{String.t() => pos_integer}
   def newest(newest, artifacts, take_in) do

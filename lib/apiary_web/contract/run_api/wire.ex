@@ -16,9 +16,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   #   work item's notes, then a note for each open event of its change requests
   #   (`event_notes/1`), and the commits its earlier runs pushed (`pushed_commits`).
   # - `index/1`: every artifact of the work item with its versions, each version's files,
-  #   writer, approvals (by a person, or `automatic` at a gate `none`), whether a run a
-  #   member cancelled wrote it, whether it is a withdrawal, and the person's note that
-  #   asked for it with the note's time (`Apiary.Stages.artifact_index/1`).
+  #   writer, approvals (by a person, or `automatic` at a gate `none`), whether it does
+  #   not count (`Apiary.Artifacts.cancelled?/1`), whether it is a withdrawal, and the
+  #   person's note that asked for it with the note's time (`Apiary.Stages.artifact_index/1`).
   # - `version/3`: a version as a push returns it.
   # - `findings/2`: the findings of the run's work item on the run's target and the bases
   #   of the run's folders (`Apiary.Findings.list/3`, `Apiary.Findings.bases/2`), as the run
@@ -250,7 +250,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     ])
   end
 
-  # The newest version that no run a member cancelled wrote.
+  # The newest version that counts (`cancelled` false).
   defp newest_number(versions) do
     versions
     |> Enum.reject(&(get(&1, :cancelled) == true))

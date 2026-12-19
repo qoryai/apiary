@@ -128,8 +128,8 @@ defmodule ApiaryWeb.ArtifactComponents do
   list/1 is the plain list of a work item's artifacts: one row per artifact, with its
   type, its name where it is not `main`, its newest version's number, file count and
   writer, the check result where the caller passes one, and a link to the newest
-  version's page. The newest version is the newest that no run a member cancelled wrote,
-  where the artifact has one.
+  version's page. The newest version is the newest that counts
+  (`Apiary.Artifacts.cancelled?/1`), where the artifact has one.
 
   For the work item page (`ApiaryWeb.WorkItemLive.Show`, piece W), under the feature
   `workflow_model`:
@@ -232,8 +232,8 @@ defmodule ApiaryWeb.ArtifactComponents do
   defp row_title(label, artifact, version) when is_function(label, 2),
     do: label.(artifact, version)
 
-  # The version a row shows: the newest that no run a member cancelled wrote, else, where
-  # cancelled runs wrote every version, the newest, marked as not counted (`writer/2`).
+  # The version a row shows: the newest that counts (`Apiary.Artifacts.cancelled?/1`),
+  # else, where no version counts, the newest, marked as not counted (`writer/2`).
   defp newest(%Artifact{versions: [newest | _older]} = artifact),
     do: Apiary.Artifacts.newest_counted(artifact) || newest
 
@@ -269,16 +269,19 @@ defmodule ApiaryWeb.ArtifactComponents do
   run whose stage is known to have no loop in its sequence is round 1; a version outside
   the loop of a stage that has one, or of a stage not known to have none, has no round.
   "A run" where no run is registered or read. The Explore tab passes `round` false:
-  inside a work item, its runs count by attempt. A version of a run a member cancelled
-  has its round, whatever `round`, and "cancelled, not counted" after them: "Run 14 ·
-  round 2 · cancelled, not counted".
+  inside a work item, its runs count by attempt. A version that does not count
+  (`Apiary.Artifacts.cancelled?/1`) has its round, whatever `round`, and after them
+  "cancelled, not counted" where a member cancelled the run, else "not pushed, not
+  counted", as the run's push failed: "Run 14 · round 2 · cancelled, not counted".
   """
   @spec writer(Version.t(), boolean) :: String.t()
   def writer(version, round \\ true) do
     if Apiary.Artifacts.cancelled?(version),
-      do: version |> run_writer(true) |> not_counted(),
+      do: version |> run_writer(true) |> not_counted(not_pushed?(version)),
       else: run_writer(version, round)
   end
+
+  defp not_pushed?(%{run: %{run: run}}), do: not Run.cancel_requested?(run)
 
   defp run_writer(%Version{writer: :person, user: %Apiary.Accounts.User{} = user}, _round),
     do: People.email(user)
@@ -323,8 +326,9 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   @doc """
   pushed_not_counted/2 is `words`, a version a run pushed as its run's page lists it, with
-  the run and its round and "cancelled, not counted" after them when a member cancelled
-  the run (`version`'s `cancelled`, `run_number` and `round`, as
+  the run and its round and "cancelled, not counted" after them when the version does not
+  count, or "not pushed, not counted" where that is as the run's push failed
+  (`version`'s `cancelled`, `not_pushed`, `run_number` and `round`, as
   `Apiary.Runs.Preparation` reads them): "proposal/main version 1 · Run 12 · round 2 ·
   cancelled, not counted".
   """
@@ -333,13 +337,22 @@ defmodule ApiaryWeb.ArtifactComponents do
     do:
       gettext("%{version} · %{writer}",
         version: words,
-        writer: not_counted(run_words(version[:run_number], version[:round]))
+        writer:
+          not_counted(
+            run_words(version[:run_number], version[:round]),
+            version[:not_pushed] == true
+          )
       )
 
   def pushed_not_counted(words, _version), do: words
 
-  # The run that made a version, a run a member cancelled, so the version does not count.
-  defp not_counted(writer), do: gettext("%{writer} · cancelled, not counted", writer: writer)
+  # The run that made a version that does not count: a member cancelled the run, or, with
+  # `not_pushed` true, the run's push failed.
+  defp not_counted(writer, true),
+    do: gettext("%{writer} · not pushed, not counted", writer: writer)
+
+  defp not_counted(writer, false),
+    do: gettext("%{writer} · cancelled, not counted", writer: writer)
 
   @doc """
   made_by/1 is who made a version (`writer/2`, with its round where `round` is true); for

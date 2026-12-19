@@ -552,20 +552,38 @@ defmodule Apiary.Runs.Run do
   def cancel_requested?(%{cancel_requested_at: %DateTime{}}), do: true
   def cancel_requested?(_run), do: false
 
+  @push_failures ~w(push_head_changed push_refused push_not_recorded)
+
   @doc """
-  The registered run, cancelled by a member (`cancel_requested?/1`), of the run of the
-  queue whose id is the field `field` of the named binding `binding` of the outer query:
-  a subquery for `exists/1`, for a condition on what that run of the queue wrote. Reads
-  one row by the unique index on `dispatch_run_id`, so a query with it scans no runs.
+  The reasons of a run that ended as its push of its work failed: the target's branch
+  changed outside the run, the target refused the push, or the push was not recorded.
   """
-  @spec cancelled_dispatch_run(atom(), atom()) :: Ecto.Query.t()
-  def cancelled_dispatch_run(binding, field) when is_atom(binding) and is_atom(field) do
+  @spec push_failures() :: [String.t()]
+  def push_failures, do: @push_failures
+
+  @doc """
+  Whether the versions the run wrote count for nothing: a member cancelled the run
+  (`cancel_requested?/1`), or it ended with a reason of `push_failures/0`. Such a version
+  stays, marked, and counts for no stage.
+  """
+  @spec versions_not_counted?(t() | map() | nil) :: boolean()
+  def versions_not_counted?(%{reason: reason}) when reason in @push_failures, do: true
+  def versions_not_counted?(run), do: cancel_requested?(run)
+
+  @doc """
+  The run whose versions count for nothing (`versions_not_counted?/1`), of the run of the
+  queue whose id is the field `field` of the named binding `binding` of the outer query: a
+  subquery for `exists/1`, for a condition on what that run of the queue wrote. Reads one
+  row by the unique index on `dispatch_run_id`, so a query with it scans no runs.
+  """
+  @spec not_counted_dispatch_run(atom(), atom()) :: Ecto.Query.t()
+  def not_counted_dispatch_run(binding, field) when is_atom(binding) and is_atom(field) do
     import Ecto.Query, only: [from: 2]
 
     from r in __MODULE__,
       where:
         r.dispatch_run_id == field(parent_as(^binding), ^field) and
-          not is_nil(r.cancel_requested_at),
+          (not is_nil(r.cancel_requested_at) or r.reason in @push_failures),
       select: 1
   end
 

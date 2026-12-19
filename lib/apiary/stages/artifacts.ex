@@ -44,8 +44,8 @@ defmodule Apiary.Stages.Artifacts do
   @spec exists?(struct, String.t(), String.t()) :: boolean
   def exists?(work_item, stage_id, type), do: Artifacts.exists?(work_item, stage_id, type)
 
-  # cancelled?/1 is whether a run a member cancelled wrote `version`
-  # (`Apiary.Artifacts.cancelled?/1`).
+  # cancelled?/1 is whether `version` does not count, as a member cancelled the run that
+  # wrote it or its push failed (`Apiary.Artifacts.cancelled?/1`).
   @doc false
   @spec cancelled?(map) :: boolean
   def cancelled?(version), do: Artifacts.cancelled?(version)

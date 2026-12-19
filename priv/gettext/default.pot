@@ -4174,6 +4174,11 @@ msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex
 #, elixir-autogen, elixir-format
+msgid "%{writer} · not pushed, not counted"
+msgstr ""
+
+#: lib/apiary_web/components/artifact_components.ex
+#, elixir-autogen, elixir-format
 msgid "(empty)"
 msgstr ""
 

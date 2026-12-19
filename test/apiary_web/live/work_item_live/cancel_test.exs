@@ -2,7 +2,7 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
   # Cancel <stage> on the line of a work item's page of a running run, or of a lost run
   # that may still attach again
   # (`ApiaryWeb.WorkItemLive.Show`), "Cancelling" there until the exit, and the versions
-  # of a cancelled run, marked on the run's page and wherever a version's maker shows
+  # of a cancelled run or of a run whose push failed, marked on the run's page and wherever a version's maker shows
   # (`ApiaryWeb.ArtifactComponents.writer/2`).
   use ApiaryWeb.ConnCase, async: true
 
@@ -259,6 +259,51 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
 
     {:ok, lv, _html} = live(ctx.conn, explore(ctx.scope, ctx.work_item))
     assert render(lv) =~ marked
+
+    {:ok, lv, _html} =
+      live(ctx.conn, ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{ctx.run.number}")
+
+    # The run's page, in Save the outputs and on its Pushed row.
+    assert render(lv) =~ "Version 1 · #{marked}"
+    assert render(lv) =~ "walkthrough/main version 1 · #{marked}"
+  end
+
+  test "the versions of a run whose push failed are marked", ctx do
+    file = %{filename: "a.md", content_type: "text/markdown", binary: "# A\n"}
+
+    {:ok, _version} =
+      Artifacts.push({:run, ctx.dispatch_run}, ctx.work_item, "walkthrough", [file], name: "main")
+
+    {1, _rows} =
+      Repo.update_all(
+        from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+        set: [round: 2]
+      )
+
+    # The run ends as its gateway reports it: the exit, folded.
+    runtime = (ctx.run.run_settings || %{})["runtime"]
+
+    Apiary.RunEventsFixtures.event_fixture(
+      ctx.run,
+      1,
+      "session.started",
+      Apiary.RunEventsFixtures.session_started_data(%{"runtime" => runtime})
+    )
+
+    Apiary.RunEventsFixtures.event_fixture(ctx.run, 9, "run.exited", %{
+      "state" => "failed",
+      "reason" => "push_head_changed",
+      "exit_code" => 1
+    })
+
+    assert {:ok, %Run{state: "failed", reason: "push_head_changed"}} =
+             Apiary.Runs.Projector.project(ctx.run)
+
+    [%{versions: [version]}] = Artifacts.list(ctx.work_item)
+    marked = "Run #{ctx.run.number} · round 2 · not pushed, not counted"
+
+    assert ApiaryWeb.ArtifactComponents.writer(version, false) == marked
+    assert ApiaryWeb.ArtifactComponents.writer(version) == marked
 
     {:ok, lv, _html} =
       live(ctx.conn, ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{ctx.run.number}")

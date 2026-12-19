@@ -4,6 +4,7 @@ defmodule Apiary.Stages.CancelTest do
   # proposal do not count, and the stage escalates `run_stopped` with the person in its
   # point. A run with no mark that ended `cancelled`, a time-limit cancel among them,
   # stopped: its verdict does not count either, and the stage escalates `run_stopped`.
+  # The versions of a run whose push failed do not count either.
   # Not async: a test sets the store adapter, the application's setting.
   use Apiary.DataCase, async: false
 
@@ -335,6 +336,97 @@ defmodule Apiary.Stages.CancelTest do
 
       assert %{questions: [%{text: "Which?", state: :open}]} =
                ExploreView.explore(reload(work_item), DateTime.utc_now())
+    end
+  end
+
+  # A run of Explore that ended failed with `reason`, as its exit folds: a run of the
+  # queue takes no outcome.
+  defp failed_exit(reason),
+    do: %{
+      state: "failed",
+      exit_state: "failed",
+      exit_reason: reason,
+      reason: reason,
+      outcome_state: nil,
+      outcome_time: nil,
+      outcome_received_at: nil,
+      outcome_digest: nil
+    }
+
+  defp proposal_of(work_item) do
+    [%{type: "proposal", versions: versions}] = Artifacts.list(work_item)
+    versions
+  end
+
+  defp index_cancelled(work_item) do
+    [%{versions: versions}] = Stages.artifact_index(reload(work_item))
+    Enum.map(versions, &{&1.number, &1.cancelled})
+  end
+
+  describe "a run whose push failed" do
+    for reason <- ~w(push_head_changed push_refused push_not_recorded) do
+      test "#{reason}: its proposal does not count", %{scope: scope} do
+        work_item =
+          take_in_fixture!(scope)
+          |> end_run!(
+            &push_output!(&1, &2, understood_result()),
+            failed_exit(unquote(reason))
+          )
+
+        # The proposal stays, marked, and a run reads it as cancelled.
+        assert [version] = proposal_of(work_item)
+        assert Artifacts.cancelled?(version)
+        assert index_cancelled(work_item) == [{1, true}]
+
+        refute Artifacts.exists?(work_item, @explore, "proposal")
+        assert %{outputs: [%{type: "proposal", version: nil}]} = Stages.status(work_item)
+        assert Explore.proposal_version(work_item.id, work_item.take_in, 1) == nil
+        assert %{proposal: nil} = ExploreView.explore(reload(work_item), DateTime.utc_now())
+      end
+    end
+
+    test "another failure keeps its proposal", %{scope: scope} do
+      work_item =
+        take_in_fixture!(scope)
+        |> end_run!(&push_output!(&1, &2, understood_result()), failed_exit("agent_exited"))
+
+      assert [version] = proposal_of(work_item)
+      refute Artifacts.cancelled?(version)
+      assert index_cancelled(work_item) == [{1, false}]
+      assert Artifacts.exists?(work_item, @explore, "proposal")
+    end
+
+    test "a run that succeeded keeps its proposal", %{scope: scope} do
+      work_item =
+        take_in_fixture!(scope)
+        |> end_run!(&push_output!(&1, &2, understood_result()))
+
+      assert [version] = proposal_of(work_item)
+      refute Artifacts.cancelled?(version)
+      assert index_cancelled(work_item) == [{1, false}]
+      assert Artifacts.exists?(work_item, @explore, "proposal")
+    end
+
+    test "an earlier run's proposal still counts", %{scope: scope} do
+      work_item =
+        take_in_fixture!(scope)
+        |> end_run!(&push_output!(&1, &2, understood_result()), failed_exit("agent_exited"))
+
+      {:ok, _work_item} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @explore)
+
+      work_item =
+        end_run!(
+          reload(work_item),
+          &push_output!(&1, &2, understood_result()),
+          failed_exit("push_refused")
+        )
+
+      assert [second, first] = proposal_of(work_item)
+      assert Artifacts.cancelled?(second)
+      refute Artifacts.cancelled?(first)
+      assert index_cancelled(work_item) == [{2, true}, {1, false}]
+      assert %{proposal: %{version: 1}} = ExploreView.explore(work_item, DateTime.utc_now())
     end
   end
 

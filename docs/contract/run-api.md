@@ -377,8 +377,8 @@ Returns `200` with the work item snapshot:
   (with a `decision.changed`, `about` naming the output, in the newest
   `questions`), in any stage, that no approval lists, and whose number is higher
   than that of every version of its artifact that an approval lists. A withdrawal, a
-  version of a withdrawn name and a version by a run that a member cancelled are never a
-  change. Each name's change is
+  version of a withdrawn name and a version by a run whose versions do not count
+  (`cancelled` true) are never a change. Each name's change is
   its highest-numbered one, and the input is the newest of those by time. Every later run
   reads that version in place of the approved one, until an approval lists it. Where an
   approval lists several versions of one name, the input is the highest-numbered one.
@@ -400,7 +400,8 @@ Returns `200` with the work item snapshot:
   `{"type": "demo-video", "required": false, "version": {"id": "av_...", "number": 3},
   "from": "move"}`. `version` is the newest version of that type made in the left stage
   from the time the work item last entered it to the time it left, leaving out
-  withdrawals, withdrawn names and versions by a run a member cancelled; an output with no
+  withdrawals, withdrawn names and versions by a run whose versions do not count
+  (`cancelled` true); an output with no
   such version has no entry. The entries last until the left stage's gate passes again (an
   approval of that stage, by a person or automatic) or a later move takes the work item to
   a stage after it, and only for the take in of the move. A stage that the work item left
@@ -480,7 +481,7 @@ Returns `200` with the work item snapshot:
   no other kind: the ids of the acceptance criteria that the note changes, as the person
   ticked them under the note, in the order of the criteria. Each id was a criterion with
   no `removed` in the acceptance criteria of the work item when the person wrote the
-  note: the newest version of `acceptance-criteria` `main` that no cancelled run wrote,
+  note: the newest version of `acceptance-criteria` `main` whose `cancelled` is false,
   none when that version is a withdrawal. `criteria` comes only on notes written since
   the stage's newest run that ended with a result, in the work item's current take in,
   and is `[]` on older open notes; it is also `[]` when the person ticked none, on a
@@ -623,7 +624,8 @@ version that a person's note (`decision`) or a decided question of the run that 
 (with a `decision.changed`) links and that no approval lists yet, as
 `inputs` in `GET work-item` reads it; else the newest version that a gate approved; null
 for none. `approvals` of each version still says who approved it; `newest_version` is
-the number of the newest version, leaving out versions by a run a member cancelled, and null when a run a member cancelled wrote every version.
+the number of the newest version, leaving out versions with `cancelled` true, and null
+when every version has `cancelled` true.
 `changed_after_approval` is true when that newest version is
 newer than the newest version a gate approved and was made in a stage other than the work item's stage.
 A version written by a run has
@@ -643,17 +645,18 @@ kept each run's harness walk. A version written by a person has
 `"writer": {"kind": "person", "name": "dana"}`, with no `workflow` and no
 `target_version`. A version that Qory Apiary wrote itself, of the type
 `change-description`, has `"writer": {"kind": "apiary"}` and no other member.
-`cancelled` is true when a member cancelled the run that wrote the version, and false
-for a version of any other run or of a person. `withdrawn` is true for a withdrawal, a
+`cancelled` is true when a member cancelled the run that wrote the version, or that run
+ended with `push_head_changed`, `push_refused` or `push_not_recorded`, and false for a
+version of any other run or of a person. `withdrawn` is true for a withdrawal, a
 version a run stored with no files (`files` is `[]`), and false for every other version.
-A name is withdrawn when its newest version, leaving out versions by a run a member
-cancelled, is a withdrawal. The
+A name is withdrawn when its newest version, leaving out versions with `cancelled` true,
+is a withdrawal. The
 index lists a withdrawn name with its versions, and the stage's outputs and inputs in
 `GET work-item` and the work item's pages leave it out. A run cannot withdraw `verdict`,
 so the newest verdict in `GET work-item` is never a withdrawal. An approval is
 `{"by": {"name": "dana"}, "automatic": false, "stage_id": "st_...", "at": "..."}`. A
 gate `none` records an approval of the stage's newest versions, leaving out withdrawals
-and versions by a run a member cancelled, when the stage passes it:
+and versions with `cancelled` true, when the stage passes it:
 `{"by": null, "automatic": true, ...}`. It takes only versions whose `writer.workflow` is
 a workflow of the stage's sequence: of each name, the newest such version. A version that
 a person or another workflow wrote, or with a null `workflow`, is neither approved nor
@@ -1041,7 +1044,7 @@ Checks, in order, after the checks of every request:
    `type_not_withdrawable`.
 4. A `files` list with one file or more: `422` `withdrawal_with_files`.
 5. Under the work item's lock, with the check of a run that ended, by the newest version
-   of the name, leaving out versions by a run a member cancelled: a name with a version
+   of the name, leaving out versions with `cancelled` true: a name with a version
    that an approval at a gate covers, `422` `type_not_withdrawable`, checked before the
    rest; none, `409` `no_version`; a withdrawal, `409` `already_withdrawn`.
 6. A `decision`, as check 8 of a push: `422` `unknown_decision`.
@@ -1936,7 +1939,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 | `409` | `session_mismatch` | `message` | A next-session request for an older session than the newest one the run reported |
 | `409` | `not_writable` | `message` | A report of pushed commits from a run whose access is not `write`, or from a run with no target |
 | `409` | `inputs_invalid` | | A ticket value that breaks Explore's input rules; an empty `destinations`, of a workspace with no destination, is given with no error |
-| `409` | `no_version` | `type`, `message` | A withdrawal of a name that has no version outside cancelled runs |
+| `409` | `no_version` | `type`, `message` | A withdrawal of a name whose every version has `cancelled` true, or that has none |
 | `409` | `already_withdrawn` | `type`, `message` | A withdrawal of a name whose newest version is a withdrawal |
 | `409` | `collection_clash` | `message` | A push of a delivered type to an artifact that has a version from a run for a target of another adapter |
 | `410` | `ticket_gone` | | The work item's ticket is no longer kept |
@@ -1983,7 +1986,8 @@ The messages:
 - `unknown_type`, for a standard type the workspace hides: "Switch on the artifact type
   mockup in the workspace's Artifact types, then run the round again."
 - `no_version`: "Withdraw only a stored artifact. demo-script/scenario-2 has no
-  version outside cancelled runs."
+  version outside cancelled runs." A cancelled run here is one whose versions have
+  `cancelled` true.
 - `already_withdrawn`: "Leave demo-script/scenario-2 as it is. Its newest version, v3, is
   already a withdrawal."
 - `type_not_withdrawable`: "Push a new version of questions instead. Qory Apiary reads
