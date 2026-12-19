@@ -301,7 +301,15 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       session = Apiary.Accounts.session_token_id(get_session(ctx.conn, :user_token))
       assert is_binary(session)
 
-      assert {:ok, %{v: version.public_id, w: ctx.work_item.id, u: ctx.scope.user.id, s: session}} ==
+      # The clickable areas are shown when the page opens.
+      assert {:ok,
+              %{
+                v: version.public_id,
+                w: ctx.work_item.id,
+                u: ctx.scope.user.id,
+                s: session,
+                a: true
+              }} ==
                ApiaryWeb.ArtifactMockupController.verify(ApiaryWeb.Endpoint, token)
 
       screen =
@@ -320,8 +328,9 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       refute Map.has_key?(attributes, "allow")
       refute Map.has_key?(attributes, "srcdoc")
 
-      assert has_element?(view, "#{view_id} nav[aria-labelledby] h3", "Screens")
-      assert has_element?(view, "#{view_id} nav h3 .q-part-n", "2")
+      # One line over the screens: their number, then how many the person saw.
+      assert view |> element("#{view_id} nav[aria-labelledby] h3") |> render() =~
+               ~r/2 screens<\/span>\s*<span aria-hidden="true">·<\/span>\s*<span[^>]*>0 of 2 seen</
 
       links = html |> LazyHTML.from_document() |> LazyHTML.query("#{view_id} nav a")
       assert LazyHTML.text(links) |> String.replace(~r/\s+/, " ") =~ "Home <b>"
@@ -332,7 +341,7 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
         assert Map.new(attributes) == %{
                  "href" => screen.(id),
                  "target" => frame,
-                 "class" => "text-accent break-words"
+                 "class" => "break-words"
                }
       end
 
@@ -349,6 +358,69 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       refute has_element?(view, "#{view_id} nav [phx-click]")
       refute has_element?(view, "#{view_id} nav script")
       refute html =~ "<b>"
+    end
+
+    test "turns the clickable areas, marks the screens opened and the current one", ctx do
+      version = pushed!(ctx, "mockup", mockup_pages())
+      {:ok, view, _html} = live(ctx.conn, page(ctx, version))
+      view_id = "#artifact-view-#{version.public_id}"
+
+      assert has_element?(view, "#{view_id}-areas[role=switch][aria-checked=true]")
+
+      assert has_element?(
+               view,
+               ~s(label[for="artifact-view-#{version.public_id}-areas"]),
+               "Show clickable areas"
+             )
+
+      assert has_element?(view, "#{view_id}-frame")
+      assert has_element?(view, "#{view_id}-seen", "0 of 2 seen")
+      assert has_element?(view, "#{view_id}-screen-home[aria-current=true]")
+
+      # Off: the frame is another element, at the current screen, with a token without them.
+      view |> element("#{view_id}-areas") |> render_click()
+      assert has_element?(view, "#{view_id}-areas[aria-checked=false]")
+      refute has_element?(view, "#{view_id}-frame")
+
+      [iframe] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#{view_id}-frame-plain")
+        |> Enum.to_list()
+
+      [attributes] = LazyHTML.attributes(iframe)
+      [_all, token] = Regex.run(~r/\/mockup\/([^\/]+)\/home\.html\z/, Map.new(attributes)["src"])
+
+      assert {:ok, %{a: false}} =
+               ApiaryWeb.ArtifactMockupController.verify(ApiaryWeb.Endpoint, token)
+
+      # The frame served cart: it is seen and current, in the list and the full screen bar.
+      send(view.pid, {:mockup_screen_opened, version.public_id, "cart"})
+      assert has_element?(view, "#{view_id}-seen", "1 of 2 seen")
+      assert has_element?(view, "#{view_id}-seen-cart")
+      refute has_element?(view, "#{view_id}-seen-home")
+      assert has_element?(view, "#{view_id}-screen-cart[aria-current=true]")
+      assert has_element?(view, "#{view_id}-full-bar a.q-mockup-pill[aria-current=true]", "Cart")
+      assert has_element?(view, "#{view_id}-full-bar", "1 of 2 seen")
+      assert has_element?(view, "#{view_id}-full-bar button[data-close][aria-label=Close]")
+
+      # The controls are in the heading's line, beside "Mockup"; Full screen names the
+      # figure its hook shows alone.
+      assert has_element?(view, "#artifact-view-part .q-mockup-head > h2", "Mockup")
+
+      assert has_element?(
+               view,
+               ~s(#artifact-view-part .q-mockup-head > #{view_id}-controls #{view_id}-full-screen[data-full-screen="artifact-view-#{version.public_id}-figure"]),
+               "Full screen"
+             )
+
+      assert has_element?(view, "#{view_id}-figure[phx-hook=MockupFullScreen]")
+
+      # Another version's screen, or a screen the version has not, changes nothing.
+      send(view.pid, {:mockup_screen_opened, "av_0000000000000000", "home"})
+      send(view.pid, {:mockup_screen_opened, version.public_id, "nowhere"})
+      assert has_element?(view, "#{view_id}-seen", "1 of 2 seen")
     end
 
     test "shows a mockup of pictures as images, under Image, as before", ctx do
@@ -879,6 +951,49 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
 
       assert has_element?(view, ".q-ticket-formatted h4", "Sources")
       refute has_element?(view, "details.q-xp-sources")
+    end
+
+    test "a written document has the typography of every written output", ctx do
+      text = "# Cart\n\n## Scope\n\nThe **total** shows.\n\n> Keep the voucher.\n"
+      version = pushed!(ctx, "proposal", [{"proposal.md", text}], name: "main")
+      {:ok, view, _html} = live(ctx.conn, page(ctx, version))
+      render_async(view)
+
+      assert has_element?(view, ".q-ticket-formatted.q-written h3", "Cart")
+      assert has_element?(view, ".q-ticket-formatted.q-written h4", "Scope")
+      assert has_element?(view, ".q-ticket-formatted.q-written blockquote", "Keep the voucher.")
+
+      css = File.read!(Path.expand("../../../../assets/css/app.css", __DIR__))
+
+      rule = fn selector ->
+        [body] =
+          Regex.run(~r/\n  #{Regex.escape(selector)} \{([^}]*)\}/, css, capture: :all_but_first)
+
+        body
+      end
+
+      body = rule.(".q-ticket-formatted.q-written")
+      assert body =~ "max-width: 720px;"
+      assert body =~ "font-size: 0.9375rem;"
+      assert body =~ "line-height: 1.55;"
+
+      assert rule.(".q-ticket-formatted.q-written h3") =~
+               "font-size: 1.75rem;"
+
+      assert rule.(".q-ticket-formatted.q-written strong") =~
+               "font-weight: 600;"
+
+      assert rule.(".q-ticket-formatted.q-written blockquote") =~
+               "border-left: 3px solid var(--q-ring);"
+
+      # The paragraph after the title is the lead, larger; a lone paragraph is not.
+      [_all, lead] =
+        Regex.run(
+          ~r/\n  \.q-ticket-formatted\.q-written > h3:first-child \+ p,\n  \.q-ticket-formatted\.q-written > p:first-child:not\(:only-child\) \{([^}]*)\}/,
+          css
+        )
+
+      assert lead =~ "font-size: 1.09375rem;"
     end
 
     test "a wide table scrolls in a frame on a version's page and a stage tab's frame only",

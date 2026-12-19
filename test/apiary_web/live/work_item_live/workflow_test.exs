@@ -6600,9 +6600,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       assert has_element?(view, "#work-item-needs-outputs a", "walkthrough v1")
       refute has_element?(view, "#work-item-needs-outputs", "walkthrough other")
-      # The block's outputs carry the class that gives a report's headings the small bold
-      # lines of the block (app.css).
+      # The block's outputs carry the class that sets the points under them (app.css).
       assert has_element?(view, "#work-item-needs-outputs.q-xp-needs-outputs")
+      # What the run wrote has the typography of every written output.
+      assert has_element?(view, "#work-item-needs-outputs .q-ticket-formatted.q-written")
       # The verdict, whose points the block shows, is not listed.
       refute has_element?(view, "#work-item-needs-outputs", "verdict")
     end

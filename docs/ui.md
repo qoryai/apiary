@@ -3571,7 +3571,8 @@ Executions tab use it.
 ## A stage's tab
 
 A stage's tab on the work item's page shows the stage's outputs for people first, each in
-a frame, the first one open (`ApiaryWeb.WorkItemComponents.stage_tab/1`). After them comes
+a frame: a mockup first, then the others, the first frame and the first frame after the
+mockups open (`ApiaryWeb.WorkItemComponents.stage_tab/1`). After them comes
 one folded section, "Agents' working documents (2)", with the number of frames in it and
 the line "What the agents wrote for their work. You can read it here; nothing in it needs
 you." It contains the frames of the types whose entry in `artifact_types` of the process
@@ -3594,6 +3595,48 @@ section, and its version is read only when it opens.
 - In a stage that only a trial has, an owner or an admin acts in that trial. For any other
   member an act but a move shows "This stage is only in a trial. Ask an owner or an
   admin."
+
+A mockup of pages in its frame shows as on its version's page: see "A mockup of pages"
+below.
+
+## A mockup of pages
+
+A version of `mockup` with a `screens.json` shows its screens in a sandboxed frame, on
+the version's page and in its frame on a stage's tab (`ApiaryWeb.ArtifactComponents.view/1`).
+Its header is one line: "Mockup", on a stage's tab with its version beside it, then
+**Show clickable areas** and **Full screen** at its right end
+(`ApiaryWeb.ArtifactComponents.mockup_controls/1`).
+
+- **Show clickable areas**, on when the page opens: every link of the screen glows in
+  `--q-ring`, pulsing, and steady with reduced motion. The colour is the light theme's,
+  or the dark theme's when the system's colour scheme is dark, whatever theme the person
+  chose in Qory Apiary. While the switch is on, the glow replaces a link's own animation
+  and box-shadow, and a link with no rounded corners of its own gets small ones. The
+  frame runs no script, so the glow is a style that the screen's route adds
+  (`ApiaryWeb.ArtifactMockupController`). Turning the switch loads the frame again at
+  the screen it showed.
+- **Screens**, under the frame: the line "5 screens · 1 of 5 seen", then the numbered
+  screens. A screen the reader opened in the frame, by the list or a link of a screen,
+  has a check mark; the screen shown has a tinted ground and a bar of `--q-ring` at its
+  left. The marks are per person and per version, so a new version starts unseen
+  (`Apiary.Artifacts.SeenScreens`).
+- **Full screen**: the frame takes the window, with a bar at its foot of one pill per
+  screen (its check mark, the screen shown marked), "1 of 5 seen" and Close. After
+  2.5 seconds with no pointer move the bar fades out and lets the pointer through; it
+  comes back when the pointer moves over the figure's edge or the bar, or enters the
+  frame, and stays while the pointer or the focus is in it. It stays in the tab order,
+  so Tab reaches its links and Close and shows it. Escape or Close leaves.
+
+## A written output
+
+Every text an agent wrote has one style wherever it is shown (`.q-written`): a document
+such as a spec, a proposal or a decision record, a proposal's Sources, a question and its
+context, and the quotes of a criterion and of a proposed wording; on a stage's tab, in
+"What the run needs from you", on Explore's tab, the Questions tab, a version's page and
+a run's page. The text is 15px on 1.55 in a column of at most 720px; `#` is a large
+title, the paragraph after it (or the first of several) is the lead at 17.5px, `##` and
+`###` are headings, bold is in the text's colour, and a quote is set apart. A ticket's
+body and a session's transcript keep their own style.
 
 ## A work item's Executions tab
 

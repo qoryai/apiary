@@ -95,6 +95,10 @@ defmodule ApiaryWeb.OutputComponentsTest do
     assert words =~ "Urgent Yes"
     assert words =~ "Checked No"
     assert html =~ "<strong>Ines</strong>"
+    # A text is a written output.
+    assert html |> LazyHTML.from_fragment() |> LazyHTML.query(".q-written strong") |> Enum.count() ==
+             1
+
     assert html =~ ~s(href="https://help.example.com/c/1")
     assert html =~ ~s(href="https://example.com/page")
     refute html =~ ~s(href="northwind/returns")

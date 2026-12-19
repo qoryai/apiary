@@ -223,7 +223,7 @@ defmodule ApiaryWeb.OutputComponents do
 
   defp widget(%{primitive: :text} = assigns) do
     ~H"""
-    <WorkItemComponents.run_text value={%{text: @value}} key={:text} />
+    <WorkItemComponents.run_text value={%{text: @value}} key={:text} written />
     """
   end
 

@@ -452,20 +452,27 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
 
   # frames/1 is the output frames of the tab of a stage with no `verification` output: one
   # for each version an approval of the stage records (`Apiary.Stages.gate_frames/3`), in
-  # that order, as `%{type:, name:, version:, open:, kind:}`, the first one `open`.
+  # that order but for a mockup's, which come first, as `%{type:, name:, version:, open:,
+  # kind:}`, the first one `open`, and after a mockup's the first other one `open` too.
   # `version` is the version's number and `kind` `:output`. The review comments, the
   # document a review comment is written to, have no frame.
   @spec frames([map]) :: [map]
   def frames(recorded) do
-    recorded
-    |> Enum.reject(&(&1.type == "review-comments"))
+    {mockups, others} =
+      recorded
+      |> Enum.reject(&(&1.type == "review-comments"))
+      |> Enum.split_with(&(&1.type == "mockup"))
+
+    first_other = length(mockups)
+
+    (mockups ++ others)
     |> Enum.with_index()
     |> Enum.map(fn {%{type: type, name: name, version: version}, place} ->
       %{
         type: type,
         name: name,
         version: version.number,
-        open: place == 0,
+        open: place == 0 or place == first_other,
         kind: :output
       }
     end)

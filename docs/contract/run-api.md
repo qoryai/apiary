@@ -219,6 +219,14 @@ counts. Qory Apiary reads it each time it forms the inputs of a session.
 - A run cannot set the track. The `track` of a verdict (`POST verdict`) is a proposal,
   which counts only once a person approves a gate with it.
 
+## The run's highlight colour
+
+The `inputs` of every run of a stage, any stage, contain `highlight`: Qory Apiary's highlight
+colour, one CSS colour such as `oklch(62% 0.15 70)`, in the run's documents and in the
+answer to `POST next-session`. A demo film that the run records draws its click rings in
+this colour. The value is `--q-ring` of the light theme in `assets/css/app.css`
+(`Apiary.Highlight`), so it changes with the console's colour.
+
 ## Requests
 
 Every path is under `/v1/runs/<run_id>/`, where `<run_id>` is the run's id: `run_id` in

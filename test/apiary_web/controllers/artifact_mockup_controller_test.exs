@@ -100,7 +100,8 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
       version: Keyword.get(opts, :version, ctx.version.public_id),
       work_item: Keyword.get(opts, :work_item, ctx.work_item.id),
       user: user.id,
-      session: Keyword.get_lazy(opts, :session, fn -> user |> session() |> elem(1) end)
+      session: Keyword.get_lazy(opts, :session, fn -> user |> session() |> elem(1) end),
+      areas: Keyword.get(opts, :areas, false)
     }
 
     ArtifactMockupController.token(ApiaryWeb.Endpoint, data, Keyword.take(opts, [:signed_at]))
@@ -146,6 +147,51 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
     assert ArtifactMockupController.policy() == @policy
   end
 
+  test "marks each screen it serves seen for the token's person, who hears of it", ctx do
+    alias Apiary.Artifacts.SeenScreens
+
+    :ok = SeenScreens.subscribe(ctx.scope, ctx.version)
+    token = token(ctx)
+    assert get(build_conn(), frame_path(ctx, token, "cart.html")).status == 200
+
+    assert SeenScreens.seen(ctx.scope, ctx.version) == MapSet.new(["cart"])
+    version_id = ctx.version.public_id
+    assert_received {:mockup_screen_opened, ^version_id, "cart"}
+
+    # A screen not served is not marked.
+    assert_not_found(get(build_conn(), frame_path(ctx, token, "checkout.html")))
+    assert SeenScreens.seen(ctx.scope, ctx.version) == MapSet.new(["cart"])
+  end
+
+  test "with the clickable areas shown, adds a style that glows every link", ctx do
+    conn = get(build_conn(), frame_path(ctx, token(ctx, areas: true), "home.html"))
+    assert conn.status == 200
+    assert_headers(conn)
+
+    assert String.starts_with?(conn.resp_body, @home)
+    assert [_all, style] = Regex.run(~r/\A.*<\/html>(<style>.*<\/style>)\z/s, conn.resp_body)
+    assert style == ArtifactMockupController.areas("")
+
+    # The colour is the console's `--q-ring`, light, and dark under the dark scheme.
+    assert style =~ ":root{--q-clickable:#{Apiary.Highlight.light()}}"
+
+    assert style =~
+             "@media (prefers-color-scheme: dark){:root{--q-clickable:#{Apiary.Highlight.dark()}}}"
+
+    assert style =~ "a[href]{animation:q-clickable 2.4s ease-in-out infinite !important}"
+    # Small corners for a link with none of its own: any rule of the page wins over it.
+    assert style =~ ":where(a[href]){border-radius:4px}"
+    # No pulse with reduced motion: a steady glow.
+    assert style =~
+             ~r/@media \(prefers-reduced-motion: reduce\)\{a\[href\]\{animation:none !important;box-shadow:[^}]+!important\}\}/
+
+    refute style =~ "<script"
+
+    # Without them, the page as it is.
+    conn = get(build_conn(), frame_path(ctx, token(ctx, areas: false), "home.html"))
+    assert conn.resp_body == @home
+  end
+
   test "is the frame's 404 with a cookie and no token", ctx do
     conn = log_in_user(build_conn(), ctx.user)
 
@@ -179,6 +225,13 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
       })
 
     assert_not_found(get(build_conn(), frame_path(ctx, other_salt, "home.html")))
+
+    # A token signed before the switch was in it, with no `a`, is refused: the page is
+    # reloaded for a new one.
+    {:ok, %{} = data} = ArtifactMockupController.verify(ApiaryWeb.Endpoint, token(ctx))
+    no_areas = Phoenix.Token.sign(ApiaryWeb.Endpoint, "mockup frame", Map.delete(data, :a))
+    assert ArtifactMockupController.verify(ApiaryWeb.Endpoint, no_areas) == :error
+    assert_not_found(get(build_conn(), frame_path(ctx, no_areas, "home.html")))
   end
 
   test "is the frame's 404 for a token of another version, work item or organisation", ctx do

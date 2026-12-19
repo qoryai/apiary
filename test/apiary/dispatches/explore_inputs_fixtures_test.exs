@@ -16,7 +16,7 @@ defmodule Apiary.Dispatches.ExploreInputsFixturesTest do
     valid = Path.wildcard(Path.join(@dir, "inputs/*.json"))
     closed = Path.wildcard(Path.join(@dir, "closed/*.json"))
     invalid = Path.wildcard(Path.join(@dir, "invalid/*.json"))
-    assert {length(valid), length(closed), length(invalid)} == {9, 13, 43}
+    assert {length(valid), length(closed), length(invalid)} == {9, 13, 44}
 
     for file <- valid ++ closed do
       assert ExploreInputsSchema.validate(read(file)) == :ok, file

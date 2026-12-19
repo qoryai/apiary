@@ -2989,6 +2989,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "an output's body: its artifact rows, for a version with no Markdown, or the verification's or the scenarios' parts; takes its frame (`:type`, `:name`, `:kind`; `ApiaryWeb.WorkItemLive.StageTab.frames/1` and `verify_frames/2`)"
 
+  slot :bar,
+    doc:
+      "controls in the header of a frame that has `:mockup`, a mockup's viewer, such as Show clickable areas and Full screen; takes its frame"
+
   attr :cancel, :map,
     default: nil,
     doc:
@@ -3121,6 +3125,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         work_item={@work_item}
         now={@now}
         row={@row}
+        bar={@bar}
       />
       <section
         :if={@agent_outputs != []}
@@ -3160,6 +3165,7 @@ defmodule ApiaryWeb.WorkItemComponents do
               work_item={@work_item}
               now={@now}
               row={@row}
+              bar={@bar}
             />
           </div>
         </details>
@@ -3239,6 +3245,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :work_item, :map, required: true
   attr :now, :any, default: nil
   attr :row, :list, default: []
+  attr :bar, :list, default: []
 
   defp tab_outputs(assigns) do
     assigns = assign(assigns, :shown, with_lists(assigns.outputs, assigns.output_lists))
@@ -3264,6 +3271,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         output={output}
       >
         {render_slot(@row, output)}
+        <:bar :if={output[:mockup] && @bar != []}>{render_slot(@bar, output)}</:bar>
       </.output_frame>
     <% end %>
     """
@@ -3597,6 +3605,11 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   slot :inner_block, doc: "the output's artifact row, for a version with no Markdown"
 
+  slot :bar,
+    doc:
+      "controls in the frame's header, such as a mockup's: the version then sits in the " <>
+        "header beside the type, with no line of its own"
+
   @doc false
   # output_frame/1 is one output of a stage, in a frame with its version, folded but for the
   # first (`open`). A folded frame's
@@ -3622,11 +3635,16 @@ defmodule ApiaryWeb.WorkItemComponents do
         count: count,
         heading: output_heading(assigns.output),
         parts?: assigns.output[:kind] in [:verification, :scenarios, :criteria],
-        approval: assigns.output[:approval]
+        approval: assigns.output[:approval],
+        bar?: assigns.bar != []
       )
 
     ~H"""
-    <section id={@id} class="q-xp-frame" aria-labelledby={"#{@id}-h"}>
+    <section
+      id={@id}
+      class={["q-xp-frame", @bar? && "q-xp-frame-barred"]}
+      aria-labelledby={"#{@id}-h"}
+    >
       <details
         id={"#{@id}-fold"}
         class="q-xp-frame-fold"
@@ -3642,14 +3660,17 @@ defmodule ApiaryWeb.WorkItemComponents do
         >
           <div class="q-xp-frame-h">
             <.icon name="hero-chevron-right-micro" class="q-xp-chev q-xp-frame-i size-4" />
-            <h2 id={"#{@id}-h"} class="q-xp-frame-t" phx-no-format>{@heading}<%= if @output[:name] not in [nil, "main"] do %> · {@output.name}<% end %></h2>
+            <h2 id={"#{@id}-h"} class="q-xp-frame-t" phx-no-format>{@heading}<%= if @output[:name] not in [nil, "main"] do %> · {@output.name}<% end %><span :if={@bar? and !@approval and !@output[:source]} id={"#{@id}-version"} class="q-xp-frame-v">{gettext("Version %{version}", version: Format.number(@output.version))}</span></h2>
             <.badge :if={@approval} color="info" class="q-xp-frame-b">{gettext("Approved")}</.badge>
           </div>
           <p :if={@approval} id={"#{@id}-approval"} class="q-xp-cap">
             <.icon name="hero-check-micro" class="q-xp-cap-i size-3.5" />
             <span><.rich text={approval_caption(@output.version, @approval)} /></span>
           </p>
-          <p :if={!@approval or @output[:source]} class="q-xp-cap">
+          <p
+            :if={(!@approval || @output[:source]) && !(@bar? && !@output[:source])}
+            class="q-xp-cap"
+          >
             <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
             <span :if={@output[:caption]}>{@output.caption}</span>
             <span :if={!@output[:caption] and !@output[:source]} phx-no-format>{gettext("Version %{version}", version: Format.number(@output.version))}</span>
@@ -3660,6 +3681,7 @@ defmodule ApiaryWeb.WorkItemComponents do
             </span>
           </p>
         </summary>
+        <div :if={@bar?} class="q-xp-frame-bar">{render_slot(@bar)}</div>
         <p
           :if={@text? and @output[:accepted]}
           id={"#{@id}-accepted"}
@@ -3681,7 +3703,7 @@ defmodule ApiaryWeb.WorkItemComponents do
           }
           data-failed={gettext("This diagram has an error, so it is shown as written.")}
         >
-          <.run_text id={"#{@id}-text"} value={@body} key={:message} />
+          <.run_text id={"#{@id}-text"} value={@body} key={:message} written />
         </div>
         <.sources_fold :if={@sources} id={"#{@id}-sources"} sources={@sources} count={@count} />
         <div :if={is_nil(@output.read) or @parts?} class="q-xp-body">
@@ -4090,7 +4112,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       <li :for={question <- @run.questions} id={"#{@id}-#{question.public_id}"}>
         <span class="q-xp-n" aria-hidden="true"></span>
         <div>
-          <.run_text value={question} key={:text} />
+          <.run_text value={question} key={:text} written />
           <div class="q-xp-ans" phx-no-format>{question.answer}<.recommended_mark :if={question[:recommended]} class="ms-1.5" /></div>
         </div>
       </li>
@@ -4106,6 +4128,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc: "a proposal version's images, as `markdown/3` takes them; nil for none known"
 
+  attr :written, :boolean,
+    default: false,
+    doc: "whether the text is a written output, set as one (`.q-written`)"
+
   # A run's Markdown text: formatted, or as written where the renderer does not format it;
   # nothing for none. With `images`, even empty, the text is rendered here with them, in
   # place of `:rendered`.
@@ -4116,7 +4142,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     ~H"""
     <%= case @rendered do %>
       <% {:html, html} -> %>
-        <div id={@id} class="q-ticket-formatted q-xp-md">{html}</div>
+        <div id={@id} class={["q-ticket-formatted q-xp-md", @written && "q-written"]}>{html}</div>
       <% {:as_written, written} -> %>
         <div id={@id} class="q-xp-md grid gap-2">
           <p class="q-xp-md-note">{gettext("Shown as written.")}</p>
@@ -4403,7 +4429,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         data-not-drawn={gettext("Qory Apiary does not draw this diagram, so it is shown as written.")}
         data-failed={gettext("This diagram has an error, so it is shown as written.")}
       >
-        <.run_text id={"#{@id}-text"} value={@body} key={:message} />
+        <.run_text id={"#{@id}-text"} value={@body} key={:message} written />
       </div>
       <.sources_fold :if={@sources} id={"#{@id}-sources"} sources={@sources} count={@count} />
     </section>
@@ -4425,7 +4451,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         <span class="q-xp-it"><b>{gettext("Sources (%{count})", count: Format.number(@count))}</b></span>
       </summary>
       <div class="q-xp-inner">
-        <div class="q-ticket-formatted q-xp-md">{@sources}</div>
+        <div class="q-ticket-formatted q-xp-md q-written">{@sources}</div>
       </div>
     </details>
     """
@@ -5705,7 +5731,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       ></span>
       <div class="q-xp-inner">
         <%= if @answer do %>
-          <.run_text value={@question} key={:context} />
+          <.run_text value={@question} key={:context} written />
           <div id={"#{@id}-decision-#{@n}-answer"} class="q-xp-ans" phx-no-format><span :if={@answer.option} class="block">{@answer.option}</span><span :if={@answer.note}>{@answer.note}</span></div>
           <p class="q-xp-cm-m">
             <span class="q-xp-it q-xp-by"><.rich text={changed_words(@answer, @now)} /></span>
@@ -5717,7 +5743,7 @@ defmodule ApiaryWeb.WorkItemComponents do
           <p :if={@decision.at} class="q-xp-cm-m">
             <span class="q-xp-it q-xp-by"><.rich text={chose_words(@decision, @now)} /></span>
           </p>
-          <.run_text value={@question} key={:context} />
+          <.run_text value={@question} key={:context} written />
           <%= if @change and !@kept do %>
             <div
               :if={@question.options != []}
@@ -5860,7 +5886,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       <div class="q-xp-inner">
         <.asked_line question={@question} />
         <.question_about id={"#{@id}-about"} question={@question} />
-        <.run_text value={@question} key={:context} />
+        <.run_text value={@question} key={:context} written />
         <.given_answer :if={@answer} id={"#{@id}-answer"} answer={@answer} now={@now} proposal />
       </div>
     </details>
@@ -5905,7 +5931,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       <p id={@id} class="q-xp-cm-m">
         <span class="q-xp-it q-xp-by"><.rich text={about_words(line)} /></span>
       </p>
-      <div :if={line.quote} id={"#{@id}-quote"} class="q-ticket-formatted q-xp-md">
+      <div :if={line.quote} id={"#{@id}-quote"} class="q-ticket-formatted q-xp-md q-written">
         <blockquote><p phx-no-format>{line.quote}</p></blockquote>
       </div>
     <% end %>
@@ -5943,7 +5969,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     <div
       :if={@proposal and is_binary(@answer[:proposal])}
       id={"#{@id}-proposal"}
-      class="q-ticket-formatted q-xp-md"
+      class="q-ticket-formatted q-xp-md q-written"
     >
       <blockquote><p phx-no-format>{@answer.proposal}</p></blockquote>
     </div>
@@ -6037,7 +6063,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         <p id={@q_id} class="q-xp-qt"><b phx-no-format>{@question.text}</b></p>
         <.asked_line question={@question} />
         <.question_about id={"#{@anchor}-question-#{@n}-about"} question={@question} />
-        <.run_text value={@question} key={:context} />
+        <.run_text value={@question} key={:context} written />
         <.given_answer
           :if={@earlier}
           id={"#{@anchor}-question-#{@n}-earlier"}
@@ -6205,7 +6231,10 @@ defmodule ApiaryWeb.WorkItemComponents do
       <b class="q-xp-opt-t" phx-no-format>{@option.title}</b>
       <.recommended_mark :if={@option[:recommended]} class="justify-self-start" />
       <span class="q-xp-opt-e" phx-no-format>{@option.explanation}</span>
-      <div :if={@proposal and is_binary(@option[:proposal])} class="q-ticket-formatted q-xp-md">
+      <div
+        :if={@proposal and is_binary(@option[:proposal])}
+        class="q-ticket-formatted q-xp-md q-written"
+      >
         <blockquote><p phx-no-format>{@option.proposal}</p></blockquote>
       </div>
     </span>
@@ -8480,7 +8509,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         <ol :if={!answered?(@run)} class="q-xp-qs">
           <li :for={question <- @run.questions} id={"#{@id}-q-#{question.public_id}"}>
             <span class="q-xp-n" aria-hidden="true"></span>
-            <div><.run_text value={question} key={:text} /></div>
+            <div><.run_text value={question} key={:text} written /></div>
           </li>
         </ol>
       </div>
@@ -9026,11 +9055,11 @@ defmodule ApiaryWeb.WorkItemComponents do
           {gettext("First instruction: %{text}", text: @instruction)}
         </p>
         <ol :if={@kind == :asked} id={"#{@id}-questions"} class="q-wi-qs">
-          <li :for={question <- @questions}><.run_text value={question} key={:text} /></li>
+          <li :for={question <- @questions}><.run_text value={question} key={:text} written /></li>
         </ol>
         <div :if={@kind == :answered} id={"#{@id}-answers"} class="q-wi-qa">
           <div :for={question <- @questions}>
-            <div class="q-wi-qa-q"><.run_text value={question} key={:text} /></div>
+            <div class="q-wi-qa-q"><.run_text value={question} key={:text} written /></div>
             <div class="q-wi-qa-a" phx-no-format>{question.answer}</div>
           </div>
           <div :if={@comment} class="q-wi-qa-a" phx-no-format>{@comment}</div>

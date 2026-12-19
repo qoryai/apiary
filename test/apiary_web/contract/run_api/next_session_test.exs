@@ -1945,6 +1945,8 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       body = json_response(conn, 200)
       assert byte_size(conn.resp_body) <= 8_000
       assert body["inputs"]["comments_omitted"] > 0
+      # The next session's inputs have Qory Apiary's highlight colour too.
+      assert body["inputs"]["highlight"] == Apiary.Highlight.light()
 
       assert body["inputs"]["comments_omitted"] + length(body["inputs"]["comments"]) == 6
       assert [%{"body" => "6 " <> _} | _] = Enum.reverse(body["inputs"]["comments"])

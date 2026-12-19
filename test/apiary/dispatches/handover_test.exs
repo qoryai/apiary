@@ -314,6 +314,8 @@ defmodule Apiary.Dispatches.HandoverTest do
              }
 
       assert inputs["domain"] == "software"
+      # Qory Apiary's highlight colour, for a demo film's click rings.
+      assert inputs["highlight"] == Apiary.Highlight.light()
     end
 
     test "of a target with no address: no labels, and no QORY_RUN_SYSTEM", ctx do
@@ -1770,10 +1772,11 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert {inputs["comments"], inputs["comments_omitted"]} == {[], 0}
       refute Map.has_key?(inputs, "answers")
 
-      # The members the contract's input without a ticket has, in its order.
+      # The members the contract's input without a ticket has, in its order, and the
+      # optional highlight colour, which that input leaves out.
       fixture = @without_ticket |> File.read!() |> Jason.decode!(objects: :ordered_objects)
       keys = &Enum.map(&1.values, fn {key, _value} -> key end)
-      assert keys.(claimed.documents.inputs) == keys.(fixture)
+      assert keys.(claimed.documents.inputs) == keys.(fixture) ++ ["highlight"]
     end
 
     test "in a software workspace, is claimed with no target, no labels and no run variables",

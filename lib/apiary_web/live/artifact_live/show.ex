@@ -7,7 +7,8 @@ defmodule ApiaryWeb.ArtifactLive.Show do
   # newest first, each a link to its page. A version of `mockup` that a run pushed with a
   # `screens.json` is shown as a mockup of pages, "Mockup", in place of its type's
   # "Image" (`Load.mockup/2`), its frame and links with a token of the reader's for the
-  # frame's address; a version of pictures as its type.
+  # frame's address, the switch Show clickable areas and the reader's seen screens
+  # (`ApiaryWeb.ArtifactLive.MockupViewer`); a version of pictures as its type.
   #
   # Every member who may read the work item reads it (`work_item.read`); a number, or a
   # version id, of no work item or version the reader may read is not found.
@@ -40,7 +41,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
 
   alias Apiary.{Access, Artifacts, OutputVersions, Processes}
   alias ApiaryWeb.{ArtifactComponents, WorkItemComponents}
-  alias ApiaryWeb.ArtifactLive.Load
+  alias ApiaryWeb.ArtifactLive.{Load, MockupViewer}
   alias ApiaryWeb.WorkItemLive.VerifyTab
 
   @videos Apiary.Artifacts.Format.video_types()
@@ -95,6 +96,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
               id="artifact-change-text"
               value={%{text: @change.text}}
               key={:text}
+              written
             />
           </section>
           <section
@@ -103,19 +105,31 @@ defmodule ApiaryWeb.ArtifactLive.Show do
             aria-labelledby="artifact-view-title"
             class="grid gap-3"
           >
-            <h2 id="artifact-view-title" class="q-part-h">{Load.base_view(@view.base_view)}</h2>
+            <div class="q-mockup-head">
+              <h2 id="artifact-view-title" class="q-part-h">{Load.base_view(@view.base_view)}</h2>
+              <ArtifactComponents.mockup_controls
+                :if={@viewer}
+                id={"artifact-view-#{@version.public_id}"}
+                version_id={@version.public_id}
+                areas={@viewer.areas}
+              />
+            </div>
             <ArtifactComponents.view
               id={"artifact-view-#{@version.public_id}"}
               type={@view}
-              mockup={@mockup}
+              mockup={@viewer && @viewer.index}
+              areas={!@viewer or @viewer.areas}
+              seen={if @viewer, do: @viewer.seen, else: MapSet.new()}
+              current={@viewer && @viewer.current}
               screen_path={
-                &ArtifactComponents.mockup_path(
-                  @current_scope,
-                  @number,
-                  @version.public_id,
-                  @frame_token,
-                  &1
-                )
+                @viewer &&
+                  (&ArtifactComponents.mockup_path(
+                     @current_scope,
+                     @number,
+                     @version.public_id,
+                     @viewer.token,
+                     &1
+                   ))
               }
               version={@version}
               content={@content}
@@ -337,28 +351,6 @@ defmodule ApiaryWeb.ArtifactLive.Show do
     )
   end
 
-  # The token of the frame's address (`ApiaryWeb.ArtifactMockupController.token/3`), for
-  # the reader of the page, who may read the version, in the session the page was opened
-  # in (its record's id, so that signing out ends the token). Signed at the minute, so
-  # the page's first render and its connected one have the same token and the frame
-  # loads once.
-  defp frame_token(socket, session, scope, work_item, version) do
-    session_id =
-      with token when is_binary(token) <- session["user_token"],
-           do: Apiary.Accounts.session_token_id(token)
-
-    ApiaryWeb.ArtifactMockupController.token(
-      socket,
-      %{
-        version: version.public_id,
-        work_item: work_item.id,
-        user: scope.user.id,
-        session: session_id
-      },
-      signed_at: div(System.system_time(:second), 60) * 60
-    )
-  end
-
   @impl true
   def mount(%{"number" => number, "version_id" => version_id}, session, socket) do
     scope = socket.assigns.current_scope
@@ -380,8 +372,19 @@ defmodule ApiaryWeb.ArtifactLive.Show do
          version: version,
          type: type,
          view: if(mockup, do: %{type | base_view: :mockup}, else: type),
-         mockup: with({:ok, index} <- mockup, do: index),
-         frame_token: mockup && frame_token(socket, session, scope, work_item, version),
+         viewer:
+           with(
+             {:ok, index} <- mockup,
+             do:
+               MockupViewer.new(
+                 socket,
+                 scope,
+                 MockupViewer.session_id(session),
+                 work_item,
+                 version,
+                 index
+               )
+           ),
          shown: nil,
          content:
            if(connected?(socket) and !change,
@@ -529,6 +532,12 @@ defmodule ApiaryWeb.ArtifactLive.Show do
   def handle_event("picture-prev", _params, socket), do: {:noreply, move_picture(socket, -1)}
   def handle_event("picture-next", _params, socket), do: {:noreply, move_picture(socket, 1)}
 
+  # The switch Show clickable areas of the mockup's frame.
+  def handle_event("mockup-areas", _params, %{assigns: %{viewer: %{} = viewer}} = socket),
+    do: {:noreply, assign(socket, :viewer, MockupViewer.toggle(socket, viewer))}
+
+  def handle_event("mockup-areas", _params, socket), do: {:noreply, socket}
+
   defp move_picture(%{assigns: %{picture: picture, pictures: pictures}} = socket, by),
     do: assign(socket, :picture, picture |> Kernel.+(by) |> min(length(pictures)) |> max(1))
 
@@ -550,6 +559,13 @@ defmodule ApiaryWeb.ArtifactLive.Show do
         {:noreply, socket}
     end
   end
+
+  # The reader opened a screen of the mockup in a frame (`Apiary.Artifacts.SeenScreens`).
+  def handle_info(
+        {:mockup_screen_opened, version_id, screen},
+        %{assigns: %{viewer: %{version: version_id} = viewer}} = socket
+      ),
+      do: {:noreply, assign(socket, :viewer, MockupViewer.opened(viewer, screen))}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 end

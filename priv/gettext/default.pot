@@ -441,6 +441,13 @@ msgstr ""
 msgid "%{count} running"
 msgstr ""
 
+#: lib/apiary_web/components/artifact_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{count} screen"
+msgid_plural "%{count} screens"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/components/layouts.ex
 #, elixir-autogen, elixir-format
 msgid "%{count} workspaces match."
@@ -3286,6 +3293,13 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "%{secret} signs in to the same host as %{other}. Change %{secret}'s hosts or paths on the Secrets and variables page, then run Explore again."
 msgstr ""
+
+#: lib/apiary_web/components/artifact_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{seen} of %{count} seen"
+msgid_plural "%{seen} of %{count} seen"
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/live/provider_live/index.ex
 #, elixir-autogen, elixir-format
@@ -8594,6 +8608,7 @@ msgctxt "plain"
 msgid "Clone the repository"
 msgstr ""
 
+#: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/components/backlog_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/spend_dialog.ex
@@ -20706,11 +20721,6 @@ msgstr ""
 msgid "Scenarios"
 msgstr ""
 
-#: lib/apiary_web/components/artifact_components.ex
-#, elixir-autogen, elixir-format
-msgid "Screens"
-msgstr ""
-
 #: lib/apiary_web/live/backlog_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Search %{items}"
@@ -20848,6 +20858,7 @@ msgstr ""
 msgid "See what the runs reached"
 msgstr ""
 
+#: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/live/connection_live/index.ex
 #: lib/apiary_web/live/policy_live/rule_list.ex
 #, elixir-autogen, elixir-format
@@ -21463,6 +21474,11 @@ msgstr ""
 #: lib/apiary_web/components/source_components.ex
 #, elixir-autogen, elixir-format
 msgid "Show as written"
+msgstr ""
+
+#: lib/apiary_web/components/artifact_components.ex
+#, elixir-autogen, elixir-format
+msgid "Show clickable areas"
 msgstr ""
 
 #: lib/apiary_web/components/source_components.ex

@@ -65,5 +65,6 @@
       "path": "example/service"
     }
   },
-  "domain": "software"
+  "domain": "software",
+  "highlight": "oklch(62% 0.15 70)"
 }

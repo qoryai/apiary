@@ -156,6 +156,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     SpendDialog
   }
 
+  alias ApiaryWeb.ArtifactLive.{Load, MockupViewer}
   alias ApiaryWeb.UserAuth
   alias ApiaryWeb.WorkItemLive.ChangeLinks
   alias ApiaryWeb.WorkItemLive.{Comments, Executions, GateChanges, StageComponents, StageTab}
@@ -624,6 +625,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 delivered={@delivered_types}
               />
             </:artifacts>
+            <:bar :let={output}>
+              <ArtifactComponents.mockup_controls
+                :if={@mockup_viewers[output.mockup]}
+                id={"work-item-tab-output-#{StageComponents.frame_key(output)}-mockup"}
+                version_id={output.mockup}
+                areas={@mockup_viewers[output.mockup].areas}
+              />
+            </:bar>
             <:row :let={output}>
               <VerifyTab.criteria_body
                 :if={output.kind == :criteria}
@@ -654,6 +663,26 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 scope={@current_scope}
                 number={@number}
               />
+              <ArtifactComponents.view
+                :if={output[:mockup] && @mockup_viewers[output.mockup]}
+                id={"work-item-tab-output-#{StageComponents.frame_key(output)}-mockup"}
+                type={%Apiary.Artifacts.Type{name: "mockup", base_view: :mockup}}
+                version={%Apiary.Artifacts.Version{public_id: output.mockup}}
+                mockup={@mockup_viewers[output.mockup].index}
+                areas={@mockup_viewers[output.mockup].areas}
+                seen={@mockup_viewers[output.mockup].seen}
+                current={@mockup_viewers[output.mockup].current}
+                path={fn _file -> nil end}
+                screen_path={
+                  &ArtifactComponents.mockup_path(
+                    @current_scope,
+                    @number,
+                    output.mockup,
+                    @mockup_viewers[output.mockup].token,
+                    &1
+                  )
+                }
+              />
               <ul
                 :if={output[:changes]}
                 id={"work-item-tab-output-#{StageComponents.frame_key(output)}-changes"}
@@ -672,7 +701,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 </li>
               </ul>
               <ArtifactComponents.list
-                :if={output.kind not in [:verification, :scenarios, :criteria] and !output[:changes]}
+                :if={
+                  output.kind not in [:verification, :scenarios, :criteria] and !output[:changes] and
+                    !(output[:mockup] && @mockup_viewers[output.mockup])
+                }
                 id={"work-item-tab-output-#{StageComponents.frame_key(output)}-row"}
                 artifacts={row_artifacts(@artifacts, output, @view, @row)}
                 scope={@current_scope}
@@ -818,7 +850,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   ## Lifecycle
 
   @impl true
-  def mount(%{"number" => number}, _session, socket) do
+  def mount(%{"number" => number}, session, socket) do
     scope = socket.assigns.current_scope
 
     case WorkItems.get_by_number(scope, number) do
@@ -888,6 +920,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            note_criteria: [],
            note_locked_from: nil,
            opened_frames: MapSet.new(),
+           mockup_viewers: %{},
+           frame_session: MockupViewer.session_id(session),
            linked_frame: nil,
            stage_asking: nil,
            stage_error: nil,
@@ -1205,6 +1239,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   def handle_event("spend_cancel", _params, socket), do: {:noreply, assign(socket, :spend, nil)}
+
+  # The switch Show clickable areas of a mockup's frame on a stage's tab.
+  def handle_event("mockup-areas", %{"id" => id}, socket) do
+    case socket.assigns.mockup_viewers do
+      %{^id => viewer} ->
+        {:noreply,
+         update(socket, :mockup_viewers, &Map.put(&1, id, MockupViewer.toggle(socket, viewer)))}
+
+      _none ->
+        {:noreply, socket}
+    end
+  end
 
   # A change of the escalation card's form: the stage picked in Move back's list, which the
   # line under Move back and the hint under the boxes follow (`escalation_locked_from/3`),
@@ -3257,6 +3303,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       ),
       do: {:noreply, heard_from(socket, run)}
 
+  # The reader opened a screen of a mockup in a frame (`Apiary.Artifacts.SeenScreens`).
+  def handle_info({:mockup_screen_opened, id, screen}, socket) do
+    case socket.assigns.mockup_viewers do
+      %{^id => viewer} ->
+        {:noreply,
+         update(socket, :mockup_viewers, &Map.put(&1, id, MockupViewer.opened(viewer, screen)))}
+
+      _none ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_info(_message, socket), do: {:noreply, socket}
 
   # The page read again after the work item changed elsewhere, without the line of the
@@ -3737,9 +3795,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     {frames, reads} = Enum.map_reduce(frames, reads, &with_changes(&1, assigns, &2))
     frames = anchored(frames)
     {output_lists, output_reads} = output_lists(socket, frames)
+    {frames, viewers} = with_viewers(socket, frames)
 
     assign(socket,
       frames: frames,
+      mockup_viewers: viewers,
       output_frames: outputs != [],
       findings: unfixed(socket, stage),
       frame_texts: texts,
@@ -3753,10 +3813,62 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     do:
       assign(socket,
         frames: [],
+        mockup_viewers: %{},
         output_frames: false,
         findings: [],
         output_lists: []
       )
+
+  # The frames, each read frame of a mockup of pages with `mockup`, the public id of its
+  # version, and the viewers of those versions (`ApiaryWeb.ArtifactLive.MockupViewer`),
+  # by that id: a viewer the page has kept stays as it is, so its switch, its seen screens
+  # and its current screen hold across page builds. A frame that is not read yet (folded)
+  # has no viewer, so its frame loads no screen.
+  defp with_viewers(%{assigns: assigns} = socket, frames) do
+    Enum.map_reduce(frames, %{}, fn
+      %{type: "mockup", read: nil} = frame, viewers ->
+        case viewer(socket, frame, Map.merge(assigns.mockup_viewers, viewers)) do
+          nil ->
+            {frame, viewers}
+
+          viewer ->
+            {Map.put(frame, :mockup, viewer.version), Map.put(viewers, viewer.version, viewer)}
+        end
+
+      frame, viewers ->
+        {frame, viewers}
+    end)
+  end
+
+  defp viewer(%{assigns: assigns} = socket, frame, kept) do
+    name = Map.get(frame, :name, "main")
+
+    version =
+      Enum.find_value(assigns.artifacts, fn artifact ->
+        if artifact.type == "mockup" and artifact.name == name,
+          do: Enum.find(artifact.versions, &(&1.number == frame.version))
+      end)
+
+    cond do
+      is_nil(version) ->
+        nil
+
+      Map.has_key?(kept, version.public_id) ->
+        kept[version.public_id]
+
+      true ->
+        with {:ok, index} <- Load.mockup(Load.type(assigns.row, "mockup"), version) do
+          MockupViewer.new(
+            socket,
+            scope(socket),
+            assigns.frame_session,
+            assigns.row,
+            version,
+            index
+          )
+        end
+    end
+  end
 
   # The findings left unfixed of the stages before `stage` in the current take in
   # (`Apiary.Findings.unfixed/2`), for the frame Findings left unfixed on its tab: the open

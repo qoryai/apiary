@@ -25,8 +25,9 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
       and is its instance admin, with the software workspace **Web shop**.
       **ana@example.com** joins as an admin, **max@example.com** as a member.
     * Version 1 of the process comes from the workspace's creation; Dana saves versions 2
-      and 3 (`Apiary.Processes.save/4`): version 2 gives Shape an optional
-      acceptance-criteria output, makes it a required input of Build, and adds to Build a
+      and 3 (`Apiary.Processes.save/4`): version 2 makes every output of Shape optional
+      and gives it an acceptance-criteria output, makes that a required input of Build,
+      and adds to Build a
       loop of the workflows `capture-demo` and `fix-demo-findings`, which the harness does
       not declare; version 3 removes that loop again, and adds an optional mockup output to
       Shape. Shape runs the workflow that version 1, the harness's template, gives it.
@@ -477,7 +478,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
 
     v2 =
       v1
-      |> update_stage("Shape", &Map.put(&1, "outputs", [optional("acceptance-criteria")]))
+      |> update_stage("Shape", &with_output(&1, "acceptance-criteria"))
       |> update_stage("Build", fn stage ->
         stage
         |> Map.put("inputs", [%{"type" => "acceptance-criteria", "required" => true}])
@@ -496,7 +497,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
       |> update_stage("Build", &Map.put(&1, "sequence", []))
       |> update_stage(
         "Shape",
-        &Map.update!(&1, "outputs", fn outputs -> outputs ++ [optional("mockup")] end)
+        &with_output(&1, "mockup")
       )
 
     [v1, v2, v3]
@@ -511,6 +512,20 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
   end
 
   defp optional(type), do: %{"type" => type, "required" => false}
+
+  # `stage` with every output optional and `type` among them: the outputs stay, as a later
+  # stage's condition may read one (`{input: T}` needs T as an earlier stage's output), and
+  # the preview's Shape runs make only some of them.
+  defp with_output(stage, type) do
+    outputs =
+      for output <- Map.get(stage, "outputs", []) do
+        if is_binary(output), do: optional(output), else: Map.put(output, "required", false)
+      end
+
+    if Enum.any?(outputs, &(&1["type"] == type)),
+      do: Map.put(stage, "outputs", outputs),
+      else: Map.put(stage, "outputs", outputs ++ [optional(type)])
+  end
 
   # The first workflow of the stage Shape in `document`, nil for none.
   defp shape_workflow(document) do
