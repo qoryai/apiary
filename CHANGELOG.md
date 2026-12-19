@@ -5114,9 +5114,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
-- `artifact_versions` (20261229100000 and 20261229100100): the check on `delivery_failure`
-  also allows `kind_not_applied`. The first migration adds the check without a scan, and
-  the second validates it. No row changes. Rolling back puts back the check without it.
+- `artifact_versions` (20261229100000): the check on `delivery_failure` also allows
+  `kind_not_applied`. Adding it scans the table under a lock that blocks reads and
+  writes. No row changes. Rolling back puts back the check without it, and fails while a
+  version has `kind_not_applied`.
 - `secrets` (20261226100100): adds the column `secrets.locked`, false on every row, and
   the check `secrets_locked_is_not_a_targets`. No row changes. Rolling back drops both.
 - `secrets` (20261226100000): adds the nullable column `secrets.target_id`, a key to
