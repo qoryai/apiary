@@ -67,9 +67,9 @@ defmodule Apiary.Explore.Questions do
   #
   # A decision is checked against its question once, when a run adds the question. After
   # that, the question and options of a question with a decision stay as they are, and
-  # its context and about while it stays decided or answered (`:decided_changed`);
-  # the decision stays too (`:decision_changed`). The JSON Schema of the format cannot
-  # check these rules.
+  # its context, and its about where it has one, while it stays decided or answered
+  # (`:decided_changed`); the decision stays too (`:decision_changed`). The JSON Schema of
+  # the format cannot check these rules.
   #
   # An absent `follows` and an empty one are the same: the question follows from none.
   #
@@ -121,7 +121,9 @@ defmodule Apiary.Explore.Questions do
     :decided_changed
   ]
   # What a run leaves as it is on a question that stays answered or has a decision. A
-  # member present on one side only counts as changed.
+  # member present on one side only counts as changed, except `about`: a run may add one
+  # to a question that has none, as versions written before `about` was required lack it
+  # (`answered_kept/1`).
   @answered_kept ~w(question context options about)
 
   @typedoc "A questions document, decoded: a map with string keys."
@@ -488,11 +490,11 @@ defmodule Apiary.Explore.Questions do
   end
 
   # A question with a decision keeps the question and the options the decision was
-  # chosen from, in every state, and its context and about while it stays decided or
-  # answered: a run that reopens an answer may add to the context what contradicts the
-  # answer.
+  # chosen from, in every state, and its context, and its about where it has one, while
+  # it stays decided or answered: a run that reopens an answer may add to the context
+  # what contradicts the answer.
   defp decision_kept(%{"decision" => _decision} = earlier, given) do
-    keys = if stays?(earlier, given), do: @answered_kept, else: ~w(question options)
+    keys = if stays?(earlier, given), do: answered_kept(earlier), else: ~w(question options)
 
     if Map.take(given, keys) == Map.take(earlier, keys),
       do: :ok,
@@ -535,12 +537,17 @@ defmodule Apiary.Explore.Questions do
         {:error, :history_changed}
 
       answered?(earlier) and answered?(given) and
-          Map.take(given, @answered_kept) != Map.take(earlier, @answered_kept) ->
+          Map.take(given, answered_kept(earlier)) != Map.take(earlier, answered_kept(earlier)) ->
         {:error, :answered_changed}
 
       true ->
         :ok
     end
+  end
+
+  # The members of `@answered_kept` that `earlier` keeps: `about` only where it has one.
+  defp answered_kept(earlier) do
+    if Map.has_key?(earlier, "about"), do: @answered_kept, else: @answered_kept -- ["about"]
   end
 
   defp answered?(question), do: question["state"] == "answered"

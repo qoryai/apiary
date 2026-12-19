@@ -942,13 +942,14 @@ Checks, in order, after the checks of every request:
    and the rule it breaks in `message`. In `questions`, the run keeps every `id` and the
    `asked` and `follows` of each question, keeps the questions of the newest version
    first, in the same order, and adds new questions after them, adds no `answer` and
-   changes none, keeps each `history`, keeps `question`, `context`, `options` and
-   `about` of each question that stays `answered`, set or absent, each option's
-   `recommended` included, moves the answer of a question it reopens unchanged to the
-   end of its `history` with `reopened.run` set to its `run.number`, and adds each
-   question with `asked.run` set to its `run.number` and with `follows`, if any, set to
-   ids of questions before it in the version; an absent `follows` and an empty one are
-   the same. The run may change the `about` of an open question.
+   changes none, keeps each `history`, keeps `question`, `context` and `options` of
+   each question that stays `answered`, set or absent, each option's `recommended`
+   included, and its `about` where it has one, moves the answer of a question it
+   reopens unchanged to the end of its `history` with `reopened.run` set to its
+   `run.number`, and adds each question with `asked.run` set to its `run.number` and
+   with `follows`, if any, set to ids of questions before it in the version; an absent
+   `follows` and an empty one are the same.
+   The run may change the `about` of an open question.
 
    The `about` of each question that the version adds, or whose `about` it changes, is
    the work item, or an output of the work item: an artifact of that `type` and `name`
@@ -971,8 +972,8 @@ Checks, in order, after the checks of every request:
      unchanged, also when it withdraws or reopens the question, and adds a `decision`
      to none of them.
    - The run keeps `question` and `options` of each question that has a `decision`, in
-     every state, each option's `recommended` included, and its `context` and
-     `about` while it stays `decided` or `answered`.
+     every state, each option's `recommended` included, and its `context`, and its
+     `about` where it has one, while it stays `decided` or `answered`.
 
    In `review-comments`, the run keeps every review comment and every earlier reply
    unchanged, adds no review comment, and adds at most one reply to an open review
@@ -2107,8 +2108,8 @@ The messages:
     - The question or options of a question with a decision changed, or its context
       while it stays decided or answered: "Leave question and options of each question
       with a decision in questions.json as the newest version of questions has them, and
-      its context and about while it stays decided or answered: to change them,
-      withdraw the question and add a new one."
+      its context, and its about where it has one, while it stays decided or answered:
+      to change them, withdraw the question and add a new one."
   - For a version of `questions` whose `about` points at an output or an item that the
     work item does not have, the fix first:
     - No such output: "Set about of question q4 in questions.json to an output of this

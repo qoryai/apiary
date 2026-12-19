@@ -1044,8 +1044,9 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
           "to this run's number."
 
       :answered_changed ->
-        "Leave question, context, options and about of each answered question in " <>
-          "#{filename} as the newest version of questions has them, set or absent."
+        "Leave question, context and options of each answered question in " <>
+          "#{filename} as the newest version of questions has them, set or absent, " <>
+          "and its about where it has one."
 
       :new_not_open ->
         "Add each question in #{filename} as open, with no decision, or as decided, " <>
@@ -1068,9 +1069,9 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
       :decided_changed ->
         "Leave question and options of each question with a decision in #{filename} " <>
-          "as the newest version of questions has them, and its context and about " <>
-          "while it stays decided or answered: to change them, withdraw the question and " <>
-          "add a new one."
+          "as the newest version of questions has them, and its context, and its about " <>
+          "where it has one, while it stays decided or answered: to change them, withdraw " <>
+          "the question and add a new one."
 
       :decision_changed ->
         "Leave the decision of each question in #{filename} as the newest version of " <>

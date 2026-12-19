@@ -207,13 +207,14 @@ defmodule Apiary.Explore.QuestionsTest do
       assert Questions.check_run(newest, doc([Map.delete(question, "context")]), 13) ==
                {:error, :answered_changed}
 
-      # The about stays as the answered question has it: a run changes it on no answered
-      # question.
+      # The about stays where the answered question has one: a run changes or drops it on
+      # no answered question.
       with_about = Map.put(question, "about", @about_ac3)
 
       for {earlier, given} <- [
             {with_about, Map.put(with_about, "about", @about_ac4)},
-            {with_about, Map.put(with_about, "about", %{"work_item" => true})}
+            {with_about, Map.put(with_about, "about", %{"work_item" => true})},
+            {with_about, Map.delete(with_about, "about")}
           ] do
         assert Questions.check_run(doc([earlier]), doc([given]), 13) ==
                  {:error, :answered_changed},
@@ -221,6 +222,10 @@ defmodule Apiary.Explore.QuestionsTest do
       end
 
       assert Questions.check_run(doc([with_about]), doc([with_about]), 13) == :ok
+
+      # A version written before the about was required has none: a run adds it.
+      no_about = Map.delete(question, "about")
+      assert Questions.check_run(doc([no_about]), doc([with_about]), 13) == :ok
 
       # An option's recommended is part of the options: a run adds it, removes it or moves
       # it on no answered question.
@@ -545,6 +550,17 @@ defmodule Apiary.Explore.QuestionsTest do
                  14
                ) ==
                  {:error, if(earlier == answered, do: :answered_changed, else: :decided_changed)}
+      end
+
+      # One without an about, from before the about was required, takes one.
+      for earlier <- [decided, answered] do
+        no_about = Map.delete(earlier, "about")
+
+        assert Questions.check_run(
+                 doc([no_about]),
+                 doc([Map.put(no_about, "about", @about_ac3)]),
+                 14
+               ) == :ok
       end
 
       # A later run withdraws it.
