@@ -982,6 +982,21 @@ defmodule ApiaryWeb.RunListTest do
       end
     end
 
+    test "on a completed run where both sessions paused for the key, only the first has why" do
+      paused = %{state: "paused", reason: "model_key_limit"}
+      [first, second] = first_paused(paused).sessions
+      second = %{second | end: Map.merge(second.end, paused)}
+      html = list(two_sessions(%{sessions: [first, second]}), run_state: "completed")
+
+      assert count(html, "#prepare-machine-session-agent[data-state=paused]") == 1
+
+      assert html |> LazyHTML.query("#prepare-machine-session > summary .q-s") |> text() ==
+               "usage limit"
+
+      assert count(html, "#prepare-machine-session-2-agent[data-state=succeeded]") == 1
+      assert count(html, "#prepare-machine-session-2 > summary .q-s") == 0
+    end
+
     test "on a completed run, a first session paused for another reason still reads Failed" do
       html = list(first_paused(%{state: "paused", reason: "stopped"}), run_state: "completed")
 
