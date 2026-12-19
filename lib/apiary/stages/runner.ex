@@ -84,10 +84,11 @@ defmodule Apiary.Stages.Runner do
   #     points, with any failed checks in them.
   #   * Questions wait for answers (`:waiting_answers`), in any round and at any count of
   #     runs; the answers run the same workflow again, as the loop's next round, unless
-  #     they are feedback (below). Open questions come first: a run that asked them and
-  #     escalated waits for answers, and its escalation is kept with its points
-  #     (`{:questions, texts, points}`); the answers that resolve it run the workflow at
-  #     the loop's round 1, with its full rounds, as Another round does.
+  #     they are feedback (below). Open questions come first, but for a run that stopped
+  #     on a fault in Qory, which pauses: a run that asked them and escalated waits for
+  #     answers, and its escalation is kept with its points (`{:questions, texts,
+  #     points}`); the answers that resolve it run the workflow at the loop's round 1,
+  #     with its full rounds, as Another round does.
   #   * At the end of the sequence the Exists checks run. When every required output
   #     passes, a stage that owns an open blocking finding escalates, `round_limit`, as a
   #     loop of one round does, with the point of 1 of 1 round and its open blocking

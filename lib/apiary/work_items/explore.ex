@@ -202,13 +202,29 @@ defmodule Apiary.WorkItems.Explore do
 
   # status/3 is `status/2` for `work_item`, whose current take in has `steps`: `:questions`
   # where its stage waits for answers and the latest run has ended, at any stage, confirmed
-  # or not.
+  # or not. Where its stage paused (`Apiary.Stages.paused_work_items/1`), the open
+  # questions wait for the next run, so the latest run reads as one with no result.
   @doc false
   @spec status([step], boolean, WorkItem.t()) :: status
   def status([_ | _] = steps, confirmed?, %WorkItem{stage_state: :waiting_answers}) do
     case List.last(steps).place do
       place when place in [:queued, :running] -> status(steps, confirmed?)
       _ended -> :questions
+    end
+  end
+
+  def status([_ | _] = steps, confirmed?, %WorkItem{stage_state: :escalated, id: id}) do
+    case status(steps, confirmed?) do
+      :questions ->
+        if MapSet.member?(Apiary.Stages.paused_work_items([id]), id) do
+          {earlier, [latest]} = Enum.split(steps, -1)
+          status(earlier ++ [%{latest | place: :no_result}], confirmed?)
+        else
+          :questions
+        end
+
+      status ->
+        status
     end
   end
 

@@ -15,7 +15,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import Apiary.StagesFixtures
-  import Apiary.WorkItemsFixtures, only: [understood_result: 0]
+  import Apiary.WorkItemsFixtures, only: [questions_result: 1, understood_result: 0]
 
   alias Apiary.{Artifacts, Processes, Repo, Stages, WorkItems}
   alias Apiary.Harnesses.RunHarness
@@ -2483,6 +2483,146 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
       assert %Escalation{cause: :run_stopped} = open_escalation!(work_item)
       assert paused?(conn, scope, work_item)
+    end
+
+    @question "Which basket?"
+
+    # The run asks `@question` and leaves it open.
+    defp ask(run, registered),
+      do: Apiary.WorkItemsFixtures.push_result!(run, registered, questions_result([@question]))
+
+    # The open questions of the work item's newest questions, by their text.
+    defp open_questions(work_item) do
+      {:ok, {_version, document}} = Apiary.Explore.Questions.current(work_item)
+      for question <- Apiary.Explore.Questions.open(document), do: question["question"]
+    end
+
+    # Whether the stage's card shows the questions as what the stage waits for.
+    defp waits_for_answers?(conn, scope, work_item) do
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      has_element?(view, "#work-item-stage-answers")
+    end
+
+    # Whether Send answers shows on the Explore tab and on the Questions tab; both or neither.
+    defp answer_form?(conn, scope, work_item) do
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      explore = has_element?(view, "#work-item-explore-questions-open-go")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/questions")
+      assert has_element?(view, "#work-item-questions-open-go") == explore
+      explore
+    end
+
+    test "open questions, then the harness stopped the run: paused, and Run again keeps the questions",
+         %{conn: conn, scope: scope} do
+      work_item = scope |> build_run!(:qory) |> end_run!(&ask/2, @harness_invalid)
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :run_stopped, points: points} = open_escalation!(work_item)
+      refute Enum.any?(points, &(&1["action"] == "answer"))
+      assert paused?(conn, scope, work_item)
+      refute waits_for_answers?(conn, scope, work_item)
+
+      # Neither the stage's card nor what it needs shows the question.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-stage-state", "Paused")
+      refute has_element?(view, "#work-item-stage", @question)
+      refute has_element?(view, "#work-item-needs", @question)
+
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/work")
+      row = "#work-items-groups #work-item-#{work_item.public_id} .q-wl-nx"
+      assert texts(view, row) == ["Paused"]
+
+      # The question stays open.
+      assert open_questions(work_item) == [@question]
+
+      # Run again starts a new run, which still has the question: it ends with no verdict,
+      # and the stage waits for the answer.
+      stopped = newest_run(work_item)
+
+      {:ok, _running} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @build)
+
+      assert %{workflow: "plan-the-build", state: :waiting} = again = newest_run(work_item)
+      assert again.id != stopped.id
+      assert open_questions(work_item) == [@question]
+
+      work_item = end_run!(work_item, nil)
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_answers} = work_item
+      assert open_questions(work_item) == [@question]
+    end
+
+    test "open questions, then the harness stopped the run, on the workspace's harness: waits for answers",
+         %{conn: conn, scope: scope} do
+      work_item = scope |> build_run!(:workspace) |> end_run!(&ask/2, @harness_invalid)
+
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_answers} = work_item
+      assert waits_for_answers?(conn, scope, work_item)
+      assert open_questions(work_item) == [@question]
+    end
+
+    test "open questions with no fault: waits for answers", %{conn: conn, scope: scope} do
+      work_item = scope |> build_run!(:qory) |> end_run!(&ask/2)
+
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_answers} = work_item
+      assert waits_for_answers?(conn, scope, work_item)
+    end
+
+    test "at Explore, open questions, then the harness stopped the run: paused",
+         %{conn: conn, scope: scope} do
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> harness!(:qory)
+        |> end_run!(&ask/2, @harness_invalid)
+
+      assert %WorkItem{stage_id: @explore, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :run_stopped} = open_escalation!(work_item)
+      assert paused?(conn, scope, work_item)
+      assert open_questions(work_item) == [@question]
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      refute has_element?(view, "#work-item-step-state", "Needs answers")
+      refute answer_form?(conn, scope, work_item)
+
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/work")
+      row = "#work-items-groups #work-item-#{work_item.public_id} .q-wl-nx"
+      assert texts(view, row) == ["Paused"]
+
+      # Run again starts a new run, which still has the question: it ends with no verdict,
+      # Explore waits for the answer, and the form is back.
+      {:ok, _running} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @explore)
+
+      work_item = end_run!(work_item, nil)
+      assert %WorkItem{stage_id: @explore, stage_state: :waiting_answers} = work_item
+      assert open_questions(work_item) == [@question]
+      assert answer_form?(conn, scope, work_item)
+
+      # On the workspace's harness, Explore waits for the answers.
+      kept =
+        scope
+        |> taken_in_fixture()
+        |> harness!(:workspace)
+        |> end_run!(&ask/2, @harness_invalid)
+
+      assert %WorkItem{stage_id: @explore, stage_state: :waiting_answers} = kept
+      {:ok, view, _html} = live(conn, page(scope, kept.number))
+      assert has_element?(view, "#work-item-step-state", "Needs answers")
+    end
+
+    test "a session that left open questions, then the harness stopped the run: paused",
+         %{conn: conn, scope: scope} do
+      work_item = build_run!(scope, :qory)
+      {run, registered} = session_claimed!(work_item)
+      ask(run, registered)
+      :end = report!(run, 1)
+      failed_exit!(run, registered)
+      work_item = reload(work_item)
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :run_stopped} = open_escalation!(work_item)
+      assert paused?(conn, scope, work_item)
+      assert open_questions(work_item) == [@question]
     end
 
     test "a run with no verdict pauses however it ended: a failed session, or a failed run after a verdict",

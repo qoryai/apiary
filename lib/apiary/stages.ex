@@ -10903,7 +10903,8 @@ defmodule Apiary.Stages do
   # proposal or it left open questions (`explore_result?/1`), and whether it pushed
   # `passed` or `changes-requested`, so that a run with neither stops its stage. In a loop,
   # a run whose take in has a proposal, or that pushed `passed`, leaves the loop
-  # (`explore_passed`).
+  # (`explore_passed`). Open questions and `escalate` of a run that stopped on a fault in
+  # Qory read as its stop (`paused_escalate/3`).
   defp explore_result(work_item, run, context) do
     {open, verdict} = explore_ended(work_item, run)
 
@@ -10911,6 +10912,7 @@ defmodule Apiary.Stages do
       cond do
         open != [] ->
           {:questions, question_texts(open), escalate_points(verdict, open)}
+          |> paused_escalate(run, work_item)
 
         match?({:verdict, :escalate, _points}, verdict) ->
           verdict |> open_points(open) |> paused_escalate(run, work_item)
@@ -11121,8 +11123,9 @@ defmodule Apiary.Stages do
   # pushed `escalate` and then stopped with a cause has the point of that cause after the
   # points of `escalate` (`stopped_escalate/3`). A run that pushed a verdict that does not
   # count has the point of a run with no verdict where its cause would be that it ended
-  # without a result (`pushed_points/2`). A run that pushed `escalate` and stopped on a
-  # fault in Qory stopped, with its cause alone (`paused_escalate/3`).
+  # without a result (`pushed_points/2`). A run that pushed `escalate`, or left open
+  # questions, and stopped on a fault in Qory stopped, with its cause alone
+  # (`paused_escalate/3`).
   defp reported_result(work_item, run) do
     open = open_questions(work_item, run)
     pushed = ended_verdict!(run)
@@ -11131,6 +11134,7 @@ defmodule Apiary.Stages do
     cond do
       open != [] ->
         {:questions, question_texts(open), escalate_points(verdict, open)}
+        |> paused_escalate(run, work_item)
 
       verdict ->
         verdict |> open_points(open) |> stopped_escalate(run, work_item)
@@ -11171,17 +11175,24 @@ defmodule Apiary.Stages do
 
   defp stopped_escalate(verdict, _run, _work_item), do: verdict
 
-  # The verdict `escalate` of a run that stopped on a fault in Qory
-  # (`Apiary.Stages.StopCause.paused?/1`) reads as the run's stop, so the stage stops as
-  # `run_stopped` and pauses: its points wait for the next run, which meets the same fault
-  # first. Any other result as it is.
-  defp paused_escalate({:verdict, :escalate, _points} = verdict, run, work_item) do
-    if StopCause.paused?(run),
-      do: {:stopped, stopped_points(run, work_item, %{})},
-      else: verdict
-  end
+  # The verdict `escalate`, or the open questions, of a run that stopped on a fault in
+  # Qory (`Apiary.Stages.StopCause.paused?/1`) read as the run's stop, so the stage stops
+  # as `run_stopped` and pauses: its points and its questions wait for the next run, which
+  # meets the same fault first. The questions stay open, so that run has them. Any other
+  # result as it is.
+  defp paused_escalate({:verdict, :escalate, _points} = verdict, run, work_item),
+    do: paused(verdict, run, work_item)
+
+  defp paused_escalate({:questions, _texts, _points} = questions, run, work_item),
+    do: paused(questions, run, work_item)
 
   defp paused_escalate(result, _run, _work_item), do: result
+
+  defp paused(result, run, work_item) do
+    if StopCause.paused?(run),
+      do: {:stopped, stopped_points(run, work_item, %{})},
+      else: result
+  end
 
   # The parts of why `run` stopped (`Apiary.Stages.StopCause.parts/3`); nil for a run that
   # did not stop, and for one whose cause is that it ended without a result.
