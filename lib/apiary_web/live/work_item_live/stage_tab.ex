@@ -589,8 +589,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   input_frames/4 is, for the current stage's tab where the stage started no run
   (`StageComponents.started_no_run?/1`), the frames of the newest versions of the stage's
   inputs: the person at the gate reads what earlier stages made. `[]` for any other tab.
-  Each is `%{type:, name:, version:, open:, source:, kind:}`, the first `open`, as
-  `frames/1` opens the first of the outputs; `kind` is `:output`.
+  Each is `%{type:, name:, version:, open:, source:, kind:, input:}`, the first `open`, as
+  `frames/1` opens the first of the outputs; `kind` is `:output` and `input` true.
 
   The version that a run made has `source`, `%{stage:, attempt:, run:}`: the name of the
   stage whose run made it, the run's attempt and its number in the workspace (nil for a run
@@ -628,7 +628,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
           version: input.version,
           open: place == 0,
           source: source(made, names),
-          kind: :output
+          kind: :output,
+          input: true
         }
       end)
     else
@@ -644,13 +645,16 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     end
   end
 
-  # The version of `input` among `artifacts`, nil where none has its number.
-  defp made(artifacts, input) do
+  # The version of `input` among `artifacts`, by its public id, of any name of its type, as
+  # numbers count per name; nil where none has it.
+  defp made(artifacts, %{type: type, version_id: id}) when is_binary(id) do
     artifacts
-    |> Enum.filter(&(&1.type == input.type and &1.name == "main"))
+    |> Enum.filter(&(&1.type == type))
     |> Enum.flat_map(& &1.versions)
-    |> Enum.find(&(&1.number == input.version))
+    |> Enum.find(&(&1.public_id == id))
   end
+
+  defp made(_artifacts, _input), do: nil
 
   # Where `version` came from: the stage, attempt and run number of the run that made it,
   # nil for a version with no run or a stage the process version no longer has.

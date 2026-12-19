@@ -4577,6 +4577,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - An agent can again save a work item's questions when an answered or decided question
   was saved before questions had to say what they are about.
   The agent may now add what it is about.
+- Where a stage with a verification ran no workflow, its tab lists each input that an
+  earlier stage wrote, such as the pull request, not "No artifacts yet.".
 <!-- /feature -->
 
 - The runs list's Work item column no longer shrinks to an empty cell beside a long
