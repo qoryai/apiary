@@ -538,10 +538,17 @@ defmodule ApiaryWeb.OutputComponents do
   defp failed_words(:target_removed, _failure, _row, _assigns),
     do: {:text, gettext("Not delivered: the destination was removed.")}
 
+  # The integration by its name alone: the target's system names no integration here.
   defp failed_words(:kind_not_applied, _failure, row, assigns) do
+    integration =
+      case assigns.names[row.id] do
+        name when is_binary(name) -> Apiary.ExternalText.line(name)
+        _none -> gettext("the integration")
+      end
+
     {:text,
      gettext("Not delivered: %{integration} does not accept this kind of change.",
-       integration: integration_words(row, assigns)
+       integration: integration
      )}
   end
 
