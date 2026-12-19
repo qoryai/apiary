@@ -1027,7 +1027,7 @@ version in force is exported; another version's path sends on to it.
   items of the runs ("#3 Say hello") and sets `item:`.
 - **The rail** (`<.target_rail>`, from 1280 px) holds the targets with their counts under
   every filter but the target, in the list's unit: runs on the runs list ("Most runs"),
-  destinations on Network access ("Most destinations"), as its views and its Filter
+  hosts on Network access ("Most hosts"), as its views and its Filter
   menu's Target section count them. A search on the server, every target, the pinned ones
   first under Pinned (`counts.pins`), then the busiest twenty and "n more", the rail's
   headings under an `<h2>` for a screen reader so the outline never skips a level.

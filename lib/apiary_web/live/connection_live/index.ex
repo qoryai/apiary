@@ -163,15 +163,15 @@ defmodule ApiaryWeb.ConnectionLive.Index do
         id="connections-views-note"
         class="q-views-note"
       >
-        {gettext("A destination with both allowed and denied attempts counts in each.")}
+        {gettext("A host with both allowed and denied attempts counts in each.")}
       </p>
 
       <div id="connections-filters" class="q-bar">
         <.list_search
           id="connections-query"
           class="q-find-query"
-          label={gettext("Filter destinations")}
-          placeholder={gettext("Filter destinations, e.g. host:registry.example")}
+          label={gettext("Filter hosts")}
+          placeholder={gettext("Filter hosts, e.g. host:registry.example")}
           value={@filters.q}
           change="query"
           live={false}
@@ -298,7 +298,7 @@ defmodule ApiaryWeb.ConnectionLive.Index do
         <.target_rail
           id="connections-rail"
           label={gettext("Targets")}
-          heading={gettext("Most destinations")}
+          heading={gettext("Most hosts")}
           rail={@rail}
           chosen={Narrowing.chosen(@narrowing, @filters.target)}
           chosen_count={@loaded == @filters && @listing && @listing.summary.destinations}
@@ -319,8 +319,8 @@ defmodule ApiaryWeb.ConnectionLive.Index do
                 rich_gettext("%{destinations} across %{runs}",
                   destinations:
                     rich_ngettext(
-                      "%{number} destination matches",
-                      "%{number} destinations match",
+                      "%{number} host matches",
+                      "%{number} hosts match",
                       @listing.summary.destinations,
                       number: {:b, Format.number(@listing.summary.destinations)}
                     ),

@@ -209,7 +209,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
 
       assert has_element?(view, "#connections-tools-form input[name=tools][checked]")
       assert text(view, "#connections-token-tools") =~ "tools: yes"
-      assert text(view, "#connections-summary") =~ "1 destination matches"
+      assert text(view, "#connections-summary") =~ "1 host matches"
       refute has_element?(view, "##{dst("registry.example")}")
       # The host of a tool invocation is kept whole.
       assert text(view, "##{dst("files.tools.internal")}") =~ "2 / 1"
@@ -415,7 +415,7 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
 
       assert has_element?(view, "##{dst("registry.example")}")
       refute has_element?(view, "##{dst("files.cdn.example")}")
-      assert text(view, "#connections-summary") =~ "1 destination matches across 1 run"
+      assert text(view, "#connections-summary") =~ "1 host matches across 1 run"
       assert text(view, "#connections-view-all") == "All 1"
       assert text(view, "#connections-view-denied") == "Denied 1"
       assert has_element?(view, "#connections-view-all[aria-current=page]")
@@ -748,13 +748,14 @@ defmodule ApiaryWeb.ConnectionLive.IndexTest do
       shop = "#connections-rail-t-#{RunComponents.dom_token({"github.example", "acme/shop"})}"
 
       assert has_element?(view, "#connections-rail h3", "Pinned")
-      assert has_element?(view, "#connections-rail h3", "Most destinations")
+      assert has_element?(view, "#connections-rail h3", "Most hosts")
       refute has_element?(view, "#connections-rail h3", "Most runs")
       # github.example/acme/shop's one run reached two destinations.
       assert text(view, shop) =~ ~r{acme/shop 2$}
       assert text(view, pinned) =~ "1"
       # The views overlap, and the page says how they count.
-      assert text(view, "#connections-views-note") =~ "counts in each"
+      assert text(view, "#connections-views-note") ==
+               "A host with both allowed and denied attempts counts in each."
     end
 
     test "a menu narrows on the server", %{conn: conn, scope: scope} do
