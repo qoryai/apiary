@@ -1471,27 +1471,37 @@ defmodule Apiary.Runs do
   The targets whose runs reached a destination under the same filters, the ones with
   the most runs first, 25 at most: `%{target_id:, system:, path:, runs:,
   connection_id:, on_path:, paths_empty:}`, runs that name no target as one entry with
-  nil for the three. `runs` counts the target's runs on the destination's path, or, for a
-  target whose connections to it all have an empty path (`paths_empty`), its runs to the
-  host; the most first. `connection_id` is the row a rule made from the destination is
-  made from (`fetch_connection/2`): the target's most recent connection on the
-  destination's path, and on its port, else its most recent one; `on_path` is whether the
-  target reached that path. The destination is `{host, port, path}`, or `{:host, host, port, path}` for a host
-  as `page_destinations/3` lists it, any port and path, with its last attempt's port and
-  path.
+  nil for the three.
+
+  The destination is `{host, port, path}`: `runs` counts the target's runs on the path,
+  or, for a target whose connections to it all have an empty path (`paths_empty`), its
+  runs to the host; the most first. `connection_id` is the row a rule made from the
+  destination is made from (`fetch_connection/2`): the target's most recent connection
+  on the path, and on its port, else its most recent one; `on_path` is whether the target
+  reached that path.
+
+  It is `{:host, host}` for a host as `page_destinations/3` lists it, any port and path,
+  and `{:pattern, host, pattern}` for the paths of the host whose pattern is `pattern`
+  (`Apiary.Runs.PathPattern`): `runs` counts the target's runs there, `connection_id` is
+  its most recent connection there, and `on_path` is true.
   """
   def destination_targets(scope, filters, destination, opts \\ [])
 
-  def destination_targets(%Scope{} = scope, %Filters{} = filters, {:host, host, port, path}, opts)
-      when is_binary(host) and is_integer(port) and is_binary(path),
-      do:
-        targets_reached(
-          scope,
-          filters,
-          dynamic([c], c.host == ^host),
-          {port, path},
-          opts
-        )
+  def destination_targets(%Scope{} = scope, %Filters{} = filters, {:host, host}, opts)
+      when is_binary(host),
+      do: targets_on(scope, filters, dynamic([c], c.host == ^host), opts)
+
+  def destination_targets(%Scope{} = scope, %Filters{} = filters, {:pattern, host, pattern}, opts)
+      when is_binary(host) and is_binary(pattern) do
+    regex = PathPattern.sql_regex(pattern)
+
+    targets_on(
+      scope,
+      filters,
+      dynamic([c], c.host == ^host and fragment("? ~ ?", c.path, ^regex)),
+      opts
+    )
+  end
 
   def destination_targets(%Scope{} = scope, %Filters{} = filters, {host, port, path}, opts)
       when is_binary(host) and is_integer(port) and is_binary(path),
@@ -1551,20 +1561,14 @@ defmodule Apiary.Runs do
     )
   end
 
-  @doc """
-  The targets whose runs reached a path of `host` whose pattern is `pattern`
-  (`Apiary.Runs.PathPattern`), under the same filters, as `destination_targets/4` lists
-  them: `runs` counts the target's runs on those paths, `connection_id` is its most recent
-  connection on one of them, and `on_path` is true of each.
-  """
-  def pattern_targets(%Scope{} = scope, %Filters{} = filters, host, pattern, opts \\ [])
-      when is_binary(host) and is_binary(pattern) do
+  # Every connection the condition holds of counts: each target's runs, and its most
+  # recent connection among them.
+  defp targets_on(scope, filters, condition, opts) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
-    regex = PathPattern.sql_regex(pattern)
 
     Repo.all(
       from [c, r] in connections_in(scope, filters, now),
-        where: c.host == ^host and fragment("? ~ ?", c.path, ^regex),
+        where: ^condition,
         group_by: [r.target_id, r.target_system, r.target_path],
         order_by: [
           desc: count(c.run_id, :distinct),
@@ -1578,7 +1582,7 @@ defmodule Apiary.Runs do
           path: r.target_path,
           runs: count(c.run_id, :distinct),
           on_path: true,
-          paths_empty: false,
+          paths_empty: fragment("bool_and(? = '')", c.path),
           connection_id:
             type(
               fragment("(array_agg(? ORDER BY ? DESC, ? DESC))[1]", c.id, c.last_seen_at, c.id),

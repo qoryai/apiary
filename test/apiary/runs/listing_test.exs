@@ -1455,15 +1455,27 @@ defmodule Apiary.Runs.ListingTest do
 
       assert Runs.destination_paths(other, cx(%{}), "forge.example", now: @now) == []
 
-      # The targets that reached the host, on any port and path, the most runs on the
-      # given path first, each counting those runs.
-      comments = "/repos/acme/shop/issues/is_7/comments"
+      # The targets that reached the host, on any port and path, the most runs first.
+      assert [%{system: "github.example", runs: 1}, %{system: "gitlab.example", runs: 1}] =
+               Runs.destination_targets(scope, cx(%{}), {:host, "forge.example"}, now: @now)
 
-      assert [
-               %{system: "gitlab.example", runs: 1, on_path: true},
-               %{system: "github.example", runs: 0, on_path: false, paths_empty: false}
-             ] =
-               Runs.destination_targets(scope, cx(%{}), {:host, "forge.example", 443, comments},
+      # Those that reached a path of a pattern, each counting its runs there.
+      assert [%{system: "gitlab.example", runs: 1, on_path: true, connection_id: id}] =
+               Runs.destination_targets(
+                 scope,
+                 cx(%{}),
+                 {:pattern, "forge.example", "/repos/acme/shop/issues/{issue}/comments"},
+                 now: @now
+               )
+
+      assert {:ok, %{path: "/repos/acme/shop/issues/is_7/comments"}} =
+               Runs.fetch_connection(scope, id)
+
+      assert [%{system: "github.example", runs: 1}] =
+               Runs.destination_targets(
+                 scope,
+                 cx(%{}),
+                 {:pattern, "forge.example", "/repos/acme/shop/pulls/{pull}"},
                  now: @now
                )
     end
@@ -1489,9 +1501,7 @@ defmodule Apiary.Runs.ListingTest do
       started(scope, shop(), 200, egress: [%{stack | "host" => "fetch.example"}])
 
       assert [] =
-               Runs.destination_targets(scope, cx(%{}), {:host, "fetch.example", 443, ""},
-                 now: @now
-               )
+               Runs.destination_targets(scope, cx(%{}), {:host, "fetch.example"}, now: @now)
 
       refute "fetch.example" in Enum.map(
                Runs.page_destinations(scope, cx(%{}), @now).rows,
