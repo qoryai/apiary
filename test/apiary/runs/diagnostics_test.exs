@@ -18,7 +18,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
   import Apiary.OrganisationsFixtures
   import Apiary.RunEventsFixtures
 
-  alias Apiary.{Connections, DiagnosticsSchema, Dispatches, Repo}
+  alias Apiary.{Connections, DeliveryFixtures, DiagnosticsSchema, Dispatches, Repo}
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
   alias Apiary.Harnesses.RunHarness
@@ -75,7 +75,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
           ])
         )
 
-      assert length(valid) == 9 and length(invalid) == 32
+      assert length(valid) == 10 and length(invalid) == 34
 
       for file <- valid do
         assert DiagnosticsSchema.validate(schema, file |> File.read!() |> Jason.decode!()) ==
@@ -155,7 +155,8 @@ defmodule Apiary.Runs.DiagnosticsTest do
                  "collection" => "R_1001",
                  "address" => %{"system" => "forge.example.com", "path" => "acme/example"},
                  "scope" =>
-                   "#{scope.organisation.slug}/#{scope.workspace.slug}/#{target.public_id}"
+                   "#{scope.organisation.slug}/#{scope.workspace.slug}/#{target.public_id}",
+                 "change_kinds" => []
                }
              }
 
@@ -205,11 +206,13 @@ defmodule Apiary.Runs.DiagnosticsTest do
 
       target_scope = "#{scope.organisation.slug}/#{scope.workspace.slug}/#{target.public_id}"
       assert target_scope =~ ~r{/tg_}
-      assert target_of.(nil, nil) == %{"collection" => "Q_support", "scope" => target_scope}
+      bare = %{"collection" => "Q_support", "scope" => target_scope, "change_kinds" => []}
+      assert target_of.(nil, nil) == bare
 
       assert target_of.("forge.example.com", String.duplicate("p", 200)) == %{
                "collection" => "Q_support",
                "scope" => target_scope,
+               "change_kinds" => [],
                "address" => %{
                  "system" => "forge.example.com",
                  "path" => String.duplicate("p", 200)
@@ -222,8 +225,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
             {"forge.example.com", String.duplicate("p", 201)},
             {"forge.example.com", "acme\tshop"}
           ] do
-        assert target_of.(system, path) == %{"collection" => "Q_support", "scope" => target_scope},
-               inspect(path)
+        assert target_of.(system, path) == bare, inspect(path)
       end
 
       without =
@@ -235,6 +237,28 @@ defmodule Apiary.Runs.DiagnosticsTest do
                valid!(schema, Diagnostics.document(without, :instance))["run"],
                "target"
              )
+    end
+
+    test "has the kinds of change the target's adapter lists, an empty list for none, and no outputs",
+         %{schema: schema, run: run} do
+      target =
+        target_fixture(%{organisation_id: run.organisation_id, workspace_id: run.workspace_id})
+
+      run = run |> Ecto.Changeset.change(target_id: target.id) |> Repo.update!()
+
+      kinds_of = fn kinds ->
+        {1, _rows} =
+          Repo.update_all(from(n in Node, where: n.id == ^target.adapter_id),
+            set: [change_kinds: kinds]
+          )
+
+        document = valid!(schema, Diagnostics.document(run, :instance))
+        assert document["outputs"] == []
+        document["run"]["target"]["change_kinds"]
+      end
+
+      assert kinds_of.(nil) == []
+      assert kinds_of.(["pull-request", "reply"]) == ["pull-request", "reply"]
     end
 
     test "leaves out the machine logs for a person who is no instance admin",
@@ -978,6 +1002,86 @@ defmodule Apiary.Runs.DiagnosticsTest do
   describe "a queued run" do
     @describetag needs: :factory
 
+    test "has its row's target's change kinds, and its outputs: oldest first, withdrawn left out, each with its delivery",
+         %{schema: schema} do
+      Apiary.EditionKit.hide_instance_organisation()
+      %{scope: scope} = sign_up_fixture()
+      work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope)
+      {:ok, queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+      run = Repo.one!(from r in Run, where: r.dispatch_run_id == ^queued.id)
+
+      target =
+        target_fixture(%{organisation_id: run.organisation_id, workspace_id: run.workspace_id})
+
+      {1, _rows} =
+        Repo.update_all(from(n in Node, where: n.id == ^target.adapter_id),
+          set: [change_kinds: ["pull-request"]]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(d in Dispatches.DispatchRun, where: d.id == ^queued.id),
+          set: [target_id: target.id]
+        )
+
+      pull_request = DeliveryFixtures.artifact_fixture(work_item, "pull-request", "main")
+      reply = DeliveryFixtures.artifact_fixture(work_item, "reply", "main")
+
+      version = fn artifact, number, minute, attrs ->
+        DeliveryFixtures.version_fixture(
+          artifact,
+          number,
+          [
+            writer: :run,
+            run_id: queued.id,
+            inserted_at: DateTime.add(~U[2026-11-20 09:00:00.000000Z], minute, :minute)
+          ] ++ attrs
+        )
+      end
+
+      # Stored out of order: the document lists them by when they were stored.
+      failed =
+        version.(pull_request, 3, 4,
+          delivery: :failed,
+          delivery_failure: :refused,
+          delivery_detail: "The branch is protected."
+        )
+
+      unsent = version.(reply, 1, 0, [])
+      sent = version.(pull_request, 1, 1, delivery: :sent)
+      delivered = version.(pull_request, 2, 2, delivery: :delivered, delivery_reply: %{})
+      _withdrawn = version.(reply, 2, 3, withdrawn: true)
+      removed = version.(reply, 3, 5, delivery: :failed, delivery_failure: :target_removed)
+      # A version the run did not store: a person's, on the same artifact.
+      _by_person = DeliveryFixtures.version_fixture(reply, 4)
+
+      document = valid!(schema, Diagnostics.document(run, :instance))
+
+      assert document["run"]["target"]["change_kinds"] == ["pull-request"]
+
+      assert document["outputs"] == [
+               %{"id" => unsent.public_id, "type" => "reply"},
+               %{"id" => sent.public_id, "type" => "pull-request", "delivery" => "sent"},
+               %{
+                 "id" => delivered.public_id,
+                 "type" => "pull-request",
+                 "delivery" => "delivered"
+               },
+               %{
+                 "id" => failed.public_id,
+                 "type" => "pull-request",
+                 "delivery" => "failed",
+                 "reason" => "refused",
+                 "detail" => "The branch is protected."
+               },
+               %{
+                 "id" => removed.public_id,
+                 "type" => "reply",
+                 "delivery" => "failed",
+                 "reason" => "target_removed"
+               }
+             ]
+    end
+
     test "is valid, pending, with its queue row waiting and no dispatch", %{schema: schema} do
       Apiary.EditionKit.hide_instance_organisation()
       %{scope: scope} = sign_up_fixture()
@@ -1131,7 +1235,9 @@ defmodule Apiary.Runs.DiagnosticsTest do
       # The waiting run has no target of its own yet: run.target is its row's.
       assert document_of.()["run"]["target"] == %{
                "collection" => target.collection_external_ref,
-               "scope" => "#{scope.organisation.slug}/#{scope.workspace.slug}/#{target.public_id}"
+               "scope" =>
+                 "#{scope.organisation.slug}/#{scope.workspace.slug}/#{target.public_id}",
+               "change_kinds" => []
              }
 
       set! = fn name ->

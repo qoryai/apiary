@@ -174,6 +174,13 @@
                   "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/address_path"
                 }
               }
+            },
+            "change_kinds": {
+              "description": "The kinds of change that the target's adapter lists, such as pull-request; an empty list when the adapter lists none. Absent when the target has no adapter.",
+              "type": "array",
+              "items": {
+                "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/change_kind"
+              }
             }
           }
         },
@@ -373,6 +380,13 @@
       "description": "The number of secrets that Qory Apiary found beyond the 1000 in leaked_secrets; 0 when leaked_secrets lists every secret that Qory Apiary found. It does not count the entries with place machine_log that are left out for a reader without machine_logs.",
       "type": "integer",
       "minimum": 0
+    },
+    "outputs": {
+      "description": "The versions that the run stored, oldest first, with withdrawn versions left out; an empty list when the run stored none. Absent in a document written before this member existed.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/output"
+      }
     }
   },
   "dependentRequired": {
@@ -904,6 +918,57 @@
           }
         }
       ]
+    },
+    "output": {
+      "description": "One version that the run stored, and how far its delivery went. reason is present when delivery is failed.",
+      "type": "object",
+      "required": [
+        "id",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "description": "The version's id, av_ and 16 lower-case Crockford base32 characters, the change_request_id of its entries in the change feed when it is sent.",
+          "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/change_request_id"
+        },
+        "type": {
+          "description": "The version's artifact type, such as pull-request or reply.",
+          "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/change_kind"
+        },
+        "delivery": {
+          "description": "How far the delivery went. sent: Qory Apiary put the version in the change feed of the target's adapter, which has not replied. delivered: the adapter replied, changes-submitted.schema.json. failed: the adapter reported that it stopped trying, changes-failed.schema.json, or Qory Apiary could not send the version. Absent when Qory Apiary has not tried to send the version, as for a kind that the target's adapter does not list.",
+          "type": "string",
+          "enum": [
+            "delivered",
+            "sent",
+            "failed"
+          ]
+        },
+        "reason": {
+          "description": "Why the delivery failed, such as refused or target_removed: the reason of the adapter's failure report, or Qory Apiary's reason when it could not send the version.",
+          "$ref": "#/$defs/code"
+        },
+        "detail": {
+          "description": "What failed, as Qory Apiary stored it, such as the detail of the adapter's failure report; absent when there is none.",
+          "type": "string",
+          "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/text"
+        }
+      },
+      "if": {
+        "required": [
+          "delivery"
+        ],
+        "properties": {
+          "delivery": {
+            "const": "failed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ]
+      }
     }
   }
 }
