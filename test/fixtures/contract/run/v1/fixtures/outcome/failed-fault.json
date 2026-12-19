@@ -1,0 +1,8 @@
+{
+  "state": "failed",
+  "exit_code": 1,
+  "fault": {
+    "module": "core",
+    "from": "qory"
+  }
+}

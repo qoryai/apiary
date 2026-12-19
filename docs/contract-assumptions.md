@@ -2057,7 +2057,8 @@ folded, and it sets the run's state and reason whenever it arrives, before the e
 after it: `succeeded` is Completed, `failed` Failed, `cancelled` Cancelled, and the run is
 not lost (`Apiary.Runs.Fold.outcome/1`). The exit's state and reason are kept beside it
 as `exit_state` and `exit_reason`, with its exit code and signal, and, for an exit with
-the reason `outputs_invalid`, its `outputs` as `exit_outputs`. A rebuild gives the same
+the reason `outputs_invalid`, its `outputs` as `exit_outputs`, and its `fault`'s `from`,
+`qory` or `workspace`, as `exit_fault_from`. A rebuild gives the same
 run, since the fold applies the outcome after every pass and a rebuild's reset starts from
 it. Where the outcome's state differs from the exit's, the run page says both: "Succeeded,
 as its starter said; the runtime exited 1". A run refused at its start (`refused_at`)
@@ -2361,8 +2362,9 @@ keeps, seals to the gateway and records only the members it reads: no other memb
 answer is stored, logged or passed on to the run.
 
 A run's `dev.qory.run.exited` follows the same rule. Qory Apiary reads its `state`,
-`exit_code`, `signal`, `reason`, `duration_ms` and `outputs`, and ignores any other
-member. An exit whose `must_understand` lists any other member is stored, as every event
+`exit_code`, `signal`, `reason`, `duration_ms`, `outputs` and `fault`, and ignores any
+other member. A `fault` whose `from` is neither `qory` nor `workspace`, or whose `module`
+is not 1 to 64 code points, reads as no fault. An exit whose `must_understand` lists any other member is stored, as every event
 is, and read for none of them: the run ends `failed` with the reason `batch_refused`, at
 the exit's time, so it does not wait for its backstop.
 

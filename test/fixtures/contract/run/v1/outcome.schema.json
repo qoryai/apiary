@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/run/v1/outcome.schema.json",
   "title": "Run end",
-  "description": "A run's end: how the run ended. It is not Forager's run-outcome.schema.json, the body with which a run's starter says how the run ended. It has state, and optionally reason, exit_code and outputs, the members of Forager's dev.qory.run.exited, https://qory.dev/contracts/forager/v1/events/run.exited.schema.json. This schema checks the values of reason, exit_code and outputs as that event does, and outputs is valid only with the reason outputs_invalid. Qory Apiary reads these members from the run's dev.qory.run.exited event. A paused run has ended too, and Qory Apiary may continue its work in a new run. This schema refuses the state paused of its dev.qory.run.exited. qory sets reason to say why a run failed, and $defs end_codes lists the codes that it sets, each with its cause in plain words. The list contains no advice and no action text: what each reader does for a code is Qory Apiary's text. The list is closed in this contract and open on the wire: a reason that is not in the list passes this schema, as a newer qory may send a code that an older reader does not know. A reason in the list is valid only with state failed, so an outcome with state succeeded or cancelled and one of those codes is refused. A reader of the data of Forager's dev.qory.run.exited ignores a member that Forager's schema does not define, unless the data's must_understand lists it. This schema accepts a member that it does not define, and Qory Apiary reads state, reason, exit_code and outputs from the event. This schema defines must_understand for the outcome as a document of this contract. A batch's `dev.qory.run.exited` can have an outcome whose `must_understand` lists a pointer that this schema does not define. Qory Apiary answers that batch with `400 invalid_request`, as Forager defines for a body its contract refuses. This contract defines no body for that refusal.",
+  "description": "A run's end: how the run ended. It is not Forager's run-outcome.schema.json, the body with which a run's starter says how the run ended. It has state, and optionally reason, exit_code, outputs and fault, the members of Forager's dev.qory.run.exited, https://qory.dev/contracts/forager/v1/events/run.exited.schema.json. This schema checks the values of reason, exit_code and outputs as that event does, and outputs is valid only with the reason outputs_invalid. Qory Apiary reads these members from the run's dev.qory.run.exited event. A paused run has ended too, and Qory Apiary may continue its work in a new run. This schema refuses the state paused of its dev.qory.run.exited. qory sets reason to say why a run failed, and $defs end_codes lists the codes that it sets, each with its cause in plain words. The list contains no advice and no action text: what each reader does for a code is Qory Apiary's text. The list is closed in this contract and open on the wire: a reason that is not in the list passes this schema, as a newer qory may send a code that an older reader does not know. A reason in the list is valid only with state failed, so an outcome with state succeeded or cancelled and one of those codes is refused. A reader of the data of Forager's dev.qory.run.exited ignores a member that Forager's schema does not define, unless the data's must_understand lists it. This schema accepts a member that it does not define, and Qory Apiary reads state, reason, exit_code, outputs and fault from the event. This schema defines must_understand for the outcome as a document of this contract. A batch's `dev.qory.run.exited` can have an outcome whose `must_understand` lists a pointer that this schema does not define. Qory Apiary answers that batch with `400 invalid_request`, as Forager defines for a body its contract refuses. This contract defines no body for that refusal.",
   "type": "object",
   "required": [
     "state"
@@ -65,6 +65,24 @@
       "description": "The outputs that failed qory's output check, the outputs of the run's dev.qory.run.exited: the name of each output that does not meet its type, each once, 1 to 32. Valid only with the reason outputs_invalid.",
       "$ref": "https://qory.dev/contracts/forager/v1/events/run.exited.schema.json#/properties/outputs"
     },
+    "fault": {
+      "description": "The harness module that wrote the fault on which qory closed the run, the fault of the run's dev.qory.run.exited. Qory Apiary uses from to tell a defect in Qory from a defect in the workspace, and writes module only to its logs and diagnostics.",
+      "type": "object",
+      "required": ["module", "from"],
+      "properties": {
+        "module": {
+          "description": "The name of the harness module whose code wrote the fault: the module of the harness's fault.json, such as core. 1 to 64 characters.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "from": {
+          "description": "Where the module comes from. qory: the Qory harness, from its git source or from the base stack that the target's qory.yaml extends. The core module is from qory, and so is a module that qory cannot place. workspace: a module that the checkout or the workspace adds, such as the path module ./harness, or a module from a git source that the workspace sets.",
+          "type": "string",
+          "enum": ["qory", "workspace"]
+        }
+      }
+    },
     "must_understand": {
       "description": "The members of the document that the reader must understand, each as a JSON Pointer (RFC 6901) counted from the document, such as /state. List each once, at most 32. A pointer has no line feed, and writes ~ only as ~0 or ~1. Each pointer is to a member that this schema defines. Forager's dev.qory.run.exited has a must_understand for its data, separate from the outcome's. A batch's `dev.qory.run.exited` can have an outcome whose `must_understand` lists a pointer that this schema does not define. Qory Apiary answers that batch with `400 invalid_request`, as Forager defines for a body its contract refuses. This contract defines no body for that refusal.",
       "type": "array",
@@ -74,7 +92,7 @@
         "type": "string",
         "maxLength": 256,
         "not": {"pattern": "\\n"},
-        "pattern": "^(?:/exit_code|/outputs|/reason|/state)$"
+        "pattern": "^(?:/exit_code|/fault|/fault/from|/fault/module|/outputs|/reason|/state)$"
       }
     }
   },

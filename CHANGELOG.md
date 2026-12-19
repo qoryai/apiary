@@ -3130,6 +3130,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   ended with an error or stopped reporting, and an escalate or open questions followed by a
   fault in Qory pause the stage too. Qory's harness is also the Qory harness chosen on the
   set-up step Harness, at any version.
+- When a run's end names the harness module that stopped it (`fault` on
+  `dev.qory.run.exited`), that module decides the card: a module of Qory's pauses the
+  stage, even in a target's harness file, and the workspace's module asks for its fix,
+  even on the Qory harness. A run whose end names none keeps the card its harness gives.
 - The dialog before an act that starts a run names the stage the run is in first: “Starts
   Build on the Qory Pool.” For Approve and Confirm that is the stage they enter, or a later
   one where that stage passes on; for Accept as it is, the same stage, or the next one
@@ -5253,6 +5257,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workflow whose entry in the stack the run's walk read sets one. It changes no row: a
   walk made before this change has none, and its sessions run on `thinking`. Rolling back
   drops the column.
+- `runs` (20261230100000): a nullable column `exit_fault_from`, which rewrites no row:
+  `qory` or `workspace`, the side of the module that stopped the run, from the run's end.
+  Rolled back, it goes.
 - `runs` (20261224094000): a nullable column `exit_outputs`, which rewrites no row: the
   outputs that failed qory's check, from the run's end. Rolled back, it goes.
 - `work_item_links` (20261224090500): the group of each grouped work item. A new table;

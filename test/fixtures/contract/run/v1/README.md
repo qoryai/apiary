@@ -292,12 +292,12 @@ each other object inside them.
   whose `must_understand` lists a pointer that the outcome schema does not define.
   Qory Apiary answers that batch with `400 invalid_request`, as Forager defines for a body
   its contract refuses. This contract defines no body for that refusal.
-- The outcome has the members `state`, `reason`, `exit_code` and `outputs` of Forager's
-  `dev.qory.run.exited`. `outputs` is valid only with the reason `outputs_invalid`. A
-  reader of the data of that event ignores a member that Forager's schema does not
-  define, unless the data's `must_understand` lists it. The outcome schema accepts a member
-  that it does not define. Qory Apiary reads `state`, `reason`, `exit_code` and `outputs`
-  from the event.
+- The outcome has the members `state`, `reason`, `exit_code`, `outputs` and `fault` of
+  Forager's `dev.qory.run.exited`. `outputs` is valid only with the reason
+  `outputs_invalid`. A reader of the data of that event ignores a member that Forager's
+  schema does not define, unless the data's `must_understand` lists it. The outcome schema
+  accepts a member that it does not define. Qory Apiary reads `state`, `reason`,
+  `exit_code`, `outputs` and `fault` from the event.
 - A reader refuses a bad value of a member that it defines.
 - `minProperties` counts members, defined or not. A harness selection with only an
   undefined member reads as empty. `exclude: {"zz": 1}` leaves nothing out. `only: {"zz": 1}`

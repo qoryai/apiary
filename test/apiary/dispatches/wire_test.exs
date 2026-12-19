@@ -308,7 +308,10 @@ defmodule Apiary.Dispatches.WireTest do
   # - documents.schema.json: run_settings.forges, the forges the instance admin added.
   # At 36ff3431 (#152), for the explore contract only:
   # - inputs.schema.json: highlight, Qory Apiary's highlight colour, optional.
-  @integrations_ref "36ff3431d277fad1823cfc6aef765d8e9865f1ff"
+  # At 62c93b0c (#153), for the run contract only:
+  # - outcome.schema.json: fault, the module that wrote the run's fault and its side,
+  #   qory or workspace.
+  @integrations_ref "62c93b0cf4db2c5531bde88ea5fdece8aba2bb6c"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
@@ -348,12 +351,12 @@ defmodule Apiary.Dispatches.WireTest do
       "next-session-request" => 16,
       "next-session-answer" => 11,
       "next-session-refusal" => 9,
-      "outcome" => 30,
+      "outcome" => 31,
       "findings" => 5,
       "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 345,
+      "invalid" => 346,
       "closed" => 55,
       "check" => 16
     }

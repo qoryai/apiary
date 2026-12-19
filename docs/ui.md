@@ -3192,7 +3192,9 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
     problem in the harness.", with no fix, as the card already shows Run Build again; for
     a harness shared with every workspace, the one built into Qory Apiary, the Qory
     harness of the workspace's type, or the Qory harness the workspace chose on the
-    set-up step Harness, then "Nothing in acme/shop needs to change.".
+    set-up step Harness, then "Nothing in acme/shop needs to change.". Where the run's
+    end names the module that stopped it (`fault`), its `from` decides in place of the
+    harness: `qory` reads as shared, `workspace` as the workspace's.
     Explore's tab says "The harness stopped this run." in its place.
 
   Below the cause, each reader reads the action their role allows, worked out when the

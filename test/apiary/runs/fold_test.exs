@@ -2033,6 +2033,40 @@ defmodule Apiary.Runs.FoldTest do
       assert run.exit_outputs == nil
     end
 
+    test "fault: the side of the module that wrote it is kept, or nothing" do
+      exit = fn fault ->
+        data = %{"state" => "failed", "reason" => "harness_invalid", "exit_code" => 1}
+        data = if fault == :none, do: data, else: Map.put(data, "fault", fault)
+        %{run: run} = Fold.fold(@run, [started(2), exited(9, data)])
+        {run.exit_reason, run.exit_fault_from}
+      end
+
+      assert exit.(%{"module" => "core", "from" => "qory"}) == {"harness_invalid", "qory"}
+
+      assert exit.(%{"module" => "acme-checks", "from" => "workspace"}) ==
+               {"harness_invalid", "workspace"}
+
+      assert exit.(%{"module" => String.duplicate("m", 64), "from" => "qory"}) ==
+               {"harness_invalid", "qory"}
+
+      for fault <- [
+            :none,
+            nil,
+            "core",
+            %{"module" => "core"},
+            %{"from" => "qory"},
+            %{"module" => "core", "from" => "target"},
+            %{"module" => "core", "from" => "Qory"},
+            %{"module" => "", "from" => "qory"},
+            %{"module" => String.duplicate("m", 65), "from" => "qory"},
+            # 64 characters of 128 code points.
+            %{"module" => String.duplicate("e\u0301", 64), "from" => "qory"},
+            %{"module" => 1, "from" => "workspace"}
+          ] do
+        assert exit.(fault) == {"harness_invalid", nil}, inspect(fault)
+      end
+    end
+
     test "model_key_limit: a run its keys' limit ended is paused" do
       data = %{"state" => "paused", "reason" => "model_key_limit", "exit_code" => 0}
 
@@ -2290,6 +2324,24 @@ defmodule Apiary.Runs.FoldTest do
       end
     end
 
+    test "an exit whose must_understand lists its fault is read whole" do
+      for list <- [["/fault"], ["/fault/from"], ["/reason", "/fault/module", "/fault/from"]] do
+        data = %{
+          "state" => "failed",
+          "reason" => "harness_invalid",
+          "exit_code" => 1,
+          "fault" => %{"module" => "core", "from" => "qory"},
+          "must_understand" => list
+        }
+
+        %{run: run} = Fold.fold(%{@run | state: "running"}, [exited(18, data)])
+
+        assert {run.state, run.exit_reason, run.exit_fault_from} ==
+                 {"failed", "harness_invalid", "qory"},
+               inspect(list)
+      end
+    end
+
     test "an exit whose must_understand lists another member ends the run failed, batch_refused" do
       for list <- [
             ["/zz"],
@@ -2297,6 +2349,7 @@ defmodule Apiary.Runs.FoldTest do
             ["/must_understand"],
             ["/state", "/state"],
             ["/state/0"],
+            ["/fault/reason"],
             "/state",
             nil
           ] do
@@ -2305,6 +2358,7 @@ defmodule Apiary.Runs.FoldTest do
           "signal" => "SIGTERM",
           "reason" => "outputs_invalid",
           "outputs" => ["release-notes"],
+          "fault" => %{"module" => "core", "from" => "qory"},
           "must_understand" => list
         }
 
@@ -2325,7 +2379,7 @@ defmodule Apiary.Runs.FoldTest do
                  {"batch_refused", "batch_refused", nil, nil, nil},
                inspect(list)
 
-        assert run.exit_outputs == nil, inspect(list)
+        assert {run.exit_outputs, run.exit_fault_from} == {nil, nil}, inspect(list)
       end
     end
   end

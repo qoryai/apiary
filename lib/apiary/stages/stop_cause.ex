@@ -218,7 +218,9 @@ defmodule Apiary.Stages.StopCause do
   #     closes a run with for a cause it knows (`end_code_words/3`). `place` says the side
   #     where the code does not: for a cause on the pool's machine, `machine_setup_invalid`,
   #     `forge_unreachable` or `repository_check_failed`, the pool as above; for
-  #     `harness_invalid`, `:instance` for a harness shared with every workspace, the one
+  #     `harness_invalid`, the side of the module that wrote the run's fault where the exit
+  #     names it (`exit_fault_from`), `:instance` for `qory` and `:workspace` for
+  #     `workspace`; else `:instance` for a harness shared with every workspace, the one
   #     built into Qory Apiary (`Apiary.Harnesses.Builtin`), the Qory harness of the
   #     workspace's type, or a stack that extends the Qory harness and adds nothing to it,
   #     and `:workspace` for the workspace's; nil for the others.
@@ -321,7 +323,8 @@ defmodule Apiary.Stages.StopCause do
 
   defp paused_stage?(escalation, registered, run, facts),
     do:
-      harness_place(run, facts) == :instance and not Run.cancel_requested?(registered) and
+      harness_place(registered, run, facts) == :instance and
+        not Run.cancel_requested?(registered) and
         qory_fault?(escalation, registered, run, facts)
 
   defp qory_fault?(%Escalation{cause: :check_failed}, _registered, _run, _facts), do: true
@@ -356,10 +359,11 @@ defmodule Apiary.Stages.StopCause do
   #   * A run that stopped on a fault in Qory, `paused?/2` as a condition: it exited
   #     failed with `harness_invalid`, was not lost for its silence, and no member
   #     cancelled it; its run of the queue ended by its exit with no result with an
-  #     error; and its harness walk is the built-in harness, or the Qory harness resolved
-  #     from the setting: with no stack and not hidden, or a stack whose document only
-  #     extends the Qory harness's address (`qory_stack?/1`). A test compares this part
-  #     with `paused?/2` on the same runs.
+  #     error; and its exit names a fault from a module of Qory's (`exit_fault_from`
+  #     `qory`), or names no fault and its harness walk is the built-in harness, or the
+  #     Qory harness resolved from the setting: with no stack and not hidden, or a stack
+  #     whose document only extends the Qory harness's address (`qory_stack?/1`). A test
+  #     compares this part with `paused?/2` on the same runs.
   #   * A run whose provider refused every model key it had (`refused_condition/0`). Its
   #     stage does not pause, since the fault is not in Qory, so `paused?/2` is false.
   @spec paused_condition() :: Ecto.Query.dynamic_expr()
@@ -379,20 +383,23 @@ defmodule Apiary.Stages.StopCause do
                       (is_nil(d.result_outcome) or d.result_outcome != :error),
                   select: 1
               ) and
-              exists(
-                from h in RunHarness,
-                  where:
-                    h.dispatch_run_id == parent_as(:run).dispatch_run_id and
-                      (h.origin == :builtin or
-                         (h.state == :resolved and h.origin == :setting and
-                            ((is_nil(h.stack_id) and not h.harness_hidden) or
-                               (fragment(
-                                  "(? - '{extends,name,description}'::text[]) = '{}'::jsonb",
-                                  h.document
-                                ) and
-                                  fragment("?->'extends'->>'git'", h.document) == ^Qory.git())))),
-                  select: 1
-              )))
+              (coalesce(r.exit_fault_from, "") == "qory" or
+                 (is_nil(r.exit_fault_from) and
+                    exists(
+                      from h in RunHarness,
+                        where:
+                          h.dispatch_run_id == parent_as(:run).dispatch_run_id and
+                            (h.origin == :builtin or
+                               (h.state == :resolved and h.origin == :setting and
+                                  ((is_nil(h.stack_id) and not h.harness_hidden) or
+                                     (fragment(
+                                        "(? - '{extends,name,description}'::text[]) = '{}'::jsonb",
+                                        h.document
+                                      ) and
+                                        fragment("?->'extends'->>'git'", h.document) ==
+                                          ^Qory.git())))),
+                        select: 1
+                    )))))
     )
   end
 
@@ -479,15 +486,23 @@ defmodule Apiary.Stages.StopCause do
   defp end_code_place(code, registered, run, facts) when code in @pooled_codes,
     do: pool_place(registered, run, facts)
 
-  defp end_code_place("harness_invalid", _registered, run, facts), do: harness_place(run, facts)
+  defp end_code_place("harness_invalid", registered, run, facts),
+    do: harness_place(registered, run, facts)
+
   defp end_code_place(_code, _registered, _run, _facts), do: nil
 
-  # Where the harness of the run's walk is (`facts/2`): `:instance` for the harness shared
+  # Where the module that wrote the run's fault is, as its exit names it
+  # (`exit_fault_from`): `:instance` for a module of Qory's, `:workspace` for one the target
+  # or the workspace adds. Its exit names none, then where the harness of the run's walk is
+  # (`facts/2`): `:instance` for the harness shared
   # with every workspace, the one built into Qory Apiary, the Qory harness of the
   # workspace's type, which a walk takes where the workspace chose none
   # (`Apiary.Harnesses.WorkflowGap.source/2`), or a stack that extends the Qory harness and
   # adds nothing to it (`qory_stack?/1`); `:workspace` for any other, and for no walk.
-  defp harness_place(%DispatchRun{id: id}, facts) do
+  defp harness_place(%{exit_fault_from: "qory"}, _run, _facts), do: :instance
+  defp harness_place(%{exit_fault_from: "workspace"}, _run, _facts), do: :workspace
+
+  defp harness_place(_registered, %DispatchRun{id: id}, facts) do
     case facts.walks[id] do
       %RunHarness{origin: :builtin} ->
         :instance
@@ -1006,6 +1021,7 @@ defmodule Apiary.Stages.StopCause do
             :exit_state,
             :exit_reason,
             :exit_outputs,
+            :exit_fault_from,
             :silenced_at,
             :dispatch_id,
             :cancel_requested_at

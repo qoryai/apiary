@@ -113,8 +113,11 @@ defmodule Apiary.Runs.Fold do
   exit with the reason `outputs_invalid` may name the outputs that failed qory's check:
   `exit_outputs`, 1 to 32 names, each a lower-case letter then lower-case letters and
   digits in groups joined by single hyphens, up to 64 characters, kept whole or not at
-  all. The fold reads an exit's `state`, `exit_code`, `signal`, `reason`, `duration_ms`
-  and `outputs`, and ignores its other members. An exit whose `must_understand` lists any
+  all. An exit may name the side of the harness module that wrote the run's fault:
+  `exit_fault_from`, its `fault`'s `from`, `qory` or `workspace`, kept only from a `fault`
+  whose `module` is a string of 1 to 64 code points; nil for any other value. The fold
+  reads an exit's `state`, `exit_code`, `signal`, `reason`, `duration_ms`, `outputs` and
+  `fault`, and ignores its other members. An exit whose `must_understand` lists any
   other member, or breaks the contract's bounds, is read for none of them: the run ended
   `failed` at the exit's time, with the reason `batch_refused`, as when the gateway
   refuses a batch.
@@ -257,11 +260,19 @@ defmodule Apiary.Runs.Fold do
   # The members of an exit's data that the fold reads, as a `must_understand` names them,
   # and the reason of a run whose exit lists any other.
   @exit_reads Enum.map(~w(state exit_code signal reason duration_ms), &[&1]) ++
-                [["outputs"], ["outputs", :index]]
+                [
+                  ["outputs"],
+                  ["outputs", :index],
+                  ["fault"],
+                  ["fault", "module"],
+                  ["fault", "from"]
+                ]
   @exit_refused "batch_refused"
   # An output's name in an exit's `outputs`: an artifact type's name, up to 64 characters.
   @output_name ~r/\A[a-z][a-z0-9]*(-[a-z0-9]+)*\z/
   @max_outputs 32
+  # The sides a fault's module comes from: the Qory harness, or the target or workspace.
+  @fault_sides ~w(qory workspace)
   @streams ~w(terminal stdout stderr)
   # The states a run's starter may give as its outcome (`Apiary.Runs.Outcome`).
   @outcome_states ~w(succeeded failed cancelled)
@@ -700,6 +711,17 @@ defmodule Apiary.Runs.Fold do
 
   defp outputs(_data, _reason), do: nil
 
+  # The side of the module that wrote the run's fault, as an exit's `fault` gives it:
+  # `from`, `qory` or `workspace`, beside a `module` of 1 to 64 code points, as the
+  # contract counts them; nil for no fault and for any other value, which leaves the run
+  # to its harness walk.
+  defp fault_from(%{"fault" => %{"module" => module, "from" => from}})
+       when is_binary(module) and from in @fault_sides do
+    if length(String.codepoints(module)) in 1..64, do: from
+  end
+
+  defp fault_from(_data), do: nil
+
   defp output_name?(name),
     do: is_binary(name) and byte_size(name) <= 64 and Regex.match?(@output_name, name)
 
@@ -828,6 +850,7 @@ defmodule Apiary.Runs.Fold do
       reason: reason,
       exit_reason: reason,
       exit_outputs: outputs(data, reason),
+      exit_fault_from: fault_from(data),
       refused_at: nil,
       duration_ms: integer(data, "duration_ms", 0..@int8),
       lost_at: if(state == "lost", do: time)
@@ -852,6 +875,7 @@ defmodule Apiary.Runs.Fold do
       reason: @exit_refused,
       exit_reason: @exit_refused,
       exit_outputs: nil,
+      exit_fault_from: nil,
       refused_at: nil,
       duration_ms: nil,
       lost_at: nil

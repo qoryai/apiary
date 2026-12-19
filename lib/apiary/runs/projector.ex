@@ -80,7 +80,7 @@ defmodule Apiary.Runs.Projector do
     dir interactive terminal_cols terminal_rows host wall image labels
     about_kind about_title about_subjects about_details
     target_system target_path started_at exited_at exit_code exit_state exit_reason exit_outputs
-    refused_at signal reason duration_ms last_heartbeat_at elapsed_seconds
+    exit_fault_from refused_at signal reason duration_ms last_heartbeat_at elapsed_seconds
     heartbeat_interval_seconds clock_offset_ms
     policy_digest run_configuration_digest lost_at cost_usd peak_memory_bytes cpu_time_ms
     paused_session
