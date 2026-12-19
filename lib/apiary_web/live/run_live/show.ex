@@ -1132,7 +1132,7 @@ defmodule ApiaryWeb.RunLive.Show do
         class="max-w-[80ch] text-[12.5px] text-faint"
       >
         {gettext(
-          "Counted per host from the run's events. The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
+          "The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
         )}
       </p>
     </div>

@@ -9278,11 +9278,6 @@ msgstr ""
 msgid "Counted from this target's recorded connections that today's rules still do not cover."
 msgstr ""
 
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Counted per host from the run's events. The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
-msgstr ""
-
 #: lib/apiary_web/live/user_live/registration.ex
 #, elixir-autogen, elixir-format
 msgid "Create account"
@@ -24075,6 +24070,11 @@ msgstr ""
 msgid "The reason is that of the last attempt across the runs shown. A rule added here changes what happens next; what the record already says stays as it was."
 msgstr ""
 
+#: lib/apiary_web/live/run_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
+msgstr ""
+
 #: lib/apiary_web/live/instance_live/features.ex
 #, elixir-autogen, elixir-format
 msgid "The record, the runs with their terminals and timelines, the connections, and retention."
@@ -24970,11 +24970,6 @@ msgstr ""
 msgid "This could not be loaded. Reload the page; if it keeps happening, Qory Apiary's log has the reason."
 msgstr ""
 
-#: lib/apiary_web/live/workspace_live/overview.ex
-#, elixir-autogen, elixir-format
-msgid "This destination is no longer among the connections shown."
-msgstr ""
-
 #: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -25002,6 +24997,7 @@ msgid "This host cannot be named in a policy: a rule takes a host name, not an a
 msgstr ""
 
 #: lib/apiary_web/live/connection_live/index.ex
+#: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "This host is no longer among the connections shown."
 msgstr ""
