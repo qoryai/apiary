@@ -649,13 +649,13 @@ replaces the navigation it is in.
   settings and keeps the key's value. Another secret's value is saved as typed, its last
   newline included.
 - **Organisation settings › Secrets and variables › Secrets**
-  (`ApiaryProWeb.SettingsLive.Secrets`, Pro) has the column **Lock**: "Locked" with a lock
-  icon for a secret the organisation locks, and nothing seen otherwise (a hidden "Not
-  locked"); a model provider's keys show none. A secret's menu has **Lock…** or
-  **Unlock…**, each a page with an inline confirmation in the words of the organisation's
-  variables, the same component (`ApiaryProWeb.SettingsLive.Variables.lock_confirm/1`):
-  how many workspace or target overrides a lock sets aside, or how many values an unlock
-  puts back in force. The Filter menu has the section **Lock**, Locked and Not locked
+  (`/:org/settings/secrets`, Pro) has the column **Lock**: "Locked" with a lock icon for a
+  secret the organisation locks, and nothing seen otherwise (a hidden "Not locked"); a
+  model provider's keys show none. A secret's menu has **Lock…** or **Unlock…**, each a
+  page with an inline confirmation in the words of the organisation's variables, the same
+  component as on Organisation settings › Secrets and variables › Variables: how many
+  workspace or target overrides a lock sets aside, or how many values an unlock puts back
+  in force. The Filter menu has the section **Lock**, Locked and Not locked
   (`?lock=yes`, `?lock=no`).
 - **Workspace settings › Secrets and variables › Secrets**
   (`ApiaryWeb.SecretLive.Index`) at the workspace's level has the column **Lock**, as the

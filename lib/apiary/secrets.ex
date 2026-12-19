@@ -712,9 +712,9 @@ defmodule Apiary.Secrets do
   @doc """
   lock_organisation_names/1 takes the lock every write of the organisation's stored
   secrets takes, held until the transaction ends, and is the names of its secrets, but a
-  model provider's keys: for a write of the organisation's variables
-  (`ApiaryPro.OrganisationVariables`), which takes it after the lock of its variables, as
-  a write of the secrets does (`c:Apiary.Edition.lock_organisation_variables/1`).
+  model provider's keys: for a write of the organisation's variables, which takes it after
+  the lock of its variables, as a write of the secrets does
+  (`c:Apiary.Edition.lock_organisation_variables/1`).
   """
   @spec lock_organisation_names(Ecto.UUID.t()) :: [String.t()]
   def lock_organisation_names(organisation_id) when is_binary(organisation_id) do

@@ -16,7 +16,8 @@ defmodule ApiaryWeb.LingoCatalogueTest do
   # stops working (the code), where a missing development container configuration goes
   # (the default branch), the causes, fixes and run page words of the end codes of a run's
   # push (the push, the branch and the commits), the hints of a change request's states
-  # (merged, and the base branch), and a variable's line and examples (a package registry).
+  # (merged, and the base branch), a variable's line and examples, and the examples of a
+  # secret's hosts and paths (a package registry).
   @software_sentences [
     "%{contact_support} to correct the version of %{source}: a version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces.",
     "%{contact_support}. Reading the harness from %{url} failed: the source has no version %{ref}.",
@@ -78,6 +79,9 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "A variable is a named plain value.",
     "API_URL",
     "https://api.example.com",
+    "One host per line, such as api.example.com. At most 16.",
+    "Write a host name, such as api.example.com, with no https:// or path.",
+    "Write each path from /, such as /v1/*.",
     {"change request state", "Accepted"},
     {"change request state", "Behind its base"},
     {"change request state", "Closed without being accepted"},

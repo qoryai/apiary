@@ -723,8 +723,8 @@ defmodule Apiary.Variables do
           target_id: Ecto.UUID.t() | nil
         }) :: :ok | {String.t(), keyword}
   def secret_limits(%{workspace_id: nil, organisation_id: organisation_id}) do
-    # The organisation alone, resolved as a save of its variables resolves it
-    # (`ApiaryPro.OrganisationVariables`), so the two count alike: only names count here.
+    # The organisation alone, resolved as a save of its variables resolves it, so the two
+    # count alike: only names count here.
     secrets =
       for name <- Secrets.lock_organisation_names(organisation_id),
           do: %{name: name, locked: false, secret: true}
