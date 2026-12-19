@@ -596,29 +596,40 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
       conn: conn,
       scope: scope
     } do
-      run = policy_run(scope, egress: [Map.put(@denied, "channel", "stack"), @denied])
+      fetch = Map.merge(@denied, %{"channel" => "stack", "host" => "git.example"})
+
+      run =
+        policy_run(scope,
+          egress: [Map.put(@denied, "channel", "stack"), @denied, fetch]
+        )
 
       ids =
         Repo.all(
           from c in Connection,
-            where: c.run_id == ^run.id and c.host == "files.cdn.example",
-            select: {c.channel, c.id}
+            where: c.run_id == ^run.id,
+            select: {{c.host, c.channel}, c.id}
         )
         |> Map.new()
 
       view = connections(conn, scope, run)
-      stack = "#cx-#{ids["stack"]}"
-      session = "#cx-#{ids["session"]}"
+      stack = "#cx-#{ids[{"git.example", "stack"}]}"
+      session = "#cx-#{ids[{"files.cdn.example", "session"}]}"
 
-      assert has_element?(view, stack <> "-stack", "Harness fetch")
+      # A host the session reached too is one row, the session's, with its Allow and Deny.
+      refute has_element?(view, "#cx-#{ids[{"files.cdn.example", "stack"}]}")
+      refute has_element?(view, session <> "-stack")
       assert has_element?(view, "button" <> session <> "-allow")
       assert has_element?(view, "button" <> session <> "-deny")
+
+      # A host only a harness fetch reached says so, and no rule is made from it.
+      assert has_element?(view, stack <> "-stack", "Harness fetch")
 
       for suffix <- ~w(-allow -deny -lock),
           do: refute(has_element?(view, stack <> suffix), suffix)
 
-      for action <- ~w(allow deny),
-          do: render_click(view, "rule_open", %{"id" => ids["stack"], "action" => action})
+      for id <- [ids[{"git.example", "stack"}], ids[{"files.cdn.example", "stack"}]],
+          action <- ~w(allow deny),
+          do: render_click(view, "rule_open", %{"id" => id, "action" => action})
 
       refute has_element?(view, "#rule-panel")
     end
