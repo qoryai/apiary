@@ -2265,8 +2265,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   page's header, Details and the heading of its list of steps, the runs list's row and
   preview, a
   machine's runs, a target's last runs, the last run on Repositories and on the
-  overview's Active targets, the runs that reached a destination on Network access,
-  Search or jump to, and on its work item's page the run's line, its row in the take in's
+  overview's Active targets, Search or jump to, and on its work item's page the run's line, its row in the take in's
   runs and its row in the Runs list over the tabs. The dot keeps the colour of the stored
   state, and the runs list's State filter finds the run under Cancelling, not under
   Running or Lost. While the machine sends no heartbeat, the run page adds under the meta
