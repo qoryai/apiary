@@ -23,6 +23,7 @@ defmodule ApiaryWeb.ConnectionLive.Rules do
 
   alias Apiary.Policy
   alias Apiary.Policy.{Above, Effective, Entry, Grammar, RequiredHosts}
+  alias Apiary.Runs.PathPattern
   alias ApiaryWeb.TargetComponents
 
   ## Paths of the policy pages
@@ -343,6 +344,70 @@ defmodule ApiaryWeb.ConnectionLive.Rules do
   end
 
   def what(_effective, _host, _path), do: nil
+
+  @doc """
+  What each pattern of an open host's paths may ask of the policy, given the host row's
+  act (`rule_option/4` and what the page adds): `pattern => act` for the patterns that
+  may ask anything, each act with the `path` its rule writes
+  (`Apiary.Runs.PathPattern.rule_path/1`) and the row's `values` with the `pattern`.
+
+  A pattern asks nothing where its host's row may not: the wall, a host no rule can name,
+  a host enforce lets through whatever the rules say, a locked rule, a rule of the level
+  above the workspace, or an allow only the level above can grant. Otherwise it offers
+  Allow where its path is not allowed now (`:can_allow`), and Deny where its path is one
+  of those the host is held to (`:can_deny`), as the policy can take it out again.
+  """
+  def pattern_acts(%{rule_option: option} = act, effective, paths)
+      when option in [:can_allow, :can_deny, {:rule_added, :allow}, {:rule_added, :deny}] do
+    if act[:above] || act[:allow_elsewhere] || is_nil(act.host) do
+      %{}
+    else
+      for {pattern, _attempts} <- paths,
+          path = PathPattern.rule_path(pattern),
+          pattern_act = path && pattern_option(effective, act.host, path),
+          into: %{} do
+        {pattern,
+         Map.merge(pattern_act, %{
+           path: path,
+           values: Map.put(act[:values] || %{}, "pattern", pattern)
+         })}
+      end
+    end
+  end
+
+  def pattern_acts(_act, _effective, _paths), do: %{}
+
+  defp pattern_option(effective, host, path) do
+    held = held_paths(effective, host)
+
+    cond do
+      not allowed_now?(effective, host, path) ->
+        %{rule_option: :can_allow, host: host, deny: false}
+
+      is_list(held) and path in held ->
+        %{rule_option: :can_deny, host: host}
+
+      true ->
+        nil
+    end
+  end
+
+  @doc """
+  What a rule made from a pattern does in a holder whose effective policy is `effective`:
+  `%{kind: :path, paths: held}`, the paths the host is held to there; `[]` where the host
+  is not allowed, so no path of it is; nil where it is reached on every path.
+  """
+  def pattern_what(%Effective{} = effective, host) do
+    paths =
+      case held_paths(effective, host) do
+        nil -> if allowed_now?(effective, host, ""), do: nil, else: []
+        held -> held
+      end
+
+    %{kind: :path, paths: paths}
+  end
+
+  def pattern_what(_effective, _host), do: nil
 
   @doc "Whether the target of this effective policy has a target rule that touches the host."
   def own_rule?(%Effective{entries: entries}, host) when is_binary(host) do

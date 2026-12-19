@@ -660,15 +660,18 @@ defmodule ApiaryWeb.ConnectionLive.Index do
       row ->
         key = destination_key(row)
 
-        if is_map_key(open, key),
-          do: {:noreply, assign(socket, :open, Map.delete(open, key))},
-          else:
-            {:noreply,
-             assign(
-               socket,
-               :open,
-               Map.put(open, key, Runs.destination_paths(scope, filters, row.host))
-             )}
+        if is_map_key(open, key) do
+          # A host that closes takes the open panel of one of its patterns with it.
+          socket =
+            if pattern_panel_of?(socket.assigns.rule_panel, row),
+              do: assign(socket, rule_panel: nil),
+              else: socket
+
+          {:noreply, socket |> assign(:open, Map.delete(open, key)) |> assign_acts()}
+        else
+          paths = Runs.destination_paths(scope, filters, row.host)
+          {:noreply, socket |> assign(:open, Map.put(open, key, paths)) |> assign_acts()}
+        end
     end
   end
 
@@ -683,6 +686,26 @@ defmodule ApiaryWeb.ConnectionLive.Index do
   def handle_event(event, _params, %{assigns: %{security: false}} = socket)
       when event in ~w(rule_open rule_change rule_cancel rule_submit),
       do: {:noreply, socket}
+
+  # A pattern's Allow or Deny: the pattern is looked up among the open host's patterns,
+  # and the path its rule writes is the page's, never the browser's.
+  def handle_event("rule_open", %{"action" => action, "pattern" => pattern} = params, socket)
+      when action in ~w(allow deny) and is_binary(pattern) do
+    row = find_row(socket, params)
+    act = row && socket.assigns.acts && socket.assigns.acts[destination_id(row)]
+    pattern_act = act && act[:patterns] && act.patterns[pattern]
+
+    case {pattern_act, action} do
+      {%{rule_option: :can_allow}, "allow"} ->
+        {:noreply, open_panel(socket, row, act, :allow, {pattern, pattern_act})}
+
+      {%{rule_option: :can_deny}, "deny"} ->
+        {:noreply, open_panel(socket, row, act, :deny, {pattern, pattern_act})}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
 
   def handle_event("rule_open", %{"action" => action} = params, socket)
       when action in ~w(allow deny) do
@@ -767,7 +790,14 @@ defmodule ApiaryWeb.ConnectionLive.Index do
     with :ok <- still(socket, panel),
          {:ok, from} <- rule_source(panel),
          {:ok, connection} <- Runs.fetch_connection(scope, from.connection_id),
-         {:ok, rule} <- Policy.rule_from_connection(scope, connection, panel.action, level) do
+         {:ok, rule} <-
+           Policy.rule_from_connection(
+             scope,
+             connection,
+             panel.action,
+             level,
+             panel.pattern && panel.path
+           ) do
       where = if level == :target, do: {:target, from.label}, else: :workspace
       holder = if level == :target, do: from.target
 
@@ -1094,12 +1124,15 @@ defmodule ApiaryWeb.ConnectionLive.Index do
         id = destination_id(row)
         expanded = row_of_anchor(open) == id
 
-        {id,
-         row
-         |> act(rule_option, changes, socket)
-         |> Map.merge(%{expanded: expanded, expanded_action: expanded && action})
-         |> locked(locks, scope)
-         |> above(above_link)}
+        act =
+          row
+          |> act(rule_option, changes, socket)
+          |> Map.merge(%{expanded: expanded, expanded_action: expanded && action})
+          |> locked(locks, scope)
+          |> above(above_link)
+
+        paths = socket.assigns.open[destination_key(row)] || []
+        {id, Map.put(act, :patterns, Rules.pattern_acts(act, effective, paths))}
       end
 
     assign(socket, acts: acts)
@@ -1197,16 +1230,23 @@ defmodule ApiaryWeb.ConnectionLive.Index do
   defp who(%{by: email}, _scope) when is_binary(email), do: email
   defp who(_change, _scope), do: nil
 
-  defp open_panel(socket, row, act, action) do
+  # A host row's rule is for the host on every path, and the targets offered are those
+  # that reached it; a pattern's (`{pattern, act}`) is for the path its act names, and the
+  # targets offered are those that reached a path of the pattern.
+  defp open_panel(socket, row, act, action, pattern \\ nil) do
     %{current_scope: scope, filters: filters, effective: effective, policy_target: filtered} =
       socket.assigns
 
-    # The targets that reached the row's path, whose rule carries that path, and those
-    # whose requests to the host had no path, whose rule is for the host.
-    reached =
-      scope
-      |> Runs.destination_targets(filters, {:host, row.host, row.port, row.path || ""})
-      |> Enum.filter(&(&1.on_path or &1.paths_empty))
+    {anchor, path, destination} =
+      case pattern do
+        {pattern, %{path: path}} ->
+          {pattern_id(destination_id(row), pattern), path, {:pattern, row.host, pattern}}
+
+        nil ->
+          {destination_id(row), "", {:host, row.host}}
+      end
+
+    reached = Runs.destination_targets(scope, filters, destination)
 
     targets =
       for %{target_id: id} = r when is_binary(id) <- reached do
@@ -1223,14 +1263,13 @@ defmodule ApiaryWeb.ConnectionLive.Index do
 
     panel =
       %{
-        anchor: "#{destination_id(row)}-#{action}",
-        # The workspace's rule carries the row's path where a target reached it.
-        any_connection_id:
-          (Enum.find(reached, & &1.on_path) || List.first(reached))
-          |> then(&(&1 && &1.connection_id)),
+        anchor: "#{anchor}-#{action}",
+        row_id: destination_id(row),
+        any_connection_id: reached |> List.first() |> then(&(&1 && &1.connection_id)),
         action: action,
         host: act.host,
-        path: row.path || "",
+        path: path,
+        pattern: pattern != nil,
         mode: Rules.mode(row),
         page: :workspace,
         level: if(choice, do: :target),
@@ -1305,6 +1344,11 @@ defmodule ApiaryWeb.ConnectionLive.Index do
 
   defp close_panel(socket), do: socket |> assign(rule_panel: nil) |> assign_acts()
 
+  defp pattern_panel_of?(%{anchor: anchor}, row),
+    do: String.starts_with?(row_of_anchor(anchor) || "", destination_id(row) <> "-p-")
+
+  defp pattern_panel_of?(_panel, _row), do: false
+
   # The connection the rule is made from: the chosen target's, or for the workspace any of
   # the destination's.
   defp rule_source(%{level: :target, choice: choice, targets: targets})
@@ -1366,13 +1410,21 @@ defmodule ApiaryWeb.ConnectionLive.Index do
     %{host: host, path: path, baseline: baseline} = panel
     own? = Rules.own_touches?(socket.assigns.own, host) or Rules.own_rule?(chosen, host)
 
+    what =
+      if panel.pattern,
+        do: %{
+          target: Rules.pattern_what(chosen, host),
+          workspace: Rules.pattern_what(baseline, host)
+        },
+        else: %{
+          target: Rules.what(chosen, host, path),
+          workspace: Rules.what(baseline, host, path)
+        }
+
     %{
       panel
       | chosen: panel.choice,
-        what: %{
-          target: Rules.what(chosen, host, path),
-          workspace: Rules.what(baseline, host, path)
-        },
+        what: what,
         own_rule: own?,
         seen: {Rules.seen(baseline, host), Rules.seen(chosen, host)},
         consequence: %{
@@ -1403,7 +1455,7 @@ defmodule ApiaryWeb.ConnectionLive.Index do
     own = if filtered, do: [], else: Rules.own_hosts(scope)
     page = if filtered, do: :run, else: :workspace
     chosen = chosen_effective(assign(socket, effective: effective), panel.chosen)
-    row = Enum.find(rows, &(destination_id(&1) == row_of_anchor(panel.anchor)))
+    row = Enum.find(rows, &(destination_id(&1) == panel.row_id))
 
     if (row && Rules.rule_option(row, effective, page, own).rule_option == panel.rule_option) and
          {Rules.seen(baseline, panel.host), Rules.seen(chosen, panel.host)} == panel.seen,

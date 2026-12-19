@@ -5667,6 +5667,30 @@
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
+  /* A pattern is a line of the grid; with acts, its Allow and Deny are a third column,
+  and its panel opens under it, across the grid. */
+  .q-pat {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-column: 1 / -1;
+    align-items: center;
+  }
+  .q-pats-acts {
+    grid-template-columns: max-content max-content max-content;
+    row-gap: 2px;
+  }
+  .q-pats-acts .q-pat {
+    min-height: 28px;
+    border-radius: var(--radius-field);
+  }
+  .q-pat-a {
+    display: inline-flex;
+    justify-content: end;
+  }
+  .q-pat-panel {
+    grid-column: 1 / -1;
+    padding: 4px 0 8px;
+  }
   /* The run API's requests are the product's: its name, not a host. */
   .q-cx-qory bdi {
     font-family: var(--font-sans);
@@ -5742,6 +5766,25 @@
   /* The row whose panel is open is the one chosen. */
   .q-cxt tr:has(:is(.q-act-i, .q-act-lock)[aria-expanded="true"]) > td,
   .q-cxt tbody tr:has(+ tr.q-rule-sub) > td {
+    background-color: color-mix(in oklab, var(--color-base-300) 55%, transparent);
+  }
+  /* A host's paths: a pattern shows its acts as a row does, on its own line, and the
+  pattern whose panel is open is the one chosen, not the host's paths whole. */
+  @media (hover: hover) {
+    .q-cxt tr.q-sub:is(:hover, :focus-within) .q-hov,
+    .q-cxt tr.q-sub:has(:is(.q-act-i, .q-act-lock)[aria-expanded="true"]) .q-hov {
+      opacity: 0;
+    }
+    .q-cxt tr.q-sub .q-pat:is(:hover, :focus-within) .q-hov,
+    .q-cxt tr.q-sub .q-pat:has(.q-act-i[aria-expanded="true"]) .q-hov {
+      opacity: 1;
+    }
+  }
+  .q-cxt tr.q-sub:has(.q-act-i[aria-expanded="true"]) > td {
+    background-color: transparent;
+  }
+  .q-cxt tr.q-sub .q-pat:has(.q-act-i[aria-expanded="true"]),
+  .q-cxt tr.q-sub .q-pats-acts .q-pat:hover {
     background-color: color-mix(in oklab, var(--color-base-300) 55%, transparent);
   }
   /* The host's copy icon, at the end of the host's line (`row-reveal` shows it); it

@@ -646,7 +646,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
       refute has_element?(view, "##{dst("files.cdn.example")}-after")
     end
 
-    test "what the rule will be is said for the target chosen, and the toast says what was made",
+    test "what a pattern's rule will be is said for the target chosen, and the toast says what was made",
          %{conn: conn, scope: scope} do
       github = target(scope, "github.example")
       {:ok, _} = Policy.allow(scope, github, %{host: "api.pathed.example", paths: ["/ok/*"]})
@@ -655,7 +655,7 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
         egress: [
           %{
             "host" => "api.pathed.example",
-            "path" => "/v2/x",
+            "path" => "/v2/x/41",
             "request_method" => "GET",
             "decision" => "denied",
             "rule" => "api.pathed.example",
@@ -666,32 +666,31 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
 
       view = open(conn, scope)
       d = dst("api.pathed.example")
-      view |> element("##{d}-allow") |> render_click()
+      view |> element("##{d}-toggle") |> render_click()
+      pattern = RunComponents.pattern_id(d, "/v2/x/{x}")
+      assert has_element?(view, "button##{pattern}-allow[aria-label='Allow /v2/x/*']")
+      view |> element("##{pattern}-allow") |> render_click()
+      assert has_element?(view, "##{pattern}-panel #rule-panel")
 
       # nothing chosen: nothing is promised
-      assert text(view, "#rule-panel-title") == "Allow api.pathed.example"
+      assert text(view, "#rule-panel-title") == "Allow on api.pathed.example"
       refute has_element?(view, "#rule-panel-what-set")
 
       view
       |> form("#rule-panel-form", %{"for" => "target", "target" => github.id})
       |> render_change()
 
-      assert text(view, "#rule-panel-title") == "Allow on api.pathed.example"
-      assert text(view, "#rule-panel-what") =~ "This path /v2/x is added"
+      assert text(view, "#rule-panel-what") =~ "This path /v2/x/* is added"
 
-      view |> form("#rule-panel-form", %{"for" => "workspace"}) |> render_change()
-      assert text(view, "#rule-panel-title") == "Allow api.pathed.example"
-
-      view |> form("#rule-panel-form", %{"for" => "target"}) |> render_change()
       view |> form("#rule-panel-form") |> render_submit()
 
-      assert [%{paths: ["/ok/*", "/v2/x"]}] = Policy.list_rules(scope, github)
+      assert [%{paths: ["/ok/*", "/v2/x/*"]}] = Policy.list_rules(scope, github)
 
       assert render(view) =~
-               "/v2/x on api.pathed.example is allowed for github.example/acme/shop."
+               "/v2/x/* on api.pathed.example is allowed for github.example/acme/shop."
     end
 
-    test "a rule from a host's row takes the row's path, though the target's last differs",
+    test "a host row's Allow writes a rule for the host on every path, for any target that reached it",
          %{conn: conn, scope: scope} do
       github = target(scope, "github.example")
       {:ok, _} = Policy.allow(scope, github, %{host: "api.pathed.example", paths: ["/ok/*"]})
@@ -707,79 +706,16 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
         }
       end
 
-      # The target's last request is to /v2/old; the host's last, another target's, to
-      # /v2/new, which the row shows.
-      started_run(scope, shop(), ago: 300, egress: [denied.("/v2/new"), denied.("/v2/old")])
-      started_run(scope, shop("gitlab.example"), ago: 100, egress: [denied.("/v2/new")])
+      started_run(scope, shop(), ago: 300, egress: [denied.("/v2/old")])
+      started_run(scope, shop(), ago: 250, egress: [denied.("/v2/old")])
+      started_run(scope, shop("gitlab.example"), ago: 100, egress: [denied.("")])
+      gitlab = target(scope, "gitlab.example")
 
       view = open(conn, scope)
       d = dst("api.pathed.example")
       view |> element("##{d}-allow") |> render_click()
 
-      view
-      |> form("#rule-panel-form", %{"for" => "target", "target" => github.id})
-      |> render_change()
-
-      assert text(view, "#rule-panel-what") =~ "This path /v2/new is added"
-      view |> form("#rule-panel-form") |> render_submit()
-
-      assert [%{paths: ["/ok/*", "/v2/new"]}] = Policy.list_rules(scope, github)
-    end
-
-    test "a host's panel offers only the targets that reached the row's path",
-         %{conn: conn, scope: scope} do
-      denied = fn path ->
-        %{
-          "host" => "api.pathed.example",
-          "path" => path,
-          "decision" => "denied",
-          "rule" => "",
-          "outcome" => "refused"
-        }
-      end
-
-      # acme/shop reached the host only on another path; gitlab's acme/shop made the last
-      # attempt, which the row shows.
-      started_run(scope, shop(), ago: 300, egress: [denied.("/v2/old")])
-      started_run(scope, shop("gitlab.example"), ago: 100, egress: [denied.("/v2/new")])
-      github = target(scope, "github.example")
-      gitlab = target(scope, "gitlab.example")
-
-      view = open(conn, scope)
-      view |> element("##{dst("api.pathed.example")}-allow") |> render_click()
-
-      assert has_element?(view, ~s(#rule-panel-target option[value="#{gitlab.id}"]))
-      refute has_element?(view, ~s(#rule-panel-target option[value="#{github.id}"]))
-    end
-
-    test "a target whose requests to the host had no path is offered a rule for the host",
-         %{conn: conn, scope: scope} do
-      github = target(scope, "github.example")
-      {:ok, _} = Policy.allow(scope, github, %{host: "api.pathed.example", paths: ["/ok/*"]})
-
-      denied = fn path ->
-        %{
-          "host" => "api.pathed.example",
-          "path" => path,
-          "decision" => "denied",
-          "rule" => "",
-          "outcome" => "refused"
-        }
-      end
-
-      # acme/shop on github.example: one run on the row's path, two on another. On
-      # gitlab.example: two runs that tunnelled to the host, with no path.
-      started_run(scope, shop(), ago: 300, egress: [denied.("/v2/other")])
-      started_run(scope, shop(), ago: 250, egress: [denied.("/v2/other")])
-      started_run(scope, shop(), ago: 100, egress: [denied.("/v2/x")])
-      started_run(scope, shop("gitlab.example"), ago: 400, egress: [denied.("")])
-      started_run(scope, shop("gitlab.example"), ago: 350, egress: [denied.("")])
-      gitlab = target(scope, "gitlab.example")
-
-      view = open(conn, scope)
-      view |> element("##{dst("api.pathed.example")}-allow") |> render_click()
-
-      # The runs on the row's path first; the host's runs for the target with no path.
+      # Every target that reached the host, the most runs first.
       assert [github_option, gitlab_option] =
                view
                |> render()
@@ -788,17 +724,46 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
                |> Enum.map(&{LazyHTML.attribute(&1, "value"), LazyHTML.text(&1)})
 
       assert {[id], text} = github_option
-      assert id == github.id and text =~ "1 run"
+      assert id == github.id and text =~ "2 runs"
       assert {[id], text} = gitlab_option
-      assert id == gitlab.id and text =~ "2 runs"
+      assert id == gitlab.id and text =~ "1 run"
 
       view
-      |> form("#rule-panel-form", %{"for" => "target", "target" => gitlab.id})
+      |> form("#rule-panel-form", %{"for" => "target", "target" => github.id})
       |> render_change()
 
+      assert text(view, "#rule-panel-title") == "Allow api.pathed.example"
+      refute has_element?(view, "#rule-panel-what-set")
       view |> form("#rule-panel-form") |> render_submit()
 
-      assert [%{host: "api.pathed.example", paths: nil}] = Policy.list_rules(scope, gitlab)
+      assert [%{paths: nil}] = Policy.list_rules(scope, github)
+      assert render(view) =~ "api.pathed.example is allowed for github.example/acme/shop."
+    end
+
+    test "a pattern's panel offers only the targets that reached a path of it",
+         %{conn: conn, scope: scope} do
+      denied = fn path ->
+        %{
+          "host" => "api.pathed.example",
+          "path" => path,
+          "decision" => "denied",
+          "rule" => "",
+          "outcome" => "refused"
+        }
+      end
+
+      started_run(scope, shop(), ago: 300, egress: [denied.("/v2/old/1")])
+      started_run(scope, shop("gitlab.example"), ago: 100, egress: [denied.("/v2/new/2")])
+      github = target(scope, "github.example")
+      gitlab = target(scope, "gitlab.example")
+
+      view = open(conn, scope)
+      d = dst("api.pathed.example")
+      view |> element("##{d}-toggle") |> render_click()
+      view |> element("##{RunComponents.pattern_id(d, "/v2/new/{new}")}-allow") |> render_click()
+
+      assert has_element?(view, ~s(#rule-panel-target option[value="#{gitlab.id}"]))
+      refute has_element?(view, ~s(#rule-panel-target option[value="#{github.id}"]))
     end
 
     test "a stale panel is not sent", %{conn: conn, scope: scope} do

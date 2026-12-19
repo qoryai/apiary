@@ -3211,6 +3211,10 @@ defmodule ApiaryWeb.RunComponents do
     doc:
       "table and workspace: the row's open panel (`rule_panel/1`), shown under it; nil for none"
 
+  attr :path_panel, :map,
+    default: nil,
+    doc: "table and workspace: the open panel of one of the row's patterns, shown under it"
+
   slot :trailing, doc: "what the slot holds when `act` is not given"
 
   def connection_row(%{variant: "inline"} = assigns) do
@@ -3315,7 +3319,14 @@ defmodule ApiaryWeb.RunComponents do
     <tr :if={@security && @panel} id={"#{@id}-panel"} class="q-rule-sub">
       <td colspan="7"><.rule_panel panel={@panel} /></td>
     </tr>
-    <.paths_row :if={@open} id={@id} paths={@open} colspan={if @security, do: 7, else: 5} />
+    <.paths_row
+      :if={@open}
+      id={@id}
+      paths={@open}
+      colspan={if @security, do: 7, else: 5}
+      acts={@security && @act && @act[:patterns]}
+      panel={@path_panel}
+    />
     """
   end
 
@@ -3419,7 +3430,14 @@ defmodule ApiaryWeb.RunComponents do
     <tr :if={@security && @panel} id={"#{@id}-panel"} class="q-rule-sub">
       <td colspan="8"><.rule_panel panel={@panel} /></td>
     </tr>
-    <.paths_row :if={@open} id={@id} paths={@open} colspan={if @security, do: 8, else: 6} />
+    <.paths_row
+      :if={@open}
+      id={@id}
+      paths={@open}
+      colspan={if @security, do: 8, else: 6}
+      acts={@security && @act && @act[:patterns]}
+      panel={@path_panel}
+    />
     """
   end
 
@@ -3451,23 +3469,67 @@ defmodule ApiaryWeb.RunComponents do
   attr :id, :string, required: true
   attr :paths, :list, required: true
   attr :colspan, :integer, required: true
+  attr :acts, :any, default: nil, doc: "pattern => its act (`Rules.pattern_acts/3`); nil: none"
+  attr :panel, :map, default: nil, doc: "the open panel of one of the patterns"
 
   # An open host's paths, each pattern and its attempts, with no heading. A path is a text
   # Forager sent, shown as one is (`shown_sent/1`); a `{name}` that stands for ids is faint.
+  # With `acts`, each pattern has the slots of a row's acts, Allow and Deny of the path its
+  # rule writes, and its panel opens under it.
   defp paths_row(assigns) do
     ~H"""
     <tr id={"#{@id}-paths"} class="q-sub">
       <td colspan={@colspan}>
         <div class="q-sub-in">
-          <div class="q-pats">
+          <div class={["q-pats", is_map(@acts) && "q-pats-acts"]}>
             <%= for {pattern, attempts} <- @paths do %>
-              <span class="q-pat-p" phx-no-format><%= for {part, i} <- Enum.with_index(pattern_parts(pattern)) do %><i :if={rem(i, 2) == 1}>{part}</i><span :if={rem(i, 2) == 0}>{part}</span><% end %></span>
-              <span class="q-pat-n">{Format.number(attempts)}</span>
+              <div id={pattern_id(@id, pattern)} class="q-pat">
+                <span class="q-pat-p" phx-no-format><%= for {part, i} <- Enum.with_index(pattern_parts(pattern)) do %><i :if={rem(i, 2) == 1}>{part}</i><span :if={rem(i, 2) == 0}>{part}</span><% end %></span>
+                <span class="q-pat-n">{Format.number(attempts)}</span>
+                <span :if={is_map(@acts)} class="q-pat-a">
+                  <.pattern_actions
+                    :if={@acts[pattern]}
+                    id={pattern_id(@id, pattern)}
+                    act={@acts[pattern]}
+                    panel={@panel}
+                  />
+                </span>
+              </div>
+              <div
+                :if={panel_of(@panel, pattern_id(@id, pattern))}
+                id={pattern_id(@id, pattern) <> "-panel"}
+                class="q-pat-panel"
+              >
+                <.rule_panel panel={@panel} />
+              </div>
             <% end %>
           </div>
         </div>
       </td>
     </tr>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :act, :map, required: true
+  attr :panel, :map, default: nil
+
+  # A pattern's Allow and Deny: a row's, named by the path the rule writes.
+  defp pattern_actions(assigns) do
+    open = panel_of(assigns.panel, assigns.id) != nil
+    assigns = assign(assigns, open: open, action: open && assigns.panel[:action])
+
+    ~H"""
+    <.rule_actions
+      id={@id}
+      connection={%{host: @act.path}}
+      rule_option={@act.rule_option}
+      values={@act.values}
+      expanded={@open}
+      expanded_action={@action}
+      controls={"#{@id}-panel"}
+      deny={@act[:deny] == true}
+    />
     """
   end
 
@@ -4142,6 +4204,7 @@ defmodule ApiaryWeb.RunComponents do
             open={@open[destination_key(row)]}
             act={@security && @acts && @acts[@row_id.(row)]}
             panel={@security && panel_of(@panel, @row_id.(row))}
+            path_panel={@security && path_panel_of(@panel, @row_id.(row))}
             security={@security}
           />
         </tbody>
@@ -4153,6 +4216,20 @@ defmodule ApiaryWeb.RunComponents do
   # The panel is of the row whose Allow, Deny or lock opened it.
   defp panel_of(%{anchor: anchor} = panel, id), do: if(row_of_anchor(anchor) == id, do: panel)
   defp panel_of(_panel, _id), do: nil
+
+  # The panel of one of the row's patterns.
+  defp path_panel_of(%{anchor: anchor} = panel, id) do
+    if String.starts_with?(row_of_anchor(anchor) || "", id <> "-p-"), do: panel
+  end
+
+  defp path_panel_of(_panel, _id), do: nil
+
+  @doc """
+  The DOM id of a pattern of an open host's paths, under the host's row `row_id`
+  (`dom_token/1` of the pattern). Its Allow and Deny are `<id>-allow` and `<id>-deny`, its
+  panel `<id>-panel`.
+  """
+  def pattern_id(row_id, pattern), do: "#{row_id}-p-" <> dom_token(pattern)
 
   @doc """
   The row a panel's anchor is of: the anchor is the id of the control that opened the
@@ -4613,13 +4690,16 @@ defmodule ApiaryWeb.RunComponents do
   is of (`connection_row/1`'s `panel`, a To review item), never an overlay. `panel`
   is the page's state of it:
 
-      %{anchor:, action: :allow | :deny, host:, path:, page: :run | :workspace, level:,
+      %{anchor:, action: :allow | :deny, host:, path:, pattern:, page: :run | :workspace, level:,
         target: %{label:} | nil, targets: [%{id, label, runs}], choice:,
         what: %{target:, workspace:}, own_rule:, workspace:, alive:, fetched:, interval:, consequence:, error:,
         refusal: nil | %{rule_option:, rule:, locked_by:, locked_at:, owner:, who:, rule_path:,
           reader:}}
 
-  or, where only the level above the workspace allows the host, `%{anchor:, host:,
+  A host row's panel is of the host on every path (`path` empty); a pattern's
+  (`pattern` true) of the path its rule writes, which it names.
+
+  Or, where only the level above the workspace allows the host, `%{anchor:, host:,
   elsewhere: %{name:, path:}}`. A refusal's `who` is the edition's sentence of who may
   change a locked rule (`c:ApiaryWeb.Edition.who_may_sentence/2`), said to a reader who
   may not (`owner` false), or nil for the core's. Its `locked_by` is the address of who
@@ -4755,7 +4835,7 @@ defmodule ApiaryWeb.RunComponents do
         <header class="q-rp-head">
           <PolicyComponents.rule_mark action={if @deny, do: "deny", else: "allow"} />
           <h3 id={"#{@id}-title"}>
-            <.spliced text={panel_title(@deny, @what && @what.kind == :path)}>
+            <.spliced text={panel_title(@deny, @panel[:pattern] || (@what && @what.kind == :path))}>
               <span
                 class="q-rp-host"
                 title={shown_sent(@panel.host)}
@@ -4768,7 +4848,7 @@ defmodule ApiaryWeb.RunComponents do
         </div>
 
         <fieldset :if={@what && @what.kind == :path} id={"#{@id}-what-set"}>
-          <legend>
+          <legend :if={is_list(@what.paths)}>
             {gettext("What. This host has path rules:")}
             <.mono :for={path <- Enum.take(@what.paths, 6)} bare class="q-rule">
               {middle(path, 40)}

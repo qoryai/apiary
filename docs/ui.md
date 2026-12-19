@@ -1107,6 +1107,13 @@ version in force is exported; another version's path sends on to it.
   navigation on the click alone. A
   host opened by its chevron lists its paths under it, each id in a path replaced by
   `{name}` (`Apiary.Runs.PathPattern`), each pattern with its attempts, no heading, no box.
+  A host row's Allow and Deny are for the host on every path. Each pattern has a row's
+  Allow and Deny (`#<row>-p-<token>-allow`), named by the path its rule writes: the
+  pattern up to its first id, then `*` (`/v1/runs/{run}/artifacts` writes `/v1/runs/*`),
+  or the whole path where it has no id. Allow shows where that path is not allowed now,
+  Deny where it is one of the paths the host is held to; a pattern of a row that has a
+  lock has none. Its panel opens under it, names that path, and offers the targets that
+  reached a path of the pattern; closing the host closes it.
   The default order, Denied first, puts the hosts whose last attempt was denied
   first, the most denied attempts first and then the most recently seen, as To
   review weighs them; the rest by when they were first seen, so they hold still.
