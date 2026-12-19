@@ -760,10 +760,10 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert detail =~ "#/previous"
     end
 
-    test "records kind_not_applied, with a warning, and keeps the move when the adapter no longer lists the kind",
+    test "is not written, and nothing changes, when the adapter no longer lists the kind; a warning says so",
          ctx do
       {work_item, version} = approved!(ctx)
-      settle!(ctx, version)
+      row = settle!(ctx, version)
       before = {changes(ctx), handovers(work_item)}
 
       {1, _rows} =
@@ -775,8 +775,27 @@ defmodule Apiary.Artifacts.HandoverTest do
 
       assert work_item.stage_id == @explore
       assert {changes(ctx), handovers(work_item)} == before
-      assert %{delivery: :failed, delivery_failure: :kind_not_applied} = stored(version)
+      assert stored(version) == row
       assert log =~ "version=#{version.public_id} adapter=#{ctx.adapter.public_id}"
+    end
+
+    test "is not written, nothing changes, and nothing is logged when the adapter lists no kinds",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      row = settle!(ctx, version)
+      before = {changes(ctx), handovers(work_item)}
+
+      {1, _rows} =
+        Repo.update_all(from(n in Node, where: n.id == ^ctx.adapter.id),
+          set: [change_kinds: nil]
+        )
+
+      {work_item, log} = with_log(fn -> move!(ctx, work_item, @explore) end)
+
+      assert work_item.stage_id == @explore
+      assert {changes(ctx), handovers(work_item)} == before
+      assert stored(version) == row
+      refute log =~ "does not apply its kind"
     end
 
     test "leaves a version sent before the entry's number was kept", ctx do

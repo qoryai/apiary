@@ -4542,10 +4542,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
-- A change that the work item's integration does not accept, such as a pull request to an
-  integration that takes none, is no longer dropped without a trace. The work item's page
-  says "Not delivered: <integration> does not accept this kind of change." and the log
-  has a warning with the version and the adapter.
+- A change of a kind that the work item's integration does not accept, from an
+  integration that accepts other kinds, is no longer dropped without a trace. The work
+  item's page says "Not delivered: <integration> does not accept this kind of change."
+  and the log has a warning with the version and the adapter. A change to an integration
+  that accepts no kinds still stays in Qory Apiary, with no line.
 - A version a run wrote no longer counts when the run could not push its work: the
   target's branch changed, the target refused the push, or the push was not recorded.
   The run page and the work item's page mark it "not pushed, not counted".

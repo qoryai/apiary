@@ -39,10 +39,11 @@ defmodule Apiary.Artifacts.Delivery do
   #
   #   * no adapter, or an adapter gone: `delivery` `failed`, `delivery_failure`
   #     `target_removed`, and no entry;
-  #   * an adapter whose source lists no `change_kinds` with the version's type: no entry,
-  #     as the contract has it, so the change stays in Qory Apiary; `delivery` `failed`,
-  #     `delivery_failure` `kind_not_applied`, and one warning in the log
-  #     (`warn_not_applied/2`);
+  #   * an adapter whose source lists no `change_kinds`: no entry, and `delivery` stays
+  #     nil, as the contract has it: the change stays in Qory Apiary;
+  #   * an adapter whose source lists `change_kinds` without the version's type: no entry,
+  #     `delivery` `failed`, `delivery_failure` `kind_not_applied`, and one warning in the
+  #     log (`warn_not_applied/2`);
   #   * no collection of the adapter with the target that is live, on a connected
   #     connection and assigned to the version's workspace, the check that ends a run
   #     `target_access_gone` (`Apiary.Runs.RunCredentials`), or no row of the target in the
@@ -390,7 +391,10 @@ defmodule Apiary.Artifacts.Delivery do
       is_nil(adapter) ->
         removed(version)
 
-      entry["change_kind"] not in List.wrap(adapter.change_kinds) ->
+      is_nil(adapter.change_kinds) ->
+        {:ok, version}
+
+      entry["change_kind"] not in adapter.change_kinds ->
         not_applied(version, adapter)
 
       not reached?(version, adapter_id, entry["target"]["collection"]) ->
@@ -452,8 +456,8 @@ defmodule Apiary.Artifacts.Delivery do
   end
 
   @doc """
-  warn_not_applied/2 logs that the adapter `adapter` does not list the kind of `version`
-  in its `change_kinds`, so the version's delivery failed with `kind_not_applied`.
+  warn_not_applied/2 logs that the adapter `adapter` lists `change_kinds` without the kind
+  of `version`, so the version's entry is not written.
   """
   @spec warn_not_applied(Version.t(), Node.t()) :: :ok
   def warn_not_applied(version, adapter) do

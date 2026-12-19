@@ -444,17 +444,24 @@ defmodule Apiary.Artifacts.DeliverySendTest do
       assert entries(ctx) == []
     end
 
-    test "marks kind_not_applied for an adapter whose source lacks the kind, with a warning",
+    test "sends nothing, and marks nothing, to an adapter that lists no kinds", ctx do
+      kinds!(ctx.work_item.adapter_id, nil)
+      run = run!(ctx, "end_of_run")
+
+      {{:ok, version}, log} = with_log(fn -> push(ctx, run, pull_request()) end)
+      assert stored(version).delivery == nil
+      refute log =~ "does not apply its kind"
+      assert entries(ctx) == []
+    end
+
+    test "marks kind_not_applied, with a warning, for an adapter that lists other kinds",
          ctx do
-      for kinds <- [nil, ["reply"]] do
-        kinds!(ctx.work_item.adapter_id, kinds)
-        run = run!(ctx, "end_of_run")
+      kinds!(ctx.work_item.adapter_id, ["reply"])
+      run = run!(ctx, "end_of_run")
 
-        {{:ok, version}, log} = with_log(fn -> push(ctx, run, pull_request()) end)
-        assert %{delivery: :failed, delivery_failure: :kind_not_applied} = stored(version)
-        assert log =~ "version=#{version.public_id} adapter=#{adapter(ctx).public_id}"
-      end
-
+      {{:ok, version}, log} = with_log(fn -> push(ctx, run, pull_request()) end)
+      assert %{delivery: :failed, delivery_failure: :kind_not_applied} = stored(version)
+      assert log =~ "version=#{version.public_id} adapter=#{adapter(ctx).public_id}"
       assert entries(ctx) == []
     end
 

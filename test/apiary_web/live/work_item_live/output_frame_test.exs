@@ -696,7 +696,7 @@ defmodule ApiaryWeb.WorkItemLive.OutputFrameTest do
       assert has_element?(
                view,
                "#{@frame}-#{version.public_id}-delivered",
-               ~r/\A\s*Not delivered: the integration does not accept this kind of change\.\s*\z/
+               ~r/\A\s*Not delivered: its integration does not accept this kind of change\.\s*\z/
              )
     end
 

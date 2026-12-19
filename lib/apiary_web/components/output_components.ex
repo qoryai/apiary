@@ -540,16 +540,16 @@ defmodule ApiaryWeb.OutputComponents do
 
   # The integration by its name alone: the target's system names no integration here.
   defp failed_words(:kind_not_applied, _failure, row, assigns) do
-    integration =
-      case assigns.names[row.id] do
-        name when is_binary(name) -> Apiary.ExternalText.line(name)
-        _none -> gettext("the integration")
-      end
+    case assigns.names[row.id] do
+      name when is_binary(name) ->
+        {:text,
+         gettext("Not delivered: %{integration} does not accept this kind of change.",
+           integration: Apiary.ExternalText.line(name)
+         )}
 
-    {:text,
-     gettext("Not delivered: %{integration} does not accept this kind of change.",
-       integration: integration
-     )}
+      _none ->
+        {:text, gettext("Not delivered: its integration does not accept this kind of change.")}
+    end
   end
 
   defp failed_words(_reason, _failure, _row, _assigns), do: nil

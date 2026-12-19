@@ -412,12 +412,12 @@ defmodule ApiaryWeb.OutputComponentsTest do
                "Delivered Not delivered: the destination was removed."
     end
 
-    test "kind not applied names the integration, or says the integration, never the system" do
+    test "kind not applied names the integration, or says its integration, never the system" do
       assert failed(:kind_not_applied, %{}, names: %{"av_1" => "Helpdesk"}) =~
                "Delivered Not delivered: Helpdesk does not accept this kind of change."
 
       assert failed(:kind_not_applied, %{}) =~
-               "Delivered Not delivered: the integration does not accept this kind of change."
+               "Delivered Not delivered: its integration does not accept this kind of change."
     end
 
     defp refute_row(html), do: not (text(html) =~ "Delivered")

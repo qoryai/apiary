@@ -16233,6 +16233,11 @@ msgstr ""
 
 #: lib/apiary_web/components/output_components.ex
 #, elixir-autogen, elixir-format
+msgid "Not delivered: its integration does not accept this kind of change."
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
 msgid "Not delivered: the destination refused it"
 msgstr ""
 
