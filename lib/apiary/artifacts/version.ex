@@ -52,14 +52,15 @@ defmodule Apiary.Artifacts.Version do
 
   @prefix "av"
 
-  # The reasons of `changes-failed.schema.json` for a change request, and two of Qory
+  # The reasons of `changes-failed.schema.json` for a change request, and three of Qory
   # Apiary, each with nothing sent (`Apiary.Artifacts.Delivery`): `invalid`, the entry
   # failed its check against `changes.schema.json`, its members are longer as jsonb text
   # than the feed's check takes (`#/data`), or the version's `target.collection` is not
-  # the run's (`#/target`); and `target_removed`, when the entry was to be sent, the
+  # the run's (`#/target`); `target_removed`, when the entry was to be sent, the
   # adapter was gone, the adapter's collection with the target was ended or assigned to
   # no workspace or another, its connection was not connected, or the workspace had no row
-  # of the target.
+  # of the target; and `kind_not_applied`, when the entry was to be sent, the adapter's
+  # `change_kinds` did not list the version's kind.
   @delivery_failures [
     :not_permitted,
     :unreachable,
@@ -67,7 +68,8 @@ defmodule Apiary.Artifacts.Version do
     :too_long,
     :refused,
     :invalid,
-    :target_removed
+    :target_removed,
+    :kind_not_applied
   ]
 
   @primary_key {:id, :binary_id, autogenerate: true}

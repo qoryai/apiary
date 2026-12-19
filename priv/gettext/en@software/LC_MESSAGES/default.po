@@ -16210,6 +16210,11 @@ msgstr ""
 
 #: lib/apiary_web/components/output_components.ex
 #, elixir-autogen, elixir-format
+msgid "Not delivered: %{integration} does not accept this kind of change."
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
 msgid "Not delivered: %{member} does not meet the delivery rules. If it fails again, ask whoever manages the workspace's harness to fix the output type."
 msgstr ""
 

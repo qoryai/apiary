@@ -1071,7 +1071,8 @@ Qory Apiary writes a version of a delivered type, pushed by a run whose access l
 target: with `send: end_of_run` when the run pushes it, and with `send: after_gate` when
 the version is approved at a gate. A version pushed by a run with a lower level gets no
 entry. Qory Apiary writes a version once, and only when the adapter's source role lists
-the type's name in `change_kinds`. The entry's `target` is the run's target. A version
+the type's name in `change_kinds`; otherwise the version is not sent, and its delivery
+fails with `kind_not_applied`. The entry's `target` is the run's target. A version
 whose JSON file has another `target.collection` is not sent, and its delivery fails
 with `invalid` at `#/target`. Where no collection of the adapter with the target is live,
 connected and assigned to the workspace, the version's delivery fails with
@@ -1113,7 +1114,8 @@ before it. When the entry is to be written again, the version's delivery fails w
 `target_removed` where the adapter is gone, or the work item's workspace has no live,
 connected collection of the adapter with the change request's target, for example after
 a take in again into another workspace. Where the entry breaks the contract, it fails with
-`invalid`. The adapter's failure report stays when the same update finds the target gone.
+`invalid`, and where the adapter no longer lists the type's name in `change_kinds`, with
+`kind_not_applied`. The adapter's failure report stays when the same update finds the target gone.
 The work item's stage changes all the same.
 
 The schema may refer to the primitives of the harness, such as

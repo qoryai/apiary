@@ -687,6 +687,19 @@ defmodule ApiaryWeb.WorkItemLive.OutputFrameTest do
              )
     end
 
+    test "a version whose kind the integration does not accept says so", ctx do
+      version = stored_version!(ctx)
+      deliver!(version, delivery: :failed, delivery_failure: :kind_not_applied)
+
+      {:ok, view, _html} = page(ctx, Repo.get!(WorkItem, version_work_item(version)))
+
+      assert has_element?(
+               view,
+               "#{@frame}-#{version.public_id}-delivered",
+               ~r/Not delivered: .+ does not accept this kind of change\./
+             )
+    end
+
     test "an invalid version names the title of the member", ctx do
       version = stored_version!(ctx)
 

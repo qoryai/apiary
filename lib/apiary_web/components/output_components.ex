@@ -538,6 +538,13 @@ defmodule ApiaryWeb.OutputComponents do
   defp failed_words(:target_removed, _failure, _row, _assigns),
     do: {:text, gettext("Not delivered: the destination was removed.")}
 
+  defp failed_words(:kind_not_applied, _failure, row, assigns) do
+    {:text,
+     gettext("Not delivered: %{integration} does not accept this kind of change.",
+       integration: integration_words(row, assigns)
+     )}
+  end
+
   defp failed_words(_reason, _failure, _row, _assigns), do: nil
 
   # An invalid version: where a second failure sends the reader depends on the harness that

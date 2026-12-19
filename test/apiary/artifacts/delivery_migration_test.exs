@@ -1,7 +1,7 @@
 defmodule Apiary.Artifacts.DeliveryMigrationTest do
   # The two migrations that add the delivery columns to `artifact_versions` and validate
   # their checks, the two that add `target_removed` to the delivery failure check and
-  # validate it, and the one that stores where a version went by adapter and collection in
+  # validate it, the two that add `kind_not_applied` and validate it, and the one that stores where a version went by adapter and collection in
   # place of its target's row, run down and up again inside the test's transaction, which
   # rolls it all back. Not async: the migration locks `artifact_versions`, which other
   # tests read.
@@ -28,6 +28,12 @@ defmodule Apiary.Artifacts.DeliveryMigrationTest do
   @validate_target_removed {20_261_122_120_100,
                             Apiary.Repo.Migrations.ValidateTheDeliveryFailureCheck,
                             "validate_the_delivery_failure_check"}
+  @kind_not_applied {20_261_229_100_000,
+                     Apiary.Repo.Migrations.AddKindNotAppliedToTheDeliveryFailures,
+                     "add_kind_not_applied_to_the_delivery_failures"}
+  @validate_kind_not_applied {20_261_229_100_100,
+                              Apiary.Repo.Migrations.ValidateTheKindNotAppliedCheck,
+                              "validate_the_kind_not_applied_check"}
   @by_adapter {20_261_208_210_000,
                Apiary.Repo.Migrations.StoreWhereAChangeRequestWentByAdapterAndCollection,
                "store_where_a_change_request_went_by_adapter_and_collection"}
@@ -43,6 +49,8 @@ defmodule Apiary.Artifacts.DeliveryMigrationTest do
           @validate,
           @target_removed,
           @validate_target_removed,
+          @kind_not_applied,
+          @validate_kind_not_applied,
           @by_adapter
         ],
         not Code.ensure_loaded?(migration) do
@@ -212,6 +220,23 @@ defmodule Apiary.Artifacts.DeliveryMigrationTest do
     assert checks()["artifact_versions_delivery_failure_check"] == false
 
     up!(@validate_target_removed)
+    assert checks()["artifact_versions_delivery_failure_check"] == true
+  end
+
+  test "kind_not_applied is a delivery failure after its migration, and not before" do
+    assert String.contains?(check_clause(), "'kind_not_applied'")
+
+    down!(@validate_kind_not_applied)
+    down!(@kind_not_applied)
+    refute String.contains?(check_clause(), "'kind_not_applied'")
+    assert String.contains?(check_clause(), "'target_removed'")
+    assert checks()["artifact_versions_delivery_failure_check"] == false
+
+    up!(@kind_not_applied)
+    assert String.contains?(check_clause(), "'kind_not_applied'")
+    assert checks()["artifact_versions_delivery_failure_check"] == false
+
+    up!(@validate_kind_not_applied)
     assert checks()["artifact_versions_delivery_failure_check"] == true
   end
 

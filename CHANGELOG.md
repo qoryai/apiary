@@ -4542,6 +4542,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- A change that the work item's integration does not accept, such as a pull request to an
+  integration that takes none, is no longer dropped without a trace. The work item's page
+  says "Not delivered: <integration> does not accept this kind of change." and the log
+  has a warning with the version and the adapter.
 - A version a run wrote no longer counts when the run could not push its work: the
   target's branch changed, the target refused the push, or the push was not recorded.
   The run page and the work item's page mark it "not pushed, not counted".
@@ -5109,6 +5113,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `artifact_versions` (20261229100000 and 20261229100100): the check on `delivery_failure`
+  also allows `kind_not_applied`. The first migration adds the check without a scan, and
+  the second validates it. No row changes. Rolling back puts back the check without it.
 - `secrets` (20261226100100): adds the column `secrets.locked`, false on every row, and
   the check `secrets_locked_is_not_a_targets`. No row changes. Rolling back drops both.
 - `secrets` (20261226100000): adds the nullable column `secrets.target_id`, a key to

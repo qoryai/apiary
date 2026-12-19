@@ -106,12 +106,13 @@ defmodule Apiary.Artifacts.DeliveryTest do
                Repo.get!(Version, version.id)
     end
 
-    test "list the failure reasons of a change request in changes-failed.schema.json, invalid and target_removed" do
+    test "list the failure reasons of a change request in changes-failed.schema.json, invalid, target_removed and kind_not_applied" do
       schema = @failed_schema |> File.read!() |> Jason.decode!()
       reasons = get_in(schema, ["then", "properties", "reason", "enum"])
+      ours = ["invalid", "target_removed", "kind_not_applied"]
 
       assert Enum.sort(Version.delivery_failures()) ==
-               Enum.sort(Enum.map(["invalid", "target_removed" | reasons], &String.to_atom/1))
+               Enum.sort(Enum.map(ours ++ reasons, &String.to_atom/1))
     end
   end
 

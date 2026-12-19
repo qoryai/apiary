@@ -40,7 +40,9 @@ defmodule Apiary.Artifacts.Delivery do
   #   * no adapter, or an adapter gone: `delivery` `failed`, `delivery_failure`
   #     `target_removed`, and no entry;
   #   * an adapter whose source lists no `change_kinds` with the version's type: no entry,
-  #     and `delivery` stays nil, as the contract has it: the change stays in Qory Apiary;
+  #     as the contract has it, so the change stays in Qory Apiary; `delivery` `failed`,
+  #     `delivery_failure` `kind_not_applied`, and one warning in the log
+  #     (`warn_not_applied/2`);
   #   * no collection of the adapter with the target that is live, on a connected
   #     connection and assigned to the version's workspace, the check that ends a run
   #     `target_access_gone` (`Apiary.Runs.RunCredentials`), or no row of the target in the
@@ -389,7 +391,7 @@ defmodule Apiary.Artifacts.Delivery do
         removed(version)
 
       entry["change_kind"] not in List.wrap(adapter.change_kinds) ->
-        {:ok, version}
+        not_applied(version, adapter)
 
       not reached?(version, adapter_id, entry["target"]["collection"]) ->
         removed(version)
@@ -436,6 +438,29 @@ defmodule Apiary.Artifacts.Delivery do
   defp removed(version) do
     {_set, version} = set_once(version, delivery: :failed, delivery_failure: :target_removed)
     {:ok, version}
+  end
+
+  defp not_applied(version, adapter) do
+    case set_once(version, delivery: :failed, delivery_failure: :kind_not_applied) do
+      {:set, version} ->
+        warn_not_applied(version, adapter)
+        {:ok, version}
+
+      {:unchanged, version} ->
+        {:ok, version}
+    end
+  end
+
+  @doc """
+  warn_not_applied/2 logs that the adapter `adapter` does not list the kind of `version`
+  in its `change_kinds`, so the version's delivery failed with `kind_not_applied`.
+  """
+  @spec warn_not_applied(Version.t(), Node.t()) :: :ok
+  def warn_not_applied(version, adapter) do
+    Logger.warning(
+      "change request not sent, the adapter does not apply its kind " <>
+        "version=#{version.public_id} adapter=#{adapter.public_id}"
+    )
   end
 
   @doc """

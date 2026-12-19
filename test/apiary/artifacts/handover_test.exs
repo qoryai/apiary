@@ -9,6 +9,7 @@ defmodule Apiary.Artifacts.HandoverTest do
   import Apiary.OrganisationsFixtures
   import Apiary.StagesFixtures
   import Apiary.WorkItemsFixtures
+  import ExUnit.CaptureLog
 
   alias Apiary.{Artifacts, Processes, Stages}
   alias Apiary.Adapters.{Collection, Feed}
@@ -759,9 +760,10 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert detail =~ "#/previous"
     end
 
-    test "is not written, and nothing fails, when the adapter no longer lists the kind", ctx do
+    test "records kind_not_applied, with a warning, and keeps the move when the adapter no longer lists the kind",
+         ctx do
       {work_item, version} = approved!(ctx)
-      row = settle!(ctx, version)
+      settle!(ctx, version)
       before = {changes(ctx), handovers(work_item)}
 
       {1, _rows} =
@@ -769,11 +771,12 @@ defmodule Apiary.Artifacts.HandoverTest do
           set: [change_kinds: ["issue"]]
         )
 
-      work_item = move!(ctx, work_item, @explore)
+      {work_item, log} = with_log(fn -> move!(ctx, work_item, @explore) end)
 
       assert work_item.stage_id == @explore
       assert {changes(ctx), handovers(work_item)} == before
-      assert stored(version) == row
+      assert %{delivery: :failed, delivery_failure: :kind_not_applied} = stored(version)
+      assert log =~ "version=#{version.public_id} adapter=#{ctx.adapter.public_id}"
     end
 
     test "leaves a version sent before the entry's number was kept", ctx do

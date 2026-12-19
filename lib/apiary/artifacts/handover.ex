@@ -35,9 +35,7 @@ defmodule Apiary.Artifacts.Handover do
   #     the fact is back to what the entry said, as the contract has it;
   #   * when its entry already says the work item's fact;
   #   * when it went where the change request is that the work item was taken in from
-  #     (`Apiary.Artifacts.Delivery.to_source?/2`);
-  #   * when the adapter no longer lists the version's kind in `change_kinds`: the change
-  #     stays in Qory Apiary, as for a first entry.
+  #     (`Apiary.Artifacts.Delivery.to_source?/2`).
   #
   # Otherwise it reads the entry from the adapter's feed and writes it again, later in the
   # feed: the same members, with `handed_over` the fact, `must_understand`
@@ -58,7 +56,10 @@ defmodule Apiary.Artifacts.Handover do
   #     target row with the adapter and that collection ref, as for a first send:
   #     `failed`, `target_removed`;
   #   * the entry fails the contract's check (`Apiary.Artifacts.Delivery.check/1`):
-  #     `failed`, `invalid`, with the place that failed.
+  #     `failed`, `invalid`, with the place that failed;
+  #   * the adapter no longer lists the version's kind in `change_kinds`, so the change
+  #     stays in Qory Apiary, as for a first send: `failed`, `kind_not_applied`, and one
+  #     warning in the log (`Apiary.Artifacts.Delivery.warn_not_applied/2`).
   #
   # In the update that stores the adapter's failure report for a version
   # (`Apiary.Artifacts.Delivery.failed/2`), a write again of that version that finds the
@@ -187,7 +188,8 @@ defmodule Apiary.Artifacts.Handover do
 
       cond do
         data["change_kind"] not in List.wrap(adapter.change_kinds) ->
-          :ok
+          :ok = failed(version, :kind_not_applied, nil)
+          Delivery.warn_not_applied(version, adapter)
 
         not Delivery.reached?(version, adapter.id, collection) or
             not Delivery.target_row?(version, adapter.id, collection) ->

@@ -444,13 +444,15 @@ defmodule Apiary.Artifacts.DeliverySendTest do
       assert entries(ctx) == []
     end
 
-    test "sends nothing to an adapter whose source lacks the kind", ctx do
+    test "marks kind_not_applied for an adapter whose source lacks the kind, with a warning",
+         ctx do
       for kinds <- [nil, ["reply"]] do
         kinds!(ctx.work_item.adapter_id, kinds)
         run = run!(ctx, "end_of_run")
 
-        assert {:ok, version} = push(ctx, run, pull_request())
-        assert stored(version).delivery == nil
+        {{:ok, version}, log} = with_log(fn -> push(ctx, run, pull_request()) end)
+        assert %{delivery: :failed, delivery_failure: :kind_not_applied} = stored(version)
+        assert log =~ "version=#{version.public_id} adapter=#{adapter(ctx).public_id}"
       end
 
       assert entries(ctx) == []
@@ -481,13 +483,15 @@ defmodule Apiary.Artifacts.DeliverySendTest do
       assert entries(ctx) == []
     end
 
-    test "sends nothing to an adapter that lacks the kind, with its collection gone", ctx do
+    test "marks kind_not_applied for an adapter that lacks the kind, with its collection gone",
+         ctx do
       kinds!(ctx.work_item.adapter_id, ["reply"])
       unassign!(ctx)
       run = run!(ctx, "end_of_run")
 
-      assert {:ok, version} = push(ctx, run, pull_request())
-      assert stored(version).delivery == nil
+      {{:ok, version}, _log} = with_log(fn -> push(ctx, run, pull_request()) end)
+      assert stored(version).delivery_failure == :kind_not_applied
+
       assert entries(ctx) == []
     end
 
@@ -937,8 +941,8 @@ defmodule Apiary.Artifacts.DeliverySendTest do
       assert stored(invalid).delivery_failure == :invalid
 
       kinds!(ctx.work_item.adapter_id, ["reply"])
-      assert {:ok, kept} = push(ctx, run, pull_request())
-      assert stored(kept).delivery == nil
+      {{:ok, kept}, _log} = with_log(fn -> push(ctx, run, pull_request()) end)
+      assert stored(kept).delivery_failure == :kind_not_applied
 
       kinds!(ctx.work_item.adapter_id, ["pull-request"])
       unassign!(ctx)
