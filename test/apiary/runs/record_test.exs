@@ -186,6 +186,36 @@ defmodule Apiary.Runs.RecordTest do
   end
 
   describe "hosts/3" do
+    test "a host's patterns are made from its 500 paths with the most attempts", %{scope: scope} do
+      run = projected(scope, [{1, "run.started", started_data()}])
+      now = DateTime.utc_now()
+
+      row = fn path, attempts ->
+        %{
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          run_id: run.id,
+          channel: "session",
+          host: "busy.example",
+          port: 443,
+          path: path,
+          attempts: attempts,
+          allowed: attempts,
+          last_decision: "allowed",
+          first_seen_at: now,
+          last_seen_at: now
+        }
+      end
+
+      rows = [row.("/top", 9) | for(n <- 1..499, do: row.("/files/f#{n}x", 2))]
+      Apiary.Repo.insert_all(Apiary.Runs.Connection, [row.("/zzz", 1) | rows])
+
+      paths = Record.host_paths(scope, run, "session", "busy.example")
+      assert length(paths) == 500
+      assert hd(paths) == {"/top", 9}
+      refute {"/zzz", 1} in paths
+    end
+
     test "one row per host, its counts summed and its last attempt's reason; the run API's last",
          %{scope: scope} do
       api = fn path ->

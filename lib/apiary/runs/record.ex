@@ -749,7 +749,8 @@ defmodule Apiary.Runs.Record do
 
   @doc """
   The paths of one of the run's hosts (`hosts/3`: its `channel` and `host`), as patterns
-  with their attempts (`Apiary.Runs.PathPattern.group/1`).
+  with their attempts (`Apiary.Runs.PathPattern.group/1`), made from its
+  `Apiary.Runs.PathPattern.most/0` paths with the most attempts.
   """
   def host_paths(%Scope{} = scope, %Run{} = run, channel, host)
       when is_binary(channel) and is_binary(host) do
@@ -757,6 +758,8 @@ defmodule Apiary.Runs.Record do
       from k in subquery(keyed(scope, run)),
         where: k.channel == ^channel and k.key == ^host,
         group_by: k.path,
+        order_by: [desc: sum(k.attempts), asc: k.path],
+        limit: ^PathPattern.most(),
         select: {k.path, type(sum(k.attempts), :integer)}
     )
     |> PathPattern.group()

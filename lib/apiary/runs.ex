@@ -1450,7 +1450,8 @@ defmodule Apiary.Runs do
 
   @doc """
   The paths of a host (`page_destinations/3`'s `host`) under the same filters, as
-  patterns with their attempts (`Apiary.Runs.PathPattern.group/1`).
+  patterns with their attempts (`Apiary.Runs.PathPattern.group/1`), made from its
+  `Apiary.Runs.PathPattern.most/0` paths with the most attempts.
   """
   def destination_paths(%Scope{} = scope, %Filters{} = filters, host, opts \\ [])
       when is_binary(host) do
@@ -1460,6 +1461,8 @@ defmodule Apiary.Runs do
       from c in subquery(keyed(connections_in(scope, filters, now))),
         where: c.key == ^host,
         group_by: c.path,
+        order_by: [desc: sum(c.attempts), asc: c.path],
+        limit: ^PathPattern.most(),
         select: {c.path, type(sum(c.attempts), :integer)}
     )
     |> PathPattern.group()

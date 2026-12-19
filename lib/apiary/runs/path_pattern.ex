@@ -15,6 +15,13 @@ defmodule Apiary.Runs.PathPattern do
   @hex ~r/\A[0-9a-f]{7,}\z/i
   @prefixed ~r/\A[a-z]+_[a-z0-9]*[0-9][a-z0-9]*\z/i
 
+  @doc """
+  most/0 is how many paths of a host a page reads, those with the most attempts, to make
+  its patterns from.
+  """
+  @spec most() :: pos_integer
+  def most, do: 500
+
   @doc "of/1 is the pattern of `path`."
   @spec of(String.t()) :: String.t()
   def of(path) when is_binary(path) do
