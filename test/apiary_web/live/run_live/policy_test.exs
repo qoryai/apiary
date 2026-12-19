@@ -1422,6 +1422,45 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
       assert [%{paths: ["/ok/*"]}] = Policy.list_rules(scope, target)
     end
 
+    test "a pattern's Allow on a row a rule just answered is sent", %{conn: conn, scope: scope} do
+      enforce(scope)
+      run = policy_run(scope, egress: [%{@pathed | "path" => "/b/1"}])
+      target = target(scope, run)
+      {:ok, _} = Policy.allow(scope, target, %{host: "api.pathed.example", paths: ["/a/*"]})
+
+      # The run's last attempt to the host is on /a/1, which the rule allows.
+      event_fixture(
+        run,
+        40,
+        "run.egress",
+        egress_data(%{
+          "host" => "api.pathed.example",
+          "path" => "/a/1",
+          "request_method" => "GET",
+          "decision" => "allowed",
+          "rule" => "api.pathed.example",
+          "path_rule" => "/a/*"
+        })
+      )
+
+      {:ok, run} = Projector.project(run)
+      view = connections(conn, scope, run)
+
+      id =
+        Repo.one!(
+          from c in Connection, where: c.run_id == ^run.id and c.path == "/a/1", select: c.id
+        )
+
+      # the row is answered: its line says so
+      assert has_element?(view, "#cx-#{id}-after")
+      view |> element("#cx-#{id}-toggle") |> render_click()
+      pattern = RunComponents.pattern_id("cx-#{id}", "/b/{b}")
+      view |> element("##{pattern}-allow") |> render_click()
+      view |> form("#rule-panel-form") |> render_submit()
+
+      assert [%{paths: ["/a/*", "/b/*"]}] = Policy.list_rules(scope, target)
+    end
+
     test "a pattern with no id writes its whole path; closing the host closes its panel", %{
       conn: conn,
       scope: scope

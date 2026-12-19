@@ -334,9 +334,10 @@ defmodule ApiaryWeb.ConnectionLive.Rules do
   @doc """
   What `Apiary.Policy.rule_from_connection/4` will make of a row in a holder whose
   effective policy is `effective`: `%{kind: :path, paths: held}` when the host is held to
-  paths there and the row names a path (the path is added to them, or taken out), else
-  `%{kind: :host, paths: held}`. The rule panel says this for the scope chosen, never for
-  another.
+  paths there and `path` is one (the path is added to them, or taken out), else
+  `%{kind: :host, paths: held}`. The Network access pages give no path: a host row's rule
+  is for the host on every path. The rule panel says this for the scope chosen, never
+  for another.
   """
   def what(%Effective{} = effective, host, path) do
     held = held_paths(effective, host)

@@ -3156,12 +3156,14 @@ defmodule ApiaryWeb.RunComponents do
   red only when there is one; the reason is the last attempt's, one muted line, whole on
   hover, and folds under the host below 600 px of table. Columns join as the table widens
   (`connections_table/1`). The host has a copy icon beside it (`<id>-copy`, it copies the
-  host); a row's acts are `rule_actions/1`, Allow and Deny as icons, which act on the
-  host's last attempt's connection; what they open (`panel`, `rule_panel/1`) is a separate
+  host); a row's acts are `rule_actions/1`, Allow and Deny as icons, for the host on
+  every path, made from the host's last attempt's connection; what they open (`panel`, `rule_panel/1`) is a separate
   row right under the row, in the table's flow. Where the rule in force is the rule the
   reason names, its name links to it (`<id>-rule`). The chevron (`<id>-toggle`) of a host
   with paths opens them (`open`, `<id>-paths`): each pattern
-  (`Apiary.Runs.PathPattern`) with its attempts.
+  (`Apiary.Runs.PathPattern`) with its attempts, and with the act's `patterns`
+  (`ApiaryWeb.ConnectionLive.Rules.pattern_acts/3`) Allow and Deny of the path its rule
+  writes, whose panel (`path_panel`) opens under it.
 
   The requests to the run API are one host, named as the product is
   (`Apiary.ProductName.name/0`), with no copy icon and no reason.
@@ -4847,8 +4849,11 @@ defmodule ApiaryWeb.RunComponents do
           <.notice kind={:error}>{@panel.error}</.notice>
         </div>
 
-        <fieldset :if={@what && @what.kind == :path} id={"#{@id}-what-set"}>
-          <legend :if={is_list(@what.paths)}>
+        <fieldset
+          :if={@panel[:pattern] || (@what && @what.kind == :path)}
+          id={"#{@id}-what-set"}
+        >
+          <legend :if={@what && is_list(@what.paths)}>
             {gettext("What. This host has path rules:")}
             <.mono :for={path <- Enum.take(@what.paths, 6)} bare class="q-rule">
               {middle(path, 40)}

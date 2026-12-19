@@ -796,7 +796,7 @@ defmodule ApiaryWeb.ConnectionLive.Index do
              connection,
              panel.action,
              level,
-             panel.pattern && panel.path
+             if(panel.pattern, do: panel.path)
            ) do
       where = if level == :target, do: {:target, from.label}, else: :workspace
       holder = if level == :target, do: from.target
@@ -1278,7 +1278,19 @@ defmodule ApiaryWeb.ConnectionLive.Index do
         choice: choice,
         # The page holds the baseline, or with `repo` the target's; the other is read.
         baseline: if(filtered, do: Policy.effective(scope, nil), else: effective),
-        rule_option: act.rule_option,
+        # What `still/2` compares: a pattern's panel opens on a row a rule may have just
+        # answered, so it holds the option the policy gives the row, before the answer.
+        rule_option:
+          if(pattern,
+            do:
+              Rules.rule_option(
+                row,
+                effective,
+                if(filtered, do: :run, else: :workspace),
+                socket.assigns.own
+              ).rule_option,
+            else: act.rule_option
+          ),
         chosen: nil,
         what: %{target: nil, workspace: nil},
         own_rule: false,

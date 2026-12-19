@@ -3380,7 +3380,7 @@ defmodule ApiaryWeb.RunLive.Show do
              connection,
              panel.action,
              level,
-             panel.pattern && panel.path
+             if(panel.pattern, do: panel.path)
            ) do
       {:noreply,
        socket
@@ -3486,7 +3486,13 @@ defmodule ApiaryWeb.RunLive.Show do
         what: what,
         own_rule: target != nil and Rules.own_rule?(effective, act.host),
         seen: {Rules.seen(effective, act.host), Rules.seen(baseline, act.host)},
-        rule_option: act.rule_option,
+        # What `still/2` compares: a pattern's panel opens on a row a rule may have just
+        # answered, so it holds the option the policy gives the row, before the answer.
+        rule_option:
+          if(pattern,
+            do: Rules.rule_option(row, effective, :run).rule_option,
+            else: act.rule_option
+          ),
         workspace: scope.workspace.name,
         alive: alive?(run),
         fetched: fetched?(socket),

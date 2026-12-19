@@ -672,9 +672,11 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
       view |> element("##{pattern}-allow") |> render_click()
       assert has_element?(view, "##{pattern}-panel #rule-panel")
 
-      # nothing chosen: nothing is promised
+      # nothing chosen: the path is named, and what the host is held to is not promised
       assert text(view, "#rule-panel-title") == "Allow on api.pathed.example"
-      refute has_element?(view, "#rule-panel-what-set")
+
+      assert text(view, "#rule-panel-what-set") ==
+               "This path /v2/x/* is added to the paths in force for the host."
 
       view
       |> form("#rule-panel-form", %{"for" => "target", "target" => github.id})
