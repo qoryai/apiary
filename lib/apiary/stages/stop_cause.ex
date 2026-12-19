@@ -219,8 +219,9 @@ defmodule Apiary.Stages.StopCause do
   #     where the code does not: for a cause on the pool's machine, `machine_setup_invalid`,
   #     `forge_unreachable` or `repository_check_failed`, the pool as above; for
   #     `harness_invalid`, `:instance` for a harness shared with every workspace, the one
-  #     built into Qory Apiary (`Apiary.Harnesses.Builtin`) or the Qory harness of the
-  #     workspace's type, and `:workspace` for the workspace's; nil for the others.
+  #     built into Qory Apiary (`Apiary.Harnesses.Builtin`), the Qory harness of the
+  #     workspace's type, or a stack that extends the Qory harness and adds nothing to it,
+  #     and `:workspace` for the workspace's; nil for the others.
   #
   # Nil for any other run, and for no registered run. `registered` has the columns
   # `registered_run/1` selects, or is the registered run.
@@ -355,9 +356,10 @@ defmodule Apiary.Stages.StopCause do
   #   * A run that stopped on a fault in Qory, `paused?/2` as a condition: it exited
   #     failed with `harness_invalid`, was not lost for its silence, and no member
   #     cancelled it; its run of the queue ended by its exit with no result with an
-  #     error; and its harness walk is the built-in harness, or the Qory harness of the
-  #     workspace's type (resolved from the setting, with no stack and not hidden). A test
-  #     compares this part with `paused?/2` on the same runs.
+  #     error; and its harness walk is the built-in harness, or the Qory harness resolved
+  #     from the setting: with no stack and not hidden, or a stack whose document only
+  #     extends the Qory harness's address (`qory_stack?/1`). A test compares this part
+  #     with `paused?/2` on the same runs.
   #   * A run whose provider refused every model key it had (`refused_condition/0`). Its
   #     stage does not pause, since the fault is not in Qory, so `paused?/2` is false.
   @spec paused_condition() :: Ecto.Query.dynamic_expr()
@@ -382,8 +384,13 @@ defmodule Apiary.Stages.StopCause do
                   where:
                     h.dispatch_run_id == parent_as(:run).dispatch_run_id and
                       (h.origin == :builtin or
-                         (h.state == :resolved and h.origin == :setting and is_nil(h.stack_id) and
-                            not h.harness_hidden)),
+                         (h.state == :resolved and h.origin == :setting and
+                            ((is_nil(h.stack_id) and not h.harness_hidden) or
+                               (fragment(
+                                  "(? - '{extends,name,description}'::text[]) = '{}'::jsonb",
+                                  h.document
+                                ) and
+                                  fragment("?->'extends'->>'git'", h.document) == ^Qory.git())))),
                   select: 1
               )))
     )
@@ -476,21 +483,40 @@ defmodule Apiary.Stages.StopCause do
   defp end_code_place(_code, _registered, _run, _facts), do: nil
 
   # Where the harness of the run's walk is (`facts/2`): `:instance` for the harness shared
-  # with every workspace, the one built into Qory Apiary or the Qory harness of the
+  # with every workspace, the one built into Qory Apiary, the Qory harness of the
   # workspace's type, which a walk takes where the workspace chose none
-  # (`Apiary.Harnesses.WorkflowGap.source/2`); `:workspace` for any other, and for no walk.
+  # (`Apiary.Harnesses.WorkflowGap.source/2`), or a stack that extends the Qory harness and
+  # adds nothing to it (`qory_stack?/1`); `:workspace` for any other, and for no walk.
   defp harness_place(%DispatchRun{id: id}, facts) do
     case facts.walks[id] do
       %RunHarness{origin: :builtin} ->
         :instance
 
       %RunHarness{} = walk ->
-        if WorkflowGap.source(walk, nil) == :qory, do: :instance, else: :workspace
+        if WorkflowGap.source(walk, nil) == :qory or qory_stack?(walk),
+          do: :instance,
+          else: :workspace
 
       nil ->
         :workspace
     end
   end
+
+  # Whether the walk read a stack whose document only extends the Qory harness, at the
+  # address the instance sets (`Apiary.Harnesses.Qory.git/0`): a choice of the Qory
+  # harness, at a version or because the organisation shares another harness. All of its
+  # harness is Qory's, so a stop in it is a fault in Qory, hidden or not: a choice an
+  # instance admin saved is owned by the instance's organisation, so its walk reads hidden,
+  # but the Qory harness has nothing to hide. A name and a description add nothing; a
+  # document that adds modules, extensions, bindings or workflows is the workspace's.
+  defp qory_stack?(%RunHarness{
+         state: :resolved,
+         origin: :setting,
+         document: %{"extends" => %{"git" => git}} = document
+       }),
+       do: map_size(Map.drop(document, ~w(name description))) == 1 and git == Qory.git()
+
+  defp qory_stack?(_walk), do: false
 
   # Where the pool of the run's dispatch is (`facts/1`).
   defp pool_place(registered, run, facts),

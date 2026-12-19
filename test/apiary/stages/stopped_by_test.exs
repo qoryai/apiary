@@ -402,15 +402,61 @@ defmodule Apiary.Stages.StoppedByTest do
       builtin = [origin: :builtin, document: %{"extends" => %{"stack" => "core"}}]
       qory = [origin: :setting, stack_id: nil, document: %{"extends" => %{"stack" => "core"}}]
 
+      # The workspace's choice of a harness, whose stack the walk read.
+      %{id: stack_id} =
+        Repo.insert!(%Apiary.Stacks.Stack{
+          organisation_id: ctx.scope.workspace.organisation_id,
+          workspace_id: ctx.scope.workspace.id,
+          choice: :qory,
+          version_kind: :branch,
+          version_name: "main",
+          harness: "extends:\n  git: #{Apiary.Harnesses.Qory.git()}\n  stack: core\n"
+        })
+
+      chosen = fn base, more ->
+        [
+          origin: :setting,
+          stack_id: stack_id,
+          document:
+            Map.merge(
+              %{"extends" => Map.merge(%{"ref" => "main", "stack" => "core"}, base)},
+              more
+            )
+        ]
+      end
+
+      qory_stack = chosen.(%{"git" => Apiary.Harnesses.Qory.git()}, %{})
+
+      qory_named =
+        chosen.(%{"git" => Apiary.Harnesses.Qory.git()}, %{
+          "name" => "Acme",
+          "description" => "The harness of Acme's workspace."
+        })
+
+      acme_stack = chosen.(%{"git" => "https://code.example.com/acme/harness"}, %{})
+
+      qory_with_modules =
+        chosen.(%{"git" => Apiary.Harnesses.Qory.git()}, %{
+          "modules" => [%{"git" => "https://code.example.com/acme/modules", "ref" => "main"}]
+        })
+
       runs =
         for {set, changes, expected} <- [
               # The harness built into Qory Apiary, and the Qory harness of a type.
               {builtin, nil, true},
               {qory, nil, true},
-              # The workspace's harness.
+              # The Qory harness that the workspace chose, through its stack.
+              {qory_stack, nil, true},
+              # With a name and a description, which add nothing to it.
+              {qory_named, nil, true},
+              # The workspace's harness: no walk of a stack, a harness repository, and the
+              # Qory harness with modules of the workspace's.
               {[], nil, false},
-              # A hidden harness.
+              {acme_stack, nil, false},
+              {qory_with_modules, nil, false},
+              # A hidden harness; the Qory harness a workspace chose has nothing to hide.
               {qory ++ [harness_hidden: true], nil, false},
+              {qory_stack ++ [harness_hidden: true], nil, true},
               # A run a member cancelled.
               {builtin, {:run, cancel_requested_at: DateTime.utc_now()}, false},
               # A run that sent a result with an error.

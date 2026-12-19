@@ -1439,15 +1439,34 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
     # Sets the harness of the work item's newest run: the Qory harness of the workspace's
     # type (`:qory`), shared with every workspace, or a harness file in the target
-    # (`:workspace`), which the workspace's maintainer can fix.
+    # (`:workspace`), which the workspace's maintainer can fix. `{:chosen, git}` is the
+    # workspace's choice of the harness at `git`, the walk of its stack: the Qory harness
+    # at its address, or a harness repository of the workspace's.
     defp harness!(work_item, place) do
       run = newest_run(work_item)
       Repo.delete_all(from h in RunHarness, where: h.dispatch_run_id == ^run.id)
 
       walk =
         case place do
-          :qory -> [origin: :setting, document: %{"extends" => %{"stack" => "software"}}]
-          :workspace -> [origin: :file]
+          :qory ->
+            [origin: :setting, document: %{"extends" => %{"stack" => "software"}}]
+
+          :workspace ->
+            [origin: :file]
+
+          {:chosen, git} ->
+            stack =
+              Repo.insert!(%Apiary.Stacks.Stack{
+                organisation_id: work_item.organisation_id,
+                workspace_id: work_item.workspace_id,
+                choice: if(git == Apiary.Harnesses.Qory.git(), do: :qory, else: :repository),
+                version_kind: :branch,
+                version_name: "main",
+                harness: "extends:\n  git: #{git}\n  stack: software\n"
+              })
+
+            base = %{"git" => git, "ref" => "main", "stack" => "software"}
+            [origin: :setting, stack_id: stack.id, document: %{"extends" => base}]
         end
 
       Repo.insert!(
@@ -1874,6 +1893,33 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(view, "#work-item-record-fold", "stopped")
     end
 
+    test "on the Qory harness the workspace chose: a pause line", %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, {:chosen, Apiary.Harnesses.Qory.git()})
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-needs-paused", @pause_line)
+      refute has_element?(view, "#work-item-needs-points")
+      refute has_element?(view, "#work-item-stage-escalation-note")
+      assert has_element?(view, "#work-item-stage-state", "Paused")
+    end
+
+    test "on a harness repository the workspace chose: the stop as before",
+         %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, {:chosen, "https://code.example.com/acme/harness"})
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      refute has_element?(view, "#work-item-needs-paused")
+
+      assert has_element?(
+               view,
+               "#work-item-needs-points",
+               "The stage stopped: a problem in the harness."
+             )
+
+      assert has_element?(view, "#work-item-stage-escalation-note")
+      assert has_element?(view, "#work-item-stage-state", "Waits for a person")
+    end
+
     test "on the workspace's harness: the stop as before", %{conn: conn, scope: scope} do
       work_item = harness_stopped!(scope, :workspace)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -2268,7 +2314,12 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
          %{conn: conn, scope: scope} do
       process!(scope, %{"outputs" => [%{"type" => "build-report", "required" => true}]})
 
-      for {place, paused} <- [qory: true, workspace: false] do
+      # The Qory harness the workspace chose pauses too.
+      for {place, paused} <- [
+            {:qory, true},
+            {:workspace, false},
+            {{:chosen, Apiary.Harnesses.Qory.git()}, true}
+          ] do
         work_item =
           scope
           |> build_run!(place)
