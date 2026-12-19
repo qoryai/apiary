@@ -1482,8 +1482,9 @@ defmodule Apiary.Runs do
 
   It is `{:host, host}` for a host as `page_destinations/3` lists it, any port and path,
   and `{:pattern, host, pattern}` for the paths of the host whose pattern is `pattern`
-  (`Apiary.Runs.PathPattern`): `runs` counts the target's runs there, `connection_id` is
-  its most recent connection there, and `on_path` is true.
+  (`Apiary.Runs.PathPattern`), among the `Apiary.Runs.PathPattern.most/0` paths with the
+  most attempts that `destination_paths/4` reads: `runs` counts the target's runs there,
+  `connection_id` is its most recent connection there, and `on_path` is true.
   """
   def destination_targets(scope, filters, destination, opts \\ [])
 
@@ -1493,14 +1494,30 @@ defmodule Apiary.Runs do
 
   def destination_targets(%Scope{} = scope, %Filters{} = filters, {:pattern, host, pattern}, opts)
       when is_binary(host) and is_binary(pattern) do
-    regex = PathPattern.sql_regex(pattern)
+    now = Keyword.get(opts, :now, DateTime.utc_now())
 
-    targets_on(
-      scope,
-      filters,
-      dynamic([c], c.host == ^host and fragment("? ~ ?", c.path, ^regex)),
-      opts
-    )
+    # The host's paths a page reads its patterns from (`destination_paths/4`), and of
+    # them those whose pattern this is: the id forms are read in one place.
+    paths =
+      Repo.all(
+        from c in subquery(keyed(connections_in(scope, filters, now))),
+          where: c.host == ^host,
+          group_by: c.path,
+          order_by: [desc: sum(c.attempts), asc: c.path],
+          limit: ^PathPattern.most(),
+          select: c.path
+      )
+      |> Enum.filter(&(&1 not in [nil, ""] and PathPattern.of(&1) == pattern))
+
+    if paths == [],
+      do: [],
+      else:
+        targets_on(
+          scope,
+          filters,
+          dynamic([c], c.host == ^host and c.path in ^paths),
+          Keyword.put(opts, :now, now)
+        )
   end
 
   def destination_targets(%Scope{} = scope, %Filters{} = filters, {host, port, path}, opts)

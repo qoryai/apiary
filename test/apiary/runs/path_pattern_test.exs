@@ -80,27 +80,6 @@ defmodule Apiary.Runs.PathPatternTest do
     end
   end
 
-  describe "sql_regex/1" do
-    test "matches the paths of the pattern and no other" do
-      digest = "sha256:69245854ad5855991d16224f6abf55855d2d73922785206adea9c5c5988434a0"
-
-      for path <- [
-            "/v1/runs/#{@run}/artifacts/av_t4ps1xf3r0s65ebs/files/proposal.md",
-            "/repos/acme/shop/pulls/41",
-            "/v2/a2821c4abc332987/e090eff24d467007/blobs/#{digest}",
-            "/acme/shop.git/info/refs"
-          ] do
-        regex = path |> PathPattern.of() |> PathPattern.sql_regex() |> Regex.compile!()
-        assert Regex.match?(regex, path), path
-      end
-
-      regex = "/repos/acme/shop.git/pulls/{pull}" |> PathPattern.sql_regex() |> Regex.compile!()
-      refute Regex.match?(regex, "/repos/acme/shopXgit/pulls/41")
-      refute Regex.match?(regex, "/repos/acme/shop.git/pulls/41/files")
-      refute Regex.match?(regex, "/repos/acme/shop.git/pulls/head")
-    end
-  end
-
   describe "group/1" do
     test "sums the counts of the paths of each pattern, the highest first" do
       other = "72a41797-6aee-478d-a185-a5d147049ad3"

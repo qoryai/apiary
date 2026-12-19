@@ -13,8 +13,7 @@ defmodule Apiary.Runs.PathPattern do
   first or right after another id, is `{id}`. Worked out when a page is read; nothing of
   it is stored.
 
-  A rule made from a pattern names its `rule_path/1`, and the paths of a pattern are
-  found in the record by its `sql_regex/1`.
+  A rule made from a pattern names its `rule_path/1`.
   """
 
   alias Apiary.Policy.Grammar
@@ -24,14 +23,6 @@ defmodule Apiary.Runs.PathPattern do
   @hex ~r/\A[0-9a-f]{16,}\z/i
   @digest ~r/\A[a-z0-9]+:[0-9a-f]{32,}\z/i
   @prefixed ~r/\A[a-z]+_[a-z0-9]*[0-9][a-z0-9]*\z/i
-
-  # The same forms in PostgreSQL's regular expressions, matched case-sensitively, so each
-  # range names both cases.
-  @sql_id "(?:[0-9]+" <>
-            "|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" <>
-            "|[A-Za-z]+_[A-Za-z0-9]*[0-9][A-Za-z0-9]*" <>
-            "|[0-9a-fA-F]{16,}" <>
-            "|[A-Za-z0-9]+:[0-9a-fA-F]{32,})"
 
   # A `{name}` that `of/1` put in place of an id.
   @name ~r/\A\{[^\/{}]*\}\z/
@@ -91,24 +82,6 @@ defmodule Apiary.Runs.PathPattern do
 
     if not String.contains?(pattern, "*") and Grammar.path?(path), do: path
   end
-
-  @doc """
-  sql_regex/1 is a PostgreSQL regular expression that a path matches when its pattern is
-  `pattern`: each `{name}` an id in any of the forms, the rest the same text.
-  """
-  @spec sql_regex(String.t()) :: String.t()
-  def sql_regex(pattern) when is_binary(pattern) do
-    body =
-      pattern
-      |> String.split("/")
-      |> Enum.map_join("/", fn segment ->
-        if Regex.match?(@name, segment), do: @sql_id, else: escape(segment)
-      end)
-
-    "^" <> body <> "$"
-  end
-
-  defp escape(text), do: Regex.replace(~r/[\\^$.|?*+()\[\]{}]/, text, "\\\\\\0")
 
   @doc "id?/1 is whether a path segment is an id."
   @spec id?(String.t()) :: boolean

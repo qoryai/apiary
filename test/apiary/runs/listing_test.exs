@@ -1478,6 +1478,23 @@ defmodule Apiary.Runs.ListingTest do
                  {:pattern, "forge.example", "/repos/acme/shop/pulls/{pull}"},
                  now: @now
                )
+
+      # A pattern's text is matched exactly: its `.` and `+` are themselves.
+      started(scope, shop("bitbucket.example"), 100,
+        egress: [%{pull.(1, 443) | "path" => "/acme/shop+.git/info/1"}]
+      )
+
+      started(scope, shop("codeberg.example"), 100,
+        egress: [%{pull.(2, 443) | "path" => "/acme/shoppXgit/info/2"}]
+      )
+
+      assert [%{system: "bitbucket.example", runs: 1}] =
+               Runs.destination_targets(
+                 scope,
+                 cx(%{}),
+                 {:pattern, "forge.example", "/acme/shop+.git/info/{info}"},
+                 now: @now
+               )
     end
 
     test "a run's harness fetch to a destination counts neither the run nor its attempts", %{
