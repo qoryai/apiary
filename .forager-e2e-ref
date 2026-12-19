@@ -3,4 +3,4 @@
 # as a pseudo-version, put in place of that module (e2e/run.sh, FORAGER_SRC). The contract
 # the tests replay is pinned in a separate file, .forager-contract-ref, so that the two
 # pins can move apart.
-5143acecd359840fa2ea653547f2bea164883127
+bb1d143c1171496ff0e968873f4bee1f12cbd9c2
