@@ -1455,9 +1455,15 @@ defmodule Apiary.Runs.ListingTest do
 
       assert Runs.destination_paths(other, cx(%{}), "forge.example", now: @now) == []
 
-      # The targets that reached the host, on any port and path.
-      assert [%{runs: 1}, %{runs: 1}] =
-               Runs.destination_targets(scope, cx(%{}), {:host, "forge.example", 443, ""},
+      # The targets that reached the host, on any port and path, the most runs on the
+      # given path first, each counting those runs.
+      comments = "/repos/acme/shop/issues/7/comments"
+
+      assert [
+               %{system: "gitlab.example", runs: 1, on_path: true},
+               %{system: "github.example", runs: 0, on_path: false, paths_empty: false}
+             ] =
+               Runs.destination_targets(scope, cx(%{}), {:host, "forge.example", 443, comments},
                  now: @now
                )
     end

@@ -1471,11 +1471,13 @@ defmodule Apiary.Runs do
   @doc """
   The targets whose runs reached a destination under the same filters, the ones with
   the most runs first, 25 at most: `%{target_id:, system:, path:, runs:,
-  connection_id:, on_path:}`, runs that name no target as one entry with nil for the
-  three. `connection_id` is the row a rule made from the destination is made from
-  (`fetch_connection/2`): the target's most recent connection on the destination's path,
-  and on its port, else its most recent one; `on_path` is whether the target reached that
-  path. The destination is `{host, port, path}`, or `{:host, host, port, path}` for a host
+  connection_id:, on_path:, paths_empty:}`, runs that name no target as one entry with
+  nil for the three. `runs` counts the target's runs on the destination's path, or, for a
+  target whose connections to it all have an empty path (`paths_empty`), its runs to the
+  host; the most first. `connection_id` is the row a rule made from the destination is
+  made from (`fetch_connection/2`): the target's most recent connection on the
+  destination's path, and on its port, else its most recent one; `on_path` is whether the
+  target reached that path. The destination is `{host, port, path}`, or `{:host, host, port, path}` for a host
   as `page_destinations/3` lists it, any port and path, with its last attempt's port and
   path.
   """
@@ -1510,14 +1512,28 @@ defmodule Apiary.Runs do
       from [c, r] in connections_in(scope, filters, now),
         where: ^condition,
         group_by: [r.target_id, r.target_system, r.target_path],
-        order_by: [desc: count(c.run_id, :distinct), asc: r.target_system, asc: r.target_path],
+        order_by: [
+          desc: fragment("count(DISTINCT ?) FILTER (WHERE ? = ?)", c.run_id, c.path, ^path),
+          desc: count(c.run_id, :distinct),
+          asc: r.target_system,
+          asc: r.target_path
+        ],
         limit: 25,
         select: %{
           target_id: r.target_id,
           system: r.target_system,
           path: r.target_path,
-          runs: count(c.run_id, :distinct),
+          runs:
+            fragment(
+              "CASE WHEN bool_and(? = '') THEN count(DISTINCT ?) ELSE count(DISTINCT ?) FILTER (WHERE ? = ?) END",
+              c.path,
+              c.run_id,
+              c.run_id,
+              c.path,
+              ^path
+            ),
           on_path: fragment("bool_or(? = ?)", c.path, ^path),
+          paths_empty: fragment("bool_and(? = '')", c.path),
           connection_id:
             type(
               fragment(

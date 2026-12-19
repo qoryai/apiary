@@ -752,6 +752,55 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
       refute has_element?(view, ~s(#rule-panel-target option[value="#{github.id}"]))
     end
 
+    test "a target whose requests to the host had no path is offered a rule for the host",
+         %{conn: conn, scope: scope} do
+      github = target(scope, "github.example")
+      {:ok, _} = Policy.allow(scope, github, %{host: "api.pathed.example", paths: ["/ok/*"]})
+
+      denied = fn path ->
+        %{
+          "host" => "api.pathed.example",
+          "path" => path,
+          "decision" => "denied",
+          "rule" => "",
+          "outcome" => "refused"
+        }
+      end
+
+      # acme/shop on github.example: one run on the row's path, two on another. On
+      # gitlab.example: two runs that tunnelled to the host, with no path.
+      started_run(scope, shop(), ago: 300, egress: [denied.("/v2/other")])
+      started_run(scope, shop(), ago: 250, egress: [denied.("/v2/other")])
+      started_run(scope, shop(), ago: 100, egress: [denied.("/v2/x")])
+      started_run(scope, shop("gitlab.example"), ago: 400, egress: [denied.("")])
+      started_run(scope, shop("gitlab.example"), ago: 350, egress: [denied.("")])
+      gitlab = target(scope, "gitlab.example")
+
+      view = open(conn, scope)
+      view |> element("##{dst("api.pathed.example")}-allow") |> render_click()
+
+      # The runs on the row's path first; the host's runs for the target with no path.
+      assert [github_option, gitlab_option] =
+               view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query("#rule-panel-target option[value]:not([value=''])")
+               |> Enum.map(&{LazyHTML.attribute(&1, "value"), LazyHTML.text(&1)})
+
+      assert {[id], text} = github_option
+      assert id == github.id and text =~ "1 run"
+      assert {[id], text} = gitlab_option
+      assert id == gitlab.id and text =~ "2 runs"
+
+      view
+      |> form("#rule-panel-form", %{"for" => "target", "target" => gitlab.id})
+      |> render_change()
+
+      view |> form("#rule-panel-form") |> render_submit()
+
+      assert [%{host: "api.pathed.example", paths: nil}] = Policy.list_rules(scope, gitlab)
+    end
+
     test "a stale panel is not sent", %{conn: conn, scope: scope} do
       view = open(conn, scope)
       view |> element("##{dst("files.cdn.example")}-allow") |> render_click()
