@@ -1116,6 +1116,13 @@ a take in again into another workspace. Where the entry breaks the contract, it 
 `invalid`. The adapter's failure report stays when the same update finds the target gone.
 The work item's stage changes all the same.
 
+Qory Apiary sends again a delivery that the adapter reported `refused` or `unreachable`:
+it writes the entry again, as for a new `handed_over`, on each periodic check of the
+target's collection by its adapter, the first part of each listing of changes seen. It
+does so for 24 hours from the first failure report, and only while the newest entry of
+the version has failed. The entry has the work item's `handed_over` at that time. The
+work item's Activity gets no line. A reply ends it. Any other reason is not sent again.
+
 The schema may refer to the primitives of the harness, such as
 `https://qory.dev/contracts/harness/v1/primitives.schema.json#/$defs/reference`. Qory
 Apiary resolves that address from the copy of `primitives.schema.json` that it keeps, at

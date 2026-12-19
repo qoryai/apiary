@@ -68,6 +68,13 @@ defmodule Apiary.Artifacts.Handover do
   # A failure never raises, so a stage move is never rolled back by it. The next change
   # of the work item's stage or version tries again.
   #
+  # ## Sending again: `resend/3`
+  #
+  # A version whose delivery the adapter reported failed for a reason that the version
+  # does not cause is written again in the same way on the adapter's periodic check of
+  # its collection, for 24 hours (`Apiary.Artifacts.Delivery.resend/2`), with no entry in
+  # the trail.
+  #
   # A version sent before `delivery_seq` existed has none, and is never written again.
   #
   # The lock order is that of a send: the work item, then the feed's counter row
@@ -146,6 +153,36 @@ defmodule Apiary.Artifacts.Handover do
     end
   end
 
+  @doc """
+  resend/3 writes again the entry of each change request of the work item
+  `work_item_id` whose newest version with an entry went to the adapter `adapter_id` and
+  the collection ref `collection`, and is due to be sent again
+  (`Apiary.Artifacts.Delivery.resend_due?/2`), with the work item's `handed_over`, as
+  `sync/2` writes an entry again, with no entry in the work item's trail. The caller
+  holds the work item `FOR UPDATE`, in its transaction. The number of entries written.
+  """
+  @spec resend(Ecto.UUID.t(), Ecto.UUID.t(), String.t()) :: non_neg_integer
+  def resend(work_item_id, adapter_id, collection) when is_binary(work_item_id) do
+    now = DateTime.utc_now()
+
+    case for %Version{delivery_adapter_id: ^adapter_id, delivery_collection_ref: ^collection} =
+               version <- written(work_item_id),
+             Delivery.resend_due?(version, now),
+             do: version do
+      [] ->
+        0
+
+      versions ->
+        work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item_id))
+        fact = fact(work_item)
+
+        Enum.count(versions, fn version ->
+          not Delivery.to_source?(work_item, target(version)) and
+            write_again(version, work_item, fact, nil, false) == :written
+        end)
+    end
+  end
+
   # Where the entry of `version` went.
   defp target(version),
     do: %{
@@ -179,7 +216,9 @@ defmodule Apiary.Artifacts.Handover do
     |> Enum.sort_by(& &1.delivery_adapter_id)
   end
 
-  defp write_again(version, work_item, fact, reported) do
+  # `:written` once the entry is in the feed, else `:ok`. With `audit?`, the work item's
+  # trail gets the entry `change_request.hand_over`.
+  defp write_again(version, work_item, fact, reported, audit? \\ true) do
     with adapter_id when is_binary(adapter_id) <- version.delivery_adapter_id,
          %Node{kind: :adapter} = adapter <- Repo.get(Node, adapter_id),
          %{} = data <- entry(adapter, version) do
@@ -194,7 +233,7 @@ defmodule Apiary.Artifacts.Handover do
           removed(version, reported)
 
         true ->
-          append(adapter, version, work_item, copy(data, version, fact))
+          append(adapter, version, work_item, copy(data, version, fact), audit?)
       end
     else
       _gone -> removed(version, reported)
@@ -244,7 +283,7 @@ defmodule Apiary.Artifacts.Handover do
   defp put_given(map, _key, nil), do: map
   defp put_given(map, key, value), do: Map.put(map, key, value)
 
-  defp append(adapter, version, work_item, entry) do
+  defp append(adapter, version, work_item, entry, audit?) do
     case Delivery.check(entry) do
       :ok ->
         {:ok, seq} = Feed.append(adapter, Delivery.feed_entry(entry))
@@ -257,15 +296,17 @@ defmodule Apiary.Artifacts.Handover do
           delivery_detail: nil
         )
 
-        {:ok, _entry} =
-          Audit.record(Repo, scope(work_item), :"change_request.hand_over", work_item, %{
-            details: %{
-              "handed_over" => entry["handed_over"],
-              "change_request_id" => version.public_id
-            }
-          })
+        if audit? do
+          {:ok, _entry} =
+            Audit.record(Repo, scope(work_item), :"change_request.hand_over", work_item, %{
+              details: %{
+                "handed_over" => entry["handed_over"],
+                "change_request_id" => version.public_id
+              }
+            })
+        end
 
-        :ok
+        :written
 
       {:error, %{errors: errors}} ->
         failed(version, :invalid, Delivery.detail(errors))

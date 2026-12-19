@@ -6253,6 +6253,54 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
              )
     end
 
+    test "Verify's pull request row says where a failed delivery stands", %{
+      conn: conn,
+      scope: scope
+    } do
+      :ok = pull_request_process!(scope)
+      work_item = pull_request_built!(scope, taken_in_fixture(scope), "example/storefront")
+      frame = "#work-item-tab-output-pull-request-row li"
+      now = DateTime.utc_now()
+
+      cases = [
+        {[delivery: :failed, delivery_failure: :refused, delivery_failed_at: now],
+         ~r/pull request v1 · not delivered yet/},
+        {[delivery: :sent, delivery_failure: nil, delivery_failed_at: now],
+         ~r/pull request v1 · not delivered yet/},
+        {[
+           delivery: :failed,
+           delivery_failure: :refused,
+           delivery_failed_at: DateTime.add(now, -25 * 3600, :second)
+         ], ~r/pull request v1 · not delivered(?! yet)/},
+        {[delivery: :failed, delivery_failure: :too_long, delivery_failed_at: now],
+         ~r/pull request v1 · not delivered(?! yet)/},
+        {[delivery: :delivered, delivery_failure: nil, delivery_failed_at: nil],
+         ~r/pull request v1(?! ·)/}
+      ]
+
+      for {set, words} <- cases do
+        {1, _rows} =
+          Repo.update_all(
+            from(v in Artifacts.Version,
+              join: a in assoc(v, :artifact),
+              where: a.work_item_id == ^work_item.id and a.type == "pull-request"
+            ),
+            set: set
+          )
+
+        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+        assert has_element?(view, frame, words)
+
+        # No other place on the page reads the version as delivered.
+        if set[:delivery] != :delivered,
+          do: refute(render(view) =~ ~r/pull request v1(?! ·)/i)
+
+        # Build's tab, the other lists, read as before.
+        {:ok, build, _html} = live(conn, stage(scope, work_item.number, @build))
+        refute render(build) =~ "· not delivered"
+      end
+    end
+
     test "Verify's input frame lists no pull request of an earlier take in", %{
       conn: conn,
       scope: scope

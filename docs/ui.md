@@ -2769,8 +2769,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        and reference are in Details), or one sentence: "Sent, waiting for the destination",
        "Not delivered: the destination refused it" or "Not delivered: it is too long for the
        destination", each with the destination's reason on a second line where the adapter
-       gave one, "Not delivered. Check that <integration> can reach the destination, then
-       run <stage> again. The destination did not answer.", "Not delivered: <target> no
+       gave one, "Not delivered yet" while Qory Apiary sends again a delivery the
+       destination did not answer (for 24 hours), then "Not delivered. Check that
+       <integration> can reach the destination, then run <stage> again. The destination did
+       not answer.", "Not delivered: <target> no
        longer exists at the destination.", "Not delivered: the integration may not write
        there. Give <integration> write access to <target>, then run <stage> again.", "Not
        delivered: the destination was removed.", and for a version that Qory Apiary will not
@@ -2794,7 +2796,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        allow", with "the version" in place of <member> where no titled member fails. The
        first line of a row on the tab is "Attempt <n>", the attempt that stored the version,
        a link to the run's page where the reader may read runs, or "An earlier attempt"
-       where no run wrote the version.
+       where no run wrote the version. On Verify's gate row, a version of a delivered type
+       reads "<type> v<number>" ("pull request v1"), then "· not delivered yet" while Qory
+       Apiary sends it again after a failure (for 24 hours), or "· not delivered" for any
+       other failure. Every other list reads "<type> v<number>" alone.
 
      A run of the step `prebuild` from before, a run of the queue that only built its
      target's environment image, built it in one session that `qory` started with no
