@@ -22,6 +22,11 @@ defmodule ApiaryWeb.ArtifactLive.Show do
   # not in the address). A version in no scenario has no queue and no scenario section, and
   # a set of pictures in none stays a stack.
   #
+  # **A change.** A version of a type the work item's process delivers, with a title, shows
+  # the change it makes (`change/2`): the title as the page's title, a link to the change
+  # once its destination gave an address, else "Not delivered yet", and its description as
+  # Markdown. It shows none of its stored fields, no files, and no type or name.
+  #
   # **Live.** The page listens on its work item's artifacts topic
   # (`Apiary.Artifacts.subscribe/2`) and reads the history and the queue again on
   # `{:artifact_pushed, work_item_id, version_id}`, while `work_item.read`, asked of the
@@ -34,8 +39,8 @@ defmodule ApiaryWeb.ArtifactLive.Show do
   use ApiaryWeb.Features, :workflow_model
   on_mount {ApiaryWeb.Access, :"work_item.read"}
 
-  alias Apiary.{Access, Artifacts, Processes}
-  alias ApiaryWeb.ArtifactComponents
+  alias Apiary.{Access, Artifacts, OutputVersions, Processes}
+  alias ApiaryWeb.{ArtifactComponents, WorkItemComponents}
   alias ApiaryWeb.ArtifactLive.{Load, MockupViewer}
   alias ApiaryWeb.WorkItemLive.VerifyTab
 
@@ -60,9 +65,9 @@ defmodule ApiaryWeb.ArtifactLive.Show do
       }>
         {gettext("Work item #%{number}", number: @number)}
       </:crumb>
-      <:crumb>{ArtifactComponents.title(@version.artifact, @version)}</:crumb>
+      <:crumb>{@page_title}</:crumb>
 
-      <.page_header id="artifact-header" title={ArtifactComponents.title(@version.artifact, @version)}>
+      <.page_header id="artifact-header" title={@page_title}>
         <:description>
           {gettext("Version %{number} of this artifact, made on %{date}.",
             number: @version.number,
@@ -77,8 +82,25 @@ defmodule ApiaryWeb.ArtifactLive.Show do
           <p :if={@version.withdrawn} id="artifact-withdrawn" class="text-[13px]/5">
             {withdrew(@version.artifact, @version)}
           </p>
+          <section :if={@change} id="artifact-change" class="grid gap-6">
+            <p id="artifact-change-link" class="text-[13px]/5">
+              <.external_link :if={external_url?(@change.url)} href={@change.url}>
+                {String.replace(@change.url, ~r{\Ahttps?://}, "")}
+              </.external_link>
+              <span :if={!external_url?(@change.url)} class="text-muted">
+                {gettext("Not delivered yet")}
+              </span>
+            </p>
+            <WorkItemComponents.run_text
+              :if={@change.text}
+              id="artifact-change-text"
+              value={%{text: @change.text}}
+              key={:text}
+              written
+            />
+          </section>
           <section
-            :if={!@version.withdrawn}
+            :if={!@version.withdrawn and !@change}
             id="artifact-view-part"
             aria-labelledby="artifact-view-title"
             class="grid gap-3"
@@ -139,6 +161,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
             </section>
 
             <section
+              :if={!@change}
               id="artifact-files-part"
               aria-labelledby="artifact-files-title"
               class="grid gap-3"
@@ -183,13 +206,16 @@ defmodule ApiaryWeb.ArtifactLive.Show do
           <section id="artifact-details" aria-labelledby="artifact-details-title" class="grid gap-3">
             <h2 id="artifact-details-title" class="q-part-h">{gettext("Details")}</h2>
             <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px]/5">
-              <dt class="text-muted">{gettext("Type")}</dt>
-              <dd id="artifact-type">
-                {@version.artifact.type}
-                <span class="text-muted">· {Load.base_view(@view.base_view)}</span>
-              </dd>
-              <dt class="text-muted">{gettext("Name")}</dt>
-              <dd id="artifact-name" class="break-all">{@version.artifact.name}</dd>
+              <%!-- A change shows no type or name: its title says what it is. --%>
+              <%= if !@change do %>
+                <dt class="text-muted">{gettext("Type")}</dt>
+                <dd id="artifact-type">
+                  {@version.artifact.type}
+                  <span class="text-muted">· {Load.base_view(@view.base_view)}</span>
+                </dd>
+                <dt class="text-muted">{gettext("Name")}</dt>
+                <dd id="artifact-name" class="break-all">{@version.artifact.name}</dd>
+              <% end %>
               <dt class="text-muted">{gettext("Version")}</dt>
               <dd id="artifact-number" class="tabular-nums">{@version.number}</dd>
               <dt class="text-muted">{gettext("Made by")}</dt>
@@ -336,6 +362,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
       if connected?(socket), do: Artifacts.subscribe(scope, work_item)
       type = Load.type(work_item, version.artifact.type)
       mockup = Load.mockup(type, version)
+      change = change(work_item, version)
 
       {:ok,
        socket
@@ -359,16 +386,43 @@ defmodule ApiaryWeb.ArtifactLive.Show do
                )
            ),
          shown: nil,
-         content: if(connected?(socket), do: Load.content(scope, type, version), else: :pending),
+         content:
+           if(connected?(socket) and !change,
+             do: Load.content(scope, type, version),
+             else: :pending
+           ),
+         change: change,
          stage: Load.stage_name(work_item, version.stage_id),
          note: Apiary.ExternalText.present_lines(version.note),
-         page_title: ArtifactComponents.title(version.artifact, version)
+         page_title:
+           (change && change.title) || ArtifactComponents.title(version.artifact, version)
        )
        |> assign(:reads, %{})
        |> load_history()
        |> load_queue()}
     else
       _not_found -> raise ApiaryWeb.NotFound
+    end
+  end
+
+  # The change that a version of a type the work item's process delivers makes
+  # (`OutputVersions.change/3`), which the page shows in place of its stored fields, its
+  # files, its type and its name; nil for a withdrawal, any other version, a version with
+  # no title, and one whose file cannot be read. Both mounts read the file, so the page's
+  # first render shows the change too.
+  defp change(_work_item, %{withdrawn: true}), do: nil
+
+  defp change(work_item, version) do
+    type = version.artifact.type
+    {delivered, _cache} = OutputVersions.types_cached(work_item, %{})
+
+    with true <- type in delivered,
+         %{} = content <- Apiary.Stages.Artifacts.read_json(version),
+         %{title: title} = change when is_binary(title) <-
+           OutputVersions.change(version, type, content) do
+      change
+    else
+      _none -> nil
     end
   end
 

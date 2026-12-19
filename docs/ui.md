@@ -2793,7 +2793,15 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        card has one line for the newest version of each delivered type, "<Type>: <target>"
        ("Pull request: northwind/storefront"), as text; for a version that Qory Apiary will
        not send it ends "· not sent: <member> has a value that the output type does not
-       allow", with "the version" in place of <member> where no titled member fails. The
+       allow", with "the version" in place of <member> where no titled member fails. On
+       Verify's gate (the stage with a `verification` output), a version with a title
+       member shows its title in place of the target: a link to the address that the
+       adapter's reply gave, opening in a new tab, else followed by where its delivery
+       stands, as the gate row below says it: "· not delivered yet", or "· not delivered"
+       once a failure is final. Verify's input frame of that type shows one such title for each target's version in
+       place of the rows. The version's page then has the title as its title and in its
+       breadcrumb, the link or "Not delivered yet", and the text member as formatted
+       Markdown, with no stored fields, no files, and no type or name in Details. The
        first line of a row on the tab is "Attempt <n>", the attempt that stored the version,
        a link to the run's page where the reader may read runs, or "An earlier attempt"
        where no run wrote the version. On Verify's gate row, a version of a delivered type

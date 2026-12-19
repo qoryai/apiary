@@ -5908,21 +5908,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, html} = live(conn, stage(scope, work_item.number, @verify))
 
-      assert has_element?(
-               view,
-               "#work-item-stage-gate-no-run",
-               "Read the build report below, then approve."
-             )
-
+      refute has_element?(view, "#work-item-stage-gate-no-run")
+      refute html =~ "then approve."
       refute html =~ "started no run"
-
-      assert Gettext.with_locale(ApiaryWeb.Gettext, "en", fn ->
-               Gettext.dgettext(
-                 ApiaryWeb.Gettext,
-                 "default",
-                 "Read the inputs below, then approve."
-               )
-             end) == "Read the inputs below, then approve."
 
       refute has_element?(view, "#work-item-stage-gate-none")
       refute has_element?(view, "#work-item-stage-gate-outputs")
@@ -6263,7 +6251,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       # Verify has no output frame, so no Scenarios frame folds the two inputs together.
-      assert has_element?(view, "#work-item-stage-gate-no-run")
+      refute has_element?(view, "#work-item-stage-gate-no-run")
       refute has_element?(view, "#work-item-tab-scenarios")
       assert has_element?(view, "#work-item-tab-output-demo-video")
       assert has_element?(view, "#work-item-tab-output-screenshot")
@@ -6271,7 +6259,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
     # Build writes the pull request, which the harness record delivers, so its name is that
     # of its target; Verify reads it as an input and outputs a verification.
-    defp pull_request_process!(scope) do
+    defp pull_request_process!(scope, schema \\ %{"type" => "object"}) do
       {:ok, _type} =
         Artifacts.create_type(scope, scope.workspace, %{
           "name" => "pull-request",
@@ -6285,7 +6273,17 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       stages =
         Enum.map(document["stages"], fn
           %{"id" => @verify} = stage ->
-            %{stage | "outputs" => [%{"type" => "verification", "required" => false}]}
+            # As the Qory harness has it: Verify outputs the verification off the Fast track.
+            %{
+              stage
+              | "outputs" => [
+                  %{
+                    "type" => "verification",
+                    "required" => false,
+                    "unless" => %{"track" => "fast-track"}
+                  }
+                ]
+            }
 
           stage ->
             stage
@@ -6297,7 +6295,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         "name" => "pull-request",
         "base_view" => "structured",
         "deliver" => %{"send" => "end_of_run"},
-        "json_schema" => %{"type" => "object"}
+        "json_schema" => schema
       }
 
       {_n, _rows} =
@@ -6313,22 +6311,30 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
     # The taken in work item on Fast track, whose run of Build pushes the pull request for
     # the target `collection` and passes: Verify's gate waits, and Verify started no run.
-    defp pull_request_built!(scope, work_item, collection) do
+    defp pull_request_built!(scope, work_item, collection, content \\ "{}") do
       work_item = work_item |> reload() |> end_run!(proposing("fast-track"))
       {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
 
       work_item
       |> reload()
       |> end_run!(fn run, _registered ->
-        {:ok, _version} =
-          Artifacts.push(
-            {:run, run},
-            reload(work_item),
-            "pull-request",
-            [%{filename: "pull-request.json", content_type: "application/json", binary: "{}"}],
-            name: Apiary.Artifacts.Delivery.name(collection),
-            stage_id: run.stage_id
-          )
+        for collection <- List.wrap(collection) do
+          {:ok, _version} =
+            Artifacts.push(
+              {:run, run},
+              reload(work_item),
+              "pull-request",
+              [
+                %{
+                  filename: "pull-request.json",
+                  content_type: "application/json",
+                  binary: content
+                }
+              ],
+              name: Apiary.Artifacts.Delivery.name(collection),
+              stage_id: run.stage_id
+            )
+        end
 
         passed!(run)
       end)
@@ -6345,7 +6351,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
 
       frame = "#work-item-tab-output-pull-request"
-      assert has_element?(view, "#work-item-stage-gate-no-run")
+      refute has_element?(view, "#work-item-stage-gate-no-run")
       assert has_element?(view, "#{frame}-source", ~r/^Version 1 · from Build, attempt 2$/)
       refute has_element?(view, "#{frame}-row-empty")
       assert has_element?(view, "#{frame}-row li", "pull request v1")
@@ -6355,6 +6361,235 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "#{frame}-row",
                Apiary.Artifacts.Delivery.name("example/storefront")
              )
+    end
+
+    # A pull request of the harness's schema, with a title and a description, for
+    # `pull_request_built!/4`.
+    defp titled_pull_request do
+      reference = %{
+        "collection" => "example-org/example-site",
+        "address" => %{"system" => "git.example.com", "path" => "example-org/example-site"}
+      }
+
+      commit = %{
+        reference
+        | "address" => %{"system" => "git.example.com", "path" => String.duplicate("a1", 20)}
+      }
+
+      Jason.encode!(%{
+        "target" => reference,
+        "title" => "Show math in the note",
+        "text" => "## Problem\n\nThe note says **maths**.",
+        "commits" => [commit],
+        "head" => commit,
+        "base" => commit,
+        "branch" => "qory/wi_example",
+        "base_branch" => "main",
+        "steps" => [%{"commit" => String.duplicate("a1", 20), "step" => "deliverable:d-1"}],
+        "draft" => true
+      })
+    end
+
+    test "Verify's gate and input frame show the pull request's title, not delivered yet", %{
+      conn: conn,
+      scope: scope
+    } do
+      :ok = pull_request_process!(scope, Apiary.QoryHarnessFixture.pull_request_schema())
+
+      work_item =
+        pull_request_built!(
+          scope,
+          taken_in_fixture(scope),
+          "example-org/example-site",
+          titled_pull_request()
+        )
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+      frame = "#work-item-tab-output-pull-request"
+
+      assert has_element?(
+               view,
+               "#work-item-stage-gate-line-0",
+               "Pull request: Show math in the note · not delivered yet"
+             )
+
+      assert has_element?(
+               view,
+               "#{frame}-changes li",
+               "Show math in the note · not delivered yet"
+             )
+
+      refute has_element?(view, "#{frame}-changes a")
+      refute has_element?(view, "#work-item-stage-gate-line-0 a")
+      refute has_element?(view, "#{frame}-row")
+      assert has_element?(view, "#{frame}-source", ~r/^Version 1 · from Build, attempt 2$/)
+      refute has_element?(view, "#work-item-stage-gate-no-run")
+      refute render(view) =~ "then approve."
+    end
+
+    test "Verify's gate and input frame link the pull request once it is delivered", %{
+      conn: conn,
+      scope: scope
+    } do
+      url = "https://git.example.com/example-org/example-site/pull/42"
+      :ok = pull_request_process!(scope, Apiary.QoryHarnessFixture.pull_request_schema())
+
+      work_item =
+        pull_request_built!(
+          scope,
+          taken_in_fixture(scope),
+          "example-org/example-site",
+          titled_pull_request()
+        )
+
+      [version] =
+        Repo.all(
+          from v in Artifacts.Version,
+            join: a in assoc(v, :artifact),
+            where: a.work_item_id == ^work_item.id and a.type == "pull-request"
+        )
+
+      Apiary.DeliveryFixtures.delivered_fixture(scope, version, url)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+      for place <- ["#work-item-stage-gate-line-0", "#work-item-tab-output-pull-request-changes"] do
+        assert has_element?(
+                 view,
+                 ~s(#{place} a[href="#{url}"][target="_blank"]),
+                 "Show math in the note"
+               )
+
+        refute has_element?(view, place, "not delivered yet")
+      end
+    end
+
+    test "Verify's input frame of two targets' pull requests shows each one's title", %{
+      conn: conn,
+      scope: scope
+    } do
+      url = "https://git.example.com/example-org/example-app/pull/42"
+      :ok = pull_request_process!(scope, Apiary.QoryHarnessFixture.pull_request_schema())
+
+      work_item =
+        pull_request_built!(
+          scope,
+          taken_in_fixture(scope),
+          ["example-org/example-site", "example-org/example-app"],
+          titled_pull_request()
+        )
+
+      ids =
+        Repo.all(
+          from v in Artifacts.Version,
+            join: a in assoc(v, :artifact),
+            where: a.work_item_id == ^work_item.id and a.type == "pull-request",
+            select: {a.name, {a.public_id, v}}
+        )
+        |> Map.new()
+
+      {app, app_version} = ids[Apiary.Artifacts.Delivery.name("example-org/example-app")]
+      {site, _site_version} = ids[Apiary.Artifacts.Delivery.name("example-org/example-site")]
+      Apiary.DeliveryFixtures.delivered_fixture(scope, app_version, url)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+      frame = "#work-item-tab-output-pull-request"
+      refute has_element?(view, "#{frame}-row")
+
+      assert has_element?(
+               view,
+               ~s(#{frame}-change-#{app} a[href="#{url}"][target="_blank"]),
+               "Show math in the note"
+             )
+
+      refute has_element?(view, "#{frame}-change-#{app}", "not delivered yet")
+
+      assert has_element?(
+               view,
+               "#{frame}-change-#{site}",
+               "Show math in the note · not delivered yet"
+             )
+
+      refute has_element?(view, "#{frame}-change-#{site} a")
+    end
+
+    test "Verify's input frame keeps the row of a pull request that failed as invalid", %{
+      conn: conn,
+      scope: scope
+    } do
+      :ok = pull_request_process!(scope, Apiary.QoryHarnessFixture.pull_request_schema())
+
+      work_item =
+        pull_request_built!(
+          scope,
+          taken_in_fixture(scope),
+          "example-org/example-site",
+          titled_pull_request()
+        )
+
+      {1, _rows} =
+        Repo.update_all(
+          from(v in Artifacts.Version,
+            join: a in assoc(v, :artifact),
+            where: a.work_item_id == ^work_item.id and a.type == "pull-request"
+          ),
+          set: [delivery: :failed, delivery_failure: :invalid, delivery_detail: "#/title"]
+        )
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+      frame = "#work-item-tab-output-pull-request"
+      assert has_element?(view, "#{frame}-row li", "pull request v1")
+      refute has_element?(view, "#{frame}-changes")
+      assert has_element?(view, "#work-item-stage-gate-line-0", "not sent:")
+      refute has_element?(view, "#work-item-stage-gate-line-0", "Show math")
+    end
+
+    test "Verify's title rows say where a failed delivery stands, as the row does", %{
+      conn: conn,
+      scope: scope
+    } do
+      :ok = pull_request_process!(scope, Apiary.QoryHarnessFixture.pull_request_schema())
+
+      work_item =
+        pull_request_built!(
+          scope,
+          taken_in_fixture(scope),
+          "example-org/example-site",
+          titled_pull_request()
+        )
+
+      now = DateTime.utc_now()
+      yet = ~r/Show math in the note · not delivered yet/
+      final = ~r/Show math in the note · not delivered(?! yet)/
+
+      cases = [
+        {[delivery: :failed, delivery_failure: :refused, delivery_failed_at: now], yet},
+        {[
+           delivery: :failed,
+           delivery_failure: :refused,
+           delivery_failed_at: DateTime.add(now, -25 * 3600, :second)
+         ], final},
+        {[delivery: :failed, delivery_failure: :too_long, delivery_failed_at: now], final}
+      ]
+
+      for {set, words} <- cases do
+        {1, _rows} =
+          Repo.update_all(
+            from(v in Artifacts.Version,
+              join: a in assoc(v, :artifact),
+              where: a.work_item_id == ^work_item.id and a.type == "pull-request"
+            ),
+            set: set
+          )
+
+        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+        assert has_element?(view, "#work-item-stage-gate-line-0", words)
+        assert has_element?(view, "#work-item-tab-output-pull-request-changes li", words)
+      end
     end
 
     test "Verify's pull request row says where a failed delivery stands", %{
@@ -6457,13 +6692,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
 
-      assert has_element?(
-               view,
-               "#work-item-stage-gate-no-run",
-               "Read the inputs below, then approve."
-             )
-
-      refute has_element?(view, "#work-item-stage-gate-no-run", "build report")
+      refute has_element?(view, "#work-item-stage-gate-no-run")
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @shape))
 
@@ -6515,7 +6744,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
 
-      assert has_element?(view, "#work-item-stage-gate-no-run")
+      refute has_element?(view, "#work-item-stage-gate-no-run")
       assert has_element?(view, "#work-item-tab-output-test-features-fold[open]")
       assert has_element?(view, "#work-item-stage-gate-approve-go")
       refute has_element?(view, "#work-item-tab-gate")

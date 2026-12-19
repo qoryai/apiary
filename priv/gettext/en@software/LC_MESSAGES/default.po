@@ -3853,16 +3853,6 @@ msgstr ""
 msgid "%{type} v%{number}"
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "%{type} v%{number} · not delivered"
-msgstr ""
-
-#: lib/apiary_web/live/work_item_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "%{type} v%{number} · not delivered yet"
-msgstr ""
-
 #: lib/apiary_web/components/harness_update_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{type}, optional"
@@ -16270,6 +16260,7 @@ msgid "Not deleted: %{reason}"
 msgstr ""
 
 #: lib/apiary_web/components/output_components.ex
+#: lib/apiary_web/live/artifact_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Not delivered yet"
 msgstr ""
@@ -18847,11 +18838,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Read the cause in the log of %{pool} on its host."
 msgstr ""
-
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "Read the inputs below, then approve."
-msgstr "Read the build report below, then approve."
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
@@ -29326,6 +29312,16 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/adapters.ex
 #, elixir-autogen, elixir-format
 msgid "not declared yet"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "not delivered"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "not delivered yet"
 msgstr ""
 
 #: lib/apiary_web/controllers/artifact_file_controller.ex

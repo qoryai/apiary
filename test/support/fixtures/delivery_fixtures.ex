@@ -5,6 +5,8 @@ defmodule Apiary.DeliveryFixtures do
   the fields of `attrs`.
   """
 
+  import Ecto.Query, only: [from: 2]
+
   alias Apiary.Artifacts.{Artifact, Version}
   alias Apiary.ChangeRequests.ChangeRequest
   alias Apiary.Repo
@@ -58,6 +60,34 @@ defmodule Apiary.DeliveryFixtures do
         attrs
       )
     )
+  end
+
+  @doc """
+  `version` delivered by an adapter of `scope`'s workspace: marked sent to it, as a send
+  does, then its reply stored through `Apiary.Artifacts.Delivery.delivered/2`, with the
+  change's address `url`. Returns the version as stored.
+  """
+  def delivered_fixture(scope, %Version{} = version, url) do
+    collection = Apiary.NodesFixtures.collection_fixture(scope)
+
+    {1, _rows} =
+      Repo.update_all(
+        from(v in Version, where: v.id == ^version.id),
+        set: [
+          delivery: :sent,
+          delivery_adapter_id: collection.adapter_id,
+          delivery_collection_ref: collection.external_ref
+        ]
+      )
+
+    {:ok, :stored} =
+      Apiary.Artifacts.Delivery.delivered(collection.adapter_id, %{
+        change_request_id: version.public_id,
+        collection: collection.external_ref,
+        reply: %{"action" => "created", "address" => %{"url" => url, "ref" => "#42"}}
+      })
+
+    Repo.get!(Version, version.id)
   end
 
   @doc """

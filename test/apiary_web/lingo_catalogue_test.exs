@@ -47,7 +47,6 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "Harness: %{harness}, version %{commit}",
     "Keep a policy file outside the folder the runs work in.",
     "Proposal v%{version}, as approved, is what the next stages work to.",
-    "Read the inputs below, then approve.",
     "%{stage} starts again with your note. Use it when the agent changed more than the work item asks.",
     "Set a version that exists in the workspace's harness settings. %{url} has no %{ref}.",
     "Set a version that exists. %{url} has no tag or version %{ref}.",
