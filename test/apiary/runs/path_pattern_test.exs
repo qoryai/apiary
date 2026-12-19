@@ -15,6 +15,8 @@ defmodule Apiary.Runs.PathPatternTest do
 
       assert PathPattern.of("/v1/repositories/12/branches/9") ==
                "/v1/repositories/{repository}/branches/{branch}"
+
+      assert PathPattern.of("/v1/statuses/7/caches/8") == "/v1/statuses/{status}/caches/{cache}"
     end
 
     test "the four kinds of id: digits, a UUID, hex of 7 or more, a prefixed id" do

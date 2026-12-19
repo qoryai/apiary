@@ -65,11 +65,18 @@ defmodule Apiary.Runs.PathPattern do
   defp name(""), do: "id"
   defp name(word), do: singular(word)
 
-  # English plurals as REST paths spell them: `repositories`, `branches`, `pulls`.
+  # English plurals as REST paths spell them: `repositories`, `statuses`, `caches`,
+  # `branches`, `pulls`.
   defp singular(word) do
     cond do
       String.ends_with?(word, "ies") and byte_size(word) > 3 ->
         String.replace_suffix(word, "ies", "y")
+
+      String.ends_with?(word, "tuses") ->
+        String.replace_suffix(word, "es", "")
+
+      String.ends_with?(word, "aches") ->
+        String.replace_suffix(word, "s", "")
 
       Enum.any?(~w(sses xes ches shes), &String.ends_with?(word, &1)) ->
         String.replace_suffix(word, "es", "")
