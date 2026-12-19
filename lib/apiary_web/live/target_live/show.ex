@@ -634,17 +634,11 @@ defmodule ApiaryWeb.TargetLive.Show do
           <ul :if={@denied && @denied.rows != []} id="target-denied" class="q-tgt-dn">
             <li
               :for={row <- @denied.rows}
-              id={"target-denied-#{:erlang.phash2({row.host, row.port, row.path})}"}
-              title={denied_title(row)}
+              id={"target-denied-#{:erlang.phash2(row.host)}"}
+              title={denied_host(row)}
             >
               <.icon name="hero-no-symbol-micro" class="size-3.5 text-faint" />
-              <span class="q-tgt-dn-dest"><bdi>{denied_host(row)}</bdi><span
-                :if={!row.run_api}
-                class="text-faint"
-              >:{row.port}</span>{if row.run_api && row.path not in [nil, ""], do: " "}<span
-                :if={row.path not in [nil, ""]}
-                class="text-muted"
-              ><bdi>{sent(row.path)}</bdi></span></span>
+              <span class="q-tgt-dn-dest"><bdi>{denied_host(row)}</bdi></span>
               <span>{attempts_words(row)}</span>
               <span class="q-tgt-dn-t">
                 <.rich text={rich_gettext("last %{time}", time: {:part, :time})}>
@@ -976,16 +970,10 @@ defmodule ApiaryWeb.TargetLive.Show do
   # markup cannot go or around a cut (`Apiary.ExternalText.sent/1`).
   defp sent(text), do: Apiary.ExternalText.sent(text)
 
-  # A denied destination's host as the card shows it: the instance's, with no port, for a
-  # request to the run API (`Apiary.Runs.RunApi`), and the path after a space.
-  defp denied_host(%{run_api: true}), do: Apiary.Runs.RunApi.host()
+  # A denied host as the card shows it; the run API's requests are named as the product
+  # is, as on Network access (`Apiary.ProductName.name/0`).
+  defp denied_host(%{run_api: true}), do: Apiary.ProductName.name()
   defp denied_host(row), do: sent(row.host)
-
-  defp denied_title(%{run_api: true, path: path} = row) when path not in [nil, ""],
-    do: "#{denied_host(row)} #{sent(path)}"
-
-  defp denied_title(%{run_api: true} = row), do: denied_host(row)
-  defp denied_title(row), do: "#{sent(row.host)}:#{row.port}#{sent(row.path)}"
 
   # The target in its system, when the system is a host name: https, the path's segments
   # escaped.

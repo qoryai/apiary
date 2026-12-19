@@ -1162,8 +1162,8 @@ words say so. The workspace's window is **fourteen days**:
 - **The targets index** counts runs, the share that ended well of those that ended well or
   badly (a cancelled run is in neither, nor is a run that stopped on a fault in Qory), and
   denied attempts over the same fourteen days, each column saying so; a **target's page**
-  counts its denied hosts as Network access does, per host, so its card and its Network
-  access tab agree; the card's rows are each a host, port and path.
+  counts its denied hosts as Network access does, so its card and its Network access tab
+  agree: a row is a host, the run API's requests one row named Qory Apiary.
 
 Elsewhere a window is said where it is used: the runs list has none unless set, a lost
 run is listed for seven days, a key is idle after thirty.

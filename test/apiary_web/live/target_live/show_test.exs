@@ -228,13 +228,12 @@ defmodule ApiaryWeb.TargetLive.ShowTest do
     # The override is dropped (`Apiary.ExternalText.sent/1`), the rest isolated.
     assert has_element?(view, "#target-denied .q-tgt-dn-dest > bdi", "evillpmaxe.<script>")
 
-    assert render(view) =~
-             "<bdi>evillpmaxe.&lt;script&gt;</bdi><span class=\"text-faint\">:443"
+    assert render(view) =~ "<bdi>evillpmaxe.&lt;script&gt;</bdi></span>"
 
     refute view |> element("#target-denied") |> render() =~ "\u202E"
   end
 
-  test "a denied request to the run API shows the instance's host, no port, then its path",
+  test "the denied card lists a row per host, the run API's requests as Qory Apiary",
        %{conn: conn, scope: scope} do
     run_api = %{
       "decision" => "denied",
@@ -244,17 +243,19 @@ defmodule ApiaryWeb.TargetLive.ShowTest do
       "rule" => "wall:run-api"
     }
 
+    cdn = %{"decision" => "denied", "outcome" => "refused", "host" => "files.cdn.example"}
+
     started_run(scope, repo("github.example", "acme/billing"),
       egress: [
         Map.merge(run_api, %{"method" => "HTTP", "request_method" => "POST", "path" => "outside"}),
         Map.merge(run_api, %{"port" => 443}),
-        %{"decision" => "denied", "outcome" => "refused", "host" => "files.cdn.example"}
+        cdn,
+        Map.merge(cdn, %{"port" => 8443, "path" => "/x"})
       ]
     )
 
     billing = Targets.get(scope, "github.example", "acme/billing")
     view = open(conn, TargetComponents.target_path(scope, billing))
-    instance = Apiary.Instance.host()
 
     rows =
       view
@@ -263,26 +264,14 @@ defmodule ApiaryWeb.TargetLive.ShowTest do
       |> LazyHTML.from_fragment()
       |> LazyHTML.query("li")
       |> Enum.map(fn li ->
-        part =
-          &(li
-            |> LazyHTML.query(".q-tgt-dn-dest > #{&1}")
-            |> Enum.map(fn e -> LazyHTML.text(e) end))
-
-        {LazyHTML.attribute(li, "title"), part.("bdi"), part.(".text-faint"),
-         part.(".text-muted")}
+        {li |> LazyHTML.query(".q-tgt-dn-dest") |> LazyHTML.text(),
+         li |> LazyHTML.attribute("title")}
       end)
       |> Enum.sort()
 
-    # The host, then its port or, for the run API, its path, with a space between them in
-    # the title. The denied CONNECT has no path; another host keeps its port.
-    assert rows == [
-             {["files.cdn.example:443"], ["files.cdn.example"], [":443"], []},
-             {[instance], [instance], [], []},
-             {["#{instance} outside"], [instance], [], ["outside"]}
-           ]
-
-    # The run API's requests are one host, as on Network access.
-    assert has_element?(view, ".q-tgt-card-n", "3 attempts to 2 hosts")
+    product = Apiary.ProductName.name()
+    assert rows == Enum.sort([{product, [product]}, {"files.cdn.example", ["files.cdn.example"]}])
+    assert has_element?(view, ".q-tgt-card-n", "4 attempts to 2 hosts")
   end
 
   test "a path no other target has: named by the path alone, and the lists are narrowed to it",

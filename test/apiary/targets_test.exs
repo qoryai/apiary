@@ -349,12 +349,11 @@ defmodule Apiary.TargetsTest do
 
       since = DateTime.add(@now, -14 * @day, :second)
 
-      # A row is a host, port and path; the count is of hosts, as Network access counts.
-      assert %{rows: rows, hosts: 1, attempts: 2} =
+      # A row is a host, its paths one, as Network access counts.
+      assert %{rows: [row], hosts: 1, attempts: 2} =
                Targets.denied_destinations(scope, shop, since)
 
-      assert rows |> Enum.map(&{&1.host, &1.port, &1.path, &1.attempts, &1.runs}) |> Enum.sort() ==
-               [{"files.cdn.example", 443, "", 1, 1}, {"files.cdn.example", 443, "/x", 1, 1}]
+      assert %{host: "files.cdn.example", attempts: 2, runs: 1, run_api: false} = row
 
       assert Targets.machines(scope, shop) == [{"ci-01", 2}, {"ci-02", 1}]
       assert Targets.runtimes(scope, shop) == [{"claude 2.1.0", 3}]
