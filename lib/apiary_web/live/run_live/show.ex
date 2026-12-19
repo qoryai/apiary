@@ -3298,7 +3298,10 @@ defmodule ApiaryWeb.RunLive.Show do
       do: {:noreply, socket}
 
   # A pattern's Allow or Deny: the pattern is looked up among the open host's patterns,
-  # and the path its rule writes is the page's, never the browser's.
+  # and the path its rule writes is the page's, never the browser's. Its acts name no
+  # path: one that does is crafted, and opens nothing.
+  def handle_event("rule_open", %{"pattern" => _, "path" => _}, socket), do: {:noreply, socket}
+
   def handle_event("rule_open", %{"id" => id, "action" => action, "pattern" => pattern}, socket)
       when is_binary(id) and is_binary(pattern) and action in ~w(allow deny) do
     %{connections: %{rows: rows}, acts: acts, tab: tab} = socket.assigns

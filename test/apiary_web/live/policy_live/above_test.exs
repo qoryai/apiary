@@ -410,6 +410,55 @@ defmodule ApiaryWeb.PolicyLive.AboveTest do
       refute has_element?(view, "#rule-panel")
     end
 
+    test "a host the level decides has no pattern Allow or Deny, and a crafted one opens nothing",
+         %{conn: conn, scope: scope} do
+      above!([rule("deny", "paste.example"), rule("allow", "api.example")])
+
+      started_run(scope, shop(),
+        egress: [
+          %{
+            "host" => "paste.example",
+            "path" => "/v1/pastes/41",
+            "decision" => "denied",
+            "rule" => "paste.example",
+            "outcome" => "refused"
+          },
+          %{
+            "host" => "api.example",
+            "path" => "/v1/runs/41",
+            "decision" => "allowed",
+            "rule" => "api.example"
+          }
+        ]
+      )
+
+      view = open(conn, workspace_path(scope, "/network"))
+
+      for {host, path, pattern} <- [
+            {"paste.example", "/v1/pastes/41", "/v1/pastes/{paste}"},
+            {"api.example", "/v1/runs/41", "/v1/runs/{run}"}
+          ] do
+        d = dst(host)
+        view |> element("##{d}-toggle") |> render_click()
+        assert has_element?(view, "##{RunComponents.pattern_id(d, pattern)}"), host
+        refute has_element?(view, "##{d}-paths button"), host
+
+        for action <- ~w(allow deny) do
+          render_hook(view, "rule_open", %{
+            "host" => host,
+            "port" => "443",
+            "path" => path,
+            "action" => action,
+            "pattern" => pattern
+          })
+
+          refute has_element?(view, "#rule-panel"), host
+        end
+      end
+
+      assert Policy.list_rules(scope, nil) == []
+    end
+
     test "a row the level denies since it was allowed links its rule once and its after line once",
          %{conn: conn, scope: scope} do
       above!([rule("deny", "api.example")])

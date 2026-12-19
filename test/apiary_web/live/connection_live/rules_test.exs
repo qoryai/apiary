@@ -583,6 +583,74 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
     end
   end
 
+  describe "a pattern's acts" do
+    @pathed_denied %{
+      "host" => "api.pathed.example",
+      "path" => "/v2/x/41",
+      "request_method" => "GET",
+      "decision" => "denied",
+      "rule" => "",
+      "outcome" => "refused"
+    }
+
+    test "a crafted open of a pattern not among the open host's, or of another path, opens and writes nothing",
+         %{conn: conn, scope: scope} do
+      started_run(scope, shop(), egress: [@pathed_denied])
+      view = open(conn, scope)
+      d = dst("api.pathed.example")
+      row = values("api.pathed.example", 443, "/v2/x/41")
+      open_pattern = &render_hook(view, "rule_open", Map.merge(row, &1))
+
+      # The host is closed: none of its patterns is open.
+      open_pattern.(%{"action" => "allow", "pattern" => "/v2/x/{x}"})
+      refute has_element?(view, "#rule-panel")
+
+      view |> element("##{d}-toggle") |> render_click()
+      assert has_element?(view, "button##{RunComponents.pattern_id(d, "/v2/x/{x}")}-allow")
+
+      for crafted <- [
+            %{"action" => "allow", "pattern" => "/v2/*"},
+            %{"action" => "allow", "pattern" => "/*"},
+            %{"action" => "allow", "pattern" => "/v2/x/{x}", "path" => "/*"},
+            %{"action" => "deny", "pattern" => "/v2/x/{x}"}
+          ] do
+        open_pattern.(crafted)
+        refute has_element?(view, "#rule-panel"), inspect(crafted)
+      end
+
+      render_hook(view, "rule_submit", %{})
+      assert Enum.filter(Policy.list_rules(scope, nil), &(&1.host == "api.pathed.example")) == []
+    end
+
+    test "a host a locked rule decides has no pattern Allow or Deny, and a crafted one opens nothing",
+         %{conn: conn, scope: scope} do
+      {:ok, rule} = Policy.deny(scope, nil, %{host: "api.pathed.example"})
+      {:ok, _} = Policy.lock(scope, rule)
+      started_run(scope, shop(), egress: [@pathed_denied])
+
+      view = open(conn, scope)
+      d = dst("api.pathed.example")
+      assert has_element?(view, "##{d}-lock")
+      view |> element("##{d}-toggle") |> render_click()
+      assert has_element?(view, "##{RunComponents.pattern_id(d, "/v2/x/{x}")}")
+      refute has_element?(view, "##{d}-paths button")
+
+      render_hook(
+        view,
+        "rule_open",
+        Map.merge(values("api.pathed.example", 443, "/v2/x/41"), %{
+          "action" => "allow",
+          "pattern" => "/v2/x/{x}"
+        })
+      )
+
+      refute has_element?(view, "#rule-panel")
+
+      assert [%{action: "deny", paths: nil, locked: true}] =
+               Enum.filter(Policy.list_rules(scope, nil), &(&1.host == "api.pathed.example"))
+    end
+  end
+
   describe "a target's own rule on the unfiltered page" do
     @extra %{"host" => "extra.example", "rule" => "extra.example"}
 

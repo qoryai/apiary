@@ -1461,6 +1461,58 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
       assert [%{paths: ["/a/*", "/b/*"]}] = Policy.list_rules(scope, target)
     end
 
+    test "a crafted open of a pattern not among the open host's, or naming a path, opens and writes nothing",
+         %{conn: conn, scope: scope} do
+      enforce(scope)
+      run = policy_run(scope, egress: [%{@pathed | "path" => "/v2/runs/41/x"}])
+      view = connections(conn, scope, run)
+      id = connection_id(run, "api.pathed.example")
+      open_pattern = &render_hook(view, "rule_open", Map.put(&1, "id", id))
+
+      # The host is closed: none of its patterns is open.
+      open_pattern.(%{"action" => "allow", "pattern" => "/v2/runs/{run}/x"})
+      refute has_element?(view, "#rule-panel")
+
+      view |> element("#cx-#{id}-toggle") |> render_click()
+
+      for crafted <- [
+            %{"action" => "allow", "pattern" => "/v2/*"},
+            %{"action" => "allow", "pattern" => "/*"},
+            %{"action" => "allow", "pattern" => "/v2/runs/{run}/x", "path" => "/*"},
+            %{"action" => "deny", "pattern" => "/v2/runs/{run}/x"}
+          ] do
+        open_pattern.(crafted)
+        refute has_element?(view, "#rule-panel"), inspect(crafted)
+      end
+
+      render_hook(view, "rule_submit", %{})
+      assert Policy.list_rules(scope, target(scope, run)) == []
+    end
+
+    test "a host a locked rule decides has no pattern Allow or Deny, and a crafted one opens nothing",
+         %{conn: conn, scope: scope} do
+      enforce(scope)
+      {:ok, rule} = Policy.deny(scope, nil, %{host: "api.pathed.example"})
+      {:ok, _} = Policy.lock(scope, rule)
+      run = policy_run(scope, egress: [%{@pathed | "path" => "/v2/runs/41/x"}])
+      view = connections(conn, scope, run)
+      id = connection_id(run, "api.pathed.example")
+      assert has_element?(view, "#cx-#{id}-lock")
+
+      view |> element("#cx-#{id}-toggle") |> render_click()
+      assert has_element?(view, "##{RunComponents.pattern_id("cx-#{id}", "/v2/runs/{run}/x")}")
+      refute has_element?(view, "#cx-#{id}-paths button")
+
+      render_hook(view, "rule_open", %{
+        "id" => id,
+        "action" => "allow",
+        "pattern" => "/v2/runs/{run}/x"
+      })
+
+      refute has_element?(view, "#rule-panel")
+      assert Policy.list_rules(scope, target(scope, run)) == []
+    end
+
     test "a pattern with no id writes its whole path; closing the host closes its panel", %{
       conn: conn,
       scope: scope
