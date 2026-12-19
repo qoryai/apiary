@@ -6165,6 +6165,126 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-tab-output-screenshot")
     end
 
+    # Build writes the pull request, which the harness record delivers, so its name is that
+    # of its target; Verify reads it as an input and outputs a verification.
+    defp pull_request_process!(scope) do
+      {:ok, _type} =
+        Artifacts.create_type(scope, scope.workspace, %{
+          "name" => "pull-request",
+          "base_view" => "structured",
+          "json_schema" => %{"type" => "object"}
+        })
+
+      screens!(scope, nil, "pull-request")
+      document = Processes.current(scope.workspace).document
+
+      stages =
+        Enum.map(document["stages"], fn
+          %{"id" => @verify} = stage ->
+            %{stage | "outputs" => [%{"type" => "verification", "required" => false}]}
+
+          stage ->
+            stage
+        end)
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
+
+      delivered = %{
+        "name" => "pull-request",
+        "base_view" => "structured",
+        "deliver" => %{"send" => "end_of_run"},
+        "json_schema" => %{"type" => "object"}
+      }
+
+      {_n, _rows} =
+        Repo.update_all(
+          from(v in Processes.Version, where: v.workspace_id == ^scope.workspace.id),
+          set: [
+            template: %{"commit" => String.duplicate("a", 40), "artifact_types" => [delivered]}
+          ]
+        )
+
+      :ok
+    end
+
+    # The taken in work item on Fast track, whose run of Build pushes the pull request for
+    # the target `collection` and passes: Verify's gate waits, and Verify started no run.
+    defp pull_request_built!(scope, work_item, collection) do
+      work_item = work_item |> reload() |> end_run!(proposing("fast-track"))
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+
+      work_item
+      |> reload()
+      |> end_run!(fn run, _registered ->
+        {:ok, _version} =
+          Artifacts.push(
+            {:run, run},
+            reload(work_item),
+            "pull-request",
+            [%{filename: "pull-request.json", content_type: "application/json", binary: "{}"}],
+            name: Apiary.Artifacts.Delivery.name(collection),
+            stage_id: run.stage_id
+          )
+
+        passed!(run)
+      end)
+      |> reload()
+    end
+
+    test "Verify's gate with no Verify run lists the pull request Build wrote for its target", %{
+      conn: conn,
+      scope: scope
+    } do
+      :ok = pull_request_process!(scope)
+      work_item = pull_request_built!(scope, taken_in_fixture(scope), "example/storefront")
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+      frame = "#work-item-tab-output-pull-request"
+      assert has_element?(view, "#work-item-stage-gate-no-run")
+      assert has_element?(view, "#{frame}-source", ~r/^Version 1 · from Build, attempt 2$/)
+      refute has_element?(view, "#{frame}-row-empty")
+      assert has_element?(view, "#{frame}-row li", "pull request v1")
+
+      refute has_element?(
+               view,
+               "#{frame}-row",
+               Apiary.Artifacts.Delivery.name("example/storefront")
+             )
+    end
+
+    test "Verify's input frame lists no pull request of an earlier take in", %{
+      conn: conn,
+      scope: scope
+    } do
+      :ok = pull_request_process!(scope)
+      ticket = backlog_ticket_fixture(scope)
+      {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
+      work_item = pull_request_built!(scope, work_item, "example/old-storefront")
+      {:ok, _closed} = WorkItems.close(scope, work_item)
+
+      {:ok, _again} =
+        WorkItems.take_in_again(scope, ticket.public_id, %{owner_id: scope.user.id})
+
+      work_item = pull_request_built!(scope, work_item, "example/storefront")
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+      row = "#work-item-tab-output-pull-request-row"
+
+      ids =
+        Repo.all(
+          from a in Artifacts.Artifact,
+            where: a.work_item_id == ^work_item.id and a.type == "pull-request",
+            select: {a.name, a.public_id}
+        )
+        |> Map.new()
+
+      name = &Apiary.Artifacts.Delivery.name/1
+      assert has_element?(view, "#{row}-#{ids[name.("example/storefront")]}")
+      refute has_element?(view, "#{row}-#{ids[name.("example/old-storefront")]}")
+    end
+
     test "a workspace of another domain reads the engine's wording on Verify's gate and Shape's tab",
          %{conn: conn, scope: scope} do
       work_item = at_verify_gate!(scope)
@@ -6568,9 +6688,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         runs: [],
         skips: [%{stage_id: "st_a"}],
         inputs: [
-          %{type: "report", version: 2},
-          %{type: "notes", version: 1},
-          %{type: "plan", version: 1}
+          %{type: "report", version: 2, version_id: "av_report2"},
+          %{type: "notes", version: 1, version_id: "av_notes1"},
+          %{type: "plan", version: 1, version_id: "av_plan1"}
         ]
       }
 
@@ -6581,20 +6701,29 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
           type: "report",
           name: "main",
           versions: [
-            %{number: 2, writer: :person, user: nil},
-            %{number: 1, writer: :run, run: run, stage_id: "st_b"}
+            %{public_id: "av_report2", number: 2, writer: :person, user: nil},
+            %{public_id: "av_report1", number: 1, writer: :run, run: run, stage_id: "st_b"}
           ]
         },
         %{type: "notes", name: "main", versions: []},
+        # Numbers count per name: the input is the version of its public id, not the first
+        # with its number.
         %{
           type: "plan",
-          name: "main",
-          versions: [%{number: 1, writer: :run, run: run, stage_id: "st_b"}]
+          name: "t-other",
+          versions: [%{public_id: "av_other1", number: 1, writer: :person, user: nil}]
+        },
+        %{
+          type: "plan",
+          name: "t-target",
+          versions: [
+            %{public_id: "av_plan1", number: 1, writer: :run, run: run, stage_id: "st_b"}
+          ]
         }
       ]
 
       assert [
-               %{type: "report", source: nil, open: true},
+               %{type: "report", source: nil, open: true, input: true},
                %{type: "notes", source: nil},
                %{type: "plan", source: %{stage: "Build", attempt: 2, run: 7}}
              ] = StageTab.input_frames(flow, %{id: "st_a"}, artifacts, nil)

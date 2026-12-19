@@ -660,7 +660,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 artifacts={row_artifacts(@artifacts, output, @view, @row)}
                 scope={@current_scope}
                 number={@number}
-                label={verify_label(@view.stage)}
+                label={output_label(verify_label(@view.stage), @delivered_types)}
               />
             </:row>
           </.stage_tab>
@@ -4098,18 +4098,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # The artifacts of `type` that a frame of the tab lists, `main` first and then by name
-  # (`Apiary.Artifacts.name_order/1`): `main`, and each other name with a version that a
-  # run of the take in wrote at the stage (`StageTab.of_take_in/2`), so an earlier take
-  # in's names stay off the tab.
-  defp named(artifacts, type, view, row) do
+  # The artifacts of the frame's type that a frame of the tab lists, `main` first and then
+  # by name (`Apiary.Artifacts.name_order/1`): `main`, and each other name with a version
+  # that a run of the take in wrote (`StageTab.of_take_in/2`), so an earlier take in's
+  # names stay off the tab. An output frame counts the versions written at the stage; an
+  # input frame (`StageTab.input_frames/4`, `input: true`) counts those of every stage, as
+  # an earlier stage wrote its input, such as a pull request named after its target.
+  defp named(artifacts, frame, view, row) do
+    written = if frame[:input], do: artifacts, else: view.artifacts
+
     taken =
-      for artifact <- StageTab.of_take_in(view.artifacts, row.take_in),
+      for artifact <- StageTab.of_take_in(written, row.take_in),
           into: MapSet.new(),
           do: {artifact.type, artifact.name}
 
     artifacts
-    |> Enum.filter(&(&1.type == type and (&1.name == "main" or {type, &1.name} in taken)))
+    |> Enum.filter(
+      &(&1.type == frame.type and (&1.name == "main" or {frame.type, &1.name} in taken))
+    )
     |> Enum.sort_by(&Artifacts.name_order(&1.name))
   end
 
@@ -4118,7 +4124,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # name.
   defp row_artifacts(artifacts, output, view, row) do
     if StageTab.verify?(view.stage),
-      do: named(artifacts, output.type, view, row),
+      do: named(artifacts, output, view, row),
       else: Enum.filter(artifacts, &(&1.type == output.type and &1.name == output.name))
   end
 

@@ -821,7 +821,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     %{
       type: get(input, :type),
       required: get(input, :required) == true,
-      version: number_of(get(input, :version))
+      version: number_of(get(input, :version)),
+      version_id: id_of(get(input, :version))
     }
   end
 
