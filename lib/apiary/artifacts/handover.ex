@@ -293,7 +293,8 @@ defmodule Apiary.Artifacts.Handover do
           delivery_seq: seq,
           delivery_handed_over: entry["handed_over"],
           delivery_failure: nil,
-          delivery_detail: nil
+          delivery_detail: nil,
+          delivery_failed_at: Delivery.first_failed_at(version)
         )
 
         if audit? do
