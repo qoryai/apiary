@@ -4542,7 +4542,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
-- A change of a kind that the work item's integration does not accept, from an
+- A change of a kind that the work item's integration does not accept, for an
   integration that accepts other kinds, is no longer dropped without a trace. The work
   item's page says "Not delivered: <integration> does not accept this kind of change."
   and the log has a warning with the version and the adapter. A change to an integration

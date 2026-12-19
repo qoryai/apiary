@@ -1,10 +1,10 @@
 defmodule Apiary.Artifacts.DeliveryMigrationTest do
   # The two migrations that add the delivery columns to `artifact_versions` and validate
   # their checks, the two that add `target_removed` to the delivery failure check and
-  # validate it, the two that add `kind_not_applied` and validate it, and the one that stores where a version went by adapter and collection in
-  # place of its target's row, run down and up again inside the test's transaction, which
-  # rolls it all back. Not async: the migration locks `artifact_versions`, which other
-  # tests read.
+  # validate it, the two that add `kind_not_applied` and validate it, and the one that
+  # stores where a version went by adapter and collection in place of its target's row,
+  # run down and up again inside the test's transaction, which rolls it all back. Not
+  # async: the migration locks `artifact_versions`, which other tests read.
   use Apiary.DataCase, async: false
 
   import Apiary.DeliveryFixtures

@@ -37,9 +37,9 @@ defmodule Apiary.Artifacts.Handover do
   #   * when it went where the change request is that the work item was taken in from
   #     (`Apiary.Artifacts.Delivery.to_source?/2`);
   #   * when the adapter no longer lists the version's kind in `change_kinds`: the change
-  #     stays in Qory Apiary, as for a first entry. Where the adapter lists other kinds, one
-  #     warning goes to the log (`Apiary.Artifacts.Delivery.warn_not_applied/2`); the
-  #     version's state stays as it is.
+  #     stays in Qory Apiary. Where the adapter lists other kinds, one warning goes to the
+  #     log (`Apiary.Artifacts.Delivery.warn_not_applied/2`); the version's state stays as
+  #     it is.
   #
   # Otherwise it reads the entry from the adapter's feed and writes it again, later in the
   # feed: the same members, with `handed_over` the fact, `must_understand`

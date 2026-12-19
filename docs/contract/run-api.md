@@ -1072,15 +1072,15 @@ target: with `send: end_of_run` when the run pushes it, and with `send: after_ga
 the version is approved at a gate. A version pushed by a run with a lower level gets no
 entry. Qory Apiary writes a version once, and only when the adapter's source role lists
 the type's name in `change_kinds`. Where the adapter lists other kinds, the version is
-not sent, and its delivery fails with `kind_not_applied`. The entry's `target` is the run's target. A version
-whose JSON file has another `target.collection` is not sent, and its delivery fails
-with `invalid` at `#/target`. Where no collection of the adapter with the target is live,
-connected and assigned to the workspace, the version's delivery fails with
-`target_removed`. An entry that breaks the integrations contract, such as a title over
-256 characters, is not sent, and the version's delivery fails with `invalid`. For a work
-item taken in from a change request, Qory Apiary sends no version for that change
-request's collection: the run writes to the change request, and the version is the record
-of what it wrote. A push to
+not sent, and its delivery fails with `kind_not_applied`. The entry's `target` is the
+run's target. A version whose JSON file has another `target.collection` is not sent, and
+its delivery fails with `invalid` at `#/target`. Where no collection of the adapter with
+the target is live, connected and assigned to the workspace, the version's delivery fails
+with `target_removed`. An entry that breaks the integrations contract, such as a title
+over 256 characters, is not sent, and the version's delivery fails with `invalid`. For a
+work item taken in from a change request, Qory Apiary sends no version for that change
+request's collection: the run writes to the change request, and the version is the
+record of what it wrote. A push to
 an artifact that has a version from a run for a target of another adapter is `409`
 `collection_clash`, and no version is stored.
 

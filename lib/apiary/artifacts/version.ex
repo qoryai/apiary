@@ -60,7 +60,7 @@ defmodule Apiary.Artifacts.Version do
   # adapter was gone, the adapter's collection with the target was ended or assigned to
   # no workspace or another, its connection was not connected, or the workspace had no row
   # of the target; and `kind_not_applied`, when the entry was to be sent, the adapter's
-  # `change_kinds` did not list the version's kind.
+  # `change_kinds` listed other kinds, not the version's.
   @delivery_failures [
     :not_permitted,
     :unreachable,

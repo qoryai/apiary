@@ -2,8 +2,8 @@ defmodule Apiary.Repo.Migrations.AddKindNotAppliedToTheDeliveryFailures do
   use Ecto.Migration
 
   # `delivery_failure` of `artifact_versions` takes a third value of Qory Apiary beside
-  # `invalid` and `target_removed`: `kind_not_applied`, the adapter's `change_kinds` did
-  # not list the version's kind, so nothing was sent.
+  # `invalid` and `target_removed`: `kind_not_applied`, the adapter's `change_kinds`
+  # listed other kinds, not the version's, so nothing was sent.
   #
   # The check is added NOT VALID, so adding it takes no scan of `artifact_versions` under
   # its lock; the next migration validates it. Rolled back, the check takes the seven values
