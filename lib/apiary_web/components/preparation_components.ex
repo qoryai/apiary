@@ -105,7 +105,7 @@ defmodule ApiaryWeb.PreparationComponents do
 
   alias Apiary.ExternalText
   alias Apiary.Runs.Preparation
-  alias ApiaryWeb.{Format, MachineTypeWords, OutputComponents, RunPageComponents}
+  alias ApiaryWeb.{Format, MachineTypeWords, OutputComponents, RunComponents, RunPageComponents}
   alias Phoenix.LiveView.JS
 
   # The most of a machine log the list shows, in bytes.
@@ -392,8 +392,9 @@ defmodule ApiaryWeb.PreparationComponents do
   what Stop machine shows (`clean_up/3`), nil for no report. `session_open` is the
   `sequence` of the start of the agent session whose Start session and Run the agent
   open when they appear on a run that ended, as for a link to an event inside it; nil
-  for none. `run_state` is the run's state, for the heading, and a session that paused
-  on a run that is `completed` reads as one that succeeded; a run that is `cancelling`
+  for none. `run_state` is the run's state, for the heading. On a run that is `completed`,
+  the last session reads as one that succeeded if it paused, and an earlier session that
+  paused for its model key reads Stopped, with why beside it; a run that is `cancelling`
   (`ApiaryWeb.RunCancelComponents.cancelling?/1`) has "Cancelling" in the heading. `wall` is whether the run
   has a wall: only then does a Start the wall that did not run have a row.
   `run_started_at` is the time of Start run, nil while the run has not started;
@@ -1844,7 +1845,7 @@ defmodule ApiaryWeb.PreparationComponents do
       )
 
     group(
-      [key: key, kind: :session, name: name, open: open],
+      [key: key, kind: :session, name: name, open: open, text: place.end[:words]],
       [
         prepare,
         agent_node(key, place, alive, open),
@@ -2197,12 +2198,14 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   # A run that paused after it pushed its questions or a proposal ended completed
-  # (`Apiary.Runs.Fold.settle/1`), so each of its sessions that paused reads as one that
-  # succeeded. A run that paused and is continued keeps its paused sessions.
+  # (`Apiary.Runs.Fold.settle/1`), so its last session, if it paused, reads as one that
+  # succeeded. An earlier session that paused for its model key, after which the run went
+  # on in a later session, stays paused with why in `words` ("usage limit"). A run that
+  # paused and is continued keeps its paused sessions.
   defp finished(preparation, "completed") do
     Map.new(preparation, fn
       {:session_end, finished} -> {:session_end, succeeded(finished)}
-      {:sessions, sessions} -> {:sessions, Enum.map(sessions, &%{&1 | end: succeeded(&1.end)})}
+      {:sessions, sessions} -> {:sessions, finished_sessions(sessions)}
       pair -> pair
     end)
   end
@@ -2233,6 +2236,21 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   defp succeeded(finished), do: finished
+
+  defp finished_sessions(sessions) do
+    {earlier, last} = Enum.split(sessions, -1)
+
+    Enum.map(earlier, &%{&1 | end: paused_words(&1.end)}) ++
+      Enum.map(last, &%{&1 | end: succeeded(&1.end)})
+  end
+
+  defp paused_words(%{} = finished) do
+    if exit_state(finished) == "paused",
+      do: Map.put(finished, :words, RunComponents.reason_words(%{reason: finished[:reason]})),
+      else: finished
+  end
+
+  defp paused_words(finished), do: finished
 
   defp exit_state(%{state: "paused", reason: reason})
        when reason in ["model_key_limit", "model_key_switch"],
