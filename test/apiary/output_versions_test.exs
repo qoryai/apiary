@@ -535,6 +535,28 @@ defmodule Apiary.OutputVersionsTest do
     end
   end
 
+  describe "change/3 and gate_line/3" do
+    test "are the title and the text by their primitives, and the reply's address", ctx do
+      version = Artifacts.get_version!(store!(ctx, ctx.first).public_id)
+      content = pull_request()
+
+      assert OutputVersions.change(version, "pull-request", content) == %{
+               title: "Show delivery dates at checkout",
+               text: "Each delivery option at checkout shows the date the order arrives.",
+               url: nil
+             }
+
+      url = "https://git.example.com/northwind/storefront/pull/42"
+      delivered = %{version | delivery_reply: %{"address" => %{"url" => url, "ref" => "#42"}}}
+
+      assert %{title: "Show delivery dates at checkout", url: ^url} =
+               OutputVersions.gate_line(delivered, "pull-request", content)
+
+      assert %{title: nil, text: nil} =
+               OutputVersions.change(version, "pull-request", %{"title" => " "})
+    end
+  end
+
   describe "the schema of a version" do
     test "is the entry of the type in the record of the run's harness commit", ctx do
       store!(ctx, ctx.first)

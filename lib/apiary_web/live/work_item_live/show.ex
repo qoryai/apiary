@@ -654,8 +654,25 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 scope={@current_scope}
                 number={@number}
               />
+              <ul
+                :if={output[:changes]}
+                id={"work-item-tab-output-#{StageComponents.frame_key(output)}-changes"}
+                class="grid gap-2 text-[13px]/5"
+              >
+                <li
+                  :for={change <- output.changes}
+                  id={"work-item-tab-output-#{StageComponents.frame_key(output)}-change-#{change.id}"}
+                >
+                  <StageComponents.change_title
+                    id={"work-item-tab-output-#{StageComponents.frame_key(output)}-title-#{change.id}"}
+                    title={change.title}
+                    url={change.url}
+                    standing={change.standing}
+                  />
+                </li>
+              </ul>
               <ArtifactComponents.list
-                :if={output.kind not in [:verification, :scenarios, :criteria]}
+                :if={output.kind not in [:verification, :scenarios, :criteria] and !output[:changes]}
                 id={"work-item-tab-output-#{StageComponents.frame_key(output)}-row"}
                 artifacts={row_artifacts(@artifacts, output, @view, @row)}
                 scope={@current_scope}
@@ -3717,6 +3734,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           |> verify_frame(socket, reads)
       end)
 
+    {frames, reads} = Enum.map_reduce(frames, reads, &with_changes(&1, assigns, &2))
     frames = anchored(frames)
     {output_lists, output_reads} = output_lists(socket, frames)
 
@@ -3841,6 +3859,52 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       StageTab.verify_frames(stage, newest)
     else
       assigns |> recorded(stage.id) |> StageTab.frames()
+    end
+  end
+
+  # An input frame of a delivered type on Verify's tab (`StageTab.verify?/1`), with
+  # `changes`: for each artifact the frame lists (`row_artifacts/4`), one for each target,
+  # the change its newest version makes, `%{id:, title:, url:}` (`OutputVersions.gate_line/3`),
+  # which the frame shows in place of its rows. With no `changes` where a version has no
+  # title or failed as `invalid` (`StageComponents.titled?/1`), as its gate line does, so
+  # the frame keeps its rows. Each JSON document is read once (`VerifyTab.stored_json/3`).
+  defp with_changes(%{input: true, type: type} = frame, assigns, reads) do
+    %{artifacts: artifacts, view: view, row: row, delivered_types: delivered} = assigns
+
+    with true <- StageTab.verify?(view.stage) and type in delivered,
+         [_ | _] = listed <- row_artifacts(artifacts, frame, view, row) do
+      {changes, reads} =
+        Enum.map_reduce(listed, reads, &frame_change(&1, type, &2))
+
+      if Enum.all?(changes), do: {Map.put(frame, :changes, changes), reads}, else: {frame, reads}
+    else
+      _none -> {frame, reads}
+    end
+  end
+
+  defp with_changes(frame, _assigns, reads), do: {frame, reads}
+
+  # The change of the version of `artifact` that the frame's row shows, as the list does
+  # (`Artifacts.newest_counted/1`, else the newest); nil for none and for no title.
+  defp frame_change(artifact, type, reads) do
+    case Artifacts.newest_counted(artifact) || List.first(artifact.versions) do
+      nil ->
+        {nil, reads}
+
+      version ->
+        reads = VerifyTab.stored_json(reads, version.public_id, version)
+        line = OutputVersions.gate_line(version, type, reads[{:json, version.public_id}])
+
+        change =
+          if StageComponents.titled?(line),
+            do: %{
+              id: artifact.public_id,
+              title: line.title,
+              url: line.url,
+              standing: line.standing
+            }
+
+        {change, reads}
     end
   end
 
@@ -4169,22 +4233,20 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # A delivered version's words, then where its delivery stands
-  # (`Apiary.Artifacts.Delivery.standing/2`): "· not delivered yet" while it is sent again,
-  # "· not delivered" for any other failure.
+  # A delivered version's words, then where its delivery stands, as its title rows say it
+  # (`StageComponents.standing_words/1`): "pull request v2 · not delivered yet".
   defp delivered_label(type, version) do
-    words = StageComponents.type_words(type)
-    number = ApiaryWeb.Format.number(version.number)
+    words =
+      gettext("%{type} v%{number}",
+        type: StageComponents.type_words(type),
+        number: ApiaryWeb.Format.number(version.number)
+      )
 
-    case Apiary.Artifacts.Delivery.standing(version, DateTime.utc_now()) do
-      :trying ->
-        gettext("%{type} v%{number} · not delivered yet", type: words, number: number)
+    standing = Apiary.Artifacts.Delivery.standing(version, DateTime.utc_now())
 
-      :not_delivered ->
-        gettext("%{type} v%{number} · not delivered", type: words, number: number)
-
-      nil ->
-        gettext("%{type} v%{number}", type: words, number: number)
+    case StageComponents.standing_words(standing) do
+      nil -> words
+      standing -> words <> " · " <> standing
     end
   end
 

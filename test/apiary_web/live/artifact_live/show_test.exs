@@ -6,6 +6,7 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
   # Not async: the store's root is the application's setting.
   use ApiaryWeb.ConnCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
@@ -955,6 +956,165 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
 
     assert Enum.map(sizes, &ArtifactComponents.size/1) ==
              ["0 B", "812 B", "1 KiB", "9 KiB", "64 KiB", "1.5 MiB", "1 MiB", "1 GiB", "1 MiB"]
+  end
+
+  describe "a change's page" do
+    @describetag needs: [:workflow_model, :factory]
+
+    @description """
+    ## Problem
+
+    The note says **maths**.
+
+    ## Change
+
+    The note says **math**.
+    """
+
+    # A version of `pull-request`, which the work item's process delivers with the
+    # harness's schema, as a run of the work item pushed it.
+    defp change!(ctx) do
+      {:ok, _type} =
+        Artifacts.create_type(ctx.scope, ctx.scope.workspace, %{
+          "name" => "pull-request",
+          "base_view" => "structured",
+          "json_schema" => %{"type" => "object"}
+        })
+
+      process = Apiary.Processes.version_for(ctx.work_item)
+
+      delivered = %{
+        "name" => "pull-request",
+        "base_view" => "structured",
+        "deliver" => %{"send" => "end_of_run"},
+        "json_schema" => Apiary.QoryHarnessFixture.pull_request_schema()
+      }
+
+      {1, _rows} =
+        Repo.update_all(
+          from(v in Apiary.Processes.Version, where: v.id == ^process.id),
+          set: [
+            template: %{"commit" => String.duplicate("a", 40), "artifact_types" => [delivered]}
+          ]
+        )
+
+      {1, _rows} =
+        Repo.update_all(
+          from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^ctx.run.id),
+          set: [process_version_id: process.id]
+        )
+
+      commit = String.duplicate("a1", 20)
+
+      reference = %{
+        "collection" => "example-org/example-site",
+        "address" => %{"system" => "git.example.com", "path" => "example-org/example-site"}
+      }
+
+      commit = %{reference | "address" => %{"system" => "git.example.com", "path" => commit}}
+
+      pushed!(
+        ctx,
+        "pull-request",
+        [
+          {"pull-request.json",
+           Jason.encode!(%{
+             "target" => reference,
+             "title" => "Show math in the note",
+             "text" => @description,
+             "commits" => [commit],
+             "head" => commit,
+             "base" => commit,
+             "branch" => "qory/wi_example",
+             "base_branch" => "main",
+             "steps" => [],
+             "draft" => true
+           })}
+        ],
+        name: Apiary.Artifacts.Delivery.name("example-org/example-site")
+      )
+    end
+
+    defp no_stored_fields(view, html) do
+      for id <- ~w(artifact-view-part artifact-files-part artifact-type artifact-name),
+          do: refute(has_element?(view, "##{id}"))
+
+      name = Apiary.Artifacts.Delivery.name("example-org/example-site")
+
+      for word <- [
+            "base_branch",
+            "qory/wi_example",
+            "Structured",
+            ~r/pull-request (t-|v1|·)/,
+            name
+          ],
+          do: refute(html =~ word)
+
+      for id <- ~w(artifact-number artifact-writer artifact-stage artifact-note artifact-history),
+          do: assert(has_element?(view, "##{id}"))
+    end
+
+    test "shows the title, Not delivered yet and the description, and no stored fields", ctx do
+      version = change!(ctx)
+
+      {:ok, view, dead} = live(ctx.conn, page(ctx, version))
+
+      assert dead =~ "Show math in the note"
+      refute dead =~ "base_branch"
+      # The type and the target's hashed name, as the title read before; the chrome's icon
+      # `lucide-git-pull-request` stays.
+      refute dead =~ ~r/pull-request (t-|v1|·)/
+      refute dead =~ Apiary.Artifacts.Delivery.name("example-org/example-site")
+      assert has_element?(view, ".q-trail-page[aria-current=page]", "Show math in the note")
+      refute dead =~ ~s(id="artifact-view-part")
+
+      assert has_element?(view, "#artifact-header h1", "Show math in the note")
+      assert page_title(view) =~ "Show math in the note"
+      assert has_element?(view, "#artifact-change-link", "Not delivered yet")
+      refute has_element?(view, "#artifact-change-link a")
+      assert has_element?(view, "#artifact-change-text h4", "Problem")
+      assert has_element?(view, "#artifact-change-text h4", "Change")
+      assert has_element?(view, "#artifact-change-text strong", "maths")
+      refute render(view) =~ "## Problem"
+      no_stored_fields(view, render(view))
+    end
+
+    test "links the change once it is delivered, in a new tab", ctx do
+      url = "https://git.example.com/example-org/example-site/pull/42"
+
+      version =
+        ctx |> change!() |> then(&Apiary.DeliveryFixtures.delivered_fixture(ctx.scope, &1, url))
+
+      {:ok, view, _html} = live(ctx.conn, page(ctx, version))
+
+      assert has_element?(
+               view,
+               ~s(#artifact-change-link a[href="#{url}"][target="_blank"]),
+               "git.example.com/example-org/example-site/pull/42"
+             )
+
+      refute has_element?(view, "#artifact-change-link", "Not delivered yet")
+      assert has_element?(view, "#artifact-change-text strong", ~r/^math$/)
+      no_stored_fields(view, render(view))
+    end
+
+    test "a version of a type the process does not deliver keeps its structured view", ctx do
+      {:ok, _type} =
+        Artifacts.create_type(ctx.scope, ctx.scope.workspace, %{
+          name: "bid-set",
+          base_view: :structured,
+          json_schema: %{"type" => "object"}
+        })
+
+      bids = pushed!(ctx, "bid-set", [{"bids.json", ~s({"title":"Web shop"})}])
+
+      {:ok, view, _html} = live(ctx.conn, page(ctx, bids))
+
+      assert has_element?(view, "#artifact-view-part table td", "Web shop")
+      assert has_element?(view, "#artifact-files-part")
+      assert has_element?(view, "#artifact-type", "bid-set")
+      refute has_element?(view, "#artifact-change")
+    end
   end
 
   describe "the plain list" do
