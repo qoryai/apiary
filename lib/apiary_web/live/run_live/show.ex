@@ -1126,13 +1126,14 @@ defmodule ApiaryWeb.RunLive.Show do
           </.button>
         </div>
       </div>
-      <p :if={@counts.all > 0} id="connections-footnote" class="max-w-[80ch] text-[12.5px] text-faint">
-        {if @security,
-          do:
-            gettext(
-              "Counted per host from the run's egress events. The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
-            ),
-          else: gettext("Counted per host from the run's egress events.")}
+      <p
+        :if={@security && @counts.all > 0}
+        id="connections-footnote"
+        class="max-w-[80ch] text-[12.5px] text-faint"
+      >
+        {gettext(
+          "Counted per host from the run's events. The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
+        )}
       </p>
     </div>
     """

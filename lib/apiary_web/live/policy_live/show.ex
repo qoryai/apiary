@@ -190,7 +190,7 @@ defmodule ApiaryWeb.PolicyLive.Show do
       {:ok, destinations} ->
         %{
           uncovered: destinations |> Enum.map(& &1.attempts) |> Enum.sum(),
-          destinations: length(destinations)
+          hosts: destinations |> Enum.map(& &1.host) |> Enum.uniq() |> length()
         }
 
       _ ->

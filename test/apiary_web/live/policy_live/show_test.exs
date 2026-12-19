@@ -1357,7 +1357,7 @@ defmodule ApiaryWeb.PolicyLive.ShowTest do
       view = open(conn, scope)
 
       assert text(view, "#policy-mode-fact") ==
-               "No destination that runs reached in the last 14 days was denied."
+               "No host that runs reached in the last 14 days was denied."
     end
 
     test "the fact line and what enforce would deny leave out the run API", %{
@@ -1380,12 +1380,23 @@ defmodule ApiaryWeb.PolicyLive.ShowTest do
       )
 
       view = open(conn, scope)
-      assert text(view, "#policy-mode-fact") =~ "1 attempt to 1 destination had no rule"
+      assert text(view, "#policy-mode-fact") =~ "1 attempt to 1 host had no rule"
 
       pick_mode(view, "enforce")
       assert text(view, "#mode-would-n") == "1 destination"
       assert text(view, "#mode-would") =~ "files.cdn.example"
       refute text(view, "#mode-would") =~ RunApi.placeholder()
+    end
+
+    test "the observe line counts hosts: a host's paths are one", %{conn: conn, scope: scope} do
+      cdn = %{"host" => "files.cdn.example", "decision" => "allowed", "rule" => ""}
+
+      started_run(scope, shop(),
+        egress: [Map.put(cdn, "path", "/a.png"), Map.put(cdn, "path", "/b.png")]
+      )
+
+      view = open(conn, scope)
+      assert text(view, "#policy-mode-fact") =~ "2 attempts to 1 host had no rule"
     end
 
     test "going to enforce asks, lists what would be denied, and allows from the list",
@@ -1395,7 +1406,7 @@ defmodule ApiaryWeb.PolicyLive.ShowTest do
       )
 
       view = open(conn, scope)
-      assert text(view, "#policy-mode-fact") =~ "1 attempt to 1 destination had no rule"
+      assert text(view, "#policy-mode-fact") =~ "1 attempt to 1 host had no rule"
 
       pick_mode(view, "enforce")
       assert Policy.get_mode(scope) == "observe"

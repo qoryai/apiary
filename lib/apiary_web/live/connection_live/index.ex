@@ -800,7 +800,7 @@ defmodule ApiaryWeb.ConnectionLive.Index do
          |> close_panel()
          |> put_flash(
            :error,
-           gettext("This destination is no longer among the connections shown.")
+           gettext("This host is no longer among the connections shown.")
          )}
     end
   end

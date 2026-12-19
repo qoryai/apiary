@@ -4189,17 +4189,13 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         assert has_element?(
                  lv,
                  "#connections-footnote",
-                 "A rule added here changes what happens next; what the record already says stays as it was."
+                 "Counted per host from the run's events. The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
                )
       else
         refute html =~ "No rule matches."
         refute has_element?(lv, "#run-connections .q-why")
 
-        assert has_element?(
-                 lv,
-                 "#connections-footnote",
-                 "Counted per host from the run's egress events."
-               )
+        refute has_element?(lv, "#connections-footnote")
       end
 
       lv |> element("#decision button", "Denied") |> render_click()

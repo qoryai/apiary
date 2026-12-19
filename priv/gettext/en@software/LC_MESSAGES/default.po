@@ -2071,7 +2071,6 @@ msgid_plural "%{number} denied attempts in the last 14 days"
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/policy_live/target.ex
 #, elixir-autogen, elixir-format
@@ -9283,12 +9282,7 @@ msgstr "Counted from this repository's recorded connections that today's rules s
 
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
-msgid "Counted per host from the run's egress events."
-msgstr ""
-
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Counted per host from the run's egress events. The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
+msgid "Counted per host from the run's events. The reason is that of the last attempt. A rule added here changes what happens next; what the record already says stays as it was."
 msgstr ""
 
 #: lib/apiary_web/live/user_live/registration.ex
@@ -12728,14 +12722,14 @@ msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
-msgid "In the last 14 days %{attempts} to %{destinations} had no rule, in the %{number} target that follows it."
-msgid_plural "In the last 14 days %{attempts} to %{destinations} had no rule, in the %{number} targets that follow it."
+msgid "In the last 14 days %{attempts} to %{hosts} had no rule, in the %{number} target that follows it."
+msgid_plural "In the last 14 days %{attempts} to %{hosts} had no rule, in the %{number} targets that follow it."
 msgstr[0] "In the last 14 days %{attempts} to %{destinations} had no rule, in the %{number} repository that follows it."
 msgstr[1] "In the last 14 days %{attempts} to %{destinations} had no rule, in the %{number} repositories that follow it."
 
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
-msgid "In the last 14 days %{attempts} to %{destinations} had no rule."
+msgid "In the last 14 days %{attempts} to %{hosts} had no rule."
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
@@ -15456,11 +15450,6 @@ msgstr ""
 msgid "No default is set. Set one in Workspace settings › Model."
 msgstr ""
 
-#: lib/apiary_web/components/policy_components.ex
-#, elixir-autogen, elixir-format
-msgid "No destination that runs reached in the last 14 days was denied."
-msgstr ""
-
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "No end recorded"
@@ -15532,6 +15521,11 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "No host rules yet. Add the first with Add rule."
+msgstr ""
+
+#: lib/apiary_web/components/policy_components.ex
+#, elixir-autogen, elixir-format
+msgid "No host that runs reached in the last 14 days was denied."
 msgstr ""
 
 #: lib/apiary_web/live/adapter_live/index.ex
@@ -24980,7 +24974,6 @@ msgstr ""
 msgid "This could not be loaded. Reload the page; if it keeps happening, Qory Apiary's log has the reason."
 msgstr ""
 
-#: lib/apiary_web/live/connection_live/index.ex
 #: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "This destination is no longer among the connections shown."
@@ -25010,6 +25003,11 @@ msgstr ""
 #: lib/apiary/policy.ex
 #, elixir-autogen, elixir-format
 msgid "This host cannot be named in a policy: a rule takes a host name, not an address of this form."
+msgstr ""
+
+#: lib/apiary_web/live/connection_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "This host is no longer among the connections shown."
 msgstr ""
 
 #: lib/apiary/edition/core.ex

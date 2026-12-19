@@ -74,7 +74,7 @@ defmodule ApiaryWeb.RequiredHostRowsTest do
       text = conn |> open_page(scope, "/policy") |> render() |> String.replace(~r/<[^>]+>/, "")
 
       assert String.replace(text, ~r/\s+/, " ") =~
-               "In the last 14 days 3 attempts to 1 destination had no rule."
+               "In the last 14 days 3 attempts to 1 host had no rule."
     end
   end
 

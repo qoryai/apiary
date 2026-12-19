@@ -131,11 +131,7 @@ defmodule ApiaryWeb.RunLive.WithoutSecurityTest do
       refute has_element?(lv, "th", "Reason")
       refute has_element?(lv, ".q-slot-cell")
 
-      assert has_element?(
-               lv,
-               "#connections-footnote",
-               "Counted per host from the run's egress events."
-             )
+      refute has_element?(lv, "#connections-footnote")
 
       refute_follows_policy(lv, scope)
     end
