@@ -1468,17 +1468,26 @@ defmodule Apiary.Runs do
   @doc """
   The targets whose runs reached a destination under the same filters, the ones with
   the most runs first, 25 at most: `%{target_id:, system:, path:, runs:,
-  connection_id:}`, runs that name no target as one entry with nil for the three.
-  `connection_id` is the most recent connection of the destination among the target's
-  runs: the row a rule made from the destination is made from (`fetch_connection/2`).
-  The destination is `{host, port, path}`, or a host as `page_destinations/3` lists it,
-  any port and path.
+  connection_id:, on_path:}`, runs that name no target as one entry with nil for the
+  three. `connection_id` is the row a rule made from the destination is made from
+  (`fetch_connection/2`): the target's most recent connection on the destination's path,
+  and on its port, else its most recent one; `on_path` is whether the target reached that
+  path. The destination is `{host, port, path}`, or `{:host, host, port, path}` for a host
+  as `page_destinations/3` lists it, any port and path, with its last attempt's port and
+  path.
   """
   def destination_targets(scope, filters, destination, opts \\ [])
 
-  def destination_targets(%Scope{} = scope, %Filters{} = filters, host, opts)
-      when is_binary(host),
-      do: targets_reached(scope, filters, dynamic([c], ^RunApi.host_key() == ^host), opts)
+  def destination_targets(%Scope{} = scope, %Filters{} = filters, {:host, host, port, path}, opts)
+      when is_binary(host) and is_integer(port) and is_binary(path),
+      do:
+        targets_reached(
+          scope,
+          filters,
+          dynamic([c], ^RunApi.host_key() == ^host),
+          {port, path},
+          opts
+        )
 
   def destination_targets(%Scope{} = scope, %Filters{} = filters, {host, port, path}, opts)
       when is_binary(host) and is_integer(port) and is_binary(path),
@@ -1487,10 +1496,11 @@ defmodule Apiary.Runs do
           scope,
           filters,
           dynamic([c], c.host == ^host and c.port == ^port and c.path == ^path),
+          {port, path},
           opts
         )
 
-  defp targets_reached(scope, filters, condition, opts) do
+  defp targets_reached(scope, filters, condition, {port, path}, opts) do
     now = Keyword.get(opts, :now, DateTime.utc_now())
 
     Repo.all(
@@ -1504,9 +1514,19 @@ defmodule Apiary.Runs do
           system: r.target_system,
           path: r.target_path,
           runs: count(c.run_id, :distinct),
+          on_path: fragment("bool_or(? = ?)", c.path, ^path),
           connection_id:
             type(
-              fragment("(array_agg(? ORDER BY ? DESC, ? DESC))[1]", c.id, c.last_seen_at, c.id),
+              fragment(
+                "(array_agg(? ORDER BY ? = ? DESC, ? = ? DESC, ? DESC, ? DESC))[1]",
+                c.id,
+                c.path,
+                ^path,
+                c.port,
+                ^port,
+                c.last_seen_at,
+                c.id
+              ),
               :binary_id
             )
         }

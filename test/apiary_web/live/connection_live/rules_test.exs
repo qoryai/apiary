@@ -691,6 +691,41 @@ defmodule ApiaryWeb.ConnectionLive.RulesTest do
                "/v2/x on api.pathed.example is allowed for github.example/acme/shop."
     end
 
+    test "a rule from a host's row takes the row's path, though the target's last differs",
+         %{conn: conn, scope: scope} do
+      github = target(scope, "github.example")
+      {:ok, _} = Policy.allow(scope, github, %{host: "api.pathed.example", paths: ["/ok/*"]})
+
+      denied = fn path ->
+        %{
+          "host" => "api.pathed.example",
+          "path" => path,
+          "request_method" => "GET",
+          "decision" => "denied",
+          "rule" => "api.pathed.example",
+          "outcome" => "refused"
+        }
+      end
+
+      # The target's last request is to /v2/old; the host's last, another target's, to
+      # /v2/new, which the row shows.
+      started_run(scope, shop(), ago: 300, egress: [denied.("/v2/new"), denied.("/v2/old")])
+      started_run(scope, shop("gitlab.example"), ago: 100, egress: [denied.("/v2/new")])
+
+      view = open(conn, scope)
+      d = dst("api.pathed.example")
+      view |> element("##{d}-allow") |> render_click()
+
+      view
+      |> form("#rule-panel-form", %{"for" => "target", "target" => github.id})
+      |> render_change()
+
+      assert text(view, "#rule-panel-what") =~ "This path /v2/new is added"
+      view |> form("#rule-panel-form") |> render_submit()
+
+      assert [%{paths: ["/ok/*", "/v2/new"]}] = Policy.list_rules(scope, github)
+    end
+
     test "a stale panel is not sent", %{conn: conn, scope: scope} do
       view = open(conn, scope)
       view |> element("##{dst("files.cdn.example")}-allow") |> render_click()

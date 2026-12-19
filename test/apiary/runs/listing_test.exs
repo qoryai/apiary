@@ -1457,7 +1457,9 @@ defmodule Apiary.Runs.ListingTest do
 
       # The targets that reached the host, on any port and path.
       assert [%{runs: 1}, %{runs: 1}] =
-               Runs.destination_targets(scope, cx(%{}), "forge.example", now: @now)
+               Runs.destination_targets(scope, cx(%{}), {:host, "forge.example", 443, ""},
+                 now: @now
+               )
     end
 
     test "a run's harness fetch to a destination counts neither the run nor its attempts", %{
@@ -1480,7 +1482,10 @@ defmodule Apiary.Runs.ListingTest do
       # A destination reached by the harness fetch alone is none of the workspace's.
       started(scope, shop(), 200, egress: [%{stack | "host" => "fetch.example"}])
 
-      assert [] = Runs.destination_targets(scope, cx(%{}), "fetch.example", now: @now)
+      assert [] =
+               Runs.destination_targets(scope, cx(%{}), {:host, "fetch.example", 443, ""},
+                 now: @now
+               )
 
       refute "fetch.example" in Enum.map(
                Runs.page_destinations(scope, cx(%{}), @now).rows,
