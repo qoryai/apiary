@@ -4574,6 +4574,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   verification, in its output frames, and a review comment written after it is on the
   proposal before it. Such a version counts for no stage, as the Thread and the Artifacts
   lists showed.
+- An agent can again save a work item's questions when an answered or decided question
+  was saved before questions had to say what they are about.
+  The agent may now add what it is about.
 <!-- /feature -->
 
 - The runs list's Work item column no longer shrinks to an empty cell beside a long
