@@ -541,6 +541,7 @@ defmodule ApiaryWeb.RefusalsRows do
         :"run_configuration.fetch",
         :"run.read_diagnostics",
         :"run.list_instance",
+        :"variable.list_instance",
         :"secret.seal",
         :"run_credential.issue",
         :"adapter.declare",
@@ -602,7 +603,8 @@ defmodule ApiaryWeb.RefusalsRows do
         :"instance.review_connections",
         :"node.set_instance_limit",
         :"diagnostics_key.create",
-        :"diagnostics_key.revoke"
+        :"diagnostics_key.revoke",
+        :"member_key.revoke"
       ]
     }
   end

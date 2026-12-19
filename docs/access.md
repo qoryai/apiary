@@ -257,6 +257,7 @@ release command. The last column shows which actions also need a recent sign-in.
 | `instance.support_save` | `Apiary.SupportAddress.save/2` | none | no |
 | `instance.features_save` | `Apiary.Features.Saved.save/3` | none | no |
 | `account.password_link` | `Apiary.Accounts.build_password_link/3` | none | yes, for a person |
+| `member_key.revoke` | `Apiary.AccessKeys.revoke_member_key/2`, for another person's key, and `Apiary.AccessKeys.revoke_account_member_keys/2` | none | no |
 | `instance.read_factory` | the reads of the instance's adapters, pool and gateway, with their keys and codes, and Instance settings › Machine types | `factory` | no |
 | `adapter.create` | `Apiary.Adapters.create_adapter/2` | `factory` | yes |
 | `adapter.edit` | `Apiary.Adapters.rename_adapter/3` | `factory` | no |
@@ -379,6 +380,8 @@ A password link is a one-time link that sets an account's password. An instance 
 one only while the instance sends no mail: `{:error, :mail_set}` once it does. A release
 command makes one mail or not (`Apiary.Release.password_link/1`), in the instance's scope,
 with no recent sign-in.
+A change of password, in Account settings or by a link, revokes the person's member keys,
+their keys for qory, as it ends their sessions (`Apiary.AccessKeys.revoke_member_keys/2`).
 Revoking the last owner who may act is refused, `{:error, :last_owner}`. The set-up of a
 new instance (`Apiary.Setup`) is taken on the strength of its set-up code, which only the
 instance's log shows, or, with `QORY_SETUP_CODE_SHA256` set, only the install that made the
@@ -512,14 +515,18 @@ A request for a model key gets `409` `credentials_differ`, because no model key 
 without `factory`. The run key, the sender and `allow_secrets` stay checks of the
 secrets request: they are data of the run and of the key it verified under.
 
-`diagnostics_key` has two actions, both of the feature `observability`:
+`diagnostics_key` has three actions:
 
 - `ApiaryWeb.Contract.DiagnosticsController` calls `Apiary.Access.check/3` with
   `run.read_diagnostics` and the run. The key is at the instance and reads the
-  diagnostics of a run of any organisation and workspace.
+  diagnostics of a run of any organisation and workspace. Feature `observability`.
 - `ApiaryWeb.Contract.RunListController` calls it with `run.list_instance` and `%Run{}`, a
   run with no organisation and no workspace, which stands for every run of the instance,
-  for `GET /v1/runs`. A key that fails gets `401`.
+  for `GET /v1/runs`. A key that fails gets `401`. Feature `observability`.
+- `ApiaryWeb.Contract.VariablesController` calls it with `variable.list_instance` and
+  `%Run{}`, for `GET /v1/variables`: the variables, with their values, and the names of
+  the secrets of any organisation, workspace or target of the instance. A key that fails
+  gets `401`. Feature `secrets`; the route also needs `observability`.
 
 Any other action, or any other subject than a run, is `{:error, :not_found}`.
 

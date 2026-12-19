@@ -64,6 +64,7 @@ defmodule Apiary.SecretScanTest do
             gitlab_token: "glpat-" <> String.duplicate("e", 27) <> ".01.0w1x2y3z4",
             enrolment_code: "QECP_7k3m-9p2q-4r6s-8t0v-1w5x-3y9z-2a",
             enrolment_code: "qecd_7K3M9P2Q4R6S8T0V1W5X3Y9Z2A",
+            enrolment_code: "qecm_7K3M9P2Q4R6S8T0V1W5X3Y9Z2A",
             enrolment_code: "qeci_7K3M9P2Q4R6S8T0V1W5X3Y9Z2A",
             enrolment_code: "qecg_7K3M9P2Q4R6S8T0V1W5X3Y9Z2A"
           ] do

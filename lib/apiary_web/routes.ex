@@ -165,11 +165,22 @@ defmodule ApiaryWeb.Routes do
         plug ApiaryWeb.Contract.AdapterRequest, kind: :pool
       end
 
-      # A run's diagnostics and the run list, signed with a diagnostics key, which no other
-      # pipeline takes.
+      # A run's diagnostics, the run list and the variable list, signed with a diagnostics
+      # key, which no other pipeline takes.
       pipeline :contract_diagnostics do
         plug :accepts, ["json"]
         plug ApiaryWeb.Contract.SignedRequest, kinds: [:diagnostics]
+      end
+
+      # A person's set and unset of a variable or a secret, signed with their member key,
+      # which no other pipeline takes, in a bucket of its own.
+      pipeline :contract_member do
+        plug :accepts, ["json"]
+
+        plug ApiaryWeb.Contract.SignedRequest,
+          kinds: [:member],
+          rate_limit: :member,
+          content_type: "application/json"
       end
 
       # First for the organisation's and the workspace's pages: a segment in the place of
@@ -284,6 +295,16 @@ defmodule ApiaryWeb.Routes do
         # No log of the dispatch: its parameters are the query, which contains run ids.
         get "/runs", RunListController, :index, log: false
         get "/runs/:run_id/diagnostics", DiagnosticsController, :show
+        # Nor of this one: its query names the place.
+        get "/variables", VariablesController, :index, log: false
+      end
+
+      # Nor of these: their query names the place, and their path the name.
+      scope "/v1", ApiaryWeb.Contract do
+        pipe_through :contract_member
+
+        post "/variables/:name/unset", MemberVariablesController, :unset, log: false
+        post "/variables/:name", MemberVariablesController, :set, log: false
       end
 
       # An adapter's read of its change feed, after a cursor, its report that it stopped
@@ -453,6 +474,14 @@ defmodule ApiaryWeb.Routes do
             live "/users/settings/preferences", UserLive.Settings, :preferences
             # The confirmation of deleting one's own account, in place in Account's danger zone.
             live "/users/settings/delete", UserLive.Settings, :delete
+            # Account's keys for qory: the command of a new key, and the confirmation of a
+            # key's revoke, in place in their part.
+            live "/users/settings/member-keys/new-code", UserLive.Settings, :member_code
+
+            live "/users/settings/member-keys/:key_id/revoke",
+                 UserLive.Settings,
+                 :member_key_revoke
+
             live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
             # A user's organisations: each in use, and those marked for deletion that they
             # own, whose deletion they can cancel there; the page of a user who has none.

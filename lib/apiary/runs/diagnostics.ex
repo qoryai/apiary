@@ -10,10 +10,13 @@ defmodule Apiary.Runs.Diagnostics do
 
   **What it contains.** `instance`, the product's name in the edition and the version;
   `run`, the run's id, state, reason, exit, times, organisation, workspace, step,
-  workflow, work item, target, gateway, machine type, model keys, the names of its
-  variables, and the versions of qory and Forager it ran (`qory_version`,
-  `forager_version`, as stored, absent when the run's events named none);
-  `queue`, the state and end cause of the run's row in its workspace's queue;
+  workflow, work item, target (its row's in the queue while the run has none, with
+  `scope`, the target as the scope of `GET /v1/variables`), gateway, machine type, model keys, the names of its variables,
+  and the versions of qory and Forager it ran (`qory_version`, `forager_version`, as
+  stored, absent when the run's events named none); `queue`, the state and end cause of
+  the run's row in its workspace's queue, the names a waiting row still waits for
+  (`waits_for_variables`, as the run page reads them, Apiary.Runs.Waiting), and the run
+  it continues (`continues`, Apiary.Dispatches.Pause);
   `dispatches`, the dispatch whose claim registered the run, at most one, with the
   starter's release reason; `preparation`, the run's steps from the machine's start on
   (`Apiary.Runs.Preparation`), each with its whole output, and why it stopped; `events`,
@@ -103,6 +106,8 @@ defmodule Apiary.Runs.Diagnostics do
   @step ~r/\A[a-z][a-z_]{0,39}\z/
   @workflow ~r/\A[a-z][a-z0-9-]{0,54}\z/
   @variable ~r/\A[A-Za-z_][A-Za-z0-9_]{0,127}\z/
+  # A target as the scope of `GET /v1/variables`: two slugs and the target's id.
+  @scope ~r/\A[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\/[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\/tg_[0-9a-hjkmnp-tv-z]{16}\z/
   # A target's collection ref, and its address: a host name and a path.
   @collection_ref ~r/\A[^\x00]{1,200}\z/u
   @host_name ~r/\A[a-z0-9.-]{1,253}\z/
@@ -163,9 +168,11 @@ defmodule Apiary.Runs.Diagnostics do
     max_bytes = Keyword.get(opts, :max_bytes, @max_bytes)
 
     run =
-      Repo.preload(run, [:organisation, :workspace, :gateway, :dispatch_run, :target],
+      run
+      |> Repo.preload([:organisation, :workspace, :gateway, :dispatch_run, :target],
         force: true
       )
+      |> with_row_target()
 
     dispatch = dispatch(run)
 
@@ -195,7 +202,7 @@ defmodule Apiary.Runs.Diagnostics do
         "leaked_secrets" => Enum.map(leaked, &leaked_member/1),
         "leaked_secrets_omitted" => leaked_omitted
       }
-      |> put("queue", queue(run.dispatch_run))
+      |> put("queue", queue(run.dispatch_run, run))
       |> put("log", if(is_nil(run.log_pruned_at), do: log(run)))
       |> put("machine_logs", if(machine_logs?, do: machine_logs(machine_log)))
       # The events and `events_omitted` are added after the fit, in `@slack` and what is
@@ -334,16 +341,31 @@ defmodule Apiary.Runs.Diagnostics do
 
   defp work_item(_dispatch_run), do: nil
 
-  # The run's target: the ref of its collection, from the run's target row, and the
-  # address the run's labels named, where both match their patterns. A run without a
-  # target row has no target.
-  defp target(%Run{target: %Target{collection_external_ref: ref}} = run) do
+  # A run with no target yet, such as a run that waits in the queue, has its row's
+  # target, which it runs in (`Apiary.Dispatches.DispatchRun`).
+  defp with_row_target(%Run{target: nil, dispatch_run: %DispatchRun{target_id: id}} = run)
+       when is_binary(id),
+       do: %{run | target: Repo.get(Target, id)}
+
+  defp with_row_target(%Run{} = run), do: run
+
+  # The run's target: the ref of its collection, from the run's target row, else its
+  # row's (`with_row_target/1`), and the address the run's labels named, where both match
+  # their patterns. A run with neither target row has no target.
+  defp target(%Run{target: %Target{collection_external_ref: ref} = target} = run) do
     with collection when is_binary(collection) <- matching(ref, @collection_ref) do
-      put(%{"collection" => collection}, "address", address(run))
+      %{"collection" => collection}
+      |> put("address", address(run))
+      |> put("scope", scope(run, target))
     end
   end
 
   defp target(%Run{}), do: nil
+
+  # The target as the scope of `GET /v1/variables` (`Apiary.VariablesApi`): the
+  # organisation's slug, the workspace's slug and the target's id.
+  defp scope(%Run{organisation: organisation, workspace: workspace}, %Target{} = target),
+    do: matching("#{organisation.slug}/#{workspace.slug}/#{target.public_id}", @scope)
 
   defp address(%Run{target_system: system, target_path: path}) do
     with system when is_binary(system) <- matching(system, @host_name),
@@ -358,11 +380,52 @@ defmodule Apiary.Runs.Diagnostics do
 
   defp variables(_none), do: nil
 
-  defp queue(%DispatchRun{state: state, end_cause: cause}) do
-    put(%{"state" => Atom.to_string(state)}, "end_cause", cause && code(Atom.to_string(cause)))
+  defp queue(%DispatchRun{state: state, end_cause: cause} = dispatch_run, %Run{} = run) do
+    %{"state" => Atom.to_string(state)}
+    |> put("end_cause", cause && code(Atom.to_string(cause)))
+    |> put("waits_for_variables", waits_for_variables(dispatch_run, run))
+    |> put("continues", continues(dispatch_run))
   end
 
-  defp queue(nil), do: nil
+  defp queue(nil, _run), do: nil
+
+  # The names a waiting run still waits for, sorted, as the run page reads them
+  # (`Apiary.Runs.Waiting`): those of its row's `waits_for_variables` that its agent does
+  # not receive yet in its row's target (`Apiary.Variables.not_for_agent/3`). Nil for a
+  # row that does not wait, or waits for none of them now.
+  defp waits_for_variables(
+         %DispatchRun{state: :waiting, waits_for_variables: [_ | _] = names} = dispatch_run,
+         %Run{} = run
+       ) do
+    with %Target{} = target <- queued_target(dispatch_run, run) do
+      run.workspace
+      |> Apiary.Variables.not_for_agent(target, names)
+      |> Enum.filter(&matching(&1, @variable))
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> nonempty_list()
+    end
+  end
+
+  defp waits_for_variables(_dispatch_run, _run), do: nil
+
+  # The row's target: the run's, already read, where it is the same row.
+  defp queued_target(%DispatchRun{target_id: nil}, _run), do: nil
+
+  defp queued_target(%DispatchRun{target_id: id}, %Run{target: %Target{id: id} = target}),
+    do: target
+
+  defp queued_target(%DispatchRun{target_id: id}, _run), do: Repo.get(Target, id)
+
+  defp nonempty_list([_ | _] = list), do: list
+  defp nonempty_list([]), do: nil
+
+  # The id of the run this run continues (`Apiary.Dispatches.Pause`): the run of the row
+  # its row continues, whatever made it wait. Nil for a row that continues none.
+  defp continues(%DispatchRun{continues_id: id}) when is_binary(id),
+    do: Repo.one(from r in Run, where: r.dispatch_run_id == ^id, select: r.public_id)
+
+  defp continues(%DispatchRun{}), do: nil
 
   # The dispatch whose claim registered the run. A run whose start failed keeps it in
   # `dispatch_id`. Any other run a claim registered: of the run's row in the queue, the

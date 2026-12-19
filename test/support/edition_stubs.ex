@@ -761,6 +761,28 @@ defmodule Apiary.EditionStubs do
     def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
   end
 
+  defmodule ListsNoVariables do
+    @moduledoc """
+    No diagnostics key lists the variables of the instance (`variable.list_instance`); the
+    rest is asked as before.
+    """
+    def check(_scope, :"variable.list_instance", _subject), do: {:error, :forbidden}
+    def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
+  end
+
+  defmodule CoreOrganisationVariables do
+    @moduledoc """
+    Answers for an organisation's variables and secrets as the core does
+    (`c:Apiary.Edition.organisation_variables/2`, `c:Apiary.Edition.organisation_secrets/2`):
+    it keeps none at an organisation. It reads nothing.
+    """
+    def organisation_variables(organisation_or_scope, verb),
+      do: Apiary.Edition.Core.organisation_variables(organisation_or_scope, verb)
+
+    def organisation_secrets(scope, verb),
+      do: Apiary.Edition.Core.organisation_secrets(scope, verb)
+  end
+
   defmodule NoLimit do
     @moduledoc "Nobody sets a pool's instance limit (`node.set_limit`), whoever asks."
     def check(_scope, :"node.set_limit", _subject), do: {:error, :forbidden}

@@ -7,7 +7,8 @@ defmodule Apiary.AccessKeys.EnrolmentCode do
     pool: "qecp_",
     gateway: "qecg_",
     adapter: "qeci_",
-    diagnostics: "qecd_"
+    diagnostics: "qecd_",
+    member: "qecm_"
   }
   # The prefix of a run code (`Apiary.Runs.RunCode`), which enrols no key and belongs to no
   # node: a claim answers with it, and enrolment redeems it for the run's run key.

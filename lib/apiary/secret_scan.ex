@@ -69,7 +69,7 @@ defmodule Apiary.SecretScan do
                "(?:(?<access_key>qak_[A-Za-z0-9_-]{43})" <>
                ~S"|(?<run_key>qrk_[A-Za-z0-9_-]{20,1957}\.[A-Za-z0-9_-]{86})" <>
                "|(?<run_code>(?i:qecr_)(?:[0-9A-Za-z]-?){25}[0-9A-Za-z])" <>
-               "|(?<enrolment_code>(?i:qec[npgid]_)(?:[0-9A-Za-z]-?){25}[0-9A-Za-z])" <>
+               "|(?<enrolment_code>(?i:qec[npgidm]_)(?:[0-9A-Za-z]-?){25}[0-9A-Za-z])" <>
                "|(?<github_token>gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{82,}))" <>
                "|" <>
                @before <>

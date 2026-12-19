@@ -612,9 +612,10 @@ defmodule ApiaryWeb.Activity.Describer.Core do
 
   # What was done to a machine, a pool, a gateway or an adapter, by its kind
   # (`node_kind/2`); nil for any other entry, and for those `said/3` words: a diagnostics
-  # key's, a code given to an installed adapter or cancelled for one, and a revoke but
-  # the one that came with its machine's deletion.
+  # key's, a member key's, a code given to an installed adapter or cancelled for one, and
+  # a revoke but the one that came with its machine's deletion.
   defp node_said(_action, %{"node_id" => "dg_" <> _}, _actor, _kind), do: nil
+  defp node_said(_action, %{"node_id" => "mb_" <> _}, _actor, _kind), do: nil
   defp node_said(:"access_key.create_code", %{"installed" => true}, _actor, _kind), do: nil
   defp node_said(:"access_key.cancel_code", _details, :instance, _kind), do: nil
 
@@ -790,6 +791,11 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp said(:"access_key.create_code", %{"node_id" => "dg_" <> _}, _actor),
     do: gettext("Made a code for a diagnostics key")
 
+  # A person's member keys, whose node's public id is `mb_`
+  # (`Apiary.AccessKeys.create_member_code/2`).
+  defp said(:"access_key.create_code", %{"node_id" => "mb_" <> _}, _actor),
+    do: gettext("Made a code for a key for qory")
+
   defp said(:"access_key.cancel_code", _details, :instance),
     do: gettext("Cancelled an adapter's code it no longer needs")
 
@@ -816,6 +822,12 @@ defmodule ApiaryWeb.Activity.Describer.Core do
 
   defp said(:"access_key.revoke", %{"node_id" => "dg_" <> _}, _actor),
     do: gettext("Revoked a diagnostics key")
+
+  defp said(:"access_key.add", %{"node_id" => "mb_" <> _}, _actor),
+    do: gettext("Added a key for qory")
+
+  defp said(:"access_key.revoke", %{"node_id" => "mb_" <> _}, _actor),
+    do: gettext("Revoked a key for qory")
 
   defp said(:"access_key.revoke", _details, _actor), do: gettext("Revoked an access key")
 

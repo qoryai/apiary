@@ -290,6 +290,15 @@ defmodule Apiary.Access do
         {:not, "the revocation is recorded as access_key.revoke, the entry of every key's"},
       instance: true
     ),
+    Action.new(
+      :"member_key.revoke",
+      "revoke another person's member keys (Apiary.AccessKeys.revoke_member_key/2, revoke_account_member_keys/2); a person revokes their own without it",
+      roles: @owners,
+      asked_of: :organisation,
+      audited:
+        {:not, "the revocation is recorded as access_key.revoke, the entry of every key's"},
+      instance: true
+    ),
     # The workspace's nodes and node pools, the places its runs run.
     Action.new(:"node.read", "read the workspace's machines and pools, and each one's page",
       part: :nodes,
@@ -478,6 +487,16 @@ defmodule Apiary.Access do
       :"run.list_instance",
       "list the runs of every workspace of the instance with a diagnostics key",
       feature: :observability,
+      roles: [:diagnostics_key],
+      audited: {:not, @read}
+    ),
+    # A diagnostics key's list of the variables and the names of the secrets at an
+    # organisation, a workspace or a target of any organisation, asked of `%Run{}` as the
+    # run list is (`ApiaryWeb.Contract.VariablesController`, `key_subject/4`).
+    Action.new(
+      :"variable.list_instance",
+      "list the variables and secret names of any place of the instance with a diagnostics key",
+      feature: :secrets,
       roles: [:diagnostics_key],
       audited: {:not, @read}
     ),
@@ -950,8 +969,9 @@ defmodule Apiary.Access do
   @approver_actions [:"gate.approve", :"work_item.confirm", :"work_item.review_comment"]
 
   # What a diagnostics key takes, asked of a run of any organisation, or of `%Run{}` for
-  # the runs of the instance (`subject_place/3`, `key_subject/4`).
-  @diagnostics_actions [:"run.read_diagnostics", :"run.list_instance"]
+  # the runs of the instance and for the variables of any place of it (`subject_place/3`,
+  # `key_subject/4`).
+  @diagnostics_actions [:"run.read_diagnostics", :"run.list_instance", :"variable.list_instance"]
 
   # What a gateway's key takes at the server contract. Asked of a run, it is held to what
   # the gateway may serve (`key_subject/4`).
@@ -1010,8 +1030,9 @@ defmodule Apiary.Access do
      tell that it exists. Two keys answer for a run in another way: a gateway's key, on
      what it takes at the server contract, for a run of a workspace it may serve
      (`may_serve?/2`), and a diagnostics key, on `run.read_diagnostics`, for a run of any
-     organisation, and on `run.list_instance`, for the runs of the instance, asked of a
-     run with no organisation, `%Run{}`.
+     organisation, and on `run.list_instance`, for the runs of the instance, and
+     `variable.list_instance`, for the variables of any place of it, asked of a run with no
+     organisation, `%Run{}`.
   4. **Whether the person reaches the workspace.** A membership is the organisation's; the
      levels of `c:Apiary.Edition.every_workspace_levels/0` reach every workspace of it, in
      the core's edition all three, and the edition says which workspaces another level
@@ -1950,7 +1971,8 @@ defmodule Apiary.Access do
   end
 
   # A diagnostics key reads the diagnostics of a run, wherever it is (`subject_place/3`),
-  # and lists the runs of the instance, and takes nothing else, on nothing else.
+  # and lists the runs and the variables of the instance, and takes nothing else, on
+  # nothing else.
   defp key_subject(:diagnostics_key, _scope, action, %Run{}) when action in @diagnostics_actions,
     do: :ok
 

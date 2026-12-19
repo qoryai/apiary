@@ -136,6 +136,16 @@ defmodule Apiary.Variables do
   end
 
   @doc """
+  resolve_as_instance/2 is `holder`'s resolution as `resolve/2` has it, with no person's
+  scope: for a diagnostics key, which reads the variables of every workspace
+  (`variable.list_instance`, `Apiary.VariablesApi`), its caller having asked
+  `Apiary.Access`. `holder` is `workspace`, or a target the caller read in it.
+  """
+  @spec resolve_as_instance(%Workspace{}, holder) :: Resolution.t()
+  def resolve_as_instance(%Workspace{} = workspace, holder),
+    do: Resolution.resolve(chain(workspace, workspace, holder))
+
+  @doc """
   for_run/2 is the variables a run of `workspace` receives, `%{NAME => value}`: the
   resolution (`Apiary.Variables.Resolution`) of the chain of `target`, a repository of the
   workspace, or of the workspace's level alone for nil, with no person's scope, and

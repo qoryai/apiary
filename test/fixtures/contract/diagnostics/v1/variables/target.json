@@ -1,0 +1,24 @@
+{
+  "variables": [
+    {
+      "name": "API_URL",
+      "scope": "organisation",
+      "secret": false,
+      "locked": true,
+      "value": "https://api.example.com"
+    },
+    {
+      "name": "TEST_PASSWORD",
+      "scope": "workspace",
+      "secret": true,
+      "locked": false
+    },
+    {
+      "name": "TEST_USER",
+      "scope": "target",
+      "secret": false,
+      "locked": false,
+      "value": ""
+    }
+  ]
+}

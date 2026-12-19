@@ -255,6 +255,7 @@ defmodule ApiaryProWeb.ContentSecurityPolicyTest do
 
   defp page("/instance/accounts"), do: {:instance_admin, nil, nil}
   defp page("/instance/accounts/:id/suspend"), do: {:instance_admin, nil, :member_user_id}
+  defp page("/instance/accounts/:id/revoke-keys"), do: {:instance_admin, nil, :member_user_id}
 
   defp page("/:org/settings/people/:id/workspaces"), do: {:owner, :org, :membership_id}
   # Ownership is listed for the admin offered the ownership.

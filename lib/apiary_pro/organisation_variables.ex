@@ -396,6 +396,56 @@ defmodule ApiaryPro.OrganisationVariables do
     end)
   end
 
+  @doc """
+  for_contract/2 answers `c:Apiary.Edition.organisation_variables/2`. `:list`, asked with
+  the organisation, is `for_above/1`. `{:set, name, value}` and `{:unset, name}`, asked
+  with a person's scope in the organisation, find the variable of `name`, compared
+  without case: a set changes its value as `update/3` does, keeping its name and its
+  lock, or, where the organisation does not set the name, makes a new unlocked variable
+  as `create/2` does; an unset deletes it as `delete/2` does, and is
+  `{:error, :not_found}` for a name the organisation does not set. Both ask
+  `organisation_variable.edit` first.
+  """
+  @spec for_contract(
+          %Organisation{} | Scope.t(),
+          :list | {:set, String.t(), String.t()} | {:unset, String.t()}
+        ) :: [Apiary.Variables.Variable.t()] | {:ok, Variable.t()} | {:error, refusal}
+  def for_contract(%Organisation{} = organisation, :list), do: for_above(organisation)
+
+  def for_contract(
+        %Scope{organisation: %Organisation{} = organisation} = scope,
+        {:set, name, value}
+      )
+      when is_binary(name) and is_binary(value) do
+    with :ok <- Access.authorize(scope, :"organisation_variable.edit", organisation) do
+      case by_name(organisation.id, name) do
+        %Variable{} = variable -> edit(scope, variable, %{"value" => value}, "updated")
+        nil -> create(scope, %{"name" => name, "value" => value, "locked" => false})
+      end
+    end
+  end
+
+  def for_contract(%Scope{organisation: %Organisation{} = organisation} = scope, {:unset, name})
+      when is_binary(name) do
+    with :ok <- Access.authorize(scope, :"organisation_variable.edit", organisation),
+         %Variable{} = variable <- by_name(organisation.id, name) do
+      delete(scope, variable)
+    else
+      nil -> {:error, :not_found}
+      {:error, _reason} = refused -> refused
+    end
+  end
+
+  def for_contract(_scope, _verb), do: {:error, :not_found}
+
+  defp by_name(organisation_id, name) do
+    Repo.one(
+      from v in Variable,
+        where: v.organisation_id == ^organisation_id,
+        where: fragment("lower(?)", v.name) == ^String.downcase(name)
+    )
+  end
+
   defp edit(scope, variable, attrs, change) do
     write(scope, fn scope, workspaces ->
       with {:ok, current} <- lock_row(scope.organisation.id, variable) do

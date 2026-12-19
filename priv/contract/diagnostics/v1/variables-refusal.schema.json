@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qory.dev/contracts/diagnostics/v1/variables-refusal.schema.json",
+  "title": "Variables refusal",
+  "description": "The body of a refusal of GET /v1/variables (variables.schema.json), of the set, POST /v1/variables/<name> (variable-set.schema.json), and of the unset, POST /v1/variables/<name>/unset (variable-unset.schema.json), application/json. error is the refusal code. Qory Apiary verifies the request before it checks the query, the path and the body, and refuses a request that fails that check with this body and no parameter: 401 unauthorized, unsigned, for a key that is not enrolled on the instance, has been revoked or is of the wrong kind, not a diagnostics key for GET and not a member key for the set and the unset, and for each cause that https://qory.dev/contracts/integration/v1/refusal.schema.json lists for 401, a replayed signature among them; 400 bad_request for a signing header sent twice, or an instance id that is absent or outside its form; 400 unsupported_contract_version for a contract version that is missing, sent twice or not served; 413 payload_too_large, 415 unsupported_media_type and 429 rate_limited as https://qory.dev/contracts/integration/v1/refusal.schema.json describes them. Then: 400 invalid_request, with parameter, for a query parameter that is not scope, and for a scope that is missing, given twice or outside its form; 400 invalid_request, without parameter, for a <name> that breaks its rule and for a body that breaks its schema; 404 not_found when the scope does not exist, when the member of the key is not in the scope, when variables and secrets are turned off for the scope, and, for an unset, when the scope does not set the name; 403 forbidden when the member's role may not write, since only owners and admins may set or unset; 422 not_saved, with field and message, when Qory Apiary does not save the set or the unset, such as for a name that a scope above locks, a name that the scope sets as the other kind, a value outside its rule, or a scope over its limit of 63 names or 64 KiB; 409 in_use for an unset of a secret that is in use; 503 unavailable when the instance cannot read its stored secrets. Version 1 changes only by adding members and codes, so a reader ignores a member this schema does not define.",
+  "type": "object",
+  "required": [
+    "error"
+  ],
+  "properties": {
+    "error": {
+      "description": "The refusal code, such as not_saved.",
+      "$ref": "https://qory.dev/contracts/integration/v1/refusal.schema.json#/properties/error"
+    },
+    "parameter": {
+      "description": "The name of the query parameter that breaks a rule, as parameter in runs-refusal.schema.json. Present only when error is invalid_request for a query parameter, and absent for a <name> that breaks its rule or a body that breaks its schema.",
+      "type": "string",
+      "pattern": "^[^\\x00-\\x1f\\x7f]{0,64}$"
+    },
+    "field": {
+      "description": "The member that Qory Apiary did not save: name for the name in the path, value for the value. Present exactly when error is not_saved.",
+      "type": "string",
+      "enum": [
+        "name",
+        "value"
+      ]
+    },
+    "message": {
+      "description": "Qory Apiary's sentence for field, the one its page shows beside the field, such as \"is locked above, so it cannot be set here\". It is untrusted text: show it as data. Present exactly when error is not_saved.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^[^\\x00-\\x1f\\x7f]*$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "const": "invalid_request"
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "parameter"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "const": "not_saved"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "field",
+          "message"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "field"
+              ]
+            },
+            {
+              "required": [
+                "message"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

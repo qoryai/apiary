@@ -621,8 +621,8 @@ defmodule Apiary.Audit do
   in one query per kind: the email address of each person (the person named as actor, or
   in `details` as `user_id`), the label and key id of each access key, the name of each
   node, a deleted one's too, or an adapter's title where its description gives one, and
-  its kind (`node_kinds`, `"node"`, `"pool"`, `"gateway"`, `"adapter"` or
-  `"diagnostics"`), the
+  its kind (`node_kinds`, `"node"`, `"pool"`, `"gateway"`, `"adapter"`, `"diagnostics"`
+  or `"member"`), the
   name of each workspace (an entry's, or its subject), `system/path` of each target, the
   run id of each run, and the name of each other organisation an entry names by id, under
   a key that ends in `_id` in its `details`, `before` or `after`: the other side of a

@@ -1,7 +1,8 @@
 defmodule Apiary.DiagnosticsKeyRoleTest do
   # What a diagnostics key may in `Apiary.Access`: `run.read_diagnostics` on a run of any
   # organisation, and `run.list_instance` on the runs of the instance, while
-  # `observability` is on, and nothing else. The signed routes are
+  # `observability` is on, `variable.list_instance` on the variables of the instance, while
+  # `secrets` is on, and nothing else. The signed routes are
   # `ApiaryWeb.Contract.DiagnosticsControllerTest`'s. Not async: a test takes a feature away
   # from the whole node.
   use Apiary.DataCase, async: false
@@ -19,6 +20,7 @@ defmodule Apiary.DiagnosticsKeyRoleTest do
 
   @action :"run.read_diagnostics"
   @list :"run.list_instance"
+  @variables :"variable.list_instance"
 
   setup do
     %{scope: owner} = sign_up_fixture()
@@ -64,6 +66,28 @@ defmodule Apiary.DiagnosticsKeyRoleTest do
     assert Access.check(ctx.owner, @list, %Run{}) == {:error, :not_found}
   end
 
+  @tag needs: :secrets
+  test "lists the variables of the instance, asked of a run with no place", ctx do
+    assert Access.check(ctx.key_scope, @variables, %Run{}) == :ok
+    assert Access.authorize(ctx.key_scope, @variables, %Run{}) == :ok
+
+    for subject <- [ctx.owner.workspace, ctx.owner.organisation, %Node{kind: :diagnostics}, nil] do
+      assert Access.check(ctx.key_scope, @variables, subject) == {:error, :not_found},
+             inspect(subject)
+    end
+
+    # No key of another kind lists them, nor does a person.
+    %{access_key: key} = access_key_fixture(ctx.owner, node: gateway_fixture(ctx.owner))
+    assert Access.check(Scope.for_access_key(key), @variables, %Run{}) == {:error, :not_found}
+    assert Access.check(ctx.owner, @variables, %Run{}) == {:error, :not_found}
+  end
+
+  @tag with_features: [:observability, :security]
+  test "lists no variables where secrets is off", ctx do
+    assert Access.check(ctx.key_scope, @list, %Run{}) == :ok
+    assert Access.check(ctx.key_scope, @variables, %Run{}) == {:error, :not_found}
+  end
+
   test "is not found on any other subject", ctx do
     subjects = [
       ctx.owner.workspace,
@@ -87,7 +111,7 @@ defmodule Apiary.DiagnosticsKeyRoleTest do
     # Creating an organisation is asked of no place, and refused to every scope without a
     # person (`ApiaryPro.Access`).
     answers =
-      for action <- Access.actions() -- [@action, @list],
+      for action <- Access.actions() -- [@action, @list, @variables],
           subject <- [run, ctx.owner.workspace, ctx.owner.organisation, %Node{kind: :diagnostics}],
           answer = with_every_feature(fn -> Access.check(ctx.key_scope, action, subject) end),
           answer != {:error, :not_found},

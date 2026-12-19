@@ -58,14 +58,24 @@ defmodule Apiary.Runs.DiagnosticsTest do
       dir = DiagnosticsSchema.fixtures_dir()
       valid = Path.wildcard(Path.join(dir, "diagnostics/*.json"))
       # The files of the run list, `runs-…`, are checked under its schemas
-      # (`Apiary.Runs.RunListTest`).
+      # (`Apiary.Runs.RunListTest`), those of the variable list, `variables-…`, under
+      # theirs (`ApiaryWeb.Contract.VariablesControllerTest`), and those of the set and the
+      # unset, `variable-set-…` and `variable-unset-…`, under theirs
+      # (`ApiaryWeb.Contract.MemberVariablesControllerTest`).
       invalid =
         dir
         |> Path.join("invalid/*.json")
         |> Path.wildcard()
-        |> Enum.reject(&String.starts_with?(Path.basename(&1), "runs-"))
+        |> Enum.reject(
+          &String.starts_with?(Path.basename(&1), [
+            "runs-",
+            "variables-",
+            "variable-set-",
+            "variable-unset-"
+          ])
+        )
 
-      assert length(valid) == 8 and length(invalid) == 29
+      assert length(valid) == 9 and length(invalid) == 32
 
       for file <- valid do
         assert DiagnosticsSchema.validate(schema, file |> File.read!() |> Jason.decode!()) ==
@@ -143,7 +153,9 @@ defmodule Apiary.Runs.DiagnosticsTest do
                "model_keys" => [],
                "target" => %{
                  "collection" => "R_1001",
-                 "address" => %{"system" => "forge.example.com", "path" => "acme/example"}
+                 "address" => %{"system" => "forge.example.com", "path" => "acme/example"},
+                 "scope" =>
+                   "#{scope.organisation.slug}/#{scope.workspace.slug}/#{target.public_id}"
                }
              }
 
@@ -174,8 +186,8 @@ defmodule Apiary.Runs.DiagnosticsTest do
                document["run"]
     end
 
-    test "has the target's collection, and an address only where it matches the contract",
-         %{schema: schema, run: run} do
+    test "has the target's collection and scope, and an address only where it matches the contract",
+         %{schema: schema, scope: scope, run: run} do
       target =
         target_fixture(%{
           organisation_id: run.organisation_id,
@@ -191,10 +203,13 @@ defmodule Apiary.Runs.DiagnosticsTest do
         |> get_in(["run", "target"])
       end
 
-      assert target_of.(nil, nil) == %{"collection" => "Q_support"}
+      target_scope = "#{scope.organisation.slug}/#{scope.workspace.slug}/#{target.public_id}"
+      assert target_scope =~ ~r{/tg_}
+      assert target_of.(nil, nil) == %{"collection" => "Q_support", "scope" => target_scope}
 
       assert target_of.("forge.example.com", String.duplicate("p", 200)) == %{
                "collection" => "Q_support",
+               "scope" => target_scope,
                "address" => %{
                  "system" => "forge.example.com",
                  "path" => String.duplicate("p", 200)
@@ -207,7 +222,8 @@ defmodule Apiary.Runs.DiagnosticsTest do
             {"forge.example.com", String.duplicate("p", 201)},
             {"forge.example.com", "acme\tshop"}
           ] do
-        assert target_of.(system, path) == %{"collection" => "Q_support"}, inspect(path)
+        assert target_of.(system, path) == %{"collection" => "Q_support", "scope" => target_scope},
+               inspect(path)
       end
 
       without =
@@ -976,6 +992,163 @@ defmodule Apiary.Runs.DiagnosticsTest do
       assert document["run"]["work_item"] == work_item.public_id
       assert document["queue"] == %{"state" => "waiting"}
       assert document["dispatches"] == []
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "has the names its row waits for only while the row waits", %{schema: schema} do
+      Apiary.EditionKit.hide_instance_organisation()
+      %{scope: scope} = sign_up_fixture()
+      work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope)
+      {:ok, queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+      run = Repo.one!(from r in Run, where: r.dispatch_run_id == ^queued.id)
+
+      target =
+        target_fixture(%{organisation_id: run.organisation_id, workspace_id: run.workspace_id})
+
+      queue_of = fn set ->
+        {1, _rows} =
+          Repo.update_all(from(d in Dispatches.DispatchRun, where: d.id == ^queued.id), set: set)
+
+        valid!(schema, Diagnostics.document(run, :instance))["queue"]
+      end
+
+      # The queued row has a target from the start: without one, it waits for nothing.
+      assert queue_of.(waits_for_variables: ["SITE_URL", "API_URL", "SITE_URL"], target_id: nil) ==
+               %{"state" => "waiting"}
+
+      assert queue_of.(target_id: target.id) ==
+               %{"state" => "waiting", "waits_for_variables" => ["API_URL", "SITE_URL"]}
+
+      assert queue_of.(state: :ended, end_cause: :closed) ==
+               %{"state" => "ended", "end_cause" => "closed"}
+    end
+  end
+
+  describe "a run that continues a paused run" do
+    @describetag needs: [:factory, :secrets]
+
+    @paused %{"state" => "paused", "reason" => "model_key_limit", "exit_code" => 143}
+
+    test "names the paused run in continues, which the paused run has not",
+         %{schema: schema} do
+      Apiary.EditionKit.hide_instance_organisation()
+      %{scope: scope} = sign_up_fixture()
+      pool = Apiary.NodesFixtures.pool_fixture(scope)
+      %{access_key: key} = Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, pool)
+      keys = [%{value_id: "main", value: "sk-ant-fixture-main-0123456789"}]
+      {:ok, provider} = Connections.create_provider(scope, %{provider: "anthropic", keys: keys})
+      runtime = hd(Apiary.Kinds.Runtimes.list()).name
+
+      %{dispatch_run: paused_row, run: paused} =
+        handed_over_fixture(scope, key, %{
+          provider_connection_id: provider.id,
+          run_settings: %{"runtime" => runtime}
+        })
+
+      event_fixture(paused, 1, "session.started", session_started_data(%{"runtime" => runtime}))
+      event_fixture(paused, 9, "run.exited", @paused)
+      assert {:ok, %Run{state: "paused"}} = Apiary.Runs.Projector.project(paused)
+
+      next =
+        Repo.one!(
+          from d in Dispatches.DispatchRun,
+            where: d.continues_id == ^paused_row.id,
+            join: r in Run,
+            on: r.dispatch_run_id == d.id,
+            select: r
+        )
+
+      document = valid!(schema, Diagnostics.document(next, :instance))
+      assert document["queue"] == %{"state" => "waiting", "continues" => paused.public_id}
+
+      queue = valid!(schema, Diagnostics.document(paused, :instance))["queue"]
+      assert queue["state"] == "ended"
+      refute Map.has_key?(queue, "continues") or Map.has_key?(queue, "waits_for_variables")
+    end
+  end
+
+  describe "a run that continues a run whose agent asked for variables" do
+    @describetag needs: [:factory, :secrets, :workflow_model]
+
+    test "lists the names still missing, each set one leaving the list", %{schema: schema} do
+      %{scope: scope} = sign_up_fixture()
+      pool = Apiary.NodesFixtures.pool_fixture(scope)
+      %{access_key: key} = Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, pool)
+      %{dispatch_run: asked_row, run: asked} = handed_over_fixture(scope, key)
+
+      target =
+        target_fixture(%{
+          organisation_id: scope.organisation.id,
+          workspace_id: scope.workspace.id,
+          system: "forge.example.com",
+          path: "example/site",
+          first_seen_at: DateTime.utc_now()
+        })
+
+      {1, _rows} =
+        Repo.update_all(from(d in Dispatches.DispatchRun, where: d.id == ^asked_row.id),
+          set: [target_id: target.id]
+        )
+
+      work_item =
+        Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, asked_row.work_item_id))
+
+      point = %{
+        "text" => "The build needs the site's address.",
+        "action" => "run_again",
+        "variables" => ["SITE_URL", "API_URL"]
+      }
+
+      {:ok, _version} =
+        Apiary.Stages.Artifacts.push_json(
+          {:run, asked_row},
+          work_item,
+          "verdict",
+          %{"verdict" => "escalate", "points" => [point]},
+          stage_id: asked_row.stage_id
+        )
+
+      event_fixture(asked, 9, "run.exited", %{"state" => "succeeded", "exit_code" => 0})
+      assert {:ok, %Run{state: "failed"}} = Apiary.Runs.Projector.project(asked)
+
+      next =
+        Repo.one!(
+          from d in Dispatches.DispatchRun,
+            where: d.continues_id == ^asked_row.id,
+            join: r in Run,
+            on: r.dispatch_run_id == d.id,
+            select: r
+        )
+
+      document_of = fn -> valid!(schema, Diagnostics.document(next, :instance)) end
+
+      assert document_of.()["queue"] == %{
+               "state" => "waiting",
+               "waits_for_variables" => ["API_URL", "SITE_URL"],
+               "continues" => asked.public_id
+             }
+
+      # The waiting run has no target of its own yet: run.target is its row's.
+      assert document_of.()["run"]["target"] == %{
+               "collection" => target.collection_external_ref,
+               "scope" => "#{scope.organisation.slug}/#{scope.workspace.slug}/#{target.public_id}"
+             }
+
+      set! = fn name ->
+        {:ok, _variable} =
+          Apiary.Variables.create_variable(scope, :workspace, %{name: name, value: "x"})
+      end
+
+      set!.("API_URL")
+
+      assert document_of.()["queue"] == %{
+               "state" => "waiting",
+               "waits_for_variables" => ["SITE_URL"],
+               "continues" => asked.public_id
+             }
+
+      set!.("AGENT_SITE_URL")
+      assert document_of.()["queue"] == %{"state" => "waiting", "continues" => asked.public_id}
     end
   end
 
