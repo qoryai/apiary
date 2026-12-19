@@ -3238,13 +3238,14 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   escalations pause their stage too (`Apiary.Stages.StopCause.paused_stage?/2`): a failed
   check (`check_failed`), a run with no verdict, and a run that ended with an error,
   stopped reporting while its machine still responded, or exited with
-  `run_documents_invalid`. A run that pushed escalate and then stopped with
-  `harness_invalid` there stops its stage as `run_stopped`, so it pauses, and its points
-  wait for the next run. These read Paused on the stage's card, in the page's head and in
-  the Work items list; their runs keep their words elsewhere. `harness_invalid` on the
-  workspace's harness, a failed check or a run with no verdict on it, every other stop
-  (each has a fix line), and every other escalation, the round limit and the return limit
-  included with any failed checks in them, stay as above.
+  `run_documents_invalid`. A run that pushed escalate or left open questions and then
+  stopped with `harness_invalid` there stops its stage as `run_stopped`, so it pauses, and
+  its points and its questions, which stay open, wait for the next run: no Send answers
+  shows for them while it pauses, at Explore too. These read Paused on the stage's card,
+  in the page's head and in the Work items list; their runs keep their words elsewhere.
+  `harness_invalid` on the workspace's harness, a failed check or a run with no verdict on
+  it, every other stop (each has a fix line), and every other escalation, the round limit
+  and the return limit included with any failed checks in them, stay as above.
 
   A run that stopped on a fault in Qory is stored `failed` and reads Stopped wherever its
   state shows: on its page "Stopped · harness stopped the run", with no "Continues in
