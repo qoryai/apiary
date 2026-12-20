@@ -411,6 +411,23 @@ defmodule ApiaryWeb.OutputComponentsTest do
                "Not delivered: the integration may not write there. Give Helpdesk write access to northwind/returns, then run Answer again."
     end
 
+    test "not permitted reads Not delivered yet while it is sent again, and as before after" do
+      failure = %{member: nil, destination: "northwind/returns"}
+      opts = [names: %{"av_1" => "Helpdesk"}, stage_names: %{"st_1" => "Answer"}]
+
+      html = delivered({:failed, :not_permitted, Map.put(failure, :resending, true)}, opts)
+
+      assert text(html) =~
+               "Delivered Not delivered yet. Give Helpdesk write access to northwind/returns."
+
+      refute text(html) =~ "run Answer again"
+
+      html = delivered({:failed, :not_permitted, Map.put(failure, :resending, false)}, opts)
+
+      assert text(html) =~
+               "Not delivered: the integration may not write there. Give Helpdesk write access to northwind/returns, then run Answer again."
+    end
+
     test "not permitted falls back to the target's system for the integration" do
       failure = %{member: nil, destination: "northwind/returns"}
       html = delivered({:failed, :not_permitted, failure}, stage_names: %{"st_1" => "Answer"})

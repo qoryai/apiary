@@ -22,12 +22,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The inputs of every run of a stage have `highlight`, Qory Apiary's highlight colour,
   for the click rings of the demo films a run records.
 <!-- feature: factory, workflow_model -->
-- A change that the destination refused or did not answer is sent again on each periodic
-  check of its integration, for 24 hours from its first failure, also a failure from
-  before this release. Its row on Verify's gate reads "pull request v1
+- A change that the destination refused, did not answer or did not permit is sent again
+  on each periodic check of its integration, for 24 hours from its first failure. So is a
+  change written again because its work item was handed over for review, and a failure
+  from before this release. Its row on Verify's gate reads "pull request v1
   · not delivered yet" meanwhile, and "pull request v1 · not delivered" after that. Its
   Delivered row reads "Not delivered yet" while a change the destination did not answer
-  is sent again.
+  is sent again, and "Not delivered yet. Give <integration> write access to <target>."
+  while one it did not permit is.
 <!-- /feature -->
 
 <!-- feature: secrets -->

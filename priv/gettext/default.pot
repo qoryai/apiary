@@ -16265,6 +16265,11 @@ msgstr ""
 
 #: lib/apiary_web/components/output_components.ex
 #, elixir-autogen, elixir-format
+msgid "Not delivered yet. Give %{integration} write access to %{target}."
+msgstr ""
+
+#: lib/apiary_web/components/output_components.ex
+#, elixir-autogen, elixir-format
 msgid "Not delivered. Check that %{integration} can reach the destination, then run %{stage} again. The destination did not answer."
 msgstr ""
 

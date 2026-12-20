@@ -522,6 +522,19 @@ defmodule ApiaryWeb.OutputComponents do
      )}
   end
 
+  defp failed_words(:not_permitted, %{destination: destination, resending: true}, row, assigns)
+       when is_binary(destination) do
+    integration = assigns.names[row.id] || row.system
+
+    if is_binary(integration) do
+      {:text,
+       gettext("Not delivered yet. Give %{integration} write access to %{target}.",
+         integration: Apiary.ExternalText.line(integration),
+         target: Apiary.ExternalText.line(destination)
+       )}
+    end
+  end
+
   defp failed_words(:not_permitted, %{destination: destination}, row, assigns)
        when is_binary(destination) do
     integration = assigns.names[row.id] || row.system
