@@ -1786,7 +1786,7 @@ What the projection reads:
   before the run's `dev.qory.run.started`.
 - `name` is cut to 1024 bytes on a character boundary. `kind` is `fetch`, `compose`,
   `image`, `build`, `setup`, `join`, `wall`, `push`, `machine`, `copy`, `build_join`,
-  `merge`, `commit`, `after` or `app`, and any other value is absent
+  `merge`, `commit`, `after`, `app` or `host`, and any other value is absent
   (`Apiary.Runs.Step.kinds/0`). `after` is a session's After, the command that runs
   once the agent's runtime exits, such as the full test suite; its step ends before the
   session's `dev.qory.session.exited`, and a failed one is no failed preparation.
@@ -1794,6 +1794,11 @@ What the projection reads:
   images; a failed one is no failed preparation, as qory goes on to the next pass.
   Forager's contract has a fixture of it (`link-batch-app-step.json`), which
   `Apiary.Contract.RecordedRunStepsTest` projects with its kind kept.
+  `host` is any other host work of `qory run` outside the sessions, such as its stop
+  before a session ("start session 1") or a hook; its name says what it does, and the run
+  page shows that name, as for a step with no kind. Forager's contract has a fixture of it
+  (`link-batch-host-step.json`), which `Apiary.Contract.RecordedRunStepsTest` projects
+  with its kind kept.
   `machine` is the start of the run's machine, which `qory run` sends after it redeems
   the run's code, one log line per part of the start; Forager's contract has a fixture
   of it (`link-batch-machine-step.json`), which no test here reads, and the tests use a

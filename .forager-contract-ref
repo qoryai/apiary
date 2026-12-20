@@ -165,12 +165,14 @@
 # `dev.qory.run.refused`, which a gateway writes for a run the server registered,
 # `credential_conflict` naming the credentials that claim one host together; and `fault`
 # on `dev.qory.run.exited`, the harness module that wrote the fault on which qory closed
-# the run, with `from`, `qory` or `workspace`, where the module comes from.
+# the run, with `from`, `qory` or `workspace`, where the module comes from; and the host
+# step kind `host`, any other host work of qory's outside every session, named by what it
+# does.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-5d37a2733af7ef79c904b44453ce20b29d411837
+e9b59c9541fa0ae68b51bc389a2dda8819ae8e92
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json

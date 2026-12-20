@@ -124,6 +124,21 @@ defmodule Apiary.Stages.StoppedByTest do
                   "Nothing in #{work_item.target_path} needs to change.", nil}
     end
 
+    test "a failed host step before the session is the host's: the failed start of the agent reads",
+         ctx do
+      {_run, dispatch_run, work_item} =
+        stopped!(
+          ctx,
+          :instance,
+          [{"host", "hook lint at start", "failed"}, {"join", "join 1", "failed"}],
+          no_session()
+        )
+
+      assert StopCause.parts(dispatch_run, work_item) ==
+               {"The agent did not start on the machine. " <>
+                  "Nothing in #{work_item.target_path} needs to change.", nil}
+    end
+
     test "an image code reads as the pull of the images, with no failed image step", ctx do
       for code <-
             ~w(image_registry_unreachable image_access_denied image_rate_limited image_missing) do
