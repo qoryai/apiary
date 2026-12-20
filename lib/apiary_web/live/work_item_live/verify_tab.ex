@@ -1,10 +1,10 @@
 defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # The parts of the tab of a stage with a `verification` output, as a run's
-  # `verification.json` and its demo scenarios have them: the verification frame (the matrix
-  # of the acceptance criteria, the "not verified" list, the model families, and after a
-  # member accepted an escalation, who accepted it) and the Scenarios frame (each scenario's film, or its
-  # pictures, in scenario order, with its title and steps); and the table of the acceptance
-  # criteria, on the tab of the stage that wrote them.
+  # `verification.json` and its demo scenarios have them: the verification frame (each
+  # acceptance criterion with its state, observed line and proof, the model families, and
+  # after a member accepted an escalation, who accepted it) and the Scenarios frame (each
+  # scenario's film, or its pictures, in scenario order, with its title and steps); and the
+  # table of the acceptance criteria, on the tab of the stage that wrote them.
   #
   # Qory Apiary reads these from the JSON documents as the run wrote them, and parses no
   # Markdown of them: it maps no model id to a family, and takes each criterion's words
@@ -25,7 +25,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   @subtitles "text/vtt; charset=utf-8"
   @images ~w(image/png image/jpeg image/gif image/webp)
 
-  @states %{"met" => :met, "not_met" => :not_met}
+  @states %{"met" => :met, "not_met" => :not_met, "person" => :person}
 
   @doc false
   # media/0 is the types of a scenario's film or pictures.
@@ -38,22 +38,33 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # verification/1 is the parts of a verification document, a version's `verification.json`
   # decoded (`verification.schema.json`), that the tab shows: `commit`, the verified
   # version of the target (`target_version`); `rows`, the matrix, each `%{criterion:,
-  # state:, evidence:}`, `criterion` the criterion's id as the document has it, such as
-  # `ac-4`, and `state` `:met` or `:not_met`; `not_verified`, each `%{criterion:, reason:}`;
-  # and `families`, the model families. The push checked the document against the schema;
-  # a value of another shape, such as the Markdown of a version stored before, is nil.
+  # state:, evidence:, proof:}`, `criterion` the criterion's id as the document has it,
+  # such as `ac-4`, `state` `:met`, `:not_met` or `:person`, `evidence` the observed line,
+  # nil for none, and `proof` each `%{type:, file:}` of the row; `areas`, the names of the
+  # sensitive areas the change touches, as written; and `families`, the model families.
+  # The push checked the document against the schema; a stored version is not checked
+  # again, so a document of an earlier format, with `not_verified` or a row with no
+  # `proof`, reads the same way, and the page shows no `not_verified`. A value of another
+  # shape, such as the Markdown of a version stored before, is nil.
   @spec verification(term) :: map | nil
-  def verification(%{"matrix" => matrix, "not_verified" => not_verified} = document)
-      when is_list(matrix) and is_list(not_verified) do
+  def verification(%{"matrix" => matrix} = document) when is_list(matrix) do
     rows =
-      for %{"criterion" => id, "state" => state, "evidence" => evidence} <- matrix,
-          is_binary(id) and is_binary(evidence),
-          do: %{criterion: id, state: Map.get(@states, state, state), evidence: evidence}
+      for %{"criterion" => id, "state" => state} = row <- matrix, is_binary(id) do
+        %{
+          criterion: id,
+          state: Map.get(@states, state, state),
+          evidence: text(row["evidence"]),
+          proof:
+            for(
+              %{"type" => type, "file" => file} <- List.wrap(row["proof"]),
+              is_binary(type) and is_binary(file),
+              do: %{type: type, file: file}
+            )
+        }
+      end
 
-    unverified =
-      for %{"criterion" => id, "reason" => reason} <- not_verified,
-          is_binary(id) and is_binary(reason),
-          do: %{criterion: id, reason: reason}
+    areas =
+      for %{"area" => area} <- List.wrap(document["sensitive_areas"]), is_binary(area), do: area
 
     families =
       for family <- List.wrap(document["model_families"]), is_binary(family), do: family
@@ -61,7 +72,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     %{
       commit: text(document["target_version"]),
       rows: rows,
-      not_verified: unverified,
+      areas: areas,
       families: families
     }
   end
@@ -204,10 +215,22 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
      reads}
   end
 
-  # The commit that the stage's verification verified: the `target_version` of the newest
-  # version of the verification `main` made at the stage that a run of the take in wrote
-  # and that counts (`StageTab.of_take_in/2`, `Artifacts.newest_counted/1`); nil for none.
+  # The commit that the stage's verification verified (`stage_verification/4`); nil for
+  # none.
   defp verified_commit(_work_item, artifacts, stage_id, take_in, reads) do
+    case stage_verification(artifacts, stage_id, take_in, reads) do
+      {%{commit: commit}, reads} -> {commit, reads}
+      {nil, reads} -> {nil, reads}
+    end
+  end
+
+  @doc false
+  # stage_verification/4 is the stage's verification, as `verification_parts/3` reads it:
+  # the newest version of the verification `main` of `artifacts` made at the stage
+  # `stage_id` that a run of the take in `take_in` wrote and that counts
+  # (`StageTab.of_take_in/2`, `Artifacts.newest_counted/1`), nil for none, and `reads`.
+  @spec stage_verification([map], String.t(), integer | nil, map) :: {map | nil, map}
+  def stage_verification(artifacts, stage_id, take_in, reads) do
     newest =
       for %{type: "verification", name: "main"} = artifact <-
             StageTab.of_take_in(artifacts, take_in),
@@ -215,11 +238,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
           %{withdrawn: false, number: number} <- [Artifacts.newest_counted(%{versions: versions})],
           do: number
 
-    with [number] <- newest,
-         {%{commit: commit}, reads} <- verification_parts(artifacts, number, reads) do
-      {commit, reads}
-    else
-      {nil, reads} -> {nil, reads}
+    case newest do
+      [number] -> verification_parts(artifacts, number, reads)
       [] -> {nil, reads}
     end
   end
@@ -452,9 +472,62 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     """
   end
 
+  @doc false
+  # with_proof/4 is `verification` (`verification/1`), version `number` of the verification
+  # `main`, with each row's proof as the files it names: for each `%{type:, file:}`, the
+  # file of that name in the newest counted version of an artifact of that type that a run
+  # of the take in `take_in` wrote, at any stage, as `%{kind:, file:, version:}`. Only a
+  # version that the run of the verification wrote, or one stored before the
+  # verification, counts, so a later version, such as Build's after a return, leaves the
+  # proof as verified. `kind` comes from the file's content type, not from its artifact
+  # type: `:film` for a video, `:picture` for an image a page shows, and `:file` for any
+  # other file. A proof whose file is not found is left out.
+  @spec with_proof(map, [map], integer | nil, pos_integer) :: map
+  def with_proof(verification, artifacts, take_in, number) do
+    verified =
+      for %{type: "verification", name: "main"} = artifact <- artifacts,
+          %{number: ^number} = version <- artifact.versions,
+          reduce: nil,
+          do: (_found -> version)
+
+    artifacts =
+      for artifact <- StageTab.of_take_in(artifacts, take_in),
+          do: %{artifact | versions: Enum.filter(artifact.versions, &verified?(&1, verified))}
+
+    rows =
+      for row <- verification.rows,
+          do: %{row | proof: Enum.flat_map(row.proof, &proof_file(&1, artifacts))}
+
+    %{verification | rows: rows}
+  end
+
+  # Whether `version` was written with the verification `verified` or before it.
+  defp verified?(_version, nil), do: false
+  defp verified?(%{run_id: id}, %{run_id: id}) when id != nil, do: true
+
+  defp verified?(version, verified),
+    do: DateTime.compare(version.inserted_at, verified.inserted_at) != :gt
+
+  defp proof_file(%{type: type, file: name}, artifacts) do
+    found =
+      for %{type: ^type} = artifact <- artifacts,
+          %{withdrawn: false} = version <- [Artifacts.newest_counted(artifact)],
+          file <- version.files,
+          file.filename == name,
+          do: %{kind: proof_kind(file.content_type), file: file, version: version}
+
+    Enum.take(found, 1)
+  end
+
+  defp proof_kind(type) when type in @videos, do: :film
+  defp proof_kind(type) when type in @images, do: :picture
+  defp proof_kind(_type), do: :file
+
   attr :id, :string, required: true
-  attr :verification, :map, required: true, doc: "`verification/1`"
+  attr :verification, :map, required: true, doc: "`verification/1`, with `with_proof/4`"
   attr :criteria, :map, default: nil, doc: "the newest acceptance criteria, `criteria/1`"
+  attr :scope, :any, required: true
+  attr :number, :integer, required: true
 
   attr :answers, :map,
     default: %{},
@@ -469,84 +542,139 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   slot :inner_block, doc: "the verification's artifact row"
 
   @doc false
-  # verification_body/1 is the verification frame's body: who accepted the escalation, the
-  # matrix, the "not verified" list, and the artifact row. A matrix row and an item of Not
-  # verified show the criterion's id in upper case and its text from the newest acceptance
-  # criteria; a row whose criterion has an open question links to it ("Answer question 4.").
+  # verification_body/1 is the verification frame's body: who accepted the escalation, then
+  # each criterion of the matrix, its id in upper case and its text from the newest
+  # acceptance criteria, its state, its observed line and its proof (`proof/1`), then the
+  # artifact row. A row whose criterion has an open question links to it ("Answer question
+  # 4.").
   def verification_body(assigns) do
     ~H"""
     <div id={@id} class="grid gap-4">
       <p :if={@accepted} id={"#{@id}-accepted"} class="text-[12.5px]/5 text-muted">
         {gettext("Accepted as it is by %{member}", member: @accepted)}
       </p>
-      <div
-        class="q-tbl overflow-x-auto rounded-box border border-line bg-base-100 shadow-xs"
-        tabindex="0"
-        role="region"
+      <ul
+        id={"#{@id}-matrix"}
+        class="grid divide-y divide-base-300 rounded-box border border-line bg-base-100 shadow-xs"
         aria-label={gettext("Acceptance criteria")}
       >
-        <table class="table">
-          <thead>
-            <tr>
-              <th scope="col">{gettext("Criterion")}</th>
-              <th scope="col">{gettext("State")}</th>
-              <th scope="col" class="q-from-sm">{gettext("Evidence")}</th>
-            </tr>
-          </thead>
-          <tbody id={"#{@id}-matrix"}>
-            <tr :for={{row, i} <- Enum.with_index(@verification.rows)} id={"#{@id}-matrix-#{i}"}>
-              <td class="whitespace-normal">
-                <.criterion id={row.criterion} criteria={@criteria} />
-                <div class="q-to-sm mt-1 text-[12.5px]/5 text-muted">
-                  <.evidence text={row.evidence} anchors={@anchors} />
-                </div>
-              </td>
-              <td class="whitespace-nowrap">
-                <.state_badge state={row.state} />
-                <div :if={@answers[row.criterion]} class="mt-1 whitespace-nowrap text-[13px]/5">
-                  <.link
-                    id={"#{@id}-matrix-#{i}-answer"}
-                    href={elem(@answers[row.criterion], 1)}
-                    class="q-link"
-                  >
-                    {answer_words(elem(@answers[row.criterion], 0))}
-                  </.link>
-                </div>
-              </td>
-              <td class="q-from-sm whitespace-normal text-[13px]/5">
-                <.evidence text={row.evidence} anchors={@anchors} />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <section
-        :if={@verification.not_verified != []}
-        id={"#{@id}-not-verified"}
-        class="q-xp-sec"
-        aria-labelledby={"#{@id}-not-verified-h"}
-      >
-        <h3 id={"#{@id}-not-verified-h"} class="q-xp-sec-t">{gettext("Not verified")}</h3>
-        <ul class="grid gap-2 text-[13px]/5">
-          <li
-            :for={{item, i} <- Enum.with_index(@verification.not_verified)}
-            id={"#{@id}-not-verified-#{i}"}
-            class="grid gap-0.5 border-b border-base-300 pb-2 last:border-b-0"
+        <li
+          :for={{row, i} <- Enum.with_index(@verification.rows)}
+          id={"#{@id}-matrix-#{i}"}
+          class="grid min-w-0 gap-2 px-4 py-3"
+        >
+          <div class="flex items-start justify-between gap-4">
+            <p id={"#{@id}-matrix-#{i}-criterion"} class="min-w-0 text-[14px]/6">
+              <.criterion id={row.criterion} criteria={@criteria} />
+            </p>
+            <div class="grid shrink-0 justify-items-end gap-1">
+              <.state_badge state={row.state} />
+              <.link
+                :if={@answers[row.criterion]}
+                id={"#{@id}-matrix-#{i}-answer"}
+                href={elem(@answers[row.criterion], 1)}
+                class="q-link whitespace-nowrap text-[13px]/5"
+              >
+                {answer_words(elem(@answers[row.criterion], 0))}
+              </.link>
+            </div>
+          </div>
+          <p :if={row.evidence} id={"#{@id}-matrix-#{i}-observed"} class="text-[13px]/5 text-muted">
+            <.evidence text={row.evidence} anchors={@anchors} />
+          </p>
+          <div
+            :if={row.proof != []}
+            id={"#{@id}-matrix-#{i}-proof"}
+            class="flex min-w-0 flex-wrap items-start gap-3"
           >
-            <span><.criterion id={item.criterion} criteria={@criteria} /></span>
-            <span class="text-[12.5px]/5 text-muted">{item.reason}</span>
-          </li>
-        </ul>
-      </section>
+            <.proof
+              :for={{proof, n} <- Enum.with_index(row.proof)}
+              id={"#{@id}-matrix-#{i}-proof-#{n}"}
+              proof={proof}
+              scope={@scope}
+              number={@number}
+            />
+          </div>
+        </li>
+      </ul>
       {render_slot(@inner_block)}
     </div>
     """
   end
 
   attr :id, :string, required: true
+  attr :proof, :map, required: true, doc: "a proof of `with_proof/4`"
+  attr :scope, :any, required: true
+  attr :number, :integer, required: true
+
+  # A row's proof in the player's box of a version's page (`q-player`), with Full screen
+  # under it, which shows the box alone in the browser's full screen: a film, played in
+  # place; or a picture, at most the frame's width and 70% of the window's height, never
+  # wider than the picture. Any other file is a link to it.
+  defp proof(%{proof: %{kind: :film}} = assigns) do
+    ~H"""
+    <figure id={@id} class="q-player grid w-full max-w-xl content-start gap-2">
+      <video
+        controls
+        preload="metadata"
+        class="max-h-[60vh] max-w-full rounded-field bg-black"
+        aria-label={@proof.file.filename}
+      >
+        <source src={proof_src(assigns)} type={@proof.file.content_type} />
+      </video>
+      <.full_screen id={@id} />
+    </figure>
+    """
+  end
+
+  defp proof(%{proof: %{kind: :picture}} = assigns) do
+    ~H"""
+    <figure id={@id} class="q-player grid min-w-0 max-w-full content-start gap-2">
+      <div class="q-player-stage flex justify-center">
+        <img
+          src={proof_src(assigns)}
+          alt={gettext("Image: %{filename}", filename: @proof.file.filename)}
+          class="max-h-[70vh] max-w-full rounded-field border border-base-300 object-contain"
+          loading="lazy"
+        />
+      </div>
+      <.full_screen id={@id} />
+    </figure>
+    """
+  end
+
+  defp proof(assigns) do
+    ~H"""
+    <a id={@id} href={proof_src(assigns)} download={@proof.file.filename} class="q-link break-all">
+      {@proof.file.filename}
+    </a>
+    """
+  end
+
+  attr :id, :string, required: true
+
+  # The line under a proof: Full screen, whose `ArtifactPlayer` hook shows the proof's
+  # `<figure>` in the browser's full screen and keeps what it set against a patch.
+  defp full_screen(assigns) do
+    ~H"""
+    <div
+      id={"#{@id}-player"}
+      phx-hook="ArtifactPlayer"
+      phx-update="ignore"
+      class="q-player-bar flex items-center gap-1.5"
+    >
+      <ArtifactComponents.full_screen id={"#{@id}-full-screen"} />
+    </div>
+    """
+  end
+
+  defp proof_src(%{scope: scope, number: number, proof: proof}),
+    do: ArtifactComponents.file_path(scope, number, proof.version.public_id, proof.file)
+
+  attr :id, :string, required: true
   attr :criteria, :map, default: nil
 
-  # A criterion in the matrix or in Not verified: its id in upper case, then its text from
+  # A criterion of the matrix: its id in upper case, then its text from
   # the newest acceptance criteria, where they have that id.
   defp criterion(assigns) do
     assigns = assign(assigns, :text, criterion_text(assigns.criteria, assigns.id))
@@ -567,7 +695,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   attr :text, :string, required: true
   attr :anchors, :map, required: true
 
-  # An Evidence cell: its text, each reference to a scenario of the Scenarios frame a link
+  # An observed line: its text, each reference to a scenario of the Scenarios frame a link
   # to that scenario.
   # The parts are joined with no space between them, which a template would add.
   defp evidence(assigns), do: ~H"{evidence_html(@text, @anchors)}"
@@ -588,7 +716,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 
   @doc false
-  # evidence_parts/2 is the Evidence cell `text` in parts: each reference to a scenario
+  # evidence_parts/2 is the observed line `text` in parts: each reference to a scenario
   # whose number has a DOM id in `anchors` is `{:link, words, id}`, and the text around
   # it is a string. A reference is one of the phrases "Demo video: scenario 1", "Pictures:
   # scenario 2" and "the pictures of scenario 2", linked whole; any other text stays text,
@@ -618,7 +746,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     |> Enum.reject(&(&1 == ""))
   end
 
-  # The one pattern for the phrases of an Evidence cell that name a scenario; the first
+  # The one pattern for the phrases of an observed line that name a scenario; the first
   # group is the scenario's number.
   defp reference do
     ~r/\b(?:Demo video: |Pictures: |the pictures of )scenario ([0-9]+)\b/
@@ -631,6 +759,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   defp state_badge(%{state: :not_met} = assigns),
     do: ~H|<.badge color="error" dot>{gettext("Not met")}</.badge>|
+
+  defp state_badge(%{state: :person} = assigns),
+    do: ~H|<.badge color="warning" dot>{gettext("Yours to judge")}</.badge>|
 
   defp state_badge(assigns), do: ~H|<.badge>{@state}</.badge>|
 

@@ -3242,7 +3242,7 @@ defmodule Apiary.StagesTest do
 
     @proposal %{"type" => "proposal", "required" => true}
 
-    test "Approve is refused at the gate of a stage with a workflow while a required output is missing",
+    test "Approve is refused at the gate of a stage with a workflow while a required output its run was asked for is missing",
          %{scope: scope} do
       shape = fn outputs ->
         save!(scope, [
@@ -3258,9 +3258,16 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
 
       # A version whose Shape also requires a walkthrough, which no run of Shape wrote; the
-      # work item keeps its gate in it.
-      shape.([%{"type" => "walkthrough", "required" => true}])
+      # work item keeps its gate in it. Shape's run was not asked for one, so it does not
+      # count until the run is set to that version.
+      version = shape.([%{"type" => "walkthrough", "required" => true}])
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = reload(work_item)
+      assert Stages.missing_outputs(work_item) == []
+
+      Repo.update_all(
+        from(d in DispatchRun, where: d.work_item_id == ^work_item.id and d.stage_id == @shape),
+        set: [process_version_id: version.id]
+      )
 
       assert %{missing_outputs: ["walkthrough"], gate: %{approvable?: false}} =
                Stages.status(work_item, scope)
@@ -3308,6 +3315,25 @@ defmodule Apiary.StagesTest do
                {:error, :invalid}
 
       assert %Escalation{resolution: nil} = escalation(work_item)
+    end
+
+    test "Accept as it is needs no output that a later version adds and no run was asked for",
+         %{scope: scope} do
+      outputs_process!(scope, [@proposal])
+
+      work_item =
+        take_in!(scope)
+        |> end_run!(understood_result(), %{exit_state: "failed", outcome_state: "failed"})
+
+      assert %Escalation{cause: :run_stopped} = escalation(work_item)
+
+      # Explore's run was asked for the proposal only.
+      outputs_process!(scope, [@proposal, %{"type" => "walkthrough", "required" => true}])
+
+      assert %{missing_outputs: [], accept_needs: []} = Stages.status(work_item, scope)
+
+      assert {:ok, _work_item} =
+               Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @explore)
     end
 
     test "an optional output blocks neither Accept as it is nor Approve", %{scope: scope} do
@@ -9581,8 +9607,8 @@ defmodule Apiary.StagesTest do
     # Explore offering both tracks; Build, whose first attempt runs on Fast track only and
     # ends its sequence when it passes, then plan-the-build and, on Fast track,
     # write-the-checks; Verify, whose run and whose output `verification` Fast track does
-    # without.
-    defp first_attempt_process!(scope) do
+    # without, under the condition `verify`.
+    defp first_attempt_process!(scope, verify \\ %{"unless" => @on_fast}) do
       document = %{
         "schema" => "qory.process/v1",
         "machine" => "default",
@@ -9594,10 +9620,8 @@ defmodule Apiary.StagesTest do
             %{"workflow" => "plan-the-build"},
             %{"workflow" => "write-the-checks", "when" => @on_fast}
           ]),
-          stage(@verify, "Verify", [%{"workflow" => "verify-a-ticket", "unless" => @on_fast}], %{
-            "outputs" => [
-              %{"type" => "verification", "required" => true, "unless" => @on_fast}
-            ]
+          stage(@verify, "Verify", [Map.merge(%{"workflow" => "verify-a-ticket"}, verify)], %{
+            "outputs" => [Map.merge(%{"type" => "verification", "required" => true}, verify)]
           })
         ]
       }
@@ -9654,6 +9678,25 @@ defmodule Apiary.StagesTest do
              ]
 
       refute escalation(verifying)
+      assert Stages.missing_outputs(verifying) == []
+
+      assert %{state: :at_gate, outputs: [%{type: "verification", required: false}]} =
+               Stages.status(verifying, scope)
+
+      assert {:ok, %WorkItem{state: :closed}} =
+               Stages.approve(scope, verifying, nil, expect_stage: @verify)
+    end
+
+    test "a version that asks Verify for a verification on Fast track leaves a gate with no Verify run approvable",
+         %{scope: scope} do
+      work_item = in_build!(scope, "fast-track") |> end_run!(verdict("passed"))
+      {:ok, verifying} = Stages.approve(scope, work_item, nil, expect_stage: @build)
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = verifying
+
+      # Verify runs and requires its verification on every track now; no run of Verify was
+      # asked for one.
+      first_attempt_process!(scope, %{})
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = reload(verifying)
       assert Stages.missing_outputs(verifying) == []
 
       assert %{state: :at_gate, outputs: [%{type: "verification", required: false}]} =
@@ -12275,7 +12318,13 @@ defmodule Apiary.StagesTest do
         %{"type" => "walkthrough", "required" => true}
       ]
 
-      save!(scope, [explore_stage(%{"outputs" => required}), shape])
+      version = save!(scope, [explore_stage(%{"outputs" => required}), shape])
+
+      # Explore's run on that version was asked for the walkthrough, so Approve is refused.
+      Repo.update_all(
+        from(d in DispatchRun, where: d.work_item_id == ^work_item.id),
+        set: [process_version_id: version.id]
+      )
 
       assert Stages.starts_in(work_item, :approve) == :none
 

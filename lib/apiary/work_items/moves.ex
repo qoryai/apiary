@@ -290,7 +290,7 @@ defmodule Apiary.WorkItems.Moves do
   #     `send_review_comments/3`: Explore's tab sends them with `another_round/4`, and
   #     tests call it to set up a work item. Where the latest run's questions or its
   #     proposal wait, for a scope among the stage's approvers, with at least one review
-  #     comment open on a proposal of the take in (else `:not_waiting`; one left open in
+  #     comment open on a version of the take in (else `:not_waiting`; one left open in
   #     an earlier take in does not count), it queues the take in's next run as an
   #     answer does, at any count of runs. It writes
   #     nothing to the questions, whose open questions stay open. Its event, `:answered`,
@@ -336,7 +336,8 @@ defmodule Apiary.WorkItems.Moves do
   #     that stage, by the run's `stage_id`, Explore's where its proposal waits. An answer
   #     to another stage's question returns `{:error, {:invalid, %{id => :not_open}}}`, as
   #     for a question that is not open. At Explore the open review comments are those on
-  #     a proposal. Its comment is on the whole round,
+  #     a proposal or on a version of another type that Explore lists as an output. Its
+  #     comment is on the whole round,
   #     `on: {"run": N}`, N the number of the newest run of the take in at that stage, at
   #     Explore as at a later stage; a review comment on one output (`review_comment/4`)
   #     and today's form at the gate keep `on` an artifact version. A round comment left
@@ -1699,16 +1700,37 @@ defmodule Apiary.WorkItems.Moves do
   end
 
   # The ids of the open review comments a round carries, in order: those on a version
-  # that a run of the take in at the round's stage `stage` pushed, at Explore's only
-  # those on a proposal, and those on the round of a run of the take in at that stage.
+  # that a run of the take in at the round's stage `stage` pushed, at Explore's only those
+  # of the proposal or another output type of Explore (`explore_outputs/2`), and those on the
+  # round of a run of the take in at that stage.
   defp round_comments(held, {_stage_id, explore?} = stage) do
     versions = Explore.versions(held.id, held.take_in, stage)
 
-    open_on(
-      held,
-      if(explore?, do: MapSet.filter(versions, &(elem(&1, 0) == "proposal")), else: versions),
-      round_runs(held, stage)
-    )
+    versions =
+      if explore? do
+        types = explore_outputs(held, stage)
+        MapSet.filter(versions, &(elem(&1, 0) in types))
+      else
+        versions
+      end
+
+    open_on(held, versions, round_runs(held, stage))
+  end
+
+  # The proposal, Explore's result, and the output types that Explore's stage `stage_id`
+  # lists in the work item's process version; a work item with no stage has no list. The
+  # questions are never among them: a member answers them, and a round sends the answers.
+  defp explore_outputs(_held, {nil, true}), do: ["proposal"]
+
+  defp explore_outputs(held, {stage_id, true}) do
+    case Processes.stage(Processes.version_for(held), stage_id) do
+      %{} = stage ->
+        questions = Questions.type_name()
+        ["proposal" | for(%{"type" => t} <- stage["outputs"] || [], t != questions, do: t)]
+
+      nil ->
+        ["proposal"]
+    end
   end
 
   defp queued(_held, false), do: {:ok, nil}

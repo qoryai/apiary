@@ -22,6 +22,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The inputs of every run of a stage have `highlight`, Qory Apiary's highlight colour,
   for the click rings of the demo films a run records.
 <!-- feature: factory, workflow_model -->
+- Verify lists each acceptance criterion with its state and its proof: a picture or a
+  film, each with **Full screen**, or an observed line. A criterion only a person can
+  judge reads "Yours to judge". Verify's gate card shows "Sensitive areas: <names>" when
+  the change touches any.
 - A change that the destination refused, did not answer or did not permit is sent again
   on each periodic check of its integration, for 24 hours from its first failure. So is a
   change written again because its work item was handed over for review, and a failure
@@ -995,15 +999,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   removed.". Where the adapter's reply lists what it applied, the table Applied follows,
   with the adapter's title for the things (else "Item"), Before and Now.
 - The tab of a stage with a `verification` output, such as Verify, shows the run's
-  verification as a table of the acceptance criteria with the columns Criterion, State
-  and Evidence and the states Met and Not met, another state as the run wrote it; the
-  list “Not verified”, each item with its reason under it; and the model families after
-  the version, such as “Version 1 · Model families: Build claude · Verify deepseek”, as
-  the run wrote them.
+  verification as a list of the acceptance criteria, each with its state, Met, Not met
+  or “Yours to judge”, another state as the run wrote it, and its proof: a film that
+  plays in place or a picture, each with **Full screen**, or an observed line; and the
+  model families after the version, such as “Version 1 · Model families: Build claude ·
+  Verify deepseek”, as the run wrote them.
   When a member accepted the stage's escalation as it is after the run wrote the
   verification, the frame starts with “Accepted as it is by dana”; the criteria keep the
-  states the run wrote. A verification with no such table shows as its Markdown, after
-  the same line. An Evidence cell links the phrases “Demo video: scenario 1”, “Pictures:
+  states the run wrote. A verification with no such list shows as its Markdown, after
+  the same line. An observed line links the phrases “Demo video: scenario 1”, “Pictures:
   scenario 2” and “the pictures of scenario 2” to that scenario of the Scenarios frame.
 - On that tab, one frame “Scenarios” has the films and pictures of the verified commit,
   in scenario order, in place of one frame per type: each film with its file name and
@@ -2815,6 +2819,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 <!-- feature: workflow_model -->
 - A stage's tab shows a mockup first, open, and the next output open after it.
+- A stage with a workflow waits at its gate, or for Accept as it is while escalated, only
+  for the required outputs its runs were asked to make, in the process version each run
+  was queued on. A process change that adds an output, or drops a track's condition on
+  one, no longer blocks Approve at a gate the work item already waits at, such as
+  Verify's on Fast track with no run, nor Accept as it is.
 <!-- /feature -->
 - Every text an agent wrote, such as a spec, a proposal and its sources, a question and
   its context, has one style: a large title, a lead paragraph, headings, quotes set apart,
@@ -3631,16 +3640,23 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   file that matches `acceptance-criteria.schema.json` or `verification.schema.json`, and
   any other file, Markdown too, is `422` `invalid_artifact`. A criterion's id is once in
   the criteria. Qory Apiary reads no output's Markdown for data.
-- A verification has a fifth member, `failed_scenarios`, required: each demo scenario
+- A verification row has the state `met`, `not_met` or `person`, a criterion only a
+  person can judge, and `evidence`, the observed line, `proof`, or both. `proof` lists at
+  least one file, `{"type": "demo-video", "file": "scenario-2.mp4"}`, of any artifact
+  type. A verification may have `sensitive_areas`, each `{"area": "dependencies",
+  "files": ["package.json"]}`. The copy of qory's verification format moves to the
+  contract's current one, which has no `not_verified`, so a push of a verification with
+  `not_verified` is `422` `invalid_artifact` at `#`.
+- A verification has the member `failed_scenarios`, required: each demo scenario
   that failed, `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and `[]`
   when none failed. The copy of qory's verification format moves to the contract's
   current one, so a push of a verification without `failed_scenarios` is `422`
   `invalid_artifact`, "at #, property 'failed_scenarios' is required". With it, a text
   or a line of a verification has no format character (Unicode category Cf) other than
   U+200C and U+200D, as in the questions format.
-- A verification has a sixth member, `criteria_version`, optional: the number of the
+- A verification has the member `criteria_version`, optional: the number of the
   version of the acceptance criteria that the verification checked, an integer of at
-  least 1, whose criterion ids `matrix` and `not_verified` use. It is absent for a work
+  least 1, whose criterion ids `matrix` uses. It is absent for a work
   item with no acceptance criteria. A value that is not an integer of at least 1 is
   refused at `#/criteria_version`.
 - The standard artifact type `explainer` is now `walkthrough`, a document of one Markdown
@@ -3675,8 +3691,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Acceptance criteria show as a table: the summary, then **Id**, **Criterion** and
   **Check**, the ids in upper case. A removed criterion is struck through, with the badge
   **Removed** and its reason.
-- The Verify matrix shows each criterion's id and its text from the newest acceptance
-  criteria, as **Met** or **Not met**, and no verified commit. The caption is "Model
+- Verify's list of criteria shows each criterion's id and its text from the newest
+  acceptance criteria, its state, and no verified commit. The caption is "Model
   families: …". A row whose criterion has an open question links to it: "Answer question
   4.".
 - While a run runs, an option's proposed wording shows as a quote under its explanation.
@@ -4631,6 +4647,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Save the outputs. Failed checks no longer show as a failed preparation.
 
 <!-- feature: workflow_model -->
+- Run another round at Explore sends the open review comments on every output type
+  Explore's stage lists, such as the acceptance criteria, not only those on the proposal.
 - A run with access `write` merges no red base, whatever started it: a person's note, a
   member's start or a process's `then` too, not only an event. While a `change.base_failed`
   event of its change request's collection is open, its documents and the answer that

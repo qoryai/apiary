@@ -3363,6 +3363,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
 
       # A version whose Shape requires acceptance criteria; the work item keeps its gate.
+      # Shape's run was not asked for them, so Approve shows until the run is on it.
       required =
         Map.update!(document, "stages", fn stages ->
           Enum.map(stages, fn
@@ -3374,7 +3375,16 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
           end)
         end)
 
-      save!(scope, required)
+      version = save!(scope, required)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      refute has_element?(view, "#work-item-stage-gate-line", "Shape needs")
+      assert has_element?(view, "#work-item-stage-gate-approve")
+
+      Repo.update_all(
+        from(d in DispatchRun, where: d.work_item_id == ^work_item.id and d.stage_id == @shape),
+        set: [process_version_id: version.id]
+      )
+
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(
@@ -3429,9 +3439,16 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         |> work_item_fixture()
         |> place!(verify.([]), @verify, :at_gate, stage_round: 1, stage_entry: 1)
 
-      # A version whose Verify requires a walkthrough; the work item keeps its gate.
+      # A version whose Verify requires a walkthrough; the work item keeps its gate. A run
+      # of Verify on that version was asked for one.
       walkthrough = [%{"type" => "walkthrough", "required" => true}]
-      verify.(walkthrough)
+      version = verify.(walkthrough)
+
+      work_item
+      |> build_run!()
+      |> Ecto.Changeset.change(stage_id: @verify, process_version_id: version.id)
+      |> Repo.update!()
+
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
       refute has_element?(view, "#work-item-stage-gate-approve")
 
@@ -7604,6 +7621,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         scope: scope
       } do
         work_item = at_build(scope, :escalated, unquote(at))
+        build_run!(work_item)
         escalate!(work_item, unquote(cause), nil)
         {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
@@ -7631,6 +7649,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       scope: scope
     } do
       work_item = at_build(scope, :escalated, round: 3, entry: 1, loop_entry: 1)
+      build_run!(work_item)
       escalate!(work_item, :round_limit, nil)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 

@@ -803,11 +803,18 @@ Checks, in order, after the checks of every request:
    `verification.schema.json`, copied to `priv/schemas/artifacts/`); Qory Apiary reads
    no Markdown of either type. A criterion whose id an earlier criterion has is refused
    at its id, the fix first: "at #/criteria/2/id, give criterion 3 an id that no earlier
-   criterion has: ac-1 is taken". A verification has 6 members, each required
-   but `criteria_version`: `target_version`, `criteria_version`, `matrix`, `not_verified`, `failed_scenarios` and
-   `model_families`. `criteria_version` is the number of the version of the acceptance
-   criteria that the verification checked, an integer of at least 1, and the criterion ids
-   of `matrix` and `not_verified` are ids of that version; it is absent for a work item
+   criterion has: ac-1 is taken". A verification has 6 members: `target_version`,
+   `criteria_version`, `matrix`, `failed_scenarios`, `model_families` and
+   `sensitive_areas`. All but `criteria_version` and `sensitive_areas` are required. A row
+   of `matrix` has `criterion`, `state` (`met`, `not_met` or `person`, a criterion only a
+   person can judge) and at least one of `evidence`, the observed line, and `proof`, at
+   least one file `{"type": "demo-video", "file": "scenario-2.mp4"}`. A proof's `type` is
+   any artifact type; the page shows the file by its content type, a picture for an image
+   and a player for a film. `sensitive_areas` lists each area the change touches,
+   `{"area": "dependencies", "files": ["package.json"]}`, and the gate shows the names as
+   written. A verification with `not_verified` is refused at `#`. `criteria_version` is
+   the number of the version of the acceptance criteria that the verification checked, an
+   integer of at least 1, and the criterion ids of `matrix` are ids of that version; it is absent for a work item
    with no acceptance criteria, such as one taken in from a change request. A value that
    is not an integer of at least 1 is refused at `#/criteria_version`.
    `failed_scenarios` lists each demo scenario that failed, with the cause, such as

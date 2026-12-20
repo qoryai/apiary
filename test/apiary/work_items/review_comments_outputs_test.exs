@@ -70,6 +70,7 @@ defmodule Apiary.WorkItems.ReviewCommentsOutputsTest do
     }
 
   defp file("review-comments"), do: ReviewComments.file(%{"review_comments" => []})
+  defp file("acceptance-criteria"), do: json_file("acceptance-criteria", criteria_document())
 
   defp file(type),
     do: %{filename: "#{type}.md", content_type: "text/markdown", binary: "## #{type}"}
@@ -132,6 +133,61 @@ defmodule Apiary.WorkItems.ReviewCommentsOutputsTest do
 
       assert %{earlier_runs: [%{proposal: %{unread: 1}}]} =
                ExploreView.explore(reload(work_item), DateTime.utc_now())
+    end
+  end
+
+  describe "a review comment on another output of Explore" do
+    test "goes with the next round; one on the questions does not, though Explore lists them",
+         %{scope: scope} do
+      process!(scope, ["acceptance-criteria", "questions"])
+      {work_item, _ticket} = first!(scope)
+
+      decided = %{
+        "question" => "Which store keeps the baskets?",
+        "options" => [
+          %{"title" => "Redis", "explanation" => "The store the other services use."},
+          %{"title" => "Postgres", "explanation" => "The database of the storefront."}
+        ],
+        "option" => "Redis",
+        "reason" => "The other services use Redis."
+      }
+
+      work_item =
+        end_run!(work_item, fn run, registered ->
+          push!(run, work_item, "proposal")
+          push!(run, work_item, "acceptance-criteria")
+          push_decided!(run, registered, [decided])
+        end)
+
+      on = %{"artifact" => "acceptance-criteria", "version" => 1}
+      at = DateTime.utc_now()
+      {id, document} = ReviewComments.comment(nil, on, "Add a criterion.", "Ada", at)
+
+      {_id, document} =
+        ReviewComments.comment(
+          document,
+          %{"artifact" => "questions", "version" => 1},
+          "Ask about the cache.",
+          "Ada",
+          at
+        )
+
+      {:ok, _version} =
+        Artifacts.push(
+          {:member_action, scope},
+          reload(work_item),
+          ReviewComments.type_name(),
+          [ReviewComments.file(document)],
+          stage_id: work_item.stage_id
+        )
+
+      assert {:ok, _} = WorkItems.another_round(scope, reload(work_item), 1, %{})
+
+      assert %{data: %{"review_comments" => [^id]}} =
+               work_item.id
+               |> Explore.events()
+               |> Enum.filter(&(&1.kind == :answered))
+               |> List.last()
     end
   end
 

@@ -578,6 +578,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         # version is not shown as missing.
         shown: shown,
         lines: Map.get(assigns.page, :lines, []),
+        areas: Map.get(assigns.page, :areas, []),
         # The other versions the approval records, one line for each. The questions are
         # on the Questions tab.
         others:
@@ -620,6 +621,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <% else %>
           {line_words(line)}
         <% end %>
+      </p>
+      <p :if={@areas != []} id={"#{@id}-areas"}>
+        {gettext("Sensitive areas: %{names}", names: Enum.join(@areas, ", "))}
       </p>
       <div :if={@page.track && @page.offers == []} id={"#{@id}-track"} class="flex flex-col gap-1">
         <p id={"#{@id}-path"} class="flex items-center gap-2">
