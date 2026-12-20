@@ -580,6 +580,8 @@ Returns `200` with the work item snapshot:
   stages: for a `qory.process/v2` file, the stages of each of its processes, in the order
   of the file. The list is `[]`, never null, for a run with no process version.
 - `run.workflow` and `run.round` are null for a run that has neither.
+- `stage.rounds` is the round limit of the loop the work item is in, or of the stage's last
+  loop after the work item passes it. Otherwise it is null, as in a stage with no loop.
 - `stage.round` is 1 again when a loop of the stage starts after **Run another round**,
   after answers that resolve an escalation, or after a failed check that follows an accept
   in that loop.
