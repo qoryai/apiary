@@ -87,7 +87,6 @@ defmodule Apiary.StagesFixtures do
           %{"criterion" => "ac-1", "state" => "met", "evidence" => "gift_card_test.exs passed."},
           %{"criterion" => "ac-3", "state" => "not_met", "evidence" => "The total stays."}
         ],
-        "not_verified" => [],
         "failed_scenarios" => [],
         "model_families" => ["claude"]
       },

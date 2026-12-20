@@ -10909,11 +10909,6 @@ msgstr ""
 msgid "Everything is kept"
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
-#, elixir-autogen, elixir-format
-msgid "Evidence"
-msgstr ""
-
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/executions.ex
 #, elixir-autogen, elixir-format
@@ -16563,11 +16558,6 @@ msgstr ""
 msgid "Not valid: %{names}."
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
-#, elixir-autogen, elixir-format
-msgid "Not verified"
-msgstr ""
-
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "Not yet"
@@ -21009,6 +20999,11 @@ msgstr ""
 msgid "Sending"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Sensitive areas: %{names}"
+msgstr ""
+
 #: lib/apiary_web/live/member_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Sent"
@@ -22023,7 +22018,6 @@ msgstr ""
 #: lib/apiary_web/live/run_live/index.ex
 #: lib/apiary_web/live/run_live/show.ex
 #: lib/apiary_web/live/user_live/organisations.ex
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "State"
 msgstr ""
@@ -28168,6 +28162,11 @@ msgstr ""
 #: lib/apiary_web/live/user_live/settings.ex
 #, elixir-autogen, elixir-format
 msgid "Yours in every organisation you belong to."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/verify_tab.ex
+#, elixir-autogen, elixir-format
+msgid "Yours to judge"
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/canvas.ex

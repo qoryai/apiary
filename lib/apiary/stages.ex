@@ -135,7 +135,10 @@ defmodule Apiary.Stages do
   # the person as `resolved_by`, and the trail the entry `escalation_another_round`; a run
   # again from the gate, the entry `another_round`.
   #
-  # A stage waits at its gate while a required output is missing (`missing_outputs/1`);
+  # A stage waits at its gate while a required output is missing (`missing_outputs/1`). At
+  # the gate of a stage with a workflow, and while it is escalated, an output is required
+  # only where a run of the stage in the take in was asked for it, in the process version
+  # the run was queued on (`outputs/6`).
   # `approve/4` returns `{:error, {:outputs_missing, types}}` for a stage with no
   # workflow, and `{:error, {:outputs_not_written, types}}` for a stage that runs one, or
   # `{:error, {:outputs_not_written, types, to}}` where Request changes at its gate
@@ -12378,12 +12381,15 @@ defmodule Apiary.Stages do
   # (`Runner.required?/2`), with `facts` as `condition_facts/6` reads them, read here for
   # nil. Each output's `version` is the one the gate shows (`gate_versions/3`).
   # `approvals` is `approvals_by_version/1`, read here for nil. A type of
-  # `Delivery.undelivered/2` is not required.
+  # `Delivery.undelivered/2` is not required, nor, while the work item waits at the
+  # stage's gate or the stage is escalated, is a type that no run of a stage with a
+  # workflow was asked to make (`asked_outputs/3`).
   defp outputs(work_item, version, stage, artifacts, facts \\ nil, approvals \\ nil) do
     approvals = approvals || approvals_by_version(work_item)
     facts = facts || condition_facts(work_item, version, stage, artifacts, true, approvals)
 
     undelivered = Delivery.undelivered(work_item, version)
+    asked = if stopped_at?(work_item, stage), do: asked_outputs(work_item, version, stage)
 
     for output <- Map.get(stage, "outputs", []) do
       type = output["type"]
@@ -12399,7 +12405,9 @@ defmodule Apiary.Stages do
 
       %{
         type: type,
-        required: Runner.required?(output, facts) and type not in undelivered,
+        required:
+          Runner.required?(output, facts) and type not in undelivered and
+            asked?(asked, type, facts),
         version: version && %{id: version.public_id, number: version.number},
         names:
           for(
@@ -12411,8 +12419,63 @@ defmodule Apiary.Stages do
     end
   end
 
+  # The output entries of `stage` that its runs in the work item's take in were asked to
+  # make: the stage's outputs in the process version each run was queued on, `version`'s
+  # for a run with none. So a process changed under a waiting work item asks nothing new
+  # of runs that ended. Nil for a stage with no workflow, whose people make its outputs,
+  # and for a work item with no take in.
+  defp asked_outputs(%WorkItem{take_in: nil}, _version, _stage), do: nil
+
+  defp asked_outputs(work_item, version, stage) do
+    if Runner.people?(stage) do
+      nil
+    else
+      explore? = explore_stage_in(version) == stage["id"]
+
+      ids =
+        Repo.all(
+          from d in DispatchRun,
+            as: :dispatch,
+            where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
+            where: ^Explore.at_stage(stage["id"], explore?),
+            distinct: true,
+            select: d.process_version_id
+        )
+
+      documents =
+        Repo.all(
+          from v in Processes.Version,
+            where: v.id in ^Enum.reject(ids, &is_nil/1),
+            select: v.document
+        )
+
+      documents = if nil in ids, do: [version.document | documents], else: documents
+      for document <- documents, output <- outputs_of(document, stage["id"]), do: output
+    end
+  end
+
+  defp outputs_of(document, stage_id) do
+    case Processes.stage(document, stage_id) do
+      %{} = stage -> Map.get(stage, "outputs", [])
+      nil -> []
+    end
+  end
+
+  # Whether the work item waits at the gate of `stage`, or `stage` is escalated.
+  defp stopped_at?(%WorkItem{stage_id: id, stage_state: state}, %{"id" => id})
+       when state in [:at_gate, :escalated],
+       do: true
+
+  defp stopped_at?(_work_item, _stage), do: false
+
+  defp asked?(nil, _type, _facts), do: true
+
+  defp asked?(asked, type, facts),
+    do: Enum.any?(asked, &(&1["type"] == type and Runner.required?(&1, facts)))
+
   # missing_outputs/1 is the required output types of the work item's stage whose Exists
-  # check fails, in the stage's order; [] for a work item the runner has not placed.
+  # check fails, in the stage's order (`outputs/6`); [] for a work item the runner has not
+  # placed.
   @doc false
   @spec missing_outputs(WorkItem.t()) :: [String.t()]
   def missing_outputs(%WorkItem{} = work_item) do

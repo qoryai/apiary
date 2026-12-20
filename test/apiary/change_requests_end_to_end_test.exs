@@ -718,7 +718,6 @@ defmodule Apiary.ChangeRequestsEndToEndTest do
     content = %{
       "target_version" => @base,
       "matrix" => [],
-      "not_verified" => [],
       "failed_scenarios" => [],
       "model_families" => ["Example"]
     }

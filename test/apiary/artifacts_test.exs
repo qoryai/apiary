@@ -1273,7 +1273,7 @@ defmodule Apiary.ArtifactsTest do
       verification = Apiary.StagesFixtures.verification_document()
       failed = %{"scenario" => "scenario-2", "cause" => "The total stays at 40."}
 
-      # The list is empty when no scenario failed; with the list the root has 6 members.
+      # The list is empty when no scenario failed; with the list the root has 5 members.
       assert verification["failed_scenarios"] == []
       assert {:ok, _version} = push.(verification)
       assert {:ok, _version} = push.(%{verification | "failed_scenarios" => [failed]})
@@ -1287,6 +1287,42 @@ defmodule Apiary.ArtifactsTest do
           ] do
         assert {:error, {:invalid, {:schema, 0, %{path: ^path}}}} = push.(document),
                inspect(document["failed_scenarios"])
+      end
+    end
+
+    test "takes a row's proof, the state person and the sensitive areas; refuses not_verified",
+         %{run: run} = context do
+      push = fn document ->
+        Artifacts.push({:run, run}, context.work_item, "verification", [
+          Apiary.StagesFixtures.json_file("verification", document)
+        ])
+      end
+
+      verification = Apiary.StagesFixtures.verification_document()
+      film = %{"type" => "demo-video", "file" => "scenario-1.mp4"}
+      row = %{"criterion" => "ac-2", "state" => "person", "proof" => [film]}
+      area = %{"area" => "sign-in and permissions", "files" => ["lib/auth.ex"]}
+      proved = %{verification | "matrix" => [row | verification["matrix"]]}
+
+      assert {:ok, _version} = push.(Map.put(proved, "sensitive_areas", [area]))
+      assert {:ok, _version} = push.(Map.put(proved, "sensitive_areas", []))
+      assert {:ok, _version} = push.(%{proved | "matrix" => [Map.put(row, "evidence", "Seen.")]})
+
+      for {document, path} <- [
+            {%{proved | "matrix" => [Map.delete(row, "proof")]}, "#/matrix/0"},
+            {%{proved | "matrix" => [%{row | "proof" => []}]}, "#/matrix/0/proof"},
+            {%{proved | "matrix" => [%{row | "proof" => [%{film | "type" => "Demo"}]}]},
+             "#/matrix/0/proof/0/type"},
+            {%{proved | "matrix" => [%{row | "proof" => [Map.put(film, "at", 3)]}]},
+             "#/matrix/0/proof/0"},
+            {Map.put(proved, "sensitive_areas", [%{area | "files" => []}]),
+             "#/sensitive_areas/0/files"},
+            {Map.put(proved, "sensitive_areas", [Map.put(area, "label", "Sign-in")]),
+             "#/sensitive_areas/0"},
+            {Map.put(proved, "not_verified", []), "#"}
+          ] do
+        assert {:error, {:invalid, {:schema, 0, %{path: ^path}}}} = push.(document),
+               inspect(document)
       end
     end
 

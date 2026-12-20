@@ -890,23 +890,35 @@ defmodule ApiaryWeb.ArtifactComponents do
         <.icon name="hero-arrows-right-left" class="size-4 shrink-0" />
         <span>{gettext("Cinema")}</span>
       </.button>
-      <.button
-        id="artifact-full-screen"
-        type="button"
-        size="xs"
-        data-full-screen
-        aria-pressed="false"
-        title={gettext("Full screen")}
-        data-title={gettext("Full screen")}
-        data-label={gettext("Full screen")}
-        data-leave-title={gettext("Leave full screen (Esc)")}
-        data-leave-label={gettext("Leave full screen")}
-        class={size_class()}
-      >
-        <.icon name="hero-arrows-pointing-out-micro" class="size-4 shrink-0" />
-        <span data-text>{gettext("Full screen")}</span>
-      </.button>
+      <.full_screen id="artifact-full-screen" />
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+
+  @doc false
+  # full_screen/1 is the Full screen button of a player, inside the element of its
+  # `ArtifactPlayer` hook: the hook shows the `<figure>` around it in the browser's full
+  # screen, and the button reads Leave full screen while it does.
+  def full_screen(assigns) do
+    ~H"""
+    <.button
+      id={@id}
+      type="button"
+      size="xs"
+      data-full-screen
+      aria-pressed="false"
+      title={gettext("Full screen")}
+      data-title={gettext("Full screen")}
+      data-label={gettext("Full screen")}
+      data-leave-title={gettext("Leave full screen (Esc)")}
+      data-leave-label={gettext("Leave full screen")}
+      class={size_class()}
+    >
+      <.icon name="hero-arrows-pointing-out-micro" class="size-4 shrink-0" />
+      <span data-text>{gettext("Full screen")}</span>
+    </.button>
     """
   end
 

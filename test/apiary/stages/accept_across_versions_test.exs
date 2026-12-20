@@ -400,7 +400,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     work_item = escalated!(scope)
     report_type!(scope)
 
-    {:ok, _current} =
+    {:ok, current} =
       Processes.save(
         scope,
         scope.workspace,
@@ -409,6 +409,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
 
     trial = save_trial!(scope, sequence_a(), [])
     in_trial!(work_item, trial)
+    asked_before!(work_item, current)
 
     assert Stages.status(reload(work_item)).accept_needs == []
 
@@ -475,6 +476,39 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
       Repo.update_all(from(d in DispatchRun, where: d.id == ^newest_run(work_item).id),
         set: [process_version_id: trial.id]
       )
+
+    :ok
+  end
+
+  # An ended run of Build before the work item's newest, on `version`: it was asked for
+  # the outputs Build has there.
+  defp asked_before!(work_item, version) do
+    newest = newest_run(work_item)
+
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^newest.id),
+        set: [attempt: newest.attempt + 1, of: newest.of + 1]
+      )
+
+    %DispatchRun{
+      organisation_id: work_item.organisation_id,
+      workspace_id: work_item.workspace_id
+    }
+    |> DispatchRun.queue_changeset(%{
+      work_item_id: work_item.id,
+      step: newest.step,
+      take_in: newest.take_in,
+      attempt: newest.attempt,
+      of: newest.of + 1,
+      queued_at: DateTime.utc_now()
+    })
+    |> Ecto.Changeset.change(
+      stage_id: @build,
+      process_version_id: version.id,
+      state: :ended,
+      end_cause: :run_ended
+    )
+    |> Repo.insert!()
 
     :ok
   end

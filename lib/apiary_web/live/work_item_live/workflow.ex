@@ -337,6 +337,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # their documents (`Apiary.OutputVersions.gate_line/3`), which it reads once per version.
       delivered: delivered(version, index),
       lines: [],
+      # On a stage with a `verification` output, the names of the sensitive areas of its
+      # verification, which the work item page fills.
+      areas: [],
       earlier: earlier,
       # The tracks an escalation offers a switch to (`Apiary.Stages.switch_tracks/1`), each
       # with its `id`, `name`, `gate`, `first` and `later`; with any, the card shows no

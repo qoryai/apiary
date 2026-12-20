@@ -2812,6 +2812,15 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        Apiary sends it again after a failure (for 24 hours), or "· not delivered" for any
        other failure. Every other list reads "<type> v<number>" alone.
 
+       On Verify's tab, the verification frame lists each acceptance criterion with its id,
+       its text, its state and its proof. The state is Met, Not met, or "Yours to judge" for
+       a criterion that only a person can judge. The proof is an observed line, files, or
+       both. A file shows by its content type: a film plays in place, a picture is at most
+       the frame's width and 70% of the window's height, and any other file is a link. A
+       film or a picture has **Full screen**. Verify's gate card has "Sensitive areas:
+       <names>" under its pull request line ("Sensitive areas: dependencies, secrets"), the
+       names as the verification has them, and no such line when the change touches none.
+
      A run of the step `prebuild` from before, a run of the queue that only built its
      target's environment image, built it in one session that `qory` started with no
      agent. That session is the step **Build the image**, between Start run and Stop the

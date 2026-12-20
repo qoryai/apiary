@@ -644,6 +644,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 id={"work-item-tab-output-#{output.type}-parts"}
                 verification={elem(output.read, 1)}
                 criteria={elem(output.read, 1).criteria}
+                scope={@current_scope}
+                number={@number}
                 answers={matrix_answers(@questions, @current_scope, @number, @flow)}
                 accepted={output[:accepted]}
                 anchors={output[:anchors] || %{}}
@@ -3440,6 +3442,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           MapSet.member?(WorkItems.backlog_off(scope, [row]), row.id)
 
       artifacts = if flow, do: shown_artifacts(row), else: []
+      {flow, reads} = with_areas(flow, artifacts, row.take_in, reads)
 
       {questions, reads} =
         with_abouts(page.questions, artifacts, words(row, source), scope, row, flow, reads)
@@ -4021,7 +4024,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The frames, the verification's with `anchors`: the DOM id of each scenario of the
-  # Scenarios frame by its number, which the matrix's Evidence cells link to
+  # Scenarios frame by its number, which the matrix's observed lines link to
   # (`VerifyTab.evidence_parts/2`).
   defp anchored(frames) do
     anchors =
@@ -4144,6 +4147,22 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp with_lines(flow, reads), do: {flow, reads}
 
+  # The flow on a stage with a `verification` output (`StageTab.verify?/1`) with `areas`,
+  # the names of the sensitive areas of the stage's verification
+  # (`VerifyTab.stage_verification/4`), which the gate card shows; and `reads`.
+  defp with_areas(%{stage: %{} = stage} = flow, artifacts, take_in, reads) do
+    if StageTab.verify?(stage) do
+      case VerifyTab.stage_verification(artifacts, stage.id, take_in, reads) do
+        {%{areas: areas}, reads} -> {%{flow | areas: areas}, reads}
+        {nil, reads} -> {flow, reads}
+      end
+    else
+      {flow, reads}
+    end
+  end
+
+  defp with_areas(flow, _artifacts, _take_in, reads), do: {flow, reads}
+
   # The flow at a gate with each changed version of the acceptance criteria that has a
   # version approved before it (`flow.changes`, `earlier`) compared with that version
   # (`GateChanges.compare/2`), as its `criteria`, and each changed demo script with its
@@ -4213,6 +4232,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     do: {[%{frame | kind: :criteria}], reads}
 
   defp verify_frame(%{read: {:verification, verification}} = frame, socket, reads) do
+    %{artifacts: artifacts, row: row} = socket.assigns
+    verification = VerifyTab.with_proof(verification, artifacts, row.take_in, frame.version)
+
     caption =
       if verification.families != [],
         do:
@@ -4222,7 +4244,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           )
 
     {frame, reads} =
-      %{frame | kind: :verification} |> Map.put(:caption, caption) |> accepted(socket, reads)
+      %{frame | kind: :verification, read: {:verification, verification}}
+      |> Map.put(:caption, caption)
+      |> accepted(socket, reads)
 
     {[frame], reads}
   end
