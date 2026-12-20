@@ -1,0 +1,7 @@
+{
+  "state": "failed",
+  "fault": {
+    "module": "core",
+    "from": "vendor"
+  }
+}

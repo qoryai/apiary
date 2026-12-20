@@ -495,6 +495,98 @@ defmodule Apiary.Stages.StoppedByTest do
       end
     end
 
+    test "the fault's module decides where the harness is, before the walk", ctx do
+      # The workspace's choice of the Qory harness, whose stack the walk read.
+      %{id: stack_id} =
+        Repo.insert!(%Apiary.Stacks.Stack{
+          organisation_id: ctx.scope.workspace.organisation_id,
+          workspace_id: ctx.scope.workspace.id,
+          choice: :qory,
+          version_kind: :branch,
+          version_name: "main",
+          harness: "extends:\n  git: #{Apiary.Harnesses.Qory.git()}\n  stack: core\n"
+        })
+
+      qory_base = %{"git" => Apiary.Harnesses.Qory.git(), "ref" => "main", "stack" => "core"}
+
+      qory_stack = [
+        origin: :setting,
+        stack_id: stack_id,
+        document: %{"extends" => qory_base}
+      ]
+
+      # A target's harness file, such as one that extends the Qory harness and adds a module
+      # of its own: the walk keeps no document of it.
+      file = [origin: :file, document: nil]
+
+      exit = fn fault ->
+        data = %{"state" => "failed", "reason" => "harness_invalid", "exit_code" => 1}
+        if fault, do: Map.put(data, "fault", fault), else: data
+      end
+
+      qory = %{"module" => "core", "from" => "qory"}
+      workspace = %{"module" => "acme-checks", "from" => "workspace"}
+      other = %{"module" => "core", "from" => "vendor"}
+
+      runs =
+        for {walk, data, expected} <- [
+              # A fault Qory's code wrote, in a harness the walk calls the target's.
+              {file, exit.(qory), true},
+              # A fault the workspace's module wrote, in a harness the walk calls Qory's.
+              {qory_stack, exit.(workspace), false},
+              # No fault, and a side Qory Apiary does not know: the walk decides.
+              {file, exit.(nil), false},
+              {qory_stack, exit.(nil), true},
+              {file, exit.(other), false},
+              {qory_stack, exit.(other), true}
+            ] do
+          {run, dispatch_run, work_item} = stopped!(ctx, :instance, [], %{})
+
+          {1, _rows} =
+            Repo.update_all(
+              from(h in Apiary.Harnesses.RunHarness,
+                where: h.dispatch_run_id == ^dispatch_run.id
+              ),
+              set: [state: :resolved] ++ walk
+            )
+
+          events_fixture(run, [{1, "run.exited", data}])
+          {:ok, run} = Projector.project(run)
+          assert run.exit_reason == "harness_invalid"
+
+          {run, dispatch_run, work_item, expected}
+        end
+
+      ids =
+        Repo.all(
+          from r in Run,
+            as: :run,
+            where: r.id in ^Enum.map(runs, fn {run, _d, _w, _e} -> run.id end),
+            where: ^StopCause.paused_condition(),
+            select: r.id
+        )
+
+      for {run, dispatch_run, work_item, expected} <- runs do
+        place = if expected, do: :instance, else: :workspace
+        dispatch_run = Repo.get!(DispatchRun, dispatch_run.id)
+
+        assert StopCause.stopped_by(Repo.get!(Run, run.id), dispatch_run) ==
+                 {:end_code, "harness_invalid", place}
+
+        assert StopCause.paused?(dispatch_run) == expected
+        assert run.id in ids == expected
+        assert StopCause.run_paused?(Repo.get!(Run, run.id)) == expected
+
+        assert point(dispatch_run, work_item) ==
+                 if(expected,
+                   do:
+                     {"The stage stopped: a problem in the harness. " <>
+                        "Nothing in #{work_item.target_path} needs to change.", nil},
+                   else: {"The stage stopped: a problem in the harness.", nil}
+                 )
+      end
+    end
+
     test "a run whose provider refused every model key reads Stopped, and its stage does not pause",
          ctx do
       {refused, dispatch_run, _work_item} = ended!(ctx, :instance, "model_key_unauthorized")

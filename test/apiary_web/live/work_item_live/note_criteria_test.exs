@@ -1940,6 +1940,31 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, "#work-item-record-fold", "stopped")
     end
 
+    test "on a harness file of the target, a fault that Qory's module wrote: a pause line",
+         %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, :workspace)
+      dispatch_run = newest_run(work_item)
+      run = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: dispatch_run.id)
+
+      Apiary.RunEventsFixtures.events_fixture(run, [
+        {1, "run.exited",
+         %{
+           "state" => "failed",
+           "reason" => "harness_invalid",
+           "exit_code" => 1,
+           "fault" => %{"module" => "core", "from" => "qory"}
+         }}
+      ])
+
+      {:ok, %{exit_fault_from: "qory"}} = Apiary.Runs.Projector.project(run)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-needs-paused", @pause_line)
+      refute has_element?(view, "#work-item-needs-points")
+      refute has_element?(view, "#work-item-stage-escalation-note")
+      assert has_element?(view, "#work-item-stage-state", "Paused")
+    end
+
     test "the round limit after a paused round: the escalation as before",
          %{conn: conn, scope: scope} do
       process!(scope, %{
