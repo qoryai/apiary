@@ -82,11 +82,12 @@ defmodule Apiary.Artifacts.Delivery do
   #
   # A failure report keeps when the first one came since the version was last delivered
   # (`delivery_failed_at`), and a reply clears it. A failure for a reason that the version
-  # does not cause, `refused` or `unreachable`, is sent again on each periodic check of
-  # the target's collection by its adapter, the first part of a listing of changes seen
-  # (`Apiary.ChangeRequests.Seen`), for 24 hours from the first report
+  # does not cause, `refused`, `unreachable` or `not_permitted`, is sent again on each
+  # periodic check of the target's collection by its adapter, the first part of a listing
+  # of changes seen (`Apiary.ChangeRequests.Seen`), for 24 hours from the first report
   # (`resend_due?/2`): the entry is written again as `Apiary.Artifacts.Handover.resend/3`
-  # writes it. Any other failure is not sent again.
+  # writes it, with the work item's `handed_over` then. So is an entry written again for a
+  # new `handed_over` whose delivery fails so. Any other failure is not sent again.
   # A version that failed before `delivery_failed_at` existed has it nil: its `delivery_at`,
   # the time of its failure report, counts as the first report (`first_failed_at/1`), and
   # the write again stores it in `delivery_failed_at`.
@@ -107,7 +108,7 @@ defmodule Apiary.Artifacts.Delivery do
 
   # The reasons of a failure report that the version does not cause, so a send again can
   # succeed, and how long from the first report Qory Apiary sends again, in seconds.
-  @resent [:refused, :unreachable]
+  @resent [:refused, :unreachable, :not_permitted]
   @resend_for 24 * 60 * 60
 
   # The character rule of a line (`description.schema.json`, `$defs.line`): no control
@@ -730,7 +731,8 @@ defmodule Apiary.Artifacts.Delivery do
 
   @doc """
   resend_due?/2 is whether the delivery of `version` is to be sent again at `now`: it
-  failed for a reason that the version does not cause (`refused` or `unreachable`), and
+  failed for a reason that the version does not cause (`refused`, `unreachable` or
+  `not_permitted`), and
   the first report of that failure (`first_failed_at/1`) came less than 24 hours before
   `now`.
   """
@@ -747,8 +749,9 @@ defmodule Apiary.Artifacts.Delivery do
 
   @doc """
   first_failed_at/1 is when the first failure report for the delivery of `version` came:
-  its `delivery_failed_at`, or, for a version that failed as `refused` or `unreachable`
-  before that column existed, its `delivery_at`, the time of that report. nil for none.
+  its `delivery_failed_at`, or, for a version that failed for a reason sent again
+  (`resend_due?/2`) before that column existed, its `delivery_at`, the time of that
+  report. nil for none.
   """
   @spec first_failed_at(map) :: DateTime.t() | nil
   def first_failed_at(%{delivery_failed_at: %DateTime{} = at}), do: at

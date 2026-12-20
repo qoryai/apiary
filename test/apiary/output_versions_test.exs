@@ -690,6 +690,21 @@ defmodule Apiary.OutputVersionsTest do
 
       assert [%{delivery: {:failed, :unreachable, %{resending: true}}}] = Map.values(rows)
 
+      # So does one the destination did not permit, until 24 hours after its first failure.
+      deliver!(change, delivery_failure: :not_permitted)
+
+      assert {[_replies, %{rows: rows}], _cache} =
+               OutputVersions.for_run(ctx.scope, ctx.first_run, outputs, %{})
+
+      assert [%{delivery: {:failed, :not_permitted, %{resending: true}}}] = Map.values(rows)
+
+      deliver!(change, delivery_failed_at: DateTime.add(DateTime.utc_now(), -24, :hour))
+
+      assert {[_replies, %{rows: rows}], _cache} =
+               OutputVersions.for_run(ctx.scope, ctx.first_run, outputs, %{})
+
+      assert [%{delivery: {:failed, :not_permitted, %{resending: false}}}] = Map.values(rows)
+
       stages = Processes.stages(ctx.process_version)
       assert stages != []
       assert stage_names == Map.new(stages, &{&1["id"], &1["name"]})

@@ -1125,7 +1125,65 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert Delivery.standing(stored(version), DateTime.utc_now()) == :not_delivered
     end
 
-    for reason <- [:too_long, :target_gone, :not_permitted] do
+    test "sends a not permitted entry again for 24 hours from the first failure", ctx do
+      {_work_item, version} = approved!(ctx)
+      {:ok, :stored} = failed!(ctx, version, :not_permitted)
+
+      failed_hours_ago!(version, 23)
+      assert Delivery.resend_due?(stored(version), DateTime.utc_now())
+      assert Delivery.standing(stored(version), DateTime.utc_now()) == :trying
+
+      failed_hours_ago!(version, 24)
+      refute Delivery.resend_due?(stored(version), DateTime.utc_now())
+      assert :ok = resend!(ctx)
+      assert [_first] = changes(ctx)
+      assert Delivery.standing(stored(version), DateTime.utc_now()) == :not_delivered
+    end
+
+    test "sends a failed handover again with today's fact, in the first failure's 24 hours",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      work_item = move!(ctx, work_item, @explore)
+      {:ok, :stored} = reply!(ctx, version)
+      work_item = move!(ctx, work_item, @review)
+      assert [_sent, _false, %{data: %{"handed_over" => true} = handover}] = changes(ctx)
+      written = handovers(work_item)
+
+      # The handover fails, and the next change of the stage leaves it: the entry said true.
+      assert {:ok, :stored} = failed!(ctx, version, :not_permitted)
+      assert %{delivery: :failed, delivery_handed_over: true} = stored(version)
+      failed_hours_ago!(version, 2)
+      first = stored(version).delivery_failed_at
+
+      assert :ok = resend!(ctx)
+      assert [_sent, _false, _true, %{seq: seq, data: again}] = changes(ctx)
+      assert again["handed_over"] == true
+      assert Map.drop(again, ["previous"]) == Map.drop(handover, ["previous"])
+
+      assert %{
+               delivery: :sent,
+               delivery_seq: ^seq,
+               delivery_handed_over: true,
+               delivery_failure: nil,
+               delivery_detail: nil,
+               delivery_failed_at: ^first
+             } = stored(version)
+
+      assert handovers(work_item) == written
+
+      # A second failure keeps the first one's time: the 24 hours run from it.
+      assert {:ok, :stored} = failed!(ctx, version, :not_permitted)
+      assert %{delivery: :failed, delivery_failed_at: ^first} = stored(version)
+      assert :ok = resend!(ctx)
+      assert [_sent, _false, _true, _again, _third] = changes(ctx)
+      assert {:ok, :stored} = reply!(ctx, version)
+
+      assert %{delivery: :delivered, delivery_failure: nil, delivery_failed_at: nil} =
+               stored(version)
+    end
+
+    for reason <- [:too_long, :target_gone] do
       test "sends nothing for the reason #{reason}", ctx do
         {_work_item, version} = approved!(ctx)
         {:ok, :stored} = failed!(ctx, version, unquote(reason))

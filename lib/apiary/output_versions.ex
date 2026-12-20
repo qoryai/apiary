@@ -492,17 +492,17 @@ defmodule Apiary.OutputVersions do
 
   # `Apiary.Outputs.delivery/3`. A version that failed as `invalid` on the title and has no
   # member with the primitive `title` has `title_pointer`: the entry's title is the ticket's.
-  # One that failed as `unreachable` has `resending`, whether it is to be sent again
-  # (`Apiary.Artifacts.Delivery.resend_due?/2`).
+  # One that failed as `unreachable` or `not_permitted` has `resending`, whether it is to
+  # be sent again (`Apiary.Artifacts.Delivery.resend_due?/2`).
   defp delivery(version, schema, content) do
     case Outputs.delivery(version, schema, content) do
       {:failed, :invalid, %{member: nil} = failure} ->
         {:failed, :invalid,
          Map.put(failure, :title_pointer, title_pointer?(version.delivery_detail))}
 
-      {:failed, :unreachable, failure} ->
+      {:failed, reason, failure} when reason in [:unreachable, :not_permitted] ->
         resending = Apiary.Artifacts.Delivery.resend_due?(version, DateTime.utc_now())
-        {:failed, :unreachable, Map.put(failure, :resending, resending)}
+        {:failed, reason, Map.put(failure, :resending, resending)}
 
       delivery ->
         delivery

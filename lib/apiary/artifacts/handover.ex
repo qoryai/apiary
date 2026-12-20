@@ -65,15 +65,18 @@ defmodule Apiary.Artifacts.Handover do
   # target gone leaves the report, its detail and `delivery_at` as they are. Every other
   # failure replaces the stored one.
   #
-  # A failure never raises, so a stage move is never rolled back by it. The next change
-  # of the work item's stage or version tries again.
+  # A failure never raises, so a stage move is never rolled back by it. A failure that
+  # Qory Apiary records leaves the fact the entry said, so the next change of the work
+  # item's stage or version tries again. A failure that the adapter reports for the entry
+  # written again is sent again as `resend/3` has it.
   #
   # ## Sending again: `resend/3`
   #
   # A version whose delivery the adapter reported failed for a reason that the version
-  # does not cause is written again in the same way on the adapter's periodic check of
-  # its collection, for 24 hours (`Apiary.Artifacts.Delivery.resend/2`), with no entry in
-  # the trail.
+  # does not cause, a first entry or one written again, is written again in the same way,
+  # with the work item's fact then, on the adapter's periodic check of its collection, for
+  # 24 hours from the first failure (`Apiary.Artifacts.Delivery.resend/2`), with no entry
+  # in the trail.
   #
   # A version sent before `delivery_seq` existed has none, and is never written again.
   #

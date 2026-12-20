@@ -2767,14 +2767,16 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        Where the version has a delivery, the row **Delivered** follows with its state alone:
        the action of the adapter's reply, "Created" or "Updated" (the change request's link
        and reference are in Details), or one sentence: "Sent, waiting for the destination",
-       "Not delivered: the destination refused it" or "Not delivered: it is too long for the
-       destination", each with the destination's reason on a second line where the adapter
-       gave one, "Not delivered yet" while Qory Apiary sends again a delivery the
-       destination did not answer (for 24 hours), then "Not delivered. Check that
-       <integration> can reach the destination, then run <stage> again. The destination did
-       not answer.", "Not delivered: <target> no
-       longer exists at the destination.", "Not delivered: the integration may not write
-       there. Give <integration> write access to <target>, then run <stage> again.", "Not
+       "Not delivered: the destination refused it" (also while Qory Apiary sends it again,
+       for 24 hours) or "Not delivered: it is too long for the destination", each with the
+       destination's reason on a second line where the adapter gave one, "Not delivered
+       yet" while Qory Apiary sends again a delivery the destination did not answer (for 24
+       hours), then "Not delivered. Check that <integration> can reach the destination,
+       then run <stage> again. The destination did not answer.", "Not delivered: <target>
+       no longer exists at the destination.", "Not delivered yet. Give <integration> write
+       access to <target>." while Qory Apiary sends again a delivery the destination did
+       not permit (for 24 hours), then "Not delivered: the integration may not write there.
+       Give <integration> write access to <target>, then run <stage> again.", "Not
        delivered: the destination was removed.", and for a version that Qory Apiary will not
        send "Not delivered: <member> does not meet the delivery rules. If it fails again, ask
        whoever manages the workspace's harness to fix the output type."
