@@ -39,8 +39,8 @@ defmodule Apiary.Stages.StopCause do
 
   # The kinds of the host's steps around the agent sessions, no part of the preparation:
   # the commit, the merge of the base, the push of the run's work, and its copy back from
-  # the wall (`Apiary.Runs.Preparation`).
-  @after_kinds ~w(commit merge push copy)
+  # the wall, and qory's other host work, such as a hook (`Apiary.Runs.Preparation`).
+  @after_kinds ~w(commit merge push copy host)
 
   # The end codes qory closes a run with whose cause the work item and Explore's tab say
   # (`end_code_words/3`).

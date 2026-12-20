@@ -5189,6 +5189,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `run_steps` (20261230110000 and 20261230110100): the check on `kind` also allows `host`.
+  The first migration adds the check without a scan, and the second validates it with a
+  scan that does not block writes. It changes no row. A rollback sets `kind` to NULL on
+  each row of kind `host`.
 - `seen_mockup_screens` (20261229100000): a new table of the mockup screens each person
   opened, per mockup version. Deleting the version, the person or the workspace deletes
   its rows. No row changes elsewhere.

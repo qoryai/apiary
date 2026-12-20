@@ -440,6 +440,74 @@ defmodule Apiary.Runs.PreparationTest do
     end
   end
 
+  describe "a host step" do
+    # qory's host work outside the sessions: it has no label, so its row has its name.
+    test "a failed one before the first session is in Prepare machine, by its name", ctx do
+      %{run: run} = handed_over_fixture(ctx.scope, ctx.key)
+
+      run =
+        project!(run, [
+          {1, "run.started", started_data()},
+          step_started(2, 1, "fetch git.example.com/acme/shop", "fetch"),
+          step_exited(3, 1),
+          step_started(4, 2, "start session 1", "host"),
+          step_exited(5, 2, "failed", 1)
+        ])
+
+      preparation = Preparation.read(ctx.scope, run)
+
+      assert [_fetch, %{number: 2, kind: "host", state: "failed"} = step] = preparation.steps
+      assert preparation.after_session == []
+      assert Preparation.row_name(step) == "Start session 1"
+      assert Preparation.stopped_step(preparation) == "Start session 1"
+
+      admin = "An admin of #{ctx.scope.workspace.name} reads the cause in the step's output."
+
+      assert %{
+               cause: :step_failed,
+               step: 2,
+               fixer: :workspace_admin,
+               what: "Start session 1 failed with exit code 1.",
+               fix: ^admin,
+               detail: nil
+             } = preparation.stopped
+
+      assert preparation.stopped.text == "Start session 1 failed with exit code 1. " <> admin
+
+      html = run_list(preparation, "failed")
+
+      assert children(html, "prepare-machine-prepare") == [
+               "prepare-machine-step-1",
+               "prepare-machine-step-2"
+             ]
+
+      assert row_name(html, "prepare-machine-step-2") == "Start session 1"
+      assert row_state(html, "prepare-machine-prepare") == ["failed"]
+    end
+
+    test "one after a session stays in `steps`, and a failed one stops as any other", ctx do
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!([
+          {1, "run.started", started_data()},
+          step_started(2, 1, "join session 1", "join"),
+          step_exited(3, 1),
+          {4, "session.started", session_started_data()},
+          {5, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
+          step_started(6, 2, "run the hook after session 1", "host"),
+          step_exited(7, 2, "failed", 1)
+        ])
+
+      preparation = Preparation.read(ctx.scope, run)
+
+      assert [_join, %{number: 2, kind: "host", state: "failed"} = step] = preparation.steps
+      assert preparation.after_session == []
+      assert Preparation.row_name(step) == "Run the hook after session 1"
+      assert %{cause: :step_failed, step: 2, fixer: :workspace_admin} = preparation.stopped
+    end
+  end
+
   describe "agent sessions and helper steps" do
     defp exited(sequence, session, state \\ "succeeded"),
       do:

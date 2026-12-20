@@ -2622,7 +2622,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      `after` Run the checks, the session's After under its Save the outputs, and `app`
      Start the app, the start of the app container between sessions, of which a failed
      one is no failed preparation;
-     a step of any other kind has qory's name, its first letter in upper case, or "Step"
+     a step of kind `host`, such as qory's stop before a session, or of any other kind has
+     qory's name, its first letter in upper case, or "Step"
      and its number when only its exit is recorded. A `commit`, a `merge` and a `push`
      are never in Prepare machine (Start session, below).
 
