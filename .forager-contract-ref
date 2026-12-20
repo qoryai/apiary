@@ -163,12 +163,14 @@
 # and `qecm_` among the prefixes whose names and values the event schemas replace with a
 # phrase; and `credential_conflict`, `wall_required` and `internal` among the codes of
 # `dev.qory.run.refused`, which a gateway writes for a run the server registered,
-# `credential_conflict` naming the credentials that claim one host together.
+# `credential_conflict` naming the credentials that claim one host together; and `fault`
+# on `dev.qory.run.exited`, the harness module that wrote the fault on which qory closed
+# the run, with `from`, `qory` or `workspace`, where the module comes from.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-4dfeefdd8811dccc10700d37fab1f2d075b6b665
+5d37a2733af7ef79c904b44453ce20b29d411837
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json

@@ -311,7 +311,10 @@ defmodule Apiary.Dispatches.WireTest do
   # At 62c93b0c (#153), for the run contract only:
   # - outcome.schema.json: fault, the module that wrote the run's fault and its side,
   #   qory or workspace.
-  @integrations_ref "62c93b0cf4db2c5531bde88ea5fdece8aba2bb6c"
+  # At 2fb22909 (#154), for the run contract only:
+  # - outcome.schema.json: the description of fault's from, qory's rule for where a
+  #   fault's module comes from; the shape is unchanged.
+  @integrations_ref "2fb229098d5bf5bf86aba7d1c2bd5410a087f1f9"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},

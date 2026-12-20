@@ -77,7 +77,7 @@
           "maxLength": 64
         },
         "from": {
-          "description": "Where the module comes from. qory: the Qory harness, from its git source or from the base stack that the target's qory.yaml extends. The core module is from qory, and so is a module that qory cannot place. workspace: a module that the checkout or the workspace adds, such as the path module ./harness, or a module from a git source that the workspace sets.",
+          "description": "Where the module comes from. qory: the module comes from github.com/qoryai/harness, or for core and the modules of a base stack, the base stack does; also a module name that qory's compose does not list. workspace: any other module.",
           "type": "string",
           "enum": ["qory", "workspace"]
         }

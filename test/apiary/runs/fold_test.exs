@@ -2342,6 +2342,35 @@ defmodule Apiary.Runs.FoldTest do
       end
     end
 
+    # The contract's exit with a fault, whose must_understand lists /fault, and the exits
+    # it names invalid for their fault: the side is kept from the first alone.
+    @tag :contract
+    test "the contract's exits with a fault fold into the fault's side, or nothing" do
+      for {file, from} <- [
+            {"link/link-batch-exited-fault.json", "qory"},
+            {"invalid/event-exited-fault-from-other.json", nil},
+            {"invalid/event-exited-fault-module-65.json", nil},
+            {"invalid/event-exited-fault-module-empty.json", nil},
+            {"invalid/event-exited-fault-no-from.json", nil},
+            {"invalid/event-exited-fault-no-module.json", nil}
+          ] do
+        data =
+          case Apiary.ContractFixtures.contract_json!(file) do
+            %{"type" => "dev.qory.run.exited", "data" => data} ->
+              data
+
+            events ->
+              Enum.find_value(events, &(&1["type"] == "dev.qory.run.exited" && &1["data"]))
+          end
+
+        %{run: run} = Fold.fold(%{@run | state: "running"}, [event(18, "run.exited", data)])
+
+        assert {run.state, run.exit_reason, run.exit_fault_from} ==
+                 {"failed", "harness_invalid", from},
+               file
+      end
+    end
+
     test "an exit whose must_understand lists another member ends the run failed, batch_refused" do
       for list <- [
             ["/zz"],
