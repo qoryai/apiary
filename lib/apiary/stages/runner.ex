@@ -129,6 +129,13 @@ defmodule Apiary.Stages.Runner do
   #     runs the same workflow again, also at round 1 with full rounds; after a paused
   #     `check_failed` it runs the last loop, or the sequence, as for any escalation at the
   #     end.
+  #   * A new run of a stage with `shared_run: true` never starts at an entry that only
+  #     runs after another in one run: one with access `read` in a stage with a higher
+  #     level, such as a review of what the run wrote (`Apiary.Processes.joins_run?/3`).
+  #     Resume, answers, Request changes, an accept and Another round then start at the
+  #     nearest earlier entry that can start a run (`start_run/3`). So an accept of the
+  #     entry before such an entry runs the accepted entry again. The end of a run or of a
+  #     session (`{:run, result}`) starts the next entry, whatever its access.
   #   * Feedback starts the stage again at its first entry, round 1, with no check of its
   #     inputs or workflows first, as Request changes does, in a stage with a workflow
   #     entry whose condition is `{feedback: new}` (`feedback_stage?/1`), while
@@ -177,6 +184,7 @@ defmodule Apiary.Stages.Runner do
   @moduledoc false
 
   alias Apiary.Artifacts.Type
+  alias Apiary.Processes
   alias Apiary.Stages.Points
 
   @default_rounds 2
@@ -250,7 +258,9 @@ defmodule Apiary.Stages.Runner do
   the open blocking findings the stage owns (`open_blocking`), each of them as
   `%{severity:, text:}` (`open_findings`) and the same with the text followed by the
   finding's fix where it has one, for a round limit (`limit_findings`), whether
-  the stage's newest run ran its workflows as sessions of one run (`shared_run`), whether
+  the stage's newest run ran its workflows as sessions of one run (`shared_run`), for a
+  stage with `shared_run: true` the access levels its harness declares, by workflow name
+  (`levels`, `Apiary.Processes.declared_access/1`), whether
   Another round resolves an escalation that a fault in Qory raised
   (`paused`, `Apiary.Stages.StopCause.paused_stage?/2`), and the input types
   of the stage's conditions that count, each whose version the stage reads has a file of
@@ -301,6 +311,7 @@ defmodule Apiary.Stages.Runner do
           optional(:open_findings) => [Points.finding()],
           optional(:limit_findings) => [Points.finding()],
           optional(:shared_run) => boolean,
+          optional(:levels) => %{String.t() => :read | :write_no_push | :write},
           optional(:paused) => boolean
         }
 
@@ -412,10 +423,10 @@ defmodule Apiary.Stages.Runner do
         restart(stage, facts)
 
       in_loop?(position) ->
-        start(stage, %{position | round: answered_round(position, facts)}, facts)
+        start_run(stage, %{position | round: answered_round(position, facts)}, facts)
 
       true ->
-        start(stage, position, facts)
+        start_run(stage, position, facts)
     end
   end
 
@@ -423,7 +434,7 @@ defmodule Apiary.Stages.Runner do
     cond do
       stage_id = gate_return(stage, facts) -> leave(position, stage_id)
       feedback_entry?(stage, :request_changes, facts) -> restart(stage, facts)
-      index = List.first(loops(stage, facts)) -> start(stage, first_round(index), facts)
+      index = List.first(loops(stage, facts)) -> start_run(stage, first_round(index), facts)
       true -> restart(stage, facts)
     end
   end
@@ -431,7 +442,7 @@ defmodule Apiary.Stages.Runner do
   def step(stage, position, {:accept, _cause}, facts) do
     case accepted(stage, position, facts) do
       {:gate, at} -> gate(stage, at, facts)
-      {:start, next} -> start(stage, next, facts)
+      {:start, next} -> start_run(stage, next, facts)
     end
   end
 
@@ -443,23 +454,23 @@ defmodule Apiary.Stages.Runner do
       at_end?(stage, position) ->
         case List.last(loops(stage, facts)) do
           nil ->
-            start(stage, at(stage, 0, position.round, facts), facts)
+            start_run(stage, at(stage, 0, position.round, facts), facts)
 
           index ->
-            start(stage, restarted(position, index, 1), facts)
+            start_run(stage, restarted(position, index, 1), facts)
         end
 
       in_loop?(position) and cause == :run_stopped and Map.get(facts, :paused, false) ->
-        start(stage, paused_round(position, facts), facts)
+        start_run(stage, paused_round(position, facts), facts)
 
       in_loop?(position) and cause == :run_stopped and not Map.get(facts, :shared_run, false) ->
-        start(stage, %{position | round: 1}, facts)
+        start_run(stage, %{position | round: 1}, facts)
 
       in_loop?(position) ->
-        start(stage, %{position | loop_entry: 0, round: 1}, facts)
+        start_run(stage, %{position | loop_entry: 0, round: 1}, facts)
 
       true ->
-        start(stage, position, facts)
+        start_run(stage, position, facts)
     end
   end
 
@@ -542,7 +553,7 @@ defmodule Apiary.Stages.Runner do
 
   # The sequence again from its start, round 1, with no check of the inputs and workflows
   # first: Request changes and feedback.
-  defp restart(stage, facts), do: start(stage, at(stage, 0, 1, facts), facts)
+  defp restart(stage, facts), do: start_run(stage, at(stage, 0, 1, facts), facts)
 
   defp first_round(index), do: %{entry: index, loop_entry: 0, round: 1, loop_rounds: %{}}
 
@@ -583,8 +594,43 @@ defmodule Apiary.Stages.Runner do
         %{state: :waiting_workflow, position: position, actions: []}
 
       true ->
-        start(stage, position, facts)
+        start_run(stage, position, facts)
     end
+  end
+
+  # Starts at `position` in a new run (`start/3`). In a stage with `shared_run: true`,
+  # where the entry that would start only runs after another in one run
+  # (`Apiary.Processes.joins_run?/3`), the run starts at the nearest earlier entry that can
+  # start one: in the loop at `position`, in the same round, then before it, an earlier
+  # loop at its round 1. With no such entry, it starts at `position`.
+  defp start_run(stage, position, facts) do
+    outcome = start(stage, position, facts)
+
+    if joins_run?(stage, outcome, facts) do
+      stage
+      |> earlier_positions(outcome.position, facts)
+      |> Stream.map(&start(stage, &1, facts))
+      |> Enum.find(outcome, &(not joins_run?(stage, &1, facts)))
+    else
+      outcome
+    end
+  end
+
+  defp joins_run?(stage, %{state: :running, position: position}, facts),
+    do: Processes.joins_run?(stage, entry_at(stage, position), Map.get(facts, :levels, %{}))
+
+  defp joins_run?(_stage, _outcome, _facts), do: false
+
+  # The positions before `position`, the nearest first.
+  defp earlier_positions(stage, position, facts) do
+    in_body =
+      if in_loop?(position),
+        do: for(j <- (position.loop_entry - 1)..0//-1, do: %{position | loop_entry: j}),
+        else: []
+
+    in_body ++
+      for i <- (position.entry - 1)..0//-1,
+          do: at(stage, i, position.round, facts, loop_rounds(position))
   end
 
   # Runs what is at `position`: a workflow, the workflow of a loop's body, or, past the

@@ -1519,6 +1519,117 @@ defmodule Apiary.Stages.RunnerTest do
              ) == {"implement", 0, nil, 1}
     end
 
+    # `read-notes` and `check-draft` have access `read` beside `write-draft`: they only run
+    # `check-draft` has access `read` beside `write-draft`: it only runs after it in one run.
+    defp draft(extra \\ %{}) do
+      [
+        wf("collect-sources"),
+        wf("write-draft", extra),
+        wf("check-draft", Map.merge(%{"access" => "read"}, extra))
+      ]
+      |> stage()
+      |> Map.put("shared_run", true)
+    end
+
+    @levels %{
+      "collect-sources" => :write_no_push,
+      "write-draft" => :write_no_push,
+      "check-draft" => :read
+    }
+
+    test "a new run of a shared stage starts at the nearest earlier entry that can start one" do
+      shared = draft()
+
+      for event <- [
+            {:another_round, :run_stopped},
+            {:another_round, :escalate},
+            :answered,
+            :resume
+          ] do
+        assert queued(Runner.step(shared, pos(2, nil, 1), event, %{levels: @levels})) ==
+                 {"write-draft", 1, nil, 1}
+
+        # An entry that can start a run starts again itself.
+        assert queued(Runner.step(shared, pos(1, nil, 1), event, %{levels: @levels})) ==
+                 {"write-draft", 1, nil, 1}
+
+        # A stage that is not shared starts the entry it is at.
+        apart = Map.delete(shared, "shared_run")
+
+        assert queued(Runner.step(apart, pos(2, nil, 1), event, %{levels: @levels})) ==
+                 {"check-draft", 2, nil, 1}
+      end
+    end
+
+    test "the level the harness declares counts where the entry sets none" do
+      shared = stage([wf("write-draft"), wf("check-draft")]) |> Map.put("shared_run", true)
+      step = &Runner.step(shared, pos(1, nil, 1), {:another_round, :run_stopped}, %{levels: &1})
+
+      assert queued(step.(@levels)) == {"write-draft", 0, nil, 1}
+
+      # Every entry reads: each can start a run.
+      assert queued(step.(%{"write-draft" => :read, "check-draft" => :read})) ==
+               {"check-draft", 1, nil, 1}
+    end
+
+    test "an accept in a shared stage starts the next entry, or the accepted one where the next cannot start a run" do
+      accept = &Runner.step(draft(), pos(&1, nil, 1), {:accept, :escalate}, %{levels: @levels})
+
+      assert queued(accept.(0)) == {"write-draft", 1, nil, 1}
+      assert queued(accept.(1)) == {"write-draft", 1, nil, 1}
+      assert %{state: :at_gate} = accept.(2)
+    end
+
+    test "an entry that a condition holds back is no start of a new run" do
+      shared =
+        [
+          wf("collect-sources"),
+          wf("write-draft", %{"unless" => %{"track" => "short"}}),
+          wf("check-draft")
+        ]
+        |> stage()
+        |> Map.put("shared_run", true)
+
+      facts = %{levels: @levels, track: "short"}
+
+      assert queued(Runner.step(shared, pos(2, nil, 1), {:another_round, :run_stopped}, facts)) ==
+               {"collect-sources", 0, nil, 1}
+    end
+
+    test "another round after a failed check of a shared stage with no loop starts its sequence" do
+      facts = %{levels: @levels, failed_checks: ["draft"]}
+
+      assert queued(Runner.step(draft(), pos(3, nil, 1), {:another_round, :check_failed}, facts)) ==
+               {"collect-sources", 0, nil, 1}
+    end
+
+    test "answers in a shared loop start the next round at the entry before the one that asked" do
+      shared =
+        stage([wf("collect-sources"), loop([wf("write-draft"), wf("check-draft")])])
+        |> Map.put("shared_run", true)
+
+      assert queued(Runner.step(shared, pos(1, 1, 1), :answered, %{levels: @levels})) ==
+               {"write-draft", 1, 0, 2}
+    end
+
+    test "a review after a shared loop starts that loop again, at round 1" do
+      shared =
+        stage([loop([wf("write-draft"), wf("check-draft")]), wf("check-draft")])
+        |> Map.put("shared_run", true)
+
+      facts = %{levels: @levels}
+
+      assert queued(Runner.step(shared, pos(1, nil, 2), {:another_round, :run_stopped}, facts)) ==
+               {"write-draft", 0, 0, 1}
+    end
+
+    test "the end of a session starts the next entry, whatever its access" do
+      result = {:run, {:verdict, :passed, nil}}
+
+      assert queued(Runner.step(draft(), pos(1, nil, 1), result, %{levels: @levels})) ==
+               {"check-draft", 2, nil, 1}
+    end
+
     # A paused stage (`facts.paused`): the run stopped on a fault in Qory, so another round
     # runs the same round again and uses up none of the loop's rounds.
     test "another round of a paused stage in a shared run's loop starts its first workflow, at round 1" do

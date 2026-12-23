@@ -10037,7 +10037,9 @@ defmodule Apiary.Stages do
       open_blocking: for(%{number: number} <- blocking, do: number),
       open_findings: with_severity(blocking, Findings.texts(blocking)),
       limit_findings: with_severity(blocking, Findings.texts(blocking, true)),
-      shared_run: newest_run_shared?(work_item, stage)
+      shared_run: newest_run_shared?(work_item, stage),
+      levels:
+        if(Processes.shared_run?(stage), do: Processes.declared_access(workspace), else: %{})
     })
   end
 

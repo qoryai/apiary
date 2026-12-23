@@ -1804,7 +1804,9 @@ does not run, and the run's end changes nothing. Where the stage already waits f
 person, the question joins what it asks. At a stage without `shared_run: true`, the stage
 acts on its session's result first: where that queues a newer run, the answer is the end,
 and the newer run asks at its request with `session` 0. Run another round starts the
-entry the stage is at. At the stage's gate it starts a run of the process alone, and
+entry the stage is at; where that entry has access `read` in a stage with
+`shared_run: true` and a higher level, such as a review, it starts the nearest earlier
+entry that can start a run. At the stage's gate it starts a run of the process alone, and
 the work item stays at the gate whatever the run does, unless a session of it asks again
 or returns the work item.
 

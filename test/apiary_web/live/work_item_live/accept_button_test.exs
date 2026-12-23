@@ -648,6 +648,34 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
                {"plan-implementation again", "plan-implementation"}
     end
 
+    test "a stop in a shared run's review: the button names the workflow before it, which starts",
+         %{conn: conn, scope: scope} do
+      save_build!(scope, fn build ->
+        Map.merge(build, %{
+          "shared_run" => true,
+          "sequence" => [
+            %{"workflow" => "plan-implementation"},
+            %{"workflow" => "implement-the-change"},
+            %{"workflow" => "review-the-change", "access" => "read"}
+          ]
+        })
+      end)
+
+      work_item =
+        Enum.reduce(~w(passed passed escalate), at_build!(scope), fn verdict, work_item ->
+          points = if verdict == "escalate", do: [again("The change could not be read.")]
+          work_item |> end_run!(verdict(verdict, points)) |> reload()
+        end)
+
+      assert %WorkItem{stage_state: :escalated, stage_entry: 2} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert line(view, @another) == "implement-the-change again"
+
+      assert started(view, work_item, "another_round", "") ==
+               {"implement-the-change again", "implement-the-change"}
+    end
+
     test "a note that starts the stage again: the button names the stage's first entry",
          %{conn: conn, scope: scope} do
       # An entry with the condition `{feedback: new}` makes Build start again from its
