@@ -3098,6 +3098,46 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
              }
     end
 
+    test "a criterion's check is Tests, Person or Demo and a title", ctx do
+      document = Apiary.StagesFixtures.criteria_document()
+      [first, second, third] = document["criteria"]
+
+      push = fn criteria ->
+        json = Jason.encode!(%{document | "criteria" => criteria})
+
+        write(
+          ctx,
+          "/artifacts",
+          push_body("acceptance-criteria", [
+            {"acceptance-criteria.json", "application/json", json}
+          ])
+        )
+      end
+
+      for check <- ["Pay with a gift card", "Demo:", "Demo: ", "tests", "Demo: Pay\nagain"] do
+        conn = push.([%{first | "check" => check}, second, third])
+
+        assert %{"error" => "invalid_artifact", "names" => ["files[0]"], "message" => message} =
+                 json_response(conn, 422),
+               inspect(check)
+
+        assert message =~
+                 "Fix acceptance-criteria.json to match the format of acceptance-criteria: " <>
+                   "at #/criteria/0/check"
+      end
+
+      assert RunApiStubs.pushed() == []
+
+      criteria = [
+        %{first | "check" => "Tests"},
+        %{second | "check" => "Person"},
+        %{third | "check" => "Demo: Pay with a gift card"}
+      ]
+
+      assert %{"artifact" => %{"type" => "acceptance-criteria"}} =
+               json_response(push.(criteria), 201)
+    end
+
     test "acceptance criteria under a name other than main: the whole line a run gets", ctx do
       json = Jason.encode!(Apiary.StagesFixtures.criteria_document())
       files = [{"acceptance-criteria.json", "application/json", json}]

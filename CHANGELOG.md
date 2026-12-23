@@ -3647,6 +3647,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   "files": ["package.json"]}`. The copy of qory's verification format moves to the
   contract's current one, which has no `not_verified`, so a push of a verification with
   `not_verified` is `422` `invalid_artifact` at `#`.
+- A criterion's `check` is `Tests`, `Person` or `Demo: <title>`, such as `Demo: Pay with
+  a gift card`. The copy of qory's acceptance criteria format moves to the contract's
+  current one, so a push of a criterion whose `check` is any other text is `422`
+  `invalid_artifact` at its place, such as `#/criteria/0/check`. A version pushed before
+  keeps its `check` and shows it as written.
 - A verification has the member `failed_scenarios`, required: each demo scenario
   that failed, `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and `[]`
   when none failed. The copy of qory's verification format moves to the contract's
