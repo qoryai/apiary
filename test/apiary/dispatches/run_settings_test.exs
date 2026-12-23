@@ -170,7 +170,8 @@ defmodule Apiary.Dispatches.RunSettingsTest do
     do: %{provider: provider.public_id, runtime: runtime, tiers: tiers}
 
   defp models(efforts) do
-    for id <- ~w(claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5 claude-fable-5-2),
+    for id <- ~w(claude-opus-5-5 claude-opus-5-6 claude-sonnet-5-5 claude-sonnet-5-6
+                 claude-haiku-5-5 claude-fable-5-2),
         do: %{"id" => id, "effort" => efforts}
   end
 
@@ -824,8 +825,8 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       choose!(ctx.scope, :workspace, %{
         provider: ctx.provider.public_id,
         tiers: %{
-          "thinking" => %{"model" => "claude-opus-5-5", "effort" => "high"},
-          middle => "claude-sonnet-5-5",
+          "thinking" => %{"model" => "claude-opus-5-6", "effort" => "high"},
+          middle => "claude-sonnet-5-6",
           "light" => "claude-haiku-5-5"
         }
       })
@@ -841,12 +842,12 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       assert run.provider_connection_id == ctx.provider.id
       assert value_ids(run) == ["main", "spare"]
 
-      assert %{"model" => "claude-opus-5-5", "effort" => "high", "tiers" => tiers} =
+      assert %{"model" => "claude-opus-5-6", "effort" => "high", "tiers" => tiers} =
                settings(handed)
 
       assert tiers == %{
-               "thinking" => %{"model" => "claude-opus-5-5", "effort" => "high"},
-               middle => "claude-sonnet-5-5",
+               "thinking" => %{"model" => "claude-opus-5-6", "effort" => "high"},
+               middle => "claude-sonnet-5-6",
                "light" => "claude-haiku-5-5"
              }
     end

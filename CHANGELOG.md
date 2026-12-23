@@ -13,7 +13,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Added
 
 - The **Model** lists of Anthropic, Claude subscription and OpenRouter have Claude Opus
-  5.6 and Claude Sonnet 5.6.
+  5.6 and Claude Sonnet 5.6. Anthropic and Claude subscription have their **Effort** too.
 - A mockup of pages has **Show clickable areas**, on when the page opens: every link of
   the screen glows, pulsing, and steady with reduced motion.
 - A mockup's screens show which ones you opened, with "5 screens · 2 of 5 seen", and
