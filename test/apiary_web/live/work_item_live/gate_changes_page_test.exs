@@ -35,14 +35,13 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
   @ac1 %{
     "id" => "ac-1",
     "text" => "A member cancels a booking of theirs on My bookings with Cancel booking.",
-    "check" =>
-      "Sign in as a member with a booking, pick Cancel booking on My bookings: the booking leaves the list."
+    "check" => "Demo: Cancel a booking on My bookings"
   }
 
   @ac3 %{
     "id" => "ac-3",
     "text" => "The member gets an email that confirms the cancellation.",
-    "check" => "Cancel a booking: the member's inbox has the email within a minute."
+    "check" => "Tests"
   }
 
   @criteria_one %{
@@ -52,8 +51,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
       %{
         "id" => "ac-2",
         "text" => "A member can cancel up to 24 hours before the booking starts.",
-        "check" =>
-          "Cancel a booking that starts in 25 hours and one that starts in 23 hours: the first is cancelled, the second shows why not."
+        "check" => "Demo: Cancel 23 and 25 hours before the start"
       },
       @ac3
     ]
@@ -66,14 +64,13 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
       %{
         "id" => "ac-2",
         "text" => "A member can cancel up to 12 hours before the booking starts.",
-        "check" =>
-          "Book a court for 11 hours from now, then pick Cancel booking: the page shows \"You can cancel up to 12 hours before the start.\" and keeps the booking."
+        "check" => "Demo: Cancel 11 hours before the start"
       },
       Map.put(@ac3, "removed", %{"reason" => "The club sends no emails yet."}),
       %{
         "id" => "ac-4",
         "text" => "The court shows as free on the booking page right after the cancellation.",
-        "check" => "Cancel a booking, then open the booking page: the court is free at that time."
+        "check" => "Demo: Open the booking page after a cancellation"
       }
     ]
   }
@@ -442,8 +439,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
          "AC-2 · #{mark}",
          "Earlier: A member can cancel up to 24 hours before the booking starts.",
          "New: A member can cancel up to 12 hours before the booking starts.",
-         "Earlier check: Cancel a booking that starts in 25 hours and one that starts in 23 hours: the first is cancelled, the second shows why not.",
-         "New check: Book a court for 11 hours from now, then pick Cancel booking: the page shows \"You can cancel up to 12 hours before the start.\" and keeps the booking."
+         "Earlier check: Demo: Cancel 23 and 25 hours before the start",
+         "New check: Demo: Cancel 11 hours before the start"
        ]},
       {"#{@list}-ac-3",
        [
@@ -456,7 +453,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
          "AC-4 · #{mark}",
          "Earlier: none. This criterion is new.",
          "New: The court shows as free on the booking page right after the cancellation.",
-         "New check: Cancel a booking, then open the booking page: the court is free at that time."
+         "New check: Demo: Open the booking page after a cancellation"
        ]}
     ]
   end

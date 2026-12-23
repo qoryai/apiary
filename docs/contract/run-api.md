@@ -805,7 +805,9 @@ Checks, in order, after the checks of every request:
    `verification.schema.json`, copied to `priv/schemas/artifacts/`); Qory Apiary reads
    no Markdown of either type. A criterion whose id an earlier criterion has is refused
    at its id, the fix first: "at #/criteria/2/id, give criterion 3 an id that no earlier
-   criterion has: ac-1 is taken". A verification has 6 members: `target_version`,
+   criterion has: ac-1 is taken". A criterion's `check` is `Tests`, `Person` or
+   `Demo: <title>`, such as `Demo: Pay with a gift card`; any other text is refused at its
+   place, such as `#/criteria/0/check`. A verification has 6 members: `target_version`,
    `criteria_version`, `matrix`, `failed_scenarios`, `model_families` and
    `sensitive_areas`. All but `criteria_version` and `sensitive_areas` are required. A row
    of `matrix` has `criterion`, `state` (`met`, `not_met` or `person`, a criterion only a

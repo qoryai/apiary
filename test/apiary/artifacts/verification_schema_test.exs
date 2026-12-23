@@ -1,7 +1,7 @@
 defmodule Apiary.Artifacts.VerificationSchemaTest do
   # The schema of the type verification, `priv/schemas/artifacts/verification.schema.json`,
   # is a byte copy of qory's verification format,
-  # `contracts/harness/v1/verification.schema.json`, at qory commit 92a035bf. The test pins
+  # `contracts/harness/v1/verification.schema.json`, at qory commit a0c4022d. The test pins
   # the file's SHA-256: update the hash and the commit with the file.
   use ExUnit.Case, async: true
 

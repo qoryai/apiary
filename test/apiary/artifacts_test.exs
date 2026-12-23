@@ -1240,7 +1240,8 @@ defmodule Apiary.ArtifactsTest do
                  "acceptance-criteria",
                  Apiary.StagesFixtures.json_file("acceptance-criteria", %{
                    criteria
-                   | "criteria" => [first | rest] |> List.replace_at(2, %{first | "check" => "x"})
+                   | "criteria" =>
+                       [first | rest] |> List.replace_at(2, %{first | "check" => "Person"})
                  })
                )
 

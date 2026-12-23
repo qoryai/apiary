@@ -8,15 +8,15 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.{GateChanges, VerifyTab}
 
-  @ac1 %{"id" => "ac-1", "text" => "A member cancels a booking.", "check" => "Cancel one."}
+  @ac1 %{"id" => "ac-1", "text" => "A member cancels a booking.", "check" => "Demo: Cancel one"}
 
   defp criteria(list), do: VerifyTab.criteria(%{"summary" => "Bookings.", "criteria" => list})
 
   defp compare(earlier, new), do: GateChanges.compare(criteria(earlier), criteria(new))
 
   test "a changed text with a changed check: both texts, then both checks" do
-    earlier = %{"id" => "ac-2", "text" => "Up to 24 hours.", "check" => "Try 25 and 23."}
-    new = %{"id" => "ac-2", "text" => "Up to 12 hours.", "check" => "Try 11."}
+    earlier = %{"id" => "ac-2", "text" => "Up to 24 hours.", "check" => "Demo: Try 25 and 23"}
+    new = %{"id" => "ac-2", "text" => "Up to 12 hours.", "check" => "Demo: Try 11"}
 
     assert compare([@ac1, earlier], [@ac1, new]) ==
              {:ok,
@@ -27,8 +27,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
                     kind: :text,
                     earlier: "Up to 24 hours.",
                     new: "Up to 12 hours.",
-                    earlier_check: "Try 25 and 23.",
-                    new_check: "Try 11.",
+                    earlier_check: "Demo: Try 25 and 23",
+                    new_check: "Demo: Try 11",
                     reason: nil
                   }
                 ],
@@ -37,8 +37,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   end
 
   test "a changed text with the same check: no check line" do
-    earlier = %{"id" => "ac-2", "text" => "Up to 24 hours.", "check" => "Try it."}
-    new = %{"id" => "ac-2", "text" => "Up to 12 hours.", "check" => "Try it."}
+    earlier = %{"id" => "ac-2", "text" => "Up to 24 hours.", "check" => "Demo: Try it"}
+    new = %{"id" => "ac-2", "text" => "Up to 12 hours.", "check" => "Demo: Try it"}
 
     assert {:ok, %{changes: [change], unchanged: ["ac-1"]}} =
              compare([@ac1, earlier], [@ac1, new])
@@ -47,8 +47,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   end
 
   test "a changed check alone: the text once, then both checks" do
-    earlier = %{"id" => "ac-5", "text" => "Up to 12 hours.", "check" => "Try 13."}
-    new = %{"id" => "ac-5", "text" => "Up to 12 hours.", "check" => "Try 11."}
+    earlier = %{"id" => "ac-5", "text" => "Up to 12 hours.", "check" => "Demo: Try 13"}
+    new = %{"id" => "ac-5", "text" => "Up to 12 hours.", "check" => "Demo: Try 11"}
 
     assert compare([earlier], [new]) ==
              {:ok,
@@ -59,8 +59,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
                     kind: :check,
                     earlier: nil,
                     new: "Up to 12 hours.",
-                    earlier_check: "Try 13.",
-                    new_check: "Try 11.",
+                    earlier_check: "Demo: Try 13",
+                    new_check: "Demo: Try 11",
                     reason: nil
                   }
                 ],
@@ -69,7 +69,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   end
 
   test "an added criterion: its text and its check" do
-    added = %{"id" => "ac-4", "text" => "The court is free.", "check" => "Open the page."}
+    added = %{"id" => "ac-4", "text" => "The court is free.", "check" => "Demo: Open the page"}
 
     assert compare([@ac1], [@ac1, added]) ==
              {:ok,
@@ -81,7 +81,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
                     earlier: nil,
                     new: "The court is free.",
                     earlier_check: nil,
-                    new_check: "Open the page.",
+                    new_check: "Demo: Open the page",
                     reason: nil
                   }
                 ],
@@ -90,7 +90,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   end
 
   test "a removed criterion: its earlier text and the reason, no check" do
-    live = %{"id" => "ac-3", "text" => "An email confirms it.", "check" => "Read the inbox."}
+    live = %{"id" => "ac-3", "text" => "An email confirms it.", "check" => "Demo: Read the inbox"}
     removed = Map.put(live, "removed", %{"reason" => "The club sends no emails yet."})
 
     assert compare([@ac1, live], [@ac1, removed]) ==
@@ -112,9 +112,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   end
 
   test "the changes and the unchanged ids follow the new version's order" do
-    two = %{"id" => "ac-2", "text" => "Two.", "check" => "Check two."}
-    three = %{"id" => "ac-3", "text" => "Three.", "check" => "Check three."}
-    four = %{"id" => "ac-4", "text" => "Four.", "check" => "Check four."}
+    two = %{"id" => "ac-2", "text" => "Two.", "check" => "Demo: Check two"}
+    three = %{"id" => "ac-3", "text" => "Three.", "check" => "Demo: Check three"}
+    four = %{"id" => "ac-4", "text" => "Four.", "check" => "Demo: Check four"}
 
     assert {:ok, %{changes: changes, unchanged: ["ac-3", "ac-1"]}} =
              compare([@ac1, two, three], [three, %{two | "text" => "Two again."}, four, @ac1])
@@ -126,7 +126,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
     removed = %{
       "id" => "ac-3",
       "text" => "Gone.",
-      "check" => "No.",
+      "check" => "Demo: No",
       "removed" => %{"reason" => "R."}
     }
 
@@ -134,7 +134,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   end
 
   test "the cases with no text show the mark only" do
-    live = %{"id" => "ac-3", "text" => "Three.", "check" => "Check three."}
+    live = %{"id" => "ac-3", "text" => "Three.", "check" => "Demo: Check three"}
     removed = Map.put(live, "removed", %{"reason" => "R."})
 
     # A criterion that the new version leaves out.
@@ -185,8 +185,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   end
 
   test "the block of a check that alone changed: the text once, then the two checks" do
-    earlier = %{"id" => "ac-5", "text" => "Up to 12 hours.", "check" => "Try 13."}
-    new = %{"id" => "ac-5", "text" => "Up to 12 hours.", "check" => "Try 11."}
+    earlier = %{"id" => "ac-5", "text" => "Up to 12 hours.", "check" => "Demo: Try 13"}
+    new = %{"id" => "ac-5", "text" => "Up to 12 hours.", "check" => "Demo: Try 11"}
     {:ok, compared} = compare([@ac1, earlier], [@ac1, new])
 
     html =
@@ -209,8 +209,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
     assert lines == [
              "AC-5 · Changed on your request",
              "Text: Up to 12 hours.",
-             "Earlier check: Try 13.",
-             "New check: Try 11."
+             "Earlier check: Demo: Try 13",
+             "New check: Demo: Try 11"
            ]
 
     assert doc |> LazyHTML.query("#gate-criteria-action") |> LazyHTML.text() ==
@@ -298,7 +298,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   end
 
   test "two unchanged criteria: one line for both" do
-    two = %{"id" => "ac-2", "text" => "Two.", "check" => "Check two."}
+    two = %{"id" => "ac-2", "text" => "Two.", "check" => "Demo: Check two"}
     five = %{@ac1 | "id" => "ac-5"}
 
     {:ok, compared} =

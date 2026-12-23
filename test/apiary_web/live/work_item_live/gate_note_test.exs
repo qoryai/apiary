@@ -35,13 +35,13 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
   @ac1 %{
     "id" => "ac-1",
     "text" => "A member cancels a booking of theirs on My bookings.",
-    "check" => "Pick Cancel booking on My bookings: the booking leaves the list."
+    "check" => "Demo: Cancel a booking on My bookings"
   }
 
   @ac3 %{
     "id" => "ac-3",
     "text" => "The member gets an email that confirms the cancellation.",
-    "check" => "Cancel a booking: the inbox has the email within a minute."
+    "check" => "Tests"
   }
 
   @criteria_one %{
@@ -51,7 +51,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       %{
         "id" => "ac-2",
         "text" => "The booking is cancelled at once.",
-        "check" => "Cancel a booking: it leaves the list at once."
+        "check" => "Demo: Cancel a booking"
       },
       @ac3
     ]
@@ -64,7 +64,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       %{
         "id" => "ac-2",
         "text" => "The booking is cancelled within 2 seconds.",
-        "check" => "Cancel a booking: it leaves the list at once."
+        "check" => "Demo: Cancel a booking"
       },
       @ac3
     ]
