@@ -4745,6 +4745,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workflow the accept starts, also when the work item's last run used a trial version. An
   accept changes nothing and shows the card again where the stage or the process version
   changed since the card was drawn.
+- In a stage with `shared_run: true`, **Run another round** or answers after a stop at a
+  review never start the review alone: they start the workflow before it. Before, the
+  review started alone and stopped every time. An accept that would start such a review
+  is not offered.
 <!-- /feature -->
 - The run diagnostics of a paused run match the diagnostics contract, copied at
   integrations bbb853a0, which accepts the state `paused`.

@@ -648,6 +648,51 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
                {"plan-implementation again", "plan-implementation"}
     end
 
+    test "a stop in a shared run's review: the button names the workflow before it, which starts",
+         %{conn: conn, scope: scope} do
+      work_item = reviewed_stop!(scope, ~w(passed passed escalate))
+      assert %WorkItem{stage_entry: 2} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert line(view, @another) == "implement-the-change again"
+
+      assert started(view, work_item, "another_round", "") ==
+               {"implement-the-change again", "implement-the-change"}
+    end
+
+    test "a stop before a shared run's review: no accept, the again button and Move back",
+         %{conn: conn, scope: scope} do
+      work_item = reviewed_stop!(scope, ~w(passed escalate))
+      assert %WorkItem{stage_entry: 1} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      refute has_element?(view, @card)
+      assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
+      assert line(view, @another) == "implement-the-change again"
+      assert filled(view) == ["work-item-stage-escalation-another"]
+
+      # An accept sent all the same changes nothing.
+      before = runs(work_item)
+      render_hook(view, "stage_resolve", %{"how" => "accept", "seen" => @build, "note" => ""})
+      refute has_element?(view, "#spend-dialog-form")
+      assert runs(work_item) == before
+      assert %Escalation{resolution: nil} = escalation(work_item)
+
+      assert started(view, work_item, "another_round", "") ==
+               {"implement-the-change again", "implement-the-change"}
+    end
+
+    test "a stop before a workflow that can start a shared run: the accept goes on to it",
+         %{conn: conn, scope: scope} do
+      work_item = reviewed_stop!(scope, ~w(escalate))
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert line(view, @card) == "Go on to implement-the-change"
+
+      assert started(view, work_item, "accept", "") ==
+               {"Go on to implement-the-change", "implement-the-change"}
+    end
+
     test "a note that starts the stage again: the button names the stage's first entry",
          %{conn: conn, scope: scope} do
       # An entry with the condition `{feedback: new}` makes Build start again from its
@@ -689,6 +734,35 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert started(view, work_item, "another_round", "Seed the preview with two courts.") ==
                {"plan-implementation again", "plan-implementation"}
     end
+  end
+
+  # Build as one shared run of plan-implementation, implement-the-change and a review that
+  # only reads, whose runs end with `verdicts`, the last one `escalate`.
+  defp reviewed_stop!(scope, verdicts) do
+    save_build!(scope, fn build ->
+      Map.merge(build, %{
+        "shared_run" => true,
+        "sequence" => [
+          %{"workflow" => "plan-implementation"},
+          %{"workflow" => "implement-the-change"},
+          %{"workflow" => "review-the-change", "access" => "read"}
+        ],
+        "outputs" => [%{"type" => "build-report", "required" => false}]
+      })
+    end)
+
+    verdicts
+    |> Enum.reduce(at_build!(scope), fn verdict, work_item ->
+      points = if verdict == "escalate", do: [again("The change could not be read.")]
+
+      work_item
+      |> end_run!(fn run, registered ->
+        stored!(run, "build-report", "## Build report\n\nTests: 212 passed, 0 failed.\n")
+        verdict(verdict, points).(run, registered)
+      end)
+      |> reload()
+    end)
+    |> escalated!()
   end
 
   # Clicks the card's `how` with `note`, then the dialog's confirm: the confirm's label,

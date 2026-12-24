@@ -296,7 +296,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
             start: fn -> card_start(row, act) end,
             again: fn noted -> card_again(row, act, noted) end,
             names: names,
-            acts: acts,
+            acts: acts and get(card, :accept_joins) != true,
             can_decide: can_decide,
             approver_line: approver_line(scope, stage, get(status, :escalation), can_decide)
           }
@@ -871,8 +871,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # in the version of `card_status/5`: the missing ones where the accept takes the stage
   # to its gate): with any missing, the stage has no result to accept. `accept` is
   # whether the card shows Accept as it is (`accept?/2`, and `acts` of `controls`, false
-  # where the act cannot accept, `card_status/5`). `controls` has `switch` and
-  # `earlier`, the page's tracks to switch to and earlier stages, `start`, a function that
+  # where the act cannot accept, `card_status/5`, or would start an entry that only runs
+  # after another in one run, `accept_joins` of `Apiary.Stages.status/2`). `controls` has
+  # `switch` and `earlier`, the page's tracks to switch to and earlier stages, `start`, a function that
   # reads what an accept starts (`card_start/2`), `again`, a function that reads what Run
   # another round starts (`card_again/3`), `names`, the workflows' names
   # (`workflow_names/1`), `acts`, `can_decide` and `approver_line` (`approver_line/4`); the

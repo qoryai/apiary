@@ -964,6 +964,18 @@ defmodule Apiary.Processes do
     end
   end
 
+  @doc """
+  joins_run?/3 is whether `entry`, a workflow entry of `stage`, only runs after another
+  entry in one run: `stage` has `shared_run: true`, and `entry` has the access level `read`
+  (`shared_access/2`, with `levels`) while another of its entries has a higher one. Such a
+  session reads what an earlier session of its run left, so a run does not start at it.
+  """
+  @spec joins_run?(map, map, %{String.t() => :read | :write_no_push | :write}) :: boolean
+  def joins_run?(stage, entry, levels) do
+    shared_run?(stage) and effective_access(entry, levels) == :read and
+      shared_level(stage, levels) != :read
+  end
+
   # The first of `entries` (`{entry, path}`, in their order) whose access level, with the
   # levels of the entries before it, is a mix that one run cannot have
   # (`shared_levels?/1`): `{path, detail}`, with the detail of its difference from the

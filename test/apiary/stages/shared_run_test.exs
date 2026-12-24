@@ -2147,6 +2147,81 @@ defmodule Apiary.Stages.SharedRunTest do
     assert length(sessions(run)) == 2
   end
 
+  describe "a new run after a session that only reads what an earlier session of its run left" do
+    setup %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build implement-changes review-changes)))])
+
+      :ok =
+        Processes.record_declared(scope.workspace, %{
+          "plan-the-build" => :write,
+          "implement-changes" => :write,
+          "review-changes" => :read
+        })
+
+      {work_item, run} = taken_in!(scope)
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "implement-changes"}} = report(run, 1)
+      %{work_item: work_item, run: run}
+    end
+
+    defp resolved(scope, work_item, resolution),
+      do:
+        Stages.resolve_escalation(scope, reload(work_item), resolution, nil, expect_stage: @build)
+
+    test "Run another round after the review stopped starts the workflow before it", %{
+      scope: scope,
+      work_item: work_item,
+      run: run
+    } do
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "review-changes"}} = report(run, 2)
+      assert report(run, 3, "failed") == :end
+      assert %WorkItem{stage_state: :escalated, stage_entry: 2} = reload(work_item)
+
+      assert Stages.starts_in(work_item, :another_round) == {:run, "implement-changes", "Build"}
+      {:ok, work_item} = resolved(scope, work_item, :another_round)
+
+      assert %DispatchRun{workflow: "implement-changes", stage_entry: 1, round: 1} =
+               again = newest_run(work_item)
+
+      # The review then runs as that run's second session.
+      walk!(again, :write)
+      claim!(again)
+      :ok = verdict!(again, "passed")
+      assert {:session, %{session: 2, workflow: "review-changes"}} = report(again, 1)
+    end
+
+    test "an accept of the workflow before the review is not offered, and is refused", %{
+      scope: scope,
+      work_item: work_item,
+      run: run
+    } do
+      :ok = verdict!(run, "escalate")
+      assert report(run, 2) == :end
+
+      assert %{accept_joins: true} = Stages.status(work_item, scope)
+      assert %{entry: nil, run: :none} = Stages.accept_starts(reload(work_item))
+
+      assert resolved(scope, work_item, :accept) == {:error, :invalid}
+      assert %WorkItem{stage_state: :escalated, stage_entry: 1} = reload(work_item)
+      assert runs(work_item) |> Enum.map(& &1.id) == [run.id]
+    end
+
+    test "an accept before a workflow that can start a run is offered, and starts it", %{
+      scope: scope
+    } do
+      {work_item, run} = taken_in!(scope)
+      :ok = verdict!(run, "escalate")
+      assert report(run, 1) == :end
+
+      assert %{accept_joins: false} = Stages.status(work_item, scope)
+      assert Stages.accept_starts(reload(work_item)).entry == "implement-changes"
+      {:ok, work_item} = resolved(scope, work_item, :accept)
+
+      assert %DispatchRun{workflow: "implement-changes", stage_entry: 1} = newest_run(work_item)
+    end
+  end
+
   describe "loops, reruns and feedback in a shared run" do
     # Build with triage-review on new feedback, plan-the-build, then a loop of
     # implement-changes and review-changes, as one shared run.
