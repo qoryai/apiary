@@ -847,6 +847,74 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
       )
     end
 
+    # The verdict as a push of the artifact `verdict`.
+    defp verdict_artifact(ctx, verdict) do
+      {key, seed} = ctx.key
+
+      body = %{
+        "type" => "verdict",
+        "files" => [
+          %{
+            "filename" => "verdict.json",
+            "content_type" => "application/json",
+            "content_base64" => Base.encode64(Jason.encode!(%{"verdict" => verdict}))
+          }
+        ]
+      }
+
+      signed_post(build_conn(), key.key_id, seed, Jason.encode!(body),
+        target: "/v1/runs/#{ctx.run.node_run_id}/artifacts",
+        content_type: "application/json",
+        delivery: nil
+      )
+    end
+
+    # The run in a version of the process whose Build has two workflows, at `entry`.
+    defp at_entry!(ctx, entry) do
+      sequence = for name <- ~w(plan-the-build implement-changes), do: %{"workflow" => name}
+
+      document =
+        ctx.work_item.workspace
+        |> Apiary.Processes.default_document()
+        |> Apiary.StagesFixtures.update_stage(@build, &Map.put(&1, "sequence", sequence))
+
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item.workspace, document)
+
+      {1, _} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [process_version_id: version.id, stage_entry: entry]
+        )
+
+      :ok
+    end
+
+    test "passed is stored where a later entry of the stage's sequence runs, for both pushes",
+         ctx do
+      :ok = at_entry!(ctx, 0)
+      assert json_response(write(ctx, %{"events" => [raise_event(ctx, "r1")]}), 200)
+
+      assert json_response(verdict(ctx, "passed"), 201)
+      assert json_response(verdict_artifact(ctx, "passed"), 201)
+      assert length(verdicts(ctx)) == 2
+    end
+
+    test "passed is refused at the last entry and with no known place, for both pushes", ctx do
+      refusal = refusal_fixture("open-blocking-findings-one")
+      :ok = at_entry!(ctx, 1)
+      assert json_response(write(ctx, %{"events" => [raise_event(ctx, "r1")]}), 200)
+
+      assert json_response(verdict(ctx, "passed"), 409) == refusal
+      assert json_response(verdict_artifact(ctx, "passed"), 409) == refusal
+
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+        set: [stage_entry: nil]
+      )
+
+      assert json_response(verdict(ctx, "passed"), 409) == refusal
+      assert json_response(verdict_artifact(ctx, "passed"), 409) == refusal
+      assert verdicts(ctx) == []
+    end
+
     test "passed is refused while the stage owns an open blocking finding", ctx do
       assert json_response(write(ctx, %{"events" => [raise_event(ctx, "r1")]}), 200)
       assert verify_finding!(ctx) == "f2"
@@ -871,26 +939,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
 
     test "passed is refused for a push of the artifact verdict too", ctx do
       assert json_response(write(ctx, %{"events" => [raise_event(ctx, "r1")]}), 200)
-      {key, seed} = ctx.key
-
-      body = %{
-        "type" => "verdict",
-        "files" => [
-          %{
-            "filename" => "verdict.json",
-            "content_type" => "application/json",
-            "content_base64" => Base.encode64(Jason.encode!(%{"verdict" => "passed"}))
-          }
-        ]
-      }
-
-      conn =
-        signed_post(build_conn(), key.key_id, seed, Jason.encode!(body),
-          target: "/v1/runs/#{ctx.run.node_run_id}/artifacts",
-          content_type: "application/json",
-          delivery: nil
-        )
-
+      conn = verdict_artifact(ctx, "passed")
       assert json_response(conn, 409) == refusal_fixture("open-blocking-findings-one")
     end
 

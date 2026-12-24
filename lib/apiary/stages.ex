@@ -4053,6 +4053,26 @@ defmodule Apiary.Stages do
 
   def request_session(%DispatchRun{} = run, _number), do: newest_session(run)
 
+  # goes_on_after_passed?/4 is whether the sequence of `stage`, a stage of the process
+  # version `version`, goes on to a later entry when the run at `place` ends `passed`
+  # (`Runner.goes_on_after_passed?/3`), with the condition facts of `work_item` as they are
+  # now. `place` is the run's `entry` and `loop_entry`; false where `entry` is nil, as the
+  # run's place is not known. Call it with the work item locked. If a condition changes
+  # before the run's session ends, the end of the sequence still stops the stage.
+  @doc false
+  @spec goes_on_after_passed?(WorkItem.t(), Processes.Version.t(), map, %{
+          entry: non_neg_integer | nil,
+          loop_entry: non_neg_integer | nil
+        }) :: boolean
+  def goes_on_after_passed?(_work_item, _version, _stage, %{entry: nil}), do: false
+
+  def goes_on_after_passed?(%WorkItem{} = work_item, version, stage, place) do
+    artifacts = Artifacts.list(work_item)
+    approvals = approvals_by_version(work_item)
+    facts = condition_facts(work_item, version, stage, artifacts, false, approvals)
+    Runner.goes_on_after_passed?(stage, place, facts)
+  end
+
   # session_workflow/1 is the workflow of `run` now: for a run of a stage with
   # `shared_run: true`, that of its newest session (`newest_session/1`), else the run's.
   @doc false

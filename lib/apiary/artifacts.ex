@@ -142,8 +142,9 @@ defmodule Apiary.Artifacts do
   # change request, sends one, with
   # `passed`, and every `passed` of that session has one, else
   # `{:invalid, {:stage, reason}}`. Then
-  # a `passed` verdict made in a stage that owns an open blocking finding is
-  # `{:open_blocking_findings, findings}` (`Apiary.Findings.gate/2`).
+  # a `passed` verdict made in a stage that owns an open blocking finding, where no later
+  # entry of the stage's sequence would run, is `{:open_blocking_findings, findings}`
+  # (`passed_kept/5`).
   # Then a `decision` that is not the id of a person's note on the held work item
   # (`Apiary.Stages.Notes.find/2`) is `{:unknown_decision, decision}`, checked before the
   # integers, so a refused decision leaves no staged copy. For the `an_…` or `rc_…` id of
@@ -1004,6 +1005,7 @@ defmodule Apiary.Artifacts do
     if run.work_item_id == work_item.id and run.organisation_id == work_item.organisation_id do
       # `:session` is the number in the query of the run API request, nil for none.
       session = Apiary.Stages.request_session(run, Keyword.get(opts, :session))
+      placed = session || run
 
       {:ok,
        %{
@@ -1015,6 +1017,9 @@ defmodule Apiary.Artifacts do
          # Whether the session is one of a run of a process that starts besides at take
          # in (`source: :list`), whose verdict is none of the stage's.
          list_session: match?(%{source: :list}, session),
+         # The place of the session, else of the run, in its stage's sequence; `entry` is
+         # nil for a run with none.
+         place: %{entry: placed.stage_entry, loop_entry: placed.loop_entry},
          scope: nil,
          run: run
        }}
@@ -1671,9 +1676,10 @@ defmodule Apiary.Artifacts do
   # counted from 1. The format check passed, so the file is one JSON document of the
   # verdict's format. The newest questions, where their file cannot be read, are
   # `{:error, :store_unavailable}`. A `passed` verdict of a stage that owns an open blocking
-  # finding is `{:error, {:open_blocking_findings, _}}` (`Apiary.Findings.gate/2`), unless
-  # a session of a run of a process that starts besides at take in pushes it, which
-  # passes no stage; the posts of findings lock the work item too.
+  # finding is `{:error, {:open_blocking_findings, _}}` where no later entry of the stage's
+  # sequence would run (`passed_kept/5`), unless a session of a run of a process that
+  # starts besides at take in pushes it, which passes no stage; the posts of findings lock
+  # the work item too.
   defp verdict_kept(writer, %WorkItem{} = held, %Artifact{type: "verdict"}, fields, [file]) do
     with {:ok, text} <- File.read(file.staged.path),
          {:ok, %{} = document} <- Jason.decode(text),
@@ -1744,13 +1750,22 @@ defmodule Apiary.Artifacts do
 
   defp push_version(_writer, held), do: Processes.version_for(held)
 
-  # The stage `stage_id` of `version` may pass, for the verdict `passed`.
+  # The verdict `passed` is refused while the stage `stage_id` of `version` owns an open
+  # blocking finding (`Apiary.Findings.gate/2`) and no later entry of its sequence would run
+  # after the writer's place (`Apiary.Stages.goes_on_after_passed?/4`): a later entry can
+  # repair the finding. The conditions of the later entries are read only then.
   defp passed_kept(%{list_session: true}, _version, _held, _stage_id, _document), do: :ok
 
-  defp passed_kept(_writer, version, held, stage_id, %{"verdict" => "passed"})
+  defp passed_kept(writer, version, held, stage_id, %{"verdict" => "passed"})
        when is_binary(stage_id) do
     stage = Processes.stage(version, stage_id)
-    Findings.gate(held, stage || %{"id" => stage_id, "name" => nil})
+
+    with {:error, _findings} = refused <-
+           Findings.gate(held, stage || %{"id" => stage_id, "name" => nil}) do
+      if stage && Apiary.Stages.goes_on_after_passed?(held, version, stage, writer.place),
+        do: :ok,
+        else: refused
+    end
   end
 
   defp passed_kept(_writer, _version, _held, _stage_id, _document), do: :ok

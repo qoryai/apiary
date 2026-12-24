@@ -32,8 +32,9 @@ defmodule Apiary.Findings do
   #
   # **The gate.** A stage passes only while it owns no open blocking finding of the work
   # item's current take in (`gate/2`, `open_blocking/2`). The findings that another stage
-  # owns, and the findings that are not blocking, never keep it from passing a run's
-  # verdict.
+  # owns, and the findings that are not blocking, never keep it from passing. A run's
+  # `passed` is stored with an open blocking finding of the stage where a later entry of its
+  # sequence would run (`Apiary.Artifacts`): the stage does not pass there.
 
   use Gettext, backend: ApiaryWeb.Gettext
 

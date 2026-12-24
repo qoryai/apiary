@@ -1220,8 +1220,11 @@ The body, at most 64 KiB:
 ```
 
 - `verdict`: `passed`, `changes-requested` or `escalate`. `passed` is refused while the stage
-  of the run owns an open blocking finding ([GET findings](#get-findings)), on any target of
-  the work item.
+  owns an open blocking finding and no later entry of its sequence would run. A finding
+  ([GET findings](#get-findings)) counts on any target of the work item. The `passed` of a
+  run with no known place in the sequence is refused while such a finding is open,
+  whatever entry follows. A review loop that another entry follows still cannot let the
+  stage pass with one open, because the end of the sequence stops it.
   A kind that a later verdict format adds is stored too: a lower-case letter, then
   lower-case letters, digits and `-`, at most 64 characters, such as
   `approve-with-conditions`. Qory Apiary reads such a kind as `escalate`: the stage
@@ -1400,11 +1403,11 @@ with `names` `["track"]` and the message in "The messages", for a push of the ar
 of each `answer` point must be open in the newest `questions` of the work item's current
 take in, so the run pushes its questions first; otherwise the verdict is `422`
 `invalid_artifact`, with the message "Push the questions first, or point at an open
-question in verdict.json: point 2 is about question q7, which is not open." A `passed`
-verdict of a stage that owns an open blocking finding is `409` `open_blocking_findings`, as
-`findings-refusal.schema.json` of the run contract has it, and stores nothing, for a push of
-the artifact `verdict` too. A session of a process that starts besides at take in may push
-it, as it passes no stage:
+question in verdict.json: point 2 is about question q7, which is not open." `passed` is
+refused while the stage owns an open blocking finding and no later entry of its sequence
+would run. The refusal is `409` `open_blocking_findings`, as `findings-refusal.schema.json`
+of the run contract has it, and stores nothing, for a push of the artifact `verdict` too. A
+session of a process that starts besides at take in may push it, as it passes no stage:
 
 ```json
 {"error": "open_blocking_findings",
@@ -1990,7 +1993,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 | `404` | (the error page) | | The instance does not have `workflow_model` (except for `POST next-session`), or, for `GET resume/transcript`, `observability` |
 | `409` | `base_changed` | | A base of a target that differs from the base stored for the take in |
 | `409` | `run_ended` | `message` | A push or a verdict after the run ended or a member cancelled it, checked before the push and again when the version is stored; a report of pushed commits after the run ended (a cancel does not refuse it), checked before and again under the work item's lock |
-| `409` | `open_blocking_findings` | `message`, `stage`, `findings` | A `passed` verdict while the run's stage owns an open blocking finding |
+| `409` | `open_blocking_findings` | `message`, `stage`, `findings` | `passed` is refused while the stage owns an open blocking finding and no later entry of its sequence would run |
 | `409` | `run_ended` | `message` | A next-session request after the run ended or a member cancelled it, after the stage stopped running the run, or for inputs that ended the run |
 | `409` | `session_mismatch` | `message` | A next-session request for an older session than the newest one the run reported |
 | `409` | `not_writable` | `message` | A report of pushed commits from a run whose access is not `write`, or from a run with no target |

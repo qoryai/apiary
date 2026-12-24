@@ -786,6 +786,34 @@ defmodule Apiary.Stages.RunnerTest do
     end
   end
 
+  describe "whether the sequence goes on to a later entry after passed" do
+    test "an entry before another goes on, and the last does not" do
+      stage = stage([wf("a"), wf("b")])
+      assert Runner.goes_on_after_passed?(stage, pos(0, nil, 1), %{})
+      refute Runner.goes_on_after_passed?(stage, pos(1, nil, 1), %{})
+    end
+
+    test "no entry of the last loop goes on, as passed leaves the loop" do
+      stage = stage([loop([wf("a"), wf("b")]), loop([wf("c"), wf("d")])])
+      assert Runner.goes_on_after_passed?(stage, pos(0, 0, 1), %{})
+      assert Runner.goes_on_after_passed?(stage, pos(0, 1, 1), %{})
+      refute Runner.goes_on_after_passed?(stage, pos(1, 0, 1), %{})
+      refute Runner.goes_on_after_passed?(stage, pos(1, 1, 1), %{})
+    end
+
+    test "a later loop that its condition holds back does not count" do
+      small = Map.put(loop([wf("c")]), "when", %{"track" => "small"})
+      stage = stage([loop([wf("a"), wf("b")]), small])
+      refute Runner.goes_on_after_passed?(stage, pos(0, 0, 1), %{track: "standard"})
+      assert Runner.goes_on_after_passed?(stage, pos(0, 0, 1), %{track: "small"})
+    end
+
+    test "a first attempt does not go on" do
+      refute Runner.goes_on_after_passed?(attempt(), pos(0, nil, 1), %{})
+      assert Runner.goes_on_after_passed?(attempt(), pos(1, nil, 1), %{})
+    end
+  end
+
   describe "a stage with an open blocking finding" do
     @none %{"kind" => "none"}
     @passed {:run, {:verdict, :passed, nil}}
