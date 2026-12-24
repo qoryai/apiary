@@ -314,7 +314,9 @@ defmodule Apiary.Dispatches.WireTest do
   # At 2fb22909 (#154), for the run contract only:
   # - outcome.schema.json: the description of fault's from, qory's rule for where a
   #   fault's module comes from; the shape is unchanged.
-  @integrations_ref "2fb229098d5bf5bf86aba7d1c2bd5410a087f1f9"
+  # At c6b9c27c (#155), no contract changed: the Anthropic and Claude subscription
+  #   descriptions have Claude Opus 5.6 and Claude Sonnet 5.6.
+  @integrations_ref "c6b9c27ce7257dab55a55b9831304e27a3e1fd25"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
