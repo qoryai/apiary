@@ -2497,8 +2497,8 @@ defmodule ApiaryWeb.WorkItemComponents do
       confirmed it and when (`:confirmed_by`, `:confirmed_at`). Below 1007 px the
       review comments are at the top of its text (`review_comments/1`); from 1007 px the
       rail has them;
-    * one frame for each other output of the stage that has a version (`outputs`), as on a
-      stage's tab;
+    * under the proposal, one frame for each other version that the gate approves
+      (`outputs`), as on a stage's tab;
     * the run's decisions (`decision?/1`), where the take in has no open question: a
       frame between the outputs and the gate, each decision folded to one line; at the
       gate, a reader who may change them (`can_change`, `work_item.answer`) picks
@@ -2671,7 +2671,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :outputs, :list,
     default: [],
     doc:
-      "the frames of Explore's outputs but for the proposal, below it, as `stage_tab/1` takes them, with the ids it gives them, which an About line's link to a criterion goes to"
+      "the frames of what Explore's gate approves but for the proposal, below it; none while `proposal` is nil; as `stage_tab/1` takes them, with the ids it gives them, which an About line's link to a criterion goes to"
 
   attr :output_lists, :list,
     default: [],

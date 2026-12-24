@@ -3866,7 +3866,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp passed_over_by(_socket, skip), do: skip
 
-  defp framed(%{assigns: %{view: %{stage: %{} = stage}} = assigns} = socket) do
+  # Explore's tab has its frames under the proposal, so none while it shows no proposal,
+  # such as after Take in again until a run writes one.
+  defp framed(%{assigns: %{view: %{stage: %{} = stage}} = assigns} = socket)
+       when assigns.tab != :explore or not is_nil(assigns.proposal) do
     outputs = output_frames(assigns, stage)
 
     {_version_id, record} = assigns.harness
@@ -4086,7 +4089,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # of the newest versions the take in's runs wrote (`StageTab.verify_frames/2`); on any
   # other tab, one frame for each version an approval of the stage records
   # (`StageTab.frames/1`), on Explore's without the proposal, which that tab draws
-  # (`StageTab.beside_proposal/2`).
+  # (`StageTab.beside_proposal/1`).
   defp output_frames(assigns, stage) do
     if StageTab.verify?(stage) do
       # `assigns.view.artifacts` has only the versions made at the tab's stage
@@ -4102,7 +4105,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       recorded = recorded(assigns, stage.id)
 
       if assigns.tab == :explore,
-        do: recorded |> StageTab.beside_proposal(stage) |> StageTab.frames(),
+        do: recorded |> StageTab.beside_proposal() |> StageTab.frames(),
         else: StageTab.frames(recorded)
     end
   end
