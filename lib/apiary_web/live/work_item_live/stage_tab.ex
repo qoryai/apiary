@@ -478,6 +478,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     end)
   end
 
+  # beside_proposal/1 is the versions of `recorded` that Explore's tab frames under its
+  # proposal: all but the proposal `main`, which the tab draws itself
+  # (`ApiaryWeb.WorkItemComponents.explore_tab/1`). A person's change that the approval
+  # records is among them, also of a type that Explore does not declare.
+  @spec beside_proposal([map]) :: [map]
+  def beside_proposal(recorded),
+    do: Enum.reject(recorded, &({&1.type, &1.name} == {"proposal", "main"}))
+
   # verify?/1 is whether `stage` has an output of the type `verification`: its tab has the
   # frames of `verify_frames/2`, every other stage's tab those of `frames/1`.
   @spec verify?(map) :: boolean

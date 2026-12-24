@@ -2841,6 +2841,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - A stage's tab shows a mockup first, open, and the next output open after it.
+- Explore's tab shows Explore's other outputs under the proposal, such as the acceptance
+  criteria on Fast track, so you can read all of what you approve at Explore's gate.
 - A stage with a workflow waits at its gate, or for Accept as it is while escalated, only
   for the required outputs its runs were asked to make, in the process version each run
   was queued on. A process change that adds an output, or drops a track's condition on
