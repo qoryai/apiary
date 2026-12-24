@@ -2827,9 +2827,15 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        a criterion that only a person can judge. The proof is an observed line, files, or
        both. A file shows by its content type: a film plays in place, a picture is at most
        the frame's width and 70% of the window's height, and any other file is a link. A
-       film or a picture has **Full screen**. Verify's gate card has "Sensitive areas:
-       <names>" under its pull request line ("Sensitive areas: dependencies, secrets"), the
-       names as the verification has them, and no such line when the change touches none.
+       film or a picture has **Full screen**. The Scenarios frame shows each scenario's title,
+       its film or pictures, each step with its expected result, and **Watch**, which opens
+       the scenario's page. Each other output's frame, such as Walkthrough, has a link to the
+       newest version of each artifact. No output frame has the model families, the file
+       count or the run: the list under the tab's attempts links the newest version of each
+       artifact and its run; the version's page lists the earlier ones. Verify's gate card has
+       "Sensitive areas: <names>" under its pull request line ("Sensitive areas:
+       dependencies, secrets"), the names as the verification has them, and no such line when
+       the change touches none.
 
      A run of the step `prebuild` from before, a run of the queue that only built its
      target's environment image, built it in one session that `qory` started with no

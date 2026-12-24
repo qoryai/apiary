@@ -852,15 +852,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       answers={matrix_answers(@questions, @scope, @number, @flow)}
       accepted={@output[:accepted]}
       anchors={@output[:anchors] || %{}}
-    >
-      <ArtifactComponents.list
-        id={"work-item-tab-output-#{@output.type}-row"}
-        artifacts={row_artifacts(@artifacts, @output, @view, @row)}
-        scope={@scope}
-        number={@number}
-        label={verify_label(@view.stage)}
-      />
-    </VerifyTab.verification_body>
+    />
     <VerifyTab.scenarios_body
       :if={@output.kind == :scenarios}
       id="work-item-tab-scenarios"
@@ -919,6 +911,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           standing: verify_label(@view.stage) != nil
         )
       }
+      source={@output.kind != :row}
     />
     """
   end
@@ -4342,9 +4335,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp with_criteria(flow, reads), do: {flow, reads}
 
   # A frame as the tab draws it, once read: the Scenarios frame with its count, or none
-  # where it has no scenario; a verification read as its parts with the model families and
-  # the member who accepted the stage's escalation (`accepted/3`); a verification shown as
-  # its Markdown with that member too. Returns the frames and `reads`.
+  # where it has no scenario; a verification, read as its parts or shown as its Markdown,
+  # with the member who accepted the stage's escalation (`accepted/3`). Returns the frames
+  # and `reads`.
   defp verify_frame(%{kind: :scenarios, read: {:scenarios, []}}, _socket, reads), do: {[], reads}
 
   defp verify_frame(%{kind: :scenarios, read: {:scenarios, scenarios}} = frame, _socket, reads) do
@@ -4369,18 +4362,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     %{artifacts: artifacts, row: row} = socket.assigns
     verification = VerifyTab.with_proof(verification, artifacts, row.take_in, frame.version)
 
-    caption =
-      if verification.families != [],
-        do:
-          gettext("Version %{version} · Model families: %{families}",
-            version: ApiaryWeb.Format.number(frame.version),
-            families: Enum.join(verification.families, " · ")
-          )
-
     {frame, reads} =
-      %{frame | kind: :verification, read: {:verification, verification}}
-      |> Map.put(:caption, caption)
-      |> accepted(socket, reads)
+      accepted(
+        %{frame | kind: :verification, read: {:verification, verification}},
+        socket,
+        reads
+      )
 
     {[frame], reads}
   end

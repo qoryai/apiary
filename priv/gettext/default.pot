@@ -17993,11 +17993,6 @@ msgstr ""
 msgid "Picture: %{step}"
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
-#, elixir-autogen, elixir-format
-msgid "Pictures, one for each step, 390 px wide."
-msgstr ""
-
 #: lib/apiary_web/components/target_components.ex
 #, elixir-autogen, elixir-format
 msgid "Pin"
@@ -26299,11 +26294,6 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Version %{version} · Approved automatically · %{when}"
-msgstr ""
-
-#: lib/apiary_web/live/work_item_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Version %{version} · Model families: %{families}"
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/show.ex
