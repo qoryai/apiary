@@ -39,8 +39,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   #      `main`, `422` `invalid_artifact` with `name` in `names`, before its file is
   #      checked; a `decision` that is not the id of a person's note on the work item
   #      (`Apiary.Stages.Notes`), `422` `unknown_decision`; a `passed` verdict while the
-  #      run's stage owns an open blocking finding (`Apiary.Findings.gate/2`), `409`
-  #      `open_blocking_findings`; and a version of
+  #      run's stage owns an open blocking finding (`Apiary.Findings.gate/2`) and no later
+  #      entry of its sequence would run, `409` `open_blocking_findings`; and a version of
   #      `questions` or `review-comments` whose file is over the size limit as stored,
   #      with each number that is an integer in value written as an integer (`1e3` as
   #      `1000`), `422` `too_large`; and a version of a type the run's process version

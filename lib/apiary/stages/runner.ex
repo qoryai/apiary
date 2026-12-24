@@ -102,7 +102,8 @@ defmodule Apiary.Stages.Runner do
   #     each failed check. A stage with workflows and no loop escalates, `check_failed`,
   #     with the points of the failed checks.
   #   * A stage passes only while it owns no open blocking finding (`facts.open_blocking`,
-  #     `Apiary.Findings`). `Apiary.Artifacts` refuses a run's `passed` verdict and
+  #     `Apiary.Findings`). `Apiary.Artifacts` refuses a run's `passed` verdict where no
+  #     later entry of the sequence would run (`goes_on_after_passed?/3`), and
   #     `Apiary.Stages` a member's approval, accept and move forward. A stage never waits
   #     at its gate with one open: its sequence's end escalates (above).
   #   * A stage with no workflow is worked by people (§ 4): with a required output
@@ -961,11 +962,26 @@ defmodule Apiary.Stages.Runner do
       (Map.get(facts, :judges, true) == false and later_entry_runs?(stage, position, facts))
   end
 
+  # goes_on_after_passed?/3 is whether the sequence goes on to a later entry when the run at
+  # `position` ends `passed`: a later entry runs with the condition facts `facts`
+  # (`later_entry_runs?/3`), and the entry is no first attempt, whose `passed` ends the
+  # sequence. A caller that gives no `undeclared` counts an entry that the stage would wait
+  # for as one that runs.
+  @doc false
+  @spec goes_on_after_passed?(
+          map,
+          %{entry: non_neg_integer, loop_entry: non_neg_integer | nil},
+          facts
+        ) :: boolean
+  def goes_on_after_passed?(stage, position, facts),
+    do: not first_attempt?(stage, position) and later_entry_runs?(stage, position, facts)
+
   # Whether the entry that the sequence starts after `position` with `facts` runs: the first
   # later workflow that no `when` or `unless` holds back, or, in the first later loop that
   # its condition does not hold back, the first such workflow of its body, as `start/3`
-  # starts it. It runs only when the harness declares its workflow: the stage waits for an
-  # undeclared workflow, and reads its condition again at the resume.
+  # starts it. At a position in a loop, the later entries of that loop do not count, as
+  # `passed` leaves the loop. The entry runs only when the harness declares its workflow:
+  # the stage waits for an undeclared workflow, and reads its condition again at the resume.
   defp later_entry_runs?(stage, position, facts) do
     stage
     |> sequence()

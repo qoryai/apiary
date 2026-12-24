@@ -4680,6 +4680,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Save the outputs. Failed checks no longer show as a failed preparation.
 
 <!-- feature: workflow_model -->
+- A workflow that ends `passed` before the one that repairs a blocking finding no longer
+  gets the refusal `open_blocking_findings`: the verdict is stored and the stage goes on.
+  `passed` is refused while the stage owns an open blocking finding and no later entry of
+  its sequence would run.
 - Run another round at Explore sends the open review comments on every output type
   Explore's stage lists, such as the acceptance criteria, not only those on the proposal.
 - A run with access `write` merges no red base, whatever started it: a person's note, a

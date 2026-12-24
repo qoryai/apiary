@@ -2222,6 +2222,148 @@ defmodule Apiary.Stages.SharedRunTest do
     end
   end
 
+  describe "a passed verdict while the stage owns an open blocking finding" do
+    # The run closes the finding `number` of its stage as fixed.
+    defp fixed!(run, number) do
+      event = %{
+        kind: "close_fixed",
+        by: "code-reviewer",
+        number: number,
+        target_id: Target.dispatched_id(run.workspace_id, run.id),
+        reason: "Fixed."
+      }
+
+      {:ok, _answer} =
+        Apiary.Findings.post(
+          Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
+          %{run_id: Ecto.UUID.generate(), dispatch_run_id: run.id},
+          %{bases: [], events: [event]}
+        )
+
+      :ok
+    end
+
+    defp pushed(run, verdict, points \\ nil) do
+      document = %{"verdict" => verdict}
+      document = if points, do: Map.put(document, "points", points), else: document
+
+      Stages.Artifacts.push_json(
+        {:run, run},
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
+        "verdict",
+        document,
+        stage_id: run.stage_id
+      )
+    end
+
+    test "goes back to the start of Build, is stored before the repair, and is refused at " <>
+           "the review until the finding is closed",
+         %{scope: scope} do
+      review = %{"workflow" => "review-changes", "return" => %{"stage" => @build}}
+      small_change = Map.put(loop(workflows(["small-change"])), "when", %{"track" => "small"})
+
+      # The approval of Plan records its gate's first track, so the last loop never runs.
+      tracks = [
+        %{"id" => "standard", "name" => "Standard"},
+        %{"id" => "small", "name" => "Small"}
+      ]
+
+      plan_gate = %{"kind" => "person", "approvers" => "members", "tracks" => ~w(standard small)}
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => tracks,
+        "stages" => [
+          stage(@plan, "Plan", workflows(["plan-a-ticket"]), %{"gate" => plan_gate}),
+          build(
+            [
+              loop(workflows(["plan-the-build"])),
+              loop(workflows(["write-acceptance-checks"])),
+              loop([%{"workflow" => "implement-changes"}, review]),
+              small_change
+            ],
+            %{"gate" => %{"kind" => "none"}}
+          ),
+          stage(@verify, "Verify", workflows(["verify-a-ticket"]))
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+
+      passed = fn run, _registered -> verdict!(run, "passed") end
+      work_item = scope |> taken_in_fixture() |> end_run!(passed)
+      {:ok, _work_item} = Stages.approve(scope, reload(work_item), nil, expect_stage: @plan)
+
+      claimed = fn ->
+        run = newest_run(work_item)
+        walk!(run, :read)
+        run = claim!(run)
+        non_judging!(run, ["implement-changes"])
+        run
+      end
+
+      # The review raises f1 and asks to go back: a new run starts at Build's first entry.
+      first = claimed.()
+
+      for {workflow, session} <- [{"write-acceptance-checks", 1}, {"implement-changes", 2}] do
+        assert {:ok, _version} = pushed(first, "passed")
+        assert {:session, %{workflow: ^workflow}} = report(first, session)
+      end
+
+      assert {:session, %{workflow: "review-changes"}} = report(first, 3)
+      number = blocking_finding!(first, "An acceptance check must be written again")
+      go_back = [%{"text" => "Write the check again.", "action" => "go_back"}]
+      assert {:ok, _version} = pushed(first, "changes-requested", go_back)
+      assert report(first, 4) == :end
+
+      # The entries before the review end `passed` with f1 open.
+      second = claimed.()
+      assert second.id != first.id
+      assert second.workflow == "plan-the-build"
+      assert {:ok, _version} = pushed(second, "passed")
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(second, 1)
+      assert {:ok, _version} = pushed(second, "passed")
+      assert {:session, %{workflow: "implement-changes"}} = report(second, 2)
+
+      # `passed` leaves the loop, so the review after implement-changes is no later entry.
+      assert {:error, {:open_blocking_findings, _refusal}} = pushed(second, "passed")
+      assert {:session, %{workflow: "review-changes"}} = report(second, 3)
+
+      # The loop after the review is for another track, so the review ends the sequence.
+      assert {:error, {:open_blocking_findings, %{stage_id: @build, findings: ["f1"]}}} =
+               pushed(second, "passed")
+
+      :ok = fixed!(second, number)
+      assert {:ok, _version} = pushed(second, "passed")
+      assert report(second, 4) == :end
+
+      assert approvals(work_item, @build) == 1
+      assert escalations(work_item) == []
+      assert %WorkItem{stage_id: @verify, stage_state: :running} = reload(work_item)
+    end
+
+    test "is stored for the first of two entries, and refused for the last", %{scope: scope} do
+      save_after_plan!(
+        scope,
+        stage(@verify, "Verify", workflows(["record-demos", "verify-a-ticket"]), %{
+          "shared_run" => true
+        })
+      )
+
+      passed = fn run, _registered -> verdict!(run, "passed") end
+      work_item = scope |> taken_in_fixture() |> end_run!(passed)
+      run = newest_run(work_item)
+      walk!(run, :read)
+      run = claim!(run)
+      blocking_finding!(run, "The page is blank")
+
+      assert {:ok, _version} = pushed(run, "passed")
+      assert {:session, %{workflow: "verify-a-ticket"}} = report(run, 1)
+      assert {:error, {:open_blocking_findings, _refusal}} = pushed(run, "passed")
+    end
+  end
+
   describe "loops, reruns and feedback in a shared run" do
     # Build with triage-review on new feedback, plan-the-build, then a loop of
     # implement-changes and review-changes, as one shared run.
