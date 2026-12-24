@@ -690,9 +690,9 @@ replaces the navigation it is in.
   key are on Organisation settings › Model provider keys. **Model** lists the models by
   family, the family of the provider's default model first: "Claude Opus (latest)", the
   newest model of the family at each run's start, then each version by its title, such as
-  "Claude Opus 5.6" or "Claude Haiku 4.5 (2025-10-01)". A family has this choice
-  once its newest model is clear. A model that models.dev no longer lists shows only on a tier that has
-  it (`Apiary.ModelChoices.suggestions/3`). A provider that works
+  "Claude Opus 5.6" or "Claude Haiku 4.5 (2025-10-01)". A family has "(latest)"
+  once its newest model is clear. A model that models.dev no longer lists shows only on a
+  tier that has it (`Apiary.ModelChoices.suggestions/3`). A provider that works
   with no runtime shows under Provider "<Provider> works with no runtime in this version
   of Qory. Pick another provider.", Provider has a red border, and Save writes nothing
   while the line shows. The part Fallbacks (`#model-fallbacks`) is under Provider, the
