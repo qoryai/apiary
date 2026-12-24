@@ -1361,10 +1361,12 @@ to Record demos**.
 Where the accept takes the stage to its gate, or the stage escalates again, the button is
 **Accept as it is**. An accept that takes the stage to its gate, after the sequence's last
 entry, also needs every required output: while one has no version, the page shows no
-**Accept as it is**. `changes-requested` outside a loop goes on to the next entry, as
-`passed` does. In a loop, a run with no verdict runs the next workflow of the ring, except
-a run of Explore whose take in has a proposal, or that pushed `passed`: it leaves the loop,
-as `passed` does. A test
+**Accept as it is**. Where the next entry only runs after another in one run, as a review
+in a stage with `shared_run: true`, the page shows no accept button, and **Run another
+round** can start an earlier workflow. `changes-requested` outside a loop goes on to the
+next entry, as `passed` does. In a loop, a run with no verdict runs the next workflow of
+the ring, except a run of Explore whose take in has a proposal, or that pushed `passed`:
+it leaves the loop, as `passed` does. A test
 work item's run needs no verdict. Nor does a run of Explore whose take in has a proposal,
 or that left open questions: Explore's result is its proposal or its questions. A run of
 Explore that pushes `passed` or `changes-requested` goes on to the stage's checks.
@@ -1804,11 +1806,11 @@ does not run, and the run's end changes nothing. Where the stage already waits f
 person, the question joins what it asks. At a stage without `shared_run: true`, the stage
 acts on its session's result first: where that queues a newer run, the answer is the end,
 and the newer run asks at its request with `session` 0. Run another round starts the
-entry the stage is at; where that entry has access `read` in a stage with
-`shared_run: true` and a higher level, such as a review, it starts the nearest earlier
-entry that can start a run. At the stage's gate it starts a run of the process alone, and
-the work item stays at the gate whatever the run does, unless a session of it asks again
-or returns the work item.
+entry the stage is at; where that entry has access `read` and another entry of its
+`shared_run: true` stage has a higher level, as for a review, it starts the nearest
+earlier entry that can start a run. At the stage's gate it starts a run of the process
+alone, and the work item stays at the gate whatever the run does, unless a session of it
+asks again or returns the work item.
 
 A run of processes that start besides at take in alone starts for an event too, for the
 process that starts on its kind: when the event opens and no run of the work item goes on,

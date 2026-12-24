@@ -263,7 +263,9 @@ place:
   title the button's words as a question: **Go on to Record demos** and "Go on to Record
   demos?" in place of **Accept as it is** and "Accept as it is?". Where the accept takes
   the stage to its gate, or the stage escalates again, the button stays **Accept as it
-  is**. The button under the points
+  is**. Where the next entry only runs after another in one run, as a review does, the
+  card has no accept, and the button that runs another round can name an earlier workflow.
+  The button under the points
   of "Your decision on Build" that runs another round names the workflow the round starts
   (`Apiary.Stages.starts_in/4`), with the note typed or without it: **Write acceptance
   checks again**, the loop's workflow, or the stage's first entry where the note starts

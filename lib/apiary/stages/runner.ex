@@ -129,13 +129,14 @@ defmodule Apiary.Stages.Runner do
   #     runs the same workflow again, also at round 1 with full rounds; after a paused
   #     `check_failed` it runs the last loop, or the sequence, as for any escalation at the
   #     end.
-  #   * A new run of a stage with `shared_run: true` never starts at an entry that only
-  #     runs after another in one run: one with access `read` in a stage with a higher
-  #     level, such as a review of what the run wrote (`Apiary.Processes.joins_run?/3`).
-  #     Resume, answers, Request changes, an accept and Another round then start at the
-  #     nearest earlier entry that can start a run (`start_run/3`). So an accept of the
-  #     entry before such an entry runs the accepted entry again. The end of a run or of a
-  #     session (`{:run, result}`) starts the next entry, whatever its access.
+  #   * In a stage with `shared_run: true`, some entries only run after another in one run:
+  #     one with access `read` where another entry of the stage has a higher level, such as
+  #     a review of what the run wrote (`Apiary.Processes.joins_run?/3`). Resume, answers,
+  #     Request changes and Another round never start a run at such an entry: they start at
+  #     the nearest earlier entry that can start one (`start_run/3`). An accept that would
+  #     start such an entry is not offered, and `Apiary.Stages` returns an error for it
+  #     (`accept_joins?/3`). The end of a run or of a session (`{:run, result}`) starts the
+  #     next entry, whatever its access.
   #   * Feedback starts the stage again at its first entry, round 1, with no check of its
   #     inputs or workflows first, as Request changes does, in a stage with a workflow
   #     entry whose condition is `{feedback: new}` (`feedback_stage?/1`), while
@@ -442,7 +443,7 @@ defmodule Apiary.Stages.Runner do
   def step(stage, position, {:accept, _cause}, facts) do
     case accepted(stage, position, facts) do
       {:gate, at} -> gate(stage, at, facts)
-      {:start, next} -> start_run(stage, next, facts)
+      {:start, next} -> start(stage, next, facts)
     end
   end
 
@@ -617,9 +618,12 @@ defmodule Apiary.Stages.Runner do
   end
 
   defp joins_run?(stage, %{state: :running, position: position}, facts),
-    do: Processes.joins_run?(stage, entry_at(stage, position), Map.get(facts, :levels, %{}))
+    do: joins_entry?(stage, position, facts)
 
   defp joins_run?(_stage, _outcome, _facts), do: false
+
+  defp joins_entry?(stage, position, facts),
+    do: Processes.joins_run?(stage, entry_at(stage, position), Map.get(facts, :levels, %{}))
 
   # The positions before `position`, the nearest first.
   defp earlier_positions(stage, position, facts) do
@@ -1451,6 +1455,21 @@ defmodule Apiary.Stages.Runner do
   @spec accept_to_gate?(map, position, facts) :: boolean
   def accept_to_gate?(stage, position, facts),
     do: match?({:gate, _at}, accepted(stage, position, facts))
+
+  # accept_joins?/3 is whether the entry that an accept at `position` starts, or whose
+  # workflow the stage then waits for, only runs after another in one run
+  # (`Apiary.Processes.joins_run?/3`), so no new run can start at it.
+  @doc false
+  @spec accept_joins?(map, position, facts) :: boolean
+  def accept_joins?(stage, position, facts) do
+    with {:start, next} <- accepted(stage, position, facts),
+         %{state: state, position: at} when state in [:running, :waiting_workflow] <-
+           start(stage, next, facts) do
+      joins_entry?(stage, at, facts)
+    else
+      _gate -> false
+    end
+  end
 
   # entry_name/2 is the name of the workflow entry at `position` of `stage`, from the
   # process, else its workflow; nil where `position` has no workflow entry.

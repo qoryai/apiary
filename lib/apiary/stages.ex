@@ -6210,9 +6210,11 @@ defmodule Apiary.Stages do
   # A switch to a track that skips a stage the work item already entered in its take in is
   # refused with `{:track_skips_entered, track_name, stage_name}`.
   # An accept that would take the stage to its gate returns `{:error, :invalid}` too while
-  # a required output of the stage is missing (`accept_needs/4`). An accept also accepts,
-  # as the person, every open finding the stage owns (`Apiary.Findings.accept_open/3`), in
-  # the same transaction, before the gate reads them. `criteria` in `opts` is the ids of
+  # a required output of the stage is missing (`accept_needs/4`), and one that would start
+  # an entry that only runs after another in one run (`accept_joins?/3`). An accept also
+  # accepts, as the person, every open finding the stage owns
+  # (`Apiary.Findings.accept_open/3`), in the same transaction, before the gate reads them.
+  # `criteria` in `opts` is the ids of
   # the acceptance criteria the note changes (`note_criteria/5`), which the escalation
   # keeps; none for an accept that approves the stage (`escalation_criteria/7`). Another
   # round of a paused escalation, one that a fault in Qory raised
@@ -6799,7 +6801,8 @@ defmodule Apiary.Stages do
   # The checks of `resolve_escalation/5` once it read the escalation and the note, which
   # the reads of its acts share (`escalation_checks/4`): a question of a run of a process
   # that starts besides at take in has no answer but another round; a work item offered a
-  # switch has no accept, and an accept needs every required output.
+  # switch has no accept, and an accept needs every required output and an entry that a new
+  # run can start at.
   defp resolution_checks(work_item, version, stage, resolution) do
     with :ok <- list_answer(work_item, resolution),
          :ok <- switch_only(work_item, version, stage, resolution),
@@ -6837,14 +6840,15 @@ defmodule Apiary.Stages do
   defp switch_only(_work_item, _version, _stage, _resolution), do: :ok
 
   # An accept that takes the stage to its gate passes it as it is, so it needs every
-  # required output, as an approval does (`accept_needs/4`).
+  # required output, as an approval does (`accept_needs/4`). One that starts an entry needs
+  # an entry that a new run can start at (`accept_joins?/3`).
   defp accept_outputs(work_item, version, stage, :accept) do
     facts = facts(work_item, version, stage)
 
-    case accept_needs(work_item, stage, facts, facts.failed_checks) do
-      [] -> :ok
-      _missing -> {:error, :invalid}
-    end
+    if accept_needs(work_item, stage, facts, facts.failed_checks) == [] and
+         not accept_joins?(work_item, stage, facts),
+       do: :ok,
+       else: {:error, :invalid}
   end
 
   defp accept_outputs(_work_item, _version, _stage, _resolution), do: :ok
@@ -7550,9 +7554,11 @@ defmodule Apiary.Stages do
   # one, the gate of the stage is not approvable. `accept_needs` is the missing required
   # output types that Accept as it is requires (`accept_needs/4`). `accept_entry` is the
   # entry that an accept of the open escalation starts, where the accept does not take
-  # the stage to its gate (`accept_entry/5`), else nil. `loop` is whether the work item is
-  # in a loop of its stage: `rounds` is that loop's limit, or, past the last loop, the
-  # limit of the loop it left, which a later entry's runs do not count by.
+  # the stage to its gate (`accept_entry/5`), else nil. `accept_joins` is whether no accept
+  # is offered, as that entry only runs after another in one run (`accept_joins?/3`).
+  # `loop` is whether the work item is in a loop of its stage: `rounds` is that loop's
+  # limit, or, past the last loop, the limit of the loop it left, which a later entry's
+  # runs do not count by.
   # `escalation` is the open escalation, also while the stage waits for answers, with its
   # `points` (`shown_points/5`), a run's stop with the action of the scope's person in
   # place of its fix (`with_reader_action/5`), and `paused`, true for an escalation that
@@ -7583,6 +7589,7 @@ defmodule Apiary.Stages do
       outputs = outputs(work_item, version, stage, artifacts, facts, approvals)
       missing = missing(outputs)
       acted = acted_stage(work_item, version, stage)
+      read = [strict: false, artifacts: artifacts, approvals: approvals, conditions: facts]
 
       %{
         stage: %{id: stage["id"], name: stage["name"]},
@@ -7603,13 +7610,10 @@ defmodule Apiary.Stages do
         outputs: outputs,
         missing_outputs: missing,
         accept_needs: accept_needs(work_item, stage, facts, missing),
-        accept_entry:
-          accept_entry(work_item, version, stage, escalation,
-            strict: false,
-            artifacts: artifacts,
-            approvals: approvals,
-            conditions: facts
-          ),
+        accept_entry: accept_entry(work_item, version, stage, escalation, read),
+        accept_joins:
+          work_item.stage_state == :escalated and Processes.shared_run?(stage) and
+            accept_joins?(work_item, stage, facts(work_item, version, stage, read)),
         inputs: inputs(work_item, version, stage, artifacts, facts, approvals),
         escalation: escalation_map(escalation, work_item, stage, outputs, artifacts, scope),
         waiting_workflow: waiting_workflow(work_item, stage, facts),
@@ -12512,6 +12516,16 @@ defmodule Apiary.Stages do
   # workflow at the work item's place no more, an accept starts the stage (`step/4`).
   defp accept_to_gate?(work_item, stage, position, facts),
     do: kept_place?(work_item, stage) and Runner.accept_to_gate?(stage, position, facts)
+
+  # Whether the entry that an accept starts only runs after another in one run
+  # (`Runner.accept_joins?/3`, on `facts/4`): such an accept is not offered (`status/2`) and
+  # is refused (`accept_outputs/4`).
+  defp accept_joins?(work_item, stage, facts) do
+    case position(work_item, stage) do
+      nil -> false
+      at -> kept_place?(work_item, stage) and Runner.accept_joins?(stage, at, facts)
+    end
+  end
 
   # accept_entry/5 is the name of the entry of the stage that an accept of the open
   # escalation `escalation` starts, else its workflow (`Runner.entry_name/2`), where the

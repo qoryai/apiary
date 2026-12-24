@@ -1519,13 +1519,12 @@ defmodule Apiary.Stages.RunnerTest do
              ) == {"implement", 0, nil, 1}
     end
 
-    # `read-notes` and `check-draft` have access `read` beside `write-draft`: they only run
     # `check-draft` has access `read` beside `write-draft`: it only runs after it in one run.
-    defp draft(extra \\ %{}) do
+    defp draft do
       [
         wf("collect-sources"),
-        wf("write-draft", extra),
-        wf("check-draft", Map.merge(%{"access" => "read"}, extra))
+        wf("write-draft"),
+        wf("check-draft", %{"access" => "read"})
       ]
       |> stage()
       |> Map.put("shared_run", true)
@@ -1572,12 +1571,18 @@ defmodule Apiary.Stages.RunnerTest do
                {"check-draft", 1, nil, 1}
     end
 
-    test "an accept in a shared stage starts the next entry, or the accepted one where the next cannot start a run" do
-      accept = &Runner.step(draft(), pos(&1, nil, 1), {:accept, :escalate}, %{levels: @levels})
+    test "an accept joins a run only where the entry it starts runs after another in one run" do
+      joins? = &Runner.accept_joins?(&1, pos(&2, nil, 1), &3)
+      facts = %{levels: @levels}
 
-      assert queued(accept.(0)) == {"write-draft", 1, nil, 1}
-      assert queued(accept.(1)) == {"write-draft", 1, nil, 1}
-      assert %{state: :at_gate} = accept.(2)
+      refute joins?.(draft(), 0, facts)
+      assert joins?.(draft(), 1, facts)
+      # From the last entry the accept goes to the gate.
+      refute joins?.(draft(), 2, facts)
+      refute joins?.(Map.delete(draft(), "shared_run"), 1, facts)
+
+      # The stage would wait for the entry's workflow.
+      assert joins?.(draft(), 1, Map.put(facts, :undeclared, ["check-draft"]))
     end
 
     test "an entry that a condition holds back is no start of a new run" do
