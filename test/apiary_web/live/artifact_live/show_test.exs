@@ -274,9 +274,14 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
 
     test "shows a run's mockup of pages in a sandboxed frame beside its list of screens", ctx do
       version = pushed!(ctx, "mockup", mockup_pages())
-      {:ok, view, html} = live(ctx.conn, page(ctx, version))
+
+      # Connected as a browser does, with the CSRF token of the page's load: the first render
+      # and the connected one have the same address.
+      conn = get(ctx.conn, page(ctx, version))
+      [_all, csrf] = Regex.run(~r/name="csrf-token" content="([^"]+)"/, html_response(conn, 200))
+      {:ok, view, html} = conn |> put_connect_params(%{"_csrf_token" => csrf}) |> live()
       view_id = "#artifact-view-#{version.public_id}"
-      frame = "artifact-view-#{version.public_id}-frame"
+      frame = "artifact-view-#{version.public_id}-frame-#{version.public_id}"
 
       assert has_element?(view, "#artifact-view-title", "Mockup")
 
@@ -302,15 +307,18 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       assert is_binary(session)
 
       # The clickable areas are shown when the page opens.
-      assert {:ok,
-              %{
-                v: version.public_id,
-                w: ctx.work_item.id,
-                u: ctx.scope.user.id,
-                s: session,
-                a: true
-              }} ==
+      assert {:ok, %{b: window} = data} =
                ApiaryWeb.ArtifactMockupController.verify(ApiaryWeb.Endpoint, token)
+
+      assert is_binary(window)
+
+      assert Map.delete(data, :b) == %{
+               v: version.public_id,
+               w: ctx.work_item.id,
+               u: ctx.scope.user.id,
+               s: session,
+               a: true
+             }
 
       screen =
         &ArtifactComponents.mockup_path(
@@ -364,6 +372,7 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       version = pushed!(ctx, "mockup", mockup_pages())
       {:ok, view, _html} = live(ctx.conn, page(ctx, version))
       view_id = "#artifact-view-#{version.public_id}"
+      frame = "#{view_id}-frame-#{version.public_id}"
 
       assert has_element?(view, "#{view_id}-areas[role=switch][aria-checked=true]")
 
@@ -373,20 +382,20 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
                "Show clickable areas"
              )
 
-      assert has_element?(view, "#{view_id}-frame")
+      assert has_element?(view, frame)
       assert has_element?(view, "#{view_id}-seen", "0 of 2 seen")
       assert has_element?(view, "#{view_id}-screen-home[aria-current=true]")
 
       # Off: the frame is another element, at the current screen, with a token without them.
       view |> element("#{view_id}-areas") |> render_click()
       assert has_element?(view, "#{view_id}-areas[aria-checked=false]")
-      refute has_element?(view, "#{view_id}-frame")
+      refute has_element?(view, frame)
 
       [iframe] =
         view
         |> render()
         |> LazyHTML.from_fragment()
-        |> LazyHTML.query("#{view_id}-frame-plain")
+        |> LazyHTML.query("#{frame}-plain")
         |> Enum.to_list()
 
       [attributes] = LazyHTML.attributes(iframe)
@@ -395,18 +404,29 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       assert {:ok, %{a: false}} =
                ApiaryWeb.ArtifactMockupController.verify(ApiaryWeb.Endpoint, token)
 
-      # The frame served cart: it is seen and current, in the list and the full screen bar.
-      send(view.pid, {:mockup_screen_opened, version.public_id, "cart"})
+      # The frame served cart: it is seen and current in the list.
+      send(view.pid, {:mockup_screen_opened, version.public_id, "cart", nil})
       assert has_element?(view, "#{view_id}-seen", "1 of 2 seen")
       assert has_element?(view, "#{view_id}-seen-cart")
       refute has_element?(view, "#{view_id}-seen-home")
       assert has_element?(view, "#{view_id}-screen-cart[aria-current=true]")
-      assert has_element?(view, "#{view_id}-full-bar a.q-mockup-pill[aria-current=true]", "Cart")
-      assert has_element?(view, "#{view_id}-full-bar", "1 of 2 seen")
-      assert has_element?(view, "#{view_id}-full-bar button[data-close][aria-label=Close]")
+
+      # The list is beside the frame in the figure that full screen shows, once, with Leave
+      # full screen and the switch over it.
+      figure = "#{view_id}-figure"
+      assert has_element?(view, "#{figure} > .q-mockup-side + iframe#{frame}-plain")
+      assert has_element?(view, "#{figure} > .q-mockup-side > nav#{view_id}-screens")
+      controls = "#{figure} > .q-mockup-side > #{view_id}-full-controls"
+      assert has_element?(view, "#{controls} button[data-leave]", "Leave full screen")
+
+      # The switch there turns the same areas.
+      view |> element("#{controls} #{view_id}-full-areas[aria-checked=false]") |> render_click()
+      assert has_element?(view, "#{view_id}-areas[aria-checked=true]")
+      assert has_element?(view, "#{view_id}-full-areas[aria-checked=true]")
+      assert has_element?(view, "#{frame}[src$='/cart.html']")
 
       # The controls are in the heading's line, beside "Mockup"; Full screen names the
-      # figure its hook shows alone.
+      # figure its hook lays over the page.
       assert has_element?(view, "#artifact-view-part .q-mockup-head > h2", "Mockup")
 
       assert has_element?(
@@ -418,9 +438,58 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       assert has_element?(view, "#{view_id}-figure[phx-hook=MockupFullScreen]")
 
       # Another version's screen, or a screen the version has not, changes nothing.
-      send(view.pid, {:mockup_screen_opened, "av_0000000000000000", "home"})
-      send(view.pid, {:mockup_screen_opened, version.public_id, "nowhere"})
+      send(view.pid, {:mockup_screen_opened, "av_0000000000000000", "home", nil})
+      send(view.pid, {:mockup_screen_opened, version.public_id, "nowhere", nil})
       assert has_element?(view, "#{view_id}-seen", "1 of 2 seen")
+
+      # A screen opened in another window of the person is seen, and not current here.
+      send(view.pid, {:mockup_screen_opened, version.public_id, "home", "another window"})
+      assert has_element?(view, "#{view_id}-seen", "2 of 2 seen")
+      assert has_element?(view, "#{view_id}-screen-cart[aria-current=true]")
+
+      # The page sends the screen its frame shows, after it was not connected.
+      shown = &render_hook(element(view, "#{view_id}-figure"), "mockup-shown", &1)
+      shown.(%{"id" => version.public_id, "screen" => "home"})
+      assert has_element?(view, "#{view_id}-screen-home[aria-current=true]")
+      shown.(%{"id" => version.public_id, "screen" => "nowhere"})
+      shown.(%{"id" => "av_0000000000000000", "screen" => "cart"})
+      assert has_element?(view, "#{view_id}-screen-home[aria-current=true]")
+    end
+
+    test "the frame belongs to the window, by the page's CSRF token, when it connects again",
+         ctx do
+      version = pushed!(ctx, "mockup", mockup_pages())
+      csrf = "a token of the page's load"
+
+      window = fn conn ->
+        {:ok, view, _html} = live(conn, page(ctx, version))
+        [_all, token] = Regex.run(~r/\/mockup\/([^\/]+)\/home\.html/, render(view))
+        {:ok, %{b: window}} = ApiaryWeb.ArtifactMockupController.verify(ApiaryWeb.Endpoint, token)
+        window
+      end
+
+      again = fn csrf -> window.(put_connect_params(ctx.conn, %{"_csrf_token" => csrf})) end
+      assert is_binary(again.(csrf))
+      assert again.(csrf) == again.(csrf)
+      refute again.(csrf) == again.("another load")
+      refute again.(csrf) =~ csrf
+    end
+
+    test "a click anywhere on a screen's row reaches its link" do
+      css = File.read!(Path.expand("../../../../assets/css/app.css", __DIR__))
+
+      rule = fn selector ->
+        [_all, rule] = Regex.run(~r/^  #{Regex.escape(selector)} \{([^}]*)\}/m, css)
+        rule
+      end
+
+      assert rule.(".q-mockup-screens li") =~ "position: relative;"
+
+      # The link's cover, over the row's number and check mark.
+      cover = rule.(".q-mockup-screens li a::after")
+
+      for declaration <- ["position: absolute;", "inset: 0;", "z-index: 1;", ~s(content: "";)],
+          do: assert(cover =~ declaration)
     end
 
     test "shows a mockup of pictures as images, under Image, as before", ctx do

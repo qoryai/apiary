@@ -764,9 +764,22 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       # The mockup's frame, its switch and its screens, and no artifact row in their place.
       viewer = "#work-item-tab-output-mockup-mockup"
-      assert has_element?(view, "#{viewer}-frame[sandbox]")
+
+      [version] =
+        for artifact <- Artifacts.list(work_item),
+            artifact.type == "mockup",
+            v <- artifact.versions,
+            do: v
+
+      assert has_element?(view, "#{viewer}-frame-#{version.public_id}[sandbox]")
       assert has_element?(view, "#{viewer}-areas[aria-checked=true]")
       assert has_element?(view, "#{viewer}-seen", "0 of 2 seen")
+      # The list of the screens is beside the frame.
+      assert has_element?(
+               view,
+               "#{viewer}-figure > .q-mockup-side:has(#{viewer}-screens) + iframe#{viewer}-frame-#{version.public_id}"
+             )
+
       refute has_element?(view, "#work-item-tab-output-mockup-row")
 
       # One header line: the type and its version, then the controls, inside the frame's
@@ -786,20 +799,53 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-tab-output-spec-fold > summary p.q-xp-cap", "Version")
 
       view |> element("#{viewer}-areas") |> render_click()
-      assert has_element?(view, "#{viewer}-frame-plain")
-      refute has_element?(view, "#{viewer}-frame")
+      assert has_element?(view, "#{viewer}-frame-#{version.public_id}-plain")
+      refute has_element?(view, "#{viewer}-frame-#{version.public_id}")
 
-      [version] =
-        for artifact <- Artifacts.list(work_item),
-            artifact.type == "mockup",
-            v <- artifact.versions,
-            do: v
-
-      send(view.pid, {:mockup_screen_opened, version.public_id, "cart"})
+      send(view.pid, {:mockup_screen_opened, version.public_id, "cart", nil})
       assert has_element?(view, "#{viewer}-seen", "1 of 2 seen")
       assert has_element?(view, "#{viewer}-screen-cart[aria-current=true]")
       # The switch stays off across the mark.
       assert has_element?(view, "#{viewer}-areas[aria-checked=false]")
+    end
+
+    test "a new version of a mockup loads in the frame, in the same figure", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_shape!(scope)
+
+      end_run!(work_item, fn run, _registered ->
+        first = mockup!(run, work_item)
+        {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+        viewer = "#work-item-tab-output-mockup-mockup"
+        frame = &"#{viewer}-figure > iframe#{viewer}-frame-#{&1.public_id}"
+
+        send(view.pid, {:mockup_screen_opened, first.public_id, "cart", nil})
+        assert has_element?(view, "#{frame.(first)}[src*='/#{first.public_id}/']")
+
+        second = mockup!(run, work_item)
+        render(view)
+        refute has_element?(view, frame.(first))
+
+        assert has_element?(
+                 view,
+                 "#{frame.(second)}[src*='/#{second.public_id}/'][src$='/home.html']"
+               )
+
+        assert has_element?(view, "#{viewer}-figure[data-version=#{second.public_id}]")
+        assert has_element?(view, "#{viewer}-screen-home[aria-current=true]")
+
+        # The page sends the screen its frame shows, which marks none seen.
+        render_hook(element(view, "#{viewer}-figure"), "mockup-shown", %{
+          "id" => second.public_id,
+          "screen" => "cart"
+        })
+
+        assert has_element?(view, "#{viewer}-screen-cart[aria-current=true]")
+        assert has_element?(view, "#{viewer}-seen", "0 of 2 seen")
+        passed!(run)
+      end)
     end
 
     test "an About line's link to a criterion opens the folded criteria at its row", %{

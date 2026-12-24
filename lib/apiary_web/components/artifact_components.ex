@@ -438,19 +438,19 @@ defmodule ApiaryWeb.ArtifactComponents do
     * mockup, a version of `mockup` a run pushed with a `screens.json`: the screen
       `current` (the start screen unless given) in a frame, `<iframe sandbox>` with no
       token, so its page runs no script, has an opaque origin and sends no form; and
-      under the frame "N screens · N of M seen" and the numbered list of the screens, in
+      beside the frame "N screens · N of M seen" and the numbered list of the screens, in
       the order of `screens.json`, each title a link that opens its screen in the frame,
       by the frame's name, with no script; the start screen has "Start screen" after its
       title, a screen in `seen` a check mark, and `current` is marked the current one.
       Its controls, Show clickable areas and Full screen, are `mockup_controls/1`, in
       the header of the page or frame the view sits in. `mockup` is the screens (`ApiaryWeb.ArtifactLive.Load.mockup/2`),
       `screen_path` a function from a screen's id to its address (`mockup_path/5`), whose
-      token shows the clickable areas where `areas` is true. The frame's id differs with
-      `areas`, so turning the switch loads the frame again, at `current`. Full screen
-      (the `MockupFullScreen` hook, `assets/js/hooks/mockup_full_screen.js`) shows the
-      `<figure>` alone: the frame fills the window, and a bar at its foot, which hides
-      itself while the pointer stays still, has a link per screen with its check mark and
-      `current` marked, "N of M seen" and Close;
+      token shows the clickable areas where `areas` is true. The frame's id differs with the
+      version and `areas`, so another version loads in the frame, and turning the switch
+      loads the frame again, at `current`. Full screen
+      (the `MockupFullScreen` hook, `assets/js/hooks/mockup_full_screen.js`) lays the
+      `<figure>` over the whole page, in the browser's window: the list stays beside the
+      frame, under Leave full screen and the switch;
     * structured: the JSON document as a table, nested objects and lists as nested
       rows, every value as text, and a `questions` document's `context` is Markdown, as on
       Explore's tab.
@@ -554,7 +554,8 @@ defmodule ApiaryWeb.ArtifactComponents do
 
     assigns =
       assign(assigns,
-        frame: if(assigns.areas, do: "#{assigns.id}-frame", else: "#{assigns.id}-frame-plain"),
+        frame:
+          "#{assigns.id}-frame-#{assigns.version.public_id}#{if !assigns.areas, do: "-plain"}",
         current: assigns.current || start,
         screens_line:
           ngettext("%{count} screen", "%{count} screens", total,
@@ -571,10 +572,54 @@ defmodule ApiaryWeb.ArtifactComponents do
     <div id={@id} class="grid gap-3">
       <figure
         id={"#{@id}-figure"}
-        class="q-mockup grid gap-3"
+        class="q-mockup"
+        aria-label={gettext("Mockup")}
+        tabindex="-1"
         phx-hook="MockupFullScreen"
-        phx-mounted={JS.ignore_attributes(["data-bar-hidden"])}
+        data-version={@version.public_id}
+        phx-mounted={JS.ignore_attributes(["data-full", "role", "aria-modal"])}
       >
+        <div class="q-mockup-side">
+          <div id={"#{@id}-full-controls"} class="q-mockup-full-controls">
+            <.button type="button" size="xs" data-leave class={size_class()}>
+              <.icon name="hero-arrows-pointing-in-micro" class="size-4 shrink-0" />
+              <span>{gettext("Leave full screen")}</span>
+            </.button>
+            <.areas_switch id={"#{@id}-full-areas"} version_id={@version.public_id} areas={@areas} />
+          </div>
+          <nav
+            id={"#{@id}-screens"}
+            aria-labelledby={"#{@id}-screens-title"}
+            class="q-mockup-screens"
+          >
+            <h3 id={"#{@id}-screens-title"} class="q-mockup-screens-h">
+              <span>{@screens_line}</span>
+              <span aria-hidden="true">·</span>
+              <span id={"#{@id}-seen"}>{@seen_line}</span>
+            </h3>
+            <ol>
+              <li
+                :for={screen <- @mockup.screens}
+                id={"#{@id}-screen-#{screen.id}"}
+                data-screen={screen.id}
+                aria-current={screen.id == @current && "true"}
+              >
+                <span class="min-w-0">
+                  <a href={@screen_path.(screen.id)} target={@frame} class="break-words">
+                    {screen.title}
+                  </a>
+                  <span :if={screen.id == @mockup.start} class="text-[12.5px] text-muted">
+                    {gettext("Start screen")}
+                  </span>
+                </span>
+                <span :if={MapSet.member?(@seen, screen.id)} id={"#{@id}-seen-#{screen.id}"}>
+                  <.icon name="hero-check-micro" class="size-3.5 text-success" />
+                  <span class="sr-only">{gettext("Seen")}</span>
+                </span>
+              </li>
+            </ol>
+          </nav>
+        </div>
         <iframe
           id={@frame}
           name={@frame}
@@ -582,64 +627,8 @@ defmodule ApiaryWeb.ArtifactComponents do
           src={@screen_path.(@current)}
           title={gettext("Mockup screen")}
           phx-update="ignore"
-          class="h-[70vh] w-full rounded-field border border-base-300 bg-white"
         ></iframe>
-        <div id={"#{@id}-full-bar"} class="q-mockup-full-bar" data-bar>
-          <ul class="flex min-w-0 items-center gap-1.5 overflow-x-auto p-0.5">
-            <li :for={screen <- @mockup.screens} class="shrink-0">
-              <a
-                href={@screen_path.(screen.id)}
-                target={@frame}
-                aria-current={screen.id == @current && "true"}
-                class="q-mockup-pill"
-              >
-                <span>{screen.title}</span>
-                <.icon
-                  :if={MapSet.member?(@seen, screen.id)}
-                  name="hero-check-micro"
-                  class="size-3.5 shrink-0 text-success"
-                />
-                <span :if={MapSet.member?(@seen, screen.id)} class="sr-only">{gettext("Seen")}</span>
-              </a>
-            </li>
-          </ul>
-          <span class="ml-auto shrink-0 text-[12.5px] tabular-nums text-muted">{@seen_line}</span>
-          <button type="button" data-close class="q-mockup-close" aria-label={gettext("Close")}>
-            <.icon name="hero-x-mark-micro" class="size-4" />
-          </button>
-        </div>
       </figure>
-      <nav
-        id={"#{@id}-screens"}
-        aria-labelledby={"#{@id}-screens-title"}
-        class="q-mockup-screens grid content-start gap-2"
-      >
-        <h3 id={"#{@id}-screens-title"} class="q-mockup-screens-h">
-          <span>{@screens_line}</span>
-          <span aria-hidden="true">·</span>
-          <span id={"#{@id}-seen"}>{@seen_line}</span>
-        </h3>
-        <ol>
-          <li
-            :for={screen <- @mockup.screens}
-            id={"#{@id}-screen-#{screen.id}"}
-            aria-current={screen.id == @current && "true"}
-          >
-            <span class="min-w-0">
-              <a href={@screen_path.(screen.id)} target={@frame} class="break-words">
-                {screen.title}
-              </a>
-              <span :if={screen.id == @mockup.start} class="text-[12.5px] text-muted">
-                {gettext("Start screen")}
-              </span>
-            </span>
-            <span :if={MapSet.member?(@seen, screen.id)} id={"#{@id}-seen-#{screen.id}"}>
-              <.icon name="hero-check-micro" class="size-3.5 text-success" />
-              <span class="sr-only">{gettext("Seen")}</span>
-            </span>
-          </li>
-        </ol>
-      </nav>
     </div>
     """
   end
@@ -811,13 +800,7 @@ defmodule ApiaryWeb.ArtifactComponents do
   def mockup_controls(assigns) do
     ~H"""
     <div id={"#{@id}-controls"} class="q-mockup-controls">
-      <.switch
-        id={"#{@id}-areas"}
-        label={gettext("Show clickable areas")}
-        checked={@areas}
-        phx-click="mockup-areas"
-        phx-value-id={@version_id}
-      />
+      <.areas_switch id={"#{@id}-areas"} version_id={@version_id} areas={@areas} />
       <.button
         id={"#{@id}-full-screen"}
         type="button"
@@ -830,6 +813,22 @@ defmodule ApiaryWeb.ArtifactComponents do
         <span>{gettext("Full screen")}</span>
       </.button>
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :version_id, :string, required: true
+  attr :areas, :boolean, required: true
+
+  defp areas_switch(assigns) do
+    ~H"""
+    <.switch
+      id={@id}
+      label={gettext("Show clickable areas")}
+      checked={@areas}
+      phx-click="mockup-areas"
+      phx-value-id={@version_id}
+    />
     """
   end
 

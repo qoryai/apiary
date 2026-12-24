@@ -3628,25 +3628,35 @@ Its header is one line: "Mockup", on a stage's tab with its version beside it, t
 **Show clickable areas** and **Full screen** at its right end
 (`ApiaryWeb.ArtifactComponents.mockup_controls/1`).
 
-- **Show clickable areas**, on when the page opens: every link of the screen glows in
-  `--q-ring`, pulsing, and steady with reduced motion. The colour is the light theme's,
-  or the dark theme's when the system's colour scheme is dark, whatever theme the person
-  chose in Qory Apiary. While the switch is on, the glow replaces a link's own animation
-  and box-shadow, and a link with no rounded corners of its own gets small ones. The
-  frame runs no script, so the glow is a style that the screen's route adds
-  (`ApiaryWeb.ArtifactMockupController`). Turning the switch loads the frame again at
-  the screen it showed.
-- **Screens**, under the frame: the line "5 screens · 1 of 5 seen", then the numbered
-  screens. A screen the reader opened in the frame, by the list or a link of a screen,
-  has a check mark; the screen shown has a tinted ground and a bar of `--q-ring` at its
-  left. The marks are per person and per version, so a new version starts unseen
-  (`Apiary.Artifacts.SeenScreens`).
-- **Full screen**: the frame takes the window, with a bar at its foot of one pill per
-  screen (its check mark, the screen shown marked), "1 of 5 seen" and Close. After
-  2.5 seconds with no pointer move the bar fades out and lets the pointer through; it
-  comes back when the pointer moves over the figure's edge or the bar, or enters the
-  frame, and stays while the pointer or the focus is in it. It stays in the tab order,
-  so Tab reaches its links and Close and shows it. Escape or Close leaves.
+- **Show clickable areas**, on when the page opens: every link of the screen, and a button
+  that is one, has a ring of a light and a dark line, which shows on any colour, and a wave
+  in `--q-ring` that spreads from it and fades. The lines are drawn inside the edge too,
+  for an element whose parent clips the outside. With reduced motion the ring stands still.
+  The colour is the light theme's, or the dark theme's when the system's colour scheme is
+  dark, whatever theme the person chose in Qory Apiary. While the switch is on, the ring
+  replaces the element's animation and box-shadow, and a link with no rounded corners gets
+  small ones. The frame runs no script, so the ring is a style that the screen's route adds
+  (`ApiaryWeb.ArtifactMockupController`). Turning the switch loads the frame again at the
+  screen it showed.
+- **Screens**, a sidebar at the left of the frame, as high as the frame and always shown:
+  the line "5 screens · 1 of 5 seen", then the numbered screens, which scroll in the
+  sidebar when they are many. The sidebar is narrower from 1024px to 1280px; under 1024px
+  the list is over the frame, at most 30% of the figure's height. A click anywhere on a
+  row opens its screen. A screen the reader opened in the frame, by the list or a link of a
+  screen, has a check mark; the screen shown has a tinted ground and a bar of `--q-ring` at
+  its left. The marks are per person and per version, so a new version starts unseen
+  (`Apiary.Artifacts.SeenScreens`), and the frame loads it when it arrives. The screen
+  shown is per browser window, and stays marked after the connection drops while **Show
+  clickable areas** is on (`ApiaryWeb.ArtifactLive.MockupViewer`).
+- **Full screen**: the list and the frame cover the page in the browser's window, over the
+  header and the menus. It never asks the browser for its full screen, as a film's does.
+  **Leave full screen** and the switch are over the list, and nothing fades. Under 768px
+  the list is over the frame there too. The focus stays inside, and the page behind does
+  not scroll. Escape or Leave full screen leaves, and the focus goes back to Full screen.
+  A click in the frame moves the focus to the figure, so Escape works and Space or Enter
+  presses no button.
+  A key pressed inside the frame does not reach the page: after Tab moves the focus into a
+  screen, Escape works again once Tab has left it.
 
 ## A written output
 

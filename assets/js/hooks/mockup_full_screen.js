@@ -1,95 +1,141 @@
 // Full screen for a mockup of pages (`ApiaryWeb.ArtifactComponents.view/1`), on its
-// `<figure>`: the frame and, at its foot, the bar of the screens, the seen count and Close.
-// The Full screen button is in the mockup's header, outside the figure, and names the
-// figure in `data-full-screen`; the hook hears its click on the document, so a button
-// drawn again still works. Full screen asks the browser to show the figure alone, as a
-// film's Full screen does (`artifact_player.js`); Escape leaves, and so does Close. A
-// browser with no full screen (`document.fullscreenEnabled`) hides the button, and a
-// refused request changes nothing.
+// `<figure>`: the list of the screens and the frame. It fills the browser's window, never
+// the monitor: the hook sets `data-full` on the figure, and the stylesheet lays the figure
+// over the page. The page keeps what the hook sets across a patch (`JS.ignore_attributes/1`).
+// The Full screen button is in the mockup's header, outside the figure, and names the figure
+// in `data-full-screen`; the hook hears its click on the document, so a button drawn again
+// still works. Escape and Leave full screen (`data-leave`) leave, and the focus goes back to
+// the button.
 //
-// While the figure is the full screen, the bar fades out after `HIDE_AFTER` ms with no
-// pointer move, as a film's controls do: the hook sets `data-bar-hidden` on the figure,
-// which the page keeps across a patch (`JS.ignore_attributes/1`), and the stylesheet makes
-// the bar transparent and lets the pointer through it. The bar stays in the page and in
-// the tab order, so Tab reaches its links and Close, and the focus moving into it shows it
-// again. The frame runs no script, so a move over the screen reaches no listener; the bar
-// shows again when the pointer enters the frame, moves over the figure's edge or the bar,
-// and stays while the pointer or the focus is in it.
+// While the figure is over the page, the focus stays in it: focus that lands on the page
+// behind goes to Leave full screen. A key pressed inside the frame never reaches this page,
+// Escape included, so when a click moves the focus into the frame the hook moves it to the
+// figure, where Space and Enter do nothing.
+// shortcut: focus that Tab moves into the frame stays there, so the links of a screen work
+// from the keyboard, and Escape works again once Tab leaves the frame. Replace it when a
+// frame can tell the page of a key.
+//
+// The server marks the screen shown, from the requests of the frame. It hears of none while
+// the page is not connected, and marks the start screen when the page connects again, so
+// the hook sends it the last screen it knows (`mockup-shown`): the one marked before the
+// connection dropped, or the one clicked in the list since, also before the page's first
+// connection.
+// shortcut: a link inside the frame followed while the page is not connected is not known
+// here. Replace it when the server keeps each window's screen.
 
-export const HIDE_AFTER = 2500
+const TAB_MS = 200
+
+let last = null
+
+export const noteClick = event => {
+  const item = event.target?.closest?.("li[data-screen]")
+  const link = item && event.target.closest("a")
+  if (link) last = {frame: link.target, screen: item.dataset.screen}
+}
+globalThis.document?.addEventListener("click", noteClick)
 
 export const MockupFullScreen = {
   mounted() {
     const box = this.el
-    this.close = box.querySelector("[data-close]")
-    this.bar = box.querySelector("[data-bar]")
-    this.frame = box.querySelector("iframe")
-    this.supported = !!document.fullscreenEnabled && typeof box.requestFullscreen === "function"
-    this.hideButton()
-    if (!this.supported) return
-
+    this.current = this.currentScreen()
+    this.sendShown()
     this.onClick = event => {
-      if (event.target?.closest?.(`[data-full-screen="${box.id}"]`)) {
-        Promise.resolve(box.requestFullscreen()).catch(() => {})
+      if (event.target?.closest?.(`[data-full-screen="${box.id}"]`)) this.enter()
+      else if (this.full() && event.target?.closest?.("[data-leave]")) this.leave()
+    }
+    this.onKey = event => {
+      // A dialog opened over the figure, such as Search or jump to, takes its keys itself.
+      if (!this.full() || document.querySelector("dialog:modal")) return
+      if (event.key === "Escape") {
+        event.preventDefault()
+        this.leave()
+      } else if (event.key === "Tab") {
+        this.tabbed = Date.now()
+        // Safari focuses no button on a click, so Tab may start from the page itself.
+        if (box.contains(document.activeElement)) return
+        event.preventDefault()
+        this.focusLeave()
       }
     }
-    this.onClose = () => {
-      if (document.fullscreenElement === box) Promise.resolve(document.exitFullscreen()).catch(() => {})
+    this.onFocus = event => {
+      if (this.full() && !box.contains(event.target)) this.focusLeave()
     }
-    this.onChange = () => {
-      if (document.fullscreenElement === box) this.showBar()
-      else this.stop()
-    }
-    this.onMove = () => {
-      if (document.fullscreenElement === box) this.showBar()
-    }
-
+    // The browser moves the focus into the frame after the window's blur.
+    this.onBlur = () =>
+      setTimeout(() => {
+        if (!this.full() || document.activeElement?.tagName !== "IFRAME") return
+        if (Date.now() - (this.tabbed || 0) < TAB_MS) return
+        box.focus({preventScroll: true})
+      })
     document.addEventListener("click", this.onClick)
-    this.close?.addEventListener("click", this.onClose)
-    box.addEventListener("pointermove", this.onMove)
-    this.frame?.addEventListener("pointerenter", this.onMove)
-    this.frame?.addEventListener("pointerover", this.onMove)
-    this.bar?.addEventListener("focusin", this.onMove)
-    document.addEventListener("fullscreenchange", this.onChange)
+    document.addEventListener("keydown", this.onKey)
+    document.addEventListener("focusin", this.onFocus)
+    window.addEventListener("blur", this.onBlur)
   },
 
+  // Keeps the screen shown in the visible part of the list, without a scroll of the page.
   updated() {
-    this.hideButton()
+    const current = this.currentScreen()
+    if (!current || current.id === this.current?.id) return
+    this.current = current
+    const list = current.parentElement
+    const [item, box] = [current.getBoundingClientRect(), list.getBoundingClientRect()]
+    if (item.top < box.top) list.scrollTop -= box.top - item.top
+    else if (item.bottom > box.bottom) list.scrollTop += item.bottom - box.bottom
   },
 
-  // A browser with no full screen has no Full screen button.
-  hideButton() {
-    if (this.supported) return
-    const full = document.querySelector?.(`[data-full-screen="${this.el.id}"]`)
-    if (full) full.hidden = true
+  disconnected() {
+    if (this.away) return
+    this.away = true
+    const screen = this.currentScreen()?.dataset.screen
+    last = screen ? {frame: this.frameName(), screen} : null
   },
 
-  // Shows the bar, and hides it again after `HIDE_AFTER` ms unless the pointer or the focus
-  // is in it.
-  showBar() {
-    delete this.el.dataset.barHidden
-    clearTimeout(this.timer)
-    this.timer = setTimeout(() => {
-      const held = this.bar?.matches?.(":hover, :focus-within")
-      if (held) this.showBar()
-      else this.el.dataset.barHidden = "true"
-    }, HIDE_AFTER)
-  },
-
-  stop() {
-    clearTimeout(this.timer)
-    delete this.el.dataset.barHidden
+  reconnected() {
+    this.away = false
+    this.sendShown()
   },
 
   destroyed() {
-    clearTimeout(this.timer)
-    if (!this.supported) return
+    last = null
     document.removeEventListener("click", this.onClick)
-    this.close?.removeEventListener("click", this.onClose)
-    this.el.removeEventListener("pointermove", this.onMove)
-    this.frame?.removeEventListener("pointerenter", this.onMove)
-    this.frame?.removeEventListener("pointerover", this.onMove)
-    this.bar?.removeEventListener("focusin", this.onMove)
-    document.removeEventListener("fullscreenchange", this.onChange)
+    document.removeEventListener("keydown", this.onKey)
+    document.removeEventListener("focusin", this.onFocus)
+    window.removeEventListener("blur", this.onBlur)
+  },
+
+  currentScreen() {
+    return this.el.querySelector("li[aria-current]")
+  },
+
+  frameName() {
+    return this.el.querySelector("iframe")?.name
+  },
+
+  // Nothing for a frame that the page replaced: it shows the screen the server marked.
+  sendShown() {
+    if (!last || last.frame !== this.frameName()) return
+    if (last.screen === this.currentScreen()?.dataset.screen) return
+    this.pushEvent("mockup-shown", {id: this.el.dataset.version, screen: last.screen})
+  },
+
+  full() {
+    return this.el.hasAttribute("data-full")
+  },
+
+  enter() {
+    this.el.setAttribute("data-full", "")
+    this.el.setAttribute("role", "dialog")
+    this.el.setAttribute("aria-modal", "true")
+    this.focusLeave()
+  },
+
+  leave() {
+    for (const name of ["data-full", "role", "aria-modal"]) this.el.removeAttribute(name)
+    document.querySelector(`[data-full-screen="${this.el.id}"]`)?.focus()
+  },
+
+  focusLeave() {
+    this.el.querySelector("[data-leave]")?.focus()
   },
 }

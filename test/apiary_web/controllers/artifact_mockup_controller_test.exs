@@ -101,7 +101,8 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
       work_item: Keyword.get(opts, :work_item, ctx.work_item.id),
       user: user.id,
       session: Keyword.get_lazy(opts, :session, fn -> user |> session() |> elem(1) end),
-      areas: Keyword.get(opts, :areas, false)
+      areas: Keyword.get(opts, :areas, false),
+      window: Keyword.get(opts, :window)
     }
 
     ArtifactMockupController.token(ApiaryWeb.Endpoint, data, Keyword.take(opts, [:signed_at]))
@@ -151,19 +152,19 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
     alias Apiary.Artifacts.SeenScreens
 
     :ok = SeenScreens.subscribe(ctx.scope, ctx.version)
-    token = token(ctx)
+    token = token(ctx, window: "window")
     assert get(build_conn(), frame_path(ctx, token, "cart.html")).status == 200
 
     assert SeenScreens.seen(ctx.scope, ctx.version) == MapSet.new(["cart"])
     version_id = ctx.version.public_id
-    assert_received {:mockup_screen_opened, ^version_id, "cart"}
+    assert_received {:mockup_screen_opened, ^version_id, "cart", "window"}
 
     # A screen not served is not marked.
     assert_not_found(get(build_conn(), frame_path(ctx, token, "checkout.html")))
     assert SeenScreens.seen(ctx.scope, ctx.version) == MapSet.new(["cart"])
   end
 
-  test "with the clickable areas shown, adds a style that glows every link", ctx do
+  test "with the clickable areas shown, adds a style that rings every link", ctx do
     conn = get(build_conn(), frame_path(ctx, token(ctx, areas: true), "home.html"))
     assert conn.status == 200
     assert_headers(conn)
@@ -178,12 +179,27 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
     assert style =~
              "@media (prefers-color-scheme: dark){:root{--q-clickable:#{Apiary.Highlight.dark()}}}"
 
-    assert style =~ "a[href]{animation:q-clickable 2.4s ease-in-out infinite !important}"
+    # The ring is on a link and on the element in a link that has no box, as the Qory
+    # harness writes one around a button. It is a light and a dark line and a wave, and wins
+    # over the page's `!important` rules.
+    clickable = ~S|:is(a[href],a[href][style*="display:contents"]>*):not(#q#q)|
+    # Both lines lie inside the edge too, where a parent that clips leaves them.
+    assert style =~
+             "}#{clickable}{box-shadow:inset 0 0 0 1px #1a1a1a," <>
+               "inset 0 0 0 calc(3px - var(--q-wave) / 9) #fff,"
+
+    assert style =~
+             "0 0 0 1px #fff,0 0 0 3px #1a1a1a,0 0 0 var(--q-wave) var(--q-wave-ink) !important;"
+
+    assert style =~ "animation:q-clickable 2s ease-out infinite !important}"
+    assert style =~ ~S|@property --q-wave{syntax:"<length>"|
+    assert style =~ ~S|@property --q-wave-ink{syntax:"<color>"|
     # Small corners for a link with none of its own: any rule of the page wins over it.
     assert style =~ ":where(a[href]){border-radius:4px}"
-    # No pulse with reduced motion: a steady glow.
+    # No pulse with reduced motion: a still ring.
     assert style =~
-             ~r/@media \(prefers-reduced-motion: reduce\)\{a\[href\]\{animation:none !important;box-shadow:[^}]+!important\}\}/
+             "@media (prefers-reduced-motion: reduce){#{clickable}{animation:none !important;" <>
+               "--q-wave:7px;"
 
     refute style =~ "<script"
 

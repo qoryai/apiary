@@ -4,11 +4,13 @@ defmodule Apiary.Artifacts.SeenScreens do
   # `seen_mockup_screens`. The marks are per version, so a new version starts with every
   # screen unseen.
   #
-  # `record/4` marks a screen seen when the frame's route serves it to the person
+  # `record/5` marks a screen seen when the frame's route serves it to the person
   # (`ApiaryWeb.ArtifactMockupController`), for a person who may read the work item
   # (`work_item.read`), and then tells the person's pages that show the version: on
-  # `topic/2`, `{:mockup_screen_opened, version_id, screen}`, with the version's public id
-  # (`av_…`) and the screen's id. `seen/2` is the person's seen screens of a version.
+  # `topic/2`, `{:mockup_screen_opened, version_id, screen, window}`, with the version's
+  # public id (`av_…`), the screen's id and the browser window whose frame opened it
+  # (`ApiaryWeb.ArtifactLive.MockupViewer`), nil for none. `seen/2` is the person's seen
+  # screens of a version.
   @moduledoc false
 
   import Ecto.Query, only: [from: 2]
@@ -21,8 +23,11 @@ defmodule Apiary.Artifacts.SeenScreens do
   @table "seen_mockup_screens"
 
   @doc false
-  @spec record(Scope.t(), WorkItem.t(), Version.t(), String.t()) :: :ok | {:error, term}
-  def record(%Scope{} = scope, %WorkItem{} = work_item, %Version{} = version, screen)
+  @spec record(Scope.t(), WorkItem.t(), Version.t(), String.t(), String.t() | nil) ::
+          :ok | {:error, term}
+  def record(scope, work_item, version, screen, window \\ nil)
+
+  def record(%Scope{} = scope, %WorkItem{} = work_item, %Version{} = version, screen, window)
       when is_binary(screen) do
     with :ok <- Access.authorize(scope, :"work_item.read", work_item) do
       Repo.insert_all(
@@ -45,7 +50,7 @@ defmodule Apiary.Artifacts.SeenScreens do
       Phoenix.PubSub.broadcast(
         Apiary.PubSub,
         topic(scope.user.id, version.id),
-        {:mockup_screen_opened, version.public_id, screen}
+        {:mockup_screen_opened, version.public_id, screen, window}
       )
     end
   end

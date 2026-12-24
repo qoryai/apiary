@@ -1,14 +1,15 @@
-// Full screen for a mockup of pages (assets/js/hooks/mockup_full_screen.js): the figure
-// alone, Close leaves it, and the bar fades while the pointer stays still and comes back
-// on a move, on entering the frame, or when the focus moves into it.
+// Full screen for a mockup of pages (assets/js/hooks/mockup_full_screen.js): the figure over
+// the page in the browser's window, never the browser's full screen; Escape and Leave full
+// screen leave it; the focus stays in it and goes back to the button; the list scrolls to the
+// screen shown; and the server hears the screen shown when the page connects.
 // `node --test 'assets/js/test/*.test.mjs'` (no npm).
 
 import {test, beforeEach, afterEach, mock} from "node:test"
 import assert from "node:assert/strict"
 
-import {HIDE_AFTER, MockupFullScreen} from "../hooks/mockup_full_screen.js"
+import {MockupFullScreen, noteClick} from "../hooks/mockup_full_screen.js"
 
-// An element that takes listeners and fires them.
+// The document or the window: it takes listeners and fires them.
 const target = extra => {
   const listeners = {}
   return {
@@ -25,111 +26,207 @@ const target = extra => {
 const ID = "view-figure"
 const BUTTON = `[data-full-screen="${ID}"]`
 
-const mount = ({fullscreen = true} = {}) => {
-  // The button is outside the figure, in the header, and names the figure.
-  const full = {hidden: false, closest: selector => (selector === BUTTON ? full : null)}
-  const close = target()
-  const bar = target({matches: () => false})
-  const frame = target()
-  const box = target({
-    id: ID,
-    dataset: {},
-    querySelector: selector =>
-      ({"[data-close]": close, "[data-bar]": bar, iframe: frame})[selector] ?? null,
-  })
-  document.querySelector = selector => (selector === BUTTON ? full : null)
-  if (fullscreen) box.requestFullscreen = () => (globalThis.document.fullscreenElement = box)
-  const hook = Object.create(MockupFullScreen)
-  hook.el = box
-  hook.mounted()
-  return {hook, box, full, close, bar, frame}
+// An element that `closest` finds by one selector, and that takes the focus.
+const element = (selector, extra = {}) => {
+  const el = {
+    isConnected: true,
+    closest: wanted => (wanted === selector ? el : null),
+    focus: () => {
+      document.activeElement = el
+      document.fire("focusin", {target: el})
+    },
+    ...extra,
+  }
+  return el
 }
 
-const enter = box => {
-  box.requestFullscreen()
-  document.fire("fullscreenchange")
+const FRAME = "view-frame"
+
+const mount = ({current = null, name = FRAME} = {}) => {
+  const attributes = new Map()
+  const full = element(BUTTON)
+  const leave = element("[data-leave]")
+  const link = element("a")
+  const frame = element("iframe", {tagName: "IFRAME", name})
+  const inside = [leave, link, frame]
+  const box = {
+    id: ID,
+    current,
+    dataset: {version: "av_1"},
+    focus: () => (document.activeElement = box),
+    contains: el => el === box || inside.includes(el),
+    querySelector: selector =>
+      ({"[data-leave]": leave, iframe: frame, "li[aria-current]": box.current})[selector],
+    hasAttribute: name => attributes.has(name),
+    setAttribute: (name, value) => attributes.set(name, value),
+    removeAttribute: name => attributes.delete(name),
+    requestFullscreen: () => assert.fail("the browser's full screen was requested"),
+  }
+  document.querySelector = selector => (selector === BUTTON ? full : null)
+  const hook = Object.create(MockupFullScreen)
+  hook.el = box
+  const sent = []
+  hook.pushEvent = (name, payload) => sent.push([name, payload])
+  hook.mounted()
+  return {sent, hook, box, attributes, full, leave, link, frame}
+}
+
+const key = name => {
+  const event = {key: name, prevented: false, preventDefault: () => (event.prevented = true)}
+  document.fire("keydown", event)
+  return event
 }
 
 beforeEach(() => {
-  mock.timers.enable({apis: ["setTimeout"]})
-  globalThis.document = target({
-    fullscreenEnabled: true,
-    fullscreenElement: null,
-    exitFullscreen: () => {
-      globalThis.document.fullscreenElement = null
-    },
-  })
+  mock.timers.enable({apis: ["setTimeout", "Date"], now: 10_000})
+  globalThis.window = target()
+  globalThis.document = target({activeElement: null, fullscreenEnabled: true})
 })
 
 afterEach(() => mock.timers.reset())
 
-test("Full screen, in the header, shows the figure, and Close leaves it", async () => {
-  const {box, full, close} = mount()
+test("Full screen lays the figure over the page, and Leave full screen leaves", () => {
+  const {box, attributes, full, leave} = mount()
   document.fire("click", {target: full})
-  await Promise.resolve()
-  assert.equal(document.fullscreenElement, box)
+  assert.ok(box.hasAttribute("data-full"))
+  assert.equal(attributes.get("role"), "dialog")
+  assert.equal(attributes.get("aria-modal"), "true")
+  assert.equal(document.activeElement, leave)
 
-  close.fire("click")
-  await Promise.resolve()
-  assert.equal(document.fullscreenElement, null)
+  document.fire("click", {target: leave})
+  assert.equal(attributes.size, 0)
+  assert.equal(document.activeElement, full)
 })
 
-test("a click elsewhere on the page does not show the full screen", async () => {
-  mount()
-  document.fire("click", {target: {closest: () => null}})
-  await Promise.resolve()
-  assert.equal(document.fullscreenElement, null)
-})
-
-test("the bar hides after the pointer stays still, and shows again on a move", () => {
+test("a click elsewhere on the page does not show the full screen", () => {
   const {box} = mount()
-  enter(box)
-  assert.equal(box.dataset.barHidden, undefined)
-
-  mock.timers.tick(HIDE_AFTER)
-  assert.equal(box.dataset.barHidden, "true")
-
-  box.fire("pointermove")
-  assert.equal(box.dataset.barHidden, undefined)
-
-  // Out of full screen, the bar is not hidden and no timer runs.
-  document.exitFullscreen()
-  document.fire("fullscreenchange")
-  mock.timers.tick(HIDE_AFTER)
-  assert.equal(box.dataset.barHidden, undefined)
+  document.fire("click", {target: {closest: () => null}})
+  assert.equal(box.hasAttribute("data-full"), false)
 })
 
-test("the bar shows again when the pointer enters the frame", () => {
-  const {box, frame} = mount()
-  enter(box)
-  mock.timers.tick(HIDE_AFTER)
-  frame.fire("pointerenter")
-  assert.equal(box.dataset.barHidden, undefined)
+test("Escape leaves, and does nothing out of full screen or under an open dialog", () => {
+  const {box, full} = mount()
+  assert.equal(key("Escape").prevented, false)
 
-  mock.timers.tick(HIDE_AFTER)
-  frame.fire("pointerover")
-  assert.equal(box.dataset.barHidden, undefined)
+  document.fire("click", {target: full})
+  const find = document.querySelector
+  document.querySelector = selector => (selector === "dialog:modal" ? {} : find(selector))
+  assert.equal(key("Escape").prevented, false)
+  assert.ok(box.hasAttribute("data-full"))
+
+  document.querySelector = find
+  assert.equal(key("Escape").prevented, true)
+  assert.equal(box.hasAttribute("data-full"), false)
+  assert.equal(document.activeElement, full)
 })
 
-test("a hidden bar shows again when the focus moves into it, and stays while it is there", () => {
-  const {box, bar} = mount()
-  enter(box)
-  mock.timers.tick(HIDE_AFTER)
-  assert.equal(box.dataset.barHidden, "true")
+test("the focus stays in the figure while it is over the page", () => {
+  const {full, leave} = mount()
+  const behind = element("button")
+  behind.focus()
+  assert.equal(document.activeElement, behind)
 
-  bar.matches = () => true
-  bar.fire("focusin")
-  assert.equal(box.dataset.barHidden, undefined)
-  mock.timers.tick(HIDE_AFTER * 2)
-  assert.equal(box.dataset.barHidden, undefined)
+  document.fire("click", {target: full})
+  behind.focus()
+  assert.equal(document.activeElement, leave)
 
-  bar.matches = () => false
-  mock.timers.tick(HIDE_AFTER)
-  assert.equal(box.dataset.barHidden, "true")
+  document.activeElement = behind
+  assert.equal(key("Tab").prevented, true)
+  assert.equal(document.activeElement, leave)
 })
 
-test("a browser with no full screen hides the button", () => {
-  globalThis.document.fullscreenEnabled = false
-  const {full} = mount({fullscreen: false})
-  assert.equal(full.hidden, true)
+test("a click that moves the focus into the frame moves it to the figure, never to a button", () => {
+  const {box, full, link, frame} = mount()
+  const toFrame = () => {
+    document.activeElement = frame
+    window.fire("blur")
+    mock.timers.tick(1)
+  }
+  toFrame()
+  assert.equal(document.activeElement, frame)
+
+  document.fire("click", {target: full})
+  toFrame()
+  assert.equal(document.activeElement, box)
+  link.focus()
+  toFrame()
+  assert.equal(document.activeElement, box)
+
+  // Tab moves the focus into the frame, for the links of the screen.
+  key("Tab")
+  toFrame()
+  assert.equal(document.activeElement, frame)
+})
+
+test("the list scrolls to the screen shown, and only when it changes", () => {
+  const {hook, box} = mount()
+  const list = {scrollTop: 0, getBoundingClientRect: () => ({top: 100, bottom: 200})}
+  const item = (id, top) => ({
+    id,
+    parentElement: list,
+    dataset: {screen: id},
+    getBoundingClientRect: () => ({top, bottom: top + 30}),
+  })
+  box.current = item("cart", 250)
+  hook.updated()
+  assert.equal(list.scrollTop, 80)
+  hook.updated()
+  assert.equal(list.scrollTop, 80)
+
+  box.current = item("home", 60)
+  hook.updated()
+  assert.equal(list.scrollTop, 40)
+})
+
+const screen = id => ({id, dataset: {screen: id}})
+const clickRow = (id, frame = FRAME) => {
+  const item = screen(id)
+  noteClick({target: {closest: selector => (selector === "a" ? {target: frame} : item)}})
+}
+
+test("the page's first connection sends the screen clicked before it", () => {
+  clickRow("cart")
+  const {sent, hook} = mount({current: screen("home")})
+  assert.deepEqual(sent, [["mockup-shown", {id: "av_1", screen: "cart"}]])
+  hook.destroyed()
+
+  // Another visit starts at the start screen.
+  assert.deepEqual(mount({current: screen("home")}).sent, [])
+})
+
+test("a connection back sends the screen marked before the drop, or clicked since", () => {
+  const {sent, hook, box} = mount({current: screen("cart")})
+  hook.disconnected()
+  box.current = screen("home")
+  hook.reconnected()
+  assert.deepEqual(sent, [["mockup-shown", {id: "av_1", screen: "cart"}]])
+
+  hook.disconnected()
+  clickRow("offers")
+  hook.disconnected()
+  hook.reconnected()
+  assert.deepEqual(sent[1], ["mockup-shown", {id: "av_1", screen: "offers"}])
+
+  // The marked screen is the one shown: nothing to send.
+  box.current = screen("cart")
+  hook.disconnected()
+  hook.reconnected()
+  assert.equal(sent.length, 2)
+  hook.destroyed()
+})
+
+test("a connection back sends nothing for a frame the page replaced", () => {
+  const {sent, hook, box, frame} = mount({current: screen("cart")})
+  hook.disconnected()
+  box.current = screen("home")
+  frame.name = "view-frame-of-another-version"
+  hook.reconnected()
+  assert.deepEqual(sent, [])
+  hook.destroyed()
+})
+
+test("a figure taken off the page leaves no listener", () => {
+  const {hook} = mount()
+  hook.destroyed()
+  assert.deepEqual([document.listeners, window.listeners], [{}, {}])
 })

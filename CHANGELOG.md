@@ -23,13 +23,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 - The **Model** lists of Anthropic, Claude subscription and OpenRouter have Claude Opus
   5.6 and Claude Sonnet 5.6. Anthropic and Claude subscription have their **Effort** too.
-- A mockup of pages has **Show clickable areas**, on when the page opens: every link of
-  the screen glows, pulsing, and steady with reduced motion.
-- A mockup's screens show which ones you opened, with "5 screens · 2 of 5 seen", and
-  mark the screen shown. Each new version starts unseen.
-- A mockup has **Full screen**: the screens fill the window, with a bar of the screens,
-  "2 of 5 seen" and Close. The bar fades while the pointer stays still and comes back
-  on a move or when Tab reaches it. Escape leaves.
+- A mockup of pages has **Show clickable areas**, on when the page opens: every link and
+  button that leads to a screen has a ring that shows on any colour and pulses, and stands
+  still with reduced motion.
+- A mockup's screens are listed beside the frame, with "5 screens · 2 of 5 seen", a check
+  mark on each one you opened and a mark on the screen shown. Each new version starts
+  unseen.
+- A mockup has **Full screen**: the list of the screens and the frame fill the browser's
+  window. Escape or **Leave full screen** leaves.
 - The inputs of every run of a stage have `highlight`, Qory Apiary's highlight colour,
   for the click rings of the demo films a run records.
 <!-- feature: factory, workflow_model -->
