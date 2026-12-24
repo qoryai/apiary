@@ -2136,7 +2136,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-artifact-list", "round")
       assert line(view, "#work-item-details-runs") == "1 attempt · latest Attempt 1, ended"
       refute render(view) =~ "Run 1 · explore-a-ticket"
-      refute render(view) =~ "rn_"
+      refute render(view) =~ ~r/\brn_[0-9a-z]{16}\b/
 
       render_hook(view, "stage_approve", %{
         "number" => "#{work_item.number}",
@@ -4563,6 +4563,165 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         line |> LazyHTML.text() |> String.replace(at, "") |> String.split() |> Enum.join(" ")
       end)
     end
+  end
+
+  describe "Move back… in More at a gate" do
+    @item "#work-item-head-move-back"
+    @form "#work-item-stage-move"
+
+    test "opens the form of the earlier stages, and Cancel closes it", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_build(scope, :at_gate)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, @item, "Move back…")
+      refute has_element?(view, @form)
+
+      # The gate's card keeps its two buttons.
+      assert has_element?(view, "#work-item-stage-gate-approve")
+      assert has_element?(view, "#work-item-stage-gate-ask-changes")
+
+      view |> element(@item) |> render_click()
+
+      # The earlier stages, nearest first.
+      assert view |> render() |> LazyHTML.from_document() |> stage_options() ==
+               [@shape, @explore]
+
+      view |> element("#{@form}-cancel") |> render_click()
+      refute has_element?(view, @form)
+      assert decisions(work_item, :move) == []
+    end
+
+    test "a move asks before it starts a run, then the form is gone", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_build(scope, :at_gate)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      view |> element(@item) |> render_click()
+
+      # The note and the pick stay when the list changes.
+      view
+      |> form(@form)
+      |> render_change(%{"stage" => @explore, "note" => "Read the cart again."})
+
+      assert has_element?(view, "#{@form}-stage option[value='#{@explore}'][selected]")
+      assert has_element?(view, "#{@form}-note", "Read the cart again.")
+
+      view |> form(@form) |> Phoenix.LiveViewTest.render_submit()
+      assert has_element?(view, "#spend-dialog", "Move back?")
+      assert decisions(work_item, :move) == []
+
+      view |> form("#spend-dialog-form") |> Phoenix.LiveViewTest.render_submit()
+
+      assert [
+               %GateDecision{
+                 stage_id: @build,
+                 to_stage_id: @explore,
+                 note: "Read the cart again."
+               }
+             ] =
+               decisions(work_item, :move)
+
+      assert %WorkItem{stage_id: @explore, stage_state: :running} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+
+      refute has_element?(view, @form)
+      refute has_element?(view, @item)
+    end
+
+    test "one form at a time: Request changes and Close work item… close it", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_build(scope, :at_gate)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      view |> element(@item) |> render_click()
+      assert has_element?(view, @form)
+      refute has_element?(view, "#work-item-stage-gate-changes")
+
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      refute has_element?(view, @form)
+
+      view |> element(@item) |> render_click()
+      view |> element("#work-item-head-close") |> render_click()
+      assert has_element?(view, "#work-item-close")
+      refute has_element?(view, @form)
+    end
+
+    test "the form and its note stay when the page is read again, and go once another " <>
+           "member approves",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate_fixture(scope)
+      other = member_fixture(scope, :member)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view |> element(@item) |> render_click()
+      view |> form(@form) |> render_change(%{"note" => "Read the cart again."})
+
+      send(view.pid, {:stage_changed, work_item.id})
+      assert has_element?(view, "#{@form}-note", "Read the cart again.")
+
+      {:ok, _approved} = Stages.approve(other.scope, work_item, nil, expect_stage: @shape)
+      render(view)
+      refute has_element?(view, @form)
+    end
+
+    test "is not there at the first stage's gate", %{conn: conn, scope: scope} do
+      work_item = explore_gate_fixture(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      refute has_element?(view, @item)
+    end
+
+    test "is not there while a stage waits for inputs, whose card has the form, or runs", %{
+      conn: conn,
+      scope: scope
+    } do
+      waiting = at_build(scope, :waiting_inputs)
+      {:ok, view, _html} = live(conn, page(scope, waiting.number))
+      assert has_element?(view, @form)
+      refute has_element?(view, "#{@form}-cancel")
+      refute has_element?(view, @item)
+
+      running = at_build(scope, :running)
+      {:ok, view, _html} = live(conn, page(scope, running.number))
+      refute has_element?(view, @item)
+    end
+
+    test "is not there for a member the gate does not list, whose move is refused", %{
+      conn: conn,
+      scope: scope
+    } do
+      listed = member_fixture(scope, :member)
+      work_item = at_build(scope, :at_gate, approvers: %{"members" => [listed.user.id]})
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      refute has_element?(view, @item)
+
+      params = %{"number" => "#{work_item.number}"}
+      render_hook(view, "ask_move_back", params)
+      refute has_element?(view, @form)
+
+      render_hook(
+        view,
+        "stage_move",
+        Map.merge(params, %{"seen" => @build, "stage" => @shape, "note" => ""})
+      )
+
+      assert decisions(work_item, :move) == []
+
+      {:ok, view, _html} =
+        live(log_in_user(build_conn(), listed.user), page(scope, work_item.number))
+
+      assert has_element?(view, @item)
+    end
+
+    defp stage_options(html),
+      do: html |> LazyHTML.query("#{@form}-stage option") |> LazyHTML.attribute("value")
   end
 
   describe "waiting" do

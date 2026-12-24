@@ -3986,7 +3986,7 @@ label after the question, the stage of the run that asked it or reopened it last
 ## Notes to a stage's next run
 
 A note that goes to a stage's next run is written in **Request changes** at the gate, in
-**Move back** while a stage waits for inputs, and under the points of "Your decision on
+**Move back** at the gate or while a stage waits for inputs, and under the points of "Your decision on
 Build" while a stage waits for a person, but for a paused stage, which has no note (a
 run that stopped on a fault in Qory, above). Under **Note**, each of these forms has the
 group "Criteria this note changes" where the criteria are locked and the work item has
@@ -3995,8 +3995,8 @@ of the process version, whose outputs list `acceptance-criteria`
 (`Apiary.Stages.NoteCriteria.locked?/2`); with no such stage they are locked nowhere. In
 the software factory that is Build and every stage after it: at Explore and Shape neither
 the forms nor the spend dialog show the group. The stage is the one whose run reads the
-note last: for Move back while a stage waits for inputs, the stage picked in its list, so
-the group shows again when the list changes, with the note and the ticks kept; for Request
+note last: for Move back at the gate or while a stage waits for inputs, the stage picked in
+its list, so the group shows again when the list changes, with the note and the ticks kept; for Request
 changes, the current stage; for an escalation's note, also with its Move back, the
 escalated stage. That note stays open until the escalated stage is approved, or, for an
 escalation a member accepted, until the take in ends, so runs of
@@ -4159,11 +4159,29 @@ Once the run ended wanting changes, a reader who may take in gets **Take in #8**
 change request's Take in page. On another work item the change request is linked to, a
 click that waits reads "You asked for a run just now.", and there is no Take in.
 
+## Move back from a gate
+
+At a gate, a work item's More menu has **Move back…** over **Close work item…**, for a
+reader who may decide at the stage (`gate.approve`), where the process has an earlier stage
+(`ApiaryWeb.WorkItemLive.Workflow.gate_move?/1`). It opens, under the header where Close's
+question opens, the form that the stage card has while a stage waits for inputs: **Move back
+to**, a list of the earlier stages, nearest first, **Note**, **Move back** and **Cancel**. The
+list has every earlier stage of the process, also one that the work item's track skips: a move
+to it runs it. Where the move starts a run, the spend dialog opens first. Move back… closes
+the form of Request changes and Close's question, and each of them closes Move back's form.
+The form closes too when the work item leaves the gate. The gate's card stays as it is.
+
+The gate that the work item leaves gets no approval, and the approvals of the stage it moves to
+and of every later stage no longer count. A track that such an approval recorded no longer
+counts either: the next approval at the gate that offers tracks records one again. The change
+requests of the work item stay open and linked.
+
 ## Start a process from a work item's More menu
 
 A work item's More menu (`ApiaryWeb.WorkItemComponents.work_item_header/1`) has, between
-**Copy link** and **Close work item…**, one item per process of the workspace's
-`qory.process/v2` file that a member may start, with a workflow, in the file's order:
+**Copy link** and **Move back…** or **Close work item…**, one item per process of the
+workspace's `qory.process/v2` file that a member may start, with a workflow, in the file's
+order:
 **Run resolve-conflicts**, named by the name its stack gives the workflow, else its id
 (`Apiary.Stages.member_starts/1`). The items are
 there with the workflow model on, for a reader who may decide at the stage

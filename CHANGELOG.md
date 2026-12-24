@@ -89,6 +89,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `run.target.change_kinds` lists the kinds of change that the target's adapter lists.
 
 <!-- feature: workflow_model -->
+- At the gate of every stage after the first, a work item's **More** menu has
+  **Move back…**, which moves the work item back to an earlier stage, with a note, for a
+  member who may decide at the gate.
 - A process entry can turn off the full suite with `full_suite: false`, in a loop too,
   for a workflow whose checks fail by design.
 - A process file can be `qory.process/v2`: it holds several processes, in rank order, each

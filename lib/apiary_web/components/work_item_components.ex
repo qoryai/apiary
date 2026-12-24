@@ -468,14 +468,15 @@ defmodule ApiaryWeb.WorkItemComponents do
   with the integration's mark as a link out ("Open %{ref} on %{integration}", with the
   ticket's full form; none for a test work item), and who owns it; under it a line for
   each of `processes`, its mark, name and state; More, with Copy link, Run %{process}
-  for each of `starts`, and Close work item…, on a work item that has not ended; then the
-  stages (`stage_track/1`, or `track` where the page gives it).
+  for each of `starts`, Move back… and Close work item…, on a work item that has not
+  ended; then the stages (`stage_track/1`, or `track` where the page gives it).
 
   Copy link copies `link`, the work item's address, in the browser (the `CopyToClipboard`
   hook). Run %{process} sends `"side_start"` with the process's id and the stage `seen`;
   one whose start is open is off, with "Queued" while a run of it waits, no hint while
-  its session runs, else "Starts next.". Close work item… sends `"ask_close"`, and is
-  there only with `can_close`.
+  its session runs, else "Starts next.". Move back… sends `"ask_move_back"`, and is there
+  only with `can_move_back`. Close work item… sends `"ask_close"`, and is there only with
+  `can_close`.
   """
   attr :id, :string, default: "work-item-head"
   attr :work_item, :map, required: true, doc: "the work item"
@@ -486,6 +487,10 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :link, :string, required: true, doc: "the work item's address, for Copy link"
   attr :can_close, :boolean, default: false, doc: "whether the reader may close it"
+
+  attr :can_move_back, :boolean,
+    default: false,
+    doc: "whether the reader may move it back from the gate it is at"
 
   attr :starts, :list,
     default: [],
@@ -589,7 +594,15 @@ defmodule ApiaryWeb.WorkItemComponents do
         >
           {gettext("Run %{process}", process: start.name)}
         </.menu_item>
-        <.menu_divider :if={@can_close} />
+        <.menu_divider :if={@can_move_back or @can_close} />
+        <.menu_item
+          :if={@can_move_back}
+          id={"#{@id}-move-back"}
+          phx-click="ask_move_back"
+          phx-value-number={@number}
+        >
+          {gettext("Move back…")}
+        </.menu_item>
         <.menu_item
           :if={@can_close}
           id={"#{@id}-close"}

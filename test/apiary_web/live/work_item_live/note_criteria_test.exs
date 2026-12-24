@@ -493,6 +493,32 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     end
   end
 
+  describe "Move back at a gate" do
+    # Verify's gate: the criteria are locked at Build, the nearest earlier stage, which Move
+    # back opens on, and not at Shape.
+    test "the boxes are of the stage picked in its list", %{conn: conn, scope: scope} do
+      process!(scope, %{}, %{"inputs" => []})
+      at_build = at_build!(scope, criteria_document())
+      {:ok, _at_verify} = Stages.approve(scope, at_build, nil, expect_stage: @build)
+
+      work_item =
+        end_run(at_build, fn run, _registered ->
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-move-criteria"
+
+      view |> element("#work-item-head-move-back") |> render_click()
+      assert has_element?(view, "#work-item-stage-move-stage option[value='#{@build}']")
+      assert_group(view, id)
+
+      pick!(view, %{"stage" => @shape})
+      refute has_element?(view, "##{id}")
+    end
+  end
+
   describe "Move back's target" do
     # The note of Move back goes to the run of the stage picked in the list: the criteria
     # are locked at Build, the nearest earlier stage of Verify, and not at Shape.
