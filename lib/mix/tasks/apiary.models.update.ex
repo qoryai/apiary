@@ -5,7 +5,7 @@ defmodule Mix.Tasks.Apiary.Models.Update do
 
   # Writes `priv/models/suggestions.json`: for each model provider of the catalogue, one
   # file of `priv/contract/integration/descriptions/`, the models that the Model field
-  # offers (`Apiary.ModelChoices.suggestions/2`), from the model list of models.dev. A
+  # offers (`Apiary.ModelChoices.suggestions/3`), from the model list of models.dev. A
   # release runs it and commits the file (`docs/releases.md`). An instance starts with it,
   # and an upgrade merges it into the list the instance has
   # (`Apiary.ModelChoices.ModelList`), which a daily job reads from models.dev.

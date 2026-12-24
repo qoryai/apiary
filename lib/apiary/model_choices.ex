@@ -60,10 +60,10 @@ defmodule Apiary.ModelChoices do
   #     a map of `model` and `effort`, or of `family` and `effort`: the newest model of
   #     that family, resolved at each run's claim. A tier with a blank model is left out,
   #     and so is a blank effort, as a form posts them. At levels 4, 5 and 6 every tier is
-  #     needed, and the first missing one is refused. A model id or an effort of the wrong form is
-  #     refused once for each tier that has one. Each tier's model is one of the
-  #     provider's models as `Apiary.ModelChoices.Resolution.tier_ok?/2` reads them: of
-  #     its description, or one its model list has or had
+  #     needed, and the first missing one is refused. A model id or an effort of the
+  #     wrong form is refused once for each tier that has one. Each tier's model is one
+  #     of the provider's models as `Apiary.ModelChoices.Resolution.tier_ok?/2` reads
+  #     them: of its description, or one its model list has or had
   #     (`Apiary.ModelChoices.ModelList`), any id where the description lists no model; a
   #     model of another provider is refused. A tier's family is one of the model list.
   #     Each tier's effort is checked as `effort` is. These checks go through the tiers
@@ -496,7 +496,7 @@ defmodule Apiary.ModelChoices do
   end
 
   @doc false
-  # suggestions/2 is the models that Workspace settings › Model offers for the model
+  # suggestions/3 is the models that Workspace settings › Model offers for the model
   # provider `provider` and the runs of `runtime`, each a map of `id`, `title`, `effort`
   # and `offered`: the models of the provider's model list
   # (`Apiary.ModelChoices.ModelList`), by family. Each family has its newest model first,
@@ -509,20 +509,22 @@ defmodule Apiary.ModelChoices do
   # offered effort values. `offered` is false for a model the list no longer has, and for a
   # family with no other: the page shows one only where it is chosen already. Given a
   # provider of the catalogue (`Apiary.Kinds.Provider`), the same for a provider not added
-  # yet, from its description, as the set-up's Model step offers them.
-  @spec suggestions(Connection.t() | Provider.t(), Runtime.t()) :: [
+  # yet, from its description, as the set-up's Model step offers them. `list` is the model
+  # list of the provider's kind, read once by a caller of several, or nil to read it here.
+  @spec suggestions(Connection.t() | Provider.t(), Runtime.t(), ModelList.t() | nil) :: [
           %{id: String.t(), title: String.t(), effort: [String.t()], offered: boolean}
         ]
-  def suggestions(%Provider{name: kind} = provider, %Runtime{} = runtime),
-    do: suggested(kind, provider, runtime)
+  def suggestions(provider, runtime, list \\ nil)
 
-  def suggestions(%Connection{provider_kind: kind} = provider, %Runtime{} = runtime),
-    do: suggested(kind, provider, runtime)
+  def suggestions(%Provider{name: kind} = provider, %Runtime{} = runtime, list),
+    do: suggested(list || model_list(kind), provider, runtime)
 
-  defp suggested(kind, provider, runtime) do
+  def suggestions(%Connection{provider_kind: kind} = provider, %Runtime{} = runtime, list),
+    do: suggested(list || model_list(kind), provider, runtime)
+
+  defp suggested(list, provider, runtime) do
     described = Map.new(Connections.provider_models(provider), &{&1["id"], &1})
     default = Connections.default_model(provider)
-    list = model_list(kind)
 
     models =
       for {id, model} <- with_default(list.models, default, described) do
@@ -606,7 +608,7 @@ defmodule Apiary.ModelChoices do
   @doc false
   # shown_model/2 is the model of `choice`, a choice of the model provider `provider`, as
   # the set-up's Model step shows it chosen: the title of its thinking tier's model or
-  # family, else of its model, among `suggestions/2`; else of the provider's default
+  # family, else of its model, among `suggestions/3`; else of the provider's default
   # model, for a choice with no model or one the list does not have; the id for a model
   # with no title. nil for a provider with no model to suggest.
   @spec shown_model(Connection.t(), ModelChoice.t()) :: String.t() | nil
@@ -1539,8 +1541,10 @@ defmodule Apiary.ModelChoices do
 
           nil ->
             with {message, bindings} <-
-                   effort_error(described, model_id, entry["effort"], runtime),
-                 do: {message, bindings ++ on_tier(tier, :effort)}
+                   effort_error(described, model_id, entry["effort"], runtime) do
+              bindings = Keyword.put(bindings, :model, chosen_name(provider, entry, model_id))
+              {message, bindings ++ on_tier(tier, :effort)}
+            end
         end
 
       case refusal do
@@ -1549,6 +1553,13 @@ defmodule Apiary.ModelChoices do
       end
     end)
   end
+
+  # What a refusal calls the model `model_id` that `entry` chooses: a family as the Model
+  # field shows it, a model by its id.
+  defp chosen_name(provider, %{"family" => family}, model_id),
+    do: family_title(family, model_list(provider.provider_kind).models[model_id]["title"])
+
+  defp chosen_name(_provider, _entry, model_id), do: model_id
 
   defp tier_model_error(described, provider, entry, model_id) do
     if model_id && Resolution.tier_ok?(described, model_id),

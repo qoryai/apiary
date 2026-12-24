@@ -662,6 +662,39 @@ defmodule Apiary.ModelChoices.ResolutionTest do
       assert kept == all_tiers(%{"model" => "big"})
     end
 
+    test "take the newest model of a family, by its id, with an effort that model has" do
+      values = %{"first" => ~w(low medium high max)}
+
+      tiers = %{
+        "thinking" => %{"family" => "fam", "effort" => "max"},
+        "balanced" => %{"family" => "plain"},
+        "light" => %{"family" => "unknown"}
+      }
+
+      choice =
+        at(5,
+          connection_id: @beta,
+          runtime: "first",
+          fallbacks: [fallback(0, @alpha, runtime: "first", tiers: tiers)]
+        )
+
+      in_put = Map.put(input([choice]), :effort_values, values)
+
+      assert [fallback] = resolved(in_put).fallbacks
+
+      assert fallback == %{
+               connection_id: @alpha,
+               runtime: "first",
+               tiers: %{
+                 "thinking" => %{"model" => "new", "effort" => "high"},
+                 "balanced" => %{"model" => "suggested"}
+               },
+               efforts: %{"new" => ["low", "high"], "suggested" => []},
+               model_id: "new",
+               effort: "high"
+             }
+    end
+
     test "leave out a fallback whose provider is gone, and fallbacks that were not read" do
       gone = "00000000-0000-0000-0000-0000000000c9"
 

@@ -877,7 +877,23 @@ defmodule Apiary.ModelChoicesTest do
       store_opus_9!(["low", "medium"])
 
       assert put.(%{"family" => "claude-opus", "effort" => "max"}) == %{
-               tiers: ["Choose one of claude-opus-9's effort values: low, medium."]
+               tiers: ["Choose one of Claude Opus (latest)'s effort values: low, medium."]
+             }
+
+      # A family whose newest model has no effort values.
+      store_opus_9!([])
+
+      assert put.(%{"family" => "claude-opus", "effort" => "low"}) == %{
+               tiers: [
+                 "Leave the effort empty: Claude Opus (latest) has no effort values to choose from."
+               ]
+             }
+
+      # An exact model by its id, as before.
+      assert put.(%{"model" => "claude-opus-9", "effort" => "low"}) == %{
+               tiers: [
+                 "Leave the effort empty: claude-opus-9 has no effort values to choose from."
+               ]
              }
     end
 

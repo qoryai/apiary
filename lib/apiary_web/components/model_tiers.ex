@@ -14,7 +14,7 @@ defmodule ApiaryWeb.ModelTiers do
   #   * `entries/2` the providers a form offers, each a provider entry: `value`, the
   #     provider's public id; `label`, the provider's name; the `provider`;
   #     `provider_ref`, the provider's row id; the provider's `models`, as
-  #     `Apiary.ModelChoices.suggestions/2` lists them; and `free`, true for a provider
+  #     `Apiary.ModelChoices.suggestions/3` lists them; and `free`, true for a provider
   #     whose description lists no models, whose tiers take any model id as text.
   #     `entry/3` makes one provider entry, also of a catalogue provider not added yet
   #     (`Apiary.Kinds.Provider`), whose `provider_ref` is `{:kind, name}`;

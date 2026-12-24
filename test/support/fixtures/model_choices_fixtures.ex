@@ -32,7 +32,7 @@ defmodule Apiary.ModelChoicesFixtures do
   end
 
   @doc """
-  exact_models/2 is the models that `Apiary.ModelChoices.suggestions/2` offers by their id,
+  exact_models/2 is the models that `Apiary.ModelChoices.suggestions/3` offers by their id,
   without each family's newest model.
   """
   def exact_models(provider, runtime \\ ModelChoices.default_runtime()) do

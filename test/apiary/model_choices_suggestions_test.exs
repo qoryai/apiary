@@ -1,5 +1,5 @@
 defmodule Apiary.ModelChoicesSuggestionsTest do
-  # `Apiary.ModelChoices.suggestions/2` against the committed
+  # `Apiary.ModelChoices.suggestions/3` against the committed
   # `priv/models/suggestions.json`, the list of an instance that has stored none, and
   # against a stored list. The expectations are read from the file and the descriptions, so
   # a release that writes the file again changes no test.
