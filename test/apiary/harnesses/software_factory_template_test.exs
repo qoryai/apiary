@@ -9,10 +9,14 @@ defmodule Apiary.Harnesses.SoftwareFactoryTemplateTest do
   # models, and the check of the save.
   use ExUnit.Case, async: true
 
-  alias Apiary.Artifacts.{CustomSchema, TemplateTypes}
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
+  alias Apiary.Artifacts.{ArtifactFile, CustomSchema, Format, TemplateTypes, Type, Version}
   alias Apiary.Harnesses.Reader
   alias Apiary.Lingo.Domain
   alias Apiary.Processes
+
+  @moduletag :tmp_dir
 
   @path Path.expand("../../fixtures/harness/software-factory/process.yaml", __DIR__)
 
@@ -60,5 +64,57 @@ defmodule Apiary.Harnesses.SoftwareFactoryTemplateTest do
       for stage <- Processes.stages(template.process), stage["shared_run"], do: stage["name"]
 
     assert Enum.take(shared, 2) == ["Build", "Verify"]
+  end
+
+  test "a feedback document takes acted_by, null or a member's name, where its schema has it",
+       %{tmp_dir: dir} do
+    assert {:ok, template} = @path |> File.read!() |> Reader.template()
+    entry = Enum.find(template.artifact_types, &(&1["name"] == "feedback"))
+
+    schema =
+      put_in(
+        entry["json_schema"],
+        ["$defs", "source", "properties", "acted_by"],
+        %{
+          "anyOf" => [
+            %{"type" => "string", "$ref" => "#/$defs/line", "minLength" => 1, "maxLength" => 500},
+            %{"type" => "null"}
+          ]
+        }
+      )
+
+    assert CustomSchema.check(schema) == :ok
+    type = %Type{name: "feedback", base_view: :structured, json_schema: schema}
+
+    for {acted_by, shown} <- [{nil, "(none)"}, {"Jo Example", "Jo Example"}] do
+      document = %{
+        "sources" => [
+          %{
+            "kind" => "comment",
+            "id" => "cm_0123456789abcdef",
+            "at" => "2026-11-04T10:00:00Z",
+            "by" => "Riley Example",
+            "acted_by" => acted_by,
+            "text" => "Round the tax too."
+          }
+        ],
+        "points" => []
+      }
+
+      path = Path.join(dir, "feedback.json")
+      File.write!(path, Jason.encode!(document))
+      assert Format.check(type, "feedback.json", path) == {:ok, "application/json"}
+
+      html =
+        render_component(&ApiaryWeb.ArtifactComponents.view/1,
+          id: "view",
+          type: type,
+          version: %Version{files: [%ArtifactFile{filename: "feedback.json"}]},
+          content: %{"feedback.json" => {:json, document}},
+          path: fn _file -> "/feedback.json" end
+        )
+
+      assert html =~ shown
+    end
   end
 end

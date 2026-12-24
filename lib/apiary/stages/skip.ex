@@ -16,7 +16,9 @@ defmodule Apiary.Stages.Skip do
   # places it among the runs on the work item page. Nothing changes a skip once it is
   # written. The record of a stage passed over whole goes when the stage is entered again,
   # and so do the records of a first attempt, which also go when Request changes or
-  # Another round runs the sequence again (`Apiary.Stages`).
+  # Another round runs the sequence again (`Apiary.Stages`). The records of the entries
+  # before the one that a run waits at go when the claim picks another first entry for it,
+  # which gets its own (`Apiary.Stages.pick_first/1`).
   @moduledoc false
   use Ecto.Schema
 

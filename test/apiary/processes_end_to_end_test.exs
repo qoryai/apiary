@@ -419,6 +419,133 @@ defmodule Apiary.ProcessesEndToEndTest do
     end
   end
 
+  describe "6. a comment on the change request that no member acts on" do
+    # Build starts with analyze-feedback on new feedback, and Verify returns to Build.
+    setup do
+      update = fn document, id, key, fun ->
+        stages = [Access.key("processes"), Access.at(0), Access.key("stages"), Access.all()]
+
+        update_in(document, stages, fn stage ->
+          if stage["id"] == id, do: Map.update!(stage, key, fun), else: stage
+        end)
+      end
+
+      document =
+        document()
+        |> update.(
+          @build,
+          "sequence",
+          &[%{"workflow" => "analyze-feedback", "when" => %{"feedback" => "new"}} | &1]
+        )
+        |> update.(@verify, "sequence", fn [entry] ->
+          [Map.put(entry, "return", %{"stage" => @build, "limit" => 2})]
+        end)
+
+      %{document: document}
+    end
+
+    test "comes while a run goes on: the next run of Build starts by itself and reads it first",
+         ctx do
+      ctx = to_verify!(ctx)
+      verify = claim!(ctx, @walk)
+      assert %{"workflow" => "verify-implementation"} = first_session!(ctx, verify)
+      comment!(ctx)
+      assert %Fact{acted_at: nil, handled_at: nil} = fact("change.review_commented")
+      assert newest_run(ctx.work_item).id == verify.dispatch_run_id
+
+      # Verify reads no feedback, so its run has no note of it.
+      assert notes(ctx, verify) == []
+
+      verdict!(ctx, verify, %{"verdict" => "changes-requested"})
+      assert next!(ctx, verify, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, verify)
+      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(ctx.work_item)
+
+      build = claim!(ctx, @walk)
+      assert %{"workflow" => "analyze-feedback"} = first_session!(ctx, build)
+      stored = fact("change.review_commented").inserted_at |> DateTime.truncate(:second)
+
+      assert [
+               %{
+                 "id" => nil,
+                 "kind" => "comment",
+                 "stage_id" => nil,
+                 "by" => %{"name" => "Riley Example"},
+                 "acted_by" => nil,
+                 "note" => "Round the tax too.",
+                 "artifact_version_id" => nil,
+                 "at" => at
+               }
+             ] = notes(ctx, build)
+
+      assert at == DateTime.to_iso8601(stored)
+
+      verdict!(ctx, build, %{"verdict" => "passed"})
+      assert %{"session" => 2, "workflow" => "implement-plan"} = next!(ctx, build, ended(1))
+      assert notes(ctx, build) == []
+
+      assert %Fact{handled_at: %DateTime{}, acted_at: nil, acted_dispatch_run_id: id} =
+               fact("change.review_commented")
+
+      assert id == build.dispatch_run_id
+    end
+
+    test "comes once Build's run waits for a machine: the claim starts it with the comment",
+         ctx do
+      ctx = to_verify!(ctx)
+      assert pass!(ctx)
+      work_item = reload(ctx.work_item)
+
+      {:ok, _work_item} =
+        Stages.move(ctx.scope, work_item, @build, nil, expect_stage: @verify)
+
+      assert %DispatchRun{stage_entry: 1, workflow: "implement-plan"} = waits = waiting(ctx)
+      comment!(ctx)
+
+      # The entry is picked at a claim, and the harness walked again for its workflow.
+      no_claim!(ctx)
+      assert %DispatchRun{stage_entry: 0, workflow: "analyze-feedback"} = again = waiting(ctx)
+      assert again.id == waits.id
+      assert %WorkItem{stage_entry: 0} = reload(ctx.work_item)
+
+      build = claim!(ctx, @walk)
+      assert %{"workflow" => "analyze-feedback"} = first_session!(ctx, build)
+      assert [%{"kind" => "comment"}] = notes(ctx, build)
+
+      # Nothing changes after the claim: a later comment waits for the next run.
+      later = comment!(ctx, "And the discount.", "c2")
+      verdict!(ctx, build, %{"verdict" => "passed"})
+      assert %{"session" => 2, "workflow" => "implement-plan"} = next!(ctx, build, ended(1))
+      assert [%{"note" => "And the discount."}] = notes(ctx, build)
+      assert Repo.reload!(later).handled_at == nil
+    end
+
+    # As `at_verify!/1`, with Verify's run waiting.
+    defp to_verify!(ctx) do
+      ctx = at_verify!(Map.put(ctx, :stop, :running))
+      assert %DispatchRun{stage_id: @verify, state: :waiting} = newest_run(ctx.work_item)
+      ctx
+    end
+
+    defp comment!(ctx, text \\ "Round the tax too.", key \\ "c1") do
+      event!(ctx, "change.review_commented", "open", key, %{
+        "comment" => %{
+          "author_name" => "Riley Example",
+          "text" => text,
+          "url" => "https://code.example.com/acme/shop/pull/34#c1"
+        }
+      })
+
+      Repo.get_by!(Fact, kind: "change.review_commented", key: key)
+    end
+
+    # The comments among the notes of `run`.
+    defp notes(ctx, run) do
+      answer = json_response(read!(ctx, run, "/work-item"), 200)
+      for %{"kind" => "comment"} = note <- answer["notes"], do: note
+    end
+  end
+
   # A work item whose change is sent and handed over: the adapter lists the change kind
   # `pull-request`, Build's approval sends the first version with `handed_over` false,
   # and Verify's approval moves the work item to Release, which writes the entry again
@@ -474,7 +601,7 @@ defmodule Apiary.ProcessesEndToEndTest do
   # Build's approval sends that version instead, and the adapter's reply opens `#34`.
   defp at_verify!(ctx) do
     %{scope: scope} = ctx
-    {:ok, version} = Processes.save(scope, scope.workspace, document())
+    {:ok, version} = Processes.save(scope, scope.workspace, ctx[:document] || document())
     delivers!(scope, version)
 
     ticket =
@@ -513,8 +640,12 @@ defmodule Apiary.ProcessesEndToEndTest do
     end_run!(ctx, run)
     if ctx[:sends], do: reply!(ctx, first_change, "created")
     assert_place(reload(work_item), @verify, :running, 1)
-    assert pass!(ctx)
-    assert_place(reload(work_item), @verify, :at_gate, 1)
+
+    # `stop: :running` leaves Verify's run waiting.
+    unless ctx[:stop] == :running do
+      assert pass!(ctx)
+      assert_place(reload(work_item), @verify, :at_gate, 1)
+    end
 
     Map.merge(ctx, %{change_request: change_request, first_change: first_change})
   end
@@ -640,8 +771,8 @@ defmodule Apiary.ProcessesEndToEndTest do
 
   # The adapter's event of `kind` in `state`, signed, each one second later than the one
   # before: about the base of the collection for `change.base_failed`, else about the
-  # change request `#34`.
-  defp event!(ctx, kind, state) do
+  # change request `#34`; with the members `extra`.
+  defp event!(ctx, kind, state, event_key \\ "3e2d1c0b9a8f", extra \\ %{}) do
     {key, seed} = ctx.adapter_key
     second = Process.get(:event_second, 0)
     Process.put(:event_second, second + 1)
@@ -660,10 +791,11 @@ defmodule Apiary.ProcessesEndToEndTest do
           |> DateTime.truncate(:second)
           |> DateTime.to_iso8601(),
         "kind" => kind,
-        "key" => "3e2d1c0b9a8f",
+        "key" => event_key,
         "state" => state,
         "summary" => "The change needs work."
       })
+      |> Map.merge(extra)
 
     conn =
       signed_post(build_conn(), key.key_id, seed, Jason.encode!(body),

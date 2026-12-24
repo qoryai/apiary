@@ -19974,6 +19974,16 @@ msgstr ""
 msgid "Run"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{number} read this comment."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "Run %{number} reads this comment."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
@@ -23912,6 +23922,11 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/general.ex
 #, elixir-autogen, elixir-format
 msgid "The name this instance shows on its pages and in its email, and where “Contact support” leads."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/comments.ex
+#, elixir-autogen, elixir-format
+msgid "The next %{stage} run reads this comment."
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex

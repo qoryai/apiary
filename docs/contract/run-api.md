@@ -477,14 +477,23 @@ Returns `200` with the work item snapshot:
   given at has no stage; `take_in`, what the person who took in the work item wrote, for a
   work item taken in from a change request; `comment`, the comment on that change request
   for which the work item was taken in, or a comment from outside on a change request of
-  the work item that a member ran **Run another round** on, or, for a run that names a
+  the work item that a member ran **Run another round** on, or, in a run that reads
+  feedback, one that no member acted on and no run read yet, or, for a run that names a
   change request, a comment on that change request that went with the run: the one a
   member clicked **Start a run** on as it was queued, and each one whose start waited for
   the work item then; or `check`, the Exists
   checks of the stage `stage_id` that failed and started another round, with one line
   per missing output type in `note`. `by` is the person, for a `comment` its author's name
   in the other system, null for `check`; `note` is the
-  text, null for an accepted escalation with none; `at` is the time it was written, or for an escalation the time it was resolved, and for a comment that a member ran another round on, the time of that act; for a comment that went with a run that names its change request, the time the run was queued.
+  text, null for an accepted escalation with none; `at` is the time it was written, for an
+  escalation the time it was resolved, and for a `comment` the time Qory Apiary stored it,
+  which stays the same once a member acts on it. `acted_by` is present on every `comment`
+  note, and on no other kind: the member who sent the comment to the run, `{"name": ...}`
+  as `by` has a member, or null when no member did, as for the comment that the work item
+  was taken in with; a consumer reads a missing `acted_by` as null. A run reads feedback
+  where it is a run of a process that starts on `feedback`, or where a workflow entry of
+  its stage has the condition `{feedback: new}`; at a stage without `shared_run`, where
+  the entry it runs has it.
   `criteria` is present on every `request_changes`, `move` and `escalation` note, and on
   no other kind: the ids of the acceptance criteria that the note changes, as the person
   ticked them under the note, in the order of the criteria. Each id was a criterion with
@@ -523,8 +532,13 @@ Returns `200` with the work item snapshot:
   open. A `take_in` and a `comment`, whose `stage_id` is null too, close once any stage
   has an approval after the take in; a comment that a member ran another round on, or
   that went with a run that names its change request, closes once any stage has an
-  approval after `at`, or once its change request is accepted or closed. Only the run that
-  a comment went with gets it. A move that resolves an open escalation is one `move` note, with no
+  approval after that act or after that run was queued, or once its change request is
+  accepted or closed. Only the run that a comment went with gets it. A comment that no
+  member acted on is closed by no approval: it closes once a session that reads feedback,
+  started after `at`, ended `passed` or `changes-requested`, once a member accepts the
+  escalation that such a session raised, or once its change request is accepted or closed.
+  It is open again once a member cancels that session's run or the run's push fails, as the
+  versions the run wrote then count for nothing. A move that resolves an open escalation is one `move` note, with no
   `escalation` note. Two records are missing from before Qory Apiary kept them: a
   `move` written then has no stage it moved to, so it stays open; and a gate `none`
   that passed on then recorded no approval, so the notes of that stage stay open until
@@ -1779,7 +1793,9 @@ the stage's next session, or the end.
 A session of a process that starts besides at take in steps nothing, and its verdict is
 none of the stage's. Where it ends `passed`, it handles the events of its entry that were
 open when it started; a session of a `feedback` entry handles the notes then open where it
-ends `passed` or `changes-requested`. A member's start of its entry that was open when it
+ends `passed` or `changes-requested`, for the stage's entries with `{feedback: new}` too,
+as a session of such an entry handles them for the process. A member's start of its entry
+that was open when it
 started closes at its end, however it ends, and counts as handled where it ends `passed`
 or `changes-requested`; nothing runs it again. A start closes too at the end of the run of
 its process queued for it, and every open start of the work item closes where its newest
@@ -1840,7 +1856,13 @@ A run of a process alone starts for a person's note too, where a process starts 
 the work item goes on, the note starts no run: that run reads it at its next request. Where that run ends and no session of it handled the note,
 the note starts one run, unless a member cancelled the run or the run had started for
 that note. A member's **Run another round** on a comment from outside makes such a note
-too, at the gate or away from it, where the stage neither runs nor waits for a person.
+too, at the gate or away from it, where the stage neither runs nor waits for a person. A
+comment that no member acts on starts no run.
+
+A comment that no member acted on meets `{feedback: new}`: the stage's next run starts
+with that entry, and so does the run that **Run another round** or a person's answers
+start. A run that waits for a machine at the start of its stage picks its first entry
+again when a machine takes it; after that its entries stay.
 
 A member's start of a process from the work item's More menu starts a run of that process
 alone where no run of the work item goes on. While a run goes on, it starts no run: that

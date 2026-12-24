@@ -142,8 +142,9 @@ defmodule Apiary.Stages.Runner do
   #     entry whose condition is `{feedback: new}` (`feedback_stage?/1`), while
   #     `facts.feedback` is true: Another round while feedback other than a plain answer is
   #     unhandled (`facts.feedback_noted`); answers that resolve an open escalation
-  #     (`facts.escalation_answer`) or come with a comment or a reply that no run handled
-  #     (`facts.feedback_comment`); and Request changes with a note (`facts.feedback_note`).
+  #     (`facts.escalation_answer`) or come with a comment or a reply that no run handled,
+  #     a comment from outside among them (`facts.feedback_comment`); and Request changes
+  #     with a note (`facts.feedback_note`).
   #     A plain answer, one given while no escalation was open, starts nothing again: it
   #     stays unhandled until a run of the stage handles it. Another round with no such
   #     feedback, and every such event in a stage without that condition, runs as the rules
@@ -159,8 +160,8 @@ defmodule Apiary.Stages.Runner do
   #     run on the work item that ended `passed`, or that version was stored after the newest
   #     such run was queued (`facts.stored`, `facts.passed`, `changed?/3`); on any other item
   #     it is met while `T` has a version; or `{feedback: new}`, met on a workflow entry
-  #     while a member's feedback is unhandled (`facts.feedback`), and on any other item
-  #     never; or
+  #     while a member's feedback, or a comment from outside, is unhandled
+  #     (`facts.feedback`), and on any other item never; or
   #     `{track: ID}`, met while the work item is on the track `ID`
   #     (`facts.track`, `Apiary.Stages.track/1`). `when`
   #     holds the item back while its condition is not met, `unless` while it is met
@@ -269,15 +270,15 @@ defmodule Apiary.Stages.Runner do
   none); and, for an entry of a stage that a person moved the work item into, `forced`,
   true: the condition on the stage then does not pass it over. For a stage with
   `{feedback: new}` (`feedback_stage?/1`): `feedback`, true while a member's note that is
-  feedback is open, and no run handled it (a return or a Move back with no note is no
-  feedback):
-  no run of an entry with that condition, or of any entry for an answer given while no
+  feedback, or a comment from outside, is open, and no run handled it (a return or a Move
+  back with no note is no feedback): no run of an entry with that condition or of a
+  process with a `feedback` start, or of any entry for an answer given while no
   escalation was open, was queued after the note and ended with a verdict
   `passed` or `changes-requested`, and no member accepted an escalation of the stage
   after it (`Apiary.Stages`); `feedback_noted`, the same for
-  feedback other than such a plain answer; `feedback_comment`, the same for a comment or a
-  reply alone; `escalation_answer`, true for answers that resolve an open escalation; and
-  `feedback_note`, true for Request changes with a note. For the conditions
+  feedback other than such a plain answer; `feedback_comment`, the same for a comment, one
+  from outside too, or a reply alone; `escalation_answer`, true for answers that resolve
+  an open escalation; and `feedback_note`, true for Request changes with a note. For the conditions
   `{input: T, changed: true}` of the stage's workflow entries (`changed?/3`): `stored`,
   the versions of each such `T` as `%{at:, by:}`, when each was stored and the entry key
   `{entry, loop_entry, workflow}` of the run that stored it, nil for a version that no
@@ -491,9 +492,9 @@ defmodule Apiary.Stages.Runner do
   # Another round while feedback other than a plain answer is unhandled
   # (`facts.feedback_noted`); answers that resolve an open escalation
   # (`facts.escalation_answer`) or come with a comment or a reply that no run handled
-  # (`facts.feedback_comment`); or Request changes with a note (`facts.feedback_note`); in
-  # a stage with a workflow entry whose condition is `{feedback: new}`, while a member's
-  # feedback is unhandled (`facts.feedback`).
+  # (`facts.feedback_comment`), a comment from outside among them; or Request changes with
+  # a note (`facts.feedback_note`); in a stage with a workflow entry whose condition is
+  # `{feedback: new}`, while feedback is unhandled (`facts.feedback`).
   @doc false
   @spec feedback_entry?(map, event, map) :: boolean
   def feedback_entry?(stage, event, facts) do
@@ -544,6 +545,13 @@ defmodule Apiary.Stages.Runner do
     do: Enum.any?(["when", "unless"], &match?(%{"feedback" => "new"}, entry[&1]))
 
   defp feedback?(_entry), do: false
+
+  # first/2 is `stage` started at its first entry whose condition is met, round 1, as
+  # feedback starts it: the claim picks the entry of a run that waits at the stage's start
+  # again by it (`Apiary.Stages.pick_first/1`).
+  @doc false
+  @spec first(map, facts) :: outcome
+  def first(stage, facts), do: restart(stage, facts)
 
   ## Entering and starting
 

@@ -17,8 +17,9 @@ defmodule Apiary.Facts.Fact do
   #
   # `handled_at` is when a session of a run handled the open record
   # (`Apiary.Stages.Order`), or, for a comment, when a take in took it with the
-  # work item (`Apiary.WorkItems.Moves`), nil until then and again once the record opens
-  # again after it was cleared.
+  # work item (`Apiary.WorkItems.Moves`) or when a run that no member's act sent it to read
+  # it (`Apiary.Facts.Comments`), nil until then and again once the record opens again
+  # after it was cleared.
   #
   # `handled_by` is when a session of each process handled the open record, by the
   # process's id, as one event can start several (`Apiary.Facts.Reader`): `handled_at`
@@ -32,7 +33,8 @@ defmodule Apiary.Facts.Fact do
   # `feedback` entry or the escalation's next round that the act queued, or the run that
   # had not ended, which reads it; nil for an act that worked like Request changes, and
   # again once the record opens again. On a change request linked to a work item, it is
-  # the run that Start a run queued, nil while that start waits for a run to end.
+  # the run that Start a run queued, nil while that start waits for a run to end. With no
+  # act, it is the run that read the comment.
   # `acted_work_item_id` is the work item on whose page the member acted, nil before an
   # act and again once the record opens again.
   #
