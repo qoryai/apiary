@@ -8616,7 +8616,6 @@ msgctxt "plain"
 msgid "Clone the repository"
 msgstr ""
 
-#: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/components/backlog_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/spend_dialog.ex
@@ -14712,6 +14711,7 @@ msgstr ""
 msgid "Missing"
 msgstr ""
 
+#: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/live/artifact_live/load.ex
 #, elixir-autogen, elixir-format
 msgid "Mockup"

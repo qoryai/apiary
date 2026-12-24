@@ -379,7 +379,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
                MockupViewer.new(
                  socket,
                  scope,
-                 MockupViewer.session_id(session),
+                 MockupViewer.session(socket, session),
                  work_item,
                  version,
                  index
@@ -538,6 +538,17 @@ defmodule ApiaryWeb.ArtifactLive.Show do
 
   def handle_event("mockup-areas", _params, socket), do: {:noreply, socket}
 
+  # The screen the frame shows, from the page itself after it was not connected.
+  def handle_event("mockup-shown", %{"id" => id, "screen" => screen}, socket) do
+    case socket.assigns.viewer do
+      %{version: ^id} = viewer ->
+        {:noreply, assign(socket, :viewer, MockupViewer.shown(viewer, screen))}
+
+      _other ->
+        {:noreply, socket}
+    end
+  end
+
   defp move_picture(%{assigns: %{picture: picture, pictures: pictures}} = socket, by),
     do: assign(socket, :picture, picture |> Kernel.+(by) |> min(length(pictures)) |> max(1))
 
@@ -562,10 +573,10 @@ defmodule ApiaryWeb.ArtifactLive.Show do
 
   # The reader opened a screen of the mockup in a frame (`Apiary.Artifacts.SeenScreens`).
   def handle_info(
-        {:mockup_screen_opened, version_id, screen},
+        {:mockup_screen_opened, version_id, screen, window},
         %{assigns: %{viewer: %{version: version_id} = viewer}} = socket
       ),
-      do: {:noreply, assign(socket, :viewer, MockupViewer.opened(viewer, screen))}
+      do: {:noreply, assign(socket, :viewer, MockupViewer.opened(viewer, screen, window))}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 end

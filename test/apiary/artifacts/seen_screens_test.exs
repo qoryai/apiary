@@ -64,14 +64,14 @@ defmodule Apiary.Artifacts.SeenScreensTest do
     assert SeenScreens.seen(scope, version) == MapSet.new()
     assert :ok = SeenScreens.record(scope, work_item, version, "home")
     version_id = version.public_id
-    assert_received {:mockup_screen_opened, ^version_id, "home"}
-    refute_received {:mockup_screen_opened, _version_id, _screen}
+    assert_received {:mockup_screen_opened, ^version_id, "home", nil}
+    refute_received {:mockup_screen_opened, _version_id, _screen, _window}
 
-    # Opened again: still one row, and heard again, as the screen shown.
-    assert :ok = SeenScreens.record(scope, work_item, version, "home")
+    # Opened again: still one row, and heard again, as the screen the window shows.
+    assert :ok = SeenScreens.record(scope, work_item, version, "home", "window")
     assert SeenScreens.seen(scope, version) == MapSet.new(["home"])
     assert Repo.aggregate("seen_mockup_screens", :count) == 1
-    assert_received {:mockup_screen_opened, ^version_id, "home"}
+    assert_received {:mockup_screen_opened, ^version_id, "home", "window"}
   end
 
   test "a new version starts unseen" do

@@ -923,7 +923,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            note_locked_from: nil,
            opened_frames: MapSet.new(),
            mockup_viewers: %{},
-           frame_session: MockupViewer.session_id(session),
+           frame_session: MockupViewer.session(socket, session),
            linked_frame: nil,
            stage_asking: nil,
            stage_error: nil,
@@ -1248,6 +1248,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       %{^id => viewer} ->
         {:noreply,
          update(socket, :mockup_viewers, &Map.put(&1, id, MockupViewer.toggle(socket, viewer)))}
+
+      _none ->
+        {:noreply, socket}
+    end
+  end
+
+  # The screen a mockup's frame shows, from the page itself after it was not connected.
+  def handle_event("mockup-shown", %{"id" => id, "screen" => screen}, socket) do
+    case socket.assigns.mockup_viewers do
+      %{^id => viewer} ->
+        {:noreply,
+         update(socket, :mockup_viewers, &Map.put(&1, id, MockupViewer.shown(viewer, screen)))}
 
       _none ->
         {:noreply, socket}
@@ -3306,11 +3318,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       do: {:noreply, heard_from(socket, run)}
 
   # The reader opened a screen of a mockup in a frame (`Apiary.Artifacts.SeenScreens`).
-  def handle_info({:mockup_screen_opened, id, screen}, socket) do
+  def handle_info({:mockup_screen_opened, id, screen, window}, socket) do
     case socket.assigns.mockup_viewers do
       %{^id => viewer} ->
-        {:noreply,
-         update(socket, :mockup_viewers, &Map.put(&1, id, MockupViewer.opened(viewer, screen)))}
+        viewer = MockupViewer.opened(viewer, screen, window)
+        {:noreply, update(socket, :mockup_viewers, &Map.put(&1, id, viewer))}
 
       _none ->
         {:noreply, socket}

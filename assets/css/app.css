@@ -13737,37 +13737,76 @@
       border-bottom: 1px solid var(--q-border-subtle);
     }
   }
-  /* The line "5 screens · 1 of 5 seen" and the numbered screens, as the approved picture
-     draws them: the number in its own column, the check mark at the end, and the current
-     screen on a tinted ground with a bar of the highlight colour at its left. */
+  /* The mockup: the list of its screens beside the frame, both as high as the figure, and
+     the list scrolls inside it. Under 1024px the list is over the frame, at most 30% of the
+     height; from there to 1280px, where the page's column is narrow, the list is narrower. */
+  .q-mockup {
+    display: grid;
+    grid-template-rows: fit-content(30%) minmax(0, 1fr);
+    gap: 12px;
+    height: 70vh;
+    outline: none;
+  }
+  .q-mockup > iframe {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    border: 1px solid var(--color-base-300);
+    border-radius: var(--radius-field);
+    background: #fff;
+  }
+  .q-mockup-side {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+  }
+  @media (min-width: 1024px) {
+    .q-mockup {
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-columns: 128px minmax(0, 1fr);
+      gap: 8px;
+    }
+  }
+  @media (min-width: 1280px) {
+    .q-mockup {
+      grid-template-columns: 176px minmax(0, 1fr);
+      gap: 12px;
+    }
+  }
+  /* The line "5 screens · 1 of 5 seen" and the numbered screens: the number in its own
+     column, the check mark at the end, and the current screen on a tinted ground with a bar
+     of the highlight colour at its left. */
+  .q-mockup-screens {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+  }
   .q-mockup-screens-h {
     display: flex;
-    gap: 6px;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0 6px;
     color: var(--q-muted);
     font-size: 0.8125rem;
     font-weight: 400;
   }
   .q-mockup-screens ol {
     display: grid;
-    gap: 2px 8px;
+    align-content: start;
+    gap: 2px;
+    min-height: 0;
     margin: 0;
     padding: 0;
+    overflow-y: auto;
     list-style: none;
     counter-reset: q-screen;
   }
-  @media (min-width: 640px) {
-    .q-mockup-screens ol {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (min-width: 1280px) {
-    .q-mockup-screens ol {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
   .q-mockup-screens li {
+    position: relative;
     display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) 14px;
+    grid-template-columns: 14px minmax(0, 1fr) 14px;
     gap: 6px;
     padding: 7px 8px;
     border-radius: 7px;
@@ -13792,80 +13831,52 @@
   .q-mockup-screens li a {
     color: inherit;
   }
+  /* The link takes a click anywhere on its row, its number and check mark included. */
+  .q-mockup-screens li a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+  @media (min-width: 1024px) and (max-width: 1279.98px) {
+    .q-mockup:not([data-full]) .q-mockup-screens li {
+      gap: 4px;
+      padding: 7px 6px;
+    }
+  }
   .q-mockup-screens li a:hover {
     color: var(--color-accent);
   }
-  /* A mockup of pages in the browser's full screen (`mockup_full_screen.js`): the frame fills
-     the window, and the bar at its foot has a link per screen, the seen count and Close.
-     While the pointer stays still the bar fades out (`data-bar-hidden`): it lets the
-     pointer through and stays in the tab order, so the focus moving into it shows it
-     again. Out of full screen, the bar is not shown. */
-  .q-mockup-full-bar {
+  /* A mockup in full screen (`mockup_full_screen.js` sets `data-full`): the figure covers the
+     page in the browser's window, over its header and menus, with Leave full screen and the
+     switch over the list, and the page behind does not scroll. */
+  .q-mockup-full-controls {
     display: none;
   }
-  .q-mockup:fullscreen {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 24px 24px 12px;
-    background: rgb(0 0 0 / 0.92);
-  }
-  .q-mockup:fullscreen > iframe {
-    flex: 1 1 0;
-    min-height: 0;
+  .q-mockup[data-full] {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    gap: 12px;
     height: auto;
-    border: 0;
-    border-radius: 8px;
-  }
-  .q-mockup:fullscreen[data-bar-hidden] > .q-mockup-full-bar:not(:focus-within) {
-    opacity: 0;
-    pointer-events: none;
-  }
-  .q-mockup:fullscreen > .q-mockup-full-bar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 40px;
-    padding: 0 6px 0 8px;
-    border: 1px solid var(--q-border-subtle);
-    border-radius: 10px;
+    padding: 12px;
     background: var(--color-base-100);
-    color: var(--color-base-content);
-    font-size: 0.8125rem;
-    transition: opacity 0.2s;
   }
-  .q-mockup-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 10px;
-    border: 1px solid var(--q-border-strong);
-    border-radius: 999px;
-    color: var(--q-muted);
-    white-space: nowrap;
-  }
-  .q-mockup-pill:hover,
-  .q-mockup-pill[aria-current] {
-    color: var(--color-base-content);
-  }
-  .q-mockup-pill[aria-current] {
-    border-color: var(--q-ring);
-    background: color-mix(in oklch, var(--q-ring) 14%, transparent);
-  }
-  .q-mockup-close {
-    display: inline-flex;
+  .q-mockup[data-full] .q-mockup-full-controls {
+    display: flex;
     flex: none;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    color: var(--q-muted);
+    gap: 8px 16px;
   }
-  .q-mockup-close:hover {
-    background: var(--q-code-bg);
-    color: var(--color-base-content);
+  @media (min-width: 768px) {
+    .q-mockup[data-full] {
+      grid-template-rows: minmax(0, 1fr);
+      grid-template-columns: 240px minmax(0, 1fr);
+    }
+  }
+  html:has(.q-mockup[data-full]) {
+    overflow: hidden;
   }
   /* A version's page: the text stays in its column, a wide table scrolls in a frame and a long
      word wraps, so neither runs under Details. The Explore tab's `.q-xp-md` has the same frame
