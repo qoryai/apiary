@@ -4438,15 +4438,13 @@ defmodule ApiaryWeb.WorkspaceSetupLive.ModelTest do
      Enum.filter(choices, &is_nil(&1.workspace_id))}
   end
 
-  # The ids of the models suggested for `provider`, a provider of the organisation or the
-  # name of a catalogue provider, on the default runtime.
+  # The ids of the models offered for `provider`, a provider of the organisation or the
+  # name of a catalogue provider, on the default runtime, without each family's newest.
   defp models(provider) do
-    {:ok, runtime} = ModelChoices.runtime(nil)
-
     provider =
       if is_binary(provider), do: elem(Apiary.Kinds.Providers.fetch(provider), 1), else: provider
 
-    for model <- ModelChoices.suggestions(provider, runtime), do: model.id
+    for model <- Apiary.ModelChoicesFixtures.exact_models(provider), do: model.id
   end
 
   # The tiers a form sends: every tier on `model`, with no effort.

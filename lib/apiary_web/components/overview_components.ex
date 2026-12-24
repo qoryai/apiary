@@ -2360,7 +2360,7 @@ defmodule ApiaryWeb.OverviewComponents do
   # (`Apiary.Dispatches.Handover`, `Apiary.Dispatches.RunSettings`). A cause of the model
   # choice has words only while the choice in effect is the Model step's, the workspace's
   # (level 5) and not locked; model_gone only where that choice names a model, whose
-  # effort is then the part no longer offered. The other causes of the claim have no fix
+  # effort was then the part no longer offered, as an earlier version ended a run. The other causes of the claim have no fix
   # on the set-up's steps.
   defp no_run_words(:inputs_invalid, _choice, _item),
     do:

@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-24",
+  "providers": {
+    "anthropic": [
+      {"id":"claude-fable-5-1","title":"Claude Fable 5.1","family":"claude-fable","release_date":"2026-09-01"},
+      {"id":"claude-fable-5-2","title":"Claude Fable 5.2","family":"claude-fable","release_date":"2026-11-09","effort":["low","high"]},
+      {"id":"claude-haiku-4-5","title":"Claude Haiku 4.5","family":"claude-haiku","release_date":"2025-10-15"},
+      {"id":"claude-haiku-4-5-20251001","title":"Claude Haiku 4.5 (2025-10-01)","family":"claude-haiku","release_date":"2025-10-15"},
+      {"id":"claude-haiku-5-5","title":"Claude Haiku 5.5","family":"claude-haiku","release_date":"2026-10-07"},
+      {"id":"claude-opus-4-7","title":"Claude Opus 4.7","family":"claude-opus","release_date":"2026-04-14"},
+      {"id":"claude-opus-5-5","title":"Claude Opus 5.5","family":"claude-opus","release_date":"2026-09-22","effort":["low","medium","high","xhigh","max"]},
+      {"id":"claude-opus-5-6","title":"Claude Opus 5.6","family":"claude-opus","release_date":"2026-12-21","effort":["low","medium","high","xhigh","max"]},
+      {"id":"claude-sonnet-5-5","title":"Claude Sonnet 5.5","family":"claude-sonnet","release_date":"2026-09-28"}
+    ],
+    "claude-subscription": [
+      {"id":"claude-fable-5-1","title":"Claude Fable 5.1","family":"claude-fable","release_date":"2026-09-01"},
+      {"id":"claude-fable-5-2","title":"Claude Fable 5.2","family":"claude-fable","release_date":"2026-11-09","effort":["low","high"]},
+      {"id":"claude-haiku-4-5","title":"Claude Haiku 4.5","family":"claude-haiku","release_date":"2025-10-15"},
+      {"id":"claude-haiku-4-5-20251001","title":"Claude Haiku 4.5 (2025-10-01)","family":"claude-haiku","release_date":"2025-10-15"},
+      {"id":"claude-haiku-5-5","title":"Claude Haiku 5.5","family":"claude-haiku","release_date":"2026-10-07"},
+      {"id":"claude-opus-4-7","title":"Claude Opus 4.7","family":"claude-opus","release_date":"2026-04-14"},
+      {"id":"claude-opus-5-5","title":"Claude Opus 5.5","family":"claude-opus","release_date":"2026-09-22","effort":["low","medium","high","xhigh","max"]},
+      {"id":"claude-opus-5-6","title":"Claude Opus 5.6","family":"claude-opus","release_date":"2026-12-21","effort":["low","medium","high","xhigh","max"]},
+      {"id":"claude-sonnet-5-5","title":"Claude Sonnet 5.5","family":"claude-sonnet","release_date":"2026-09-28"}
+    ],
+    "deepseek": [
+      {"id":"deepseek-flash","title":"DeepSeek V4.1 Flash 1017","family":"deepseek-flash","release_date":"2026-10-17"},
+      {"id":"deepseek-v4-pro","title":"DeepSeek V4 Pro","family":"deepseek-thinking","release_date":"2026-08-13"}
+    ],
+    "litellm": [],
+    "openai": [
+      {"id":"gpt-6-astra","title":"GPT-6 Astra","family":"gpt","release_date":"2026-06-10"},
+      {"id":"gpt-6.2-sol","title":"GPT-6.2 Sol","family":"gpt","release_date":"2026-10-20"},
+      {"id":"gpt-6.2-sol-healthcare","title":"GPT-6.2 Sol Healthcare","family":"gpt","release_date":"2026-11-20"}
+    ],
+    "openai-subscription": [
+      {"id":"gpt-6-astra","title":"GPT-6 Astra","family":"gpt","release_date":"2026-06-10"},
+      {"id":"gpt-6.2-sol","title":"GPT-6.2 Sol","family":"gpt","release_date":"2026-10-20"},
+      {"id":"gpt-6.2-sol-healthcare","title":"GPT-6.2 Sol Healthcare","family":"gpt","release_date":"2026-11-20"}
+    ],
+    "openrouter": [
+      {"id":"anthropic/claude-opus-5.5","title":"Claude Opus 5.5","family":"claude-opus","release_date":"2026-09-22"},
+      {"id":"anthropic/claude-opus-5.6","title":"Claude Opus 5.6","family":"claude-opus","release_date":"2026-12-21","effort":["low","high","max"]},
+      {"id":"anthropic/claude-sonnet-5.5","title":"Claude Sonnet 5.5","family":"claude-sonnet","release_date":"2026-09-28"},
+      {"id":"example/tee","title":"Example"},
+      {"id":"example/tee:free","title":"Example (free)","family":"example-free","release_date":"2026-09"},
+      {"id":"openai/o3-mini","title":"o3-mini"}
+    ]
+  }
+}

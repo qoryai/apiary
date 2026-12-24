@@ -3,9 +3,9 @@ defmodule Apiary.ModelChoicesFixtures do
   # `Apiary.ModelChoices.Resolution.tiers/0`, read here so no test names the tiers.
   @moduledoc false
 
-  alias Apiary.{Connections, Repo}
+  alias Apiary.{Connections, ModelChoices, Repo}
   alias Apiary.Connections.Connection
-  alias Apiary.ModelChoices.Resolution
+  alias Apiary.ModelChoices.{ModelList, Resolution}
 
   @doc """
   every_tier/2 is a tier map with every tier on `model`, a model id, or on the default
@@ -20,6 +20,38 @@ defmodule Apiary.ModelChoicesFixtures do
   def every_tier(model, effort) when is_binary(model) do
     entry = if effort, do: %{"model" => model, "effort" => effort}, else: %{"model" => model}
     Map.new(Resolution.tiers(), &{&1, entry})
+  end
+
+  @doc """
+  every_family/2 is a tier map with every tier on the newest model of `family`, with
+  `effort` on each tier where it is not nil.
+  """
+  def every_family(family, effort \\ nil) do
+    entry = if effort, do: %{"family" => family, "effort" => effort}, else: %{"family" => family}
+    Map.new(Resolution.tiers(), &{&1, entry})
+  end
+
+  @doc """
+  exact_models/2 is the models that `Apiary.ModelChoices.suggestions/2` offers by their id,
+  without each family's newest model.
+  """
+  def exact_models(provider, runtime \\ ModelChoices.default_runtime()) do
+    provider
+    |> ModelChoices.suggestions(runtime)
+    |> Enum.filter(&(&1.offered and not String.starts_with?(&1.id, "~")))
+  end
+
+  @doc """
+  store_models!/3 stores a later list of the provider kind `kind`, as the daily job does,
+  with these models alone, each `{id, title, release_date, effort}` of `family`.
+  """
+  def store_models!(kind, family, models) do
+    models =
+      Map.new(models, fn {id, title, date, effort} ->
+        {id, %{"title" => title, "family" => family, "release_date" => date, "effort" => effort}}
+      end)
+
+    :ok = ModelList.store([{kind, models}], Date.utc_today())
   end
 
   @doc """

@@ -197,6 +197,11 @@ config :apiary, Apiary.Adapters.Calls,
 config :apiary, Apiary.ModelKeys.LoginRefresh,
   req_options: [plug: {Req.Test, Apiary.ModelKeys.LoginRefresh}]
 
+# The model list of models.dev is never downloaded in a test: the request goes to the
+# `Req.Test` stub of `Apiary.ModelChoices.ModelsDev`, which a test sets.
+config :apiary, Apiary.ModelChoices.ModelsDev,
+  req_options: [plug: {Req.Test, Apiary.ModelChoices.ModelsDev}]
+
 # The calls of a device sign-in are never made over the network in a test: they go to the
 # `Req.Test` stub of `Apiary.ModelKeys.LoginDevice`, which a test sets, and the poll is
 # every 20 ms. The provider's `oauth_device` is the one a test puts

@@ -29,7 +29,8 @@ defmodule ApiaryWeb.ModelTiers do
   #     (`runtime_line/2`).
   #
   # The tiers' values are a map of each tier of `Apiary.ModelChoices.Resolution.tiers/0`
-  # to its `model` and `effort`, each "" for none.
+  # to its `model` and `effort`, each "" for none. `model` is a model id, or a family's
+  # newest model as `Apiary.ModelChoices.family_value/1` has it.
   #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
@@ -184,15 +185,12 @@ defmodule ApiaryWeb.ModelTiers do
     tiers = tiers || %{}
 
     Map.new(shown(), fn tier ->
-      case tiers[tier] do
-        model when is_binary(model) ->
-          {tier, %{"model" => model, "effort" => ""}}
-
-        %{"model" => model} = entry when is_binary(model) ->
-          {tier, %{"model" => model, "effort" => entry["effort"] || ""}}
-
-        _none ->
+      case Resolution.entry(tiers[tier]) do
+        nil ->
           {tier, blank_tier()}
+
+        entry ->
+          {tier, %{"model" => ModelChoices.model_value(entry), "effort" => entry["effort"] || ""}}
       end
     end)
   end
@@ -279,7 +277,7 @@ defmodule ApiaryWeb.ModelTiers do
     do: %{"model" => model, "effort" => ""}
 
   defp fit(entry, tier, model, effort, kept?, stored) do
-    if kept? or Enum.any?(entry.models, &(&1.id == model)) do
+    if kept? or Enum.any?(entry.models, &(&1.id == model and &1.offered)) do
       efforts = efforts(entry, model, stored_effort(entry, tier, model, stored))
       %{"model" => model, "effort" => if(effort in efforts, do: effort, else: "")}
     else
@@ -311,10 +309,10 @@ defmodule ApiaryWeb.ModelTiers do
     if stored in ["", nil] or stored in offered, do: offered, else: offered ++ [stored]
   end
 
-  # The models a tier offers: the provider's, by title, and the tier's model where the
-  # list lacks it, by its id.
+  # The models a tier offers: the provider's, by title, the tier's model among them where
+  # it is no longer offered; and the tier's model where the list lacks it, by its id.
   defp models(entry, model) do
-    listed = for m <- entry.models, do: {m.title || m.id, m.id}
+    listed = for m <- entry.models, m.offered or m.id == model, do: {m.title || m.id, m.id}
 
     if model == "" or Enum.any?(entry.models, &(&1.id == model)),
       do: listed,
@@ -334,7 +332,8 @@ defmodule ApiaryWeb.ModelTiers do
   `provider` and `tiers`, each tier with a model, its effort where it has one;
   and `model` and `effort`, those of the `thinking` tier, the model and effort of a
   session whose workflow sets no tier (`Apiary.ModelChoices.Resolution`), so a page that
-  reads the choice's model shows that session's.
+  reads the choice's model shows that session's; neither where that tier chooses the
+  newest model of a family.
   """
   @spec attrs(map, map) :: map
   def attrs(entry, tiers) do
@@ -345,7 +344,7 @@ defmodule ApiaryWeb.ModelTiers do
       provider: entry.provider.public_id,
       tiers: sent,
       model: thinking["model"],
-      effort: thinking["effort"]
+      effort: thinking["model"] && thinking["effort"]
     }
   end
 
@@ -356,9 +355,11 @@ defmodule ApiaryWeb.ModelTiers do
   @spec saved_tiers(map) :: map
   def saved_tiers(tiers) do
     for {tier, %{"model" => model} = set} <- tiers, model != "", into: %{} do
+      entry = ModelChoices.value_entry(model)
+
       if set["effort"] in ["", nil],
-        do: {tier, %{"model" => model}},
-        else: {tier, %{"model" => model, "effort" => set["effort"]}}
+        do: {tier, entry},
+        else: {tier, Map.put(entry, "effort", set["effort"])}
     end
   end
 

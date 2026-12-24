@@ -1096,14 +1096,10 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
   # (`ApiaryWeb.ModelTiers.field_errors/2`); a tier with no model is left out, as
   # Continue waits for it.
   defp tier_refusals(tiers) do
-    sent =
-      for {tier, %{"model" => model} = set} <- tiers, model != "", into: %{} do
-        if set["effort"] in ["", nil],
-          do: {tier, %{"model" => model}},
-          else: {tier, %{"model" => model, "effort" => set["effort"]}}
-      end
-
-    sent |> ModelChoices.tier_errors() |> ModelTiers.field_errors(tiers)
+    tiers
+    |> ModelTiers.saved_tiers()
+    |> ModelChoices.tier_errors()
+    |> ModelTiers.field_errors(tiers)
   end
 
   # Whether Continue is enabled: a key, every tier with a model, and no tier whose model

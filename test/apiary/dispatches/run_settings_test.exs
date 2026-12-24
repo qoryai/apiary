@@ -10,7 +10,10 @@ defmodule Apiary.Dispatches.RunSettingsTest do
   import Ecto.Query, only: [from: 2]
   import ExUnit.CaptureLog, only: [with_log: 1]
   import Apiary.DispatchedRunsFixtures
-  import Apiary.ModelChoicesFixtures, only: [every_tier: 1]
+
+  import Apiary.ModelChoicesFixtures,
+    only: [every_family: 2, every_tier: 1, every_tier: 2, store_models!: 3]
+
   import Apiary.ModelKeysFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
@@ -348,7 +351,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
     end
 
     test "lists the description's models, then each chosen model it does not list", ctx do
-      # A tier takes a model of the provider's suggestions that its description does not
+      # A tier takes a model of the provider's model list that its description does not
       # list.
       [light, middle, thinking] = Resolution.tiers()
 
@@ -362,6 +365,8 @@ defmodule Apiary.Dispatches.RunSettingsTest do
 
       {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
 
+      listed = ModelChoices.resolution_provider(ctx.provider).listed
+
       # The run's model is the thinking tier's, listed first of the models the description
       # does not list.
       assert settings(handed) == %{
@@ -369,7 +374,10 @@ defmodule Apiary.Dispatches.RunSettingsTest do
                "model" => "claude-opus-4-8",
                "provider_models" =>
                  models(@efforts) ++
-                   [%{"id" => "claude-opus-4-8"}, %{"id" => "claude-sonnet-4-6"}],
+                   for(
+                     id <- ["claude-opus-4-8", "claude-sonnet-4-6"],
+                     do: %{"id" => id, "effort" => listed[id]}
+                   ),
                "tiers" => tiers
              }
     end
@@ -399,7 +407,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
              }
     end
 
-    test "keeps an OpenRouter thinking model that only the suggestions list, and runs on it",
+    test "keeps an OpenRouter thinking model that only the model list has, with its effort values",
          ctx do
       {:ok, router} =
         Connections.create_provider(ctx.scope, %{
@@ -407,11 +415,11 @@ defmodule Apiary.Dispatches.RunSettingsTest do
           keys: [%{value_id: "main", value: "sk-or-run-settings-0123456789"}]
         })
 
-      # A model of `priv/models/suggestions.json` that the description does not list.
+      # A model of the model list that the description does not list.
       gemini = "google/gemini-3.1-pro-preview"
       described = Enum.map(Connections.provider_models(router), & &1["id"])
       refute gemini in described
-      assert gemini in ModelChoices.resolution_provider(router).suggested
+      assert %{^gemini => effort} = ModelChoices.resolution_provider(router).listed
 
       choose!(ctx.scope, :workspace, %{provider: router.public_id, tiers: every_tier(gemini)})
 
@@ -422,12 +430,41 @@ defmodule Apiary.Dispatches.RunSettingsTest do
                "model" => gemini,
                "provider_models" =>
                  for(id <- described, do: %{"id" => id, "effort" => @efforts}) ++
-                   [%{"id" => gemini}],
+                   [%{"id" => gemini, "effort" => effort}],
                "tiers" => Map.new(Resolution.tiers(), &{&1, gemini})
              }
 
       assert %Run{provider_connection_id: router_id} = Repo.get!(Run, handed.run.id)
       assert router_id == router.id
+    end
+
+    test "sends the newest model of a family by its id alone, on each tier", ctx do
+      store_models!("anthropic", "claude-opus", [
+        {"claude-opus-9", "Claude Opus 9", "2027-01-01", ~w(low medium)}
+      ])
+
+      choose!(ctx.scope, :workspace, %{
+        provider: ctx.provider.public_id,
+        tiers: every_family("claude-opus", "medium")
+      })
+
+      {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
+      opus = %{"id" => "claude-opus-9", "effort" => ~w(low medium)}
+
+      assert settings(handed) == %{
+               "runtime" => @runtime,
+               "model" => "claude-opus-9",
+               "effort" => "medium",
+               "provider_models" => models(@efforts) ++ [opus],
+               "tiers" => every_tier("claude-opus-9", "medium")
+             }
+
+      # A newer list changes nothing of the run.
+      store_models!("anthropic", "claude-opus", [
+        {"claude-opus-10", "Claude Opus 10", "2027-02-01", ~w(low)}
+      ])
+
+      assert %{"model" => "claude-opus-9"} = Repo.get!(Run, handed.run.id).run_settings
     end
 
     test "sends the thinking tier's model and effort as the run's", ctx do
@@ -1266,7 +1303,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
              ]
     end
 
-    test "model_gone for an effort the chosen model does not offer", ctx do
+    test "never for an effort the chosen model does not offer: the run has no effort", ctx do
       # Past the save, which refuses each: choices stored before the description changed.
       for {{model, effort}, n} <-
             Enum.with_index([{"claude-opus-5-5", "turbo"}, {"acme-large", "low"}]) do
@@ -1280,9 +1317,11 @@ defmodule Apiary.Dispatches.RunSettingsTest do
           effort: effort
         })
 
-        {answer, queued, dispatch} = handover!(ctx, %{external_ref: "acme/shop##{30 + n}"})
-        assert answer == {:error, :gone}, model
-        ended!(queued, dispatch, :model_gone)
+        {{:ok, handed}, _queued, _dispatch} =
+          handover!(ctx, %{external_ref: "acme/shop##{30 + n}"})
+
+        assert %{"model" => ^model} = settings = settings(handed)
+        refute is_map_key(settings, "effort")
       end
     end
 
@@ -1307,11 +1346,12 @@ defmodule Apiary.Dispatches.RunSettingsTest do
     end
 
     test "model_gone for a thinking entry that does not go with the provider", ctx do
-      # Past the save, which refuses each: a model in no list, and an effort it lacks.
+      # Past the save, which refuses each: a model in no list, and a family the list never
+      # had.
       for {thinking, n} <-
             Enum.with_index([
               "acme-large",
-              %{"model" => "claude-opus-5-5", "effort" => "turbo"}
+              %{"family" => "gpt-sol", "effort" => "high"}
             ]) do
         Repo.delete_all(ModelChoice)
 
@@ -1596,16 +1636,8 @@ defmodule Apiary.Dispatches.RunSettingsTest do
              ) == {:end, :key_gone}
     end
 
-    test "ends model_gone for an effort the runtime's list no longer has", ctx do
+    test "lists the effort values that the runtime's list has too", ctx do
       runtime = %{ctx.runtime | effort_values: ~w(low medium high)}
-
-      assert RunSettings.form(
-               ctx.resolution,
-               ctx.loaded,
-               {:ok, ctx.description},
-               runtime,
-               ctx.scope.workspace.id
-             ) == {:end, :model_gone}
 
       assert {:ok, %{stored: %{"effort" => "high", "provider_models" => [first | _]}}} =
                RunSettings.form(

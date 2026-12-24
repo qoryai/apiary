@@ -26,11 +26,14 @@ defmodule Apiary.ModelChoices.MigrationTest do
     {20_261_118_120_000, Apiary.Repo.Migrations.NameTheModelTierBalanced,
      "name_the_model_tier_balanced"},
     {20_261_118_163_000, Apiary.Repo.Migrations.ChooseAProviderAndARuntimePerFallback,
-     "choose_a_provider_and_a_runtime_per_fallback"}
+     "choose_a_provider_and_a_runtime_per_fallback"},
+    {20_261_231_100_100, Apiary.Repo.Migrations.LetATierChooseAFamily,
+     "let_a_tier_choose_a_family"}
   ]
 
   @balanced 20_261_118_120_000
   @per_fallback 20_261_118_163_000
+  @family 20_261_231_100_100
 
   @options [log: false, migration_lock: false]
 
@@ -203,6 +206,8 @@ defmodule Apiary.ModelChoices.MigrationTest do
       }
 
       assert for_workflow(ctx, "a", %{tiers: full}) == :ok
+      family = %{"family" => "a" <> String.duplicate("-", 63), "effort" => effort}
+      assert for_workflow(ctx, "a1", %{tiers: %{"light" => family}}) == :ok
 
       for {kind, tiers} <- [
             {"b", %{"light" => id <> "b"}},
@@ -216,6 +221,10 @@ defmodule Apiary.ModelChoices.MigrationTest do
             {"i", %{"light" => %{"model" => 1}}},
             {"j", %{"light" => %{"model" => "m", "effort" => 1}}},
             {"k", %{"light" => "m n"}},
+            {"m", %{"light" => %{"family" => "a" <> String.duplicate("-", 64)}}},
+            {"n", %{"light" => %{"family" => "Claude Opus"}}},
+            {"o", %{"light" => %{"family" => "a", "model" => "m"}}},
+            {"p", %{"light" => %{"family" => 1}}},
             {"l", %{}}
           ] do
         assert for_workflow(ctx, kind, %{tiers: tiers}) == "model_choices_tiers_check",
@@ -274,6 +283,35 @@ defmodule Apiary.ModelChoices.MigrationTest do
       assert Repo.get(ModelChoice, ids.balanced) == nil
       assert Repo.get(ModelChoice, kept)
       assert :ok = Ecto.Migrator.up(Repo, version, migration, @options)
+    end
+
+    test "rolled back, a choice with a family is deleted, and the check refuses a family", ctx do
+      migration = migration(@family)
+      ids = %{family: Ecto.UUID.generate(), model: Ecto.UUID.generate()}
+      family = %{"light" => %{"family" => "claude-opus"}, "thinking" => "m"}
+      assert for_workflow(ctx, "a", %{id: ids.family, tiers: family}) == :ok
+      assert for_workflow(ctx, "b", %{id: ids.model, tiers: %{"light" => "family"}}) == :ok
+
+      fallback = %{
+        organisation_id: ctx.organisation_id,
+        model_choice_id: ids.model,
+        position: 0,
+        connection_id: ctx.provider.id,
+        runtime: "claude",
+        tiers: family
+      }
+
+      assert write(Fallback, fallback) == :ok
+
+      assert :ok = Ecto.Migrator.down(Repo, @family, migration, @options)
+      assert Repo.get(ModelChoice, ids.family) == nil
+      assert Repo.get(ModelChoice, ids.model)
+      assert Repo.aggregate(Fallback, :count) == 0
+      assert for_workflow(ctx, "c", %{tiers: family}) == "model_choices_tiers_check"
+      assert for_workflow(ctx, "d", %{tiers: %{"light" => %{"model" => "m"}}}) == :ok
+
+      assert :ok = Ecto.Migrator.up(Repo, @family, migration, @options)
+      assert for_workflow(ctx, "c", %{tiers: family}) == :ok
     end
 
     test "the shape: what goes with what", ctx do

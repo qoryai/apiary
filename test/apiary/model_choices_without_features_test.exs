@@ -38,6 +38,14 @@ defmodule Apiary.ModelChoicesWithoutFeaturesTest do
         {"secrets", [:observability, :security]}
       ] do
     @tag with_features: features
+    test "without #{name}, the daily read of the model lists reads nothing" do
+      # No stub is set, so a request would raise.
+      job = %Oban.Job{args: %{}}
+      assert Apiary.ModelChoices.ModelListJob.perform(:instance, job) == :ok
+      assert Repo.aggregate(Apiary.ModelChoices.ModelList, :count) == 0
+    end
+
+    @tag with_features: features
     test "without #{name}, a choice is not found and nothing is written" do
       %{scope: scope} = sign_up_fixture()
       target = target!(scope, "acme/shop")

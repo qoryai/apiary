@@ -20,15 +20,19 @@ defmodule Apiary.ModelChoices.Resolution do
   # the gateway's key. A choice whose provider is not among `providers` resolves to
   # `{:error, :provider_removed}`.
   #
-  # **The tiers**, each of `tiers/0`, come from the tier map of the choice in effect: an
-  # entry is kept where its model goes with the choice's provider (`tier_ok?/2`), with no
-  # effort or one of that model's effort values in the provider's description. Where the
-  # input has `effort_values`, the effort values of each runtime by its name, a model's
-  # effort values are those its runtime has too. A model that only the suggestions list,
-  # and any model of a provider whose description lists none, takes no effort: an entry
-  # of such a model with an effort is left out. No tier comes from another level, so one
-  # run never mixes the tiers of two providers. A tier the choice leaves out or whose
-  # entry does not go with the provider is left out.
+  # **The tiers**, each of `tiers/0`, come from the tier map of the choice in effect. An
+  # entry chooses a model, or a family, which is the newest model of that family in the
+  # provider's model list (`Apiary.ModelChoices.Listed`): a resolution has model ids
+  # alone. An entry is kept where its model goes with the choice's provider (`tier_ok?/2`).
+  # No tier comes from another level, so one run never mixes the tiers of two providers. A
+  # tier the choice leaves out or whose entry does not go with the provider is left out.
+  #
+  # **The effort values** of a model are those of the provider's description where it lists
+  # the model, else those of the provider's model list. Where the input has
+  # `effort_values`, the effort values of each runtime by its name, they are those its
+  # runtime has too, in the runtime's order. A chosen effort that the model lacks becomes
+  # the model's highest value below it in the runtime's order, and none where there is no
+  # such value.
   #
   # **The model and the effort** of the run are those of the session's tier: the input's
   # `tier`, the tier its workflow's stack entry sets, else `thinking`. A choice whose entry
@@ -67,16 +71,19 @@ defmodule Apiary.ModelChoices.Resolution do
   @override_levels [2, 4]
 
   @typedoc """
-  A provider as the resolution reads it: the id of its default model (nil for none), its description's models, each with its `model_id` and
-  its `effort` values (nil for none), and the ids of the models suggested for its kind
-  (`suggested`, from `priv/models/suggestions.json`; none where the map leaves it out).
+  A provider as the resolution reads it: the id of its default model (nil for none), its
+  description's models, each with its `model_id` and its `effort` values (nil for none);
+  and, from its kind's model list (`Apiary.ModelChoices.ModelList`), the effort values of
+  each model the list has or had, by its id (`listed`), and the id of the newest model of
+  each family (`families`); none where the map leaves them out.
   """
   @type provider :: %{
           required(:default_model_id) => String.t() | nil,
           required(:models) => [
             %{required(:model_id) => String.t(), required(:effort) => [String.t()] | nil}
           ],
-          optional(:suggested) => [String.t()]
+          optional(:listed) => %{optional(String.t()) => [String.t()]},
+          optional(:families) => %{optional(String.t()) => String.t()}
         }
 
   @typedoc """
@@ -101,13 +108,14 @@ defmodule Apiary.ModelChoices.Resolution do
 
   @typedoc """
   A fallback of a resolution: its provider's row id (`connection_id`), its `runtime`'s
-  name, its `tiers`, as a resolution's, and the `model_id` and `effort` of the session's
-  tier, each nil where that tier does not go with the provider.
+  name, its `tiers` and `efforts`, as a resolution's, and the `model_id` and `effort` of
+  the session's tier, each nil where that tier does not go with the provider.
   """
   @type fallback :: %{
           connection_id: Ecto.UUID.t(),
           runtime: String.t(),
           tiers: %{optional(String.t()) => %{required(String.t()) => String.t()}},
+          efforts: %{optional(String.t()) => [String.t()]},
           model_id: String.t() | nil,
           effort: String.t() | nil
         }
@@ -115,7 +123,8 @@ defmodule Apiary.ModelChoices.Resolution do
   @typedoc """
   A resolution: the `runtime`'s name, nil where the choice names none and the input has
   no default, the provider's row id (`connection_id`), the `model_id`, the `effort` value or nil, the `tiers`, each an object of `model` and, when
-  it has one, `effort`, the `level` of the choice they came from, the `default` step
+  it has one, `effort`, the effort values of the model and of each tier's model, by its id
+  (`efforts`), the `level` of the choice they came from, the `default` step
   under a workflow's override (nil for none), and the `fallbacks`, in their order.
   """
   @type t :: %__MODULE__{
@@ -124,6 +133,7 @@ defmodule Apiary.ModelChoices.Resolution do
           model_id: String.t() | nil,
           effort: String.t() | nil,
           tiers: %{optional(String.t()) => %{required(String.t()) => String.t()}},
+          efforts: %{optional(String.t()) => [String.t()]},
           level: ModelChoice.level(),
           default: t | nil,
           fallbacks: [fallback]
@@ -135,6 +145,7 @@ defmodule Apiary.ModelChoices.Resolution do
             model_id: nil,
             effort: nil,
             tiers: %{},
+            efforts: %{},
             level: nil,
             default: nil,
             fallbacks: []
@@ -146,15 +157,44 @@ defmodule Apiary.ModelChoices.Resolution do
 
   @doc false
   # tier_ok?/2 is whether a tier may use the model `model_id` of `provider`: a model of
-  # its description or of its suggestions; any id for a provider whose description lists
-  # no model. A save of a choice checks its tiers with it. The effort is checked apart.
+  # its description, or one its model list has or had; any id for a provider whose
+  # description lists no model. A save of a choice checks its tiers with it. The effort is
+  # checked apart.
   @spec tier_ok?(provider, String.t()) :: boolean
   def tier_ok?(%{models: []}, model_id) when is_binary(model_id), do: true
 
   def tier_ok?(%{models: models} = provider, model_id) when is_binary(model_id),
     do:
       Enum.any?(models, &(&1.model_id == model_id)) or
-        model_id in Map.get(provider, :suggested, [])
+        is_map_key(Map.get(provider, :listed, %{}), model_id)
+
+  @doc false
+  # model_of/2 is the id of the model that `entry`, an entry of a tier map, chooses of
+  # `provider`: its `model`, or the newest model of its `family`; nil for a family that the
+  # provider's model list never had.
+  @spec model_of(provider, map) :: String.t() | nil
+  def model_of(_provider, %{"model" => model_id}), do: model_id
+
+  def model_of(provider, %{"family" => family}),
+    do: provider |> Map.get(:families, %{}) |> Map.get(family)
+
+  @doc false
+  # efforts/2 is the effort values of the model `model_id` of `provider`: its
+  # description's where it lists the model, else its model list's; none for a model that
+  # neither has.
+  @spec efforts(provider, String.t()) :: [String.t()]
+  def efforts(provider, model_id) do
+    case Enum.find(provider.models, &(&1.model_id == model_id)) do
+      nil -> provider |> Map.get(:listed, %{}) |> Map.get(model_id, [])
+      model -> model.effort || []
+    end
+  end
+
+  @doc false
+  # offered/2 is the values of `effort`, a model's effort values or nil, that a runtime
+  # with the effort values `runtime_values` has too, in the runtime's order.
+  @spec offered([String.t()] | nil, [String.t()]) :: [String.t()]
+  def offered(effort, runtime_values), do: Enum.filter(runtime_values, &(&1 in (effort || [])))
 
   @doc false
   # resolve/1 is what `input` comes to: `{:ok, resolution}`, `:none` where no choice has a
@@ -231,6 +271,7 @@ defmodule Apiary.ModelChoices.Resolution do
         model_id: fallback.model_id,
         effort: fallback.effort,
         tiers: fallback.tiers,
+        efforts: fallback.efforts,
         default: nil,
         fallbacks: []
     }
@@ -280,23 +321,40 @@ defmodule Apiary.ModelChoices.Resolution do
     end
   end
 
-  # The provider with each model's effort values those its runtime has too, where the
-  # input has the runtimes' effort values.
-  defp effort_of(provider, %{effort_values: values} = input, choice) do
-    runtime_values = Map.get(values, choice.runtime || input[:default_runtime], [])
+  # The effort values that the runtime of `choice` has, in its order; nil where the input
+  # has no `effort_values`.
+  defp runtime_values(%{effort_values: values} = input, choice),
+    do: Map.get(values, choice.runtime || input[:default_runtime], [])
 
-    models =
-      for model <- provider.models do
-        case Enum.filter(model.effort || [], &(&1 in runtime_values)) do
-          [] -> %{model | effort: nil}
-          effort -> %{model | effort: effort}
-        end
-      end
+  defp runtime_values(_input, _choice), do: nil
 
-    %{provider | models: models}
+  # The effort values of the model `model_id` of `provider` that the runtime has too.
+  defp model_efforts(provider, model_id, nil), do: efforts(provider, model_id)
+
+  defp model_efforts(provider, model_id, values),
+    do: provider |> efforts(model_id) |> offered(values)
+
+  # The effort `effort` for the model `model_id`: itself where the model has it, else the
+  # model's highest value below it in the runtime's order, else none.
+  defp fitted(nil, _provider, _model_id, _values), do: nil
+
+  defp fitted(effort, provider, model_id, values) do
+    offered = model_efforts(provider, model_id, values)
+
+    cond do
+      effort in offered ->
+        effort
+
+      effort in (values || []) ->
+        values
+        |> Enum.take_while(&(&1 != effort))
+        |> Enum.filter(&(&1 in offered))
+        |> List.last()
+
+      true ->
+        nil
+    end
   end
-
-  defp effort_of(provider, _input, _choice), do: provider
 
   # The resolution of `choice` at `level` with its provider `provider`: under an override,
   # with the default step and the default step's fallbacks.
@@ -323,15 +381,15 @@ defmodule Apiary.ModelChoices.Resolution do
   # One choice resolved alone: its runtime, provider, tiers, model, effort and
   # fallbacks.
   defp step(level, choice, provider, input) do
-    provider = effort_of(provider, input, choice)
-    tiers = tiers_of(provider, choice.tiers)
+    values = runtime_values(input, choice)
+    tiers = tiers_of(provider, choice.tiers, values)
     tier = session_tier(input)
 
     {model_id, effort} =
       cond do
         entry = tiers[tier] -> {entry["model"], entry["effort"]}
         entry((choice.tiers || %{})[tier]) -> {nil, nil}
-        choice.model_id -> {choice.model_id, choice.effort}
+        id = choice.model_id -> {id, fitted(choice.effort, provider, id, values)}
         true -> {provider.default_model_id, nil}
       end
 
@@ -342,6 +400,7 @@ defmodule Apiary.ModelChoices.Resolution do
       effort: effort,
       level: level,
       tiers: tiers,
+      efforts: efforts_of(provider, model_id, tiers, values),
       fallbacks: fallbacks(choice, input)
     }
   end
@@ -349,13 +408,27 @@ defmodule Apiary.ModelChoices.Resolution do
   # The tier whose model and effort the session runs on.
   defp session_tier(input), do: input[:tier] || @run_tier
 
-  # The entries of `tiers`, a tier map, that go with `provider`.
-  defp tiers_of(provider, tiers) do
+  # The entries of `tiers`, a tier map, that go with `provider`, each with its model's id
+  # and, where it has one, its effort, for a runtime with the effort values `values`.
+  defp tiers_of(provider, tiers, values) do
     for tier <- @tiers,
         entry = entry((tiers || %{})[tier]),
-        goes_with?(provider, entry),
+        model_id = model_of(provider, entry),
+        tier_ok?(provider, model_id),
+        into: %{} do
+      case fitted(entry["effort"], provider, model_id, values) do
+        nil -> {tier, %{"model" => model_id}}
+        effort -> {tier, %{"model" => model_id, "effort" => effort}}
+      end
+    end
+  end
+
+  # The effort values of the model `model_id`, nil for none, and of each model of `tiers`.
+  defp efforts_of(provider, model_id, tiers, values) do
+    for id <- [model_id | Enum.map(tiers, fn {_tier, entry} -> entry["model"] end)],
+        id != nil,
         into: %{},
-        do: {tier, entry}
+        do: {id, model_efforts(provider, id, values)}
   end
 
   # The choice's fallbacks in their order, each whose provider is among the input's
@@ -363,13 +436,15 @@ defmodule Apiary.ModelChoices.Resolution do
   defp fallbacks(%ModelChoice{fallbacks: fallbacks}, input) when is_list(fallbacks) do
     for %Fallback{connection_id: id} = fallback <- Enum.sort_by(fallbacks, & &1.position),
         {:ok, provider} <- [Map.fetch(input.providers, id)] do
-      tiers = provider |> effort_of(input, fallback) |> tiers_of(fallback.tiers)
+      values = runtime_values(input, fallback)
+      tiers = tiers_of(provider, fallback.tiers, values)
       run = tiers[session_tier(input)] || %{}
 
       %{
         connection_id: id,
         runtime: fallback.runtime,
         tiers: tiers,
+        efforts: efforts_of(provider, nil, tiers, values),
         model_id: run["model"],
         effort: run["effort"]
       }
@@ -378,26 +453,18 @@ defmodule Apiary.ModelChoices.Resolution do
 
   defp fallbacks(_choice, _input), do: []
 
-  defp entry(model) when is_binary(model), do: %{"model" => model}
+  @doc false
+  # entry/1 is `entry`, a tier of a stored tier map, as a map of its `model` or its
+  # `family`, and its `effort` where it has one: a model id alone is its model; nil for any
+  # other shape.
+  @spec entry(term) :: %{String.t() => String.t()} | nil
+  def entry(model) when is_binary(model), do: %{"model" => model}
 
-  defp entry(%{"model" => model} = entry) when is_binary(model),
+  def entry(%{"model" => model} = entry) when is_binary(model),
     do: Map.take(entry, ~w(model effort))
 
-  defp entry(_other), do: nil
+  def entry(%{"family" => family} = entry) when is_binary(family),
+    do: Map.take(entry, ~w(family effort))
 
-  # A tier model that goes with the provider (`tier_ok?/2`), with no effort, or a model of
-  # the description with one of its effort values.
-  defp goes_with?(provider, %{"model" => model} = entry) do
-    tier_ok?(provider, model) and
-      case entry["effort"] do
-        nil ->
-          true
-
-        effort ->
-          case Enum.find(provider.models, &(&1.model_id == model)) do
-            nil -> false
-            listed -> effort in (listed.effort || [])
-          end
-      end
-  end
+  def entry(_other), do: nil
 end

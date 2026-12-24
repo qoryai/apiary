@@ -32,7 +32,8 @@ defmodule Apiary.Deletion.Tables do
   keys, which outlives the keys, `Apiary.AccessKeys.PublicKey`), `type_template_versions`
   (the workspace types' default processes, `Apiary.Processes.TypeTemplate`),
   `qory_harness_files` and `qory_harness_heads` (the files of the Qory harness by commit,
-  Apiary.Harnesses.Qory) and Oban's.
+  Apiary.Harnesses.Qory), `model_lists` (the model lists of models.dev,
+  Apiary.ModelChoices.ModelList) and Oban's.
   """
 
   @typedoc "What a table holds: an organisation's rows, or a workspace's too."
