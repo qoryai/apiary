@@ -15,8 +15,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory, secrets -->
 - **Model** has "Claude Opus (latest)" and the same for every model family of a provider: a
   run uses the newest model of the family when it starts, and every session of the run keeps
-  it. A family whose newest model is not clear has no such choice. If the provider refuses
-  the newest model, the run ends with that error.
+  it. A family has this choice once its newest model is clear. If the provider refuses the
+  newest model, the run ends with that error.
 - Qory Apiary reads the models of each provider from `https://models.dev/api.json` once a
   day. Without that access it keeps the list it has. Allow the server outbound HTTPS to
   `models.dev:443`.
@@ -1982,8 +1982,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Claude”, whose keys runs take, then **Model and effort per tier**, a **Model** and an
   **Effort** for each of Thinking, Balanced and Light, then **Runtime**. **Model**
   suggests the provider's models from the
-  models.dev list, which a new instance has from its release, written by the Mix task
-  `apiary.models.update`, and which Qory Apiary then reads once a day. With the feature
+  models.dev list. With the feature
   `model_proxies` on, a provider whose description lists no models, such as
   LiteLLM, shows **Model per tier**, with a text field per tier for any model id and no
   **Effort**. **Save** is enabled once every tier has a model. **Runtime** lists the
