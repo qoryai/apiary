@@ -236,7 +236,8 @@ Each organisation's data is kept apart by the schema, not by the pages:
 
 - Every table except the account tables (`users`, `users_tokens`) and the instance's tables
   (`purged_organisations`, `instance_settings`, the ledger of access keys' public keys
-  `access_key_public_keys`, Oban's) carries `organisation_id`, and
+  `access_key_public_keys`, the model lists `model_lists`, Oban's) carries
+  `organisation_id`, and
   every table that belongs to a workspace carries `workspace_id` beside it with the
   composite foreign key `(organisation_id, workspace_id)` against `workspaces`, so no row
   can name a workspace of another organisation. Both come in the table's first migration;

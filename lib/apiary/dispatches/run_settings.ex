@@ -73,11 +73,9 @@ defmodule Apiary.Dispatches.RunSettings do
   #   * `key_gone`: no provider of the provider's key group has a key;
   #   * `model_gone`: no model resolves: the choice maps the session's tier to an entry
   #     that does not go with its provider (`Apiary.ModelChoices.Resolution`), or it maps
-  #     none and has no model and a provider whose description lists none; or the run's
-  #     effort value is no longer among both the model's effort values in the
-  #     description and the runtime's, which a model the description no longer lists has
-  #     none of. A choice's `model` that the description does not list ends no run by
-  #     itself.
+  #     none and has no model and a provider whose description lists none. A choice's
+  #     `model` that the description does not list ends no run by itself, and neither does
+  #     an effort that the model lacks: the resolution lowers it.
   #
   # Then the keys, at the claim's clock (`build/2`). A provider's keys are those of every
   # provider of its key group (`Apiary.ModelKeys.Group`): the providers of its kind,
@@ -122,7 +120,9 @@ defmodule Apiary.Dispatches.RunSettings do
   # `run_settings`, in the schema's order: `runtime`, `model` and `effort`, those of the
   # session's tier where the choice has one, `effort` left out where there is none,
   # `provider_models` and `tiers`, a tier left out when the choice does not map it to a
-  # model that goes with the provider (`Apiary.ModelChoices.Resolution`). The documents
+  # model that goes with the provider (`Apiary.ModelChoices.Resolution`). A tier that
+  # chooses the newest model of a family has that model's id here, as the claim resolved
+  # it, so every session of the run has the same model. The documents
   # have no key, no secret and no id of a key, and neither has the stored copy.
   #
   # `hold/1` also reads the time limits: `time_limit`, the minutes the time limits of the
@@ -151,9 +151,10 @@ defmodule Apiary.Dispatches.RunSettings do
   #
   # `provider_models` is the description's models (`Apiary.Connections.provider_models/1`),
   # in its order, each with the effort values that both it and the runtime have, then the
-  # chosen model and each tier's model that the description does not list, each once,
-  # with no effort, `model` first and then the tiers in the order of
-  # `Apiary.ModelChoices.Resolution.tiers/0`. A description has
+  # chosen model and each tier's model that the description does not list, each once, with
+  # the effort values of the provider's model list that the runtime has
+  # (`Apiary.ModelChoices.Resolution`, `efforts`), `model` first and then the tiers in the
+  # order of `Apiary.ModelChoices.Resolution.tiers/0`. A description has
   # at most 200 models (`Apiary.Kinds.Provider.load!/1`), so the list stays within the
   # schema's 256.
   #
@@ -535,7 +536,7 @@ defmodule Apiary.Dispatches.RunSettings do
   # `provider`, the chosen one, ran out of time or crashed
   # (`Apiary.Connections.provider/1`), or `:unavailable` where the run settings take more
   # than 64 KiB. Each provider's description is read once, for the resolution and the
-  # settings alike.
+  # settings alike, and so are the model lists.
   @doc false
   @spec build(map | :unstable | nil, DateTime.t()) ::
           {:ok, built | nil}
@@ -552,9 +553,13 @@ defmodule Apiary.Dispatches.RunSettings do
     providers = providers(held)
     described = Map.new(providers, fn {id, provider} -> {id, Connections.provider(provider)} end)
 
+    lists =
+      providers |> Map.values() |> Enum.map(& &1.provider_kind) |> ModelChoices.ModelList.read()
+
     resolved_providers =
       Map.new(providers, fn {id, provider} ->
-        {id, ModelChoices.resolution_provider(provider, described[id])}
+        list = lists[provider.provider_kind]
+        {id, ModelChoices.resolution_provider(provider, described[id], list)}
       end)
 
     input = Map.put(held.input, :providers, resolved_providers)
@@ -1591,8 +1596,8 @@ defmodule Apiary.Dispatches.RunSettings do
          {:ok, api} <- api(description, runtime),
          {:ok, endpoint} <- endpoint(api, provider, keyed),
          :ok <- key(members || [provider], keyed),
-         models = Connections.provider_models(description),
-         :ok <- model(models, resolution, runtime) do
+         :ok <- model(resolution) do
+      models = Connections.provider_models(description)
       api = with_windows(%{api | "endpoint" => endpoint}, description)
       {:ok, built(resolution, provider, models, runtime, api)}
     end
@@ -1653,20 +1658,8 @@ defmodule Apiary.Dispatches.RunSettings do
       else: {:end, :key_gone}
   end
 
-  # A chosen model, with no effort or one of its offered effort values.
-  defp model(_models, %Resolution{model_id: nil}, _runtime), do: {:end, :model_gone}
-  defp model(_models, %Resolution{effort: nil}, _runtime), do: :ok
-
-  defp model(models, %Resolution{model_id: id, effort: effort}, runtime) do
-    case Enum.find(models, &(&1["id"] == id)) do
-      %{} = model -> if effort in offered(model, runtime), do: :ok, else: {:end, :model_gone}
-      nil -> {:end, :model_gone}
-    end
-  end
-
-  # The effort values of `model` that the runtime's list has too, in the model's order.
-  defp offered(%{} = model, %Runtime{effort_values: values}),
-    do: Enum.filter(model["effort"] || [], &(&1 in values))
+  defp model(%Resolution{model_id: nil}), do: {:end, :model_gone}
+  defp model(%Resolution{}), do: :ok
 
   defp built(%Resolution{} = resolution, %Connection{} = provider, models, runtime, api) do
     members =
@@ -1703,16 +1696,12 @@ defmodule Apiary.Dispatches.RunSettings do
 
     others = Enum.uniq([resolution.model_id | chosen]) -- listed
 
-    Enum.map(models, &listed(&1, runtime)) ++
-      Enum.map(others, &Jason.OrderedObject.new([{"id", &1}]))
+    Enum.map(models, &listed(&1["id"], Resolution.offered(&1["effort"], runtime.effort_values))) ++
+      Enum.map(others, &listed(&1, Map.get(resolution.efforts, &1, [])))
   end
 
-  defp listed(%{"id" => id} = model, runtime) do
-    case offered(model, runtime) do
-      [] -> Jason.OrderedObject.new([{"id", id}])
-      effort -> Jason.OrderedObject.new([{"id", id}, {"effort", effort}])
-    end
-  end
+  defp listed(id, []), do: Jason.OrderedObject.new([{"id", id}])
+  defp listed(id, effort), do: Jason.OrderedObject.new([{"id", id}, {"effort", effort}])
 
   defp tiers(tiers) when tiers == %{}, do: []
 

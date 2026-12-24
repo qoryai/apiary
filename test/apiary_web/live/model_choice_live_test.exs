@@ -130,7 +130,11 @@ defmodule ApiaryWeb.ModelChoiceLiveTest do
   test "each tier is a group with its name and line, and Model lists the suggestions", ctx do
     %{conn: conn, scope: scope, provider: provider} = ctx
     {:ok, lv, html} = live(conn, path(scope))
-    suggestions = ModelChoices.suggestions(provider, ModelChoices.default_runtime())
+
+    suggestions =
+      provider
+      |> ModelChoices.suggestions(ModelChoices.default_runtime())
+      |> Enum.filter(& &1.offered)
 
     names =
       html
@@ -301,7 +305,7 @@ defmodule ApiaryWeb.ModelChoiceLiveTest do
       assert has_element?(lv, "#model_choice_tiers_#{tier}_effort[disabled]")
     end
 
-    [first | _rest] = ModelChoices.suggestions(second, ModelChoices.default_runtime())
+    [first | _rest] = ModelChoicesFixtures.exact_models(second)
     assert has_element?(lv, ~s{#model_choice_tiers_thinking_model option[value="#{first.id}"]})
 
     refute has_element?(
@@ -442,19 +446,74 @@ defmodule ApiaryWeb.ModelChoiceLiveTest do
     assert %{"model" => "claude-retired-1"} = choice(scope).tiers["light"]
   end
 
-  test "Model lists the provider's default model first", ctx do
+  test "Model lists the newest of the default model's family first, then the default model",
+       ctx do
     %{conn: conn, scope: scope, provider: provider} = ctx
     {:ok, lv, html} = live(conn, path(scope))
     default = Connections.default_model(provider)
 
-    [_prompt, first | _rest] =
+    [_prompt, latest, first | _rest] =
       html
       |> LazyHTML.from_document()
       |> LazyHTML.query("#model_choice_tiers_balanced_model option")
-      |> Enum.map(&(&1 |> LazyHTML.attribute("value") |> hd()))
+      |> Enum.map(&{&1 |> LazyHTML.attribute("value") |> hd(), LazyHTML.text(&1)})
 
-    assert first == default
+    assert latest == {"~claude-opus", "Claude Opus (latest)"}
+    assert elem(first, 0) == default
     assert has_element?(lv, ~s{#model_choice_tiers_balanced_model option[value="#{default}"]})
+  end
+
+  test "a family's newest model is saved as the family, with an effort, and shows again", ctx do
+    %{conn: conn, scope: scope, provider: provider} = ctx
+    {:ok, lv, _html} = live(conn, path(scope))
+    tiers = Map.new(@tiers, fn {tier, _} -> {tier, %{"model" => "~claude-opus"}} end)
+    tiers = put_in(tiers, ["thinking", "effort"], "high")
+    lv |> set_tiers(tiers) |> form("#model-form") |> render_submit()
+
+    assert %ModelChoice{model_id: nil, effort: nil} = choice(scope)
+    assert %{"family" => "claude-opus", "effort" => "high"} == saved_tiers(scope)["thinking"]
+    assert %{"family" => "claude-opus"} == saved_tiers(scope)["light"]
+
+    assert {:ok, {:ok, %{model_id: "claude-opus-" <> _version, effort: "high"}}} =
+             ModelChoices.resolve(scope, :workspace, "hello")
+
+    assert provider.id == choice(scope).connection_id
+    {:ok, lv, _html} = live(conn, path(scope))
+
+    assert has_element?(
+             lv,
+             ~s{#model_choice_tiers_thinking_model option[value="~claude-opus"][selected]},
+             "Claude Opus (latest)"
+           )
+
+    assert has_element?(
+             lv,
+             ~s{#model_choice_tiers_thinking_effort option[value="high"][selected]}
+           )
+  end
+
+  test "a model that left the list shows only on the tiers that chose it, by its title", ctx do
+    %{conn: conn, scope: scope} = ctx
+    {:ok, lv, _html} = live(conn, path(scope))
+    tiers = put_in(@tiers, ["thinking"], %{"model" => "claude-opus-4-8", "effort" => "high"})
+    lv |> set_tiers(tiers) |> form("#model-form") |> render_submit()
+
+    ModelChoicesFixtures.store_models!("anthropic", "claude-opus", [
+      {"claude-opus-9", "Claude Opus 9", "2027-01-01", ["high"]}
+    ])
+
+    {:ok, lv, _html} = live(conn, path(scope))
+    option = ~s{option[value="claude-opus-4-8"]}
+
+    assert has_element?(
+             lv,
+             "#model_choice_tiers_thinking_model #{option}[selected]",
+             "Claude Opus 4.8"
+           )
+
+    refute has_element?(lv, "#model_choice_tiers_light_model #{option}")
+    lv |> form("#model-form") |> render_submit()
+    assert saved_tiers(scope) == tiers
   end
 
   test "a forged provider is refused under Provider, and nothing is saved", ctx do
@@ -679,7 +738,7 @@ defmodule ApiaryWeb.ModelChoiceLiveTest do
       )
       |> render_change()
 
-      first = deepseek |> ModelChoices.suggestions(ModelChoices.default_runtime()) |> hd()
+      first = hd(ModelChoicesFixtures.exact_models(deepseek))
 
       assert has_element?(
                lv,
@@ -1063,7 +1122,7 @@ defmodule ApiaryWeb.ModelChoiceLiveTest do
     defp openrouter_tiers(openrouter) do
       model =
         openrouter
-        |> ModelChoices.suggestions(ModelChoices.default_runtime())
+        |> ModelChoicesFixtures.exact_models()
         |> Enum.find(&("high" in &1.effort))
 
       Map.new(Map.keys(@tiers), &{&1, %{"model" => model.id, "effort" => "high"}})
@@ -1153,13 +1212,14 @@ defmodule ApiaryWeb.ModelChoiceLiveTest do
 
       codex = Runtimes.list() |> Enum.find(&(&1.name == "codex"))
 
-      assert [
-               %{id: "gpt-6-astra", effort: ~w(low medium high xhigh max)},
-               %{id: "gpt-6-luna", effort: ~w(none low medium high xhigh max)} | _
-             ] = ModelChoices.suggestions(openai, codex)
+      assert [%{id: "gpt-6-astra", effort: ~w(low medium high xhigh max)} | _] =
+               models = ModelChoicesFixtures.exact_models(openai, codex)
+
+      assert %{effort: ~w(none low medium high xhigh max)} =
+               Enum.find(models, &(&1.id == "gpt-6-luna"))
 
       assert [%{id: "gpt-6.1-sol", effort: ~w(low medium high xhigh max ultra)} | _] =
-               ModelChoices.suggestions(subscription, codex)
+               ModelChoicesFixtures.exact_models(subscription, codex)
 
       tiers = Map.new(Map.keys(@tiers), &{&1, %{"model" => "gpt-6-luna", "effort" => "none"}})
       lv |> set_tiers(tiers) |> form("#model-form") |> render_submit()

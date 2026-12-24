@@ -58,6 +58,40 @@
       "example/duplicate": {
         "id": "openai/o3-mini",
         "name": "o3-mini"
+      },
+      "anthropic/claude-opus-5.6": {
+        "id": "anthropic/claude-opus-5.6",
+        "name": "Claude Opus 5.6",
+        "family": "claude-opus",
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "high",
+              "max"
+            ]
+          }
+        ],
+        "tool_call": true,
+        "release_date": "2026-12-21"
+      },
+      "example/tee": {
+        "id": "example/tee",
+        "name": "Example",
+        "family": "No Family",
+        "reasoning": true,
+        "tool_call": true,
+        "release_date": "soon"
+      },
+      "example/tee:free": {
+        "id": "example/tee:free",
+        "name": "Example (free)",
+        "family": "example-free",
+        "reasoning": true,
+        "tool_call": true,
+        "release_date": "2026-09"
       }
     }
   },
@@ -129,7 +163,19 @@
         "name": "Claude Opus 5.5",
         "family": "claude-opus",
         "reasoning": true,
-        "release_date": "2026-09-22"
+        "release_date": "2026-09-22",
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ]
       },
       "claude-opus-4-7": {
         "id": "claude-opus-4-7",
@@ -151,6 +197,64 @@
         "family": "claude-fable",
         "reasoning": true,
         "release_date": "2026-09-01"
+      },
+      "claude-opus-5-6": {
+        "id": "claude-opus-5-6",
+        "name": "Claude Opus 5.6",
+        "family": "claude-opus",
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "budget_tokens",
+            "min": 1024
+          },
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          }
+        ],
+        "tool_call": true,
+        "release_date": "2026-12-21"
+      },
+      "claude-fable-5-2": {
+        "id": "claude-fable-5-2",
+        "name": "Claude Fable 5.2",
+        "family": "claude-fable",
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "high",
+              "Not a value"
+            ]
+          }
+        ],
+        "tool_call": true,
+        "release_date": "2026-11-09"
+      },
+      "claude-haiku-4-5": {
+        "id": "claude-haiku-4-5",
+        "name": "Claude Haiku 4.5 (latest)",
+        "family": "claude-haiku",
+        "reasoning": true,
+        "tool_call": true,
+        "release_date": "2025-10-15"
+      },
+      "claude-haiku-4-5-20251001": {
+        "id": "claude-haiku-4-5-20251001",
+        "name": "Claude Haiku 4.5",
+        "family": "claude-haiku",
+        "reasoning": true,
+        "tool_call": true,
+        "release_date": "2025-10-15"
       }
     }
   },
@@ -181,6 +285,22 @@
         "reasoning": true,
         "status": "deprecated",
         "release_date": "2025-08-07"
+      },
+      "gpt-6.2-sol-healthcare": {
+        "id": "gpt-6.2-sol-healthcare",
+        "name": "GPT-6.2 Sol Healthcare",
+        "family": "gpt",
+        "reasoning": true,
+        "tool_call": true,
+        "release_date": "2026-11-20"
+      },
+      "text-embedding-3-large": {
+        "id": "text-embedding-3-large",
+        "name": "text-embedding-3-large",
+        "family": "text-embedding",
+        "reasoning": true,
+        "tool_call": false,
+        "release_date": "2024-01-25"
       }
     }
   }

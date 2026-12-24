@@ -21,8 +21,10 @@ and every pull request without pushing it, so a `Dockerfile` that no longer buil
 there and not at the tag.
 
 Before the release pull request, run `mix apiary.models.update` and commit the
-`priv/models/suggestions.json` it writes. The file contains the Model field's suggestions
-from models.dev.
+`priv/models/suggestions.json` it writes. The file contains the models that the Model
+field offers, from models.dev: a new instance starts with it, and an upgrade merges it into
+the list that the instance has. A model that models.dev no longer offers stays in the file,
+marked `"offered": false`, so a choice of it keeps working.
 
 Pushing `vX.Y.Z` to the GitHub mirror runs `.github/workflows/release.yml`, which takes
 the release body from the changelog, builds the image from the `Dockerfile` for

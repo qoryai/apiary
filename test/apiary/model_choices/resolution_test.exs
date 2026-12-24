@@ -21,8 +21,9 @@ defmodule Apiary.ModelChoices.ResolutionTest do
         %{model_id: "small", effort: nil},
         %{model_id: "mid", effort: ["high"]}
       ],
-      # A model the suggestions list beside the description's.
-      suggested: ["suggested"]
+      # The model list: models the description lacks beside one it has.
+      listed: %{"suggested" => [], "new" => ["low", "high"], "big" => ["low"]},
+      families: %{"fam" => "new", "plain" => "suggested"}
     },
     @beta => %{
       default_model_id: "other",
@@ -224,7 +225,7 @@ defmodule Apiary.ModelChoices.ResolutionTest do
     end
 
     # Changed: an unlisted model went with any provider; now only one with no models takes it.
-    test "take a model of the description or the suggestions, and any model of a provider that lists none" do
+    test "take a model of the description or the model list, and any model of a provider that lists none" do
       choices = [at(2, tiers: %{"balanced" => "suggested", "light" => "small"})]
       assert %{tiers: tiers} = resolved(input(choices))
       assert tiers == %{"balanced" => %{"model" => "suggested"}, "light" => %{"model" => "small"}}
@@ -236,8 +237,8 @@ defmodule Apiary.ModelChoices.ResolutionTest do
       assert %{tiers: %{"balanced" => %{"model" => "team-small"}}} = resolved(input(choices))
     end
 
-    # Changed: a refused entry fell to the next level; now the tier is left out.
-    test "leave out an entry whose effort does not go with its model, and read no level below" do
+    # Changed: an entry whose effort its model lacks was left out; now it has no effort.
+    test "have no effort where the model has none as low, and read no level below" do
       choices = [
         at(2,
           tiers: %{
@@ -248,7 +249,8 @@ defmodule Apiary.ModelChoices.ResolutionTest do
         at(5, tiers: %{"balanced" => "small", "light" => "small"})
       ]
 
-      assert %{level: 2, tiers: %{}} = resolved(input(choices))
+      assert %{level: 2, tiers: tiers} = resolved(input(choices))
+      assert tiers == %{"balanced" => %{"model" => "suggested"}, "light" => %{"model" => "mid"}}
     end
 
     # Changed: an entry with no effort went with any provider; now it must be the provider's.
@@ -287,9 +289,52 @@ defmodule Apiary.ModelChoices.ResolutionTest do
       assert tiers == %{"balanced" => %{"model" => "mid"}}
     end
 
-    test "leave out a tier whose effort the model does not list" do
-      choices = [at(2, tiers: %{"light" => %{"model" => "mid", "effort" => "low"}})]
-      assert %{tiers: %{}} = resolved(input(choices))
+    test "of a family are its newest model, by its id alone, with that model's effort" do
+      tiers = %{
+        "thinking" => %{"family" => "fam", "effort" => "high"},
+        "balanced" => %{"family" => "plain", "effort" => "high"},
+        "light" => %{"family" => "unknown"}
+      }
+
+      assert %{model_id: "new", effort: "high", tiers: resolved, efforts: efforts} =
+               resolved(input([at(5, tiers: tiers)]))
+
+      # A family the list never had is left out, as a model of no list is.
+      assert resolved == %{
+               "thinking" => %{"model" => "new", "effort" => "high"},
+               "balanced" => %{"model" => "suggested"}
+             }
+
+      assert efforts == %{"new" => ["low", "high"], "suggested" => []}
+    end
+
+    test "step the effort down to the model's highest value below it, exact or newest" do
+      values = ~w(none low medium high xhigh max)
+      # "big" has low and high by the description, not the model list's low alone.
+      for {chosen, effort, expected} <- [
+            {%{"model" => "big"}, "max", "high"},
+            {%{"model" => "big"}, "medium", "low"},
+            {%{"model" => "big"}, "none", nil},
+            {%{"family" => "fam"}, "xhigh", "high"},
+            {%{"family" => "fam"}, "medium", "low"},
+            {%{"model" => "small"}, "high", nil},
+            {%{"model" => "big"}, "unknown", nil}
+          ] do
+        choice =
+          at(5, runtime: "first", tiers: %{"thinking" => Map.put(chosen, "effort", effort)})
+
+        in_put = Map.put(input([choice]), :effort_values, %{"first" => values})
+        assert %{effort: ^expected} = resolution = resolved(in_put)
+        assert resolution.tiers["thinking"]["effort"] == expected
+      end
+
+      # The choice's model and effort alike.
+      in_put =
+        [at(5, runtime: "first", model_id: "big", effort: "max")]
+        |> input()
+        |> Map.put(:effort_values, %{"first" => values})
+
+      assert %{model_id: "big", effort: "high"} = resolved(in_put)
     end
   end
 
@@ -360,8 +405,8 @@ defmodule Apiary.ModelChoices.ResolutionTest do
     end
 
     test "are none where the thinking entry does not go with the provider, so the run ends model_gone" do
-      # A model neither list has, and an effort the model does not list.
-      for thinking <- ["not-listed", %{"model" => "mid", "effort" => "low"}] do
+      # A model neither list has, and a family the model list never had.
+      for thinking <- ["not-listed", %{"family" => "unknown", "effort" => "low"}] do
         tiers = %{"thinking" => thinking, "light" => "small"}
 
         assert %{model_id: nil, effort: nil, tiers: %{"light" => %{"model" => "small"}}} =
@@ -488,6 +533,7 @@ defmodule Apiary.ModelChoices.ResolutionTest do
                  connection_id: @delta,
                  runtime: "first",
                  tiers: all_tiers(%{"model" => "plain"}),
+                 efforts: %{"plain" => []},
                  model_id: "plain",
                  effort: nil
                },
@@ -495,6 +541,7 @@ defmodule Apiary.ModelChoices.ResolutionTest do
                  connection_id: @beta,
                  runtime: "second",
                  tiers: all_tiers(%{"model" => "other"}),
+                 efforts: %{"other" => []},
                  model_id: "other",
                  effort: nil
                }
@@ -518,20 +565,20 @@ defmodule Apiary.ModelChoices.ResolutionTest do
   end
 
   describe "tier_ok?/2" do
-    test "takes a model of the description or the suggestions, and any model where the description lists none" do
-      provider = %{models: [%{model_id: "big", effort: nil}], suggested: ["suggested"]}
+    test "takes a model of the description or the model list, and any model where the description lists none" do
+      provider = %{models: [%{model_id: "big", effort: nil}], listed: %{"suggested" => []}}
 
       assert Resolution.tier_ok?(provider, "big")
       assert Resolution.tier_ok?(provider, "suggested")
       refute Resolution.tier_ok?(provider, "other")
 
-      # No suggestions.
+      # No model list.
       big = %{models: [%{model_id: "big", effort: ["high"]}]}
       assert Resolution.tier_ok?(big, "big")
       refute Resolution.tier_ok?(big, "other")
 
-      # A description with no models takes any id, suggestions or none.
-      assert Resolution.tier_ok?(%{models: [], suggested: ["only"]}, "other")
+      # A description with no models takes any id, a model list or none.
+      assert Resolution.tier_ok?(%{models: [], listed: %{"only" => []}}, "other")
       assert Resolution.tier_ok?(%{models: []}, "anything")
     end
   end
@@ -554,6 +601,7 @@ defmodule Apiary.ModelChoices.ResolutionTest do
                  connection_id: @beta,
                  runtime: "first",
                  tiers: all_tiers(%{"model" => "other"}),
+                 efforts: %{"other" => []},
                  model_id: "other",
                  effort: nil
                },
@@ -561,6 +609,7 @@ defmodule Apiary.ModelChoices.ResolutionTest do
                  connection_id: @gamma,
                  runtime: "second",
                  tiers: all_tiers(%{"model" => "custom"}),
+                 efforts: %{"custom" => []},
                  model_id: "custom",
                  effort: nil
                }
@@ -577,6 +626,7 @@ defmodule Apiary.ModelChoices.ResolutionTest do
                connection_id: @beta,
                runtime: "first",
                tiers: %{"balanced" => %{"model" => "other"}, "light" => %{"model" => "other"}},
+               efforts: %{"other" => []},
                model_id: nil,
                effort: nil
              }
@@ -603,11 +653,46 @@ defmodule Apiary.ModelChoices.ResolutionTest do
 
       assert kept == tiers
 
-      # The fallback's runtime offers no "high": its tiers with "high" are left out.
+      # The fallback's runtime offers no "high": its tiers have no effort.
       in_put = Map.put(input([choice]), :effort_values, %{efforts | "second" => ["low"]})
 
-      assert [%{connection_id: @alpha, tiers: %{}, model_id: nil, effort: nil}, _delta] =
+      assert [%{connection_id: @alpha, tiers: kept, model_id: "big", effort: nil}, _delta] =
                resolved(in_put).fallbacks
+
+      assert kept == all_tiers(%{"model" => "big"})
+    end
+
+    test "take the newest model of a family, by its id, with an effort that model has" do
+      values = %{"first" => ~w(low medium high max)}
+
+      tiers = %{
+        "thinking" => %{"family" => "fam", "effort" => "max"},
+        "balanced" => %{"family" => "plain"},
+        "light" => %{"family" => "unknown"}
+      }
+
+      choice =
+        at(5,
+          connection_id: @beta,
+          runtime: "first",
+          fallbacks: [fallback(0, @alpha, runtime: "first", tiers: tiers)]
+        )
+
+      in_put = Map.put(input([choice]), :effort_values, values)
+
+      assert [fallback] = resolved(in_put).fallbacks
+
+      assert fallback == %{
+               connection_id: @alpha,
+               runtime: "first",
+               tiers: %{
+                 "thinking" => %{"model" => "new", "effort" => "high"},
+                 "balanced" => %{"model" => "suggested"}
+               },
+               efforts: %{"new" => ["low", "high"], "suggested" => []},
+               model_id: "new",
+               effort: "high"
+             }
     end
 
     test "leave out a fallback whose provider is gone, and fallbacks that were not read" do

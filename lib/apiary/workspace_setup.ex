@@ -785,14 +785,14 @@ defmodule Apiary.WorkspaceSetup do
   @spec model_name(Scope.t()) :: String.t() | nil
   def model_name(%Scope{workspace: %Workspace{} = workspace} = scope) do
     with {:ok, _choices} <- ModelChoices.list_choices(scope),
-         {%ModelChoice{model_id: model_id}, %ModelProvider{} = provider} <-
+         {%ModelChoice{} = choice, %ModelProvider{} = provider} <-
            workspace
            |> workspace_choice()
            |> join(:inner, [m], p in ModelProvider, on: p.id == m.connection_id)
            |> select([m, ..., p], {m, p})
            |> limit(1)
            |> Repo.one() do
-      ModelChoices.shown_model(provider, model_id)
+      ModelChoices.shown_model(provider, choice)
     else
       _none -> nil
     end

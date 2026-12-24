@@ -27,7 +27,8 @@ defmodule Apiary.Release do
   @doc """
   Runs every pending migration, for `bin/migrate`: the core's and the edition's folders
   (`c:Apiary.Edition.migrations_paths/0`), which Ecto merges by version into one sequence,
-  then the edition's step after them (`c:Apiary.Edition.after_migrate/0`), and then
+  then the edition's step after them (`c:Apiary.Edition.after_migrate/0`), then the
+  merge of the release's model list into the stored one, and then
   version 1 of the policy of each workspace that has none (`Apiary.Policy.first_versions/0`),
   and then a render again of every workspace that has a version
   (`Apiary.Policy.rerender_all/1`), on the same repository. Raises on a migration that
@@ -51,6 +52,7 @@ defmodule Apiary.Release do
         Ecto.Migrator.with_repo(repo, fn repo ->
           Ecto.Migrator.run(repo, Apiary.Edition.migrations_paths(), :up, all: true)
           :ok = Apiary.Edition.after_migrate()
+          :ok = Apiary.ModelChoices.ModelList.merge_release()
 
           if Keyword.get(opts, :first_versions, true) and keys_checked?() do
             _totals = Apiary.Policy.first_versions()

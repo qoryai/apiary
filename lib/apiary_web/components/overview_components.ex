@@ -2359,9 +2359,8 @@ defmodule ApiaryWeb.OverviewComponents do
   # What fixes a test run that ended at its claim, and why it ended
   # (`Apiary.Dispatches.Handover`, `Apiary.Dispatches.RunSettings`). A cause of the model
   # choice has words only while the choice in effect is the Model step's, the workspace's
-  # (level 5) and not locked; model_gone only where that choice names a model, whose
-  # effort is then the part no longer offered. The other causes of the claim have no fix
-  # on the set-up's steps.
+  # (level 5) and not locked. The other causes of the claim have no fix on the set-up's
+  # steps.
   defp no_run_words(:inputs_invalid, _choice, _item),
     do:
       gettext(
@@ -2379,9 +2378,8 @@ defmodule ApiaryWeb.OverviewComponents do
         number: item
       )
 
-  defp no_run_words(cause, {5, %{locked: false, model_id: model}}, _item)
-       when cause in [:runtime_unserved, :key_gone, :provider_gone] or
-              (cause == :model_gone and is_binary(model)),
+  defp no_run_words(cause, {5, %{locked: false}}, _item)
+       when cause in [:runtime_unserved, :key_gone, :provider_gone],
        do: model_step_words(cause)
 
   # A run of a stage whose workflows share one run, whose model choices did not fit the
@@ -2417,12 +2415,6 @@ defmodule ApiaryWeb.OverviewComponents do
     do:
       gettext(
         "Choose another provider on the Model step, or add a key to that provider in Organisation settings › Model provider keys, then press Run the test. The model provider chosen for this workspace has no key."
-      )
-
-  defp model_step_words(:model_gone),
-    do:
-      gettext(
-        "The effort chosen for this model is no longer offered. Choose another model on the Model step, then press Run the test."
       )
 
   defp model_step_words(:provider_gone),

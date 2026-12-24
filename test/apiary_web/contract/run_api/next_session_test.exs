@@ -8,7 +8,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
   import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest, only: [live: 2, element: 2, render: 1]
   import Apiary.ContractFixtures
-  import Apiary.ModelChoicesFixtures, only: [every_tier: 2, fallback_attrs: 2]
+  import Apiary.ModelChoicesFixtures, only: [every_tier: 1, every_tier: 2, fallback_attrs: 2]
   import Apiary.ModelKeysFixtures, only: [key_state!: 3, in_seconds: 1, stored_keys: 1]
   import Apiary.OrganisationsFixtures
 
@@ -1485,12 +1485,11 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
           tiers: every_tier("claude-sonnet-5-5", "high")
         })
 
-      # An effort the model no longer offers, on every tier, written past the save's
-      # checks.
+      # A model the provider never had, on every tier, written past the save's checks.
       {1, _rows} =
         Repo.update_all(
           from(c in ModelChoice, where: c.workflow == "write-acceptance-checks"),
-          set: [tiers: every_tier("claude-sonnet-5-5", "gone")]
+          set: [tiers: every_tier("acme-small")]
         )
 
       body = next!(ctx, [build_stage(~w(plan-the-build write-acceptance-checks))])

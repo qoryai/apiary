@@ -23,8 +23,9 @@ defmodule Apiary.ModelChoices.ModelChoice do
   # of that chain. Only a row of levels 4 and 5 is `locked`.
   #
   # A tier map has some of the tiers of `Apiary.ModelChoices.Resolution.tiers/0`, each an
-  # object of a `model` id of the choice's provider and, when it sets one, an `effort`
-  # value. A save at levels 4, 5 and 6 sets every tier.
+  # object of a `model` id of the choice's provider, or of a `family` whose newest model
+  # each run takes, and, when it sets one, an `effort` value. A save at levels 4, 5 and 6
+  # sets every tier.
   #
   # `fallbacks` are the providers runs use, in order, while every key of the choice's
   # provider is in cooldown (`Apiary.ModelChoices.Fallback`), read in their order. A save

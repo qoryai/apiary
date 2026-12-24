@@ -396,7 +396,11 @@ them, as the run contract requires (`documents.schema.json`).
 at the run's target, the target's choice, the workflow's choice at the workspace, the
 workspace's (Workspace settings › Model), and the organisation's default. `model` and
 `effort` are those of the session's tier: the `tier` of the workflow's entry in the stack
-that the run's harness walk read, else `thinking`. With no choice,
+that the run's harness walk read, else `thinking`. A tier that chooses the newest model of
+a family has that model's id, resolved once, at the claim: every later session of the run
+has the ids of the claim, and no document names a family. `effort` is the chosen one, or the
+model's highest value below it where the model lacks it, and is absent where there is none.
+With no choice,
 `run_settings` has `runtime` alone, the catalogue's default, and the run uses the machine's
 local model provider credential. Each later session of a run of a stage with
 `shared_run: true` gets its workflow's runtime and model in the next-session answer's

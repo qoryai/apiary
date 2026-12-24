@@ -288,6 +288,54 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
              } = run.session_settings
     end
 
+    test "gives a later session the newest models of the claim, whatever the list has since",
+         ctx do
+      opus = fn version, date, effort ->
+        Apiary.ModelChoicesFixtures.store_models!("anthropic", "claude-opus", [
+          {"claude-opus-#{version}", "Claude Opus #{version}", date, effort}
+        ])
+      end
+
+      northwind = provider!(ctx.scope, "Northwind keys")
+
+      choose!(ctx.scope, :workspace, northwind, %{
+        tiers: Apiary.ModelChoicesFixtures.every_family("claude-opus", "max")
+      })
+
+      opus.(9, "2027-01-01", ~w(low high))
+      assert {:ok, _version} = save(ctx.scope, ~w(plan-the-build review-the-build))
+      queued = queued!(ctx)
+      %{dispatch_run: dispatch_run, run: run} = handed_over(ctx.scope, ctx.key, queued, %{})
+
+      # The effort max is the model's highest below it.
+      assert %{"model" => "claude-opus-9", "effort" => "high"} = run.run_settings
+
+      opus.(10, "2027-02-01", ~w(low))
+
+      {:ok, _version} =
+        Apiary.Stages.Artifacts.push_json(
+          {:run, dispatch_run},
+          Apiary.Stages.at_row(Repo.get!(WorkItem, dispatch_run.work_item_id)),
+          "verdict",
+          %{"verdict" => "passed"},
+          stage_id: dispatch_run.stage_id
+        )
+
+      assert {:session, %{session: 2} = second} =
+               Apiary.Stages.next_session(dispatch_run, %{
+                 session: 1,
+                 state: "succeeded",
+                 reason: nil
+               })
+
+      assert inspect(second, limit: :infinity) =~ "claude-opus-9"
+      refute inspect(second, limit: :infinity) =~ "claude-opus-10"
+
+      # A run claimed now has the newer model.
+      {{:ok, later}, _queued} = claim!(ctx)
+      assert %{"model" => "claude-opus-10", "effort" => "low"} = later.run_settings
+    end
+
     test "with 5 keys on each provider keeps 5 of the default model provider credential's provider, then 1 of the other",
          ctx do
       northwind = provider!(ctx.scope, "Northwind keys", count: 5)

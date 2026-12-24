@@ -53,18 +53,19 @@ defmodule Apiary.ModelChoices do
   #     on (`is invalid` otherwise), that applies to the workspace, and that serves the
   #     choice's runtime (`Apiary.Kinds.Providers.serve/2`). A deny rule of the security
   #     policy is not asked: it never blocks a host of an integration;
-  #   * `model` and `effort`: a model id of the form `@model_id` takes, one of the
-  #     description's models (`Connections.provider_models/1`) or any other id. With a
-  #     model of the description, the effort is one of its offered effort values; with any
-  #     other id, the choice sets no effort;
+  #   * `model` and `effort`: a model id of the form `@model_id` takes, any one. The
+  #     effort is one of the model's offered effort values, and none for a model with
+  #     none;
   #   * `tiers`: tiers among `Apiary.ModelChoices.Resolution.tiers/0`, each a model id, or
-  #     a map of `model` and `effort`. A tier with a blank model is left out, and so is a
-  #     blank effort, as a form posts them. At levels 4, 5 and 6 every tier is needed, and
-  #     the first missing one is refused. A model id or an effort of the wrong form is
-  #     refused once for each tier that has one. Each tier's model is one of the
-  #     provider's models as `Apiary.ModelChoices.Resolution.tier_ok?/2` reads them: of
-  #     its description or of its suggestions (`priv/models/suggestions.json`), any id
-  #     where the description lists no model; a model of another provider is refused.
+  #     a map of `model` and `effort`, or of `family` and `effort`: the newest model of
+  #     that family, resolved at each run's claim. A tier with a blank model is left out,
+  #     and so is a blank effort, as a form posts them. At levels 4, 5 and 6 every tier is
+  #     needed, and the first missing one is refused. A model id or an effort of the
+  #     wrong form is refused once for each tier that has one. Each tier's model is one
+  #     of the provider's models as `Apiary.ModelChoices.Resolution.tier_ok?/2` reads
+  #     them: of its description, or one its model list has or had
+  #     (`Apiary.ModelChoices.ModelList`), any id where the description lists no model; a
+  #     model of another provider is refused. A tier's family is one of the model list.
   #     Each tier's effort is checked as `effort` is. These checks go through the tiers
   #     in the order the Model page design shows them (`tiers/0` reversed, `thinking`
   #     first), and only the first refused tier's model or effort is refused. Each
@@ -101,10 +102,10 @@ defmodule Apiary.ModelChoices do
   # saved again; that save is refused until it fits. A stored choice of levels 2 and 4
   # with fallbacks loses them at its next save.
   #
-  # A model's **offered effort values** are the values that both the model's list in the
-  # description and the runtime's (`Apiary.Kinds.Runtime`, `effort_values`) contain, in the
-  # model's order; a model the description does not list has none. A resolution reads only
-  # these.
+  # A model's **offered effort values** are its effort values, the description's where it
+  # lists the model, else the model list's (`Resolution.efforts/2`), that the runtime
+  # (`Apiary.Kinds.Runtime`, `effort_values`) has too, in the runtime's order. A
+  # resolution reads only these.
   #
   # The organisation's default has no workspace, so the workspace is not asked of it: a
   # run whose workspace the default's provider does not reach is ended at its claim. A
@@ -137,7 +138,7 @@ defmodule Apiary.ModelChoices do
   alias Apiary.Accounts.Scope
   alias Apiary.Connections.{Connection, ConnectionWorkspace}
   alias Apiary.Kinds.{Provider, Providers, Runtime, Runtimes}
-  alias Apiary.ModelChoices.{Fallback, ModelChoice, Resolution}
+  alias Apiary.ModelChoices.{Fallback, Listed, ModelChoice, ModelList, Resolution}
   alias Apiary.ModelKeys.Group
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.Target
@@ -152,22 +153,6 @@ defmodule Apiary.ModelChoices do
 
   @model_id ~r/\A[A-Za-z0-9][!-~]{0,199}\z/
   @effort ~r/\A[a-z][a-z0-9-]{0,31}\z/
-
-  # The model ids and titles of models.dev for each provider of the catalogue, by the name
-  # of its description, as `mix apiary.models.update` wrote them; read when the module is
-  # compiled, so a release has the file's models and nothing reads it while it runs.
-  @suggestions_path Path.expand("../../priv/models/suggestions.json", __DIR__)
-  @external_resource @suggestions_path
-  @suggestions (for {kind, models} <- @suggestions_path |> File.read!() |> Jason.decode!(),
-                    into: %{} do
-                  {kind,
-                   for(%{"id" => id, "title" => title} <- models, do: %{id: id, title: title})}
-                end)
-
-  # The ids of `@suggestions` by provider kind, as `resolution_provider/2` returns them.
-  @suggested_ids (for {kind, models} <- @suggestions, into: %{} do
-                    {kind, Enum.map(models, & &1.id)}
-                  end)
 
   @typedoc "Whose choice: the organisation's default, the scope's workspace, or a target of it."
   @type holder :: :organisation | :workspace | Target.t()
@@ -279,7 +264,7 @@ defmodule Apiary.ModelChoices do
     rows = provider_rows(workspace.organisation_id, input.choices, ids)
 
     input
-    |> Map.put(:providers, Map.new(rows, &{&1.id, resolution_provider(&1)}))
+    |> Map.put(:providers, resolution_providers(rows))
     |> Map.put(:rows, rows)
   end
 
@@ -379,7 +364,7 @@ defmodule Apiary.ModelChoices do
       workspace_id: nil,
       target_id: nil,
       workflow: nil,
-      providers: Map.new(rows, &{&1.id, resolution_provider(&1)}),
+      providers: resolution_providers(rows),
       default_runtime: default_runtime().name,
       effort_values: Map.new(Runtimes.list(), &{&1.name, &1.effort_values})
     }
@@ -465,16 +450,21 @@ defmodule Apiary.ModelChoices do
   end
 
   @doc false
-  # resolution_provider/2 is `provider`, a provider connection, as
+  # resolution_provider/3 is `provider`, a provider connection, as
   # `Apiary.ModelChoices.Resolution` reads a provider: its default model and its
   # description's models, each with the effort values its description lists, from
   # `described`, what `Connections.provider/1` returned for it, read once by the caller,
   # or nil to read it here; no models for a provider without a description. The
-  # resolution keeps those its runtime offers too. `suggested` is the ids of the models of
-  # `@suggestions` for the provider's kind.
-  @spec resolution_provider(Connection.t(), {:ok, Provider.t()} | {:error, atom} | nil) ::
-          Resolution.provider()
-  def resolution_provider(%Connection{} = provider, described \\ nil) do
+  # resolution keeps those its runtime offers too. `listed` and `families` are those of
+  # `list`, the model list of the provider's kind, or nil to read it here.
+  @spec resolution_provider(
+          Connection.t(),
+          {:ok, Provider.t()} | {:error, atom} | nil,
+          ModelList.t() | nil
+        ) :: Resolution.provider()
+  def resolution_provider(%Connection{} = provider, described \\ nil, list \\ nil) do
+    list = list || model_list(provider.provider_kind)
+
     {models, default_model_id} =
       case described || Connections.provider(provider) do
         {:ok, %Provider{} = description} ->
@@ -491,69 +481,147 @@ defmodule Apiary.ModelChoices do
           effort = model["effort"] || []
           %{model_id: model["id"], effort: if(effort == [], do: nil, else: effort)}
         end),
-      suggested: Map.get(@suggested_ids, provider.provider_kind, [])
+      listed: Map.new(list.models, fn {id, model} -> {id, model["effort"] || []} end),
+      families: list.families
     }
   end
 
-  @doc false
-  # suggestions/2 is the models that Workspace settings › Model offers for the model
-  # provider `provider` and the runs of `runtime`, each a map of `id`, `title` and
-  # `effort`: the models of `@suggestions` for the provider's description, in the order
-  # of their id, with its default model (`Connections.default_model/1`) first. A model's
-  # effort is its offered effort values, `[]` for a model the description does not list.
-  # A default model the file lacks comes first all the same, with the description's title,
-  # as a choice with no model runs it. The page reads its list here alone, and a choice
-  # may be set to any other model id too. Given a provider of the catalogue
-  # (`Apiary.Kinds.Provider`), the same for a provider not added yet, from its
-  # description, as the set-up's Model step offers them.
-  @spec suggestions(Connection.t() | Provider.t(), Runtime.t()) :: [
-          %{id: String.t(), title: String.t(), effort: [String.t()]}
-        ]
-  def suggestions(%Provider{name: kind} = provider, %Runtime{} = runtime),
-    do: suggested(kind, provider, runtime)
+  defp model_list(kind), do: Map.fetch!(ModelList.read([kind]), kind)
 
-  def suggestions(%Connection{provider_kind: kind} = provider, %Runtime{} = runtime),
-    do: suggested(kind, provider, runtime)
-
-  defp suggested(kind, provider, runtime) do
-    described = Map.new(Connections.provider_models(provider), &{&1["id"], &1})
-
-    for %{id: id} = model <- listed(kind, provider, described),
-        do: Map.put(model, :effort, effort_of(described[id], runtime))
+  # The providers `rows` as the resolution reads them (`resolution_provider/3`), by row
+  # id, with one read of the model lists.
+  defp resolution_providers(rows) do
+    lists = ModelList.read(Enum.map(rows, & &1.provider_kind))
+    Map.new(rows, &{&1.id, resolution_provider(&1, nil, lists[&1.provider_kind])})
   end
 
-  # The ids and titles of `suggestions/2`, in its order.
-  defp listed(kind, provider, described) do
+  @doc false
+  # suggestions/3 is the models that Workspace settings › Model offers for the model
+  # provider `provider` and the runs of `runtime`, each a map of `id`, `title`, `effort`
+  # and `offered`: the models of the provider's model list
+  # (`Apiary.ModelChoices.ModelList`), by family. Each family has its newest model first,
+  # as "Claude Opus (latest)", whose `id` is `family_value/1` of the family, then its
+  # models in the order of their id; the families are in the order of their first model's
+  # id, and a model with no family is alone. The provider's default model
+  # (`Connections.default_model/1`) comes before the other models of its family, and its
+  # family before the others. A default model the list lacks comes first all the same, with
+  # the description's title, as a choice with no model runs it. A model's effort is its
+  # offered effort values. `offered` is false for a model the list no longer has, and for a
+  # family with no other: the page shows one only where it is chosen already. Given a
+  # provider of the catalogue (`Apiary.Kinds.Provider`), the same for a provider not added
+  # yet, from its description, as the set-up's Model step offers them. `list` is the model
+  # list of the provider's kind, read once by a caller of several, or nil to read it here.
+  @spec suggestions(Connection.t() | Provider.t(), Runtime.t(), ModelList.t() | nil) :: [
+          %{id: String.t(), title: String.t(), effort: [String.t()], offered: boolean}
+        ]
+  def suggestions(provider, runtime, list \\ nil)
+
+  def suggestions(%Provider{name: kind} = provider, %Runtime{} = runtime, list),
+    do: suggested(list || model_list(kind), provider, runtime)
+
+  def suggestions(%Connection{provider_kind: kind} = provider, %Runtime{} = runtime, list),
+    do: suggested(list || model_list(kind), provider, runtime)
+
+  defp suggested(list, provider, runtime) do
+    described = Map.new(Connections.provider_models(provider), &{&1["id"], &1})
     default = Connections.default_model(provider)
 
-    case Enum.split_with(Map.get(@suggestions, kind, []), &(&1.id == default)) do
-      {[], rest} when is_binary(default) ->
-        [%{id: default, title: described[default]["title"]} | rest]
+    models =
+      for {id, model} <- with_default(list.models, default, described) do
+        effort = if known = described[id], do: known["effort"], else: model["effort"]
 
-      {first, rest} ->
-        first ++ rest
+        %{
+          id: id,
+          title: model["title"],
+          effort: Resolution.offered(effort, runtime.effort_values),
+          offered: id == default or Listed.offered?(model),
+          family: model["family"]
+        }
+      end
+
+    # The default model before the others.
+    first = &{&1.id != default, &1.id}
+
+    models
+    |> Enum.group_by(&(&1.family || {:alone, &1.id}))
+    |> Enum.map(fn {family, models} -> {family, Enum.sort_by(models, first)} end)
+    |> Enum.sort_by(fn {_family, [model | _]} -> first.(model) end)
+    |> Enum.flat_map(fn {family, models} -> newest(family, models, list.families) ++ models end)
+    |> Enum.map(&Map.delete(&1, :family))
+  end
+
+  # `models`, those of a model list by id, with the provider's default model, by the
+  # description's title where the list lacks it.
+  defp with_default(models, nil, _described), do: models
+
+  defp with_default(models, default, described),
+    do: Map.put_new(models, default, %{"title" => described[default]["title"]})
+
+  # The newest model of `family`, whose models are `models`, as the page offers it: none
+  # for a family with no newest model.
+  defp newest(family, models, families) do
+    case Enum.find(models, &(&1.id == families[family])) do
+      nil ->
+        []
+
+      model ->
+        [
+          %{
+            id: family_value(family),
+            title: family_title(family, model.title),
+            effort: model.effort,
+            offered: Enum.any?(models, & &1.offered)
+          }
+        ]
     end
   end
 
-  @doc false
-  # shown_model/2 is the model `model_id` of the model provider `provider` as the set-up's
-  # Model step shows it chosen: the title of the model among `suggestions/2`, else of the
-  # first of them, the provider's default model, as the step does for a choice with
-  # no model or one the list does not have; the id for a model with no title. nil for a
-  # provider with no model to suggest.
-  @spec shown_model(Connection.t(), String.t() | nil) :: String.t() | nil
-  def shown_model(%Connection{provider_kind: kind} = provider, model_id) do
-    described = Map.new(Connections.provider_models(provider), &{&1["id"], &1})
-    models = listed(kind, provider, described)
+  # The name of the newest model of the family `family`, whose title is `title`.
+  defp family_title(family, title),
+    do: pgettext("model", "%{family} (latest)", family: Listed.name(family, title))
 
-    case Enum.find(models, &(&1.id == model_id)) || List.first(models) do
-      %{id: id, title: title} -> title || id
+  @doc false
+  # family_value/1 is the family `family` as the value of a Model field, beside the model
+  # ids: no model id starts with `~`.
+  @spec family_value(String.t()) :: String.t()
+  def family_value(family), do: "~" <> family
+
+  @doc false
+  # model_value/1 is the model or the family that `entry`, a tier of a stored tier map,
+  # chooses, as the value of a Model field (`family_value/1`); nil for none.
+  @spec model_value(term) :: String.t() | nil
+  def model_value(entry) do
+    case Resolution.entry(entry) do
+      %{"model" => model_id} -> model_id
+      %{"family" => family} -> family_value(family)
       nil -> nil
     end
   end
 
-  defp effort_of(nil, _runtime), do: []
-  defp effort_of(%{} = model, runtime), do: offered(model, runtime)
+  @doc false
+  # value_entry/1 is the entry of a tier map that chooses `value`, the value of a Model
+  # field: the reverse of `model_value/1`.
+  @spec value_entry(String.t()) :: %{String.t() => String.t()}
+  def value_entry("~" <> family), do: %{"family" => family}
+  def value_entry(model_id), do: %{"model" => model_id}
+
+  @doc false
+  # shown_model/2 is the model of `choice`, a choice of the model provider `provider`, as
+  # the set-up's Model step shows it chosen: the title of its thinking tier's model or
+  # family, else of its model, among `suggestions/3`; else of the provider's default
+  # model, for a choice with no model or one the list does not have; the id for a model
+  # with no title. nil for a provider with no model to suggest.
+  @spec shown_model(Connection.t(), ModelChoice.t()) :: String.t() | nil
+  def shown_model(%Connection{} = provider, %ModelChoice{} = choice) do
+    models = suggestions(provider, default_runtime())
+    chosen = model_value((choice.tiers || %{})["thinking"]) || choice.model_id
+    default = Connections.default_model(provider)
+
+    case Enum.find(models, &(&1.id == chosen)) || Enum.find(models, &(&1.id == default)) do
+      %{id: id, title: title} -> title || id
+      nil -> nil
+    end
+  end
 
   ## Writing
 
@@ -1185,7 +1253,7 @@ defmodule Apiary.ModelChoices do
     entry = stringify(entry)
 
     cond do
-      blank?(entry["model"]) -> nil
+      blank?(entry["model"]) or blank?(entry["family"]) -> nil
       blank?(entry["effort"]) -> Map.delete(entry, "effort")
       true -> entry
     end
@@ -1228,10 +1296,7 @@ defmodule Apiary.ModelChoices do
              tier: to_string(tier)}
         ]
 
-      not match?(%{"model" => _}, tier_entry(entry)) ->
-        [tiers: {model_rule(), on_tier(tier, :model)}]
-
-      not Regex.match?(@model_id, tier_entry(entry)["model"]) ->
+      not chooses?(tier_entry(entry)) ->
         [tiers: {model_rule(), on_tier(tier, :model)}]
 
       not (is_nil(tier_entry(entry)["effort"]) or
@@ -1243,24 +1308,24 @@ defmodule Apiary.ModelChoices do
     end
   end
 
+  defp chooses?(%{"model" => model_id}), do: Regex.match?(@model_id, model_id)
+  defp chooses?(%{"family" => family}), do: Regex.match?(Listed.family_format(), family)
+  defp chooses?(nil), do: false
+
   # The bindings that place a refusal of the tiers: the tier's name, as `tier_name/1`
   # gives it, and the field it is about.
   defp on_tier(tier, field), do: [tier: tier_name(tier), field: field]
 
-  # A tier's entry as a map of `model` and `effort`: a model id alone is its model; an
-  # entry of any other shape, or with other keys, is nil.
+  # A tier's entry as a map of `model` or `family`, and `effort`: a model id alone is its
+  # model; an entry of any other shape, or with other keys, is nil.
   defp tier_entry(model) when is_binary(model), do: %{"model" => model}
 
   defp tier_entry(%{} = entry) do
-    entry = stringify(entry)
+    entry = for {key, value} <- stringify(entry), value != nil, into: %{}, do: {key, value}
 
-    with true <- Map.keys(entry) -- ["model", "effort"] == [],
-         model when is_binary(model) <- entry["model"],
-         effort when is_nil(effort) or is_binary(effort) <- entry["effort"] do
-      if effort, do: %{"model" => model, "effort" => effort}, else: %{"model" => model}
-    else
-      _other -> nil
-    end
+    if Enum.sort(Map.keys(entry) -- ["effort"]) in [["family"], ["model"]] and
+         Enum.all?(Map.values(entry), &is_binary/1),
+       do: entry
   end
 
   defp tier_entry(_entry), do: nil
@@ -1442,7 +1507,9 @@ defmodule Apiary.ModelChoices do
         changeset
 
       model_id ->
-        case effort_error(provider, model_id, get_field(changeset, :effort), runtime) do
+        described = resolution_provider(provider)
+
+        case effort_error(described, model_id, get_field(changeset, :effort), runtime) do
           nil -> changeset
           {message, bindings} -> add_error(changeset, :effort, message, bindings)
         end
@@ -1464,17 +1531,20 @@ defmodule Apiary.ModelChoices do
     page_tiers()
     |> Enum.filter(&Map.has_key?(tiers, &1))
     |> Enum.reduce_while(changeset, fn tier, changeset ->
-      %{"model" => model_id} = entry = tier_entry(tiers[tier])
+      entry = tier_entry(tiers[tier])
+      model_id = Resolution.model_of(described, entry)
 
       refusal =
-        case tier_model_error(described, provider, model_id) do
+        case tier_model_error(described, provider, entry, model_id) do
           {message, bindings} ->
             {message, bindings ++ on_tier(tier, :model)}
 
           nil ->
             with {message, bindings} <-
-                   effort_error(provider, model_id, entry["effort"], runtime),
-                 do: {message, bindings ++ on_tier(tier, :effort)}
+                   effort_error(described, model_id, entry["effort"], runtime) do
+              bindings = Keyword.put(bindings, :model, chosen_name(provider, entry, model_id))
+              {message, bindings ++ on_tier(tier, :effort)}
+            end
         end
 
       case refusal do
@@ -1484,14 +1554,21 @@ defmodule Apiary.ModelChoices do
     end)
   end
 
-  defp tier_model_error(described, provider, model_id) do
-    if Resolution.tier_ok?(described, model_id),
+  # What a refusal calls the model `model_id` that `entry` chooses: a family as the Model
+  # field shows it, a model by its id.
+  defp chosen_name(provider, %{"family" => family}, model_id),
+    do: family_title(family, model_list(provider.provider_kind).models[model_id]["title"])
+
+  defp chosen_name(_provider, _entry, model_id), do: model_id
+
+  defp tier_model_error(described, provider, entry, model_id) do
+    if model_id && Resolution.tier_ok?(described, model_id),
       do: nil,
       else:
         {dgettext_noop(
            "errors",
            "Choose models of %{provider}: %{model} is not one of its models."
-         ), provider: provider.name, model: model_id}
+         ), provider: provider.name, model: entry["model"] || entry["family"]}
   end
 
   # Each fallback, checked as the choice is against its provider, read with
@@ -1650,17 +1727,14 @@ defmodule Apiary.ModelChoices do
     |> Map.new(&{&1.public_id, &1})
   end
 
-  # Why `effort` does not go with the model `model_id` of `provider` for the runs of
-  # `runtime`, or nil: no effort always does; else one of the model's offered effort
-  # values, of which a model the description does not list has none.
+  # Why `effort` does not go with the model `model_id` of `provider`, as the resolution
+  # reads it, for the runs of `runtime`, or nil: no effort always does; else one of the
+  # model's offered effort values.
   defp effort_error(_provider, _model_id, nil, _runtime), do: nil
 
-  defp effort_error(%Connection{} = provider, model_id, effort, runtime) do
+  defp effort_error(provider, model_id, effort, runtime) do
     offered =
-      case Enum.find(Connections.provider_models(provider), &(&1["id"] == model_id)) do
-        nil -> []
-        model -> offered(model, runtime)
-      end
+      provider |> Resolution.efforts(model_id) |> Resolution.offered(runtime.effort_values)
 
     cond do
       effort in offered ->
@@ -1677,11 +1751,6 @@ defmodule Apiary.ModelChoices do
          model: model_id, values: Enum.join(offered, ", ")}
     end
   end
-
-  # The model's offered effort values: those of its list in the description that the
-  # runtime's list contains too, in the model's order.
-  defp offered(%{} = model, %Runtime{effort_values: values}),
-    do: Enum.filter(model["effort"] || [], &(&1 in values))
 
   ## What uses a provider
 

@@ -59,7 +59,7 @@ defmodule ApiaryWeb.ModelChoiceLive do
   alias Apiary.{Access, Connections, ModelChoices}
   alias Apiary.Connections.Connection
   alias Apiary.Kinds.{Providers, Runtimes}
-  alias Apiary.ModelChoices.ModelChoice
+  alias Apiary.ModelChoices.{ModelChoice, ModelList}
   alias ApiaryWeb.{ModelTiers, SettingsComponents, UserAuth}
 
   @impl true
@@ -154,10 +154,23 @@ defmodule ApiaryWeb.ModelChoiceLive do
       MapSet.new(Map.values(socket.assigns.fallback_stored), & &1.provider_id)
       |> MapSet.put(saved)
 
+    lists =
+      ModelList.read(
+        for {provider, _read} <- socket.assigns.described, do: provider.provider_kind
+      )
+
     providers =
       for {provider, read} <- socket.assigns.described,
+          list = lists[provider.provider_kind],
           entry <-
-            provider_entries(provider, read, provider.id == saved, provider.id in kept, name),
+            provider_entries(
+              provider,
+              read,
+              provider.id == saved,
+              provider.id in kept,
+              name,
+              list
+            ),
           do: entry
 
     assign(socket,
@@ -166,11 +179,11 @@ defmodule ApiaryWeb.ModelChoiceLive do
     )
   end
 
-  defp provider_entries(provider, {:ok, description}, _main?, saved?, name) do
+  defp provider_entries(provider, {:ok, description}, _main?, saved?, name, list) do
     runtimes = Providers.runtimes(description)
     offered = Providers.offered?(description)
     runtime = ModelTiers.runtime(runtimes, name)
-    models_by = Map.new(runtimes, &{&1.name, ModelChoices.suggestions(provider, &1)})
+    models_by = Map.new(runtimes, &{&1.name, ModelChoices.suggestions(provider, &1, list)})
 
     if offered or saved? do
       [
@@ -191,7 +204,7 @@ defmodule ApiaryWeb.ModelChoiceLive do
     end
   end
 
-  defp provider_entries(provider, {:error, why}, true, _saved?, _name),
+  defp provider_entries(provider, {:error, why}, true, _saved?, _name, _list),
     do: [
       %{
         provider: provider,
@@ -206,7 +219,7 @@ defmodule ApiaryWeb.ModelChoiceLive do
       }
     ]
 
-  defp provider_entries(_provider, {:error, _why}, false, _saved?, _name), do: []
+  defp provider_entries(_provider, {:error, _why}, false, _saved?, _name, _list), do: []
 
   # The line under Provider while the chosen provider works with no runtime, or, for the
   # saved choice's provider, its description cannot be read: "<Provider> works with no

@@ -90,7 +90,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
   #     writes nothing. Then the tiers (`ApiaryWeb.ModelTiers.tiers/1`, each tier's
   #     name and line above its fields, under a heading `h2`): a Model and an Effort
   #     for each tier, from the models suggested for the provider and runtime
-  #     (`Apiary.ModelChoices.suggestions/2`), or a text field Model for a provider
+  #     (`Apiary.ModelChoices.suggestions/3`), or a text field Model for a provider
   #     whose description lists no models; for a provider whose description cannot be
   #     read, a line that says so in their place.
   #     Then Runtime (`ApiaryWeb.ModelTiers.runtime_part/1`), the runtimes the provider
@@ -750,7 +750,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
   # cause of its model choice, so the line names the Model step only where its choice is
   # the one in effect.
   defp test_choice(%{state: {:failed, :no_run}, dispatch_run: %{end_cause: cause} = queued})
-       when cause in [:runtime_unserved, :key_gone, :model_gone, :provider_gone],
+       when cause in [:runtime_unserved, :key_gone, :provider_gone],
        do: RunSettings.choice_in_effect(queued)
 
   defp test_choice(_test), do: nil
@@ -1096,14 +1096,10 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
   # (`ApiaryWeb.ModelTiers.field_errors/2`); a tier with no model is left out, as
   # Continue waits for it.
   defp tier_refusals(tiers) do
-    sent =
-      for {tier, %{"model" => model} = set} <- tiers, model != "", into: %{} do
-        if set["effort"] in ["", nil],
-          do: {tier, %{"model" => model}},
-          else: {tier, %{"model" => model, "effort" => set["effort"]}}
-      end
-
-    sent |> ModelChoices.tier_errors() |> ModelTiers.field_errors(tiers)
+    tiers
+    |> ModelTiers.saved_tiers()
+    |> ModelChoices.tier_errors()
+    |> ModelTiers.field_errors(tiers)
   end
 
   # Whether Continue is enabled: a key, every tier with a model, and no tier whose model

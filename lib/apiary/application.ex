@@ -7,8 +7,9 @@ defmodule Apiary.Application do
 
   # The jobs Oban's cron plugin enqueues, in UTC: once a day, the audit trail's retention
   # sweep (`Apiary.Audit.PruneSweep`), the sweep of invitations expired for 30 days
-  # (`Apiary.Organisations.InvitationSweep`) and the purge of what was deleted and is past
-  # its grace period (`Apiary.Deletion.PurgeSweep`); then, every ten minutes, the purge of
+  # (`Apiary.Organisations.InvitationSweep`), the purge of what was deleted and is past
+  # its grace period (`Apiary.Deletion.PurgeSweep`) and the read of the model lists of
+  # models.dev (`Apiary.ModelChoices.ModelListJob`); then, every ten minutes, the purge of
   # the request signatures an adapter's replay check no longer needs
   # (`Apiary.Adapters.SeenRequestsPurge`); every five minutes, the read of the newest
   # commit of the Qory harness's `main` (`Apiary.Harnesses.QoryRefresh`); then, every
@@ -20,6 +21,7 @@ defmodule Apiary.Application do
     {"40 2 * * *", Apiary.Audit.PruneSweep},
     {"50 2 * * *", Apiary.Organisations.InvitationSweep},
     {"20 3 * * *", Apiary.Deletion.PurgeSweep},
+    {"50 3 * * *", Apiary.ModelChoices.ModelListJob},
     {"*/10 * * * *", Apiary.Adapters.SeenRequestsPurge},
     {"*/5 * * * *", Apiary.Harnesses.QoryRefresh},
     {"* * * * *", Apiary.Dispatches.Sweep},

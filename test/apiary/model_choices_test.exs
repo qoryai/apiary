@@ -49,6 +49,13 @@ defmodule Apiary.ModelChoicesTest do
         more
       )
 
+  # A later list of Anthropic's models, with Claude Opus 9 alone.
+  defp store_opus_9!(effort),
+    do:
+      store_models!("anthropic", "claude-opus", [
+        {"claude-opus-9", "Claude Opus 9", "2027-01-01", effort}
+      ])
+
   defp trail(id),
     do:
       Repo.all(
@@ -533,12 +540,12 @@ defmodule Apiary.ModelChoicesTest do
                  scope,
                  ctx.target,
                  attrs(provider, %{
-                   tiers: %{middle => %{"model" => "claude-opus-4-8", "effort" => "low"}}
+                   tiers: %{middle => %{"model" => "claude-haiku-4-5", "effort" => "low"}}
                  })
                )
              ) == %{
                tiers: [
-                 "Leave the effort empty: claude-opus-4-8 has no effort values to choose from."
+                 "Leave the effort empty: claude-haiku-4-5 has no effort values to choose from."
                ]
              }
 
@@ -552,15 +559,17 @@ defmodule Apiary.ModelChoicesTest do
                tiers: ["Choose one of #{@model}'s effort values: low, medium, high, xhigh, max."]
              }
 
-      # A model of the suggestions alone is taken, with no effort.
+      # A model of the model list alone is taken, with an effort where it has one.
       assert {:ok, %ModelChoice{tiers: tiers}} =
                ModelChoices.put_choice(
                  scope,
                  ctx.target,
-                 attrs(provider, %{tiers: %{middle => "claude-opus-4-8"}})
+                 attrs(provider, %{
+                   tiers: %{middle => %{"model" => "claude-opus-4-8", "effort" => "low"}}
+                 })
                )
 
-      assert tiers == %{middle => %{"model" => "claude-opus-4-8"}}
+      assert tiers == %{middle => %{"model" => "claude-opus-4-8", "effort" => "low"}}
     end
 
     test "for a model id, an effort or a tier entry that breaks its rule (T13, T14)", ctx do
@@ -766,7 +775,8 @@ defmodule Apiary.ModelChoicesTest do
       assert Repo.aggregate(ModelChoice, :count) == 0
     end
 
-    test "take a model of OpenRouter's suggestions that its description does not list", ctx do
+    test "take a model of OpenRouter's model list that its description lacks, with its effort",
+         ctx do
       %{scope: scope} = ctx
 
       {:ok, router} =
@@ -777,17 +787,17 @@ defmodule Apiary.ModelChoicesTest do
 
       gemini = "google/gemini-3.1-pro-preview"
       refute gemini in Enum.map(Connections.provider_models(router), & &1["id"])
-      assert gemini in ModelChoices.resolution_provider(router).suggested
+      assert %{^gemini => ["low" | _]} = ModelChoices.resolution_provider(router).listed
 
       assert {:ok, %ModelChoice{tiers: tiers}} =
                ModelChoices.put_choice(scope, :workspace, %{
                  provider: router.public_id,
-                 tiers: every_tier(gemini)
+                 tiers: every_tier(gemini, "high")
                })
 
-      assert tiers == every_tier(gemini)
+      assert tiers == every_tier(gemini, "high")
 
-      # A model of neither list, and a suggested model with an effort, are refused.
+      # A model of neither list, and an effort the model lacks, are refused.
       assert errors(
                ModelChoices.put_choice(scope, :workspace, %{
                  provider: router.public_id,
@@ -802,11 +812,103 @@ defmodule Apiary.ModelChoicesTest do
       assert errors(
                ModelChoices.put_choice(scope, :workspace, %{
                  provider: router.public_id,
-                 tiers: every_tier(gemini, "high")
+                 tiers: every_tier(gemini, "max")
                })
              ) == %{
-               tiers: ["Leave the effort empty: #{gemini} has no effort values to choose from."]
+               tiers: ["Choose one of #{gemini}'s effort values: low, medium, high."]
              }
+    end
+
+    test "take the newest model of a family, which each run resolves", ctx do
+      %{scope: scope, provider: provider} = ctx
+      tiers = every_family("claude-opus", "high")
+
+      assert {:ok, %ModelChoice{tiers: ^tiers}} =
+               ModelChoices.put_choice(scope, :workspace, attrs(provider, %{tiers: tiers}))
+
+      assert {:ok, {:ok, %Resolution{} = resolution}} =
+               ModelChoices.resolve(scope, :workspace, "hello")
+
+      assert %{model_id: "claude-opus-" <> _version = newest, effort: "high"} = resolution
+      assert resolution.tiers == every_tier(newest, "high")
+
+      # A newer model: the same choice runs on it.
+      store_opus_9!(["low", "medium"])
+
+      assert {:ok, {:ok, %Resolution{model_id: "claude-opus-9", effort: "medium"}}} =
+               ModelChoices.resolve(scope, :workspace, "hello")
+    end
+
+    test "show as chosen in the set-up by the newest model of the thinking tier's family", ctx do
+      %{scope: scope, provider: provider} = ctx
+
+      shown = fn tiers, model ->
+        attrs = attrs(provider, %{tiers: tiers, model: model, effort: nil})
+        {:ok, choice} = ModelChoices.put_choice(scope, :workspace, attrs)
+        ModelChoices.shown_model(provider, choice)
+      end
+
+      assert shown.(every_family("claude-opus"), nil) == "Claude Opus (latest)"
+      assert shown.(every_tier("claude-opus-4-8"), nil) == "Claude Opus 4.8"
+    end
+
+    test "are refused for a family the model list never had, and for a family beside a model",
+         ctx do
+      %{scope: scope, provider: provider, target: target} = ctx
+
+      put = fn entry ->
+        attrs = attrs(provider, %{tiers: %{"thinking" => entry}})
+        errors(ModelChoices.put_choice(scope, target, attrs))
+      end
+
+      assert put.(%{"family" => "gpt-sol"}) == %{
+               tiers: ["Choose models of Anthropic API key: gpt-sol is not one of its models."]
+             }
+
+      for entry <- [
+            %{"family" => "claude-opus", "model" => @model},
+            %{"family" => "Claude Opus"},
+            %{"family" => 1}
+          ] do
+        assert %{tiers: ["Use 1 to 200 ASCII letters" <> _rest]} = put.(entry)
+      end
+
+      # The newest model's effort values are the ones to choose from.
+      store_opus_9!(["low", "medium"])
+
+      assert put.(%{"family" => "claude-opus", "effort" => "max"}) == %{
+               tiers: ["Choose one of Claude Opus (latest)'s effort values: low, medium."]
+             }
+
+      # A family whose newest model has no effort values.
+      store_opus_9!([])
+
+      assert put.(%{"family" => "claude-opus", "effort" => "low"}) == %{
+               tiers: [
+                 "Leave the effort empty: Claude Opus (latest) has no effort values to choose from."
+               ]
+             }
+
+      # An exact model by its id, as before.
+      assert put.(%{"model" => "claude-opus-9", "effort" => "low"}) == %{
+               tiers: [
+                 "Leave the effort empty: claude-opus-9 has no effort values to choose from."
+               ]
+             }
+    end
+
+    test "of a model that left the model list still save and resolve", ctx do
+      %{scope: scope, provider: provider} = ctx
+      left = every_tier("claude-opus-4-8", "high")
+      put = fn -> ModelChoices.put_choice(scope, :workspace, attrs(provider, %{tiers: left})) end
+
+      assert {:ok, _choice} = put.()
+      store_opus_9!(["low"])
+
+      assert {:ok, {:ok, %Resolution{tiers: ^left, model_id: "claude-opus-4-8", effort: "high"}}} =
+               ModelChoices.resolve(scope, :workspace, "hello")
+
+      assert {:ok, _choice} = put.()
     end
 
     @tag needs: [:factory, :model_proxies]
@@ -864,7 +966,8 @@ defmodule Apiary.ModelChoicesTest do
   end
 
   describe "resolve/3" do
-    test "leaves out a tier whose effort its model has not", ctx do
+    test "gives no effort to a tier whose model has not the one chosen, and leaves out a model of no list",
+         ctx do
       %{scope: scope, provider: provider} = ctx
       [light, middle, _thinking] = Resolution.tiers()
 
@@ -890,8 +993,8 @@ defmodule Apiary.ModelChoicesTest do
                  light => %{"model" => "claude-opus-4-8"}
                })
 
-      # Rows a save refuses: an effort the description's model has not, and an effort with
-      # a model the description does not list.
+      # Rows a save refuses: an effort the description's model has not, and a model of no
+      # list.
       choice
       |> Ecto.Changeset.change(
         tiers: %{
@@ -904,7 +1007,7 @@ defmodule Apiary.ModelChoicesTest do
       assert {:ok, {:ok, %Resolution{tiers: tiers}}} =
                ModelChoices.resolve(scope, :workspace, "hello")
 
-      assert tiers == %{}
+      assert tiers == %{middle => %{"model" => @model}}
     end
 
     test "reads the choices of the workspace's chain for a target", ctx do
@@ -1897,7 +2000,7 @@ defmodule Apiary.ModelChoicesTest do
 
       assert resolution.connection_id == provider.id
 
-      assert resolution.fallbacks == [
+      assert Enum.map(resolution.fallbacks, &Map.delete(&1, :efforts)) == [
                %{
                  connection_id: deepseek.id,
                  runtime: @runtime,

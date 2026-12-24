@@ -71,6 +71,9 @@ being one. Every variable named here is described in [Install and configure](ins
   such as `auth.openai.com`. Allow the Qory Apiary server outbound HTTPS to
   `auth.openai.com:443`. The person's browser opens the page that shows the code, not the
   server.
+- **Where the list of models comes from.** Qory Apiary reads the models of each model
+  provider from `https://models.dev/api.json` once a day. Allow the Qory Apiary server
+  outbound HTTPS to `models.dev:443`. Without that access it keeps the list it has.
 <!-- /feature -->
 - **The proxy's address.** Behind a reverse proxy, set `TRUSTED_PROXIES` to the address
   the proxy's connections come from; unset, every client counts as the proxy, and they

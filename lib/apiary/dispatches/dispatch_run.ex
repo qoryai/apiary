@@ -88,7 +88,7 @@ defmodule Apiary.Dispatches.DispatchRun do
   # of its kind or a kind the catalogue no longer has, or has an endpoint address that
   # fails the endpoint rule (`provider_gone`); no longer serves the runtime
   # (`runtime_unserved`); has no key (`key_gone`); or has no model for
-  # the run, or no longer offers the chosen effort value (`model_gone`)
+  # the run (`model_gone`)
   # (`Apiary.Dispatches.RunSettings`), 410 gone;
   # `secrets_not_allowed`, a claimed explore run whose model choice has a provider, whose
   # gateway has an active key made without the stored-secrets flag (`allow_secrets`), so

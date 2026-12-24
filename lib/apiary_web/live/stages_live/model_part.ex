@@ -25,7 +25,7 @@ defmodule ApiaryWeb.StagesLive.ModelPart do
   alias Apiary.Accounts.Scope
   alias Apiary.Connections.Connection
   alias Apiary.Kinds.{Providers, Runtime, Runtimes}
-  alias Apiary.ModelChoices.ModelChoice
+  alias Apiary.ModelChoices.{ModelChoice, ModelList}
   alias ApiaryWeb.ModelTiers
 
   @doc """
@@ -124,12 +124,15 @@ defmodule ApiaryWeb.StagesLive.ModelPart do
   defp provider_entries(providers, overrides) do
     stored = for {_workflow, choice} <- overrides, into: MapSet.new(), do: choice.connection_id
 
+    lists = ModelList.read(Enum.map(providers, & &1.provider_kind))
+
     for provider <- providers,
-        entry <- entry(provider, MapSet.member?(stored, provider.id)),
+        list = lists[provider.provider_kind],
+        entry <- entry(provider, MapSet.member?(stored, provider.id), list),
         do: entry
   end
 
-  defp entry(provider, stored?) do
+  defp entry(provider, stored?, list) do
     case Connections.provider(provider) do
       {:ok, description} ->
         runtimes = Providers.runtimes(description)
@@ -141,7 +144,8 @@ defmodule ApiaryWeb.StagesLive.ModelPart do
               provider: provider,
               title: description.title,
               runtimes: runtimes,
-              models_by: Map.new(runtimes, &{&1.name, ModelChoices.suggestions(provider, &1)}),
+              models_by:
+                Map.new(runtimes, &{&1.name, ModelChoices.suggestions(provider, &1, list)}),
               free: Connections.provider_models(description) == [],
               offered: offered,
               no_runtime: runtimes == []

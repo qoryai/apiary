@@ -456,7 +456,7 @@ defmodule Apiary.RuntimeConfigTest do
   end
 
   describe "Oban's crontab" do
-    test "is the application's: the core's daily sweeps, its purge of seen requests, its read of the Qory harness, its sweep of lapsed claims and its refresh of old sign-ins, then the edition's jobs" do
+    test "is the application's: the core's daily sweeps, its read of the model lists, its purge of seen requests, its read of the Qory harness, its sweep of lapsed claims and its refresh of old sign-ins, then the edition's jobs" do
       oban = Application.get_env(:apiary, Oban)
 
       assert Enum.map(oban[:crontab], &elem(&1, 1)) ==
@@ -464,6 +464,7 @@ defmodule Apiary.RuntimeConfigTest do
                  Apiary.Audit.PruneSweep,
                  Apiary.Organisations.InvitationSweep,
                  Apiary.Deletion.PurgeSweep,
+                 Apiary.ModelChoices.ModelListJob,
                  Apiary.Adapters.SeenRequestsPurge,
                  Apiary.Harnesses.QoryRefresh,
                  Apiary.Dispatches.Sweep,
