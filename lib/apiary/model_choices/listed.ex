@@ -11,8 +11,9 @@ defmodule Apiary.ModelChoices.Listed do
   # out, by its id:
   #
   #   * a variant: the id of another model of the family, then a suffix with a letter,
-  #     such as `gpt-6.2-sol-healthcare` or `glm-5.3-flash:tee`. A suffix without one is
-  #     a version: `claude-opus-5-6` is no variant of `claude-opus-5`;
+  #     such as `gpt-6.2-sol-healthcare` or `glm-5.3-flash:tee`. A suffix without one,
+  #     or of `v` and a number, is a version: `claude-opus-5-6` is no variant of
+  #     `claude-opus-5`, nor `fugu-ultra-v2` of `fugu-ultra`;
   #   * a snapshot: the id of another model of the family, then a date, such as
   #     `claude-haiku-4-5-20251001`;
   #   * an alias: an id that ends in `latest`.
@@ -22,6 +23,7 @@ defmodule Apiary.ModelChoices.Listed do
   @moduledoc false
 
   @family ~r/\A[a-z0-9][a-z0-9._-]{0,63}\z/
+  @version ~r/\A-v\d+(\.\d+)*\z/
   @snapshot ~r/[-@:](\d{4})-?(\d{2})-?(\d{2})\z/
 
   @typedoc "One model of a list: its `title`, and `family`, `release_date`, `effort` and `offered`."
@@ -97,9 +99,10 @@ defmodule Apiary.ModelChoices.Listed do
   defp derived?(id, id), do: false
 
   defp derived?(id, other) do
-    String.starts_with?(id, other) and
-      (String.replace_prefix(id, other, "") =~ ~r/[A-Za-z]/ or
-         match?({:ok, ^other, _date}, snapshot(id)))
+    suffix = String.replace_prefix(id, other, "")
+
+    String.starts_with?(id, other) and not Regex.match?(@version, suffix) and
+      (suffix =~ ~r/[A-Za-z]/ or match?({:ok, ^other, _date}, snapshot(id)))
   end
 
   @doc false

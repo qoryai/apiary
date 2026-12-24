@@ -28,6 +28,25 @@ defmodule Apiary.ModelChoices.ListedTest do
     assert newest(models([{"sol-6.2-20261001", "2026-10-01"}])) == "sol-6.2-20261001"
   end
 
+  test "a suffix of v and a number is a version; a date or other letters after it are not" do
+    ultra = {"sakana/fugu-ultra", "2026-06-15"}
+
+    for id <- ~w(sakana/fugu-ultra-v2 sakana/fugu-ultra-v2.1) do
+      assert newest(models([ultra, {id, "2026-09-11"}])) == id
+
+      for suffix <- ~w(-20261001 -2026-10-01 -healthcare :free -v3-fast) do
+        later = {id <> suffix, "2026-12-01"}
+        assert newest(models([ultra, {id, "2026-09-11"}, later])) == id, suffix
+      end
+    end
+
+    for suffix <- ~w(-20261001 -vision -v2x) do
+      assert newest(models([ultra, {"sakana/fugu-ultra" <> suffix, "2026-12-01"}])) ==
+               "sakana/fugu-ultra",
+             suffix
+    end
+  end
+
   test "a tie has no newest, and a later one keeps the newest the family had" do
     tie = models([{"a-1", "2026-10-20"}, {"b-1", "2026-10-20"}, {"a-0", "2026-01-01"}])
     assert newest(tie) == nil
