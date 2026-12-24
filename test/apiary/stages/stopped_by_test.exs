@@ -317,7 +317,7 @@ defmodule Apiary.Stages.StoppedByTest do
             {"push_scope_refused",
              "The agent changed files that this step may not change, for example a file outside its plan, so the run's work was not sent."},
             {"push_key_found",
-             "The stage's work contains the value of a secret, or is too large to check, so none of it was sent."},
+             "The stage's work contains the value of a secret, or is too large to check, so not all of it was sent."},
             {"history_rewritten",
              "The agent rewrote commits that the run started from, so nothing was pushed."}
           ] do

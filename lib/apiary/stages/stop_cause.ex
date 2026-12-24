@@ -1224,7 +1224,7 @@ defmodule Apiary.Stages.StopCause do
   defp end_code_parts("push_key_found", _place, _facts),
     do:
       {gettext(
-         "The stage's work contains the value of a secret, or is too large to check, so none of it was sent."
+         "The stage's work contains the value of a secret, or is too large to check, so not all of it was sent."
        ), nil, nil}
 
   defp end_code_parts("history_rewritten", _place, _facts),

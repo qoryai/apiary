@@ -3196,7 +3196,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
     plan", "The agent changed files that this step may not change, for example a file
     outside its plan, so the run's work was not sent."; `push_key_found`, "work contains
     a secret", "The stage's work contains the value of a secret, or is too large to check,
-    so none of it was sent."; `history_rewritten`, "earlier work changed" ("history
+    so not all of it was sent."; `history_rewritten`, "earlier work changed" ("history
     rewritten"), "The agent changed the work that the run started from, so the run's work
     was not sent." ("The agent rewrote commits that the run started from, so nothing was
     pushed.");

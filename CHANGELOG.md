@@ -2846,6 +2846,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   one, no longer blocks Approve at a gate the work item already waits at, such as
   Verify's on Fast track with no run, nor Accept as it is.
 <!-- /feature -->
+<!-- feature: factory -->
+- The cause of a run that ended with `push_key_found` says "so not all of it was sent", as
+  qory may have sent the commits before the refused one.
+<!-- /feature -->
 - Every text an agent wrote, such as a spec, a proposal and its sources, a question and
   its context, has one style: a large title, a lead paragraph, headings, quotes set apart,
   15px text in a column of at most 720px.
