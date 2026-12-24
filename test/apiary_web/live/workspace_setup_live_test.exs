@@ -4030,10 +4030,6 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
             "Choose another provider on the Model step, or add a key to that provider in " <>
             "Organisation settings › Model provider keys, then press Run the test. The model " <>
             "provider chosen for this workspace has no key.",
-        model_gone:
-          @no_run_lead <>
-            "The effort chosen for this model is no longer offered. Choose another model " <>
-            "on the Model step, then press Run the test.",
         provider_gone:
           @no_run_lead <>
             "The chosen model provider fails its checks. Choose or add another provider on " <>
@@ -4043,15 +4039,16 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       # The workspace's choice (level 5), which the Model step saves, with a model.
       workspace_choice = choose.(:workspace, %{model: "claude-opus-5-5"})
 
-      for {cause, line} <- Map.put(fixes, :secrets_not_allowed, @no_run_secrets) do
+      others = %{secrets_not_allowed: @no_run_secrets, model_gone: @no_run_unknown}
+
+      for {cause, line} <- Map.merge(fixes, others) do
         assert no_run_line(conn, scope, item, cause) ==
                  String.replace(line, "ITEM_ID", to_string(item.number)),
                "#{cause}"
       end
 
-      # The same choice with no model: model_gone is then a model no description lists.
+      # The same choice with no model.
       choose.(:workspace, %{})
-      assert no_run_line(conn, scope, item, :model_gone) == @no_run_unknown
       assert no_run_line(conn, scope, item, :key_gone) == fixes.key_gone
 
       # Locked, the choice is not the Model step's to change.

@@ -23373,11 +23373,6 @@ msgstr ""
 msgid "The effective policy of %{subject} as of %{version}, as the text a machine without a server takes: the file Forager takes with %{flag}, and the egress section of its Forager file."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "The effort chosen for this model is no longer offered. Choose another model on the Model step, then press Run the test."
-msgstr ""
-
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format

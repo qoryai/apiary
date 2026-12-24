@@ -1674,8 +1674,8 @@ defmodule Apiary.Stages.StopCause do
 
   defp lines(%DispatchRun{end_cause: :model_gone}, n, _ctx),
     do:
-      {"The stage did not start, because the model provider has no model for the stage, or no longer offers the chosen effort.",
-       "Owners and admins of #{n.workspace} choose another model or effort in Workspace settings › Model."}
+      {"The stage did not start, because the model provider has no model for the stage.",
+       "Owners and admins of #{n.workspace} choose another model in Workspace settings › Model."}
 
   defp lines(%DispatchRun{end_cause: :secrets_not_allowed}, n, ctx), do: secrets(n, ctx)
 

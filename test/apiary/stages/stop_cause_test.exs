@@ -75,8 +75,9 @@ defmodule Apiary.Stages.StopCauseTest do
     assert text(:runtime_unserved, work_item) =~
              "\nOwners and admins of #{ws} choose another runtime or model provider in Workspace settings › Model."
 
-    assert text(:model_gone, work_item) =~
-             "\nOwners and admins of #{ws} choose another model or effort in Workspace settings › Model."
+    assert text(:model_gone, work_item) ==
+             "The stage did not start, because the model provider has no model for the stage.\n" <>
+               "Owners and admins of #{ws} choose another model in Workspace settings › Model."
   end
 
   test "a missing model key", %{work_item: work_item, ws: ws} do
