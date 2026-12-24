@@ -3609,7 +3609,10 @@ the line "What the agents wrote for their work. You can read it here; nothing in
 you." It contains the frames of the types whose entry in `artifact_types` of the process
 version the work item is in has `audience: agents` (`Apiary.Processes.agent_types/1`, from the
 version's harness record). Each frame inside is folded and opens as it does outside the
-section, and its version is read only when it opens.
+section, and its version is read only when it opens. A frame that shows an output or an input
+as a link, such as a picture on Build's tab, has the link alone. A version that does not count
+keeps its mark under the link or the title, such as "cancelled, not counted". The work item's
+Artifacts list has the same link, the file count and the run.
 
 - `audience` is `people` or `agents`. An entry with no `audience` is for people, so a
   process that never sets the key has no section, and a type such as `feedback` stays with

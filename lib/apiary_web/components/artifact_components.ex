@@ -159,8 +159,10 @@ defmodule ApiaryWeb.ArtifactComponents do
       tab's fold at the Explore stage, true elsewhere.
     * `label`: a function of an artifact and the version its row shows to the row's
       words, in place of `title/2`; nil for `title/2`.
-    * `source`: whether each row has the line of its file count and writer; false in the
-      row frames of a stage with a `verification` output, whose attempts list has it.
+    * `source`: whether each row has the line of its file count and writer; false in an
+      output frame, as the work item's Artifacts list has it. With false, a version that
+      does not count still has its mark, "cancelled, not counted" or "not pushed, not
+      counted".
   """
   attr :id, :string, required: true
   attr :artifacts, :list, required: true
@@ -204,6 +206,9 @@ defmodule ApiaryWeb.ArtifactComponents do
             {ngettext("%{number} file", "%{number} files", length(newest.files),
               number: Format.number(length(newest.files))
             )} · <.made_by version={newest} scope={@scope} round={@round} />
+          </span>
+          <span :if={mark = !@source && uncounted_mark(newest)} class="text-[12.5px]/5 text-muted">
+            {mark}
           </span>
         </li>
       </ul>
@@ -287,6 +292,16 @@ defmodule ApiaryWeb.ArtifactComponents do
       else: run_writer(version, round)
   end
 
+  @doc """
+  uncounted_mark/1 is the mark of a version that does not count
+  (`Apiary.Artifacts.cancelled?/1`), "cancelled, not counted" or "not pushed, not counted"
+  as `writer/2` has it, without the run; nil for a version that counts.
+  """
+  @spec uncounted_mark(Version.t()) :: String.t() | nil
+  def uncounted_mark(version) do
+    if Apiary.Artifacts.cancelled?(version), do: not_counted_mark(not_pushed?(version))
+  end
+
   defp not_pushed?(%{run: %{run: run}}), do: not Run.cancel_requested?(run)
 
   defp run_writer(%Version{writer: :person, user: %Apiary.Accounts.User{} = user}, _round),
@@ -352,13 +367,13 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   def pushed_not_counted(words, _version), do: words
 
-  # The run that made a version that does not count: a member cancelled the run, or, with
-  # `not_pushed` true, the run's push failed.
-  defp not_counted(writer, true),
-    do: gettext("%{writer} · not pushed, not counted", writer: writer)
+  # The run that made a version that does not count, and the version's mark.
+  defp not_counted(writer, not_pushed?), do: writer <> " · " <> not_counted_mark(not_pushed?)
 
-  defp not_counted(writer, false),
-    do: gettext("%{writer} · cancelled, not counted", writer: writer)
+  # The mark of a version that does not count: a member cancelled the run that made it, or,
+  # with true, the run's push failed.
+  defp not_counted_mark(true), do: gettext("not pushed, not counted")
+  defp not_counted_mark(false), do: gettext("cancelled, not counted")
 
   @doc """
   made_by/1 is who made a version (`writer/2`, with its round where `round` is true); for
