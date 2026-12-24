@@ -1,7 +1,7 @@
 defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   # The tab of a stage with a `verification` output (`ApiaryWeb.WorkItemLive.VerifyTab`):
-  # each acceptance criterion with its state, observed line and proof, the model families,
-  # the member who accepted the stage's escalation, and one Scenarios frame with each
+  # each acceptance criterion with its state, observed line and proof, the member who
+  # accepted the stage's escalation, and one Scenarios frame with each
   # scenario's film or pictures in scenario order, of the verified commit, without a
   # withdrawn name; and the gate card's line of the sensitive areas.
   #
@@ -312,7 +312,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   end
 
   describe "the verification" do
-    test "each criterion with its text, state and observed line, and the model families",
+    test "each criterion with its text, state and observed line",
          %{conn: conn, scope: scope} do
       work_item = at_verify_gate!(scope, &verification!/2)
       view = tab(conn, scope, work_item)
@@ -320,11 +320,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       assert has_element?(view, "#work-item-tab-output-verification-h", "Verification")
 
-      assert has_element?(
-               view,
-               "#work-item-tab-output-verification-s",
-               "Version 1 · Model families: claude · deepseek"
-             )
+      # The header has the version alone.
+      assert texts(view, "#work-item-tab-output-verification-s .q-xp-cap") == ["Version 1"]
+      refute render(view) =~ "deepseek"
 
       # One item per row of the matrix: the criterion's id in upper case and its text from
       # the newest acceptance criteria, its state, then its observed line.
@@ -363,16 +361,12 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute render(view) =~ @commit
       refute has_element?(view, "#work-item-tab-unfixed")
 
-      assert has_element?(
-               view,
-               "#{parts} #work-item-tab-output-verification-row",
-               "verification v1"
-             )
-
+      refute has_element?(view, "#work-item-tab-output-verification", "1 file")
+      refute has_element?(view, "#work-item-tab-output-verification", "verification v1")
       refute has_element?(view, "#{parts}-accepted")
     end
 
-    test "after a member accepted the escalation: who, above the matrix; the row stays",
+    test "after a member accepted the escalation: who, above the matrix; the state stays",
          %{conn: conn, scope: scope} do
       work_item = at_verify_gate!(scope, &verification!/2)
 
@@ -1332,7 +1326,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                "#{film} video track[kind=\"captions\"][label=\"scenario-1.vtt\"]"
              )
 
-      assert has_element?(view, "#{film} figcaption", "scenario-1.mp4")
+      refute has_element?(view, "#{film} figcaption")
 
       # The captions start off: no track is the default one.
       refute has_element?(view, "#{film} video track[default]")
@@ -1343,15 +1337,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                "Step 2: Reload scenario-1 Expected: Result 2 of Reload scenario-1."
              ]
 
-      assert has_element?(view, "#{film}-row", "demo video scenario-1 v1")
-
       pictures = "#work-item-tab-scenarios-scenario-2"
-
-      assert has_element?(
-               view,
-               pictures,
-               "Pictures, one for each step, 390 px wide."
-             )
 
       assert texts(view, "#{pictures}-pictures figcaption") == [
                "Step 1: Open scenario-2 Expected: Result 1 of Open scenario-2.",
@@ -1367,7 +1353,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       assert first =~ "scenario-2-step-1.png"
       assert second =~ "scenario-2-step-2.png"
-      assert has_element?(view, "#{pictures}-row", "screenshot scenario-2 v1")
+
+      # No line says how the pictures were taken or stored.
+      refute has_element?(view, "#work-item-tab-scenarios", "390 px")
+      refute has_element?(view, "#work-item-tab-scenarios", "file")
+      refute has_element?(view, "#work-item-tab-scenarios", "v1")
 
       # The demo evidence has one row per name, in name order.
       assert texts(view, "#work-item-tab-output-demo-evidence-row li > div") == [
@@ -1393,7 +1383,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       path = &ArtifactComponents.version_path(scope, work_item.number, &1.version.public_id)
 
-      # A film: under the player, above its file name; its link carries the time and speed.
+      # A film: under the player; its link carries the time and speed.
       watch = "#work-item-tab-scenarios-scenario-1-watch"
 
       assert has_element?(view, ~s(figure video + div #{watch}[href="#{path.(film)}"]), "Watch")
@@ -1401,23 +1391,17 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert has_element?(view, ~s(#{watch}[data-version="#{film.version.public_id}"]))
       assert has_element?(view, ~s(#{watch}[data-film="0"]))
       assert has_element?(view, "#{watch} .hero-play-micro")
-      assert has_element?(view, "figure > video + div + figcaption", "scenario-1.mp4")
 
       assert has_element?(
                view,
                ~s(#{watch}[title="Watch this scenario on its page, with the other scenarios beside it"])
              )
 
-      # Pictures: under the row of pictures, above the artifact row; no film to read.
+      # Pictures: under the row of pictures; no film to read.
       watch = "#work-item-tab-scenarios-scenario-2-watch"
       assert has_element?(view, ~s(#{watch}[href="#{path.(pictures)}"]), "Watch")
       refute has_element?(view, "#{watch}[phx-hook]")
       assert has_element?(view, "#work-item-tab-scenarios-scenario-2-pictures + div #{watch}")
-
-      assert has_element?(
-               view,
-               "#work-item-tab-scenarios-scenario-2-pictures + div + #work-item-tab-scenarios-scenario-2-row"
-             )
 
       # The film has no Speed row on the tab.
       refute has_element?(view, "#work-item-tab-scenarios [phx-hook=VideoSpeed]")
@@ -1987,8 +1971,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                    proof: []
                  }
                ],
-               areas: [],
-               families: ["claude", "deepseek"]
+               areas: []
              }
 
       # A version stored in an earlier format, with not_verified, reads the same way.
@@ -2025,8 +2008,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                    proof: [%{type: "screenshot", file: "scenario-2-step-1.png"}]
                  }
                ],
-               areas: ["dependencies"],
-               families: ["claude"]
+               areas: ["dependencies"]
              }
 
       assert %{summary: "The checkout takes a voucher.", criteria: [first | _rest]} =
@@ -2067,6 +2049,16 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert has_element?(view, "#{walkthrough}-row", "walkthrough v1")
       refute has_element?(view, walkthrough, "Words of the walkthrough.")
       refute has_element?(view, "#{walkthrough}-text")
+
+      # Each row is its link alone, without the file count and the run.
+      for %{type: type, versions: [version | _older]} <- Artifacts.list(work_item),
+          type in ["walkthrough", "demo-evidence"] do
+        path = ArtifactComponents.version_path(scope, work_item.number, version.public_id)
+        assert has_element?(view, ~s(#work-item-tab-output-#{type}-row a[href="#{path}"]))
+        refute has_element?(view, "#work-item-tab-output-#{type}-row", "1 file")
+        refute has_element?(view, "#work-item-tab-output-#{type}-row", "Run")
+      end
+
       assert has_element?(view, "#work-item-tab-output-demo-evidence-s", "Version 1")
     end
 
@@ -2079,12 +2071,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         end)
 
       view = tab(conn, scope, work_item)
-
-      assert has_element?(
-               view,
-               "#work-item-tab-scenarios-scenario-1-row",
-               "demo video scenario-1 v1"
-             )
 
       assert has_element?(
                view,
@@ -2101,7 +2087,30 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute has_element?(explore, "#work-item-artifact-list", "demo video scenario-1 v1")
     end
 
-    test "a scenario has no bottom padding, as the signed-off picture draws it",
+    test "the tab's Artifacts list links the newest version of each artifact and its run",
+         %{conn: conn, scope: scope} do
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          verification!(run, work_item)
+          scenario!(run, work_item, 1, :film)
+          scenario!(run, work_item, 2, :pictures)
+        end)
+
+      view = tab(conn, scope, work_item)
+      list = "#work-item-record-fold #work-item-artifact-list"
+
+      for %{type: type, versions: [version | _older]} = artifact <- Artifacts.list(work_item),
+          type in ["verification", "demo-video", "screenshot", "demo-evidence"] do
+        row = "#{list} #work-item-artifact-list-#{artifact.public_id}"
+        path = ArtifactComponents.version_path(scope, work_item.number, version.public_id)
+        run = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{version.run.run}"
+
+        assert has_element?(view, ~s(#{row} a[href="#{path}"]))
+        assert has_element?(view, ~s(#{row} a[href="#{run}"]), "Run #{version.run.run.number}")
+      end
+    end
+
+    test "a scenario has space above the line under it, and the last one has neither",
          %{conn: conn, scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
@@ -2120,8 +2129,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           |> LazyHTML.query("#work-item-tab-scenarios-#{id}")
           |> LazyHTML.attribute("class")
 
-        assert class =~ "border-b"
-        refute class =~ "pb-"
+        assert class =~ "border-b border-base-300 pb-4 last:border-b-0 last:pb-0"
       end
     end
 
@@ -2268,7 +2276,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert texts(view, "#work-item-tab-scenarios h3") == ["Scenario 1: Title of scenario-1"]
     end
 
-    test "a scenario's row shows the film its evidence names, not a newer one",
+    test "a scenario shows the film its evidence names, not a newer one",
          %{conn: conn, scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
@@ -2279,13 +2287,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       view = tab(conn, scope, work_item)
 
-      assert has_element?(
-               view,
-               "#work-item-tab-scenarios-scenario-1-row",
-               "demo video scenario-1 v1"
-             )
+      [%{versions: versions}] = Enum.filter(Artifacts.list(work_item), &(&1.type == "demo-video"))
+      named = Enum.find(versions, &(&1.number == 1))
+      path = ArtifactComponents.version_path(scope, work_item.number, named.public_id)
 
-      refute has_element?(view, "#work-item-tab-scenarios-scenario-1-row", "v2")
+      assert has_element?(view, ~s(#work-item-tab-scenarios-scenario-1-watch[href="#{path}"]))
     end
 
     test "two scenarios with one film have one element each", %{conn: conn, scope: scope} do
@@ -2411,5 +2417,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
              "work-item-tab-output-questions",
              "work-item-tab-output-walkthrough"
            ]
+
+    assert has_element?(view, "#work-item-tab-output-questions-row a", "questions v1")
+    refute has_element?(view, "#work-item-tab-output-questions-row", "1 file")
   end
 end

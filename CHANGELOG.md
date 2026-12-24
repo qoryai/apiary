@@ -1020,23 +1020,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The tab of a stage with a `verification` output, such as Verify, shows the run's
   verification as a list of the acceptance criteria, each with its state, Met, Not met
   or “Yours to judge”, another state as the run wrote it, and its proof: a film that
-  plays in place or a picture, each with **Full screen**, or an observed line; and the
-  model families after the version, such as “Version 1 · Model families: Build claude ·
-  Verify deepseek”, as the run wrote them.
+  plays in place or a picture, each with **Full screen**, or an observed line.
   When a member accepted the stage's escalation as it is after the run wrote the
   verification, the frame starts with “Accepted as it is by dana”; the criteria keep the
   states the run wrote. A verification with no such list shows as its Markdown, after
   the same line. An observed line links the phrases “Demo video: scenario 1”, “Pictures:
   scenario 2” and “the pictures of scenario 2” to that scenario of the Scenarios frame.
 - On that tab, one frame “Scenarios” has the films and pictures of the verified commit,
-  in scenario order, in place of one frame per type: each film with its file name and
-  its captions, which start off, and, beside it, the scenario's title, each step with
-  its expected result, and the artifact row; for a pictures scenario, one picture per
-  step, each with the step's title and expected result. A scenario whose name is withdrawn
-  is left out, and so are the scenarios of an earlier take in.
-- On that tab, a **Watch** button under each film, and under each set of pictures above
-  its artifact row, opens that scenario's page. A film's button opens the page at the
-  time and the speed of the film on the tab, and does not start it.
+  in scenario order, in place of one frame per type: each film with its captions, which
+  start off, and, beside it, the scenario's title and each step with its expected result;
+  for a pictures scenario, one picture per step, each with the step's title and expected
+  result. A scenario whose name is withdrawn is left out, and so are the scenarios of an
+  earlier take in.
+- On that tab, a **Watch** button under each film, and under each set of pictures, opens
+  that scenario's page. A film's button opens the page at the time and the speed of the
+  film on the tab, and does not start it.
 - The page of a scenario's film or pictures is a player page. Under the player it shows
   the scenario's title and each step with its expected result, and the right column
   starts with the work item's scenarios, “Scenarios 1 of 3”, in the order of the Verify
@@ -1050,10 +1048,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   not start when a film ends. A film or pictures that no scenario has show no queue, and
   a set of pictures that no scenario has stays a stack of pictures.
 - On that tab, every output frame is open, the other outputs' frames, such as Demo
-  evidence and Walkthrough, show the version and the artifact rows only, and a row names
-  the artifact as the gate card does, such as “demo video scenario-1 v1”. The gate card lists the
-  films and pictures together, in scenario order.
-- On that tab, an output frame lists the artifact row of each name of its type, `main`
+  evidence and Walkthrough, show the version and a link to each artifact only, in the words
+  of the gate card, such as “demo evidence scenario-1 v1”. The gate card lists the films
+  and pictures together, in scenario order.
+- On that tab, an output frame links the artifact of each name of its type, `main`
   first, and an output with only other names has a frame too.
 - A run's page shows a withdrawal as “Withdrew demo script scenario-2 (version 3)” in
   place of “Pushed”, and a version page's History shows it in place of “Version 3”,
@@ -1139,9 +1137,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with a `verification` output keeps the frames of the Verify tab, which show only the
   versions that the take in's runs wrote. In a stage that started no run, the input frames
   follow the output frames, folded; with no output frame, the first input frame is open.
-  An input version that a run made has the caption "Version <n> · from <stage>, Attempt <a>
-  (Run <r>)", or "Version <n> · from <stage>, Attempt <a>" when the run has no registered
-  number; another input version has "Version <n>".
+  An input version that a run made has the caption "Version <n> · from <stage>, attempt
+  <a>"; another input version has "Version <n>".
   When another input remains, the version of the type in `submit.type` of a process
   version saved with a submit step has no frame in this tab; it stays in the stage's
   artifacts. Where it is the only input, it has the frame. On the stage card, each
@@ -2834,6 +2831,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   below it, and none where there is none, in place of ending.
 <!-- /feature -->
 <!-- feature: workflow_model -->
+- The tab of a stage with a `verification` output shows the verification without the model
+  families, a film without its file name, and every output without the file count and the
+  run. The list under the tab's attempts links the newest version of each artifact and its
+  run.
 - "Your decision on <stage>" shows the reason, the note and the button, and no longer the
   outputs of the stage, which are on the stage's tab. An open finding shows without its id,
   such as "f3".

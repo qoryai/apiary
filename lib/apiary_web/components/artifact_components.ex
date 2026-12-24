@@ -159,6 +159,8 @@ defmodule ApiaryWeb.ArtifactComponents do
       tab's fold at the Explore stage, true elsewhere.
     * `label`: a function of an artifact and the version its row shows to the row's
       words, in place of `title/2`; nil for `title/2`.
+    * `source`: whether each row has the line of its file count and writer; false in the
+      row frames of a stage with a `verification` output, whose attempts list has it.
   """
   attr :id, :string, required: true
   attr :artifacts, :list, required: true
@@ -167,6 +169,7 @@ defmodule ApiaryWeb.ArtifactComponents do
   attr :checks, :map, default: %{}
   attr :round, :boolean, default: true
   attr :label, :any, default: nil
+  attr :source, :boolean, default: true
 
   def list(assigns) do
     assigns = assign(assigns, :links?, assigns.scope != nil and assigns.number != nil)
@@ -181,7 +184,10 @@ defmodule ApiaryWeb.ArtifactComponents do
           :for={artifact <- @artifacts}
           :if={newest = newest(artifact)}
           id={"#{@id}-#{artifact.public_id}"}
-          class="grid gap-0.5 border-b border-base-300 pb-2 last:border-b-0"
+          class={[
+            "grid gap-0.5 border-b border-base-300 pb-2 last:border-b-0",
+            !@source && "last:pb-0"
+          ]}
         >
           <div class="flex flex-wrap items-baseline gap-x-2">
             <.link
@@ -194,7 +200,7 @@ defmodule ApiaryWeb.ArtifactComponents do
             <span :if={!@links?} class="font-medium">{row_title(@label, artifact, newest)}</span>
             <.check_word :if={check = Map.get(@checks, artifact.type)} check={check} />
           </div>
-          <span class="text-[12.5px]/5 text-muted">
+          <span :if={@source} class="text-[12.5px]/5 text-muted">
             {ngettext("%{number} file", "%{number} files", length(newest.files),
               number: Format.number(length(newest.files))
             )} · <.made_by version={newest} scope={@scope} round={@round} />

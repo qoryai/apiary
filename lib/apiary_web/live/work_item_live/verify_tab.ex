@@ -1,14 +1,14 @@
 defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # The parts of the tab of a stage with a `verification` output, as a run's
   # `verification.json` and its demo scenarios have them: the verification frame (each
-  # acceptance criterion with its state, observed line and proof, the model families, and
-  # after a member accepted an escalation, who accepted it) and the Scenarios frame (each
+  # acceptance criterion with its state, observed line and proof, and after a member
+  # accepted an escalation, who accepted it) and the Scenarios frame (each
   # scenario's film, or its pictures, in scenario order, with its title and steps); and the
   # table of the acceptance criteria, on the tab of the stage that wrote them.
   #
   # Qory Apiary reads these from the JSON documents as the run wrote them, and parses no
-  # Markdown of them: it maps no model id to a family, and takes each criterion's words
-  # from the newest acceptance criteria, by the criterion's id.
+  # Markdown of them: it takes each criterion's words from the newest acceptance criteria,
+  # by the criterion's id.
   #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
@@ -40,8 +40,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # version of the target (`target_version`); `rows`, the matrix, each `%{criterion:,
   # state:, evidence:, proof:}`, `criterion` the criterion's id as the document has it,
   # such as `ac-4`, `state` `:met`, `:not_met` or `:person`, `evidence` the observed line,
-  # nil for none, and `proof` each `%{type:, file:}` of the row; `areas`, the names of the
-  # sensitive areas the change touches, as written; and `families`, the model families.
+  # nil for none, and `proof` each `%{type:, file:}` of the row; and `areas`, the names of
+  # the sensitive areas the change touches, as written.
   # The push checked the document against the schema; a stored version is not checked
   # again, so a document of an earlier format, with `not_verified` or a row with no
   # `proof`, reads the same way, and the page shows no `not_verified`. A value of another
@@ -66,15 +66,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     areas =
       for %{"area" => area} <- List.wrap(document["sensitive_areas"]), is_binary(area), do: area
 
-    families =
-      for family <- List.wrap(document["model_families"]), is_binary(family), do: family
-
-    %{
-      commit: text(document["target_version"]),
-      rows: rows,
-      areas: areas,
-      families: families
-    }
+    %{commit: text(document["target_version"]), rows: rows, areas: areas}
   end
 
   def verification(_document), do: nil
@@ -145,8 +137,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # order, from `artifacts` (`Apiary.Artifacts.list/1`, without a withdrawn name):
   # `%{key:, number:, title:, steps:, kind:, artifact:, version:}`, `kind` `:film` for a
   # `demo-video` version and `:pictures` for a `screenshot` one, `steps` each `%{title:,
-  # expected:}`, `artifact` with `version` as its one version, so its row shows that
-  # version. `key` is the scenario's name, unique among the scenarios.
+  # expected:}`. `key` is the scenario's name, unique among the scenarios.
   #
   # Each `demo-evidence` name's newest version at the stage gives one scenario: its film or
   # pictures (`media`), title and steps; with `commit`, only the evidence of that commit.
@@ -342,7 +333,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     |> Map.merge(%{
       key: key,
       kind: if(artifact.type == "screenshot", do: :pictures, else: :film),
-      artifact: %{artifact | versions: [version]},
+      artifact: artifact,
       version: version
     })
   end
@@ -539,14 +530,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     default: %{},
     doc: "the DOM id of each scenario of the Scenarios frame, by its number"
 
-  slot :inner_block, doc: "the verification's artifact row"
-
   @doc false
   # verification_body/1 is the verification frame's body: who accepted the escalation, then
   # each criterion of the matrix, its id in upper case and its text from the newest
-  # acceptance criteria, its state, its observed line and its proof (`proof/1`), then the
-  # artifact row. A row whose criterion has an open question links to it ("Answer question
-  # 4.").
+  # acceptance criteria, its state, its observed line and its proof (`proof/1`). A row
+  # whose criterion has an open question links to it ("Answer question 4.").
   def verification_body(assigns) do
     ~H"""
     <div id={@id} class="grid gap-4">
@@ -597,7 +585,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
           </div>
         </li>
       </ul>
-      {render_slot(@inner_block)}
     </div>
     """
   end
@@ -772,8 +759,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   @doc false
   # scenarios_body/1 is the Scenarios frame's body: each scenario in its order, a film
-  # with its file name and captions and, beside it, its title, steps and artifact row; or
-  # its pictures, one per step, each with the step's title and expected result.
+  # with its captions and, beside it, its title and steps; or its pictures, one per step,
+  # each with the step's title and expected result. Its Watch button opens its version.
   def scenarios_body(assigns) do
     ~H"""
     <div id={@id} class="grid gap-4">
@@ -805,7 +792,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     ~H"""
     <div
       id={@id}
-      class="grid gap-3 border-b border-base-300 last:border-b-0 lg:grid-cols-[minmax(0,1fr)_minmax(10rem,14rem)]"
+      class="grid gap-3 border-b border-base-300 pb-4 last:border-b-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_minmax(10rem,14rem)]"
     >
       <div class="grid content-start gap-2">
         <figure :for={{file, n} <- Enum.with_index(@videos)} class="grid content-start gap-2">
@@ -833,18 +820,10 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
               film={n}
             />
           </div>
-          <figcaption class="text-[12.5px] text-muted break-all">{file.filename}</figcaption>
         </figure>
       </div>
       <div class="grid content-start gap-2">
         <.scenario_steps id={@id} scenario={@scenario} />
-        <ArtifactComponents.list
-          id={"#{@id}-row"}
-          artifacts={[@scenario.artifact]}
-          scope={@scope}
-          number={@number}
-          label={&label/2}
-        />
       </div>
     </div>
     """
@@ -854,11 +833,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     assigns = assign(assigns, :pictures, pictures(assigns.scenario))
 
     ~H"""
-    <div id={@id} class="grid gap-3 border-b border-base-300 last:border-b-0">
+    <div id={@id} class="grid gap-3 border-b border-base-300 pb-4 last:border-b-0 last:pb-0">
       <h3 id={"#{@id}-h"} class="q-xp-sec-t">{scenario_title(@scenario)}</h3>
-      <p class="text-[12.5px]/5 text-muted">
-        {gettext("Pictures, one for each step, 390 px wide.")}
-      </p>
       <div id={"#{@id}-pictures"} class="flex flex-wrap gap-4">
         <figure
           :for={{file, step, i} <- @pictures}
@@ -886,13 +862,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
       <div class="flex flex-wrap items-center gap-2">
         <.watch id={"#{@id}-watch"} scenario={@scenario} scope={@scope} number={@number} />
       </div>
-      <ArtifactComponents.list
-        id={"#{@id}-row"}
-        artifacts={[@scenario.artifact]}
-        scope={@scope}
-        number={@number}
-        label={&label/2}
-      />
     </div>
     """
   end

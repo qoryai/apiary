@@ -3680,7 +3680,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   # `none` approved has the Approved badge and, after a check mark, the version, how it was
   # approved and when, as Explore's approved Proposal frame has them. The heading has the
   # artifact's name after the type where it is not `main`. An input frame's version that a
-  # run made has its source after its number: "Version 1 · from Build, Attempt 2 (Run 4)",
+  # run made has its source after its number: "Version 1 · from Build, attempt 2",
   # under the approval line where the frame has one.
   def output_frame(assigns) do
     read = assigns.output.read
