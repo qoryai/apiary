@@ -18,7 +18,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   #     `move_back`), `note`, and `stage` for `move_back`; or, with no `how`, `switch`, the
   #     id of the track to switch to, or `move_back`, the id of the stage a Move back menu
   #     item moves back to;
-  #   * `"stage_move"` - Move back while the stage waits for inputs: `stage` and `note`.
+  #   * `"stage_move"` - Move back while the stage waits for inputs, or at the gate from the
+  #     header's More: `stage` and `note`.
   #
   # Each form with a note also sends `criteria`, the ids of the acceptance criteria ticked
   # under it (`note_criteria/1`), absent where none is ticked.
@@ -1777,8 +1778,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   ## Move back
 
-  attr :id, :string, required: true
-  attr :event, :string, required: true
+  attr :id, :string, default: "work-item-stage-move"
+  attr :event, :string, default: "stage_move"
   attr :page, :map, required: true
   attr :number, :integer, required: true
 
@@ -1792,10 +1793,14 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     default: %{note: nil, ticked: []},
     doc: "the note and the ticks as the form last sent them, shown again"
 
-  # Move back while the stage waits for inputs. The note goes to the run of the stage
-  # picked in the list, so a change of the form (`stage_move_change`) shows the criteria
-  # of that stage again (`note_criteria/1`), with the note and the ticks kept.
-  defp move_back(assigns) do
+  attr :cancel, :boolean, default: false, doc: "whether it has Cancel (`cancel_question`)"
+
+  # Move back while the stage waits for inputs, and at the gate, where the header's More
+  # opens it and it has Cancel. The note goes to the run of the stage picked in the list, so
+  # a change of the form (`stage_move_change`) shows the criteria of that stage again
+  # (`note_criteria/1`), with the note and the ticks kept.
+  @doc false
+  def move_back(assigns) do
     ~H"""
     <form
       novalidate
@@ -1823,6 +1828,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <div class="q-wi-acts">
         <.button id={"#{@id}-go"} type="submit">
           {if @page[:removed], do: gettext("Move"), else: gettext("Move back")}
+        </.button>
+        <.button :if={@cancel} id={"#{@id}-cancel"} type="button" phx-click="cancel_question">
+          {gettext("Cancel")}
         </.button>
       </div>
     </form>

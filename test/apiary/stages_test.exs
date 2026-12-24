@@ -6250,6 +6250,95 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = again
     end
 
+    test "a move from the last gate to the first stage, past a stage the track skips, " <>
+           "starts the first stage and keeps the open change request",
+         %{scope: scope} do
+      release = "st_q4ncz8w2xe"
+
+      {:ok, _version} =
+        Processes.save(scope, scope.workspace, %{
+          "schema" => "qory.process/v1",
+          "machine" => "default",
+          "tracks" => @tracks,
+          "stages" => [
+            explore_stage(offering(["standard", "fast-track"])),
+            stage(@shape, "Shape", [], %{"when" => @standard_track}),
+            stage(@build, "Build", [%{"workflow" => "implement"}]),
+            stage(@verify, "Verify", [%{"workflow" => "verify-a-ticket"}]),
+            stage(release, "Release", [%{"workflow" => "release-a-ticket"}])
+          ]
+        })
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+
+      work_item =
+        for stage_id <- [@build, @verify], reduce: reload(work_item) do
+          work_item ->
+            work_item = end_run!(work_item, verdict("passed"))
+            assert %WorkItem{stage_id: ^stage_id, stage_state: :at_gate} = work_item
+            {:ok, next} = Stages.approve(scope, work_item, nil, expect_stage: stage_id)
+            next
+        end
+
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %WorkItem{stage_id: ^release, stage_state: :at_gate} = work_item
+
+      change =
+        Apiary.DeliveryFixtures.change_request_fixture(work_item,
+          url: "https://git.example.com/example/shop/pull/42"
+        )
+
+      shown = Apiary.ChangeRequests.for_details(work_item)
+      assert [%{lines: [_line]}] = shown
+      before = length(runs(work_item))
+
+      {:ok, moved} =
+        Stages.move(scope, work_item, @explore, "Read the cart again.", expect_stage: release)
+
+      # The gate is left with no approval, and Explore's run waits for a machine. The take in
+      # goes on.
+      assert %WorkItem{stage_id: @explore, stage_state: :running, state: :exploring} = moved
+      assert moved.take_in == work_item.take_in
+      assert length(runs(work_item)) == before + 1
+
+      assert %DispatchRun{stage_id: @explore, workflow: "explore-a-ticket", state: :waiting} =
+               newest_run(moved)
+
+      assert %GateDecision{
+               kind: :move,
+               stage_id: ^release,
+               to_stage_id: @explore,
+               note: "Read the cart again.",
+               track: nil
+             } = List.last(decisions(moved))
+
+      refute Enum.any?(decisions(moved), &(&1.kind == :approve and &1.stage_id == release))
+
+      # The note goes to Explore's run.
+      assert [%{note: "Read the cart again."}] = Stages.notes(moved)
+
+      # No earlier approval counts, Explore's confirmation included, so the next approval at
+      # Explore's gate records the track again.
+      assert Stages.track(moved) == nil
+      moved = end_run!(moved, understood_result())
+      assert %WorkItem{stage_id: @explore, stage_state: :at_gate} = moved
+      assert %{gate: %{approvals: []}} = Stages.status(moved, scope)
+
+      # The change request stays open and linked.
+      assert Repo.reload!(change).state == :open
+      assert Apiary.ChangeRequests.for_details(moved) == shown
+
+      # Fast track again passes Shape over, and Build runs again and waits at its gate.
+      {:ok, again} =
+        Stages.approve(scope, moved, nil, expect_stage: @explore, track: "fast-track")
+
+      assert %WorkItem{stage_id: @build, stage_state: :running} = again
+
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} =
+               end_run!(again, verdict("passed"))
+    end
+
     test "a process with no tracks runs as before", %{scope: scope} do
       work_item = take_in!(scope) |> end_run!(understood_result())
       {:ok, moved} = WorkItems.confirm(scope, work_item, 1)

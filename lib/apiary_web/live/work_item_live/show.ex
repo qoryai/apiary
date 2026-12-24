@@ -180,7 +180,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     {:at_gate, :confirm}
   ]
 
-  @actions ~w(undo ask_close close explore_again answer_draft answer confirm reply page_draft open_fold open_frame comment_round named_round side_start)
+  @actions ~w(undo ask_move_back ask_close close explore_again answer_draft answer confirm reply page_draft open_fold open_frame comment_round named_round side_start)
   # The statuses where no run runs, so the page shows Reply and its form page
   # (`can_review?/3`).
   # The statuses of a run that gave no result: Run Explore again follows.
@@ -250,6 +250,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               url(~p"/#{@current_scope.organisation}/#{@current_scope.workspace}/work/#{@number}")
             }
             can_close={@can.close}
+            can_move_back={Workflow.gate_move?(@flow)}
             can_act={@can.act}
             starts={@side_starts}
             processes={@processes}
@@ -272,6 +273,23 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             item_noun={@source.item_noun}
             now={@now}
           />
+          <div
+            :if={@asking == :move_back and Workflow.gate_move?(@flow)}
+            id="work-item-move-back"
+            class="q-wi-note"
+            phx-mounted={JS.focus_first()}
+          >
+            <div class="q-wi-grow">
+              <StageComponents.move_back
+                page={@flow}
+                number={@number}
+                note_criteria={move_criteria(@flow, @live_criteria, @stage_pick)}
+                pick={@stage_pick}
+                draft={@note_draft}
+                cancel
+              />
+            </div>
+          </div>
           <.close_question
             :if={@asking == :close and @can.close}
             number={@number}
@@ -1177,8 +1195,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   def handle_event("start_at", _params, socket), do: {:noreply, socket}
 
-  # Cancel of a question: of Request changes' form, a comment's delete, or Close work
-  # item…. The hint under the page's boxes is read again for the form closed: none at the
+  # Cancel of a question: of Request changes' form, a comment's delete, Move back… or Close
+  # work item…. The hint under the page's boxes is read again for the form closed: none at the
   # gate, the escalation card's while escalated (`note_locked_from/5`).
   def handle_event("cancel_question", _params, socket) do
     %{row: row, flow: flow, note_criteria: criteria, stage_pick: pick} = socket.assigns
@@ -1286,15 +1304,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # A change of Move back's form while the stage waits for inputs: the criteria under the
-  # note follow the stage picked in the list, and the page renders the note and the ticks
-  # again as they were. A change sent for another stage, or before the wait ended, is not
-  # kept.
+  # A change of Move back's form, while the stage waits for inputs or open at the gate: the
+  # criteria under the note follow the stage picked in the list, and the page renders the
+  # note and the ticks again as they were. A change sent for another stage, or before the
+  # wait or the gate ended, is not kept.
   def handle_event("stage_move_change", %{"stage" => stage} = params, socket)
       when is_binary(stage) do
     %{flow: flow, live_criteria: live, note_draft: draft} = socket.assigns
 
-    if form_now?(socket, params, :waiting_inputs) do
+    if form_now?(socket, params, :waiting_inputs) or form_now?(socket, params, :at_gate) do
       {:noreply,
        assign(socket,
          stage_pick: stage,
@@ -2075,6 +2093,23 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       socket.assigns.can.send and
         Enum.any?(socket.assigns.view.review_comments, &(&1.state == :open))
 
+  # Move back's form at the gate, from the header's More, opens empty and closes the page's
+  # other questions and Request changes' form.
+  defp act("ask_move_back", _params, socket),
+    do:
+      {:noreply,
+       socket
+       |> assign(
+         asking: :move_back,
+         deleting_comment: nil,
+         change_link: nil,
+         stage_asking: nil,
+         stage_error: nil,
+         stage_pick: nil,
+         note_draft: @empty_draft
+       )
+       |> keep_running()}
+
   # Close's question closes a comment's delete question and Cancel run's confirm: one red
   # confirmation at a time.
   defp act("ask_close", _params, socket),
@@ -2742,17 +2777,22 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The criteria the stage's form with a note shows: `live` where the criteria are locked
   # at the stage whose run reads the note (`NoteCriteria.locked?/2`), else []. That stage
-  # is the target picked in Move back while the stage waits for inputs (`pick`, else the
-  # nearest earlier stage, which the list opens on), and the current stage for every other
-  # form: Request changes, and an escalation's note, also with its Move back.
+  # is the target picked in Move back while the stage waits for inputs (`move_criteria/3`),
+  # and the current stage for every other form: Request changes, and an escalation's note,
+  # also with its Move back.
   defp note_criteria(nil, _live, _pick), do: []
 
-  defp note_criteria(%{state: :waiting_inputs, earlier: [_ | _] = earlier} = flow, live, pick) do
+  defp note_criteria(%{state: :waiting_inputs, earlier: [_ | _]} = flow, live, pick),
+    do: move_criteria(flow, live, pick)
+
+  defp note_criteria(flow, live, _pick), do: criteria_at(flow, live, flow.stage.id)
+
+  # The criteria Move back's form shows: of the stage picked in its list (`pick`), else of
+  # the nearest earlier stage, which the list opens on.
+  defp move_criteria(%{earlier: earlier} = flow, live, pick) do
     target = if Enum.any?(earlier, &(&1.id == pick)), do: pick, else: List.last(earlier).id
     criteria_at(flow, live, target)
   end
-
-  defp note_criteria(flow, live, _pick), do: criteria_at(flow, live, flow.stage.id)
 
   defp criteria_at(flow, live, stage_id),
     do: if(NoteCriteria.locked?(flow.document, stage_id), do: live, else: [])
@@ -2816,7 +2856,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     %{row: row, flow: flow, note_criteria: criteria, stage_pick: pick} = socket.assigns
 
     {:noreply,
-     assign(socket,
+     socket
+     |> update(:asking, &if(&1 == :move_back, do: nil, else: &1))
+     |> assign(
        stage_asking: :changes,
        stage_error: error,
        note_locked_from: note_locked_from(row, flow, criteria, pick, :changes)
@@ -3430,15 +3472,19 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           else: assign(socket, stage_asking: nil, stage_error: nil, stage_check: nil)
 
       # The stage picked in Move back's list, and the note and the ticks typed, last while
-      # the stage stays escalated, or keeps waiting for inputs: a change of the stage or of
-      # its state ends them, so a later escalation or wait opens on the nearest stage, or
-      # the return stage, with an empty note.
+      # the stage stays escalated or at its gate, or keeps waiting for inputs: a change of
+      # the stage or of its state ends them, so a later escalation or wait opens on the
+      # nearest stage, or the return stage, with an empty note. Move back's form at the gate
+      # closes with them.
       socket =
         if stage_key(socket.assigns[:flow]) == stage_key(flow) and
              state_of(socket.assigns[:flow]) == state_of(flow) and
-             state_of(flow) in [:escalated, :waiting_inputs],
+             state_of(flow) in [:escalated, :waiting_inputs, :at_gate],
            do: socket,
-           else: assign(socket, stage_pick: nil, note_draft: @empty_draft)
+           else:
+             socket
+             |> update(:asking, &if(&1 == :move_back, do: nil, else: &1))
+             |> assign(stage_pick: nil, note_draft: @empty_draft)
 
       # The track picked at a gate ends with the stage and with the take in.
       socket =

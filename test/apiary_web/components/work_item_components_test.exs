@@ -184,6 +184,15 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert text(html, "#work-item-head-close") == "Close work item…"
       assert attr(html, "#work-item-head-close", "phx-click") == ["ask_close"]
       assert attr(html, "#work-item-head-close", "phx-value-number") == ["88"]
+      assert count(html, "#work-item-head-move-back") == 0
+    end
+
+    test "Move back… stands before Close, for a reader who may move the work item" do
+      html = header(work_item(), can_move_back: true)
+      assert text(html, "#work-item-head-move-back") == "Move back…"
+      assert attr(html, "#work-item-head-move-back", "phx-click") == ["ask_move_back"]
+      assert attr(html, "#work-item-head-move-back", "phx-value-number") == ["88"]
+      assert count(html, "li:has(#work-item-head-move-back) + li:has(#work-item-head-close)") == 1
     end
 
     test "another's work item: whose it is; no Close without the right to" do

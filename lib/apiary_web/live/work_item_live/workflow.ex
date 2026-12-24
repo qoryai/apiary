@@ -1630,6 +1630,13 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   def earlier?(_page, _id), do: false
 
   @doc false
+  # gate_move?/1 is whether the page offers Move back… in the header's More: at a gate,
+  # where the process has an earlier stage, for a reader who may decide there.
+  @spec gate_move?(map | nil) :: boolean
+  def gate_move?(%{state: :at_gate, ended: false, can_decide: true, earlier: [_ | _]}), do: true
+  def gate_move?(_page), do: false
+
+  @doc false
   # back?/2 is whether an escalation's Move back may go to `id`: a stage of the card's list
   # (`back_options/1`), an earlier stage or the escalated stage.
   @spec back?(map, String.t()) :: boolean
