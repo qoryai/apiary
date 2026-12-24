@@ -2497,8 +2497,10 @@ defmodule ApiaryWeb.WorkItemComponents do
       confirmed it and when (`:confirmed_by`, `:confirmed_at`). Below 1007 px the
       review comments are at the top of its text (`review_comments/1`); from 1007 px the
       rail has them;
+    * one frame for each other output of the stage that has a version (`outputs`), as on a
+      stage's tab;
     * the run's decisions (`decision?/1`), where the take in has no open question: a
-      frame between the proposal and the gate, each decision folded to one line; at the
+      frame between the outputs and the gate, each decision folded to one line; at the
       gate, a reader who may change them (`can_change`, `work_item.answer`) picks
       another option, or writes one, in its fold. A change is a draft of the page until
       Ask for a new proposal sends it;
@@ -2666,6 +2668,18 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "a member's cancel of the running run (`ApiaryWeb.RunCancelComponents`): `%{can:, workspace_id:, confirm:, write:}`, whether the reader may cancel a run, the reader's workspace, the public id of the run whose confirm is open, and whether that run writes changes its end pushes; nil for none"
 
+  attr :outputs, :list,
+    default: [],
+    doc:
+      "the frames of Explore's outputs but for the proposal, below it, as `stage_tab/1` takes them, with the ids it gives them, which an About line's link to a criterion goes to"
+
+  attr :output_lists, :list,
+    default: [],
+    doc: "the output list of each delivered type among `outputs`, as `stage_tab/1` takes it"
+
+  slot :row, doc: "an output's body, as `stage_tab/1` takes it"
+  slot :bar, doc: "controls in an output frame's header, as `stage_tab/1` takes them"
+
   def explore_tab(assigns) do
     work_item = at_limit(assigns.work_item)
     status = explore_status(work_item.status, work_item[:run])
@@ -2783,6 +2797,17 @@ defmodule ApiaryWeb.WorkItemComponents do
           />
         </:comments>
       </.proposal_frame>
+      <div :if={@outputs != []} class="q-xp-stage grid grid-cols-1 gap-5">
+        <.stage_outputs
+          id="work-item-tab"
+          outputs={@outputs}
+          output_lists={@output_lists}
+          work_item={@work_item}
+          now={@now}
+          row={@row}
+          bar={@bar}
+        />
+      </div>
       <.decisions_frame
         :if={@decisions_frame != []}
         id={"#{@id}-decisions"}
@@ -3068,11 +3093,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         groups: Enum.filter(assigns.runs, &(&1[:answered_by] != nil)),
         # The stage with a proposal output has Confirm: a proposal waits for it.
         confirm: assigns.current and assigns.work_item.status == :confirm and "proposal" in types,
-        pieces: StageComponents.output_versions(%{outputs: assigns.wrote}),
-        # The frames of the types for agents (`StageTab.with_inputs/3`) are in the
-        # folded section Agents' working documents, after the outputs for people.
-        agent_outputs: Enum.filter(assigns.outputs, & &1[:agents]),
-        people_outputs: Enum.reject(assigns.outputs, & &1[:agents])
+        pieces: StageComponents.output_versions(%{outputs: assigns.wrote})
       )
 
     ~H"""
@@ -3131,58 +3152,15 @@ defmodule ApiaryWeb.WorkItemComponents do
         track_line={@track_line}
         gate_passed={@gate_passed}
       />
-      <.tab_outputs
+      <.stage_outputs
         id={@id}
-        outputs={@people_outputs}
+        outputs={@outputs}
         output_lists={@output_lists}
         work_item={@work_item}
         now={@now}
         row={@row}
         bar={@bar}
       />
-      <section
-        :if={@agent_outputs != []}
-        id={"#{@id}-agents"}
-        class="q-xp-frame"
-        aria-labelledby={"#{@id}-agents-h"}
-      >
-        <details
-          id={"#{@id}-agents-fold"}
-          class="q-xp-frame-fold"
-          open={Enum.any?(@agent_outputs, & &1.open)}
-          phx-mounted={JS.ignore_attributes(["open"])}
-        >
-          <summary id={"#{@id}-agents-s"}>
-            <div class="q-xp-frame-h">
-              <.icon name="hero-chevron-right-micro" class="q-xp-chev q-xp-frame-i size-4" />
-              <h2 id={"#{@id}-agents-h"} class="q-xp-frame-t">
-                {gettext("Agents' working documents (%{count})",
-                  count: Format.number(length(@agent_outputs))
-                )}
-              </h2>
-            </div>
-            <p id={"#{@id}-agents-line"} class="q-xp-cap">
-              <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
-              <span>
-                {gettext(
-                  "What the agents wrote for their work. You can read it here; nothing in it needs you."
-                )}
-              </span>
-            </p>
-          </summary>
-          <div class="q-xp-body grid gap-5">
-            <.tab_outputs
-              id={@id}
-              outputs={@agent_outputs}
-              output_lists={@output_lists}
-              work_item={@work_item}
-              now={@now}
-              row={@row}
-              bar={@bar}
-            />
-          </div>
-        </details>
-      </section>
       <.unfixed_frame :if={@findings != []} id={"#{@id}-unfixed"} findings={@findings} />
       <.decisions_frame
         :if={@decisions_frame != []}
@@ -3246,6 +3224,77 @@ defmodule ApiaryWeb.WorkItemComponents do
         now={@now}
       />
     </div>
+    """
+  end
+
+  # The outputs of a stage, on its tab and on Explore's: the frames for people, then those of
+  # the types for agents (`StageTab.with_inputs/3`) in the folded section Agents' working
+  # documents.
+  attr :id, :string, required: true
+  attr :outputs, :list, required: true
+  attr :output_lists, :list, default: []
+  attr :work_item, :map, required: true
+  attr :now, :any, default: nil
+  attr :row, :list, default: []
+  attr :bar, :list, default: []
+
+  defp stage_outputs(assigns) do
+    {agents, people} = Enum.split_with(assigns.outputs, & &1[:agents])
+    assigns = assign(assigns, agent_outputs: agents, people_outputs: people)
+
+    ~H"""
+    <.tab_outputs
+      id={@id}
+      outputs={@people_outputs}
+      output_lists={@output_lists}
+      work_item={@work_item}
+      now={@now}
+      row={@row}
+      bar={@bar}
+    />
+    <section
+      :if={@agent_outputs != []}
+      id={"#{@id}-agents"}
+      class="q-xp-frame"
+      aria-labelledby={"#{@id}-agents-h"}
+    >
+      <details
+        id={"#{@id}-agents-fold"}
+        class="q-xp-frame-fold"
+        open={Enum.any?(@agent_outputs, & &1.open)}
+        phx-mounted={JS.ignore_attributes(["open"])}
+      >
+        <summary id={"#{@id}-agents-s"}>
+          <div class="q-xp-frame-h">
+            <.icon name="hero-chevron-right-micro" class="q-xp-chev q-xp-frame-i size-4" />
+            <h2 id={"#{@id}-agents-h"} class="q-xp-frame-t">
+              {gettext("Agents' working documents (%{count})",
+                count: Format.number(length(@agent_outputs))
+              )}
+            </h2>
+          </div>
+          <p id={"#{@id}-agents-line"} class="q-xp-cap">
+            <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
+            <span>
+              {gettext(
+                "What the agents wrote for their work. You can read it here; nothing in it needs you."
+              )}
+            </span>
+          </p>
+        </summary>
+        <div class="q-xp-body grid gap-5">
+          <.tab_outputs
+            id={@id}
+            outputs={@agent_outputs}
+            output_lists={@output_lists}
+            work_item={@work_item}
+            now={@now}
+            row={@row}
+            bar={@bar}
+          />
+        </div>
+      </details>
+    </section>
     """
   end
 

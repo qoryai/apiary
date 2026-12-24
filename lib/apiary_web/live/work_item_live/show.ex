@@ -517,7 +517,26 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             no_pool={@no_pool}
             track_offer={track_offer(@flow, @track)}
             cancel={@cancel}
+            outputs={@frames}
+            output_lists={@output_lists}
           >
+            <:bar :let={output}>
+              <.output_bar output={output} viewers={@mockup_viewers} />
+            </:bar>
+            <:row :let={output}>
+              <.output_row
+                output={output}
+                view={@view}
+                row={@row}
+                artifacts={@artifacts}
+                questions={@questions}
+                flow={@flow}
+                scope={@current_scope}
+                number={@number}
+                delivered={@delivered_types}
+                viewers={@mockup_viewers}
+              />
+            </:row>
             <:open_questions>
               <.tab_questions
                 id="work-item-explore-questions"
@@ -644,96 +663,20 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               />
             </:artifacts>
             <:bar :let={output}>
-              <ArtifactComponents.mockup_controls
-                :if={@mockup_viewers[output.mockup]}
-                id={"work-item-tab-output-#{StageComponents.frame_key(output)}-mockup"}
-                version_id={output.mockup}
-                areas={@mockup_viewers[output.mockup].areas}
-              />
+              <.output_bar output={output} viewers={@mockup_viewers} />
             </:bar>
             <:row :let={output}>
-              <VerifyTab.criteria_body
-                :if={output.kind == :criteria}
-                id={"work-item-tab-output-#{output.type}-parts"}
-                criteria={elem(output.read, 1)}
-              />
-              <VerifyTab.verification_body
-                :if={output.kind == :verification}
-                id={"work-item-tab-output-#{output.type}-parts"}
-                verification={elem(output.read, 1)}
-                criteria={elem(output.read, 1).criteria}
+              <.output_row
+                output={output}
+                view={@view}
+                row={@row}
+                artifacts={@artifacts}
+                questions={@questions}
+                flow={@flow}
                 scope={@current_scope}
                 number={@number}
-                answers={matrix_answers(@questions, @current_scope, @number, @flow)}
-                accepted={output[:accepted]}
-                anchors={output[:anchors] || %{}}
-              >
-                <ArtifactComponents.list
-                  id={"work-item-tab-output-#{output.type}-row"}
-                  artifacts={row_artifacts(@artifacts, output, @view, @row)}
-                  scope={@current_scope}
-                  number={@number}
-                  label={verify_label(@view.stage)}
-                />
-              </VerifyTab.verification_body>
-              <VerifyTab.scenarios_body
-                :if={output.kind == :scenarios}
-                id="work-item-tab-scenarios"
-                scenarios={elem(output.read, 1)}
-                scope={@current_scope}
-                number={@number}
-              />
-              <ArtifactComponents.view
-                :if={output[:mockup] && @mockup_viewers[output.mockup]}
-                id={"work-item-tab-output-#{StageComponents.frame_key(output)}-mockup"}
-                type={%Apiary.Artifacts.Type{name: "mockup", base_view: :mockup}}
-                version={%Apiary.Artifacts.Version{public_id: output.mockup}}
-                mockup={@mockup_viewers[output.mockup].index}
-                areas={@mockup_viewers[output.mockup].areas}
-                seen={@mockup_viewers[output.mockup].seen}
-                current={@mockup_viewers[output.mockup].current}
-                path={fn _file -> nil end}
-                screen_path={
-                  &ArtifactComponents.mockup_path(
-                    @current_scope,
-                    @number,
-                    output.mockup,
-                    @mockup_viewers[output.mockup].token,
-                    &1
-                  )
-                }
-              />
-              <ul
-                :if={output[:changes]}
-                id={"work-item-tab-output-#{StageComponents.frame_key(output)}-changes"}
-                class="grid gap-2 text-[13px]/5"
-              >
-                <li
-                  :for={change <- output.changes}
-                  id={"work-item-tab-output-#{StageComponents.frame_key(output)}-change-#{change.id}"}
-                >
-                  <StageComponents.change_title
-                    id={"work-item-tab-output-#{StageComponents.frame_key(output)}-title-#{change.id}"}
-                    title={change.title}
-                    url={change.url}
-                    standing={change.standing}
-                  />
-                </li>
-              </ul>
-              <ArtifactComponents.list
-                :if={
-                  output.kind not in [:verification, :scenarios, :criteria] and !output[:changes] and
-                    !(output[:mockup] && @mockup_viewers[output.mockup])
-                }
-                id={"work-item-tab-output-#{StageComponents.frame_key(output)}-row"}
-                artifacts={row_artifacts(@artifacts, output, @view, @row)}
-                scope={@current_scope}
-                number={@number}
-                label={
-                  output_label(verify_label(@view.stage), @delivered_types,
-                    standing: verify_label(@view.stage) != nil
-                  )
-                }
+                delivered={@delivered_types}
+                viewers={@mockup_viewers}
               />
             </:row>
           </.stage_tab>
@@ -864,6 +807,122 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         label={output_label(@label, @delivered)}
       />
     </section>
+    """
+  end
+
+  attr :output, :map, required: true
+  attr :viewers, :map, required: true
+
+  # The controls in the header of an output frame that shows a mockup.
+  defp output_bar(assigns) do
+    ~H"""
+    <ArtifactComponents.mockup_controls
+      :if={@viewers[@output.mockup]}
+      id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-mockup"}
+      version_id={@output.mockup}
+      areas={@viewers[@output.mockup].areas}
+    />
+    """
+  end
+
+  attr :output, :map, required: true
+  attr :view, :map, required: true
+  attr :row, :map, required: true
+  attr :artifacts, :list, required: true
+  attr :questions, :list, required: true
+  attr :flow, :map, required: true
+  attr :scope, :any, required: true
+  attr :number, :integer, required: true
+  attr :delivered, :list, required: true
+  attr :viewers, :map, required: true
+
+  # The body of an output frame with no text, on Explore's tab and on a stage's: the
+  # criteria, the verification, the scenarios, the mockup, the changes or the artifact rows.
+  defp output_row(assigns) do
+    ~H"""
+    <VerifyTab.criteria_body
+      :if={@output.kind == :criteria}
+      id={"work-item-tab-output-#{@output.type}-parts"}
+      criteria={elem(@output.read, 1)}
+    />
+    <VerifyTab.verification_body
+      :if={@output.kind == :verification}
+      id={"work-item-tab-output-#{@output.type}-parts"}
+      verification={elem(@output.read, 1)}
+      criteria={elem(@output.read, 1).criteria}
+      scope={@scope}
+      number={@number}
+      answers={matrix_answers(@questions, @scope, @number, @flow)}
+      accepted={@output[:accepted]}
+      anchors={@output[:anchors] || %{}}
+    >
+      <ArtifactComponents.list
+        id={"work-item-tab-output-#{@output.type}-row"}
+        artifacts={row_artifacts(@artifacts, @output, @view, @row)}
+        scope={@scope}
+        number={@number}
+        label={verify_label(@view.stage)}
+      />
+    </VerifyTab.verification_body>
+    <VerifyTab.scenarios_body
+      :if={@output.kind == :scenarios}
+      id="work-item-tab-scenarios"
+      scenarios={elem(@output.read, 1)}
+      scope={@scope}
+      number={@number}
+    />
+    <ArtifactComponents.view
+      :if={@output[:mockup] && @viewers[@output.mockup]}
+      id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-mockup"}
+      type={%Apiary.Artifacts.Type{name: "mockup", base_view: :mockup}}
+      version={%Apiary.Artifacts.Version{public_id: @output.mockup}}
+      mockup={@viewers[@output.mockup].index}
+      areas={@viewers[@output.mockup].areas}
+      seen={@viewers[@output.mockup].seen}
+      current={@viewers[@output.mockup].current}
+      path={fn _file -> nil end}
+      screen_path={
+        &ArtifactComponents.mockup_path(
+          @scope,
+          @number,
+          @output.mockup,
+          @viewers[@output.mockup].token,
+          &1
+        )
+      }
+    />
+    <ul
+      :if={@output[:changes]}
+      id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-changes"}
+      class="grid gap-2 text-[13px]/5"
+    >
+      <li
+        :for={change <- @output.changes}
+        id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-change-#{change.id}"}
+      >
+        <StageComponents.change_title
+          id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-title-#{change.id}"}
+          title={change.title}
+          url={change.url}
+          standing={change.standing}
+        />
+      </li>
+    </ul>
+    <ArtifactComponents.list
+      :if={
+        @output.kind not in [:verification, :scenarios, :criteria] and !@output[:changes] and
+          !(@output[:mockup] && @viewers[@output.mockup])
+      }
+      id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-row"}
+      artifacts={row_artifacts(@artifacts, @output, @view, @row)}
+      scope={@scope}
+      number={@number}
+      label={
+        output_label(verify_label(@view.stage), @delivered,
+          standing: verify_label(@view.stage) != nil
+        )
+      }
+    />
     """
   end
 
@@ -3643,8 +3702,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp current_tab(socket), do: socket
 
-  # What the page's tab lists (`view`), and the output frames of a stage's tab (`frames`),
-  # with the text of the first and of each that was opened, read once for its version.
+  # What the page's tab lists (`view`), and the output frames of a stage's tab or of
+  # Explore's (`frames`), with the text of the first and of each that was opened, read once
+  # for its version.
   defp viewed(%{assigns: %{tab: :open}} = socket), do: socket
 
   defp viewed(%{assigns: assigns} = socket) do
@@ -3806,19 +3866,26 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp passed_over_by(_socket, skip), do: skip
 
-  defp framed(%{assigns: %{tab: tab, view: %{stage: %{} = stage}} = assigns} = socket)
-       when is_binary(tab) do
+  defp framed(%{assigns: %{view: %{stage: %{} = stage}} = assigns} = socket) do
     outputs = output_frames(assigns, stage)
 
     {_version_id, record} = assigns.harness
-    inputs = StageTab.input_frames(assigns.flow, stage, assigns.artifacts, record)
+
+    # Explore's tab has no input frames, and its first output is the proposal, which has
+    # its approval in the frame that `explore_tab/1` draws.
+    {inputs, index} =
+      if assigns.tab == :explore,
+        do: {[], []},
+        else:
+          {StageTab.input_frames(assigns.flow, stage, assigns.artifacts, record),
+           assigns.flow.index}
 
     # A link to a place in a frame, such as an About line's link to a criterion's row,
     # opens the frame of its type (`?open=<type>`), so the row is read and shown.
     frames =
       outputs
       |> StageTab.with_inputs(inputs, Processes.agent_types(record))
-      |> StageTab.approved(stage, assigns.flow.index)
+      |> StageTab.approved(stage, index)
       |> Enum.map(&approver(socket, &1))
       |> Enum.map(&if(&1.type == assigns.linked_frame, do: %{&1 | open: true}, else: &1))
 
@@ -4018,7 +4085,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # output (`StageTab.verify?/1`), the verification, the Scenarios frame and the row frames
   # of the newest versions the take in's runs wrote (`StageTab.verify_frames/2`); on any
   # other tab, one frame for each version an approval of the stage records
-  # (`StageTab.frames/1`).
+  # (`StageTab.frames/1`), on Explore's without the proposal, which that tab draws
+  # (`StageTab.beside_proposal/2`).
   defp output_frames(assigns, stage) do
     if StageTab.verify?(stage) do
       # `assigns.view.artifacts` has only the versions made at the tab's stage
@@ -4031,7 +4099,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
       StageTab.verify_frames(stage, newest)
     else
-      assigns |> recorded(stage.id) |> StageTab.frames()
+      recorded = recorded(assigns, stage.id)
+
+      if assigns.tab == :explore,
+        do: recorded |> StageTab.beside_proposal(stage) |> StageTab.frames(),
+        else: StageTab.frames(recorded)
     end
   end
 

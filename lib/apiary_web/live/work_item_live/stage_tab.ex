@@ -478,6 +478,17 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     end)
   end
 
+  # beside_proposal/2 is the versions of `recorded` that Explore's tab frames beside its
+  # proposal: those of the output types of `stage`, Explore's stage, but for the proposal
+  # `main`, which the tab draws itself (`ApiaryWeb.WorkItemComponents.explore_tab/1`).
+  @spec beside_proposal([map], map) :: [map]
+  def beside_proposal(recorded, stage) do
+    Enum.filter(
+      recorded,
+      &(&1.type in stage.outputs and {&1.type, &1.name} != {"proposal", "main"})
+    )
+  end
+
   # verify?/1 is whether `stage` has an output of the type `verification`: its tab has the
   # frames of `verify_frames/2`, every other stage's tab those of `frames/1`.
   @spec verify?(map) :: boolean

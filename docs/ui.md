@@ -3619,6 +3619,9 @@ section, and its version is read only when it opens.
   member an act but a move shows "This stage is only in a trial. Ask an owner or an
   admin."
 
+Explore's tab shows Explore's outputs in the same frames, under the proposal, which it
+shows in a frame of another form (`ApiaryWeb.WorkItemComponents.explore_tab/1`).
+
 A mockup of pages in its frame shows as on its version's page: see "A mockup of pages"
 below.
 

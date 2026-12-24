@@ -1028,6 +1028,168 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
+  describe "the outputs on Explore's tab" do
+    # Explore's outputs are `types`, and its gate offers Standard and Fast track.
+    defp explore_outputs!(scope, types) do
+      version =
+        process!(scope, %{}, %{"sequence" => [%{"workflow" => "build-it"}]}, %{}, %{
+          "tracks" => ["standard", "fast-track"]
+        })
+
+      stages =
+        Enum.map(version.document["stages"], fn
+          %{"id" => @explore} = stage ->
+            outputs = Enum.map(types, &%{"type" => &1, "required" => &1 == "proposal"})
+            %{stage | "outputs" => outputs}
+
+          %{"id" => @shape} = stage ->
+            Map.put(stage, "unless", %{"track" => "fast-track"})
+
+          stage ->
+            stage
+        end)
+
+      {:ok, _version} =
+        Processes.save(scope, scope.workspace, %{version.document | "stages" => stages})
+    end
+
+    defp criteria!(run, work_item) do
+      {:ok, version} =
+        Stages.Artifacts.push_json(
+          {:run, run},
+          reload(work_item),
+          "acceptance-criteria",
+          criteria_document(),
+          stage_id: run.stage_id
+        )
+
+      version
+    end
+
+    # A work item at Explore's gate, whose run wrote a proposal and what `write` writes.
+    defp explored!(scope, write) do
+      work_item = taken_in_fixture(scope)
+
+      work_item
+      |> end_run!(fn run, registered ->
+        write.(run, work_item)
+        push_result!(run, registered, understood_result())
+      end)
+      |> reload()
+    end
+
+    @criteria "#work-item-tab-output-acceptance-criteria"
+
+    test "at the gate: the criteria under the proposal, open, and the proposal once", %{
+      conn: conn,
+      scope: scope
+    } do
+      explore_outputs!(scope, ~w(proposal acceptance-criteria))
+      work_item = explored!(scope, &criteria!/2)
+      assert %WorkItem{stage_id: @explore, stage_state: :at_gate} = work_item
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(view, "#work-item-explore-proposal + div #{@criteria}-fold[open]")
+      assert has_element?(view, "#{@criteria}-h", "Acceptance criteria")
+      assert has_element?(view, "#{@criteria}-parts-ac-3", "AC-3")
+      assert has_element?(view, "#{@criteria}-s", "Version 1")
+      refute has_element?(view, "#work-item-tab-output-proposal")
+      assert has_element?(view, "#work-item-step-go")
+    end
+
+    test "after the approval: the approved criteria, not a later version", %{
+      conn: conn,
+      scope: scope
+    } do
+      explore_outputs!(scope, ~w(proposal acceptance-criteria))
+      work_item = explored!(scope, &criteria!/2)
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+
+      work_item = reload(work_item)
+      assert %WorkItem{stage_id: @build} = work_item
+      assert %{number: 2} = criteria!(newest_run(work_item), work_item)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(view, "#work-item-explore-proposal + div #{@criteria}-fold[open]")
+      assert has_element?(view, "#{@criteria}-s", "Version 1")
+      refute has_element?(view, "#work-item-tab-output-proposal")
+    end
+
+    test "an output with no version shows nothing", %{conn: conn, scope: scope} do
+      explore_outputs!(scope, ~w(proposal acceptance-criteria))
+      work_item = explored!(scope, fn _run, _work_item -> :ok end)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(view, "#work-item-explore-proposal")
+      refute has_element?(view, "[id^=work-item-tab-output]")
+      refute has_element?(view, "#work-item-explore .q-xp-stage")
+    end
+
+    test "an output of any type the stage declares, and none that it does not", %{
+      conn: conn,
+      scope: scope
+    } do
+      explore_outputs!(scope, ~w(proposal test-features))
+
+      work_item =
+        explored!(scope, fn run, work_item ->
+          push!(run, work_item, "test-features", "## The features text")
+          push!(run, work_item, "spec", "## The spec text")
+        end)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(view, "#work-item-tab-output-test-features-fold[open]")
+      assert has_element?(view, "#work-item-tab-output-test-features", "The features text")
+      refute has_element?(view, "#work-item-tab-output-spec")
+    end
+
+    test "a new version shows on the open page while the next round runs", %{
+      conn: conn,
+      scope: scope
+    } do
+      explore_outputs!(scope, ~w(proposal acceptance-criteria))
+      work_item = explored!(scope, &criteria!/2)
+
+      {:ok, _round} =
+        WorkItems.another_round(scope, work_item, 1, %{comment: "Cover the refund too."})
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+      assert has_element?(view, "#{@criteria}-s", "Version 1")
+
+      assert %{number: 2} = criteria!(newest_run(work_item), work_item)
+
+      assert has_element?(view, "#{@criteria}-s", "Version 2")
+      assert has_element?(view, "#{@criteria}-parts-ac-3", "AC-3")
+    end
+
+    test "an About line's link to a criterion goes to its row", %{conn: conn, scope: scope} do
+      explore_outputs!(scope, ~w(proposal acceptance-criteria))
+      about = %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-3"}
+      question = %{"question" => "Which basket?", "options" => [], "about" => about}
+      work_item = taken_in_fixture(scope)
+
+      end_run!(work_item, fn run, registered ->
+        criteria!(run, work_item)
+        push_result!(run, registered, questions_result([question]))
+      end)
+
+      {:ok, view, _html} = live(conn, questions(scope, work_item.number))
+
+      path =
+        stage(scope, work_item.number, @explore) <>
+          "?open=acceptance-criteria#{@criteria}-parts-ac-3"
+
+      assert has_element?(view, ~s|#work-item-questions-question-1-about a[href="#{path}"]|)
+
+      {:ok, view, _html} = live(conn, path |> String.split("#") |> hd())
+      assert has_element?(view, "#{@criteria}-parts-ac-3", "AC-3")
+    end
+  end
+
   describe "the approval of a gate none" do
     setup %{scope: scope} do
       process!(scope, %{"gate" => %{"kind" => "none"}})
