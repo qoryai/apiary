@@ -2831,10 +2831,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   below it, and none where there is none, in place of ending.
 <!-- /feature -->
 <!-- feature: workflow_model -->
-- The tab of a stage with a `verification` output shows the verification without the model
-  families, a film without its file name, and every output without the file count and the
-  run. The list under the tab's attempts links the newest version of each artifact and its
-  run.
+- On every stage's tab, Explore's included, a frame that shows an output or an input as a
+  link, such as a picture on Build's tab, has no file count, run or round under the link. The
+  work item's Artifacts list has the file count and the run. A version that does not count
+  keeps its mark in the frame, such as "cancelled, not counted". The tab of a stage with a
+  `verification` output also shows the verification without the model families, and a film
+  without its file name.
 - "Your decision on <stage>" shows the reason, the note and the button, and no longer the
   outputs of the stage, which are on the stage's tab. An open finding shows without its id,
   such as "f3".

@@ -155,6 +155,25 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     version
   end
 
+  # The frame of the `type` artifact shows its link alone, whose words are `words`: no file
+  # count, run or round. The Artifacts list of the page at `list_path` has the link too, with
+  # the file count and the run.
+  defp assert_link_alone(conn, scope, work_item, view, type, words, list_path) do
+    %{versions: [version | _older]} =
+      artifact = Enum.find(Artifacts.list(reload(work_item)), &(&1.type == type))
+
+    path = ArtifactComponents.version_path(scope, work_item.number, version.public_id)
+    link = ~s(a[href="#{path}"])
+    row = "#work-item-tab-output-#{type}-row li"
+    assert has_element?(view, "#{row} #{link}", words)
+    assert has_element?(view, row, ~r/^\s*#{words}\s*$/)
+
+    {:ok, page, _html} = live(conn, list_path)
+    row = "#work-item-record #work-item-artifact-list-#{artifact.public_id}"
+    assert has_element?(page, "#{row} #{link}")
+    assert has_element?(page, row, ~r/1 file · Run #{version.run.run.number}\b/)
+  end
+
   # A mockup of pages of two screens, home and cart, that `run` pushes.
   defp mockup!(run, work_item) do
     page = fn title, body ->
@@ -993,7 +1012,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert ids -- Enum.uniq(ids) == []
     end
 
-    test "a version with no Markdown has its artifact row", %{conn: conn, scope: scope} do
+    test "a version with no Markdown has its link alone", %{conn: conn, scope: scope} do
       work_item = at_shape!(scope)
 
       work_item =
@@ -1021,10 +1040,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         end)
         |> reload()
 
-      # The mockup comes first and open: a mockup of pictures shows its row.
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      # The mockup comes first and open: a mockup of pictures shows its link.
+      path = stage(scope, work_item.number)
+      {:ok, view, _html} = live(conn, path)
       assert has_element?(view, "#work-item-tab-output-mockup-fold[open]")
-      assert has_element?(view, "#work-item-tab-output-mockup-row")
+      assert_link_alone(conn, scope, work_item, view, "mockup", "mockup v1", path)
     end
   end
 
@@ -1145,6 +1165,15 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-tab-output-test-features-fold[open]")
       assert has_element?(view, "#work-item-tab-output-test-features", "The features text")
       refute has_element?(view, "#work-item-tab-output-spec")
+    end
+
+    test "an output with no text has its link alone", %{conn: conn, scope: scope} do
+      explore_outputs!(scope, ~w(proposal demo-video))
+      work_item = explored!(scope, &media!(&1, &2, "demo-video", "main"))
+
+      path = page(scope, work_item.number, "/explore")
+      {:ok, view, _html} = live(conn, path)
+      assert_link_alone(conn, scope, work_item, view, "demo-video", "demo-video v1", path)
     end
 
     test "a new version shows on the open page while the next round runs", %{
@@ -2071,7 +2100,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert made_by(view, work_item, "test-features", "main") == "Run #{n} · round 1"
     end
 
-    test "the row of an output that has no Markdown has the round of its session", %{
+    test "an output that has no Markdown has the round of its session, and its frame none", %{
       conn: conn,
       scope: scope
     } do
@@ -2091,11 +2120,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
-      assert has_element?(
-               view,
-               "#work-item-tab-output-demo-video--second---row",
+      assert made_by(view, work_item, "demo-video", "second") ==
                "Run #{registered.number} · round 2"
-             )
+
+      row = "#work-item-tab-output-demo-video--second---row li"
+      assert has_element?(view, row, ~r/^\s*demo-video second v1\s*$/)
     end
 
     test "a version of a shared run with no loop is round 1; one of another run keeps its round",
@@ -6534,14 +6563,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
              )
     end
 
-    test "Verify's gate with no Verify run shows Build's film and pictures as two inputs", %{
-      conn: conn,
-      scope: scope
-    } do
+    # Build writes a film and pictures; Verify verifies them and reads them as inputs.
+    defp media_inputs!(scope) do
       media = ~w(demo-video screenshot)
       screens!(scope)
 
-      # Build writes a film and pictures; Verify verifies them and reads them as inputs.
       document = Processes.current(scope.workspace).document
 
       stages =
@@ -6561,6 +6587,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         end)
 
       {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
+      :ok
+    end
+
+    test "Verify's gate with no Verify run shows Build's film and pictures as two inputs", %{
+      conn: conn,
+      scope: scope
+    } do
+      :ok = media_inputs!(scope)
 
       work_item = scope |> taken_in_fixture() |> end_run!(proposing("fast-track"))
       {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
@@ -6581,6 +6615,62 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute has_element?(view, "#work-item-tab-scenarios")
       assert has_element?(view, "#work-item-tab-output-demo-video")
       assert has_element?(view, "#work-item-tab-output-screenshot")
+    end
+
+    # `work_item` in Build's next run, after a member cancelled the run that did `push`.
+    defp cancelled_build!(scope, work_item, push) do
+      work_item =
+        work_item
+        |> reload()
+        |> end_run!(fn run, registered ->
+          push.(run)
+
+          registered
+          |> Ecto.Changeset.change(
+            cancel_requested_at: DateTime.utc_now(),
+            cancel_requested_by_id: scope.user.id
+          )
+          |> Repo.update!()
+        end)
+        |> reload()
+
+      {:ok, _again} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @build)
+
+      reload(work_item)
+    end
+
+    test "an input frame marks the film of a cancelled run, and shows a counted one's link alone",
+         %{conn: conn, scope: scope} do
+      :ok = media_inputs!(scope)
+      work_item = scope |> taken_in_fixture() |> end_run!(proposing("fast-track"))
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+
+      work_item =
+        scope
+        |> cancelled_build!(
+          work_item,
+          &pushed_media!(&1, work_item, "demo-video", "scenario-9", "scenario-9.mp4")
+        )
+        |> end_run!(fn run, _registered ->
+          pushed_media!(run, work_item, "demo-video", "scenario-1", "scenario-1.mp4")
+          passed!(run)
+        end)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+      row = fn name ->
+        artifact = Enum.find(Artifacts.list(reload(work_item)), &(&1.name == name))
+        "#work-item-tab-output-demo-video-row-#{artifact.public_id}"
+      end
+
+      assert has_element?(view, row.("scenario-1"), ~r/^\s*demo video scenario-1 v1\s*$/)
+
+      assert has_element?(
+               view,
+               row.("scenario-9"),
+               ~r/^\s*demo video scenario-9 v1\s+cancelled, not counted\s*$/
+             )
     end
 
     # Build writes the pull request, which the harness record delivers, so its name is that
@@ -6680,13 +6770,23 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute has_element?(view, "#work-item-stage-gate-no-run")
       assert has_element?(view, "#{frame}-source", ~r/^Version 1 · from Build, attempt 2$/)
       refute has_element?(view, "#{frame}-row-empty")
-      assert has_element?(view, "#{frame}-row li", "pull request v1")
 
-      refute has_element?(
-               view,
-               "#{frame}-row",
-               Apiary.Artifacts.Delivery.name("example/storefront")
-             )
+      # Build wrote it: the Artifacts list on Build's tab has its run, and so has the list at
+      # the foot of the Ticket tab.
+      for path <- [
+            stage(scope, work_item.number, @build),
+            page(scope, work_item.number, "/ticket")
+          ],
+          do:
+            assert_link_alone(
+              conn,
+              scope,
+              work_item,
+              view,
+              "pull-request",
+              "pull request v1",
+              path
+            )
     end
 
     # A pull request of the harness's schema, with a title and a description, for
@@ -6839,6 +6939,57 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
              )
 
       refute has_element?(view, "#{frame}-change-#{site} a")
+    end
+
+    test "Verify's input frame marks the title of a cancelled run's pull request, and no other",
+         %{conn: conn, scope: scope} do
+      :ok = pull_request_process!(scope, Apiary.QoryHarnessFixture.pull_request_schema())
+      work_item = scope |> taken_in_fixture() |> end_run!(proposing("fast-track"))
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+
+      push = fn run, collection ->
+        {:ok, version} =
+          Artifacts.push(
+            {:run, run},
+            reload(work_item),
+            "pull-request",
+            [
+              %{
+                filename: "pull-request.json",
+                content_type: "application/json",
+                binary: titled_pull_request()
+              }
+            ],
+            name: Apiary.Artifacts.Delivery.name(collection),
+            stage_id: run.stage_id
+          )
+
+        version
+      end
+
+      work_item =
+        cancelled_build!(scope, work_item, &push.(&1, "example-org/example-app"))
+        |> end_run!(fn run, _registered ->
+          push.(run, "example-org/example-site")
+          passed!(run)
+        end)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+      change = fn collection ->
+        name = Apiary.Artifacts.Delivery.name(collection)
+        artifact = Enum.find(Artifacts.list(reload(work_item)), &(&1.name == name))
+        "#work-item-tab-output-pull-request-change-#{artifact.public_id}"
+      end
+
+      title = "Show math in the note · not delivered yet"
+      assert has_element?(view, change.("example-org/example-site"), ~r/^\s*#{title}\s*$/)
+
+      assert has_element?(
+               view,
+               change.("example-org/example-app"),
+               ~r/^\s*#{title}\s+cancelled, not counted\s*$/
+             )
     end
 
     test "Verify's input frame keeps the row of a pull request that failed as invalid", %{

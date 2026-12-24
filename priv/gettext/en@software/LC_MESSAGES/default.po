@@ -4237,16 +4237,6 @@ msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{writer} · cancelled, not counted"
-msgstr ""
-
-#: lib/apiary_web/components/artifact_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{writer} · not pushed, not counted"
-msgstr ""
-
-#: lib/apiary_web/components/artifact_components.ex
-#, elixir-autogen, elixir-format
 msgid "(empty)"
 msgstr ""
 
@@ -28464,6 +28454,11 @@ msgstr ""
 msgid "cancelled %{when}"
 msgstr ""
 
+#: lib/apiary_web/components/artifact_components.ex
+#, elixir-autogen, elixir-format
+msgid "cancelled, not counted"
+msgstr ""
+
 #: lib/apiary_web/components/source_components.ex
 #, elixir-autogen, elixir-format
 msgctxt "change request, when its integration names none"
@@ -29345,6 +29340,11 @@ msgstr ""
 #: lib/apiary_web/controllers/step_output_controller.ex
 #, elixir-autogen, elixir-format
 msgid "not found"
+msgstr ""
+
+#: lib/apiary_web/components/artifact_components.ex
+#, elixir-autogen, elixir-format
+msgid "not pushed, not counted"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex

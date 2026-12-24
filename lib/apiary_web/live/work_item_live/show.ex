@@ -895,6 +895,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           url={change.url}
           standing={change.standing}
         />
+        <span :if={change.mark} class="mt-0.5 block text-[12.5px]/5 text-muted">
+          {change.mark}
+        </span>
       </li>
     </ul>
     <ArtifactComponents.list
@@ -911,7 +914,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           standing: verify_label(@view.stage) != nil
         )
       }
-      source={@output.kind != :row}
+      source={false}
     />
     """
   end
@@ -4106,8 +4109,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # An input frame of a delivered type on Verify's tab (`StageTab.verify?/1`), with
   # `changes`: for each artifact the frame lists (`row_artifacts/4`), one for each target,
-  # the change its newest version makes, `%{id:, title:, url:}` (`OutputVersions.gate_line/3`),
-  # which the frame shows in place of its rows. With no `changes` where a version has no
+  # the change its newest version makes, `%{id:, title:, url:, standing:, mark:}`
+  # (`OutputVersions.gate_line/3`, `ArtifactComponents.uncounted_mark/1`), which the frame
+  # shows in place of its rows. With no `changes` where a version has no
   # title or failed as `invalid` (`StageComponents.titled?/1`), as its gate line does, so
   # the frame keeps its rows. Each JSON document is read once (`VerifyTab.stored_json/3`).
   defp with_changes(%{input: true, type: type} = frame, assigns, reads) do
@@ -4143,7 +4147,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               id: artifact.public_id,
               title: line.title,
               url: line.url,
-              standing: line.standing
+              standing: line.standing,
+              mark: ArtifactComponents.uncounted_mark(version)
             }
 
         {change, reads}

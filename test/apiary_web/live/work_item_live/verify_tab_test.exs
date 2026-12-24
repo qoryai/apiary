@@ -1938,6 +1938,44 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute has_element?(view, "#work-item-tab-output-walkthrough-row", "walkthrough v2")
     end
 
+    test "a frame marks a name with no version that counts, and no other name",
+         %{conn: conn, scope: scope} do
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          verification!(run, work_item)
+          scenario!(run, work_item, 1, :film)
+        end)
+
+      run = verify_run!(work_item, work_item.take_in)
+      scenario!(run, work_item, 2, :film)
+      cancelled = cancel!(scope, run)
+
+      row = "#work-item-tab-output-demo-evidence-row li"
+
+      assert conn |> tab(scope, work_item) |> texts(row) == [
+               "demo evidence scenario-1 v1",
+               "demo evidence scenario-2 v1 cancelled, not counted"
+             ]
+
+      # The run's push failed, and no member cancelled it.
+      cancelled
+      |> Ecto.Changeset.change(
+        cancel_requested_at: nil,
+        state: "failed",
+        reason: "push_head_changed"
+      )
+      |> Repo.update!()
+
+      assert conn |> tab(scope, work_item) |> texts(row) == [
+               "demo evidence scenario-1 v1",
+               "demo evidence scenario-2 v1 not pushed, not counted"
+             ]
+
+      # The Scenarios frame leaves the scenario out.
+      assert conn |> tab(scope, work_item) |> texts("#work-item-tab-scenarios h3") ==
+               ["Scenario 1: Title of scenario-1"]
+    end
+
     test "the only version of its type has no frame and no summary piece",
          %{conn: conn, scope: scope} do
       work_item = at_verify_gate!(scope, &verification!/2)
