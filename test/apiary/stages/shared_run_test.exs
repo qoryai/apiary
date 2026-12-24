@@ -2337,7 +2337,7 @@ defmodule Apiary.Stages.SharedRunTest do
                "findings" => [
                  %{
                    "severity" => "blocking",
-                   "text" => "f1: The total is wrong. Subtract the discount first."
+                   "text" => "The total is wrong. Subtract the discount first."
                  }
                ]
              }

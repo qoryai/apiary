@@ -224,7 +224,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
 
     assert line(view, "#work-item-needs-points") ==
              "The agent used 1 of 1 review round, and 1 blocking finding is still open. " <>
-               "Blocking f1: The total is wrong. Subtract the discount first."
+               "Blocking The total is wrong. Subtract the discount first."
   end
 
   test "Explore with an open blocking finding stops and lists it on its tab", ctx do
@@ -241,7 +241,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
 
     assert line(view, "#work-item-needs-points") ==
              "The agent used 1 of 1 review round, and 1 blocking finding is still open. " <>
-               "Blocking f1: The proposal is too wide. Subtract the discount first."
+               "Blocking The proposal is too wide. Subtract the discount first."
   end
 
   describe "findings left unfixed on the gate card" do

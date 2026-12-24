@@ -370,19 +370,18 @@ defmodule Apiary.FindingsTest do
   end
 
   describe "texts/2" do
-    test "each open finding's id and point, and with fixes its fix after the point", ctx do
+    test "each open finding's point, with no id, and with fixes its fix after the point", ctx do
       {:ok, _} = post(ctx, [raise_event(ctx, "r1")])
       open = Findings.open(Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)), @build)
-      id = Finding.id(1)
 
-      assert Findings.texts(open) == ["#{id}: The discount is applied after the tax."]
+      assert Findings.texts(open) == ["The discount is applied after the tax."]
 
       assert Findings.texts(open, true) == [
-               "#{id}: The discount is applied after the tax. Subtract the discount first."
+               "The discount is applied after the tax. Subtract the discount first."
              ]
 
       assert Findings.texts([%{number: 2, point: "No fix.", fix: nil}], true) == [
-               "#{Finding.id(2)}: No fix."
+               "No fix."
              ]
     end
 
@@ -397,8 +396,8 @@ defmodule Apiary.FindingsTest do
       ]
 
       assert Findings.texts(open, true) == [
-               "#{Finding.id(1)}: The total is wrong. Subtract the discount first, then add the tax.",
-               "#{Finding.id(2)}: The name is long."
+               "The total is wrong. Subtract the discount first, then add the tax.",
+               "The name is long."
              ]
     end
   end

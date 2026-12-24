@@ -1368,8 +1368,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   the filled button where the run asks only for another round (`another_round_first?/1`).
   While the stage waits for answers, the answers run the next round, so the block has no
   form. An escalation that a fault in Qory raised (`paused`,
-  `Apiary.Stages.StopCause.paused_stage?/2`) shows one pause line in place of the points
-  and the run's outputs, and only Run <stage> again under it: no note, no criteria.
+  `Apiary.Stages.StopCause.paused_stage?/2`) shows one pause line in place of the points,
+  and only Run <stage> again under it: no note, no criteria. The block shows no output of
+  the stage: the stage's tab does.
 
   A review whose verdict has a kind Qory Apiary does not know reads as escalate, and its
   points read differently (`review?/1`): a line with the count of problems the review
@@ -1390,12 +1391,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :questions_id, :string,
     default: "work-item-questions",
     doc: "the id before `-question-N` of a question on that tab"
-
-  attr :scope, :any,
-    default: nil,
-    doc: "the reader's scope, with `number`, for the outputs of the run on an escalation"
-
-  attr :number, :integer, default: nil, doc: "the work item's number"
 
   attr :note_criteria, :list,
     default: [],
@@ -1448,26 +1443,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         </h2>
       </div>
       <div class="q-xp-body q-xp-needs-body">
-        <%!-- Where a switch is offered, what the stage wrote comes first, then the points,
-        then the note and Run <stage> again. --%>
-        <.live_component
-          :if={
-            (@switch != [] and not @paused and @scope) && @number && @page.escalation &&
-              @page.escalation[:run_id]
-          }
-          module={ApiaryWeb.RunOutputs}
-          id={"#{@id}-outputs"}
-          scope={@scope}
-          number={@number}
-          run_id={@page.escalation.run_id}
-          heading={gettext("What %{stage} wrote", stage: @page.stage.name)}
-          skip={["verdict"]}
-          class="q-xp-needs-outputs"
-        />
         <p :if={@paused} id={"#{@id}-paused"}>
           {gettext("Paused: a problem in Qory, not in this work item.")}
         </p>
-        <p :if={@review} id={"#{@id}-found"} class={["mb-3 text-sm", @switch != [] && "mt-6"]}>
+        <p :if={@review} id={"#{@id}-found"} class="mb-3 text-sm">
           {ngettext(
             "The review of %{stage} found %{number} problem outside the acceptance criteria.",
             "The review of %{stage} found %{number} problems outside the acceptance criteria.",
@@ -1480,7 +1459,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <ol
           :if={@points != [] and not @paused}
           id={"#{@id}-points"}
-          class={["q-xp-needs-points", (@switch != [] and not @review) && "mt-6"]}
+          class="q-xp-needs-points"
         >
           <li :for={{point, i} <- Enum.with_index(@points, 1)} id={"#{@id}-point-#{i}"}>
             <.review_point

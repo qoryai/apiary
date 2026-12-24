@@ -295,9 +295,11 @@ place:
   under the stage's outputs, and its
   **Approve** under a proposal that waits after its work item left Explore, follow the same
   rule, as beside the card's **Approve** at a stage's gate. Where the block is on the page,
-  the card has no "Waits for you" line: the block lists the points. The note under the
-  points has no hint. The card of a stage that waits for a person has two controls: **Go
-  on to** the entry or **Accept as it is**, and **Move back**. Move back opens a menu of the
+  the card has no "Waits for you" line: the block lists the points. The block has the
+  points, the note and the button, and no output of the stage: the stage's tab shows those.
+  An open finding in a point has no finding id. The note under the points has no hint.
+  The card of a stage that waits for a person has two controls: **Go on to** the entry or
+  **Accept as it is**, and **Move back**. Move back opens a menu of the
   earlier stages, nearest first, and last the escalated stage, "Build, from its first
   step", and picking one moves back to it. A first stage whose return names it has one
   option, the stage itself, and the button reads "Restart Explore". A first stage with no
@@ -3667,12 +3669,12 @@ Its header is one line: "Mockup", on a stage's tab with its version beside it, t
 
 Every text an agent wrote has one style wherever it is shown (`.q-written`): a document
 such as a spec, a proposal or a decision record, a proposal's Sources, a question and its
-context, and the quotes of a criterion and of a proposed wording; on a stage's tab, in
-"What the run needs from you", on Explore's tab, the Questions tab, a version's page and
-a run's page. The text is 15px on 1.55 in a column of at most 720px; `#` is a large
-title, the paragraph after it (or the first of several) is the lead at 17.5px, `##` and
-`###` are headings, bold is in the text's colour, and a quote is set apart. A ticket's
-body and a session's transcript keep their own style.
+context, and the quotes of a criterion and of a proposed wording; on a stage's tab, on
+Explore's tab, the Questions tab, a version's page and a run's page. The text is 15px on
+1.55 in a column of at most 720px; `#` is a large title, the paragraph after it (or the
+first of several) is the lead at 17.5px, `##` and `###` are headings, bold is in the
+text's colour, and a quote is set apart. A ticket's body and a session's transcript keep
+their own style.
 
 ## A work item's Executions tab
 

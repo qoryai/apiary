@@ -945,9 +945,6 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       points: points,
       round: get(escalation, :round),
       run: run,
-      # The id of the run in the queue (`Apiary.Dispatches.DispatchRun`) that the versions
-      # it pushed name (`ApiaryWeb.RunOutputs`).
-      run_id: get(get(escalation, :run), :id),
       harness_path: harness_path(scope, get(escalation, :set_up_step)),
       run_paths: run_paths(scope, cause, points),
       return_to: get(escalation, :return_to),

@@ -1070,21 +1070,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   gate does not offer, or the track the work item is on, is refused and nothing is written.
   A work item on the gate's first track, or on none, keeps the card as it was. The
   resolution is `switch`, and the audit entry `escalation_switch` has the track.
-- On an escalation that offers a switch, the block "What Qory needs from you" lists the
-  versions that the escalated run pushed, under "The run's outputs", each as its artifact
-  page shows it: a document as its text and a structured file as its table of values. The
-  versions of the verdict and of other runs are not listed. The block shows those outputs
-  first, then the points, then the note and Run another round. A line under each action
-  says what it does: under **Switch to `<track>`**, the stage it starts and the stages
-  after it that run on the track; under **Run another round**, the entry it runs again;
-  under **Close**, "Ends the work item." A refused switch to a track that the gate does
-  not offer names the gate that recorded the track. One component takes a run and lists
-  its versions, so another page can show them.
+- On an escalation that offers a switch, a line under **Switch to `<track>`** names the
+  stage it starts and the stages after it that run on the track. A refused switch to a
+  track that the gate does not offer names the gate that recorded the track.
 - A `diff` code block in a run's Markdown shows as a diff box with the file and the count of
-  changed lines, on every page that renders a run's Markdown. In the block "What Qory
-  needs from you" and in the text of the frames of a stage's tab, the headings of the
-  run's report show as small bold lines. The tab's question context, review comments and
-  option proposals keep their headings.
+  changed lines, on every page that renders a run's Markdown.
 - After a person moves a work item to an earlier stage, `inputs` in `GET work-item` also
   lists, for each output of the stage the work item left, the newest version made in that
   stage from the time the work item last entered it to the time it left, with
@@ -2844,6 +2834,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   below it, and none where there is none, in place of ending.
 <!-- /feature -->
 <!-- feature: workflow_model -->
+- "Your decision on <stage>" shows the reason, the note and the button, and no longer the
+  outputs of the stage, which are on the stage's tab. An open finding shows without its id,
+  such as "f3".
 - A stage's tab shows a mockup first, open, and the next output open after it.
 - Explore's tab shows Explore's other outputs under the proposal, such as the acceptance
   criteria on Fast track, so you can read all of what you approve at Explore's gate.

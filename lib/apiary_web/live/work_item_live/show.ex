@@ -425,8 +425,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               :if={!@flow.explore and needs?(@flow)}
               page={@flow}
               plain={confirming?(assigns)}
-              scope={@current_scope}
-              number={@number}
               questions={@questions}
               question_path={if @tab != :questions, do: tab_path(@current_scope, @number, :questions)}
               note_criteria={@note_criteria}
@@ -562,8 +560,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               <StageComponents.needs_block
                 page={@flow}
                 plain={confirming?(assigns)}
-                scope={@current_scope}
-                number={@number}
                 questions={@questions}
                 question_path={tab_path(@current_scope, @number, :questions)}
                 note_criteria={@note_criteria}

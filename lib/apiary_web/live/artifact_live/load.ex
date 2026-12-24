@@ -96,9 +96,7 @@ defmodule ApiaryWeb.ArtifactLive.Load do
   # every file as `{:json, value}`, or `:unreadable`. Nothing for other views. The page
   # reads it on its connected mount, and again for each document file the reader opens
   # (`ApiaryWeb.ArtifactLive.Show`): rendering a document costs up to 64 MiB of heap and
-  # seconds, so a page renders one at a time. A page that shows several versions reads
-  # each (`read_files/3`), then renders them all with the targets their texts name, read once
-  # (`texts/1`, `rendered/2`).
+  # seconds, so a page renders one at a time.
   @doc false
   @spec content(Scope.t(), Type.t(), Version.t(), String.t() | nil) :: map
   def content(%Scope{} = scope, type, version, shown \\ nil) do
@@ -107,9 +105,7 @@ defmodule ApiaryWeb.ArtifactLive.Load do
   end
 
   # read_files/3 is `content/4` before its render: a document's file as `{:text, text}`.
-  @doc false
-  @spec read_files(Type.t(), Version.t(), String.t() | nil) :: map
-  def read_files(%Type{base_view: :document} = type, %Version{} = version, shown) do
+  defp read_files(%Type{base_view: :document} = type, %Version{} = version, shown) do
     files = ApiaryWeb.ArtifactComponents.documents(type, version)
 
     case Enum.find(files, &(&1.filename == shown)) || List.first(files) do
@@ -124,7 +120,7 @@ defmodule ApiaryWeb.ArtifactLive.Load do
     end
   end
 
-  def read_files(%Type{base_view: :structured}, %Version{files: files}, _shown) do
+  defp read_files(%Type{base_view: :structured}, %Version{files: files}, _shown) do
     Map.new(files, fn file ->
       with {:ok, bytes} <- read(file, @max_json),
            {:ok, value} <- Jason.decode(bytes) do
@@ -135,19 +131,14 @@ defmodule ApiaryWeb.ArtifactLive.Load do
     end)
   end
 
-  def read_files(_type, _version, _shown), do: %{}
+  defp read_files(_type, _version, _shown), do: %{}
 
-  # texts/1 is the documents' texts of `read_files/3`'s result; none for anything else.
-  @doc false
-  @spec texts(term) :: [String.t()]
-  def texts(%{} = read), do: for({_filename, {:text, text}} <- read, do: text)
-  def texts(_other), do: []
+  # texts/1 is the documents' texts of `read_files/3`'s result.
+  defp texts(read), do: for({_filename, {:text, text}} <- read, do: text)
 
   # rendered/2 is `read_files/3`'s result with each document's text rendered with `targets`
   # (`Markdown.targets/2`), as `content/4` returns it.
-  @doc false
-  @spec rendered(map, map) :: map
-  def rendered(read, targets) do
+  defp rendered(read, targets) do
     Map.new(read, fn
       {filename, {:text, text}} -> {filename, markdown(text, targets)}
       other -> other

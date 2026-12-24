@@ -1245,7 +1245,7 @@ The body, at most 64 KiB:
   its round limit with one point. Its text is
   "The agent used 3 of 3 review rounds, and 2 blocking findings are still open.", and its
   `findings` has the first 20 of those findings, each with `severity` `blocking` and `text`:
-  the id and the `point` of the finding, such as "f3: The total is wrong.", followed by the
+  the `point` of the finding, such as "The total is wrong.", followed by the
   finding's `fix` where it has one, on the same line, each run of white space in it one
   space and a full stop added where it has no sentence end. The point has no `fix`. With no
   open blocking finding, the loop is left as `passed` leaves it, whatever the verdict's
@@ -1259,7 +1259,7 @@ The body, at most 64 KiB:
   first point is the count of returns alone, "Went back 2 times, the limit.", or "Went
   back 3 times." where the count is past the entry's `limit`, and then the verdict's
   points; where the stage owns open blocking findings, a point for each of them, with
-  `severity` `blocking` and the id and the `point` of the finding as its text, in place of
+  `severity` `blocking` and the `point` of the finding as its text, in place of
   the verdict's points.
   The stage runner writes these points, and the limit of one sentence and 500 characters
   below does not apply to them. With `passed`, a verdict has none.
