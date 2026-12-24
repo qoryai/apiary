@@ -208,8 +208,10 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
   # `Apiary.WorkItems.thread/3` (`%{kind: :outside_comment, comment: comment}`): who wrote
   # it on which integration, when, its link out, and its text. Under it, once a member ran
   # another round on it, where the comment went (`Apiary.Facts.Comments.went/2`), for
-  # every reader; before that, for a member who may act (`offer` not nil), Run another
-  # round and what it does (`Apiary.Stages.comment_offer/1`), off with the reason where
+  # every reader; where a run read it with no such act, that run, for every reader; before
+  # that, for a member who may act (`offer` not nil), Run another
+  # round and what reads the comment without it (`reader`), else what the act does
+  # (`Apiary.Stages.comment_offer/1`), off with the reason where
   # the stage waits for answers or a run that reads no note goes on. In any other state of
   # the stage, and on a comment that is no longer open or has no text, nothing shows.
   #
@@ -225,6 +227,10 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
   attr :offer, :any,
     default: nil,
     doc: "`Apiary.Stages.comment_offer/1`'s answer for a member who may act; nil for none"
+
+  attr :reader, :string,
+    default: nil,
+    doc: "the name of what reads an unread comment next (`Apiary.Stages.feedback_reader/1`)"
 
   attr :integration, :string,
     default: nil,
@@ -478,12 +484,31 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
     {went_line(went, who, %{assigns | stage: stage}), nil}
   end
 
-  defp foot(%{open: true, text: text, change: nil}, %{offer: offer} = assigns)
+  defp foot(%{read_in: number}, assigns) when not is_nil(number) do
+    {rich_gettext("Run %{number} read this comment.", number: run(number, assigns.run_path)), nil}
+  end
+
+  defp foot(%{reading: number}, assigns) when not is_nil(number) do
+    {rich_gettext("Run %{number} reads this comment.", number: run(number, assigns.run_path)),
+     nil}
+  end
+
+  defp foot(%{open: true, text: text, change: nil} = comment, %{offer: offer} = assigns)
        when not is_nil(offer) do
-    if String.trim(text || "") == "", do: {nil, nil}, else: offer_foot(offer, assigns)
+    cond do
+      String.trim(text || "") == "" -> {nil, nil}
+      not comment.unread or is_nil(assigns.reader) -> offer_foot(offer, assigns)
+      match?({:ok, _workflow}, offer) -> {next_line(assigns), :on}
+      offer == {:error, :waits_for_person} -> offer_foot(offer, assigns)
+      # A run goes on that does not read the comment.
+      true -> {next_line(assigns), nil}
+    end
   end
 
   defp foot(_comment, _assigns), do: {nil, nil}
+
+  defp next_line(assigns),
+    do: gettext("The next %{stage} run reads this comment.", stage: assigns.reader)
 
   defp offer_foot({:ok, nil}, assigns) do
     {gettext(

@@ -277,10 +277,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A comment from outside on a work item's change request shows in the work item's Thread,
   and counts beside the Thread's tab, with **Open on GitHub**, the integration's name. A
   member who may decide at the stage gets **Run another round** under it, with a line that
-  says which workflow reads the comment, or that the act works like **Request changes**.
-  The button is off while the stage waits for answers, or while a run that reads no note
-  goes on, and the line says when it turns on. Once a member acted, the line says who did
-  and which run reads the comment.
+  says which stage or process reads the comment, or that the act works like **Request
+  changes**. The button is off while the stage waits for answers, or while a run that
+  reads no note goes on, and the line says when it turns on. Once a member acted, the line
+  says who did and which run reads the comment.
+- The next run that reads feedback also reads each open comment on the work item's change
+  requests that no member clicked, once. The comment starts no run by itself. A `comment`
+  note in the run API has `acted_by`, the member who sent it to the run or null, and its
+  `at` is the time Qory Apiary stored the comment.
 - A comment from outside on a change request that no run opened and that is linked to a
   work item shows in the work item's Thread, and counts, with the change request in its
   head. A member who may decide at the stage gets **Start a run on #8** under it, asked in

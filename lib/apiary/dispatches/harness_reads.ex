@@ -25,7 +25,10 @@ defmodule Apiary.Dispatches.HarnessReads do
   # the branch moved (`Apiary.Processes.HarnessUpdate.follow_head/3`), and renews each
   # run it may take that waits on a version that is past (`Apiary.Stages.renew_run/1`).
   # So a run starts under the newest process, and a run of a process that fails its
-  # checks starts at the newest commit under the version that passed.
+  # checks starts at the newest commit under the version that passed. A run that waits
+  # while a comment on its work item's change requests came or changed picks the first
+  # entry of its stage again (`Apiary.Stages.pick_first/1`): where that is another entry,
+  # its harness is walked again, and a later claim takes it.
   #
   # **A failed read.**
   #
@@ -63,10 +66,14 @@ defmodule Apiary.Dispatches.HarnessReads do
 
   import Ecto.Query
 
+  alias Apiary.ChangeRequests.ChangeRequest
   alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Facts.Fact
   alias Apiary.Harnesses.{PublicGit, Qory, RunHarness, Walk, WalkJob}
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Processes.{HarnessUpdate, Version}
+  alias Apiary.Runs.Run
+  alias Apiary.WorkItems.WorkItem
   alias Apiary.{Processes, Repo}
 
   require Logger
@@ -102,6 +109,7 @@ defmodule Apiary.Dispatches.HarnessReads do
   def prefetch(query, max, now) do
     waiting = exclude(exclude(query, :lock), :limit)
     renew_stale(waiting, max)
+    pick_first(waiting, max)
 
     walks =
       Repo.all(
@@ -141,6 +149,40 @@ defmodule Apiary.Dispatches.HarnessReads do
       )
 
     for id <- stale, do: logged("a run was not renewed run=#{id}", &Apiary.Stages.renew_run/1, id)
+  end
+
+  # Each run the claim may take whose work item has a comment from outside that came,
+  # cleared or was read since the run was queued, or that is unread again, as the run that
+  # read it counts no more (`Apiary.Facts.Comments`).
+  defp pick_first(waiting, max) do
+    changed =
+      from f in Fact,
+        as: :fact,
+        join: c in ChangeRequest,
+        on: c.id == f.change_request_id,
+        where: f.kind == "change.review_commented",
+        where:
+          f.updated_at > parent_as(:run).inserted_at or
+            (is_nil(f.acted_at) and
+               exists(Run.not_counted_dispatch_run(:fact, :acted_dispatch_run_id))),
+        where:
+          c.work_item_id == parent_as(:run).work_item_id or
+            c.id == parent_as(:item).source_change_request_id,
+        select: 1
+
+    ids =
+      Repo.all(
+        from [run: r] in waiting,
+          join: w in WorkItem,
+          as: :item,
+          on: w.id == r.work_item_id,
+          where: not is_nil(r.stage_entry) and exists(changed),
+          limit: ^max,
+          select: r.id
+      )
+
+    for id <- ids,
+        do: logged("a run's entry was not picked run=#{id}", &Apiary.Stages.pick_first/1, id)
   end
 
   defp read_all([]), do: %{}

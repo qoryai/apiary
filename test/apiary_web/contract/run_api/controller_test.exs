@@ -5494,7 +5494,16 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
         )
 
       :ok =
-        Apiary.Facts.Comments.mark(fact, nil, ~U[2026-12-01 10:00:00.000000Z], ctx.work_item.id)
+        Apiary.Facts.Comments.mark(
+          fact,
+          ctx.scope.user.id,
+          ~U[2026-12-01 10:00:00.000000Z],
+          ctx.work_item.id
+        )
+
+      name = Apiary.Dispatches.Inputs.person_name(ctx.scope.user.id)
+      # The time Qory Apiary stored the comment, not the member's act.
+      at = fact.inserted_at |> DateTime.truncate(:second) |> DateTime.to_iso8601()
 
       assert [
                %{
@@ -5502,10 +5511,13 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "kind" => "comment",
                  "stage_id" => nil,
                  "by" => %{"name" => "Riley Example"},
+                 "acted_by" => %{"name" => ^name},
                  "note" => "Round the tax too.",
-                 "at" => "2026-12-01T10:00:00Z"
-               }
+                 "at" => ^at
+               } = note
              ] = work_item_answer(ctx)["notes"]
+
+      assert Map.keys(note) |> length() == 8
     end
 
     test "another kind has a note only when a process starts on it", ctx do

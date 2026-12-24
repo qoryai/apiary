@@ -12,6 +12,7 @@ defmodule Apiary.Stages.PerTargetTest do
 
   alias Apiary.{Processes, Repo, Stages, WorkItems}
   alias Apiary.Dispatches.{DispatchRun, RunSettings}
+  alias Apiary.Facts.Comments
   alias Apiary.Nodes.Node
   alias Apiary.Runs.{RunCredential, RunCredentials, Target}
   alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
@@ -331,5 +332,39 @@ defmodule Apiary.Stages.PerTargetTest do
              &(&1.target_id == backend.id)
            ) ==
              2
+  end
+
+  test "a comment on a change request is read by the run of its target alone", ctx do
+    [frontend, backend] = runs(ctx.work_item, @build)
+
+    change_request =
+      Apiary.DeliveryFixtures.change_request_fixture(ctx.work_item,
+        adapter_id: ctx.backend.adapter_id,
+        collection: ctx.backend.collection_external_ref
+      )
+
+    fact =
+      Repo.insert!(%Apiary.Facts.Fact{
+        organisation_id: change_request.organisation_id,
+        workspace_id: change_request.workspace_id,
+        change_request_id: change_request.id,
+        work_item_id: ctx.work_item.id,
+        kind: "change.review_commented",
+        key: "c1",
+        state: :open,
+        summary: "The change has a comment.",
+        reported_at: DateTime.utc_now(),
+        comment_author_name: "Riley Example",
+        comment_text: "Round the tax too.",
+        comment_url: "https://example.com/pull/7#comment-1"
+      })
+
+    work_item = Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+    assert Comments.unread(work_item, frontend) == []
+    assert [%{note: "Round the tax too."}] = Comments.unread(work_item, backend)
+    :ok = Comments.read_by(work_item, frontend, DateTime.utc_now())
+    assert Repo.reload!(fact).handled_at == nil
+    :ok = Comments.read_by(work_item, backend, DateTime.utc_now())
+    assert Repo.reload!(fact).acted_dispatch_run_id == backend.id
   end
 end

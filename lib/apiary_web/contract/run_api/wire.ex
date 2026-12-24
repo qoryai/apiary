@@ -336,14 +336,17 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # an escalation's note (`rc_…`), which a run sends as `decision` in a push; null for the
   # others. A work item taken in from a change request also has what the person who took it
   # in wrote (`take_in`) and the comment it was taken in for (`comment`); a comment from
-  # outside that a member ran another round on is a `comment` too. A `comment`'s `by` is
-  # its author in the other system. A request for changes, a move and an escalation have `criteria`, the ids of
-  # the acceptance criteria the note changes, in the order of the criteria, [] for none
+  # outside on the work item's change requests is a `comment` too. A `comment`'s `by` is
+  # its author in the other system, its `at` when Qory Apiary stored it, and it alone has
+  # `acted_by`, the member who sent it to the run, null for none. A request for changes, a
+  # move and an escalation have `criteria`, the ids of the acceptance criteria the note changes, in the order of the criteria, [] for none
   # and once the ticks are spent (`Apiary.Stages.notes/1`); the other kinds have no
   # `criteria`.
   @spec notes([map]) :: [Jason.OrderedObject.t()]
   def notes(notes) do
-    context = %{names: names(Enum.map(notes, &get(&1, :user_id)))}
+    context = %{
+      names: names(Enum.flat_map(notes, &[get(&1, :user_id), get(&1, :acted_by_id)]))
+    }
 
     for note <- notes do
       object(
@@ -351,14 +354,15 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
           {"id", get(note, :id)},
           {"kind", text(get(note, :kind))},
           {"stage_id", get(note, :stage_id)},
-          {"by", by(note, context)},
-          {"note", get(note, :note)}
+          {"by", by(note, context)}
         ] ++
+          acted_by(note, context) ++
+          [{"note", get(note, :note)}] ++
           resolution(note) ++
           criteria(note) ++
           [
             {"artifact_version_id", get(note, :artifact_version_id)},
-            {"at", time(get(note, :inserted_at))}
+            {"at", time(get(note, :at) || get(note, :inserted_at))}
           ]
       )
     end
@@ -405,6 +409,17 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     if text(get(note, :kind)) in @criteria_kinds,
       do: [{"criteria", get(note, :criteria) || []}],
       else: []
+  end
+
+  # The member of Qory Apiary who sent a comment from outside to the run, as `by/2` names a
+  # person, null for none (`notes/1`); no other note has it.
+  defp acted_by(note, context) do
+    if text(get(note, :kind)) == "comment" do
+      id = get(note, :acted_by_id)
+      [{"acted_by", id && object([{"name", name(context, id)}])}]
+    else
+      []
+    end
   end
 
   # A failed check has no person, and a comment's author is not a person of Qory Apiary.

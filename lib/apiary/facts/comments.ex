@@ -6,6 +6,13 @@ defmodule Apiary.Facts.Comments do
   # which marks the record with the member and the time (`mark/2`), and the run the
   # comment went to (`went_to/2`).
   #
+  # An open comment that no member acted on is unread (`unread/2`): the next run that reads
+  # feedback reads it with its notes, and the record then keeps that run and the time
+  # (`read_by/3`), with no member. No approval closes it. It is read only as long as the
+  # versions of that run count (`Apiary.Runs.Run.versions_not_counted?/1`), the feedback it
+  # sorted among them: once a member cancelled the run or its push failed, the comment is
+  # unread again.
+  #
   # A marked open record is a note of kind `:comment` (`notes/1`): feedback that the next
   # run reads, with the comment's text and its author's name in the other system, read
   # from the record, never copied. A cleared record is no note and keeps its mark; one that
@@ -33,7 +40,7 @@ defmodule Apiary.Facts.Comments do
   alias Apiary.Organisations.Workspace
   alias Apiary.Repo
   alias Apiary.Runs.Run
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
 
   @kind "change.review_commented"
 
@@ -41,8 +48,9 @@ defmodule Apiary.Facts.Comments do
   The open comment `id` of `work_item`, locked `FOR UPDATE` for a member's act; the caller
   holds the work item first, as `Apiary.Facts.report/2` does. Refused: `:not_found` for
   an id that is no open comment of the work item, `:already_acted` for one that a member
-  already acted on from this work item (`marked_here?/2`), and `:blank` for a comment with
-  no text, which a run would read as nothing.
+  already acted on from this work item (`marked_here?/2`) or that a run read
+  (`read_by/3`), and `:blank` for a comment with no text, which a run would read as
+  nothing.
   """
   @spec held(WorkItem.t(), term) ::
           {:ok, Fact.t()} | {:error, :not_found | :already_acted | :blank}
@@ -58,7 +66,7 @@ defmodule Apiary.Facts.Comments do
          %Fact{state: :open} = fact <-
            Repo.one(from f in Fact, where: f.id == ^id, lock: "FOR UPDATE") do
       cond do
-        marked_here?(fact, work_item) -> {:error, :already_acted}
+        marked_here?(fact, work_item) or read?(fact) -> {:error, :already_acted}
         String.trim(fact.comment_text || "") == "" -> {:error, :blank}
         true -> {:ok, fact}
       end
@@ -273,8 +281,10 @@ defmodule Apiary.Facts.Comments do
           stage_id: nil,
           user_id: nil,
           author: f.comment_author_name,
+          acted_by_id: f.acted_by_id,
           note: f.comment_text,
           artifact_version_id: nil,
+          at: f.inserted_at,
           inserted_at:
             type(
               fragment(
@@ -313,8 +323,9 @@ defmodule Apiary.Facts.Comments do
   @doc """
   The comments of `work_item` that a member acted on, from this work item, and that are
   still open, as notes, oldest first: kind `:comment`, `author` the name of the comment's author in the other
-  system, `note` its text, and `inserted_at` when the member acted. They have no `id`, no
-  stage and no person.
+  system, `note` its text, `acted_by_id` the member, `inserted_at` when the member acted,
+  and `at` when Qory Apiary stored the comment, the time a run reads, which a member's act
+  does not change. They have no `id`, no stage and no person.
   """
   @spec notes(WorkItem.t()) :: [map]
   def notes(%WorkItem{} = work_item) do
@@ -331,12 +342,155 @@ defmodule Apiary.Facts.Comments do
           stage_id: nil,
           user_id: nil,
           author: f.comment_author_name,
+          acted_by_id: f.acted_by_id,
           note: f.comment_text,
           artifact_version_id: nil,
+          at: f.inserted_at,
           inserted_at: f.acted_at
         }
     )
   end
+
+  @doc """
+  The unread comments of `work_item`, oldest first: open, with a text, that no member
+  acted on and no run read (`read_by/3`), each a note as `notes/1` has it, with `fact_id`,
+  no `acted_by_id`, and `inserted_at` when Qory Apiary stored it. For a work item with
+  several targets, `run` reads those on the change requests of its target, and those of
+  none of the work item's targets. A run that names a change request linked to the work
+  item reads none (`named_notes/2`).
+  """
+  @spec unread(WorkItem.t(), DispatchRun.t() | nil) :: [map]
+  def unread(%WorkItem{} = work_item, run \\ nil) do
+    rows =
+      Repo.all(
+        from f in Fact,
+          as: :fact,
+          join: c in subquery(Reader.owned(work_item)),
+          on: c.id == f.change_request_id,
+          where: f.kind == @kind and f.state == :open,
+          where: is_nil(f.acted_at),
+          where: is_nil(f.handled_at) or exists(not_counted()),
+          where: not is_nil(f.comment_text),
+          order_by: [asc: f.inserted_at, asc: f.id],
+          select:
+            {c.id,
+             %{
+               fact_id: f.id,
+               id: nil,
+               kind: :comment,
+               stage_id: nil,
+               user_id: nil,
+               author: f.comment_author_name,
+               acted_by_id: nil,
+               note: f.comment_text,
+               artifact_version_id: nil,
+               at: f.inserted_at,
+               inserted_at: f.inserted_at
+             }}
+      )
+
+    rows = Enum.reject(rows, fn {_id, note} -> String.trim(note.note) == "" end)
+    ids = rows |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> read_in(work_item, run)
+    for {id, note} <- rows, id in ids, do: note
+  end
+
+  # Those of the change requests `ids` whose comments `run` reads (`unread/2`).
+  defp read_in([], _work_item, _run), do: []
+
+  defp read_in(_ids, %WorkItem{source_change_request_id: source}, %DispatchRun{
+         named_change_request_id: named
+       })
+       when is_binary(named) and named != source,
+       do: []
+
+  defp read_in(ids, work_item, %DispatchRun{target_id: target_id}) when is_binary(target_id) do
+    case WorkItemTarget.run_targets(work_item) do
+      [_first, _second | _more] = targets ->
+        others = List.delete(targets, target_id)
+        Enum.reject(ids, &(Apiary.Stages.change_request_target(work_item, &1) in others))
+
+      _one ->
+        ids
+    end
+  end
+
+  defp read_in(ids, _work_item, _run), do: ids
+
+  @doc """
+  Keeps `run` on each unread comment of `work_item` that it read (`unread/2`): those stored
+  by `at`, when its session started. No later run reads them.
+  """
+  @spec read_by(WorkItem.t(), DispatchRun.t(), DateTime.t()) :: :ok
+  def read_by(%WorkItem{} = work_item, %DispatchRun{} = run, %DateTime{} = at) do
+    ids =
+      for note <- unread(work_item, run),
+          not DateTime.after?(note.inserted_at, at),
+          do: note.fact_id
+
+    if ids != [] do
+      now = DateTime.utc_now()
+
+      Repo.update_all(from(f in Fact, where: f.id in ^ids),
+        set: [handled_at: now, acted_dispatch_run_id: run.id, updated_at: now]
+      )
+    end
+
+    :ok
+  end
+
+  @doc """
+  The ids of the open comments of `work_item`, acted on or not, that `run` reads where it
+  reads feedback, as `unread/2` tells the targets apart, and that were stored by `at`,
+  when its session started.
+  """
+  @spec stored_by(WorkItem.t(), DispatchRun.t(), DateTime.t()) :: [Ecto.UUID.t()]
+  def stored_by(%WorkItem{} = work_item, %DispatchRun{} = run, %DateTime{} = at) do
+    rows =
+      Repo.all(
+        from f in Fact,
+          join: c in subquery(Reader.owned(work_item)),
+          on: c.id == f.change_request_id,
+          where: f.kind == @kind and f.state == :open and f.inserted_at <= ^at,
+          select: {c.id, f.id}
+      )
+
+    ids = rows |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> read_in(work_item, run)
+    for {id, fact_id} <- rows, id in ids, do: fact_id
+  end
+
+  @doc """
+  When Qory Apiary stored the comment that `work_item` was taken in with, the `at` of
+  `notes/1`, so its note keeps the time once a member acts on it; the time of the comment
+  where its record is gone.
+  """
+  @spec source_stored_at(WorkItem.t()) :: DateTime.t() | nil
+  def source_stored_at(%WorkItem{source_change_request_id: id, source_comment_at: at} = w) do
+    Repo.one(
+      from f in Fact,
+        where: f.change_request_id == ^id and f.kind == @kind,
+        where: f.reported_at == ^at and f.comment_text == ^w.source_comment,
+        limit: 1,
+        select: f.inserted_at
+    ) || at
+  end
+
+  # Whether a run read the comment `fact` with no act of a member (`read_by/3`), and still
+  # counts (`not_counted/0`). The comment that a work item was taken in with has
+  # `handled_at` and no run.
+  defp read?(%Fact{id: id, acted_at: nil, handled_at: %DateTime{}, acted_dispatch_run_id: run_id})
+       when is_binary(run_id),
+       do:
+         Repo.exists?(from f in Fact, as: :fact, where: f.id == ^id and not exists(not_counted()))
+
+  defp read?(%Fact{}), do: false
+
+  # Whether the run that read the comment `fact` with no act of a member counts no more.
+  defp lost?(%Fact{acted_dispatch_run_id: id} = fact), do: is_binary(id) and not read?(fact)
+
+  # The run on the comment `fact` where the versions it wrote count for nothing
+  # (`Apiary.Runs.Run.versions_not_counted?/1`), its sorted feedback among them: a comment
+  # that it read with no act of a member is then unread again.
+  defp not_counted, do: Run.not_counted_dispatch_run(:fact, :acted_dispatch_run_id)
 
   @doc """
   When a member last acted, from `work_item`, on a comment of its change requests: those
@@ -365,7 +519,10 @@ defmodule Apiary.Facts.Comments do
   that sent it, else of its change request's, nil for none; `open`, whether a member may
   still act on it (`held/2`, but for its text); `acted_by_id` and `acted_at`; and `went`,
   where the note of the act went (`went/2`), nil before an act and for an act from another
-  work item, which counts as none here; `change` and `named` nil.
+  work item, which counts as none here; `unread`, whether the next run that reads feedback
+  reads it (`unread/2`); `reading`, the number of the run whose session reads it now with
+  no act (`Apiary.Stages.reading_comments/1`), nil for none; `read_in`, the number of the run that read it with no act
+  (`read_by/3`), nil for none; `change` and `named` nil.
 
   The comments of the change requests linked to it are among them (`linked/1`), each with
   `change`, its change request: `row`, the `ChangeRequest`; `line`, as
@@ -380,6 +537,8 @@ defmodule Apiary.Facts.Comments do
   """
   @spec thread(WorkItem.t()) :: [map]
   def thread(%WorkItem{} = work_item) do
+    reading = Apiary.Stages.reading_comments(work_item)
+
     from([f, c] in of(work_item),
       left_join: n in Node,
       on: n.id == f.adapter_id,
@@ -408,6 +567,9 @@ defmodule Apiary.Facts.Comments do
         acted_at: if(here?, do: fact.acted_at),
         went: if(here?, do: went(work_item, fact)),
         went_stage: if(here?, do: went_stage(work_item, fact)),
+        unread: row.open and is_nil(fact.acted_at) and (is_nil(fact.handled_at) or lost?(fact)),
+        reading: if(row.open, do: reading[fact.id]),
+        read_in: if(read?(fact), do: number(Repo.get!(DispatchRun, fact.acted_dispatch_run_id))),
         change: nil,
         named: nil
       }
@@ -448,6 +610,9 @@ defmodule Apiary.Facts.Comments do
         acted_at: named && fact.acted_at,
         went: nil,
         went_stage: nil,
+        unread: false,
+        reading: nil,
+        read_in: nil,
         here: fact.acted_work_item_id == work_item.id,
         change: %{
           row: row,

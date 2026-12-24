@@ -723,7 +723,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 :if={event.kind == :outside_comment}
                 entry={event}
                 person={&View.person(@people, &1)}
-                offer={@comment_offer}
+                offer={offer_for(@comment_offer, event, @asked_comments)}
+                reader={@comment_reader}
                 named_offers={@named_offers}
                 scope={@current_scope}
                 integration={@source.integration}
@@ -956,6 +957,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            all_comments: false,
            comment_count: 0,
            comment_offer: nil,
+           asked_comments: [],
+           comment_reader: nil,
            named_offers: %{},
            comment_workflows: %{},
            side_starts: [],
@@ -3621,6 +3624,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         people: page.people,
         comment_count: WorkItems.count_comments(scope, row),
         comment_offer: offer,
+        asked_comments: asked_comments(row, offer),
+        comment_reader: comment_reader(row, offer),
         named_offers: named_offers,
         comment_workflows: comment_workflows(scope, offer, thread),
         side_starts: side_starts(row, flow),
@@ -4737,12 +4742,42 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp comment_offer(row, %{can_decide: true}, thread) do
     if Enum.any?(
          thread,
-         &match?(%{kind: :outside_comment, comment: %{open: true, went: nil, change: nil}}, &1)
+         &match?(
+           %{
+             kind: :outside_comment,
+             comment: %{open: true, went: nil, reading: nil, read_in: nil, change: nil}
+           },
+           &1
+         )
        ),
        do: Apiary.Stages.comment_offer(row)
   end
 
   defp comment_offer(_row, _flow, _thread), do: nil
+
+  # The comments that a run read whose question waits for an answer
+  # (`Apiary.Stages.asked_comments/1`): on them the act waits for the answer
+  # (`offer_for/3`). Read only where the page offers the act.
+  defp asked_comments(row, {:ok, _workflow}), do: Apiary.Stages.asked_comments(row)
+  defp asked_comments(_row, _offer), do: []
+
+  defp offer_for({:ok, _workflow} = offer, %{comment: %{id: id}}, asked),
+    do: if(id in asked, do: {:error, :waits_for_person}, else: offer)
+
+  defp offer_for(offer, _event, _asked), do: offer
+
+  # The name of the stage or process whose next run reads an unread comment
+  # (`Apiary.Stages.feedback_reader/1`), read only where the page offers its act, or where
+  # the act waits as the stage runs, or as a run goes on beside it that takes no note.
+  defp comment_reader(row, {:ok, _workflow}), do: Apiary.Stages.feedback_reader(row)
+
+  defp comment_reader(%{stage_state: :running} = row, {:error, {:run_active, _number}}),
+    do: Apiary.Stages.feedback_reader(row)
+
+  defp comment_reader(row, {:error, :not_waiting}),
+    do: if(Apiary.Stages.run_goes_on?(row), do: Apiary.Stages.feedback_reader(row))
+
+  defp comment_reader(_row, _offer), do: nil
 
   # What Start a run does now on each comment of a change request linked to the work item
   # that a member may still click, by the comment's id, for a reader who may decide at the

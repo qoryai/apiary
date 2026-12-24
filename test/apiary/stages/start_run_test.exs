@@ -400,6 +400,7 @@ defmodule Apiary.Stages.StartRunTest do
                    "kind" => "comment",
                    "stage_id" => nil,
                    "by" => %{"name" => "Avery Example"},
+                   "acted_by" => nil,
                    "note" => "The basket still shows the old price.",
                    "artifact_version_id" => nil,
                    "at" => "2026-12-01T09:30:00Z"

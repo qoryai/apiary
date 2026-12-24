@@ -4897,6 +4897,445 @@ defmodule Apiary.Stages.SharedRunTest do
       assert report(ctx.run, 1) == :end
     end
 
+    # Build with triage-review on new feedback, then write-acceptance-checks.
+    @sorted [
+      %{"workflow" => "triage-review", "when" => %{"feedback" => "new"}},
+      %{"workflow" => "write-acceptance-checks"}
+    ]
+
+    # The texts of the comments that `run` reads.
+    defp read_in(ctx, run) do
+      for %{kind: :comment} = note <- Stages.run_notes(reload(ctx.work_item), run), do: note.note
+    end
+
+    defp again(scope, ctx),
+      do:
+        Stages.resolve_escalation(scope, reload(ctx.work_item), :another_round, nil,
+          expect_stage: @build
+        )
+
+    test "Run another round with no note starts at the first entry while a comment is unread", %{
+      scope: scope
+    } do
+      ctx = at_build_listing!(scope, [], [], sequence: @sorted)
+      assert %DispatchRun{workflow: "write-acceptance-checks", stage_entry: 1} = ctx.run
+      assert {:session, %{session: 1}} = before_first(ctx.run)
+      assert report(ctx.run, 1, "failed") == :end
+      assert %WorkItem{stage_state: :escalated} = reload(ctx.work_item)
+
+      # Without the comment the round starts where the run stopped.
+      assert {:run, "write-acceptance-checks", "Build"} =
+               Stages.starts_in(ctx.work_item, :another_round)
+
+      comment = comment!(ctx.change_request)
+      comment!(ctx.change_request, " ", "blank")
+      assert {:run, "triage-review", "Build"} = Stages.starts_in(ctx.work_item, :another_round)
+      assert {:ok, _work_item} = again(scope, ctx)
+
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} =
+               run = newest_run(ctx.work_item)
+
+      claim_listing!(scope, run)
+      assert read_in(ctx, run) == ["Round the tax too."]
+
+      # An escalate handles nothing; a member's accept of it does, and no approval did.
+      :ok = verdict!(run, "escalate")
+      assert report(run, 1) == :end
+      refute handled?(comment)
+      refute read_in(ctx, run) == []
+
+      {:ok, _work_item} =
+        Stages.resolve_escalation(scope, reload(ctx.work_item), :accept, nil,
+          expect_stage: @build
+        )
+
+      assert handled?(comment)
+      assert read_in(ctx, run) == []
+
+      assert %DispatchRun{workflow: "write-acceptance-checks", stage_entry: 1} =
+               newest_run(ctx.work_item)
+    end
+
+    test "in a stage without shared_run too, a member's accept handles what the session that escalated read",
+         %{scope: scope} do
+      ctx = at_build_listing!(scope, [], [], sequence: @sorted, shared: false)
+      assert {:session, %{session: 1}} = before_first(ctx.run)
+      assert report(ctx.run, 1, "failed") == :end
+      failed = %{state: "failed", exit_state: "failed", outcome_state: "failed"}
+      exited!(ctx.run, Repo.reload!(ctx.registered), failed)
+      comment = comment!(ctx.change_request)
+      assert {:ok, _work_item} = again(scope, ctx)
+      run = newest_run(ctx.work_item)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = run
+      registered = claim_listing!(scope, run)
+      assert {:session, %{workflow: "triage-review"}} = before_first(run)
+      :ok = verdict!(run, "escalate")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(registered))
+      refute handled?(comment)
+
+      {:ok, _work_item} =
+        Stages.resolve_escalation(scope, reload(ctx.work_item), :accept, nil,
+          expect_stage: @build
+        )
+
+      assert handled?(comment)
+    end
+
+    test "an accept of an escalation that another session raised leaves the comment unread", %{
+      scope: scope
+    } do
+      ctx = at_build_listing!(scope, [], [], sequence: @sorted)
+      assert {:session, %{session: 1}} = before_first(ctx.run)
+      comment = comment!(ctx.change_request)
+      :ok = verdict!(ctx.run, "escalate")
+      assert report(ctx.run, 1) == :end
+
+      {:ok, _work_item} =
+        Stages.resolve_escalation(scope, reload(ctx.work_item), :accept, nil,
+          expect_stage: @build
+        )
+
+      refute handled?(comment)
+    end
+
+    test "a comment that no member acted on starts no run, and a run of the feedback process reads it",
+         %{scope: scope} do
+      ctx = at_gate!(scope, [@triage, @conflicts])
+      unread = comment!(ctx.change_request, "And the discount.", "c5")
+      ctx = round_run!(scope, ctx)
+
+      assert Enum.sort(read_in(ctx, ctx.run)) == ["And the discount.", "Round it first."]
+      assert read_in(ctx, ctx.first_run) == ["Round it first."]
+      assert {:session, %{workflow: "triage-review"}} = before_first(ctx.run)
+      late = comment!(ctx.change_request, "Too late for this run.", "c6")
+      :ok = verdict!(ctx.run, "changes-requested")
+      assert report(ctx.run, 1) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+
+      assert newest_run(ctx.work_item).id == ctx.run.id
+      assert %{acted_at: nil, acted_dispatch_run_id: read_by} = Repo.reload!(unread)
+      assert {handled?(unread), read_by} == {true, ctx.run.id}
+      refute handled?(late)
+      assert round_on(scope, ctx.work_item, unread) == {:error, :already_acted}
+
+      thread = Map.new(Apiary.Facts.Comments.thread(reload(ctx.work_item)), &{&1.id, &1})
+      assert %{unread: false, went: nil, read_in: read_in} = thread[unread.id]
+      assert read_in == number(ctx.run)
+      assert %{unread: true, read_in: nil} = thread[late.id]
+    end
+
+    test "a run that waits with a comment picks its entry again once the change request closed",
+         %{
+           scope: scope
+         } do
+      ctx = at_gate!(scope, [], sequence: @sorted)
+      comment!(ctx.change_request)
+      work_item = reload(ctx.work_item)
+      {:ok, _work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @build)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = run = newest_run(work_item)
+      :ok = Stages.pick_first(run.id)
+      assert %DispatchRun{workflow: "triage-review"} = newest_run(work_item)
+
+      close!(ctx.change_request)
+      :ok = Stages.pick_first(run.id)
+
+      assert %DispatchRun{workflow: "write-acceptance-checks", stage_entry: 1, id: id} =
+               newest_run(work_item)
+
+      assert id == run.id
+
+      # The entry it passes over is on record before the run, as at the queue.
+      assert [%{reason: "feedback", stage_entry: 0}] =
+               Repo.all(
+                 from s in Stages.Skip,
+                   where: s.work_item_id == ^work_item.id,
+                   where: s.after_attempt == ^(run.attempt - 1)
+               )
+
+      # A run that a machine took keeps its entry.
+      held!(run)
+      Repo.update_all(Apiary.ChangeRequests.ChangeRequest, set: [state: :open, ended_at: nil])
+      :ok = Stages.pick_first(run.id)
+      assert %DispatchRun{stage_entry: 1} = newest_run(work_item)
+    end
+
+    test "a comment the feedback process handled is not sorted again by the stage's entry", %{
+      scope: scope
+    } do
+      ctx =
+        scope
+        |> at_gate!([@triage, @conflicts], sequence: @sorted)
+        |> then(&round_run!(scope, &1))
+
+      to_build = fn -> Stages.starts_in(ctx.work_item, {:move, @build}) end
+      assert to_build.() == {:run, "triage-review", "Build"}
+      assert {:session, %{workflow: "triage-review"}} = before_first(ctx.run)
+      :ok = verdict!(ctx.run, "passed")
+      assert report(ctx.run, 1) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+      assert to_build.() == {:run, "write-acceptance-checks", "Build"}
+    end
+
+    test "a comment the stage's entry handled is not sorted again by the feedback process", %{
+      scope: scope
+    } do
+      ctx = at_gate!(scope, [@triage, @conflicts], sequence: @sorted)
+      comment = comment!(ctx.change_request)
+
+      :ok =
+        Apiary.Facts.Comments.mark(comment, scope.user.id, DateTime.utc_now(), ctx.work_item.id)
+
+      work_item = reload(ctx.work_item)
+      {:ok, _work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @build)
+      run = newest_run(ctx.work_item)
+      registered = claim_listing!(scope, run)
+      assert {:session, %{workflow: "triage-review"}} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+      :ok = verdict!(run, "passed")
+      assert report(run, 2) == :end
+      exited!(run, Repo.reload!(registered))
+      assert newest_run(ctx.work_item).id == run.id
+    end
+
+    test "while a run's session reads a comment, its line names the run, and the act is refused",
+         %{scope: scope} do
+      ctx = at_gate!(scope, [], sequence: @sorted)
+      comment = comment!(ctx.change_request)
+      work_item = reload(ctx.work_item)
+      foot = foot!(scope, work_item)
+      assert foot.(comment) == {"The next Build run reads this comment.", true}
+
+      {:ok, _work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @build)
+      run = newest_run(work_item)
+      registered = claim_listing!(scope, run)
+      assert {:session, %{workflow: "triage-review"}} = before_first(run)
+      late = comment!(ctx.change_request, "And the discount.", "c2")
+
+      # The open page follows the run.
+      assert foot.(comment) == {"Run #{number(run)} reads this comment.", false}
+      assert foot.(late) == {"The next Build run reads this comment.", false}
+      assert round_on(scope, work_item, comment) == {:error, {:run_active, number(run)}}
+      assert Repo.reload!(comment).acted_at == nil
+      assert Map.keys(Stages.reading_comments(reload(work_item))) == [comment.id]
+
+      # The run ends and handled neither: both wait for the next run again.
+      exited!(run, Repo.reload!(registered), %{
+        state: "failed",
+        exit_state: "failed",
+        outcome_state: "failed"
+      })
+
+      foot = foot!(scope, work_item)
+
+      for fact <- [comment, late],
+          do: assert(foot.(fact) == {"The next Build run reads this comment.", true})
+    end
+
+    test "a comment that a cancelled run was reading waits for the next run again", %{
+      scope: scope
+    } do
+      ctx = at_gate!(scope, [], sequence: @sorted)
+      comment = comment!(ctx.change_request)
+      work_item = reload(ctx.work_item)
+      {:ok, _work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @build)
+      run = newest_run(work_item)
+      registered = claim_listing!(scope, run)
+      assert {:session, %{workflow: "triage-review"}} = before_first(run)
+      end_as!(run, registered, "cancelled")
+      assert foot!(scope, work_item).(comment) == {"The next Build run reads this comment.", true}
+    end
+
+    # What the Thread shows under a comment: its line, and whether its button is on.
+    defp foot!(scope, work_item) do
+      conn = Phoenix.ConnTest.build_conn() |> ApiaryWeb.ConnCase.log_in_user(scope.user)
+
+      path =
+        "/#{Phoenix.Param.to_param(scope.organisation)}/" <>
+          "#{Phoenix.Param.to_param(scope.workspace)}/work/#{work_item.number}/thread"
+
+      {:ok, view, _html} = Phoenix.LiveViewTest.live(conn, path)
+
+      fn fact ->
+        box = "#work-item-thread-oc-#{fact.id}"
+
+        line =
+          view
+          |> Phoenix.LiveViewTest.render()
+          |> LazyHTML.from_document()
+          |> LazyHTML.query(box <> "-line")
+          |> LazyHTML.text()
+          |> String.split()
+          |> Enum.join(" ")
+
+        {line, Phoenix.LiveViewTest.has_element?(view, box <> "-round:not([disabled])")}
+      end
+    end
+
+    test "an accept of a run whose feedback session failed leaves the comment unread", %{
+      scope: scope
+    } do
+      ctx = at_gate!(scope, [], sequence: @sorted)
+      comment = comment!(ctx.change_request)
+      work_item = reload(ctx.work_item)
+      {:ok, _work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @build)
+      run = newest_run(work_item)
+      claim_listing!(scope, run)
+      assert {:session, %{workflow: "triage-review"}} = before_first(run)
+      assert report(run, 1, "failed") == :end
+      assert %WorkItem{stage_state: :escalated} = reload(work_item)
+
+      {:ok, _work_item} =
+        Stages.resolve_escalation(scope, reload(work_item), :accept, nil, expect_stage: @build)
+
+      refute handled?(comment)
+      assert [%{unread: true}] = Apiary.Facts.Comments.thread(reload(work_item))
+    end
+
+    test "a new first entry of a waiting run keeps the entries that the run before passed over",
+         %{scope: scope} do
+      input = %{"input" => "acceptance-criteria"}
+
+      loop = %{
+        "loop" => %{
+          "rounds" => 2,
+          "body" => [
+            %{"workflow" => "plan-the-build", "when" => input},
+            %{"workflow" => "implement-changes"}
+          ]
+        }
+      }
+
+      ctx =
+        at_gate!(scope, [],
+          plan: %{"outputs" => [%{"type" => "acceptance-criteria", "required" => false}]},
+          sequence: [
+            %{"workflow" => "triage-review", "when" => %{"feedback" => "new"}},
+            loop,
+            %{"workflow" => "write-acceptance-checks", "when" => input}
+          ]
+        )
+
+      skips = fn ->
+        for s <-
+              Repo.all(
+                from s in Stages.Skip,
+                  where: s.work_item_id == ^ctx.work_item.id and s.stage_id == ^@build,
+                  order_by: [s.after_attempt, s.inserted_at]
+              ),
+            do: {s.stage_entry, s.loop_entry, s.after_attempt}
+      end
+
+      before = skips.()
+      assert {2, nil, ctx.run.attempt} in before
+      work_item = reload(ctx.work_item)
+      {:ok, _work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @build)
+
+      assert %DispatchRun{workflow: "implement-changes", stage_entry: 1, loop_entry: 1} =
+               run = newest_run(work_item)
+
+      queued = skips.()
+      assert queued -- before == [{0, nil, ctx.run.attempt}, {1, 0, ctx.run.attempt}]
+
+      # The comment comes: the run waits at the first entry, and its two records go.
+      comment = comment!(ctx.change_request)
+      :ok = Stages.pick_first(run.id)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = newest_run(work_item)
+      assert skips.() == before
+
+      # It goes: the run waits in the loop again, with its two records.
+      Repo.delete!(comment)
+      :ok = Stages.pick_first(run.id)
+      assert %DispatchRun{stage_entry: 1, loop_entry: 1} = newest_run(work_item)
+      assert skips.() == queued
+    end
+
+    # How a run ends that read a comment in a session that passed, and whether the comment
+    # is unread again: where the versions of the run count for nothing, as its member
+    # cancelled it or its push failed.
+    @read_ends [
+      {"cancelled", true},
+      {"push_head_changed", true},
+      {"push_refused", true},
+      {"push_not_recorded", true},
+      {"agent_exited", false}
+    ]
+
+    defp end_as!(run, registered, "cancelled") do
+      registered = Repo.reload!(registered)
+      cancel_requested!(registered)
+      exited!(run, Repo.reload!(registered), %{state: "cancelled", exit_state: "cancelled"})
+    end
+
+    defp end_as!(run, registered, reason) do
+      exited!(run, Repo.reload!(registered), %{
+        state: "failed",
+        exit_state: "failed",
+        exit_reason: reason,
+        reason: reason,
+        outcome_state: "failed"
+      })
+    end
+
+    for {ending, again?} <- @read_ends do
+      test "a comment that a stage's run read is unread again: #{again?}, once the run ended #{ending}",
+           %{scope: scope} do
+        ctx = at_gate!(scope, [], sequence: @sorted)
+        comment = comment!(ctx.change_request)
+        work_item = reload(ctx.work_item)
+        {:ok, _work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @build)
+        run = newest_run(work_item)
+        registered = claim_listing!(scope, run)
+        assert {:session, %{workflow: "triage-review"}} = before_first(run)
+        :ok = verdict!(run, "passed")
+        assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+        assert read_in(ctx, run) == []
+        end_as!(run, registered, unquote(ending))
+
+        assert [%{id: id, unread: unread, read_in: read_in}] =
+                 Apiary.Facts.Comments.thread(reload(work_item))
+
+        number = if unquote(again?), do: nil, else: number(run)
+        assert {id, unread, read_in} == {comment.id, unquote(again?), number}
+
+        # The next run gets it, or starts where the stage stopped.
+        assert {:ok, _work_item} = again(scope, ctx)
+        next = newest_run(work_item)
+        assert next.id != run.id
+
+        if unquote(again?) do
+          assert next.workflow == "triage-review"
+          assert read_in(ctx, next) == ["Round the tax too."]
+        else
+          assert next.workflow == "write-acceptance-checks"
+          assert Apiary.Facts.Comments.unread(reload(work_item), next) == []
+        end
+      end
+
+      test "comments that the feedback process read, clicked or not, are to sort again: #{again?}, once its run ended #{ending}",
+           %{scope: scope} do
+        ctx = at_gate!(scope, [@triage, @conflicts], sequence: @sorted)
+        unread = comment!(ctx.change_request, "And the discount.", "c5")
+        ctx = round_run!(scope, ctx)
+        assert {:session, %{workflow: "triage-review"}} = before_first(ctx.run)
+        :ok = verdict!(ctx.run, "passed")
+        assert report(ctx.run, 1) == :end
+        end_as!(ctx.run, ctx.registered, unquote(ending))
+
+        # No run starts by itself, for the clicked comment either.
+        assert newest_run(ctx.work_item).id == ctx.run.id
+        thread = Map.new(Apiary.Facts.Comments.thread(reload(ctx.work_item)), &{&1.id, &1})
+        assert thread[unread.id].unread == unquote(again?)
+
+        # The clicked one alone, by the same rule.
+        Repo.delete!(unread)
+
+        first = if unquote(again?), do: "triage-review", else: "write-acceptance-checks"
+        assert Stages.starts_in(ctx.work_item, {:move, @build}) == {:run, first, "Build"}
+      end
+    end
+
     test "a run that cannot read the comment refuses the act", %{scope: scope} do
       ctx = at_gate!(scope, [@triage, @conflicts])
       fact!(ctx.change_request, "change.conflicted")
@@ -8614,6 +9053,107 @@ defmodule Apiary.Stages.SharedRunTest do
       exited!(run, Repo.reload!(ctx.registered))
       assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
       assert %DispatchRun{state: :waiting} = Repo.reload!(next)
+    end
+
+    test "a comment whose run asked a question takes no act until a member answers it", %{
+      scope: scope
+    } do
+      sort = side(@fix_a, @fix_a_stage, "Sort feedback", "triage-review", %{"feedback" => "new"})
+      ctx = at_build_v2!(scope, [sort])
+      %{work_item: work_item, run: run} = ctx
+      assert {:session, %{workflow: "implement-changes"}} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+      assert %WorkItem{stage_state: :at_gate} = reload(work_item)
+
+      asked = comment!(ctx.change_request, "Round the tax too.", "c1")
+      ctx = round_run!(scope, ctx)
+      assert {:session, %{workflow: "triage-review"}} = before_first(ctx.run)
+      late = comment!(ctx.change_request, "And the discount.", "c2")
+      registered = Repo.reload!(ctx.registered)
+      push_output!(ctx.run, registered, questions_result(["Which basket?"]))
+      assert report(ctx.run, 1) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+
+      # Its question waits on the process's row, Build at its gate.
+      assert [%{stage_state: :waiting_answers}] = process_rows(work_item, @fix_a)
+      assert %WorkItem{stage_state: :at_gate} = work_item = reload(work_item)
+      assert asked.id in Stages.asked_comments(work_item)
+      refute late.id in Stages.asked_comments(work_item)
+      assert round_on(scope, work_item, asked) == {:error, :waits_for_person}
+      assert Repo.reload!(asked).acted_at == nil
+
+      conn = Phoenix.ConnTest.build_conn() |> ApiaryWeb.ConnCase.log_in_user(scope.user)
+
+      path =
+        "/#{Phoenix.Param.to_param(scope.organisation)}/" <>
+          "#{Phoenix.Param.to_param(scope.workspace)}/work/#{work_item.number}/thread"
+
+      {:ok, view, _html} = Phoenix.LiveViewTest.live(conn, path)
+      button = fn fact -> "#work-item-thread-oc-#{fact.id}-round" end
+      refute Phoenix.LiveViewTest.has_element?(view, button.(asked) <> ":not([disabled])")
+      assert Phoenix.LiveViewTest.has_element?(view, button.(late) <> ":not([disabled])")
+
+      assert Phoenix.LiveViewTest.has_element?(
+               view,
+               "#work-item-thread-oc-#{asked.id}-line",
+               "You can run Build again when the questions are answered."
+             )
+
+      assert {:ok, _work_item} =
+               WorkItems.answer(scope, work_item, ctx.run.attempt, %{"1" => "The first."},
+                 expect_stage: @fix_a_stage
+               )
+
+      assert Stages.asked_comments(reload(work_item)) == []
+    end
+
+    test "a comment that a member clicked during the feedback process's session stays unhandled once a member accepts its escalation",
+         %{scope: scope} do
+      event = %{"event" => "change.conflicted"}
+      sort = side(@fix_a, @fix_a_stage, "Sort feedback", "triage-review", %{"feedback" => "new"})
+      conflicts = side(@fix_b, @fix_b_stage, "Resolve conflicts", "resolve-conflicts", event)
+      ctx = at_build_v2!(scope, [sort, conflicts])
+      %{work_item: work_item, run: run} = ctx
+      assert {:session, %{workflow: "implement-changes"}} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+
+      ctx = round_run!(scope, ctx)
+      first = ctx.run
+      assert {:session, %{workflow: "triage-review"}} = before_first(first)
+      late = comment!(ctx.change_request, "And the discount.", "c2")
+      assert {:ok, _work_item} = round_on(scope, work_item, late)
+      assert newest_run(work_item).id == first.id
+      :ok = verdict!(first, "escalate")
+      assert report(first, 1) == :end
+      exited!(first, Repo.reload!(ctx.registered))
+      assert [%{stage_state: :escalated}] = process_rows(work_item, @fix_a)
+
+      assert {:ok, _work_item} =
+               Stages.resolve_escalation(scope, reload(work_item), :accept, nil,
+                 expect_stage: @fix_a_stage
+               )
+
+      # The end of the next run, of another process, starts the run that reads it.
+      fact!(ctx.change_request, "change.conflicted")
+
+      Repo.transact(fn ->
+        {:ok, Stages.queue_fact_run(reload(work_item), @fix_b)}
+      end)
+
+      other = newest_run(work_item)
+      assert %DispatchRun{workflow: "resolve-conflicts"} = other
+      other_registered = claim_listing!(scope, other)
+      assert {:session, %{workflow: "resolve-conflicts"}} = before_first(other)
+      :ok = verdict!(other, "passed")
+      assert report(other, 1) == :end
+      exited!(other, Repo.reload!(other_registered))
+      next = newest_run(work_item)
+      assert %DispatchRun{workflow: "triage-review"} = next
+      assert next.id not in [first.id, other.id]
     end
 
     test "the card lists Build's question and another process's, and each answer runs its row",

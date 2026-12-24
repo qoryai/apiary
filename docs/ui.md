@@ -4122,14 +4122,33 @@ commented on GitHub", with the integration's tile before its name, its time, **O
 GitHub**, and its text.
 
 Under the comment, a reader who may decide at the stage gets **Run Build again**, with
-what it does (`Apiary.Stages.comment_offer/1`): "Nothing runs for this comment until a
-member clicks Run Build again. Then Analyze feedback reads the comment." Build is the
-stage the work item is in. Where no
-process that starts on `feedback` reads the note, the act works like
-**Request changes**, and the line says so. While the stage waits for answers, or a run
-that reads no note goes on, the button is off and the line says when the act is possible.
-In any other state of the stage, on a comment that is no longer open, and on one with no
-text, nothing shows. The server refuses the act too.
+the line "The next Build run reads this comment." It names the stage with a workflow entry
+that has `{feedback: new}`, the work item's stage first, else the process that starts on
+`feedback` (`Apiary.Stages.feedback_reader/1`). Where neither reads the comment, the line
+says what the act does (`Apiary.Stages.comment_offer/1`): "Nothing runs for this comment
+until a member clicks Run Build again. That works like Request changes, with this comment
+as the note." The comment that the work item was taken in with has that line too, or,
+where a process reads the act's note, "Nothing runs for this comment until a member clicks
+Run Build again. Then Analyze feedback reads the comment." In **Run Build again**, Build
+is the stage the work item is in. While the stage waits for answers, a question of a run
+that read the comment waits for one (`Apiary.Stages.asked_comments/1`), or a run that
+reads no note goes on, the button is off and the line says when the act is possible.
+While the stage runs and no session of its run reads the comment, only the line "The next
+Build run reads this comment." shows, with no button. On a work item that is closed or in
+no stage, on a comment that is no longer open, and on one with no text, nothing shows. The
+server refuses the act too.
+
+While a run's session reads the comment with no member's act, every reader sees "Run 71
+reads this comment.", with a link to the run, and there is no button
+(`Apiary.Stages.reading_comments/1`). A comment that came after that session started waits
+for the next run. Where the run ends and did not handle the comment, as it failed or a
+member cancelled it, the line above shows again, with the button unless another run has
+started.
+
+Once a run read the comment with no member's act, every reader sees "Run 71 read this
+comment.", with a link to the run, and there is no button. Once a member cancels that run,
+or its push fails, what it read counts for nothing, and the comment has the line and the
+button above again.
 
 Once a member ran another round, every reader sees where the comment went
 (`Apiary.Facts.Comments.went/2`): "You clicked Run Build again. Analyze feedback reads

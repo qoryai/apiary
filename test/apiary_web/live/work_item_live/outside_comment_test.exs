@@ -134,8 +134,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     view = open(conn, scope, work_item)
 
     assert line(view, "#{box(fact)}-line") ==
-             "Nothing runs for this comment until a member clicks Run Shape again. " <>
-               "Then triage-review reads the comment."
+             "The next triage-review run reads this comment."
 
     click(view, fact)
     run = newest_run(work_item)
@@ -299,6 +298,27 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     assert has_element?(view, "#{box(fact)}-round[disabled]")
     render_hook(view, "comment_round", hook(work_item, fact))
     assert Repo.reload!(fact).acted_at == nil
+  end
+
+  test "while the stage runs and no session reads the comment, the line names the next run", %{
+    conn: conn,
+    scope: scope,
+    work_item: work_item,
+    change_request: change_request
+  } do
+    starts!(scope, [@triage])
+    fact = comment!(work_item, change_request)
+    place_row!(work_item.id, stage_state: :running)
+    assert Stages.comment_offer(reload(work_item)) == {:error, :not_waiting}
+    view = open(conn, scope, work_item)
+    assert line(view, "#{box(fact)}-line") == "The next triage-review run reads this comment."
+    refute has_element?(view, "#{box(fact)}-round")
+    render_hook(view, "comment_round", hook(work_item, fact))
+    assert Repo.reload!(fact).acted_at == nil
+
+    # A closed work item offers nothing.
+    {:ok, _closed} = Apiary.WorkItems.close(scope, reload(work_item))
+    refute has_element?(open(conn, scope, work_item), "#{box(fact)}-line")
   end
 
   test "while the stage waits for answers, the act is off", %{
@@ -468,8 +488,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     view = open(conn, scope, work_item)
 
     assert line(view, "#{box(fact)}-line") ==
-             "Nothing runs for this comment until a member clicks Run Shape again. " <>
-               "Then Triage the review reads the comment."
+             "The next triage-review run reads this comment."
 
     click(view, fact)
 
