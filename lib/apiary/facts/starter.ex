@@ -11,6 +11,15 @@ defmodule Apiary.Facts.Starter do
   # a change request that a work item only links start none, for any work item that links
   # it: they are facts inside a run that a member named it for alone.
   #
+  # Such a run keeps the record that started it (`fact`, in `dispatch_runs.started_by`).
+  # It ends, `superseded`, where that record is open no more and the run still waits for a
+  # machine (`cleared/1`), unless another open fact of its process, in its target, is left
+  # for it. A run that a claim took goes on, and so does one that continues a paused run.
+  # A waiting run that a claim holds at that moment, and passes over, ends at the next
+  # event that changes a record of the change request.
+  # A run with no such record goes on too: one for a member's start, a note, another
+  # process's result, or a conflict that a session's request found.
+  #
   # A run starts in these places, each in the caller's transaction, which holds the work
   # item `FOR UPDATE`:
   #
@@ -72,6 +81,64 @@ defmodule Apiary.Facts.Starter do
     end
 
     :ok
+  end
+
+  @doc """
+  Ends each run that a record of `change_request`'s work item started, where the record is
+  open no more, the run still waits for a machine and no other open fact is left for it
+  (the module's comment): the ids of the workspaces whose queue changed. The work item is
+  the one of the run that opened the change request, or the one taken in from it, which
+  the caller holds.
+  """
+  @spec cleared(ChangeRequest.t()) :: [Ecto.UUID.t()]
+  def cleared(%ChangeRequest{} = change_request) do
+    with true <- Stages.on?(),
+         %WorkItem{} = work_item <- Stages.at_row(work_item_of(change_request)),
+         [_ | _] = runs <- unfounded(work_item) do
+      open = for fact <- facts(work_item), do: {fact.entry_id, target(work_item, fact)}
+
+      ids =
+        for run <- runs,
+            not Enum.any?(open, fn {entry_id, target} ->
+              entry_id == run.list_entry_id and target in [nil, run.target_id]
+            end),
+            do: run.id
+
+      if Stages.end_fact_runs(work_item, ids), do: [work_item.workspace_id], else: []
+    else
+      _none -> []
+    end
+  end
+
+  # A work item taken in from the change request since the caller held it is passed over
+  # where another transaction holds it: no run of it waits yet.
+  defp work_item_of(%ChangeRequest{origin: :seen, id: id}) do
+    Repo.one(
+      from w in WorkItem,
+        where: w.source_change_request_id == ^id,
+        lock: "FOR UPDATE SKIP LOCKED"
+    )
+  end
+
+  defp work_item_of(%ChangeRequest{work_item_id: id}), do: Repo.get(WorkItem, id)
+
+  # The runs of the work item that wait for a machine and that a record started which is
+  # open no more, or whose change request is not.
+  defp unfounded(%WorkItem{id: id} = work_item) do
+    open =
+      from f in Fact,
+        join: c in subquery(Reader.owned(work_item)),
+        on: c.id == f.change_request_id,
+        where: f.state == :open,
+        select: fragment("?::text", f.id)
+
+    Repo.all(
+      from d in DispatchRun,
+        where: d.work_item_id == ^id and d.state == :waiting,
+        where: not is_nil(d.list_entry_id) and is_nil(d.continues_id),
+        where: not is_nil(fragment("?->>'fact'", d.started_by)),
+        where: fragment("?->>'fact'", d.started_by) not in subquery(open)
+    )
   end
 
   @doc """
@@ -202,11 +269,12 @@ defmodule Apiary.Facts.Starter do
 
   defp target(_work_item, _fact), do: nil
 
-  # What started the process of a fact's run, as its documents have it.
+  # What started the process of a fact's run, as its documents have it, but for the id of
+  # an adapter's record (`cleared/1`), which they leave out.
   defp cause(%{kind: "feedback"}), do: {:feedback, nil}
   defp cause(%{kind: "member.start"}), do: {:member, nil}
   defp cause(%{kind: "process.start"} = fact), do: {:process, fact[:started_by]}
-  defp cause(%{kind: kind}), do: {:event, %{"event" => kind}}
+  defp cause(%{kind: kind, id: id}), do: {:event, %{"event" => kind, "fact" => id}}
 
   # Whether a run started for the fact's entry, `entry_id` as a run has it, while the fact
   # was open: in `target`, the target of its change request, for an adapter's record, and

@@ -231,6 +231,39 @@ defmodule Apiary.Facts.StarterRacesTest do
     assert [%DispatchRun{id: ^id, state: :claimed}] = live(ctx)
   end
 
+  # An event of the checks, which opens and starts a run that a claim can take.
+  defp waits!(ctx) do
+    {:ok, :accepted} = report(ctx, "change.checks_failed", ctx.change)
+    assert [%DispatchRun{state: :waiting} = run] = live(ctx)
+    walk_resolved!(run, access_level: :write)
+    run
+  end
+
+  defp clears(ctx), do: report(ctx, "change.checks_failed", ctx.change, state: :cleared)
+
+  test "an event that clears while a claim takes its run lets the run go on", ctx do
+    run = waits!(ctx)
+    {held, holder} = hold(fn -> claim(ctx) end)
+    assert {:ok, %{run: %DispatchRun{id: id}}} = held.result
+    assert id == run.id
+    clear = start(fn -> clears(ctx) end)
+    refute_blocked(clear.backend, holder)
+    assert Task.await(clear.task, 15_000) == {:ok, :accepted}
+    commit(held)
+    assert [%DispatchRun{id: ^id, state: :claimed}] = live(ctx)
+  end
+
+  test "a claim takes no run that an event that clears is ending", ctx do
+    run = waits!(ctx)
+    {held, holder} = hold(fn -> clears(ctx) end)
+    claim = start(fn -> claim(ctx) end)
+    refute_blocked(claim.backend, holder)
+    assert Task.await(claim.task, 15_000) == {:ok, :none}
+    commit(held)
+    assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.reload!(run)
+    assert claim(ctx) == {:ok, :none}
+  end
+
   test "a claim passes over the held run until the cleared event commits", ctx do
     run = held!(ctx)
     {held, holder} = hold(fn -> cleared(ctx) end)

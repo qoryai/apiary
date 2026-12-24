@@ -9112,6 +9112,33 @@ defmodule Apiary.Stages do
     :ok
   end
 
+  # end_fact_runs/2 ends those of the runs `run_ids` of `work_item`, runs of a process's
+  # start whose event is open no more (`Apiary.Facts.Starter.cleared/1`), that still wait
+  # for a machine, inside the caller's transaction, which holds the work item: whether one
+  # ended. One that a claim took, or is taking, goes on, as in `end_left/3`. A claim also
+  # locks a waiting run that it looks at and passes over, as where another run holds its
+  # place: that run stays in the queue, and the next event that changes a record of the
+  # change request ends it. Such a run has run no session, so no row of its process ends
+  # with it. A Start a run that waited for one starts (`read_named/1`).
+  @doc false
+  @spec end_fact_runs(WorkItem.t(), [Ecto.UUID.t()]) :: boolean
+  def end_fact_runs(%WorkItem{id: id}, run_ids) do
+    in_transaction!()
+
+    ended =
+      from(r in DispatchRun,
+        where: r.id in ^run_ids and r.state == :waiting,
+        order_by: r.id,
+        lock: "FOR UPDATE SKIP LOCKED",
+        select: r.id
+      )
+      |> Repo.all()
+      |> Dispatches.end_waiting(DateTime.utc_now())
+
+    if ended != [], do: read_named(id)
+    ended != []
+  end
+
   # `more` is facts of the run that ended, beside the stage's (`facts/3`). `by` is the
   # member who accepted an escalation, for the approval at a gate `none`; nil for none.
   # `:returned_runs` in `more` are the runs of other targets that return with `run_id`

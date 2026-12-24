@@ -1783,7 +1783,9 @@ ends `passed` or `changes-requested`. A member's start of its entry that was ope
 started closes at its end, however it ends, and counts as handled where it ends `passed`
 or `changes-requested`; nothing runs it again. A start closes too at the end of the run of
 its process queued for it, and every open start of the work item closes where its newest
-run stops, a member cancels a run of it, or the work item ends. An event that is cleared
+run stops, a member cancels a run of it, or the work item ends. A run that an event
+started ends if it still waits for a machine when that event clears or its change request
+ends, unless another open event or start of its process is left for the run. An event that is cleared
 and opens again is not handled. Once a newer run of the work item is queued, the answer
 after a session of such a process is the end: that session handles the events, but no
 note, and moves nothing.

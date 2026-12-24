@@ -153,7 +153,7 @@ defmodule ApiaryWeb.RunComponentsTest do
       end
     end
 
-    test "reason_words says Forager's own reasons in words of their own, each in the catalogue" do
+    test "reason_words says Forager's reasons, and the one of a run that ended while it waited, in words, each in the catalogue" do
       pot = File.read!(Path.expand("../../../priv/gettext/default.pot", __DIR__))
 
       for {reason, words} <- [
@@ -172,10 +172,11 @@ defmodule ApiaryWeb.RunComponentsTest do
             {"credential_check_unreachable",
              "couldn't check whether the run may go on: no answer"},
             {"credential_check_invalid",
-             "couldn't check whether the run may go on: unreadable answer"}
+             "couldn't check whether the run may go on: unreadable answer"},
+            {"superseded", "no longer needed"}
           ] do
         assert RunComponents.reason_words(%{reason: reason}) == words
-        # Forager's words are a message to translate, not a starter's code shown as given.
+        # These words are a message to translate, not a starter's code shown as given.
         assert pot =~ ~s(\nmsgid "#{words}"\n), reason
       end
 

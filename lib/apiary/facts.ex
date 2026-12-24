@@ -72,7 +72,8 @@ defmodule Apiary.Facts do
   #
   # Only an event that changed its record does any of this, in the record's transaction,
   # with the change request's work item held `FOR UPDATE`, or the seen change request
-  # itself, the lock of `Apiary.ChangeRequests.finish/3` and `reopen/1`:
+  # itself, the lock of `Apiary.ChangeRequests.finish/3` and `reopen/1`, after the work
+  # item taken in from it, if any:
   #
   #   * `change.accepted`: the change request becomes `accepted`, unless it is already,
   #     and every other open record of it is cleared.
@@ -88,6 +89,11 @@ defmodule Apiary.Facts do
   #
   # Every other kind is a record only.
   #
+  # An event that changed the record of a change request then ends each run that a record
+  # started which is open no more, cleared by the event or with its change request, where
+  # the run still waits for a machine and nothing else open is left for it
+  # (`Starter.cleared/1`).
+  #
   # An `open` event that changed the record of a change request that a run opened then
   # starts a run of the work item, where a process that starts besides at take in takes it
   # and no run goes on (`Apiary.Facts.Starter`). It is the last write of the transaction,
@@ -96,7 +102,8 @@ defmodule Apiary.Facts do
   # item with an open change request there, as an `open` event would
   # (`Starter.base_cleared/1`).
   #
-  # Once the transaction has committed, the workspace of a changed work item is told
+  # Once the transaction has committed, the queue of a workspace whose run ended is told
+  # (`Apiary.Dispatches.broadcast/1`), and the workspace of a changed work item is told
   # `{:work_items_changed, [public id]}` (`Apiary.WorkItems.topic/1`). For an event that
   # changed the record of a change request, the work items are the one of the run that
   # opened it, if any, the one taken in from it, if any, and each one it has a link to that
@@ -112,6 +119,7 @@ defmodule Apiary.Facts do
   alias Apiary.Artifacts.Version
   alias Apiary.ChangeRequests
   alias Apiary.ChangeRequests.{ChangeRequest, Matching}
+  alias Apiary.Dispatches
   alias Apiary.Facts.{Fact, MemberStart, Starter}
   alias Apiary.Kinds.Schema
   alias Apiary.Nodes.Node
@@ -243,9 +251,10 @@ defmodule Apiary.Facts do
       else: {:error, :invalid}
   end
 
-  # `{:ok, {:changed, of, work_item}}` once the record says the event, `{:ok, {:unchanged,
-  # of, work_item}}` where it changes nothing, and `{:ok, nil}` for no subject. `of` and
-  # `work_item` are as `held/3` answers them.
+  # `{:ok, {:changed, of, work_item, queues}}` once the record says the event, `{:ok,
+  # {:unchanged, of, work_item, []}}` where it changes nothing, and `{:ok, nil}` for no
+  # subject. `of` and `work_item` are as `held/3` answers them, and `queues` the ids of the
+  # workspaces whose runs the event ended.
   # `{:error, :not_found}`, which rolls the record back, once the change request is gone.
   defp keep(key_scope, adapter_id, collection, %{subject: subject} = event) do
     with {of, work_item} <- held(adapter_id, collection, subject, event),
@@ -253,13 +262,17 @@ defmodule Apiary.Facts do
       stored = store(of, adapter_id, event)
 
       with :ok <- if(stored == :changed, do: effect(of, event), else: :ok) do
+        queues = if stored == :changed, do: cleared(of), else: []
         if stored == :changed, do: start(of, event)
-        {:ok, {stored, of, work_item}}
+        {:ok, {stored, of, work_item, queues}}
       end
     else
       _no_subject -> {:ok, nil}
     end
   end
+
+  defp cleared(%{change_request: %ChangeRequest{} = row}), do: Starter.cleared(row)
+  defp cleared(_of), do: []
 
   defp start(%{change_request: %ChangeRequest{} = row}, %{state: :open} = event),
     do: Starter.opened(row.work_item_id, row.id, {event.kind, event.key})
@@ -377,8 +390,16 @@ defmodule Apiary.Facts do
   defp held_again(%ChangeRequest{}, _adapter_id, _collection, _ref), do: nil
 
   # Whether `id` is a seen change request of the adapter at `collection`, which has no
-  # work item; it is then held `FOR UPDATE`.
+  # work item; it is then held `FOR UPDATE`, after the work item taken in from it.
   defp held_seen?(id, adapter_id, collection) do
+    _taken_in =
+      Repo.one(
+        from w in WorkItem,
+          where: w.source_change_request_id == ^id,
+          lock: "FOR UPDATE",
+          select: w.id
+      )
+
     Repo.one(
       from c in ChangeRequest,
         where: c.id == ^id and c.adapter_id == ^adapter_id and c.collection == ^collection,
@@ -579,10 +600,11 @@ defmodule Apiary.Facts do
     end
   end
 
-  # Once the event is answered: the workspaces of what it changed are told, and a
-  # ticket's link to a change request is matched. The link is matched for an event that
+  # Once the event is answered: the queues and the workspaces of what it changed are told,
+  # and a ticket's link to a change request is matched. The link is matched for an event that
   # changed nothing too: it may be sent again because the first match failed.
-  defp told(event, {stored, of, work_item}) do
+  defp told(event, {stored, of, work_item, queues}) do
+    Dispatches.broadcast(queues)
     if stored == :changed, do: broadcast(of, work_item)
 
     with %{kind: "ticket.change_linked"} <- event,
