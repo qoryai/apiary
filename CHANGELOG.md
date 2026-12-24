@@ -12,6 +12,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: factory, secrets -->
+- **Model** has "Claude Opus (latest)" and the same for every model family of a provider: a
+  run uses the newest model of the family when it starts, and every session of the run keeps
+  it. A family whose newest model is not clear has no such choice. If the provider refuses
+  the newest model, the run ends with that error.
+- Qory Apiary reads the models of each provider from `https://models.dev/api.json` once a
+  day. Without that access it keeps the list it has. Allow the server outbound HTTPS to
+  `models.dev:443`.
+<!-- /feature -->
 - The **Model** lists of Anthropic, Claude subscription and OpenRouter have Claude Opus
   5.6 and Claude Sonnet 5.6. Anthropic and Claude subscription have their **Effort** too.
 - A mockup of pages has **Show clickable areas**, on when the page opens: every link of
@@ -1973,8 +1982,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Claude”, whose keys runs take, then **Model and effort per tier**, a **Model** and an
   **Effort** for each of Thinking, Balanced and Light, then **Runtime**. **Model**
   suggests the provider's models from the
-  models.dev list in the release, which the Mix task `apiary.models.update` writes
-  before a release; Qory Apiary downloads nothing while it runs. With the feature
+  models.dev list, which a new instance has from its release, written by the Mix task
+  `apiary.models.update`, and which Qory Apiary then reads once a day. With the feature
   `model_proxies` on, a provider whose description lists no models, such as
   LiteLLM, shows **Model per tier**, with a text field per tier for any model id and no
   **Effort**. **Save** is enabled once every tier has a model. **Runtime** lists the
@@ -2819,6 +2828,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: factory, secrets -->
+- **Model** no longer lists models that call no tools. A model that models.dev no longer
+  lists keeps working where it is chosen, and shows there alone. A dated version has its
+  date in its name, such as "Claude Haiku 4.5 (2025-10-01)".
+- **Effort** has values for each model that models.dev lists with them, such as OpenRouter's
+  Claude Opus 5.6. A run whose model lacks the chosen effort uses the model's highest value
+  below it, and none where there is none, in place of ending.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - A stage's tab shows a mockup first, open, and the next output open after it.
 - A stage with a workflow waits at its gate, or for Accept as it is while escalated, only
@@ -5214,6 +5231,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory, secrets -->
+- `model_lists` (20261231100000): a new table of the models that models.dev lists, one row
+  per model provider of the catalogue. It starts empty, and Qory Apiary uses the list of its
+  release until the first daily read. After the migrations, a list older than the release's
+  takes in the release's.
+- `model_choices` and `model_choice_fallbacks` (20261231100100): the function
+  `model_choice_tiers_valid`, the check on `tiers`, also accepts a tier that chooses a
+  family. It changes no row and reads none. A rollback deletes each model choice and each
+  fallback with a tier that chooses a family.
+<!-- /feature -->
 - `run_steps` (20261230110000 and 20261230110100): the check on `kind` also allows `host`.
   The first migration adds the check without a scan, and the second validates it with a
   scan that does not block writes. It changes no row. A rollback sets `kind` to NULL on

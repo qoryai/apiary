@@ -790,6 +790,15 @@ Allow the Qory Apiary server outbound HTTPS to the hosts of both repositories. T
 are read at boot, so a change takes a restart. After a change of `QORY_HARNESS_URL`, the
 saved harness settings read the new address too.
 <!-- /feature -->
+<!-- feature: factory, secrets -->
+
+### The list of models
+
+Qory Apiary reads the models of each model provider from `https://models.dev/api.json` once
+a day, for the **Model** fields. Allow the Qory Apiary server outbound HTTPS to
+`models.dev:443`. Without that access, or when a download fails, it keeps the list it has;
+a new instance starts with the list in its release.
+<!-- /feature -->
 
 ### Sign-up and invitations
 

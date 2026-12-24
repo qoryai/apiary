@@ -687,7 +687,12 @@ replaces the navigation it is in.
   https://litellm.example.com"). A save stores the group's first provider, and a choice
   on another provider of the group shows as the group's entry. The set-up's Model step
   lists the key groups the same way, in one list with no heading; the workspaces of each
-  key are on Organisation settings › Model provider keys. A provider that works
+  key are on Organisation settings › Model provider keys. **Model** lists the models by
+  family, the family of the provider's default model first: "Claude Opus (latest)", the
+  newest model of the family at each run's start, then each version by its title, such as
+  "Claude Opus 5.6" or "Claude Haiku 4.5 (2025-10-01)". A family whose newest is not clear
+  has no "(latest)". A model that models.dev no longer lists shows only on a tier that has
+  it (`Apiary.ModelChoices.suggestions/2`). A provider that works
   with no runtime shows under Provider "<Provider> works with no runtime in this version
   of Qory. Pick another provider.", Provider has a red border, and Save writes nothing
   while the line shows. The part Fallbacks (`#model-fallbacks`) is under Provider, the
