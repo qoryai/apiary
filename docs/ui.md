@@ -2567,8 +2567,9 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   that ended while it waited. At the claim the page becomes the page of
   the run the pool registered, without a reload. A run that ends while it waits keeps
   its number: Cancelled when its work item was closed or undone, or left the run's stage,
-  and for a run of the step `prebuild` from before that was superseded or whose pool was
-  deleted; Failed with its cause otherwise.
+  or when the event that started it cleared or its change request ended, and for a run of
+  the step `prebuild` from before that was superseded or whose pool was deleted; Failed
+  with its cause otherwise.
 
   The list has one row per step of the run, each named as an action, as in GitHub
   Actions: Queue run, Request machine, Start machine, Prepare machine, Start run, Start
@@ -3026,7 +3027,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   of qory's end codes (below), for a run whose agent
   did not start "agent did not start" (`no_session`), "image registry not reachable",
   "no access to the image", "too many image pulls" and "image not found" (Forager's
-  image codes), and for a run that did not start
+  image codes), "no longer needed" for a run that ended while it waited, as its work item
+  left its stage or its event cleared (`superseded`), and for a run that did not start
   its refusal: for a code of a check of the run's settings on the machine
   (`run_configuration_invalid`, `tool_unknown`, `image_unknown`, `image_not_allowed`,
   `image_user_root`, `variable_reserved`, `placeholder_conflict`, `mount_mode_conflict`

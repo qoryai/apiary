@@ -4685,6 +4685,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   documents name it, with the workflow of that process. Its answer after a clean base
   merge and push handles the event that started it; on a conflict in any folder or a
   failed push the event stays open.
+- A run that an adapter's event started, such as Fix failed checks, no longer starts a
+  machine for nothing: if the event clears or its change request ends while the run waits,
+  the run ends, unless another open event or start of its process is left for it.
 <!-- /feature -->
 
 - On the run page, a session's After is in its Save the outputs, and any other step

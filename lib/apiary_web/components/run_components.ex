@@ -210,7 +210,9 @@ defmodule ApiaryWeb.RunComponents do
   run's workflow". qory's four codes for a read-only run it closed read
   "read-only run with no wall", "setup runs inside the agent's container", "image has
   nested Docker" and "setup container not removed". `write_needs_wall`, which it gives a
-  run that writes on a machine with no wall, reads "write run with no wall". Any other
+  run that writes on a machine with no wall, reads "write run with no wall".
+  `superseded`, of a run that ended while it waited, as its work item left its stage or its
+  event cleared, reads "no longer needed". Any other
   code is the one the run's starter gave, shown as given with spaces for underscores:
   `no_longer_needed` reads "no longer needed".
 
@@ -531,6 +533,9 @@ defmodule ApiaryWeb.RunComponents do
   defp words_of(reason, _run) when reason in ~w(model_key_switch model_key_unauthorized),
     do: gettext("key not valid")
 
+  # A run that ended while it waited, as its work item left the stage or its event is open
+  # no more (`Apiary.Dispatches.end_waiting/2`).
+  defp words_of("superseded", _run), do: gettext("no longer needed")
   defp words_of("run_closed", _run), do: nil
   defp words_of(code, _run), do: String.replace(code, "_", " ")
 

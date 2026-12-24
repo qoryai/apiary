@@ -5458,6 +5458,198 @@ defmodule Apiary.Stages.SharedRunTest do
       assert starts!(ctx, "change.checks_failed").list_entry_id == @checks_id
     end
 
+    # The event of `kind`, cleared.
+    defp clears!(ctx, kind, opts \\ []), do: event!(ctx, kind, [state: :cleared] ++ opts)
+
+    defp superseded?(run),
+      do: match?(%{state: :ended, end_cause: :superseded}, Repo.reload!(run))
+
+    test "an event that clears during Build ends the run that waits; one that opens again starts another",
+         %{scope: scope} do
+      ctx = scope |> at_build_listing!(~w(write-acceptance-checks), [@checks]) |> adapted!()
+      assert {:session, %{session: 1}} = before_first(ctx.run)
+      first = starts!(ctx, "change.checks_failed")
+      :ok = Dispatches.subscribe(scope.workspace.id)
+
+      # Build pushes again: the checks of the new commit have no result yet.
+      clears!(ctx, "change.checks_failed")
+      assert superseded?(first)
+      assert Repo.get_by!(Run, dispatch_run_id: first.id).state == "cancelled"
+      assert process_rows(ctx.work_item, @checks_id) == []
+      assert_received {Dispatches, :changed}
+      assert Repo.reload!(ctx.run).state != :ended
+
+      second = starts!(ctx, "change.checks_failed")
+      assert second.list_entry_id == @checks_id
+
+      # Build's end starts no other run beside it.
+      :ok = verdict!(ctx.run, "passed")
+      assert report(ctx.run, 1) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+      assert newest_run(ctx.work_item).id == second.id
+      refute superseded?(second)
+    end
+
+    test "each kind of event that clears ends the run it started, also on a red base", %{
+      scope: scope
+    } do
+      ctx = at_adapter!(scope, [@out_of_date, @checks, @conflicts])
+
+      for red? <- [false, true] do
+        if red?, do: red!(ctx)
+
+        for kind <- ~w(change.checks_failed change.conflicted change.out_of_date) do
+          run = starts!(ctx, kind)
+          clears!(ctx, kind)
+          assert superseded?(run)
+          assert newest_run(ctx.work_item).id == run.id
+        end
+      end
+    end
+
+    test "a change request that ends ends the run that its event started", %{scope: scope} do
+      for kind <- ~w(change.closed change.accepted) do
+        ctx = at_adapter!(scope, [@checks])
+
+        Repo.update_all(from(n in Apiary.Nodes.Node, where: n.id == ^ctx.work_item.adapter_id),
+          set: [event_kinds: for(k <- [kind | @kinds], do: %{"kind" => k, "label" => k})]
+        )
+
+        run = starts!(ctx, "change.checks_failed")
+        event!(ctx, kind)
+        assert superseded?(run)
+        assert newest_run(ctx.work_item).id == run.id
+      end
+    end
+
+    test "a run waits on while another event or start of its process is open", %{scope: scope} do
+      ctx = at_adapter!(scope, [@conflicts, @checks])
+      run = starts!(ctx, "change.checks_failed")
+      other = starts!(ctx, "change.conflicted")
+      event!(ctx, "change.checks_failed", key: "b2")
+
+      clears!(ctx, "change.checks_failed")
+      refute superseded?(run)
+
+      # The event of another process is no reason to wait.
+      clears!(ctx, "change.checks_failed", key: "b2")
+      assert superseded?(run)
+      refute superseded?(other)
+
+      assert {:ok, _work_item} =
+               Stages.member_start(scope, reload(ctx.work_item), @conflicts_id,
+                 expect_stage: @build
+               )
+
+      clears!(ctx, "change.conflicted")
+      refute superseded?(other)
+    end
+
+    test "an event of a change request in another target keeps no run", %{scope: scope} do
+      ctx = at_adapter!(scope, [@checks])
+      run = starts!(ctx, "change.checks_failed")
+      web = web_target(reload(ctx.work_item))
+      event!(ctx, "change.checks_failed", key: "b2")
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id), set: [target_id: web])
+      clears!(ctx, "change.checks_failed")
+      assert superseded?(run)
+    end
+
+    test "a base that clears ends no run", %{scope: scope} do
+      ctx = at_adapter!(scope, [@checks])
+      red!(ctx)
+      run = starts!(ctx, "change.checks_failed")
+      cleared!(ctx)
+      refute superseded?(run)
+    end
+
+    test "an event that clears ends no run that a claim took, and none that continues one", %{
+      scope: scope
+    } do
+      ctx = at_adapter!(scope, [@checks])
+
+      for state <- [:claimed, :handed_over] do
+        event!(ctx, "change.checks_failed")
+        run = waiting!(ctx)
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id), set: [state: state])
+        clears!(ctx, "change.checks_failed")
+        assert Repo.reload!(run).state == state
+
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id),
+          set: [state: :ended, end_cause: :run_ended]
+        )
+      end
+
+      run = starts!(ctx, "change.checks_failed")
+      claim_listing!(scope, run)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(run)
+
+      {:ok, continuation} =
+        Repo.transact(fn ->
+          run
+          |> Repo.reload!()
+          |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+          |> Repo.update!()
+          |> Dispatches.requeue_for_pause(nil, nil)
+        end)
+
+      clears!(ctx, "change.checks_failed")
+      assert Repo.reload!(continuation).state == :waiting
+    end
+
+    test "an event that clears ends no run that it did not start", %{scope: scope} do
+      ctx = at_adapter!(scope, [@conflicts, @checks])
+
+      # A member's start, which the event joined.
+      assert {:ok, _work_item} =
+               Stages.member_start(scope, reload(ctx.work_item), @checks_id, expect_stage: @build)
+
+      member = waiting!(ctx)
+      event!(ctx, "change.checks_failed")
+      Apiary.Facts.MemberStart.close([ctx.work_item.id], DateTime.utc_now())
+      clears!(ctx, "change.checks_failed")
+      refute superseded?(member)
+
+      # A conflict that the request of Build's run found, which the event joined.
+      ctx =
+        scope |> at_build_listing!(~w(write-acceptance-checks), [@conflicts]) |> adapted!()
+
+      assert before_first(ctx.run, %{base: "conflicted"}) == :end
+
+      assert [conflict] =
+               Enum.filter(runs(ctx.work_item), &(&1.list_entry_id == @conflicts_id))
+
+      assert %{trigger: :event, state: :waiting} = conflict
+      event!(ctx, "change.conflicted")
+      clears!(ctx, "change.conflicted")
+      refute superseded?(conflict)
+    end
+
+    test "an event of the change request a work item was taken in from ends its run too", %{
+      scope: scope
+    } do
+      ctx = at_adapter!(scope, [@conflicts, @checks])
+
+      row =
+        Apiary.DeliveryFixtures.seen_change_request_fixture(ctx.work_item.organisation_id,
+          adapter_id: ctx.work_item.adapter_id,
+          collection: ctx.collection.external_ref,
+          external_ref: "44"
+        )
+
+      taken_in = [source_change_request_id: row.id, external_ref: nil, item_id: nil]
+      Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id), set: taken_in)
+
+      # The end of another process's run starts the run of such an event.
+      first = starts!(ctx, "change.conflicted")
+      event!(ctx, "change.checks_failed", ref: "44")
+      ran!(scope, first, @failed)
+      run = waiting!(ctx)
+      assert run.list_entry_id == @checks_id
+      clears!(ctx, "change.checks_failed", ref: "44")
+      assert superseded?(run)
+    end
+
     test "a kind that no process starts on starts no run", %{scope: scope} do
       ctx = at_adapter!(scope, [@checks])
       for kind <- @kinds -- ["change.checks_failed"], do: event!(ctx, kind)
@@ -5881,6 +6073,25 @@ defmodule Apiary.Stages.SharedRunTest do
       # The run's own end starts nothing more.
       ran!(scope, run, @failed)
       assert newest_run(ctx.work_item).id == run.id
+    end
+
+    test "a start that waits for a run that an event started starts once the event clears", %{
+      scope: scope
+    } do
+      ctx = at_adapter!(scope, [@conflicts])
+      row = named_row!(ctx)
+      fact!(row, "change.conflicted")
+      waits_for = starts!(ctx, "change.conflicted")
+      fact = comment!(row)
+      assert {:ok, _work_item} = start_on(scope, ctx.work_item, fact)
+      assert newest_run(ctx.work_item).id == waits_for.id
+
+      clears!(ctx, "change.conflicted")
+      assert superseded?(waits_for)
+      run = newest_run(ctx.work_item)
+      assert %{state: :waiting, list_entry_id: @conflicts_id} = run
+      assert run.named_change_request_id == row.id
+      assert Repo.reload!(fact).acted_dispatch_run_id == run.id
     end
 
     test "a start that waits, whose link a member removed meanwhile, starts nothing and loses its mark",

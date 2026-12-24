@@ -73,8 +73,8 @@ defmodule Apiary.Dispatches.DispatchRun do
   # `lost`, a handed-over run the liveness check ended, or, from before, a waiting
   # prebuild of a deleted node pool; `collection_ended`, from before, a prebuild whose
   # collection ended before its handover; `superseded`, a waiting run of a stage that its
-  # work item left (`Apiary.Dispatches.end_waiting/2`), or, from before, a prebuild that
-  # another prebuild of its collection, pool and `environment_ref` replaced, or that was
+  # work item left, or whose event is open no more (`Apiary.Dispatches.end_waiting/2`), or,
+  # from before, a prebuild that another prebuild of its collection, pool and `environment_ref` replaced, or that was
   # still live when runs came to build their environment themselves
   # (`20261205100000_build_the_environment_in_the_run_that_needs_it`);
   # `variables_invalid`, `ticket_gone` and `inputs_invalid`, a claimed run whose claim
@@ -220,7 +220,9 @@ defmodule Apiary.Dispatches.DispatchRun do
     # What started the run's process, as the run's documents have them
     # (`ApiaryWeb.Contract.DispatchAnswer`): `trigger`, and `started_by`, `%{"event" =>
     # kind}` for an event and `%{"run" => run_id, "process" => id}` for another process's
-    # result; nil for a run that nothing recorded a trigger for. No changeset casts them.
+    # result; nil for a run that nothing recorded a trigger for. For an event that an
+    # adapter reported, `started_by` has the id of its record too, `fact`, which the
+    # documents leave out (`Apiary.Facts.Starter`). No changeset casts them.
     field :trigger, Ecto.Enum, values: [:take_in, :event, :feedback, :process, :member]
     field :started_by, :map
     # The row of a process other than the work item's taken-in one that the run steps
