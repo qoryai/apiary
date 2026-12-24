@@ -26652,11 +26652,6 @@ msgstr ""
 msgid "What %{name} needs, besides the secret. Nothing here is secret."
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "What %{stage} wrote"
-msgstr ""
-
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
 msgid "What Qory changed"

@@ -42,9 +42,9 @@ defmodule Apiary.Stages.RunnerTest do
   # and with its fix for a round limit.
   @blocking %{
     open_blocking: [1],
-    open_findings: [%{severity: "blocking", text: "f1: The total is wrong."}],
+    open_findings: [%{severity: "blocking", text: "The total is wrong."}],
     limit_findings: [
-      %{severity: "blocking", text: "f1: The total is wrong. Subtract the discount first."}
+      %{severity: "blocking", text: "The total is wrong. Subtract the discount first."}
     ]
   }
 
@@ -54,7 +54,7 @@ defmodule Apiary.Stages.RunnerTest do
       Map.put(again(text), "findings", [
         %{
           "severity" => "blocking",
-          "text" => "f1: The total is wrong. Subtract the discount first."
+          "text" => "The total is wrong. Subtract the discount first."
         }
       ])
 
@@ -1110,7 +1110,7 @@ defmodule Apiary.Stages.RunnerTest do
     end
 
     test "at the limit the stage's open findings take the place of the verdict's points" do
-      open = for i <- 1..25, do: %{severity: "blocking", text: "f#{i}: Point."}
+      open = for i <- 1..25, do: %{severity: "blocking", text: "Point #{i}."}
 
       assert %{actions: [{:escalate, :return_limit, [_action | points]}]} =
                Runner.step(verify(), pos(1, nil, 1), changes([again("Of the verdict.")]), %{
@@ -1320,16 +1320,16 @@ defmodule Apiary.Stages.RunnerTest do
                Runner.step(seq, pos(1, 1, 1), changes([again("A test fails."), asked]), %{
                  returns: 2,
                  open_findings: [
-                   %{severity: "blocking", text: "f1: The total is wrong."},
-                   %{severity: "blocking", text: "f2: No PDF option."}
+                   %{severity: "blocking", text: "The total is wrong."},
+                   %{severity: "blocking", text: "No PDF option."}
                  ]
                })
 
       assert points == [
                went_back(2),
                asked,
-               Map.put(again("f1: The total is wrong."), "severity", "blocking"),
-               Map.put(again("f2: No PDF option."), "severity", "blocking")
+               Map.put(again("The total is wrong."), "severity", "blocking"),
+               Map.put(again("No PDF option."), "severity", "blocking")
              ]
     end
 
@@ -1416,10 +1416,10 @@ defmodule Apiary.Stages.RunnerTest do
       assert %{actions: [{:escalate, :return_limit, [_count, finding]}]} =
                Runner.step(build, pos(1, nil, 1), changes(points), %{
                  returns: 2,
-                 open_findings: [%{severity: "blocking", text: "f1: The total is wrong."}]
+                 open_findings: [%{severity: "blocking", text: "The total is wrong."}]
                })
 
-      assert finding == Map.put(again("f1: The total is wrong."), "severity", "blocking")
+      assert finding == Map.put(again("The total is wrong."), "severity", "blocking")
     end
   end
 
@@ -2751,7 +2751,7 @@ defmodule Apiary.Stages.RunnerTest do
 
       many = %{
         open_blocking: Enum.to_list(1..25),
-        limit_findings: for(i <- 1..25, do: %{severity: "blocking", text: "f#{i}: Point."})
+        limit_findings: for(i <- 1..25, do: %{severity: "blocking", text: "Point #{i}."})
       }
 
       outcome = Runner.step(with_feedback(), pos(2, 1, 3), {:run, {:verdict, nil, nil}}, many)
@@ -2761,7 +2761,7 @@ defmodule Apiary.Stages.RunnerTest do
 
       assert text =~ "25 blocking findings are still open."
       assert length(listed) == 20
-      assert List.last(listed) == %{"severity" => "blocking", "text" => "f20: Point."}
+      assert List.last(listed) == %{"severity" => "blocking", "text" => "Point 20."}
     end
 
     test "the open blocking findings are in the point of a failed check at the round limit" do

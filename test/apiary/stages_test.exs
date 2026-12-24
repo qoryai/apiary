@@ -1345,7 +1345,7 @@ defmodule Apiary.StagesTest do
                      "The agent used 3 of 3 review rounds, and 1 blocking finding is still open.",
                    "action" => "run_again",
                    "findings" => [
-                     %{"severity" => "blocking", "text" => "f1: The total is wrong." <> _}
+                     %{"severity" => "blocking", "text" => "The total is wrong." <> _}
                    ]
                  }
                ]

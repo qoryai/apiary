@@ -93,15 +93,15 @@ defmodule Apiary.Stages.PointsTest do
   end
 
   test "a round limit's point lists its open blocking findings with their severity, and no fix" do
-    assert [point] = Points.round_limit(3, 3, [blocking("f2: A."), blocking("f3: B.")])
+    assert [point] = Points.round_limit(3, 3, [blocking("A."), blocking("B.")])
 
     assert point == %{
              "text" =>
                "The agent used 3 of 3 review rounds, and 2 blocking findings are still open.",
              "action" => "run_again",
              "findings" => [
-               %{"severity" => "blocking", "text" => "f2: A."},
-               %{"severity" => "blocking", "text" => "f3: B."}
+               %{"severity" => "blocking", "text" => "A."},
+               %{"severity" => "blocking", "text" => "B."}
              ]
            }
 
@@ -118,8 +118,8 @@ defmodule Apiary.Stages.PointsTest do
   end
 
   test "a return limit's findings are one point each, with their severity" do
-    assert Points.findings([blocking("f1: A.")]) == [
-             %{"text" => "f1: A.", "action" => "run_again", "severity" => "blocking"}
+    assert Points.findings([blocking("A.")]) == [
+             %{"text" => "A.", "action" => "run_again", "severity" => "blocking"}
            ]
   end
 

@@ -5296,7 +5296,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         work_item,
         :round_limit,
         Apiary.Stages.Points.round_limit(3, 3, [
-          %{severity: "blocking", text: "f1: The export has no title."}
+          %{severity: "blocking", text: "The export has no title."}
         ])
       )
 
@@ -5304,8 +5304,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       # line under them: the buttons are the choices.
       listed = [
         "The agent used 3 of 3 review rounds, and 1 blocking finding is still open. " <>
-          "Blocking f1: The export has no title.",
-        "Blocking f1: The export has no title."
+          "Blocking The export has no title.",
+        "Blocking The export has no title."
       ]
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -6508,13 +6508,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       [findings] =
         Apiary.Stages.Points.round_limit(3, 3, [
-          %{severity: "blocking", text: "f1: The export has no title."}
+          %{severity: "blocking", text: "The export has no title."}
         ])
 
       assert %{
                "text" =>
                  "The agent used 3 of 3 review rounds, and 1 blocking finding is still open.",
-               "findings" => [%{"text" => "f1: The export has no title."}],
+               "findings" => [%{"text" => "The export has no title."}],
                "fix" => ^line
              } = ApiaryWeb.WorkItemLive.Workflow.worded(findings, controls)
     end
@@ -6545,9 +6545,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       assert texts(view, "#work-item-needs-points li") == [
                "The agent used 2 of 2 review rounds, and 1 blocking finding is still open. " <>
-                 "Blocking f1: The total is wrong. Subtract the discount first. " <>
+                 "Blocking The total is wrong. Subtract the discount first. " <>
                  "An approver of Build decides: #{name}.",
-               "Blocking f1: The total is wrong. Subtract the discount first."
+               "Blocking The total is wrong. Subtract the discount first."
              ]
 
       refute_decision_controls(view)
@@ -6573,7 +6573,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         work_item,
         :round_limit,
         Apiary.Stages.Points.round_limit(3, 3, [
-          %{severity: "blocking", text: "f1: The export has no title."}
+          %{severity: "blocking", text: "The export has no title."}
         ])
       )
 
@@ -6719,46 +6719,18 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, ~s|[id^="work-item-stage-escalation-switch"]|)
     end
 
-    test "Fast track: the outputs of the escalated run come first, then each point with its action line, then the note and Run another round",
+    test "Fast track: the block has each point with its action line, then the note and Run another round, and no output",
          %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "fast-track")
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      html = view |> element("#work-item-needs") |> render()
-
-      positions =
-        for id <- [
-              "work-item-needs-outputs",
-              "work-item-needs-point-1",
-              "work-item-stage-escalation-another"
-            ] do
-          {at, _length} = :binary.match(html, ~s(id="#{id}"))
-          at
-        end
-
-      assert positions == Enum.sort(positions)
-      assert has_element?(view, "#work-item-needs-outputs-h", "What Build wrote")
 
       # The point's fix line is in its item, after the point's text.
       assert line(view, "#work-item-needs-point-1") ==
                "A server check reads the button text. Add a check that reads the text of the button."
 
-      # The fix line sits inside the point, after the outputs and before the note and
-      # Run another round.
-      [outputs, point, fix, note, another] =
-        for needle <- [
-              ~s(id="work-item-needs-outputs"),
-              ~s(id="work-item-needs-point-1"),
-              "Add a check that reads the text of the button.",
-              ~s(id="work-item-stage-escalation-note"),
-              ~s(id="work-item-stage-escalation-another")
-            ],
-            do: :binary.match(html, needle) |> elem(0)
+      html = view |> element("#work-item-needs") |> render()
 
-      assert outputs < point and point < fix and fix < note and note < another
-
-      # The note field comes after the points as well, and Run another round last.
-      [last_point, note, another] =
+      positions =
         for id <- [
               "work-item-needs-point-1",
               "work-item-stage-escalation-note",
@@ -6766,28 +6738,20 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
             ],
             do: :binary.match(html, ~s(id="#{id}")) |> elem(0)
 
-      assert last_point < note and note < another
+      assert positions == Enum.sort(positions)
+
+      # Outside the points, the block has no text of a run and no link to a version.
+      refute has_element?(view, "#work-item-needs .q-written")
+      refute has_element?(view, "#work-item-needs table")
+      refute has_element?(view, "#work-item-needs a")
+      refute has_element?(view, "#work-item-needs", "walkthrough")
     end
 
-    test "the outputs are the versions the escalated run pushed, and no other run's",
+    test "the stage's tab shows each output of the escalated run, also of a type the stage does not declare",
          %{conn: conn, scope: scope} do
-      work_item = on_track!(scope, "fast-track")
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      assert has_element?(view, "#work-item-needs-outputs a", "walkthrough v1")
-      refute has_element?(view, "#work-item-needs-outputs", "walkthrough other")
-      # The block's outputs carry the class that sets the points under them (app.css).
-      assert has_element?(view, "#work-item-needs-outputs.q-xp-needs-outputs")
-      # What the run wrote has the typography of every written output.
-      assert has_element?(view, "#work-item-needs-outputs .q-ticket-formatted.q-written")
-      # The verdict, whose points the block shows, is not listed.
-      refute has_element?(view, "#work-item-needs-outputs", "verdict")
-    end
-
-    test "a structured output shows as its table of values", %{conn: conn, scope: scope} do
       {:ok, _type} =
         Artifacts.create_type(scope, scope.workspace, %{
-          "name" => "findings",
+          "name" => "measurements",
           "base_view" => "structured",
           "json_schema" => %{"type" => "object"}
         })
@@ -6799,24 +6763,23 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         Stages.Artifacts.push_json(
           {:run, Repo.get!(DispatchRun, dispatch)},
           work_item,
-          "findings",
+          "measurements",
           %{"reason" => "A check reads the text"},
           stage_id: @build
         )
 
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@build}")
 
-      assert has_element?(view, "#work-item-needs-outputs a", "findings v1")
-      assert has_element?(view, "#work-item-needs-outputs table th", "reason")
-      assert has_element?(view, "#work-item-needs-outputs table td", "A check reads the text")
+      refute has_element?(view, "#work-item-needs", "A check reads the text")
+      assert has_element?(view, "#work-item-tab-output-walkthrough-fold")
+      assert has_element?(view, "#work-item-artifact-list a", "measurements v1")
     end
 
-    test "Standard: today's block, with no outputs and no line under an action",
+    test "Standard: today's block, with no line under an action",
          %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "standard")
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      refute has_element?(view, "#work-item-needs-outputs")
       refute has_element?(view, "#work-item-stage-escalation-another-line")
       refute has_element?(view, "#work-item-stage-escalation-close-line")
     end

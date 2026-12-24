@@ -197,14 +197,14 @@ defmodule Apiary.Findings do
 
   @doc """
   The text of each of `open` (`open/2`) for a person who reads them in one line each: the
-  finding's id and its point, as a sentence. With `fixes` true, the finding's fix follows
+  finding's point, as a sentence. With `fixes` true, the finding's fix follows
   its point where it has one, as at a loop's round limit (`Apiary.Stages.Runner`): on the
   same line, each run of white space in it one space, as a sentence.
   """
   @spec texts([map], boolean) :: [String.t()]
   def texts(open, fixes \\ false) do
-    for %{number: number, point: point} = finding <- open do
-      text = "#{Finding.id(number)}: #{sentence(point)}"
+    for %{point: point} = finding <- open do
+      text = sentence(point)
 
       case finding do
         %{fix: fix} when fixes and is_binary(fix) ->

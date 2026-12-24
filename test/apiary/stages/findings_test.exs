@@ -312,7 +312,7 @@ defmodule Apiary.Stages.FindingsTest do
                  "findings" => [
                    %{
                      "severity" => "blocking",
-                     "text" => "f2: The total is wrong. Subtract the discount first."
+                     "text" => "The total is wrong. Subtract the discount first."
                    }
                  ]
                }
@@ -325,7 +325,7 @@ defmodule Apiary.Stages.FindingsTest do
       assert [
                %{"return_stage" => "Build"},
                %{
-                 "text" => "f1: The page is blank.",
+                 "text" => "The page is blank.",
                  "action" => "run_again",
                  "severity" => "blocking"
                }
@@ -466,7 +466,7 @@ defmodule Apiary.Stages.FindingsTest do
                "findings" => [
                  %{
                    "severity" => "blocking",
-                   "text" => "f1: The total is wrong. Subtract the discount first."
+                   "text" => "The total is wrong. Subtract the discount first."
                  }
                ]
              }

@@ -14840,7 +14840,7 @@
   .q-xp-needs {
     border-color: color-mix(in oklab, var(--color-warning) 55%, var(--q-border-subtle));
   }
-  .q-xp-needs-body {
+  .q-xp-body.q-xp-needs-body {
     padding-top: 14px;
   }
   .q-xp-needs-points {
@@ -14854,12 +14854,6 @@
   .q-xp-needs-form {
     margin-top: 14px;
     font-size: 0.8125rem;
-  }
-  /* The block "What the run needs from you": its outputs are written outputs
-     (`.q-written`); the points follow them 14px below, as the approved picture's inline
-     style sets (the page's `mt-6` is 24px). */
-  .q-xp-needs-outputs + .q-xp-needs-points {
-    margin-top: 14px;
   }
   .q-xp-sec {
     padding-top: 14px;
@@ -14920,8 +14914,8 @@
      version's document view). The text is 15px on 1.55, in a column of at most 720px; a
      Markdown `#` (`h3`) is a large title, `##` and `###` are headings, bold is in the
      text's colour, and a quote is set apart. The paragraph after the title, or the first of
-     several, is the lead, larger. Every text an agent wrote has it, in the block "What the
-     run needs from you" too; a ticket's body and a session's transcript do not. */
+     several, is the lead, larger. Every text an agent wrote has it; a ticket's body and a
+     session's transcript do not. */
   .q-ticket-formatted.q-written {
     max-width: 720px;
     font-size: 0.9375rem;

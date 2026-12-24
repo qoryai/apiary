@@ -265,11 +265,11 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       refute render(view) =~ @accept
 
       first =
-        "Blocking f1: Check ac-2 books a doubles game but does not check that four players " <>
+        "Blocking Check ac-2 books a doubles game but does not check that four players " <>
           "are named. Subtract the discount first."
 
       second =
-        "Blocking f2: Check ac-4 runs on a weekday only, and the club opens doubles slots at " <>
+        "Blocking Check ac-4 runs on a weekday only, and the club opens doubles slots at " <>
           "weekends. Subtract the discount first."
 
       assert texts(view, "#work-item-needs-points li") == [
@@ -337,9 +337,9 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
   end
 
   describe "the last workflow" do
-    @first_row "Blocking f1: The block leaves in place the bookings that members made " <>
+    @first_row "Blocking The block leaves in place the bookings that members made " <>
                  "before it. Subtract the discount first."
-    @second_row "Blocking f2: The block's end time ignores the club's time zone. Subtract " <>
+    @second_row "Blocking The block's end time ignores the club's time zone. Subtract " <>
                   "the discount first."
 
     test "5. every required output stored: Accept as it is, in the button",
