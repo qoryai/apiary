@@ -33,7 +33,8 @@ defmodule Apiary.Artifacts.ChangeEntryTest do
         work_item_title: "The checkout keeps the old price",
         ref: entry["ref"],
         previous: entry["previous"],
-        handed_over: entry["handed_over"]
+        handed_over: entry["handed_over"],
+        outcome: entry["verification"]
       },
       overrides
     )

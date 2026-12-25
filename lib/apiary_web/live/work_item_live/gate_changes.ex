@@ -70,12 +70,12 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
 
   @doc false
   # compare/2 is what changed between two acceptance criteria documents, each read as
-  # `VerifyTab.criteria/1` reads one: `earlier`, the version approved before the change,
-  # and `new`, the changed version. Each criterion is compared by its id. `{:ok, %{changes:,
-  # unchanged:}}`: `changes` is each changed, added or removed criterion in the order of
-  # `new`, and `unchanged` the id of each criterion with the same text, check and removal
-  # in both, in that order. A change is `%{id:, kind:, earlier:, new:, earlier_check:,
-  # new_check:, reason:}`:
+  # `Apiary.Artifacts.Verification.criteria/1` reads one: `earlier`, the version approved
+  # before the change, and `new`, the changed version. Each criterion is compared by its
+  # id. `{:ok, %{changes:, unchanged:}}`: `changes` is each changed, added or removed
+  # criterion in the order of `new`, and `unchanged` the id of each criterion with the same
+  # text, check and removal in both, in that order. A change is `%{id:, kind:, earlier:,
+  # new:, earlier_check:, new_check:, reason:}`:
   #
   #   * `:text`: the text differs; `earlier` and `new` are the two texts, and where the
   #     check differs too, `earlier_check` and `new_check` are the two checks.

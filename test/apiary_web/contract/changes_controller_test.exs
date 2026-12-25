@@ -70,6 +70,10 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
     %{adapter: adapter, key: key, seed: pair.secret}
   end
 
+  # An entry whose `must_understand` is not `["/handed_over"]`, the one that Qory Apiary
+  # writes.
+  @not_written "changes/change-request-must-understand-verification.json"
+
   describe "the contract's feed fixtures" do
     test "each feed is served as written, from the start", ctx do
       for {path, adapter_ctx} <-
@@ -80,7 +84,12 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
               {"changes/comment.json", fresh()},
               {"changes/empty.json", fresh()},
               {"changes/watch.json", fresh()}
-            ] ++ for(path <- fixtures("changes/change-request-*.json"), do: {path, fresh()}) do
+            ] ++
+              for(
+                path <- fixtures("changes/change-request-*.json"),
+                path != @not_written,
+                do: {path, fresh()}
+              ) do
         %{"changes" => written} = fixture(path)
         append!(adapter_ctx.adapter, Enum.map(written, &entry/1))
 
@@ -98,11 +107,11 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
 
       # Every refused answer under invalid/ but that one, and but the failure reports,
       # the replies and the bodies of `POST /v1/changes-seen`, which are no answer; and
-      # six answers that the contract's open schema
-      # accepts, `changes/unknown-kind.json` and the five under closed/, whose entries
+      # seven answers that the contract's open schema
+      # accepts, `changes/unknown-kind.json` and the six under closed/, whose entries
       # `append/2` raises on.
-      # 36 of these 55 fixtures have change_request entries: the 32 under invalid/ fail
-      # the contract's check, and the 4 under closed/ have a member the contract does not
+      # 59 of these 78 fixtures have change_request entries: the 54 under invalid/ fail
+      # the contract's check, and the 5 under closed/ have a member the contract does not
       # define.
       paths =
         Enum.reject(
@@ -117,7 +126,7 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
             ]) or &1 == "invalid/changes-without-revision.json")
         )
 
-      assert length(paths) == 55
+      assert length(paths) == 78
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
 
       for path <- paths, change <- fixture(path)["changes"] do

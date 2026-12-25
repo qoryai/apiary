@@ -674,9 +674,10 @@ defmodule Apiary.ChangeRequests do
   @doc """
   reopen/1 opens the ended change request `change_request` again: its `state` becomes
   `:open` and its `ended_at` nil. Then, under the work item's lock, it writes again the
-  entry of the row's newest version where the work item's `handed_over` differs from the
-  value last written (`Apiary.Artifacts.Handover.sync/2`). A seen row has no version
-  and no work item: it is held `FOR UPDATE`, and no entry is written.
+  entry of the row's newest version where the work item's `handed_over` or the outcome of
+  its verification differs from the value last written
+  (`Apiary.Artifacts.Handover.sync/2`). A seen row has no version and no work item: it is
+  held `FOR UPDATE`, and no entry is written.
   `{:ok, change_request}` as written, or `{:error, :not_found}` once the row is gone.
   """
   @spec reopen(ChangeRequest.t()) :: {:ok, ChangeRequest.t()} | {:error, :not_found}

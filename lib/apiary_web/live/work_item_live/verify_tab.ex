@@ -16,16 +16,15 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   use ApiaryWeb, :html
 
   alias Apiary.Artifacts
+  alias Apiary.Artifacts.Verification
   alias ApiaryWeb.ArtifactComponents
-  alias ApiaryWeb.WorkItemLive.{StageComponents, StageTab}
+  alias ApiaryWeb.WorkItemLive.StageComponents
 
   # The types whose versions are a scenario's film or pictures, in one Scenarios frame.
   @media ~w(demo-video screenshot)
   @videos Apiary.Artifacts.Format.video_types()
   @subtitles "text/vtt; charset=utf-8"
-  @images ~w(image/png image/jpeg image/gif image/webp)
-
-  @states %{"met" => :met, "not_met" => :not_met, "person" => :person}
+  @images Verification.image_types()
 
   @doc false
   # media/0 is the types of a scenario's film or pictures.
@@ -35,80 +34,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   ## verification.json and acceptance-criteria.json
 
   @doc false
-  # verification/1 is the parts of a verification document, a version's `verification.json`
-  # decoded (`verification.schema.json`), that the tab shows: `commit`, the verified
-  # version of the target (`target_version`); `rows`, the matrix, each `%{criterion:,
-  # state:, evidence:, proof:}`, `criterion` the criterion's id as the document has it,
-  # such as `ac-4`, `state` `:met`, `:not_met` or `:person`, `evidence` the observed line,
-  # nil for none, and `proof` each `%{type:, file:}` of the row; and `areas`, the names of
-  # the sensitive areas the change touches, as written.
-  # The push checked the document against the schema; a stored version is not checked
-  # again, so a document of an earlier format, with `not_verified` or a row with no
-  # `proof`, reads the same way, and the page shows no `not_verified`. A value of another
-  # shape, such as the Markdown of a version stored before, is nil.
-  @spec verification(term) :: map | nil
-  def verification(%{"matrix" => matrix} = document) when is_list(matrix) do
-    rows =
-      for %{"criterion" => id, "state" => state} = row <- matrix, is_binary(id) do
-        %{
-          criterion: id,
-          state: Map.get(@states, state, state),
-          evidence: text(row["evidence"]),
-          proof:
-            for(
-              %{"type" => type, "file" => file} <- List.wrap(row["proof"]),
-              is_binary(type) and is_binary(file),
-              do: %{type: type, file: file}
-            )
-        }
-      end
-
-    areas =
-      for %{"area" => area} <- List.wrap(document["sensitive_areas"]), is_binary(area), do: area
-
-    %{commit: text(document["target_version"]), rows: rows, areas: areas}
-  end
-
-  def verification(_document), do: nil
-
-  @doc false
-  # criteria/1 is an acceptance criteria document, a version's `acceptance-criteria.json`
-  # decoded (`acceptance-criteria.schema.json`), as the pages show it: `summary`, and
-  # `criteria` in the document's order, each `%{id:, text:, check:, removed:}`, `removed`
-  # the reason of a removed criterion, nil for a live one. Nil for a value of another
-  # shape.
-  @spec criteria(term) :: map | nil
-  def criteria(%{"criteria" => criteria} = document) when is_list(criteria) do
-    shown =
-      for %{"id" => id, "text" => words} = criterion <- criteria,
-          is_binary(id) and is_binary(words) do
-        %{
-          id: id,
-          text: words,
-          check: text(criterion["check"]),
-          removed: removed(criterion["removed"])
-        }
-      end
-
-    %{summary: text(document["summary"]), criteria: shown}
-  end
-
-  def criteria(_document), do: nil
-
-  defp removed(%{"reason" => reason}) when is_binary(reason), do: reason
-  defp removed(_removed), do: nil
-
-  @doc false
-  # criterion_text/2 is the text of the criterion `id` in `criteria` (`criteria/1`), the
-  # first with that id; nil for none.
-  @spec criterion_text(map | nil, String.t()) :: String.t() | nil
-  def criterion_text(%{criteria: criteria}, id) do
-    Enum.find_value(criteria, fn criterion -> criterion.id == id && criterion.text end)
-  end
-
-  def criterion_text(_criteria, _id), do: nil
-
-  @doc false
   # shown_id/1 is a criterion's id as a page shows it, in upper case: `AC-4` for `ac-4`.
   @spec shown_id(String.t()) :: String.t()
   def shown_id(id), do: String.upcase(id)
@@ -116,15 +41,15 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   @doc false
   # newest_criteria/2 is the newest acceptance criteria of `artifacts`
   # (`Apiary.Artifacts.list/1`): the newest version of `acceptance-criteria` `main` that no
-  # cancelled run wrote, when it is no withdrawal, read as `criteria/1`, with that version
-  # (nil for none) and `reads` with what it read (`stored_json/3`).
+  # cancelled run wrote, when it is no withdrawal, read as `Verification.criteria/1`, with
+  # that version (nil for none) and `reads` with what it read (`stored_json/3`).
   @spec newest_criteria([map], map) :: {map | nil, map | nil, map}
   def newest_criteria(artifacts, reads) do
     with %{} = artifact <-
            Enum.find(artifacts, &(&1.type == "acceptance-criteria" and &1.name == "main")),
          %{withdrawn: false} = version <- Artifacts.newest_counted(artifact) do
       reads = stored_json(reads, version.public_id, version)
-      {criteria(reads[{:json, version.public_id}]), version, reads}
+      {Verification.criteria(reads[{:json, version.public_id}]), version, reads}
     else
       _none -> {nil, nil, reads}
     end
@@ -144,13 +69,13 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # At a stage with no `demo-evidence`, each `demo-video` and `screenshot` name's newest
   # version is a scenario, with the title and steps of the newest `demo-script` of the same
   # name. Only the versions that a run of the take in wrote count
-  # (`ApiaryWeb.WorkItemLive.StageTab.of_take_in/2`), and a version a cancelled run wrote
+  # (`Apiary.Artifacts.of_take_in/2`), and a version a cancelled run wrote
   # counts for none (`Apiary.Artifacts.cancelled?/1`). `read_json` is a version's JSON
   # document, nil for none, for each version of `documents/3`.
   @spec scenarios([map], String.t(), integer | nil, String.t() | nil, (map -> map | nil)) ::
           [map]
   def scenarios(artifacts, stage_id, take_in, commit, read_json) do
-    artifacts = StageTab.of_take_in(artifacts, take_in)
+    artifacts = Artifacts.of_take_in(artifacts, take_in)
 
     case evidence(artifacts, stage_id) do
       [] -> media_scenarios(artifacts, stage_id, read_json)
@@ -164,7 +89,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # with none, the demo script of each film or pictures.
   @spec documents([map], String.t(), integer | nil) :: [map]
   def documents(artifacts, stage_id, take_in) do
-    artifacts = StageTab.of_take_in(artifacts, take_in)
+    artifacts = Artifacts.of_take_in(artifacts, take_in)
 
     case evidence(artifacts, stage_id) do
       [] ->
@@ -219,12 +144,12 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # stage_verification/4 is the stage's verification, as `verification_parts/3` reads it:
   # the newest version of the verification `main` of `artifacts` made at the stage
   # `stage_id` that a run of the take in `take_in` wrote and that counts
-  # (`StageTab.of_take_in/2`, `Artifacts.newest_counted/1`), nil for none, and `reads`.
+  # (`Artifacts.of_take_in/2`, `Artifacts.newest_counted/1`), nil for none, and `reads`.
   @spec stage_verification([map], String.t(), integer | nil, map) :: {map | nil, map}
   def stage_verification(artifacts, stage_id, take_in, reads) do
     newest =
       for %{type: "verification", name: "main"} = artifact <-
-            StageTab.of_take_in(artifacts, take_in),
+            Artifacts.of_take_in(artifacts, take_in),
           versions = Enum.filter(artifact.versions, &(&1.stage_id == stage_id)),
           %{withdrawn: false, number: number} <- [Artifacts.newest_counted(%{versions: versions})],
           do: number
@@ -237,9 +162,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   @doc false
   # verification_parts/3 is the parts of version `number` of the verification `main` of
-  # `artifacts` (`Apiary.Artifacts.list/1`), as `verification/1` reads its JSON document,
-  # nil for none, the document read once per version in `reads` (`stored_json/3`); it
-  # returns the parts and `reads`.
+  # `artifacts` (`Apiary.Artifacts.list/1`), as `Verification.verification/1` reads its
+  # JSON document, nil for none, the document read once per version in `reads`
+  # (`stored_json/3`); it returns the parts and `reads`.
   @spec verification_parts([map], pos_integer, map) :: {map | nil, map}
   def verification_parts(artifacts, number, reads) do
     version =
@@ -254,7 +179,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
       version ->
         reads = stored_json(reads, version.public_id, version)
-        {verification(reads[{:json, version.public_id}]), reads}
+        {Verification.verification(reads[{:json, version.public_id}]), reads}
     end
   end
 
@@ -402,7 +327,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   ## The frames' bodies
 
   attr :id, :string, required: true
-  attr :criteria, :map, required: true, doc: "`criteria/1`"
+  attr :criteria, :map, required: true, doc: "`Verification.criteria/1`"
 
   @doc false
   # criteria_body/1 is the frame of the acceptance criteria: the summary, then the table of
@@ -463,60 +388,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     """
   end
 
-  @doc false
-  # with_proof/4 is `verification` (`verification/1`), version `number` of the verification
-  # `main`, with each row's proof as the files it names: for each `%{type:, file:}`, the
-  # file of that name in the newest counted version of an artifact of that type that a run
-  # of the take in `take_in` wrote, at any stage, as `%{kind:, file:, version:}`. Only a
-  # version that the run of the verification wrote, or one stored before the
-  # verification, counts, so a later version, such as Build's after a return, leaves the
-  # proof as verified. `kind` comes from the file's content type, not from its artifact
-  # type: `:film` for a video, `:picture` for an image a page shows, and `:file` for any
-  # other file. A proof whose file is not found is left out.
-  @spec with_proof(map, [map], integer | nil, pos_integer) :: map
-  def with_proof(verification, artifacts, take_in, number) do
-    verified =
-      for %{type: "verification", name: "main"} = artifact <- artifacts,
-          %{number: ^number} = version <- artifact.versions,
-          reduce: nil,
-          do: (_found -> version)
-
-    artifacts =
-      for artifact <- StageTab.of_take_in(artifacts, take_in),
-          do: %{artifact | versions: Enum.filter(artifact.versions, &verified?(&1, verified))}
-
-    rows =
-      for row <- verification.rows,
-          do: %{row | proof: Enum.flat_map(row.proof, &proof_file(&1, artifacts))}
-
-    %{verification | rows: rows}
-  end
-
-  # Whether `version` was written with the verification `verified` or before it.
-  defp verified?(_version, nil), do: false
-  defp verified?(%{run_id: id}, %{run_id: id}) when id != nil, do: true
-
-  defp verified?(version, verified),
-    do: DateTime.compare(version.inserted_at, verified.inserted_at) != :gt
-
-  defp proof_file(%{type: type, file: name}, artifacts) do
-    found =
-      for %{type: ^type} = artifact <- artifacts,
-          %{withdrawn: false} = version <- [Artifacts.newest_counted(artifact)],
-          file <- version.files,
-          file.filename == name,
-          do: %{kind: proof_kind(file.content_type), file: file, version: version}
-
-    Enum.take(found, 1)
-  end
-
-  defp proof_kind(type) when type in @videos, do: :film
-  defp proof_kind(type) when type in @images, do: :picture
-  defp proof_kind(_type), do: :file
-
   attr :id, :string, required: true
-  attr :verification, :map, required: true, doc: "`verification/1`, with `with_proof/4`"
-  attr :criteria, :map, default: nil, doc: "the newest acceptance criteria, `criteria/1`"
+  attr :verification, :map, required: true, doc: "a `Verification.with_proof/4`"
+  attr :criteria, :map, default: nil, doc: "the newest, a `Verification.criteria/1`"
   attr :scope, :any, required: true
   attr :number, :integer, required: true
 
@@ -590,7 +464,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   end
 
   attr :id, :string, required: true
-  attr :proof, :map, required: true, doc: "a proof of `with_proof/4`"
+  attr :proof, :map, required: true, doc: "a proof of `Verification.with_proof/4`"
   attr :scope, :any, required: true
   attr :number, :integer, required: true
 
@@ -664,7 +538,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # A criterion of the matrix: its id in upper case, then its text from
   # the newest acceptance criteria, where they have that id.
   defp criterion(assigns) do
-    assigns = assign(assigns, :text, criterion_text(assigns.criteria, assigns.id))
+    assigns = assign(assigns, :text, Verification.criterion_text(assigns.criteria, assigns.id))
 
     ~H"""
     <span class="font-medium">{shown_id(@id)}</span>{if @text, do: [" ", @text]}

@@ -3,7 +3,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   # each acceptance criterion with its state, observed line and proof, the member who
   # accepted the stage's escalation, and one Scenarios frame with each
   # scenario's film or pictures in scenario order, of the verified commit, without a
-  # withdrawn name; and the gate card's line of the sensitive areas.
+  # withdrawn name; and what to look at, on the gate card.
   #
   # The fake changes the whole node (`ApiaryWeb.WorkflowFake.install/0`), so the module is
   # not async.
@@ -15,6 +15,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   import Apiary.WorkItemsFixtures
 
   alias Apiary.{Artifacts, Findings, Processes, Repo, Stages, WorkItems}
+  alias Apiary.Artifacts.Verification
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Runs.Target
   alias Apiary.Stages.Escalation
@@ -634,7 +635,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       rows = [%{criterion: "ac-1", proof: for(name <- names, do: proof_of(name))}]
 
-      assert %{rows: [%{proof: proof}]} = VerifyTab.with_proof(%{rows: rows}, artifacts, 1, 1)
+      assert %{rows: [%{proof: proof}]} = Verification.with_proof(%{rows: rows}, artifacts, 1, 1)
 
       assert Enum.map(proof, &{&1.file.filename, &1.kind}) == [
                {"clip.webm", :film},
@@ -644,7 +645,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
              ]
 
       # Only the versions of the take in count.
-      assert %{rows: [%{proof: []}]} = VerifyTab.with_proof(%{rows: rows}, artifacts, 2, 1)
+      assert %{rows: [%{proof: []}]} = Verification.with_proof(%{rows: rows}, artifacts, 2, 1)
     end
 
     test "a proof the verification's run stores after the verification shows",
@@ -740,7 +741,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
     end
   end
 
-  describe "the sensitive areas" do
+  describe "what to look at before an approval" do
     test "the gate card has one line of the area names as written, on every tab",
          %{conn: conn, scope: scope} do
       areas = [
@@ -754,22 +755,57 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       work_item = at_verify_gate!(scope, &verification!(&1, &2, document))
 
       for view <- [tab(conn, scope, work_item), item_page(conn, scope, work_item)] do
-        assert texts(view, "#work-item-stage-gate-areas") ==
+        assert texts(view, "#work-item-stage-gate-look-at > li") ==
                  ["Sensitive areas: dependencies, iOS app"]
 
         refute render(view) =~ "package.json"
       end
     end
 
-    test "no line when the list is empty or absent", %{conn: conn, scope: scope} do
+    test "the heading, the areas, then each point as plain text",
+         %{conn: conn, scope: scope} do
+      row = [%{"criterion" => "ac-1", "state" => "met", "evidence" => "Done."}]
+      areas = [%{"area" => "sign-in", "files" => ["lib/auth.ex"]}]
+
+      points = [
+        "Read the text of the <b>refund</b> mail.",
+        "Open [the page](https://shop.example.com/pay)."
+      ]
+
+      document = Map.put(proved(row, areas), "look_at", points)
+      work_item = at_verify_gate!(scope, &verification!(&1, &2, document))
+
+      view = tab(conn, scope, work_item)
+      list = "#work-item-stage-gate-look-at"
+      assert texts(view, "#{list}-h") == ["Look at this before you merge"]
+      lines = ["Sensitive areas: sign-in" | points]
+      assert texts(view, "#{list} > li") == lines
+      refute has_element?(view, "#{list} a")
+      refute has_element?(view, "#{list} b")
+    end
+
+    test "the heading of a workspace with no work on code says accept, not merge",
+         %{conn: conn, scope: scope} do
+      row = [%{"criterion" => "ac-1", "state" => "met", "evidence" => "Done."}]
+      document = Map.put(proved(row), "look_at", ["Read the text of the mail."])
+      work_item = at_verify_gate!(scope, &verification!(&1, &2, document))
+      Apiary.OrganisationsFixtures.with_domain(scope, "example")
+
+      view = tab(conn, scope, work_item)
+
+      assert texts(view, "#work-item-stage-gate-look-at-h") ==
+               ["Look at this before you accept the work"]
+    end
+
+    test "no heading with no area and no point", %{conn: conn, scope: scope} do
       row = [%{"criterion" => "ac-1", "state" => "met", "evidence" => "Done."}]
 
       for areas <- [[], nil] do
         work_item = at_verify_gate!(scope, &verification!(&1, &2, proved(row, areas)))
         view = tab(conn, scope, work_item)
         assert has_element?(view, "#work-item-stage-gate")
-        refute has_element?(view, "#work-item-stage-gate-areas")
-        refute render(view) =~ "Sensitive areas"
+        refute has_element?(view, "#work-item-stage-gate-look-at")
+        refute render(view) =~ "Look at this"
       end
     end
 
@@ -791,7 +827,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       assert length(ids(view, "#work-item-tab-output-verification-parts-matrix > li")) == 12
 
-      assert texts(view, "#work-item-stage-gate-areas") ==
+      assert texts(view, "#work-item-stage-gate-look-at > li") ==
                ["Sensitive areas: dependencies, secrets, sign-in and permissions"]
 
       refute render(view) =~ "file-1.txt"
@@ -1993,7 +2029,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
   describe "verification/1 and criteria/1" do
     test "read the JSON documents; a value of another shape is nil" do
-      assert VerifyTab.verification(@verification) == %{
+      assert Verification.verification(@verification) == %{
                commit: @commit,
                rows: [
                  %{
@@ -2018,7 +2054,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           %{"criterion" => "ac-2", "reason" => "The run could not measure the line."}
         ])
 
-      assert VerifyTab.verification(earlier) == VerifyTab.verification(@verification)
+      assert Verification.verification(earlier) == Verification.verification(@verification)
 
       # A row has a proof, an observed line, or both, and the state person; the document
       # has the sensitive areas.
@@ -2036,7 +2072,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         "model_families" => ["claude"]
       }
 
-      assert VerifyTab.verification(proved) == %{
+      assert Verification.verification(proved) == %{
                commit: @commit,
                rows: [
                  %{
@@ -2050,7 +2086,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
              }
 
       assert %{summary: "The checkout takes a voucher.", criteria: [first | _rest]} =
-               VerifyTab.criteria(@criteria)
+               Verification.criteria(@criteria)
 
       assert first == %{
                id: "ac-1",
@@ -2060,8 +2096,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
              }
 
       for value <- ["## Matrix\n\n| Criterion | State |", nil, %{"matrix" => "x"}, []] do
-        assert VerifyTab.verification(value) == nil, inspect(value)
-        assert VerifyTab.criteria(value) == nil, inspect(value)
+        assert Verification.verification(value) == nil, inspect(value)
+        assert Verification.criteria(value) == nil, inspect(value)
       end
     end
   end

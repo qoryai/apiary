@@ -17,7 +17,8 @@ defmodule ApiaryWeb.LingoCatalogueTest do
   # (the default branch), the causes, fixes and run page words of the end codes of a run's
   # push (the push, the branch and the commits), the hints of a change request's states
   # (merged, and the base branch), the gate that they pass (merged), a variable's line and
-  # examples, and the examples of a secret's hosts and paths (a package registry).
+  # examples, the examples of a secret's hosts and paths (a package registry), and the
+  # heading of what to look at on Verify's gate card (merge).
   @software_sentences [
     "%{contact_support} to correct the version of %{source}: a version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces.",
     "%{contact_support}. Reading the harness from %{url} failed: the source has no version %{ref}.",
@@ -43,6 +44,7 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "write the ref as HEAD, a version name, refs/heads/<name>, refs/tags/<name> or a full version id",
     "Harness version",
     "Latest",
+    "Look at this before you accept the work",
     "Harness version in use: %{commit}, process version %{number}",
     "Harness: %{harness}, version %{commit}",
     "Keep a policy file outside the folder the runs work in.",

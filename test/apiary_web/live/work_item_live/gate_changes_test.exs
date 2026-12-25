@@ -5,12 +5,13 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
 
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
+  alias Apiary.Artifacts.Verification
   alias ApiaryWeb.WorkItemComponents
-  alias ApiaryWeb.WorkItemLive.{GateChanges, VerifyTab}
+  alias ApiaryWeb.WorkItemLive.GateChanges
 
   @ac1 %{"id" => "ac-1", "text" => "A member cancels a booking.", "check" => "Demo: Cancel one"}
 
-  defp criteria(list), do: VerifyTab.criteria(%{"summary" => "Bookings.", "criteria" => list})
+  defp criteria(list), do: Verification.criteria(%{"summary" => "Bookings.", "criteria" => list})
 
   defp compare(earlier, new), do: GateChanges.compare(criteria(earlier), criteria(new))
 
@@ -149,7 +150,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
     assert compare([@ac1], [@ac1, %{@ac1 | "text" => "Again."}]) == :none
     # A document that is not acceptance criteria.
     assert GateChanges.compare(nil, criteria([@ac1])) == :none
-    assert GateChanges.compare(criteria([@ac1]), VerifyTab.criteria(%{"text" => "# AC"})) == :none
+
+    assert GateChanges.compare(criteria([@ac1]), Verification.criteria(%{"text" => "# AC"})) ==
+             :none
   end
 
   # Rich text as words, its bold parts between "**".
@@ -224,7 +227,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   end
 
   # The acceptance criteria schema requires a check, so a pushed version always has one;
-  # `VerifyTab.criteria/1` reads a criterion with none as a check of nil.
+  # `Verification.criteria/1` reads a criterion with none as a check of nil.
   test "a criterion with no check: its two texts, and the mark alone where a check comes " <>
          "or goes" do
     earlier = %{"id" => "ac-2", "text" => "Up to 24 hours."}

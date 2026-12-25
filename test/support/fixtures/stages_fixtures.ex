@@ -107,6 +107,24 @@ defmodule Apiary.StagesFixtures do
     }
 
   @doc """
+  Makes the one file of `version` in the store the bytes `document`: for a document that a
+  push refuses, or one that cannot be read. A version's file is written once otherwise.
+  """
+  def stored_document!(%Apiary.Artifacts.Version{id: id}, document) when is_binary(document) do
+    store = Apiary.Artifacts.Store.impl()
+    {:ok, staged} = store.stage({:binary, document}, 1_000_000)
+    {:ok, key} = store.commit(staged)
+
+    {1, _rows} =
+      Repo.update_all(
+        from(f in Apiary.Artifacts.ArtifactFile, where: f.version_id == ^id),
+        set: [store_key: key]
+      )
+
+    :ok
+  end
+
+  @doc """
   Writes the place of a work item to its process row (`Apiary.Stages.process_row!/2`),
   where the stage runner and the pages read it, for a set-up that places a work item
   directly: for the work item `id`, the place its row has, changed by `fields`; for a work

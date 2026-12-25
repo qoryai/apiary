@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/run/v1/findings-post-answer.schema.json",
   "title": "Findings post answer",
-  "description": "The body of the 200 answer to POST /v1/runs/<id>/findings, findings-post.schema.json: created, the id that Qory Apiary minted for each raise of the batch, by its ref, and open_blocking, the number of open blocking findings that each stage owns after the batch. qory sends passed for a stage when its open_blocking count is 0 or the stage is not listed. The schema cannot check that no two entries of created have the same ref, or that no two entries of open_blocking have the same stage: FindingsPostAnswer.Check in Go does. A reader ignores a member that this schema does not define, unless must_understand lists it.",
+  "description": "The body of the 200 answer to POST /v1/runs/<id>/findings, findings-post.schema.json: created, the id that Qory Apiary minted for each raise of the batch, by its ref, and open_blocking, the number of open blocking findings that each stage owns after the batch. After a review round or a check, qory sends the verdict passed for a stage only when its open_blocking count is 0 or the stage is not listed. The schema cannot check that no two entries of created have the same ref, or that no two entries of open_blocking have the same stage: FindingsPostAnswer.Check in Go does. A reader ignores a member that this schema does not define, unless must_understand lists it.",
   "type": "object",
   "required": [
     "created",

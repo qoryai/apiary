@@ -31,12 +31,12 @@ defmodule Apiary.Adapters.FeedTest do
   # The contract's answers whose entries an answer never has: every refused answer under
   # `invalid/` but the one without `revision`, whose entries are good, and the failure
   # reports, the replies and the bodies of `POST /v1/changes-seen`, which are no answer
-  # (`ApiaryWeb.Contract.ChangesSeenControllerTest` sends those bodies); and six answers
+  # (`ApiaryWeb.Contract.ChangesSeenControllerTest` sends those bodies); and seven answers
   # that the contract's open
   # schema accepts, as it ignores a member that it does not define:
-  # `changes/unknown-kind.json`, `closed/changes-watch-with-ref.json` and the four
+  # `changes/unknown-kind.json`, `closed/changes-watch-with-ref.json` and the five
   # `closed/changes-change-request-*.json`. This writer raises on the entries of those
-  # six: it has no entry kind `settings`, no `ref` on a `watch` entry, and no member on a
+  # seven: it has no entry kind `settings`, no `ref` on a `watch` entry, and no member on a
   # `change_request` entry that the contract does not define.
   defp refused_entries do
     Enum.reject(
@@ -52,19 +52,26 @@ defmodule Apiary.Adapters.FeedTest do
     )
   end
 
+  # The contract's answers with an entry that this writer never has: the kind `settings`,
+  # and a `must_understand` other than `["/handed_over"]`.
+  @not_written ~w(changes/change-request-must-understand-verification.json
+                  changes/unknown-kind.json)
+
   # The contract's fixtures of change_request entries.
   @change_requests ~w(changes/change-request-bid-changes.json
                       changes/change-request-empty-data.json
                       changes/change-request-handed-over-written-again.json
                       changes/change-request-handed-over.json
                       changes/change-request-must-understand-handed-over.json
+                      changes/change-request-must-understand-verification.json
                       changes/change-request-pull-request-another-host.json
                       changes/change-request-pull-request-earlier-commits.json
                       changes/change-request-pull-request-one-commit.json
                       changes/change-request-pull-request-two-versions.json
                       changes/change-request-pull-request.json
                       changes/change-request-reply-marker-line.json
-                      changes/change-request-reply.json)
+                      changes/change-request-reply.json
+                      changes/change-request-verification-written-again.json)
 
   # A change as the contract writes it, as `append/2` takes it.
   defp entry(%{} = change), do: Map.new(change, fn {k, v} -> {String.to_existing_atom(k), v} end)
@@ -92,7 +99,7 @@ defmodule Apiary.Adapters.FeedTest do
       adapter: adapter
     } do
       assert fixtures("changes/change-request-*.json") == @change_requests
-      paths = fixtures("changes/*.json") -- ["changes/unknown-kind.json"]
+      paths = fixtures("changes/*.json") -- @not_written
 
       assert paths -- @change_requests ==
                ~w(changes/comment.json changes/empty.json changes/feed-loopback.json
@@ -114,18 +121,18 @@ defmodule Apiary.Adapters.FeedTest do
     test "the entries of the refused fixtures are refused, and nothing is written", %{
       adapter: adapter
     } do
-      # 36 of these 55 fixtures have change_request entries: the 32 under invalid/ fail
-      # the contract's check, and the 4 under closed/ pass it with a member the contract
+      # 59 of these 78 fixtures have change_request entries: the 54 under invalid/ fail
+      # the contract's check, and the 5 under closed/ pass it with a member the contract
       # does not define.
       paths = refused_entries()
-      assert length(paths) == 55
+      assert length(paths) == 78
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
       assert "invalid/changes-watch-work-item-id-wrong-prefix.json" in paths
 
       requests =
         for path <- paths, String.contains?(path, "change-request"), do: path
 
-      assert length(requests) == 36
+      assert length(requests) == 59
 
       for path <- paths do
         assert [_ | _] = fixture(path)["changes"], path
@@ -432,6 +439,37 @@ defmodule Apiary.Adapters.FeedTest do
       raises(adapter, entry(%{change | "must_understand" => []}))
       raises(adapter, entry(%{change | "must_understand" => ["/handed_over", "/title"]}))
       raises(adapter, entry(%{change | "must_understand" => "/handed_over"}))
+      raises(adapter, entry(%{change | "must_understand" => ["/verification/criteria"]}))
+      assert length(Feed.entries(adapter)) == 1
+    end
+
+    test "a change_request entry has verification after previous, with only the contract's members",
+         %{adapter: adapter} do
+      %{"changes" => [_first, change]} =
+        fixture("changes/change-request-verification-written-again.json")
+
+      outcome = change["verification"]
+      change = Map.put(change, "previous", %{"title" => "Lower the bids"})
+
+      assert append!(adapter, entry(change)) == 1
+      {:ok, %{changes: [read]}} = Feed.read(adapter, 0, 1)
+      assert read |> Jason.encode!() |> Jason.decode!() == change
+
+      assert read.values |> Enum.map(&elem(&1, 0)) |> Enum.take(-3) ==
+               ~w(previous verification data)
+
+      [criterion | rest] = outcome["criteria"]
+      [proof | _rest] = criterion["proof"]
+
+      for refused <- [
+            nil,
+            "met",
+            Map.put(outcome, "summary", "Met."),
+            %{outcome | "criteria" => [Map.put(criterion, "id", "ac-1") | rest]},
+            %{outcome | "criteria" => [%{criterion | "proof" => [Map.put(proof, "name", "a")]}]}
+          ],
+          do: raises(adapter, entry(%{change | "verification" => refused}))
+
       assert length(Feed.entries(adapter)) == 1
     end
 

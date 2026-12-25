@@ -14231,6 +14231,11 @@ msgstr ""
 msgid "Longest"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Look at this before you accept the work"
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Looked up an integration's release"
@@ -21025,7 +21030,7 @@ msgstr ""
 msgid "Sending"
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/stage_components.ex
+#: lib/apiary/artifacts/change_outcome.ex
 #, elixir-autogen, elixir-format
 msgid "Sensitive areas: %{names}"
 msgstr ""

@@ -46,6 +46,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Delivered row reads "Not delivered yet" while a change the destination did not answer
   is sent again, and "Not delivered yet. Give <integration> write access to <target>."
   while one it did not permit is.
+- An adapter gets the outcome of an approved verification with the change request:
+  each acceptance criterion with its result and proof, the sensitive areas, and what to
+  look at. It gets the change request again when the outcome changes. Verify's gate card
+  shows what to look at under **Look at this before you merge**, before you approve.
 <!-- /feature -->
 
 <!-- feature: secrets -->

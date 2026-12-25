@@ -21,6 +21,9 @@ defmodule Apiary.Artifacts.ChangeEntry do
   #   * `handed_over` comes from the caller, whether the work item is handed over for
   #     review (`Apiary.Processes.handed_over?/2`), and is false where the caller gives
   #     none: the contract requires it on every entry;
+  #   * `verification` comes from the caller too, as `outcome`, the outcome of the change
+  #     request's verification (`Apiary.Artifacts.ChangeOutcome.current/2`), and is left out
+  #     when nil;
   #   * `must_understand` is `["/handed_over"]` (`must_understand/0`), so an adapter that
   #     does not know `handed_over` reports the entry failed rather than ignore it;
   #   * `data` is what the run stored, with the commits that qory fills from the run's
@@ -33,6 +36,8 @@ defmodule Apiary.Artifacts.ChangeEntry do
   # and only the members in the schema's top-level `properties` are read; replace when a
   # delivered type has its title or its text inside a nested object.
 
+  alias Apiary.Artifacts.ChangeOutcome
+
   @primitives "https://qory.dev/contracts/harness/v1/primitives.schema.json#/$defs/"
   @must_understand ["/handed_over"]
   @max_commits 100
@@ -41,8 +46,9 @@ defmodule Apiary.Artifacts.ChangeEntry do
   build/3 is `{:ok, entry}`, the entry as a map with string keys, for the stored
   `content` of a version, the delivered type's JSON Schema `schema` and `facts`:
   `change_request_id`, `change_kind`, `work_item_title`, and `target`, `ref`,
-  `previous` and `handed_over`, each nil or left out for none. `:no_target` when `content` has no `target`
-  object: such a version gets no entry. The entry is not checked here
+  `previous`, `outcome` and `handed_over`, each nil or left out for none. `:no_target`
+  when `content` has no `target` object: such a version gets no entry. The entry is not
+  checked here
   (`Apiary.Adapters.ChangeRequest.validate/1`).
   """
   @spec build(map, map, map) :: {:ok, map} | :no_target
@@ -64,6 +70,7 @@ defmodule Apiary.Artifacts.ChangeEntry do
       }
       |> put_given("ref", Map.get(facts, :ref))
       |> put_given("previous", previous(Map.get(facts, :previous)))
+      |> put_given(Atom.to_string(ChangeOutcome.member()), Map.get(facts, :outcome))
 
     {:ok, entry}
   end
