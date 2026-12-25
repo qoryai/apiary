@@ -295,6 +295,35 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       refute render(lv) =~ ~r/copy the work back/i
     end
 
+    test "a failed check, then a session that fails: the session's result, not the check", ctx do
+      run =
+        project!(
+          run_fixture(ctx.scope),
+          session_ended("runtime.result", %{"outcome" => "success", "result" => "done"}) ++
+            [
+              {6, "run.step_started",
+               %{"step" => 1, "name" => "run the hook after session 1", "kind" => "host"}},
+              {7, "run.log", step_log_data(1, "2 tests failed\n")},
+              {8, "run.step_exited",
+               %{"step" => 1, "state" => "failed", "exit_code" => 1, "duration_ms" => 100}},
+              {9, "session.started", session_started_data(%{"session" => 2})},
+              {10, "runtime.result",
+               %{"session" => 2, "outcome" => "error", "result" => "Out of turns"}},
+              {11, "session.exited", %{"session" => 2, "state" => "failed", "exit_code" => 1}},
+              failed_exit(12)
+            ]
+        )
+
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert lv |> element("#run-why") |> render() =~ "Out of turns"
+      refute lv |> element("#run-why") |> render() =~ "Run the hook after session 1"
+
+      # The check's row stays failed, with its output and no cause line.
+      assert has_element?(lv, "#prepare-machine-step-1[data-state=failed]", "2 tests failed")
+      refute has_element?(lv, "#prepare-machine-cause")
+    end
+
     test "a failed tool, a success, then a failed push: the push's line", ctx do
       run =
         project!(

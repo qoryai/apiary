@@ -68,13 +68,13 @@ defmodule ApiaryWeb.PreparationComponents do
   no end between two steps, where no clock counts; Prepare the session is running until
   its session starts. A Start session and its Run the agent are open while the run is
   alive. Start run and Stop the run are open. The others are closed. After that, a
-  person's open or close stays. A failed step has the cause line under its output and its
-  events, which states what happened, with no advice. While the run is alive, a running
-  row has a clock that ticks in the browser, and the heading has the run's time so far,
-  from the first row's start; once the run has ended, the heading has the time from the
-  first row's start to the end of the last row. Once a run with a `commit` or a `merge`
-  step is no longer alive, a commit, a merge or a push with no exit is cancelled, as that
-  session's Run the agent is when the session has no exit.
+  person's open or close stays. The failed step that stopped the run has the cause line
+  under its output and its events, which states what happened, with no advice. While the
+  run is alive, a running row has a clock that ticks in the browser, and the heading has
+  the run's time so far, from the first row's start; once the run has ended, the heading
+  has the time from the first row's start to the end of the last row. Once a run with a
+  `commit` or a `merge` step is no longer alive, a commit, a merge or a push with no exit
+  is cancelled, as that session's Run the agent is when the session has no exit.
 
   Stop machine shows what the pool's starter reported about the removal of the machine
   (`clean_up/3`): the removal's time from the run's end to a `gone` report, with the cause

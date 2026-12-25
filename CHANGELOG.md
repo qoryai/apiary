@@ -4678,6 +4678,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A hook's reason with several lines shows its line breaks on the run page.
 - A run page shows the checks after a session as their own step, Run the checks, under
   Save the outputs. Failed checks no longer show as a failed preparation.
+- A run that went on after a failed check, and ended badly later, no longer shows that
+  check as the cause on its page.
 
 <!-- feature: workflow_model -->
 - A workflow that ends `passed` before the one that repairs a blocking finding no longer

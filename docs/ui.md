@@ -2972,12 +2972,13 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   mounts them again; so does the row of a commit or a merge that fails.
 
   A failed step has one cause line under its output and its events that states what
-  happened, with no advice. The cause line starts with the step's label; when the name qory or Forager
-  sent for the step has words beyond its label, the name follows in parentheses, as
-  sent, with a set-up command in code font: "Set up the dev container failed with exit
-  code 1 (postCreateCommand: `npm ci`)." A join and a step whose name is one word, such
-  as qory's `prepare`, have no parentheses: "Set up the dev container failed with exit
-  code 1." For an image step named by its image reference alone, the parentheses contain
+  happened, with no advice. It has none once the run went on after it, as after a failed
+  check. The cause line starts with the step's label; when the name qory or Forager sent
+  for the step has words beyond its label, the name follows in parentheses, as sent, with
+  a set-up command in code font: "Set up the dev container failed with exit code 1
+  (postCreateCommand: `npm ci`)." A join and a step whose name is one word, such as
+  qory's `prepare`, have no parentheses: "Set up the dev container failed with exit code
+  1." For an image step named by its image reference alone, the parentheses contain
   that reference: "Pull the images failed (registry.example.com/acme/storefront-dev:1)."
   An image step's reference pinned by its digest has the digest cut to its first 12
   digits: "Pull the images failed (registry.example.com/acme/app@sha256:0f1e2d3c0f1e…)."
