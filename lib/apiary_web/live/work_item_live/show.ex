@@ -141,6 +141,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   alias Apiary.{Access, AccessKeys, Artifacts, ChangeRequests, Edition, Findings, Gateways}
   alias Apiary.{Processes, Runs}
   alias Apiary.{OutputVersions, Stages, WorkItems, WorkspaceSetup}
+  alias Apiary.Artifacts.{ChangeOutcome, Verification}
   alias Apiary.ChangeRequests.Links
   alias Apiary.Runs.Run
   alias Apiary.Stages.NoteCriteria
@@ -3556,7 +3557,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           MapSet.member?(WorkItems.backlog_off(scope, [row]), row.id)
 
       artifacts = if flow, do: shown_artifacts(row), else: []
-      {flow, reads} = with_areas(flow, artifacts, row.take_in, reads)
+      {flow, reads} = with_look_at(flow, artifacts, row.take_in, reads)
 
       {questions, reads} =
         with_abouts(page.questions, artifacts, words(row, source), scope, row, flow, reads)
@@ -4211,9 +4212,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp read_key(%{type: type, name: name, version: version}, _assigns),
     do: {type, name, version}
 
-  # A verification is read as its parts (`VerifyTab.verification/1`) with the newest
+  # A verification is read as its parts (`Verification.verification/1`) with the newest
   # acceptance criteria, and the acceptance criteria as their table
-  # (`VerifyTab.criteria/1`), each from its JSON document; else, as any other output, as
+  # (`Verification.criteria/1`), each from its JSON document; else, as any other output, as
   # Markdown. The scenarios are those of the verified commit, that of the stage's
   # verification, where it has one (`VerifyTab.scenarios/5`). `reads` is what the page
   # read from the store before (`stored_reads`), by version: a version never changes, so
@@ -4245,7 +4246,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     with %{public_id: id} <- version,
          reads = VerifyTab.stored_json(reads, id, version),
-         %{} = criteria <- VerifyTab.criteria(reads[{:json, id}]) do
+         %{} = criteria <- Verification.criteria(reads[{:json, id}]) do
       {{:criteria, criteria}, reads}
     else
       _none -> {shown_output(socket, key), reads}
@@ -4281,21 +4282,22 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp with_lines(flow, reads), do: {flow, reads}
 
-  # The flow on a stage with a `verification` output (`StageTab.verify?/1`) with `areas`,
-  # the names of the sensitive areas of the stage's verification
-  # (`VerifyTab.stage_verification/4`), which the gate card shows; and `reads`.
-  defp with_areas(%{stage: %{} = stage} = flow, artifacts, take_in, reads) do
+  # The flow on a stage with a `verification` output (`StageTab.verify?/1`) with `look_at`,
+  # the lines of each verification that an approval would cover
+  # (`ChangeOutcome.to_approve/3`, `look_at/1`), which the gate card shows and the change
+  # request then gets where the verification has criteria; and `reads`.
+  defp with_look_at(%{stage: %{} = stage} = flow, artifacts, take_in, reads) do
     if StageTab.verify?(stage) do
-      case VerifyTab.stage_verification(artifacts, stage.id, take_in, reads) do
-        {%{areas: areas}, reads} -> {%{flow | areas: areas}, reads}
-        {nil, reads} -> {flow, reads}
-      end
+      versions = ChangeOutcome.to_approve(artifacts, stage.id, take_in)
+      reads = Enum.reduce(versions, reads, &VerifyTab.stored_json(&2, &1.public_id, &1))
+      lines = Enum.flat_map(versions, &ChangeOutcome.look_at(reads[{:json, &1.public_id}]))
+      {%{flow | look_at: Enum.uniq(lines)}, reads}
     else
       {flow, reads}
     end
   end
 
-  defp with_areas(flow, _artifacts, _take_in, reads), do: {flow, reads}
+  defp with_look_at(flow, _artifacts, _take_in, reads), do: {flow, reads}
 
   # The flow at a gate with each changed version of the acceptance criteria that has a
   # version approved before it (`flow.changes`, `earlier`) compared with that version
@@ -4315,8 +4317,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
           compared =
             GateChanges.compare(
-              VerifyTab.criteria(reads[{:json, before}]),
-              VerifyTab.criteria(reads[{:json, id}])
+              Verification.criteria(reads[{:json, before}]),
+              Verification.criteria(reads[{:json, id}])
             )
 
           {{id, Map.put(change, :criteria, compared)}, reads}
@@ -4367,7 +4369,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp verify_frame(%{read: {:verification, verification}} = frame, socket, reads) do
     %{artifacts: artifacts, row: row} = socket.assigns
-    verification = VerifyTab.with_proof(verification, artifacts, row.take_in, frame.version)
+    verification = Verification.with_proof(verification, artifacts, row.take_in, frame.version)
 
     {frame, reads} =
       accepted(
@@ -4432,7 +4434,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The artifacts of the frame's type that a frame of the tab lists, `main` first and then
   # by name (`Apiary.Artifacts.name_order/1`): `main`, and each other name with a version
-  # that a run of the take in wrote (`StageTab.of_take_in/2`), so an earlier take in's
+  # that a run of the take in wrote (`Artifacts.of_take_in/2`), so an earlier take in's
   # names stay off the tab. An output frame counts the versions written at the stage; an
   # input frame (`StageTab.input_frames/4`, `input: true`) counts those of every stage, as
   # an earlier stage wrote its input, such as a pull request named after its target.
@@ -4440,7 +4442,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     written = if frame[:input], do: artifacts, else: view.artifacts
 
     taken =
-      for artifact <- StageTab.of_take_in(written, row.take_in),
+      for artifact <- Artifacts.of_take_in(written, row.take_in),
           into: MapSet.new(),
           do: {artifact.type, artifact.name}
 
@@ -4672,7 +4674,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       words: words,
       path: about_path(type, newest, criterion? && item, ctx),
       item: if(criterion?, do: VerifyTab.shown_id(item), else: item),
-      quote: criterion? && VerifyTab.criterion_text(ctx.criteria, item)
+      quote: criterion? && Verification.criterion_text(ctx.criteria, item)
     }
   end
 
@@ -5078,8 +5080,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         reads |> VerifyTab.stored_json(before, approved) |> VerifyTab.stored_json(now, newest)
 
       case GateChanges.compare(
-             VerifyTab.criteria(reads[{:json, before}]),
-             VerifyTab.criteria(reads[{:json, now}])
+             Verification.criteria(reads[{:json, before}]),
+             Verification.criteria(reads[{:json, now}])
            ) do
         {:ok, %{changes: changes}} -> {changes, reads}
         :none -> {[], reads}

@@ -316,7 +316,12 @@ defmodule Apiary.Dispatches.WireTest do
   #   fault's module comes from; the shape is unchanged.
   # At c6b9c27c (#155), no contract changed: the Anthropic and Claude subscription
   #   descriptions have Claude Opus 5.6 and Claude Sonnet 5.6.
-  @integrations_ref "c6b9c27ce7257dab55a55b9831304e27a3e1fd25"
+  # At 72867f7a (#157), for the run contract only: the descriptions of its findings and of
+  #   an outcome's commits; the shapes are unchanged.
+  # At 345487e4 (#158), for the integration contract only:
+  # - changes.schema.json: verification, the outcome of a change request's verification,
+  #   on a change_request entry.
+  @integrations_ref "345487e4fa7d27d7cf4b8cfc472e13be560f1380"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},

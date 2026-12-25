@@ -2299,6 +2299,18 @@ defmodule Apiary.Artifacts do
 
   def newest_counted(_artifact), do: nil
 
+  # of_take_in/2 is `artifacts` with only the versions that a run of the take in
+  # `take_in` wrote, as the newest outputs of a stage count them
+  # (`Apiary.WorkItems.ExploreView.newest_outputs/3`); an artifact with none is left out.
+  @doc false
+  @spec of_take_in([map], integer | nil) :: [map]
+  def of_take_in(artifacts, take_in) do
+    for artifact <- artifacts,
+        versions = Enum.filter(artifact.versions, &match?(%{run: %{take_in: ^take_in}}, &1)),
+        versions != [],
+        do: %{artifact | versions: versions}
+  end
+
   # withdrawn?/1 is whether the newest version of `artifact` that no cancelled run wrote
   # (`cancelled?/1`) is a withdrawal (`withdraw/4`), for an artifact whose versions are
   # newest first, as `list/1` reads them and `Apiary.Stages.artifact_index/1` returns

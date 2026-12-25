@@ -2251,8 +2251,9 @@ Three kinds change the change request as well as the record:
   other open record of it. With `cleared`, it sets a closed change request to `open`,
   once no `change.closed` record of it is open, whichever key each has.
   The records that the close cleared stay cleared, and the adapter sends again those that
-  still apply. If the work item's `handed_over` then differs from the value in the last
-  entry, Qory Apiary writes the entry of the newest version again.
+  still apply. If the work item's `handed_over` or the outcome of its verification then
+  differs from the value in the last entry, Qory Apiary writes the entry of the newest
+  version again.
 - `change.handed_over` sets what the adapter reported for the change request: handed over
   while any `change.handed_over` record of it is open, whichever key each has. A close or
   an accept clears those records, so it is then not handed over until the adapter reports

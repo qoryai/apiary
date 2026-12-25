@@ -143,7 +143,7 @@ defmodule Apiary.Artifacts.Format do
   # the acceptance criteria and the verification formats, copied from qory, bound a
   # document by its size, 1 MiB. Their lists are bounded here by the values in all, and
   # their objects by the most members one has, a question's 11, a review comment's 7, a
-  # criterion's 4 and the verification's 6. The targets list is here too, so that 21
+  # criterion's 4 and the verification's 7. The targets list is here too, so that 21
   # targets are refused by the schema's `maxItems`, at the list, not as a document with
   # too many values.
   @unbounded_lists %{
@@ -152,7 +152,7 @@ defmodule Apiary.Artifacts.Format do
     "proposal-sources" => [list: 65_536, members: 6],
     "proposal-targets" => [list: 65_536, members: 2],
     "acceptance-criteria" => [list: 65_536, members: 4],
-    "verification" => [list: 65_536, members: 6]
+    "verification" => [list: 65_536, members: 7]
   }
 
   # A proposal's images by their extension, in lower case.

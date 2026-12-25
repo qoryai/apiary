@@ -41,6 +41,11 @@ defmodule Apiary.Adapters.ChangeRequest do
     end
   end
 
+  @doc "verification?/1 is whether an entry may have `outcome` as its `verification`."
+  @spec verification?(term) :: boolean
+  def verification?(outcome),
+    do: match?({:ok, _outcome}, JSV.validate(outcome, verification_root(), cast: false))
+
   # The part's serialized size, within the contract's bound.
   defp data_size(data) do
     if byte_size(Jason.encode!(data)) <= @max_data,
@@ -55,11 +60,20 @@ defmodule Apiary.Adapters.ChangeRequest do
   def max_data, do: @max_data
 
   # The schema is the feed answer's; the entry is its `$defs.change_request`.
-  defp root do
-    Schema.file!(["contract", "integration", "changes.schema.json"], fn schema ->
-      schema
-      |> Map.take(["$schema", "$id", "$defs"])
-      |> Map.put("$ref", "#/$defs/change_request")
-    end)
-  end
+  defp root,
+    do:
+      Schema.file!(
+        ["contract", "integration", "changes.schema.json"],
+        &ref(&1, "#/$defs/change_request")
+      )
+
+  defp verification_root,
+    do:
+      Schema.file!(
+        ["contract", "integration", "changes.schema.json"],
+        &ref(&1, "#/$defs/change_request/properties/verification")
+      )
+
+  defp ref(schema, ref),
+    do: schema |> Map.take(["$schema", "$id", "$defs"]) |> Map.put("$ref", ref)
 end

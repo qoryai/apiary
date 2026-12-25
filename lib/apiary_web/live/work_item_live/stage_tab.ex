@@ -491,25 +491,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   @spec verify?(map) :: boolean
   def verify?(stage), do: "verification" in stage.outputs
 
-  # of_take_in/2 is `artifacts` with only the versions that a run of the take in
-  # `take_in` wrote, as the newest outputs of a stage count them
-  # (`Apiary.WorkItems.ExploreView.newest_outputs/3`); an artifact with none is left out.
-  @spec of_take_in([map], integer | nil) :: [map]
-  def of_take_in(artifacts, take_in) do
-    for artifact <- artifacts,
-        versions = Enum.filter(artifact.versions, &match?(%{run: %{take_in: ^take_in}}, &1)),
-        versions != [],
-        do: %{artifact | versions: versions}
-  end
-
   # newest/3 is `newest`, the newest version of each type's `main` (`verify_frames/2`), with
   # each type of the tab's `artifacts` that has no `main` there: the highest number among
   # the newest version of each of its names that a run of the take in `take_in` wrote
-  # (`of_take_in/2`) and that counts (`Apiary.Artifacts.newest_counted/1`).
+  # (`Apiary.Artifacts.of_take_in/2`) and that counts (`Apiary.Artifacts.newest_counted/1`).
   @spec newest(%{String.t() => pos_integer}, [map], integer | nil) ::
           %{String.t() => pos_integer}
   def newest(newest, artifacts, take_in) do
-    for artifact <- of_take_in(artifacts, take_in),
+    for artifact <- Artifacts.of_take_in(artifacts, take_in),
         not Map.has_key?(newest, artifact.type),
         %{number: number} = version <- [Artifacts.newest_counted(artifact)],
         not Map.get(version, :withdrawn, false),

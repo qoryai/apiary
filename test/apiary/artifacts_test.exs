@@ -1291,6 +1291,37 @@ defmodule Apiary.ArtifactsTest do
       end
     end
 
+    test "takes a verification with each of its 7 members; look_at has at most 5 lines of 200",
+         context do
+      push = fn look_at ->
+        document =
+          Apiary.StagesFixtures.verification_document(%{
+            "sensitive_areas" => [],
+            "look_at" => look_at
+          })
+
+        assert map_size(document) == 7
+
+        Artifacts.push({:run, context.run}, context.work_item, "verification", [
+          Apiary.StagesFixtures.json_file("verification", document)
+        ])
+      end
+
+      line = String.duplicate("a", 200)
+      assert {:ok, _version} = push.(List.duplicate(line, 5))
+      assert {:ok, _version} = push.([])
+
+      for {look_at, path} <- [
+            {List.duplicate(line, 6), "#/look_at"},
+            {[line <> "a"], "#/look_at/0"},
+            {[""], "#/look_at/0"},
+            {["Two\nlines."], "#/look_at/0"}
+          ] do
+        assert {:error, {:invalid, {:schema, 0, %{path: ^path}}}} = push.(look_at),
+               inspect(look_at)
+      end
+    end
+
     test "takes a row's proof, the state person and the sensitive areas; refuses not_verified",
          %{run: run} = context do
       push = fn document ->

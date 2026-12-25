@@ -824,21 +824,24 @@ Checks, in order, after the checks of every request:
    at its id, the fix first: "at #/criteria/2/id, give criterion 3 an id that no earlier
    criterion has: ac-1 is taken". A criterion's `check` is `Tests`, `Person` or
    `Demo: <title>`, such as `Demo: Pay with a gift card`; any other text is refused at its
-   place, such as `#/criteria/0/check`. A verification has 6 members: `target_version`,
-   `criteria_version`, `matrix`, `failed_scenarios`, `model_families` and
-   `sensitive_areas`. All but `criteria_version` and `sensitive_areas` are required. A row
-   of `matrix` has `criterion`, `state` (`met`, `not_met` or `person`, a criterion only a
-   person can judge) and at least one of `evidence`, the observed line, and `proof`, at
-   least one file `{"type": "demo-video", "file": "scenario-2.mp4"}`. A proof's `type` is
-   any artifact type; the page shows the file by its content type, a picture for an image
-   and a player for a film. `sensitive_areas` lists each area the change touches,
-   `{"area": "dependencies", "files": ["package.json"]}`, and the gate shows the names as
-   written. A verification with `not_verified` is refused at `#`. `criteria_version` is
-   the number of the version of the acceptance criteria that the verification checked, an
-   integer of at least 1, and the criterion ids of `matrix` are ids of that version; it is absent for a work item
-   with no acceptance criteria, such as one taken in from a change request. A value that
-   is not an integer of at least 1 is refused at `#/criteria_version`.
-   `failed_scenarios` lists each demo scenario that failed, with the cause, such as
+   place, such as `#/criteria/0/check`. A verification has 7 members: `target_version`,
+   `criteria_version`, `matrix`, `failed_scenarios`, `model_families`, `sensitive_areas`
+   and `look_at`. All but `criteria_version`, `sensitive_areas` and `look_at` are
+   required. A row of `matrix` has `criterion`, `state` (`met`, `not_met` or `person`, a
+   criterion only a person can judge) and at least one of `evidence`, the observed line,
+   and `proof`, at least one file `{"type": "demo-video", "file": "scenario-2.mp4"}`. A
+   proof's `type` is any artifact type; the page shows the file by its content type, a
+   picture for an image and a player for a film. `sensitive_areas` lists each area the
+   change touches, `{"area": "dependencies", "files": ["package.json"]}`, and the gate
+   shows the names as written. `look_at` lists what a person looks at before they accept
+   the work, at most 5 sentences of 1 to 200 characters on one line, and the gate shows
+   them under the names. A verification with `not_verified` is refused at `#`.
+   `criteria_version` is the number of the version of the acceptance criteria that the
+   verification checked, an integer of at least 1, and the criterion ids of `matrix` are
+   ids of that version; it is absent for a work item with no acceptance criteria, such as
+   one taken in from a change request. A value that is not an integer of at least 1 is
+   refused at `#/criteria_version`. `failed_scenarios` lists each demo scenario that
+   failed, with the cause, such as
    `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and is `[]` when none
    failed. A verification without it is refused as "at #, property 'failed_scenarios' is
    required", and a failed scenario with another member or with no `cause` at its place,
@@ -1143,6 +1146,27 @@ review".
 A version sent before Qory Apiary kept the number of its entry is never written again,
 and neither is a change whose newest version is a withdrawal.
 
+An entry has `verification`, the outcome of checking the change against the acceptance
+criteria, once an approval that counts covers a version of `verification` named `main`
+that a run for the change's target made. It comes from the newest such version. A newer
+version that no approval covers changes nothing. An entry has no `verification` without
+one, as after a move back to the stage that made it or an earlier one, or where the
+version cannot be read or lists no criterion, or its outcome does not fit the contract.
+
+- `version` is its `target_version`, and `url` the work item's address.
+- `criteria` has each row of `matrix`, in that order, without the removed criteria. The
+  `text` is from the version of the acceptance criteria that `criteria_version` names. The
+  `state` of a row with the state `person` is `met` once a member approved, else
+  `not_met`.
+- `proof` has the page of each version with a proof file, `picture`, `film` or `record`. A
+  row with no such file has the page of the verification, a `record`.
+- `look_at` starts with the names of the sensitive areas on one line, where there are
+  any, cut to 2,000 characters. The lines of the verification's `look_at` follow, at most 5.
+
+Qory Apiary writes the entry again when `verification` changed, by the same rules as for
+`handed_over`. The work item's Activity gets no line. An entry written again when there is
+no outcome keeps the `verification` of the entry before it.
+
 A reply or failure report is stored for the newest entry of the version, and the first
 one for that entry is kept. A reply with no `address` keeps the address of the reply
 before it. When the entry is to be written again, the version's delivery fails with
@@ -1153,12 +1177,12 @@ a take in again into another workspace. Where the entry breaks the contract, it 
 The work item's stage changes all the same.
 
 Qory Apiary sends again a delivery that the adapter reported `refused`, `unreachable` or
-`not_permitted`, a first entry or one written again for a new `handed_over`: it writes
-the entry again on each periodic check of the target's collection by its adapter, the
-first part of each listing of changes seen. It
-does so for 24 hours from the first failure report, and only while the newest entry of
-the version has failed. The entry has the work item's `handed_over` at that time. The
-work item's Activity gets no line. A reply ends it. Any other reason is not sent again.
+`not_permitted`, a first entry or one written again: it writes the entry again on each
+periodic check of the target's collection by its adapter, the first part of each listing
+of changes seen. It does so for 24 hours from the first failure report, and only while
+the newest entry of the version has failed. The entry has the work item's `handed_over`
+and `verification` at that time. The work item's Activity gets no line. A reply ends it.
+Any other reason is not sent again.
 
 The schema may refer to the primitives of the harness, such as
 `https://qory.dev/contracts/harness/v1/primitives.schema.json#/$defs/reference`. Qory

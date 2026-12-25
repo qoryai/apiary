@@ -5,7 +5,7 @@ defmodule Apiary.Artifacts.Delivery do
   # (`Apiary.Artifacts.Version`: `delivery`, `delivery_reply`, `delivery_failure` and
   # `delivery_at`). A delivery is one `change_request` entry of the adapter's change feed,
   # for the version's target, and the entries that write it again when only `handed_over`
-  # changes (`Apiary.Artifacts.Handover`).
+  # or `verification` changes (`Apiary.Artifacts.Handover`).
   #
   # A version's target and type are those of its artifact: an artifact is unique per work
   # item, type and name, and a delivered output's name is the target's, so the
@@ -62,6 +62,11 @@ defmodule Apiary.Artifacts.Delivery do
   # (`Apiary.Artifacts.Handover.handed_over_after_gate?/1`), so an approval into the
   # marked stage sends one entry, with `true`.
   #
+  # The entry's `verification` is the outcome of the target's approved verification when
+  # the entry is built (`Apiary.Artifacts.ChangeOutcome.current/2`), left out for none. An
+  # approval is stored before it sends, so the entries it sends have the outcome that it
+  # approves.
+  #
   # Each write sets a version only while its `delivery` is nil, so a version is sent once.
   # The version stores the adapter and the collection, not the workspace's row of the
   # target: a take in again into another workspace moves the version, and the adapter's
@@ -73,8 +78,9 @@ defmodule Apiary.Artifacts.Delivery do
   #
   # An adapter's reply or failure report is stored on the version while its `delivery` is
   # `sent`: the first one for the newest entry is kept. Both hold the version's work item
-  # `FOR UPDATE` first, and then write the entry again where the work item's handover
-  # changed while the entry waited for its reply (`Apiary.Artifacts.Handover.sync/1`).
+  # `FOR UPDATE` first, and then write the entry again where the work item's handover or
+  # the outcome of its verification changed while the entry waited for its reply
+  # (`Apiary.Artifacts.Handover.sync/1`).
   # A reply with an address also sets the `url` and `external_ref` of the version's row
   # (`Apiary.ChangeRequests.addressed/2`).
   #
@@ -86,8 +92,9 @@ defmodule Apiary.Artifacts.Delivery do
   # periodic check of the target's collection by its adapter, the first part of a listing
   # of changes seen (`Apiary.ChangeRequests.Seen`), for 24 hours from the first report
   # (`resend_due?/2`): the entry is written again as `Apiary.Artifacts.Handover.resend/3`
-  # writes it, with the work item's `handed_over` then. So is an entry written again for a
-  # new `handed_over` whose delivery fails so. Any other failure is not sent again.
+  # writes it, with the work item's `handed_over` and outcome then. So is an entry written
+  # again for a new `handed_over` or a new outcome whose delivery fails so. Any other
+  # failure is not sent again.
   # A version that failed before `delivery_failed_at` existed has it nil: its `delivery_at`,
   # the time of its failure report, counts as the first report (`first_failed_at/1`), and
   # the write again stores it in `delivery_failed_at`.
@@ -97,7 +104,7 @@ defmodule Apiary.Artifacts.Delivery do
   require Logger
 
   alias Apiary.Adapters.{ChangeRequest, Collection, Connection, Feed}
-  alias Apiary.Artifacts.{ChangeEntry, Handover, Version}
+  alias Apiary.Artifacts.{ChangeEntry, ChangeOutcome, Handover, Version}
   alias Apiary.ChangeRequests
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Nodes.Node
@@ -320,6 +327,11 @@ defmodule Apiary.Artifacts.Delivery do
       true ->
         adapter_id = target && target.adapter_id
 
+        place = %{
+          adapter_id: adapter_id,
+          collection_external_ref: content["target"]["collection"]
+        }
+
         facts = %{
           change_request_id: version.public_id,
           change_kind: delivered["name"],
@@ -331,7 +343,8 @@ defmodule Apiary.Artifacts.Delivery do
               adapter_id: adapter_id,
               collection: content["target"]["collection"]
             }),
-          handed_over: fact
+          handed_over: fact,
+          outcome: ChangeOutcome.current(work_item, place)
         }
 
         {:ok, entry} = ChangeEntry.build(content, schema, facts)
@@ -669,9 +682,9 @@ defmodule Apiary.Artifacts.Delivery do
   The output list shows `applied` (`Apiary.Outputs.delivery/3`). It writes only
   while the version is `:sent` (`find_sent/3`), under its work item's lock, so the first
   stored result for an entry wins; then it writes the entry again where the work item's
-  handover changed meanwhile (`Apiary.Artifacts.Handover.sync/1`). `{:ok, :stored}`, or
-  `{:ok, :ignored}` and no change for any other case: a report sent again, or late, is
-  never an error.
+  handover or outcome changed meanwhile (`Apiary.Artifacts.Handover.sync/1`).
+  `{:ok, :stored}`, or `{:ok, :ignored}` and no change for any other case: a report sent
+  again, or late, is never an error.
   """
   @spec delivered(Ecto.UUID.t(), map) :: {:ok, :stored | :ignored}
   def delivered(adapter_id, %{change_request_id: id, collection: collection, reply: reply}) do

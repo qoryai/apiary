@@ -1,8 +1,9 @@
 defmodule Apiary.Artifacts.HandoverTest do
   # Whether a work item is handed over for review (`Apiary.Processes.handed_over?/2`), the
-  # `handed_over` of its change request's entry, and the entry written again when that
-  # changes (`Apiary.Artifacts.Handover`), through the writers of a work item's stage and
-  # of its workspace's process and through the adapter's replies.
+  # `handed_over` of its change request's entry, and the entry written again when that or
+  # the outcome of its verification changes (`Apiary.Artifacts.Handover`), through the
+  # writers of a work item's stage and of its workspace's process and through the
+  # adapter's replies.
   # Not async: the store's root is the application's setting.
   use Apiary.DataCase, async: false
 
@@ -12,7 +13,7 @@ defmodule Apiary.Artifacts.HandoverTest do
 
   alias Apiary.{Artifacts, Processes, Stages}
   alias Apiary.Adapters.{Collection, Feed}
-  alias Apiary.Artifacts.{Delivery, Handover, Version}
+  alias Apiary.Artifacts.{ChangeOutcome, Delivery, Handover, Version}
   alias Apiary.Audit.Entry
   alias Apiary.ChangeRequests
   alias Apiary.ChangeRequests.ChangeRequest, as: Row
@@ -82,7 +83,8 @@ defmodule Apiary.Artifacts.HandoverTest do
         stage(@explore, "Explore", [%{"workflow" => "explore-a-ticket"}], mark, %{
           "outputs" => [
             %{"type" => "proposal", "required" => true},
-            %{"type" => "pull-request", "required" => false}
+            %{"type" => "pull-request", "required" => false},
+            %{"type" => "verification", "required" => false}
           ]
         }),
         stage(@review, "Review", [], mark),
@@ -419,6 +421,204 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert [_approved, %{data: %{"handed_over" => true} = data}] = changes(ctx)
       assert data["change_request_id"] == version.public_id
       assert %{delivery: :sent, delivery_handed_over: true} = stored(version)
+    end
+  end
+
+  # The outcome of the verification (`Apiary.Artifacts.ChangeOutcome`) in a process that
+  # hands over at no stage, so only the outcome changes.
+  describe "the outcome of the verification" do
+    setup ctx do
+      version = save!(ctx.scope, document(nil))
+      deliver!(version, "after_gate")
+      %{version: version}
+    end
+
+    # Explore's run pushes the criteria, a verification of `commit` with `overrides`, and
+    # what `push` pushes, and a member approves the gate.
+    defp verified!(
+           ctx,
+           work_item,
+           commit,
+           push \\ push_result(understood_result()),
+           overrides \\ %{}
+         ) do
+      verification = verification_document(Map.put(overrides, "target_version", commit))
+
+      work_item =
+        end_run!(
+          work_item,
+          fn run, registered ->
+            push.(run, registered)
+            at = Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id))
+
+            for {type, document} <- [
+                  {"acceptance-criteria", criteria_document()},
+                  {"verification", verification}
+                ] do
+              {:ok, _version} =
+                Artifacts.push({:run, run}, at, type, [json_file(type, document)],
+                  stage_id: @explore
+                )
+            end
+          end,
+          @write
+        )
+
+      {:ok, _work_item} = Stages.approve(ctx.scope, work_item, nil, expect_stage: @explore)
+      reload(work_item)
+    end
+
+    defp push_result(result), do: &push_result!(&1, &2, result)
+
+    @first String.duplicate("a1", 20)
+    @second String.duplicate("b2", 20)
+
+    # The commit of each entry's outcome, nil for an entry with none.
+    defp outcomes(ctx),
+      do: for(%{data: data} <- changes(ctx), do: data["verification"]["version"])
+
+    test "is in the first entry where the approval that sends it covers the verification",
+         ctx do
+      work_item = verified!(ctx, ctx.work_item, @first, push_change(ctx.content))
+
+      assert [%{data: %{"verification" => outcome} = data}] = changes(ctx)
+
+      assert Apiary.Adapters.ChangeRequest.validate(Map.put(data, "kind", "change_request")) ==
+               :ok
+
+      assert outcome == ChangeOutcome.current(work_item, WorkItem.target(work_item))
+      assert outcome["version"] == @first
+    end
+
+    test "is left out where no verification is approved, and nothing is written for it", ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      _work_item = move!(ctx, work_item, @ship)
+
+      assert [%{data: data}] = changes(ctx)
+      refute Map.has_key?(data, "verification")
+    end
+
+    test "is written once, and again when it changed, with no entry in the trail", ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      assert outcomes(ctx) == [nil]
+
+      work_item = move!(ctx, work_item, @explore)
+      work_item = verified!(ctx, work_item, @first)
+      assert outcomes(ctx) == [nil, @first]
+      [%{data: first}, %{data: again}] = changes(ctx)
+
+      assert Map.drop(again, ["verification", "previous"]) == Map.delete(first, "previous")
+      assert again["previous"] == %{"title" => first["title"], "address" => @created["address"]}
+
+      # The outcome is the same past the next stages, and after a move back there is none.
+      {:ok, :stored} = reply!(ctx, version)
+      work_item = move!(ctx, work_item, @ship)
+      work_item = move!(ctx, work_item, @explore)
+      assert outcomes(ctx) == [nil, @first]
+
+      work_item = verified!(ctx, work_item, @second)
+      assert outcomes(ctx) == [nil, @first, @second]
+      assert handovers(work_item) == []
+    end
+
+    # 25 areas with names of 90 characters, more than the contract's 2,000 on a line.
+    @areas for n <- 1..25,
+               do: %{
+                 "area" => String.pad_trailing("area #{n} ", 90, "x"),
+                 "files" => ["lib/a.ex"]
+               }
+
+    test "is sent with the areas cut to the contract's length, in the first entry", ctx do
+      work_item =
+        verified!(ctx, ctx.work_item, @first, push_change(ctx.content), %{
+          "sensitive_areas" => @areas
+        })
+
+      assert [%{data: %{"verification" => %{"look_at" => [line]}}}] = changes(ctx)
+      assert String.length(line) == 2000
+      assert String.starts_with?(line, "Sensitive areas: area 1 xxx")
+      [version] = versions(work_item)
+      assert stored(version).delivery == :sent
+    end
+
+    test "is sent with the areas cut to the contract's length, in the entry written again",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      work_item = move!(ctx, work_item, @explore)
+
+      verified!(ctx, work_item, @first, push_result(understood_result()), %{
+        "sensitive_areas" => @areas
+      })
+
+      assert [_first, %{data: %{"verification" => %{"look_at" => [line]}}}] = changes(ctx)
+      assert String.length(line) == 2000
+      assert stored(version).delivery == :sent
+
+      # The reply finds the outcome it was sent with.
+      {:ok, :stored} = reply!(ctx, version)
+      assert length(changes(ctx)) == 2
+    end
+
+    test "waits for the reply to the entry before it", ctx do
+      {work_item, version} = approved!(ctx)
+      work_item = move!(ctx, work_item, @explore)
+      verified!(ctx, work_item, @first)
+      assert outcomes(ctx) == [nil]
+
+      {:ok, :stored} = reply!(ctx, version)
+      assert outcomes(ctx) == [nil, @first]
+    end
+
+    test "is in the entry sent again after a failure, also once a move back ended the approval",
+         ctx do
+      work_item = verified!(ctx, ctx.work_item, @first, push_change(ctx.content))
+      [version] = versions(work_item)
+      {:ok, :stored} = failure!(ctx, version)
+      _work_item = move!(ctx, work_item, @explore)
+      assert outcomes(ctx) == [@first]
+
+      {:ok, 1} =
+        Repo.transact(fn ->
+          {:ok,
+           Handover.resend(work_item.id, ctx.adapter.id, ctx.content["target"]["collection"])}
+        end)
+
+      assert [%{data: %{"verification" => sent}}, %{data: %{"verification" => sent}}] =
+               changes(ctx)
+    end
+
+    test "is not in the entry of a new version made after a move back, until the next approval",
+         ctx do
+      work_item = verified!(ctx, ctx.work_item, @first, push_change(ctx.content))
+      [version] = versions(work_item)
+      {:ok, :stored} = reply!(ctx, version)
+
+      work_item = move!(ctx, work_item, @explore)
+      next = pushed_at_stage!(ctx, work_item)
+      assert outcomes(ctx) == [@first, nil]
+      {:ok, :stored} = reply!(ctx, next)
+
+      work_item = reload(work_item)
+      verified!(ctx, work_item, @second)
+      assert outcomes(ctx) == [@first, nil, @second]
+      assert List.last(changes(ctx)).data["change_request_id"] == next.public_id
+    end
+
+    test "is written at a reopen where it changed while the change request was closed", ctx do
+      work_item = verified!(ctx, ctx.work_item, @first, push_change(ctx.content))
+      [version] = versions(work_item)
+      {:ok, :stored} = reply!(ctx, version)
+      {:ok, closed} = ChangeRequests.finish(row(version), :closed, DateTime.utc_now())
+
+      work_item = move!(ctx, work_item, @explore)
+      verified!(ctx, work_item, @second)
+      assert outcomes(ctx) == [@first]
+
+      {:ok, _row} = ChangeRequests.reopen(closed)
+      assert outcomes(ctx) == [@first, @second]
     end
   end
 

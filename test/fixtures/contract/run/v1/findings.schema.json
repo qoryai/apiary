@@ -116,7 +116,7 @@
       }
     },
     "severity": {
-      "description": "blocking, a finding that refuses the verdict passed of its stage while it is open; or non-blocking, a finding that stays visible in later rounds and never refuses the verdict passed.",
+      "description": "blocking, a finding that refuses the verdict passed of its stage while it is open and no later entry of the stage's sequence would run; or non-blocking, a finding that stays visible in later rounds and never refuses the verdict passed.",
       "type": "string",
       "enum": [
         "blocking",
@@ -363,7 +363,7 @@
           "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/target"
         },
         "stage": {
-          "description": "The stage that owns the finding: the stage whose checks raised it and whose re-check closes it. Only an open blocking finding of a stage refuses the verdict passed of that stage.",
+          "description": "The stage that owns the finding: the stage whose checks raised it and whose re-check closes it. Only an open blocking finding of a stage refuses the verdict passed of that stage, and only while no later entry of the stage's sequence would run.",
           "$ref": "#/$defs/stage"
         },
         "source": {

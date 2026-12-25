@@ -344,8 +344,9 @@ their ids. qory reads them with `GET /v1/runs/<id>/findings` and writes them wit
 
 - A finding has a `state`: `open`, `fixed`, `dismissed` or `accepted`. Its `stage` is the
   id of the stage that owns it, the `stage` of `process` in the run documents. Only an open
-  finding with `severity` `blocking` refuses the verdict `passed` of its stage. A finding of
-  another stage, and a `non-blocking` finding, never does.
+  finding with `severity` `blocking` refuses the verdict `passed` of its stage, and only
+  while no later entry of the stage's sequence would run. A finding of another stage, and a
+  `non-blocking` finding, never does.
 - An event is one line of the history of a finding. Events are only added. The `round` of
   an event is the `stage_round` of the work item when the event was written, and the
   `stage` is the stage that counts the round.
@@ -412,19 +413,21 @@ their ids. qory reads them with `GET /v1/runs/<id>/findings` and writes them wit
 
 `POST` answers with `findings-post-answer.schema.json`. For a POST with no event,
 `created` is empty. A stage with no open blocking finding has the count 0 in
-`open_blocking`, or is not listed. qory sends a verdict `passed` for a stage only then.
+`open_blocking`, or is not listed. After a review round or a check, qory sends the verdict
+`passed` only then.
 
 ### Findings refusals
 
 `findings-refusal.schema.json` has four codes: `invalid_request` (400, with `names`),
 `not_found` (404), `base_changed` (409) and `open_blocking_findings` (409). The other
 members are as in Forager's link refusal. Qory Apiary answers a verdict `passed` of a stage
-with `open_blocking_findings` while the stage owns an open blocking finding, at
-`POST /v1/runs/<id>/verdict`. `stage` is the stage, and `findings` has the ids of up to 50
-of the findings, and `message` is required. A verdict `changes-requested` or `escalate`
-is not refused for this cause. The `message` has two lines. The first line has the stage id,
-then the name of the stage in brackets: the findings do not hold the name, and Qory Apiary
-adds it from the process file. For two ids, they are:
+with `open_blocking_findings` while the stage owns an open blocking finding and no later
+entry of its sequence would run, at `POST /v1/runs/<id>/verdict`. `stage` is the stage, and
+`findings` has the ids of up to 50 of the findings, and `message` is required. A verdict
+`changes-requested` or `escalate` is not refused for this cause. The `message` has two
+lines. The first line has the stage id, then the name of the stage in brackets: the
+findings do not hold the name, and Qory Apiary adds it from the process file. For two ids,
+they are:
 
 ```
 Send changes-requested in place of passed: st_8w3k0q9t2v (build) has 2 open blocking findings.

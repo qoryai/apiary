@@ -131,7 +131,7 @@
         },
         {
           "const": "push_key_found",
-          "description": "A commit of the session adds a key or a value of the run's secrets, or the commits are too large to verify, so qory pushed nothing."
+          "description": "A commit of the session adds a key or a value of the run's secrets, or the commits are too large to verify, so qory did not push all of them."
         },
         {
           "const": "run_documents_invalid",

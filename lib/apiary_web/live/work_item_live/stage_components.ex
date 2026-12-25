@@ -594,7 +594,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         # version is not shown as missing.
         shown: shown,
         lines: gate_lines(Map.get(assigns.page, :lines, []), assigns.page),
-        areas: Map.get(assigns.page, :areas, []),
+        look_at: Map.get(assigns.page, :look_at, []),
         # The change requests that count at the gate, by place
         # (`Apiary.Stages.AcceptedGate`).
         gate_changes: Map.get(assigns.page, :gate_changes, []),
@@ -643,9 +643,17 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           {line_words(line)}
         <% end %>
       </p>
-      <p :if={@areas != []} id={"#{@id}-areas"}>
-        {gettext("Sensitive areas: %{names}", names: Enum.join(@areas, ", "))}
-      </p>
+      <h3 :if={@look_at != []} id={"#{@id}-look-at-h"} class="text-sm font-semibold">
+        {gettext("Look at this before you accept the work")}
+      </h3>
+      <ul
+        :if={@look_at != []}
+        id={"#{@id}-look-at"}
+        aria-labelledby={"#{@id}-look-at-h"}
+        class="flex flex-col gap-2 [overflow-wrap:anywhere]"
+      >
+        <li :for={line <- @look_at}>{line}</li>
+      </ul>
       <div :if={@page.track && @page.offers == []} id={"#{@id}-track"} class="flex flex-col gap-1">
         <p id={"#{@id}-path"} class="flex items-center gap-2">
           <span class="text-sm font-semibold">{gettext("Track")}</span>

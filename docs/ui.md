@@ -2833,9 +2833,11 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        newest version of each artifact. No output frame has the model families, the file
        count or the run: the list under the tab's attempts links the newest version of each
        artifact and its run; the version's page lists the earlier ones. Verify's gate card has
-       "Sensitive areas: <names>" under its pull request line ("Sensitive areas:
-       dependencies, secrets"), the names as the verification has them, and no such line when
-       the change touches none.
+       **Look at this before you merge** under its pull request line: "Sensitive areas:
+       dependencies, secrets", the names as the verification has them, then each point of
+       the verification, as plain text. Once a member approves, the change request gets
+       the same lines where the verification has criteria. With no area and no point there is
+       no heading.
 
      A run of the step `prebuild` from before, a run of the queue that only built its
      target's environment image, built it in one session that `qory` started with no

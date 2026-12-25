@@ -38,17 +38,20 @@ defmodule Apiary.Adapters.Feed do
   #     writes no `watch` entry; entries written earlier stay in the feed.
   #   * `%{kind: "change_request", change_request_id: id, change_kind: kind, target:
   #     target, title: title, text: text, handed_over: handed_over, data: data}`, with
-  #     `ref: ref`, `previous: previous` and `must_understand: ["/handed_over"]` where they
+  #     `ref: ref`, `previous: previous`, `verification: verification`
+  #     (`Apiary.Artifacts.ChangeOutcome`) and `must_understand: ["/handed_over"]` where they
   #     apply: a change a run stored, for the adapter to apply at the target
   #     (`Apiary.Artifacts.Delivery`), or the entry of a version written again when only
-  #     `handed_over` changed (`Apiary.Artifacts.Handover`). `handed_over` is a boolean.
-  #     `target`, `previous` and `data` are maps with string keys, as the contract writes
-  #     them. The entry passes `Apiary.Adapters.ChangeRequest.validate/1`, and has no
-  #     member that the contract's `$defs.change_request` does not define, at its top, in
-  #     `target`, `previous` or their `address`. An entry stored before `handed_over` existed is read with
-  #     `handed_over` false: the contract requires the member, and such a row is never
-  #     pruned. `must_understand` is written first, before `kind`, as the contract orders
-  #     the members; a row stored without it is read without it.
+  #     `handed_over` or `verification` changed (`Apiary.Artifacts.Handover`).
+  #     `handed_over` is a boolean.
+  #     `target`, `previous`, `verification` and `data` are maps with string keys, as the
+  #     contract writes them. The entry passes
+  #     `Apiary.Adapters.ChangeRequest.validate/1`, and has no member that the contract's
+  #     `$defs.change_request` does not define, at its top, in `target`, `previous` or their
+  #     `address`, or in `verification`. An entry stored before `handed_over` existed is
+  #     read with `handed_over` false: the contract requires the member, and such a row is
+  #     never pruned. `must_understand` is written first, before `kind`, as the contract
+  #     orders the members; a row stored without it is read without it.
   #   * `%{kind: "collection", collection_ref: ref, status: status}`: one of the adapter's
   #     collections linked (`"linked"`, `Apiary.Adapters.Collection.linked?/1`), or
   #     unlinked (`"unlinked"`). `ref`
@@ -105,6 +108,7 @@ defmodule Apiary.Adapters.Feed do
   import Ecto.Query, only: [from: 2]
 
   alias Apiary.Adapters.{ChangeRequest, Connection, Wire}
+  alias Apiary.Artifacts.ChangeOutcome
   alias Apiary.Nodes.Node
   alias Apiary.Repo
   alias Apiary.Sources.Comment
@@ -142,7 +146,7 @@ defmodule Apiary.Adapters.Feed do
   # The members a `change_request` entry has, in the contract's order, then those of the
   # objects inside it, as `$defs.change_request` defines them.
   @change_request_members ~w(change_request_id change_kind target ref title text handed_over
-                             previous data)a
+                             previous)a ++ [ChangeOutcome.member(), :data]
   # The one `must_understand` a `change_request` entry may have.
   @change_request_must_understand ["/handed_over"]
   @change_request_required ~w(kind change_request_id change_kind target title text handed_over data)a
@@ -187,6 +191,7 @@ defmodule Apiary.Adapters.Feed do
               required(:data) => map,
               optional(:ref) => String.t(),
               optional(:previous) => map,
+              optional(:verification) => map,
               optional(:must_understand) => [String.t()]
             }
 
@@ -488,6 +493,11 @@ defmodule Apiary.Adapters.Feed do
     for {name, members, address} <- @change_request_objects,
         not (closed?(data[name], members) and closed?(address(data[name]), address)) do
       raise ArgumentError, "a change_request entry's #{name} has the members the contract defines"
+    end
+
+    unless ChangeOutcome.closed?(entry[ChangeOutcome.member()]) do
+      raise ArgumentError,
+            "a change_request entry's #{ChangeOutcome.member()} has the members the contract defines"
     end
 
     unless ChangeRequest.validate(Map.put(data, "kind", "change_request")) == :ok do
