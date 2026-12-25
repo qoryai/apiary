@@ -43,8 +43,8 @@ defmodule Apiary.Runs.Preparation do
       the same shape: the host's work around the agent sessions, a merge before the first
       and the push of its merge commit, a commit, a merge and a push after each, and the
       copy after the last; no merge or push follows a failed commit. They are no part of
-      the preparation: `machine` and `stopped` are read from `steps` alone, and a failed
-      one is no failed preparation. Nor is a failed `after` step, a session's After, or
+      the preparation: `machine` and `stopped` leave them out, and a failed one is no
+      failed preparation. Nor is a failed `after` step, a session's After, or
       `app` step, the start of the app container, which are in `steps`: `stopped` leaves
       them out.
     * `log_pruned_at`: when retention deleted the run's log lines (`runs.log_pruned_at`),
@@ -61,7 +61,10 @@ defmodule Apiary.Runs.Preparation do
       `dev.qory.runtime.result` and `dev.qory.session.exited`; nil while it has neither.
     * `outputs`: the artifact versions the run pushed, in the order they were pushed
       (`t:output_version/0`).
-    * `stopped`: why the preparation failed, nil while it has not (`t:stopped/0`).
+    * `stopped`: why the preparation failed, nil while it has not (`t:stopped/0`). A
+      failed step is no cause once the run went on after its exit, as after a failed
+      check: an agent session started, also one of `unrun`, or a later session's
+      `compose` or `join` step started (helper steps do not count).
     * `prebuild`: whether the run is a prebuild from before, a run of the queue for the
       step `prebuild` that built a collection's environment (`dispatch_runs.step`);
       false for a run no queue started, and for a run that builds its environment image
@@ -246,12 +249,13 @@ defmodule Apiary.Runs.Preparation do
         }
 
   @typedoc """
-  Why the preparation failed: the cause, the number of the failed step for `:step_failed`
-  (nil for any other cause), who can fix it, and the cause line: `text`, what happened
-  and who fixes it, `what`, its first sentence alone, and `fix`, its second: nil for a
-  cause on the pool shared with every workspace of a run with no target. `detail` is
-  the part of qory's step name that the step's label leaves out (`step_detail/1`), in
-  parentheses at the end of `what`; nil when there is none.
+  Why the preparation failed: the cause, the number of the failed step for `:step_failed`,
+  the first that the run did not go on after (nil for any other cause), who can fix it,
+  and the cause line: `text`, what happened and who fixes it, `what`, its first sentence
+  alone, and `fix`, its second: nil for a cause on the pool shared with every workspace of
+  a run with no target. `detail` is the part of qory's step name that the step's label
+  leaves out (`step_detail/1`), in parentheses at the end of `what`; nil when there is
+  none.
   """
   @type stopped :: %{
           cause: cause,
@@ -397,6 +401,7 @@ defmodule Apiary.Runs.Preparation do
     session_started_at = sessions |> List.first() |> then(&(&1 && &1.started_at))
     machine = machine(scope, run, attempt, steps, session_started_at)
     session_end = last_end(starts, sessions, ends)
+    went_on = went_on(steps, starts)
 
     %{
       machine: machine,
@@ -418,7 +423,10 @@ defmodule Apiary.Runs.Preparation do
           run,
           attempt,
           machine,
-          Enum.reject(steps, &(&1.helper or &1.kind in @no_stop_kinds)),
+          Enum.reject(
+            steps,
+            &(&1.helper or &1.kind in @no_stop_kinds or went_on_after?(&1, went_on))
+          ),
           Keyword.get(opts, :release_reason, :filtered)
         ),
       prebuild: prebuild,
@@ -1212,6 +1220,26 @@ defmodule Apiary.Runs.Preparation do
   end
 
   ## Why it stopped
+
+  # The sequences at which the run went on: each agent session's start, and, after the
+  # first, each start of a later session's compose or join, which can fail before that
+  # session starts. An `unrun` session counts: its failed wall is the later failed step. A
+  # bare one does not: it runs no agent. A compose or a join before the first session does
+  # not either: a failed step before it stays the cause.
+  defp went_on(steps, starts) do
+    sessions = for %{bare: false, sequence: at} <- starts, do: at
+
+    later =
+      for %{kind: kind, helper: false, started_sequence: at} <- steps,
+          kind in ["compose", "join"] and is_integer(at) and Enum.any?(sessions, &(&1 < at)),
+          do: at
+
+    sessions ++ later
+  end
+
+  # False for a step with no exit: an integer is never greater than nil.
+  defp went_on_after?(%{exited_sequence: exited}, went_on),
+    do: Enum.any?(went_on, &(&1 > exited))
 
   defp stopped(scope, run, %{failure: {cause, _at}}, machine, _steps, release_reason) do
     {fixer, who} = pool_fixer(scope, machine.pool, run)
