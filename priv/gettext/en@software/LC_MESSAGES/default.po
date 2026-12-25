@@ -12636,6 +12636,11 @@ msgstr ""
 msgid "If you did not create an account on %{name}, ignore this email."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "If you request changes now, %{workflow} reads your note in that run."
+msgstr ""
+
 #: lib/apiary/sources/body.ex
 #, elixir-autogen, elixir-format
 msgctxt "ticket image"
@@ -27744,6 +27749,11 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/common.ex
 #, elixir-autogen, elixir-format
 msgid "You can read this policy but not change it."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "You can request changes when Run %{run} ends."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/comments.ex

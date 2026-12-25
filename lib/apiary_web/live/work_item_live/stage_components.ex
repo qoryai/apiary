@@ -766,7 +766,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         </li>
       </ul>
       <p :if={@hold && @controls != []} id={"#{@id}-hold"} class="opacity-70">
-        {hold_line(@hold)}
+        {hold_line(@hold, @by_person)}
       </p>
       <form
         :if={:form in @controls}
@@ -841,10 +841,21 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   end
 
   # Why the gate card's buttons are off while a run goes on (`Apiary.Stages.gate_hold/1`).
-  defp hold_line(%{run: run, workflow: nil}),
+  # Where the gate's change requests pass it, and no person (`by_person?` false), the card
+  # has no Approve, so the line does not name it.
+  defp hold_line(%{run: run, workflow: nil}, false),
+    do: gettext("You can request changes when Run %{run} ends.", run: run)
+
+  defp hold_line(%{workflow: workflow}, false) do
+    gettext("If you request changes now, %{workflow} reads your note in that run.",
+      workflow: workflow
+    )
+  end
+
+  defp hold_line(%{run: run, workflow: nil}, _by_person?),
     do: gettext("You can approve or request changes when Run %{run} ends.", run: run)
 
-  defp hold_line(%{run: run, workflow: workflow}) do
+  defp hold_line(%{run: run, workflow: workflow}, _by_person?) do
     gettext(
       "You can approve when Run %{run} ends. If you request changes now, %{workflow} reads your note in that run.",
       run: run,

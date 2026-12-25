@@ -14,6 +14,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
   alias Apiary.Accounts.Scope
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Workspace
+  alias Apiary.Runs.Run
   alias Apiary.WorkItems.WorkItem
 
   @moduletag needs: [:factory, :workflow_model]
@@ -163,5 +164,87 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
     )
 
     assert has_element?(open(ctx), "#{@card}-change-requests", "Closed without being accepted")
+  end
+
+  describe "while a run goes on" do
+    @triage %{"id" => "triage", "workflow" => "triage-review", "when" => %{"feedback" => "new"}}
+    @conflicts %{
+      "id" => "conflicts",
+      "workflow" => "resolve-conflicts",
+      "when" => %{"event" => "change.conflicted"}
+    }
+
+    # A run of the process `id` that goes on; its number.
+    defp run!(ctx, id) do
+      starts_fixture(ctx.scope.workspace, [@triage, @conflicts])
+      {:ok, run} = Repo.transact(fn -> Stages.queue_fact_run(ctx.work_item, start_id(id)) end)
+      Repo.one!(from r in Run, where: r.dispatch_run_id == ^run.id, select: r.number)
+    end
+
+    defp hold(view) do
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#{@card}-hold")
+      |> LazyHTML.text()
+      |> String.split()
+      |> Enum.join(" ")
+    end
+
+    test "the card says when you can request changes, and names no Approve", ctx do
+      change!(ctx.work_item)
+      number = run!(ctx, "conflicts")
+      view = open(ctx)
+
+      assert hold(view) == "You can request changes when Run #{number} ends."
+      assert has_element?(view, "#{@card}-ask-changes[disabled]")
+      refute has_element?(view, "#{@card}-approve-go")
+    end
+
+    test "the card names the workflow that reads your note, and no Approve", ctx do
+      change!(ctx.work_item)
+      run!(ctx, "triage")
+      view = open(ctx)
+
+      assert hold(view) ==
+               "If you request changes now, triage-review reads your note in that run."
+
+      refute has_element?(view, "#{@card}-ask-changes[disabled]")
+      refute has_element?(view, "#{@card}-approve-go")
+    end
+
+    test "the card names Approve where a person passes the gate", ctx do
+      number = run!(ctx, "conflicts")
+      view = open(ctx)
+
+      assert hold(view) == "You can approve or request changes when Run #{number} ends."
+      assert has_element?(view, "#{@card}-approve-go[disabled]")
+    end
+
+    test "a reader who may not decide gets no line", ctx do
+      change!(ctx.work_item)
+      run!(ctx, "conflicts")
+      viewer = Apiary.OrganisationsFixtures.member_fixture(ctx.scope).user
+
+      ctx.scope.workspace
+      |> Processes.current()
+      |> then(fn version ->
+        document =
+          update_in(
+            version.document,
+            ["processes", Access.at(0), "stages", Access.all()],
+            &Map.put(&1, "gate", %{
+              "kind" => "person",
+              "approvers" => %{"members" => [ctx.scope.user.id]}
+            })
+          )
+
+        version |> Ecto.Changeset.change(document: document) |> Repo.update!()
+      end)
+
+      view = open(%{ctx | conn: log_in_user(build_conn(), viewer)})
+      assert has_element?(view, "#{@card}-change-requests")
+      refute has_element?(view, "#{@card}-hold")
+    end
   end
 end

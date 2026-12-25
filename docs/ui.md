@@ -4137,9 +4137,12 @@ While a run of the work item waits for a machine or runs, **Approve** is off, an
 above the buttons says which run the gate waits for (`Apiary.Stages.gate_hold/1`).
 **Request changes** stays on where that run reads the note, with the workflow that reads
 it in the line: a process starts on `feedback` there, and the run can start it. Elsewhere
-both are off. The line is there only for a reader who may decide. The server refuses the
-acts too, and a move forward. Confirm, Move back and Close work item do not wait. A run
-that waits for checks to pass on its base holds no gate: **Approve**, a move forward, and
+both are off. Where change requests pass the gate, there is no **Approve** and the line
+does not name it: "You can request changes when Run 12 ends.", or "If you request changes
+now, Analyze feedback reads your note in that run." The line is there only for a reader
+who may decide. The server refuses the acts too, and a move forward. Confirm, Move back
+and Close work item do not wait. A run that waits for checks to pass on its base holds no
+gate: **Approve**, a move forward, and
 **Request changes** where no process reads the note, end it.
 
 With no run going on, **Request changes** starts a run of the process that starts on
