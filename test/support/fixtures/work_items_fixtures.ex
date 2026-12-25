@@ -10,7 +10,7 @@ defmodule Apiary.WorkItemsFixtures do
   alias Apiary.Repo
   alias Apiary.Runs.{Event, Run, Target}
   alias Apiary.Sources.Item
-  alias Apiary.WorkItems.{Number, WorkItem, WorkItemEvent, WorkItemTarget}
+  alias Apiary.WorkItems.{Number, PlaceName, WorkItem, WorkItemEvent, WorkItemTarget}
 
   @doc """
   A work item of the scope's workspace, taken in by the scope's person, who owns it,
@@ -78,23 +78,30 @@ defmodule Apiary.WorkItemsFixtures do
     taken_in!(scope, &WorkItem.source_change_request_changeset(&1, attrs))
   end
 
-  # A work item with the changeset of `changeset_of`, the next number and its `taken_in`
-  # event.
+  # A work item with the changeset of `changeset_of`, the next number, its place's name
+  # and its `taken_in` event.
   defp taken_in!(%Scope{workspace: workspace, user: user}, changeset_of) do
     {:ok, work_item} =
       Repo.transact(fn ->
         now = DateTime.utc_now()
+        number = Number.next(workspace)
 
-        work_item =
+        changeset =
           %WorkItem{
             organisation_id: workspace.organisation_id,
             workspace_id: workspace.id,
-            number: Number.next(workspace),
+            number: number,
             state: :exploring,
             taken_in_by_id: user.id,
             taken_in_at: now
           }
           |> changeset_of.()
+
+        title = Ecto.Changeset.get_field(changeset, :title)
+
+        work_item =
+          changeset
+          |> Ecto.Changeset.put_change(:place_name, PlaceName.next(workspace, number, title))
           |> Repo.insert!()
 
         %WorkItemEvent{

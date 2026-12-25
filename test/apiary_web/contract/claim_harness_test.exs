@@ -239,7 +239,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       assert documents["write_place"] == %{
                "collection" => work_item.target_collection_external_ref,
                "kind" => "work_branch",
-               "ref" => "qory/" <> work_item.public_id
+               "ref" => "qory/" <> work_item.place_name
              }
 
       assert "/write_place" in documents["must_understand"]

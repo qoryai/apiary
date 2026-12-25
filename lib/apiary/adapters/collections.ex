@@ -199,7 +199,9 @@ defmodule Apiary.Adapters.Collections do
   #      items that closes tickets holds its connection, its collection, the refs and the
   #      items first, then their work items (`Apiary.Sources.Ingest`);
   #   6. the workspace's counter of work item numbers (`Apiary.WorkItems.Number`), only
-  #      right after the work item it numbers;
+  #      right after the work item it numbers; then, for a new work item, the lock on that
+  #      number in the organisation (`Apiary.WorkItems.PlaceName`), a transaction-level
+  #      advisory lock taken only there;
   #   7. the adapter's feed counter, last: a push of a run's change locks the work item
   #      `FOR UPDATE`, then its custom type `FOR SHARE` (`Apiary.Artifacts`), and no
   #      workspace; an approval at a gate that sends one (`Apiary.Stages`) locks the work

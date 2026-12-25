@@ -30,7 +30,7 @@ defmodule Apiary.Runs.RunCredentials do
   #     connected, or the target path is one the templates refuse
   #     (`Apiary.Integrations.ApplyTemplates.fill/2`).
   #   * The run ends `write_without_work_item`: its access level is `write` and it has no
-  #     work item, or one with no public id, so it has no branch to limit its push
+  #     work item, or one whose place has no name, so it has no branch to limit its push.
   #     A `write-no-push` run forms a read `work-1` with no work item.
   #   * Else the entry: the apply items filled with the run's target path, exactly as the
   #     adapter wrote it, a filled path that repeats an earlier one of its item left out;
@@ -59,8 +59,8 @@ defmodule Apiary.Runs.RunCredentials do
   # connection, adapter, resource and filled apply items, with purpose `:push` and access
   # `:write`, and `"push_refs"` on each apply item: the paths that the workspace type gives
   # for the run's `write_place` (`Apiary.Lingo.Domain.write_paths/2`), in software the
-  # branch `refs/heads/qory/<the work item's public id>`, the one branch Forager's push
-  # proxy lets the run push. Only a run whose access level is `write` has one: a `read` run and a
+  # branch `refs/heads/qory/` and the name of the work item's place, the one branch Forager's
+  # push proxy lets the run push. Only a run whose access level is `write` has one: a `read` run and a
   # `write-no-push` run have the work entry alone. Only Forager's push proxy gets the push
   # entry's value; the run's sessions get the work entry's.
   #
@@ -213,8 +213,8 @@ defmodule Apiary.Runs.RunCredentials do
     end
   end
 
-  # A write run needs the work item's public id, which is its branch (`push_from/3`).
-  defp branch(:write, %WorkItem{public_id: public_id}) when is_binary(public_id), do: :ok
+  # A write run needs the name of the work item's place, which its branch has (`push_from/3`).
+  defp branch(:write, %WorkItem{place_name: name}) when is_binary(name), do: :ok
   defp branch(:write, _work_item), do: {:end, :write_without_work_item}
   defp branch(_level, _work_item), do: :ok
 

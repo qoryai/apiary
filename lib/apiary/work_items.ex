@@ -107,7 +107,8 @@ defmodule Apiary.WorkItems do
   # `Apiary.Adapters.Collections` writes out in full: the adapter's row, its connections,
   # the workspaces `FOR SHARE`, the collections, the targets, then the work items
   # `FOR UPDATE`, by id when there are several, then a workspace's counter of numbers
-  # (`Apiary.WorkItems.Number`), taken only right after its work item, then the
+  # (`Apiary.WorkItems.Number`), taken only right after its work item, then, for a new
+  # one, the lock under which its place is named (`Apiary.WorkItems.PlaceName`), then the
   # environment records, the runs of the queue and their dispatches
   # (`Apiary.Dispatches.Slots`), the adapter's feed counter, and, last, for a work item that
   # moves, the target's counter of run numbers (`Apiary.Runs.Number.raise_past/2`). A

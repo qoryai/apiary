@@ -112,14 +112,14 @@ defmodule Apiary.Dispatches.WritePlace do
 
   @doc """
   The work place of the work item in `target`, the target a run of it runs in: the
-  target's collection, and the `ref` its workspace type makes from the work item's id.
-  Nil for no target, and for a work item with no public id, which has none.
+  target's collection, and the `ref` its workspace type makes from the name of the work
+  item's place (`Apiary.WorkItems.PlaceName`). Nil for no target.
   """
   @spec work_place(WorkItem.t() | nil, Apiary.Lingo.Domain.target() | nil) :: place | nil
-  def work_place(%WorkItem{public_id: id} = item, %{collection_external_ref: collection})
-      when is_binary(id) and is_binary(collection) do
+  def work_place(%WorkItem{place_name: name} = item, %{collection_external_ref: collection})
+      when is_binary(name) and is_binary(collection) do
     workspace = Repo.get(Workspace, item.workspace_id)
-    %{collection: collection, path: Domain.write_place(workspace, id, collection).ref}
+    %{collection: collection, path: Domain.write_place(workspace, name, collection).ref}
   end
 
   def work_place(_work_item, _target), do: nil
