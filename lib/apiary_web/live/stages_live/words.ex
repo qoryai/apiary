@@ -9,7 +9,7 @@ defmodule ApiaryWeb.StagesLive.Words do
   import ApiaryWeb.RichText, only: [rich_gettext: 2]
 
   alias Apiary.Processes
-  alias Apiary.Stages.Runner
+  alias Apiary.Stages.{AcceptedGate, Runner}
   alias ApiaryWeb.StagesLive.Draft
 
   # The stages of the process of `doc` that has the stage `stage_id`, in order; none for
@@ -54,17 +54,48 @@ defmodule ApiaryWeb.StagesLive.Words do
   def member_start, do: gettext("From the … menu")
 
   # A stage's gate, with each named approver by name: `people` maps a person's user id,
-  # as the document keeps it, to the name the page shows. The id is never shown.
+  # as the document keeps it, to the name the page shows. The id is never shown. `doc` is
+  # the stage's document, nil for none, which says whether change requests pass the gate
+  # too (`Apiary.Stages.AcceptedGate.at?/2`).
   @doc false
-  def gate_line(%{"gate" => %{"kind" => "none"}}, _people), do: gettext("No gate")
+  def gate_line(stage, people, doc \\ nil)
+  def gate_line(%{"gate" => %{"kind" => "none"}}, _people, _doc), do: gettext("No gate")
 
-  def gate_line(%{"gate" => %{"approvers" => %{"members" => [id]}}}, people),
-    do: gettext("Gate: %{person} approves", person: person(people, id))
+  def gate_line(stage, people, doc) do
+    accepted? = AcceptedGate.at?(doc, stage)
 
-  def gate_line(%{"gate" => %{"approvers" => %{"members" => ids}}}, people),
-    do: gettext("Gate: one of %{people} approves", people: people(people, ids))
+    case stage do
+      %{"gate" => %{"approvers" => %{"members" => [id]}}} ->
+        person = person(people, id)
 
-  def gate_line(_stage, _people), do: gettext("Gate: a member approves")
+        if accepted?,
+          do: gettext("Gate: change requests accepted, or %{person} approves", person: person),
+          else: gettext("Gate: %{person} approves", person: person)
+
+      %{"gate" => %{"approvers" => %{"members" => ids}}} ->
+        people = people(people, ids)
+
+        if accepted?,
+          do:
+            gettext("Gate: change requests accepted, or one of %{people} approves",
+              people: people
+            ),
+          else: gettext("Gate: one of %{people} approves", people: people)
+
+      _any_member ->
+        if accepted?,
+          do: gettext("Gate: change requests accepted, or a member approves"),
+          else: gettext("Gate: a member approves")
+    end
+  end
+
+  # What the gate that takes a decision says in the stage's panel, as `gate_line/3`.
+  @doc false
+  def person_gate(stage, doc) do
+    if AcceptedGate.at?(doc, stage),
+      do: gettext("The change requests are accepted, or a person approves"),
+      else: gettext("A person approves before the work item moves on")
+  end
 
   # The name of the person with the user id `id`, or the words for one who left.
   @doc false
@@ -367,7 +398,7 @@ defmodule ApiaryWeb.StagesLive.Words do
     rest =
       Enum.join(
         Enum.reject(
-          sequence ++ [gate_line(stage, people), doc && offers(stage, doc)],
+          sequence ++ [gate_line(stage, people, doc), doc && offers(stage, doc)],
           &(&1 in [nil, false])
         ),
         ". "

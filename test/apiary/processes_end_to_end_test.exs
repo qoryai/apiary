@@ -386,10 +386,13 @@ defmodule Apiary.ProcessesEndToEndTest do
       end_run!(ctx, run)
       assert_place(reload(ctx.work_item), @release, :at_gate, 1)
 
-      # Release's Approve sends the new version, handed over; no entry in between took
-      # the handover back.
-      {:ok, _work_item} =
-        Stages.approve(ctx.scope, reload(ctx.work_item), nil, expect_stage: @release)
+      # The change request passes Release's gate, not a person. The pass sends the new
+      # version, handed over; no entry in between took the handover back.
+      assert Stages.approve(ctx.scope, reload(ctx.work_item), nil, expect_stage: @release) ==
+               {:error, :stage_changed}
+
+      event!(ctx, "change.accepted", "open")
+      assert %WorkItem{state: :closed} = reload(ctx.work_item)
 
       assert {[%{"change_request_id" => ^second, "handed_over" => true} = kept], _cursor} =
                changes!(ctx, cursor)

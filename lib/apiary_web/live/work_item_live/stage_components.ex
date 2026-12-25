@@ -30,6 +30,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   use ApiaryWeb, :html
 
   alias ApiaryWeb.{
+    ChangeRequestComponents,
     PauseWords,
     People,
     PreparationComponents,
@@ -169,6 +170,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     doc:
       "at the gate, what runs changed since the last approval by a member at any gate (`ApiaryWeb.WorkItemLive.GateChanges.note_lines/4`)"
 
+  attr :change_noun, :map,
+    default: nil,
+    doc: "as in `ApiaryWeb.ChangeRequestComponents.change_requests/1`"
+
+  attr :workspace, :any, default: nil, doc: "the workspace, whose domain chooses the icons"
+
   def stage_card(assigns) do
     ~H"""
     <section
@@ -214,6 +221,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         note_draft={@note_draft}
         plain={@plain}
         note={@note}
+        change_noun={@change_noun}
+        workspace={@workspace}
       />
     </section>
     """
@@ -408,6 +417,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :note_draft, :map, default: %{note: nil, ticked: []}
   attr :plain, :boolean, default: false
   attr :note, :list, default: []
+  attr :change_noun, :map, default: nil
+  attr :workspace, :any, default: nil
 
   defp stage_body(%{page: %{state: :running}} = assigns) do
     assigns =
@@ -522,6 +533,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       note_locked_from={@note_locked_from}
       plain={@plain}
       note={@note}
+      change_noun={@change_noun}
+      workspace={@workspace}
     />
     """
   end
@@ -566,6 +579,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :note_locked_from, :string, default: nil
   attr :plain, :boolean, default: false
   attr :note, :list, default: []
+  attr :change_noun, :map, default: nil
+  attr :workspace, :any, default: nil
 
   defp gate_card(assigns) do
     shown = assigns.page |> shown_outputs() |> Enum.flat_map(&named_rows/1) |> by_scenario()
@@ -580,6 +595,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         shown: shown,
         lines: Map.get(assigns.page, :lines, []),
         areas: Map.get(assigns.page, :areas, []),
+        # The change requests that count at the gate (`Apiary.Stages.AcceptedGate`).
+        gate_changes: Map.get(assigns.page, :gate_changes, []),
+        # Whether a person passes the gate, and not those change requests.
+        by_person: Map.get(assigns.page, :passes, :person) == :person,
         # The other versions the approval records, one line for each. The questions are
         # on the Questions tab.
         others:
@@ -639,12 +658,15 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         version_path={@version_path}
       />
       <h3
-        :if={not @no_outputs_yet and (@shown != [] or @page.outputs == [])}
+        :if={not @no_outputs_yet and (@shown != [] or (@page.outputs == [] and @gate_changes == []))}
         class="text-sm font-semibold"
       >
         {gettext("Outputs")}
       </h3>
-      <p :if={@page.outputs == [] and not @no_outputs_yet} id={"#{@id}-none"}>
+      <p
+        :if={@page.outputs == [] and @gate_changes == [] and not @no_outputs_yet}
+        id={"#{@id}-none"}
+      >
         {gettext("This stage has no outputs.")}
       </p>
       <ul :if={@shown != [] and not @no_outputs_yet} id={"#{@id}-outputs"} class="flex flex-col gap-1">
@@ -723,7 +745,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       />
       <p
         :if={
-          @decides and not @page.confirm_gate and match?({:listed, _ids}, @page.approvers) and
+          @decides and @by_person and not @page.confirm_gate and
+            match?({:listed, _ids}, @page.approvers) and
             not match?({:approvers, _line}, @lead)
         }
         id={"#{@id}-approvers"}
@@ -731,6 +754,17 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       >
         {gettext("Only the members this stage lists can approve.")}
       </p>
+      <ul :if={@gate_changes != []} id={"#{@id}-change-requests"} class="flex flex-col gap-1">
+        <li :for={line <- @gate_changes} id={"#{@id}-cr-#{line.id}"} class="q-cr-line">
+          <ChangeRequestComponents.change_request_ref
+            line={line}
+            noun={@change_noun}
+            workspace={@workspace}
+          />
+          <%!-- The link's hidden text says the state already. --%>
+          <span aria-hidden="true">{ChangeRequestComponents.state_hint(line.state)}</span>
+        </li>
+      </ul>
       <p :if={@hold && @controls != []} id={"#{@id}-hold"} class="opacity-70">
         {hold_line(@hold)}
       </p>

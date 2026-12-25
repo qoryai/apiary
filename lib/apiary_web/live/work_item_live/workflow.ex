@@ -307,6 +307,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       gate_approvers: get(get(status, :gate) || %{}, :approvers) || :members,
       gate_kind: gate_kind,
       approvable: get(get(status, :gate) || %{}, :approvable?) == true,
+      # Who passes the gate, `:person` but where its change requests do
+      # (`Apiary.Stages.AcceptedGate.read/3`), and the lines of those that count there.
+      passes: get(get(status, :gate) || %{}, :passes) || :person,
+      gate_changes: get(get(status, :gate) || %{}, :change_requests) || [],
       # At a gate, the stage's findings left unfixed (`unfixed/3`).
       unfixed:
         unfixed(scope, get(get(status, :gate) || %{}, :unfixed) || [], %{

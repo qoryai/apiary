@@ -685,10 +685,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   # approved/3 is `frames` of `stage`, each with the approval it shows (`approval`), nil for
   # none, from `index`, the approval marks (`flow.index`). Only the first frame shows an
   # approval: the newest approval of its version, where the gate of `stage`
-  # recorded it as a gate `none`, with no member (`automatic`) or with the
+  # recorded it as a gate `none` (`gate_none`), with no member (`automatic`) or with the
   # member who accepted the escalation that ended the stage (`by`). The gate is read from
   # the approval, not from the stage today: a later process version may change it. A
-  # person gate's approval shows none.
+  # person gate's approval shows none, a member's or an automatic one.
   @spec approved([map], map, [map]) :: [map]
   def approved(frames, stage, index) do
     frames
@@ -703,7 +703,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
 
     with %{approved: ^version, approval: %{stage_id: id} = approval} when id == stage.id <-
            Enum.find(index, &(&1.type == type and &1.name == name)),
-         true <- approval.automatic or approval.gate_none do
+         true <- approval.gate_none do
       approval
     else
       _none -> nil

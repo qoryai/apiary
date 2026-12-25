@@ -3474,7 +3474,9 @@ Executions tab use it.
   rounds), its gate line and its alert lines, joined to the next card by an arrow. A
   workflow with a return has one line under its name (13 px, muted), in a loop too:
   "Returns to Build, at most 2 times", or "Returns to this stage, from the start, at most
-  2 times". The
+  2 times". The gate line of a last stage that hands the change over reads "Gate: change
+  requests merged, or a member approves", and the inspector's choice "The change requests
+  are merged, or a person approves" (`ApiaryWeb.StagesLive.Words`). The
   cards are drawn at zoom 1; a pinch or the zoom buttons zoom from 0.75 to 1.5. You
   reach stages out of view by scrolling the canvas; there is no "more" control.
 - **Edit mode** (`mode={:edit}`): a "+" above the first card, between two cards and below
@@ -4107,6 +4109,27 @@ in that ran no session, and only merged the base, has one too. Else a run of a p
 and with no sentence there is no block. Under the sentences, the reader who approved the
 stage reads that the approval stays on record, and every reader that Approve also covers
 the change.
+
+## The gate card where change requests pass the gate
+
+The last stage of a process, where it hands the change over (`hands_over: true`), passes a
+person's gate by itself once the change requests that count there are all accepted
+(`Apiary.Stages.AcceptedGate`). Those are the ones a run of the current take in opened,
+only the newest of each artifact and place, and the one the work item was taken in from.
+A linked one does not count.
+
+- **The change requests** (`#work-item-stage-gate-change-requests`) are above the buttons,
+  one line each: its link, and its state in the words of Details. A state changes with no
+  reload. "This stage has no outputs." is not there beside them.
+- **Approve** is not there, and the server refuses one that an old page sends as
+  `stage_changed`. **Request changes** stays.
+- **Approve stays** where no change request counts, and where no event can report any of
+  the ones left as accepted: its integration is gone or does not declare
+  `change.accepted`, or its sending failed for good.
+
+The pass holds to the checks of Approve: an open blocking finding, a missing required
+output or a run that holds the draft keeps the stage waiting. It happens with the event, on
+entry to the stage, or within a minute (`Apiary.Stages.AcceptedSweep`).
 
 ## The gate card while a run goes on
 

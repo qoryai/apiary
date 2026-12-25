@@ -48,6 +48,14 @@ defmodule Apiary.Stages do
   # member who accepted the escalation that ended the stage otherwise. It writes no entry
   # in the audit trail: no person acted, or the accept wrote its entry.
   #
+  # ## A gate that its change requests pass
+  #
+  # The gate of the last stage of a process, where that stage hands the change over,
+  # passes with no person once the change requests that count there are all accepted
+  # (`Apiary.Stages.AcceptedGate`), under the checks of Approve and with the versions
+  # Approve records (`pass_when_accepted/1`). The approval has no member and is
+  # `automatic`, and writes no entry in the audit trail, as at a gate `none`.
+  #
   # ## A person's change to an approved output
   #
   # A run of a later stage stores a new version of an approved output. The version links
@@ -185,7 +193,8 @@ defmodule Apiary.Stages do
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.{Cancel, Run, SessionRecord, Target}
   alias Apiary.Stacks.Sources
-  alias Apiary.Stages.{Approvers, Artifacts, Check, Escalation, GateDecision, GateView}
+  alias Apiary.Stages.{AcceptedGate, Approvers, Artifacts, Check, Escalation}
+  alias Apiary.Stages.{GateDecision, GateView}
   alias Apiary.Stages.NoteCriteria
   alias Apiary.Stages.{Notes, Place, Points}
   alias Apiary.Stages.Order
@@ -5429,7 +5438,9 @@ defmodule Apiary.Stages do
   # leaving out such a track. A missing track never refuses an approval.
   #
   # While a run that writes the work item's draft waits or runs (`approve_run/1`), the
-  # approval is refused with `{:error, {:run_active, number}}`, the run's number.
+  # approval is refused with `{:error, {:run_active, number}}`, the run's number. While
+  # the change requests of the gate pass it (`pass_when_accepted/1`), it is refused with
+  # `{:error, :stage_changed}`: the page that offered Approve is old.
   @doc false
   @spec approve(Scope.t(), WorkItem.t(), String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -5438,6 +5449,7 @@ defmodule Apiary.Stages do
       transact(fn ->
         with {:ok, note} <- note(note),
              {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
+             :ok <- by_person(work_item, version, stage),
              {:ok, track} <- approve_checks(work_item, version, stage, opts),
              :ok <- draft_held(work_item),
              {:ok, confirmed?} <- confirm_explore(scope, work_item, version, stage) do
@@ -5446,6 +5458,133 @@ defmodule Apiary.Stages do
         end
       end)
     end)
+  end
+
+  # Whether a person passes the gate, and not its change requests (`AcceptedGate.read/3`).
+  defp by_person(work_item, version, stage) do
+    case AcceptedGate.read(work_item, version, stage) do
+      {:person, _rows} -> :ok
+      _by_change_requests -> {:error, :stage_changed}
+    end
+  end
+
+  # pass_when_accepted/1 passes each gate of the work item `id` whose change requests that
+  # count are all accepted (`AcceptedGate`), in the caller's transaction: of its taken-in
+  # process, then of each other process that runs. It takes the work item's lock and reads
+  # what the gate needs under it. A gate that a check of Approve holds stays as it is.
+  # Returns what to tell once the transaction commits (`Apiary.Dispatches.broadcast/1`),
+  # [] where no gate passed.
+  @doc false
+  @spec pass_when_accepted(Ecto.UUID.t()) :: [
+          Ecto.UUID.t() | {:work_item, Ecto.UUID.t(), String.t()}
+        ]
+  def pass_when_accepted(id) when is_binary(id) do
+    in_transaction!()
+
+    if on?() do
+      work_item = lock!(id)
+
+      rows =
+        Repo.all(
+          from p in WorkItemProcess,
+            where: p.work_item_id == ^id and is_nil(p.ended_at) and p.stage_state == :at_gate,
+            order_by: [asc: p.inserted_at, asc: p.id],
+            select: p.id
+        )
+        |> Enum.sort_by(&(&1 != work_item.taken_in_work_item_process_id))
+
+      # Read again for each row: the close of the work item ends the rows after it.
+      passed =
+        for row <- rows,
+            at = lock!(id, row),
+            {:ok, version, stage} <- [placed(at)],
+            {:passed, work_item} <- [pass_accepted(at, version, stage)],
+            do: work_item
+
+      if passed == [], do: [], else: told(lock!(id))
+    else
+      []
+    end
+  end
+
+  # sweep_accepted/0 passes the gates that `pass_when_accepted/1` passes, of every work
+  # item at one, each work item in its transaction: those that a run's end, a reply that
+  # matched a change request already accepted, or a check no longer in the way lets pass.
+  # One that fails is logged, and the next minute's sweep tries it again.
+  @doc false
+  @spec sweep_accepted() :: :ok
+  def sweep_accepted do
+    ids = if on?(), do: Repo.all(waiting_accepted()), else: []
+
+    for id <- ids do
+      try do
+        {:ok, told} = Repo.transact(fn -> {:ok, pass_when_accepted(id)} end)
+        Dispatches.broadcast(told)
+      rescue
+        error ->
+          Logger.error(
+            "a gate was not passed by its change requests work_item=#{id} " <>
+              inspect(error.__struct__)
+          )
+      end
+    end
+
+    :ok
+  end
+
+  # The live work items at a gate with a change request that is accepted, one that a run
+  # opened or the one the work item was taken in from. `pass_when_accepted/1` reads the
+  # rest.
+  defp waiting_accepted do
+    from w in WorkItem,
+      join: p in WorkItemProcess,
+      on: p.work_item_id == w.id and is_nil(p.ended_at) and p.stage_state == :at_gate,
+      join: c in Apiary.ChangeRequests.ChangeRequest,
+      on: c.work_item_id == w.id or c.id == w.source_change_request_id,
+      where: w.state == :exploring and c.state == :accepted,
+      distinct: true,
+      select: w.id
+  end
+
+  # `{:passed, work_item}` where the change requests of the gate that `work_item` waits at
+  # passed it, `:held` for any other. A refusal, and a file that cannot be read, write
+  # nothing: the savepoint keeps what the caller's transaction wrote before.
+  defp pass_accepted(
+         %WorkItem{state: :exploring, stage_state: :at_gate} = work_item,
+         version,
+         stage
+       ) do
+    with {:accepted, _rows} <- AcceptedGate.read(work_item, version, stage) do
+      Repo.query!("SAVEPOINT accepted_gate")
+
+      case approve_accepted(work_item, version, stage) do
+        {:ok, passed} ->
+          Repo.query!("RELEASE SAVEPOINT accepted_gate")
+          {:passed, passed}
+
+        {:error, _refusal} ->
+          Repo.query!("ROLLBACK TO SAVEPOINT accepted_gate")
+          Repo.query!("RELEASE SAVEPOINT accepted_gate")
+          :held
+      end
+    else
+      _by_person -> :held
+    end
+  end
+
+  defp pass_accepted(_work_item, _version, _stage), do: :held
+
+  defp approve_accepted(work_item, version, stage) do
+    with {:ok, track} <- approve_checks(work_item, version, stage, []),
+         :ok <- draft_held(work_item),
+         do: approve_locked(nil, work_item, version, stage, nil, false, track)
+  rescue
+    _unreadable in [
+      Apiary.Stages.DeliveryUnreadable,
+      Apiary.Stages.QuestionsUnreadable,
+      Apiary.Stages.VerdictUnreadable
+    ] ->
+      {:error, :store_unavailable}
   end
 
   # The checks of Approve before it writes, which its read shares (`starts_in/4`): the
@@ -5822,14 +5961,15 @@ defmodule Apiary.Stages do
   end
 
   # An approval; `audit?` false where the confirmation of today's proposal wrote the act's
-  # one entry in the trail. It covers the versions `recorded_versions/4` gives, which the
-  # work item page frames (`gate_frames/3`), and those of the types the process delivers
-  # that runs of processes that start besides at take in made (`delivered_versions/4`),
-  # and sends those of a type delivered after the gate
+  # one entry in the trail, and where the gate's change requests pass it, with a nil
+  # `scope` (`pass_when_accepted/1`). It covers the versions `recorded_versions/4` gives,
+  # which the work item page frames (`gate_frames/3`), and those of the types the process
+  # delivers that runs of processes that start besides at take in made
+  # (`delivered_versions/4`), and sends those of a type delivered after the gate
   # (`Apiary.Artifacts.Delivery.approved/2`): a file of one that cannot be read is
   # `{:error, :store_unavailable}`, and nothing is written; so is a questions file that
-  # cannot be read, as its change records say which versions count (`links_read/1`). It
-  # is refused while the stage owns an open blocking finding (`Apiary.Findings.gate/2`).
+  # cannot be read, as its change records say which versions count (`links_read/1`). It is
+  # refused while the stage owns an open blocking finding (`Apiary.Findings.gate/2`).
   defp approve_locked(scope, work_item, version, stage, note, audit?, track) do
     artifacts = Artifacts.list(work_item)
     approvals = approvals_by_version(work_item)
@@ -7549,7 +7689,8 @@ defmodule Apiary.Stages do
   # stage that a stage passing on enters. Each of them reads the track the approval
   # records.
   defp would_start(work_item, version, stage, {:approve, opts}) do
-    with {:ok, track} <- approve_checks(work_item, version, stage, opts),
+    with :ok <- by_person(work_item, version, stage),
+         {:ok, track} <- approve_checks(work_item, version, stage, opts),
          do: approved_starts(work_item, version, stage, track),
          else: (_no_run -> :none)
   end
@@ -7937,27 +8078,27 @@ defmodule Apiary.Stages do
 
   # status/2 is where the work item stands in its stage, as the work item page draws it;
   # nil for a work item the runner has not placed. `scope` decides whether its person may
-  # approve the gate; with none, `approvable?` is false. Each of `outputs` has `names`,
-  # the version of each name of its type that the gate shows, which a person's approval
-  # records (`gate_names/4`). `missing_outputs` is the
-  # required output types whose Exists check fails (`missing_outputs/1`); while it has
-  # one, the gate of the stage is not approvable. `accept_needs` is the missing required
-  # output types that Accept as it is requires (`accept_needs/4`). `accept_entry` is the
-  # entry that an accept of the open escalation starts, where the accept does not take
-  # the stage to its gate (`accept_entry/5`), else nil. `accept_joins` is whether no accept
-  # is offered, as that entry only runs after another in one run (`accept_joins?/3`).
-  # `loop` is whether the work item is in a loop of its stage: `rounds` is that loop's
-  # limit, or, past the last loop, the limit of the loop it left, which a later entry's
-  # runs do not count by.
+  # approve the gate; with none, `approvable?` is false. So it is while the gate's change
+  # requests pass it (`AcceptedGate.read/3`); `change_requests` is those that count there,
+  # `[]` at any other gate, and `passes` who passes the gate. Each of `outputs` has
+  # `names`, the version of each name of its type that the gate shows, which a person's
+  # approval records (`gate_names/4`). `missing_outputs` is the required output types
+  # whose Exists check fails (`missing_outputs/1`); while it has one, the gate of the
+  # stage is not approvable. `accept_needs` is the missing required output types that
+  # Accept as it is requires (`accept_needs/4`). `accept_entry` is the entry that an
+  # accept of the open escalation starts, where the accept does not take the stage to its
+  # gate (`accept_entry/5`), else nil. `accept_joins` is whether no accept is offered, as
+  # that entry only runs after another in one run (`accept_joins?/3`). `loop` is whether
+  # the work item is in a loop of its stage: `rounds` is that loop's limit, or, past the
+  # last loop, the limit of the loop it left, which a later entry's runs do not count by.
   # `escalation` is the open escalation, also while the stage waits for answers, with its
   # `points` (`shown_points/5`), a run's stop with the action of the scope's person in
-  # place of its fix (`with_reader_action/5`), and `paused`, true for an escalation that
-  # a fault in Qory raised (`Apiary.Stages.StopCause.paused_stage?/2`); `gaps`
-  # is why a stage waits for
-  # a workflow, else the failed checks that started its round, nil with an escalation.
-  # `version_id` is the process version to read the stage in, a run's, where it has the
-  # stage; else the workspace's current one. `target` is the target of the run that reads
-  # it, nil for none: of a delivered type, it reads only that target's versions
+  # place of its fix (`with_reader_action/5`), and `paused`, true for an escalation that a
+  # fault in Qory raised (`Apiary.Stages.StopCause.paused_stage?/2`); `gaps` is why a
+  # stage waits for a workflow, else the failed checks that started its round, nil with an
+  # escalation. `version_id` is the process version to read the stage in, a run's, where
+  # it has the stage; else the workspace's current one. `target` is the target of the run
+  # that reads it, nil for none: of a delivered type, it reads only that target's versions
   # (`of_target/3`).
   @doc false
   @spec status(WorkItem.t(), Scope.t() | nil, Ecto.UUID.t() | nil, map | nil) :: map | nil
@@ -7980,6 +8121,11 @@ defmodule Apiary.Stages do
       missing = missing(outputs)
       acted = acted_stage(work_item, version, stage)
       read = [strict: false, artifacts: artifacts, approvals: approvals, conditions: facts]
+
+      {passes, counted} =
+        if state == :at_gate,
+          do: AcceptedGate.read(work_item, version, stage),
+          else: {:person, []}
 
       %{
         stage: %{id: stage["id"], name: stage["name"]},
@@ -8011,7 +8157,10 @@ defmodule Apiary.Stages do
           kind: get_in(stage, ["gate", "kind"]) || "person",
           approvers: Approvers.listed(acted || stage),
           approvable?:
-            state == :at_gate and Approvers.listed?(scope, acted || stage) and missing == [],
+            state == :at_gate and passes == :person and
+              Approvers.listed?(scope, acted || stage) and missing == [],
+          passes: passes,
+          change_requests: AcceptedGate.lines(counted),
           approvals: approvals(work_item, stage, artifacts),
           # The findings left unfixed (`Apiary.Findings.unfixed/2`).
           unfixed: if(state == :at_gate, do: Findings.unfixed(work_item, [stage["id"]]), else: [])
@@ -9488,10 +9637,27 @@ defmodule Apiary.Stages do
     :ok = end_left(work_item, stage, now)
 
     # The event's place (`apply_outcome/7`) stores the time with the stage.
-    apply_event(%{work_item | stage_entered_at: now}, version, stage, :enter, nil, %{
-      forced: forced?
-    })
+    {work_item, run} =
+      apply_event(%{work_item | stage_entered_at: now}, version, stage, :enter, nil, %{
+        forced: forced?
+      })
+
+    {pass_entered(work_item, version, stage), run}
   end
+
+  # The work item after it entered `stage`: where that took it to the stage's gate, and
+  # the change requests there are accepted already, they pass it at once
+  # (`pass_when_accepted/1`). A row of another process than the taken-in one then ended
+  # and started its `then`, so the work item is read at its taken-in row: the caller's
+  # `process_then!/3` starts none again.
+  defp pass_entered(%WorkItem{stage_id: id} = work_item, version, %{"id" => id} = stage) do
+    case pass_accepted(work_item, version, stage) do
+      {:passed, passed} -> if side?(passed), do: lock!(passed.id), else: passed
+      :held -> work_item
+    end
+  end
+
+  defp pass_entered(work_item, _version, _stage), do: work_item
 
   # The runs of the stage that the work item leaves for `stage` that still wait for a
   # machine end. One that a claim took goes on.
@@ -12094,10 +12260,8 @@ defmodule Apiary.Stages do
     end
   end
 
-  # Whether `approve_none!/4` wrote `approval`: an automatic one, or one at a stage whose
-  # gate was `none` in the process version the approval was recorded under.
-  defp gate_none_approval?(%GateDecision{automatic: true}), do: true
-
+  # Whether `approve_none!/4` wrote `approval`: one at a stage whose gate was `none` in
+  # the process version the approval was recorded under.
   defp gate_none_approval?(%GateDecision{} = approval) do
     case Repo.get(Processes.Version, approval.process_version_id) do
       nil ->
@@ -12129,9 +12293,11 @@ defmodule Apiary.Stages do
     |> Repo.one()
   end
 
-  # `track` is the track an approval or a move forward records, nil for the other kinds.
-  # `to_stage_id` is the stage a move goes to, nil for the other kinds. `criteria` is the
-  # checked ids of the acceptance criteria a note changes (`note_criteria/5`), [] for none.
+  # A nil `scope` is an approval that the gate's change requests gave
+  # (`pass_when_accepted/1`): it is `automatic`, with no member. `track` is the track an
+  # approval or a move forward records, nil for the other kinds. `to_stage_id` is the
+  # stage a move goes to, nil for the other kinds. `criteria` is the checked ids of the
+  # acceptance criteria a note changes (`note_criteria/5`), [] for none.
   defp decide(
          scope,
          work_item,
@@ -12150,7 +12316,8 @@ defmodule Apiary.Stages do
       work_item_id: work_item.id,
       stage_id: stage["id"],
       process_version_id: version.id,
-      user_id: scope.user.id,
+      user_id: scope && scope.user.id,
+      automatic: is_nil(scope),
       kind: kind,
       take_in: work_item.take_in,
       versions: covered,
@@ -12619,10 +12786,11 @@ defmodule Apiary.Stages do
     |> Enum.max_by(& &1.number, fn -> start end)
   end
 
-  # Whether an approval of `approvals_by_version/1` is a person's: neither automatic nor at
-  # a gate `none`, also where a member accepted the escalation that ended such a stage
-  # (`approve_none!/4`).
-  defp person_approval?(approval), do: not approval.automatic and not approval.gate_none
+  # Whether an approval of `approvals_by_version/1` is one at a person's gate, which lists
+  # each version the gate showed: a person's, or that of the gate's change requests
+  # (`pass_when_accepted/1`). One at a gate `none` is not, also where a member accepted
+  # the escalation that ended such a stage (`approve_none!/4`).
+  defp person_approval?(approval), do: not approval.gate_none
 
   # The versions an approval of `stage` records, in the order the gate shows them: the
   # versions its gate shows (`gate_versions/3`), then, with `changes?`, each version a
@@ -12752,24 +12920,25 @@ defmodule Apiary.Stages do
         do: entry["name"]
   end
 
-  # The newest approval of the stage `stage_id`, of any stage for nil, that counts
-  # (`Apiary.Stages.Withdrawals`) and that a person gave at the gate: not automatic, and at a gate that was not `none` in
-  # the process version it was recorded under, as `approvals_by_version/1` reads it; nil
-  # for none.
+  # The newest approval that counts (`Apiary.Stages.Withdrawals`) at a gate that was not
+  # `none` in the process version it was recorded under, as `approvals_by_version/1` reads
+  # it: of the stage `stage_id`, a person's or that of its change requests
+  # (`pass_when_accepted/1`); for nil, of any stage, a person's alone, as only a person
+  # saw the gate. nil for none.
   defp last_person_approval(work_item, stage_id \\ nil)
   defp last_person_approval(%WorkItem{take_in: nil}, _stage_id), do: nil
 
   defp last_person_approval(work_item, stage_id) do
-    of_stage = if stage_id, do: dynamic([d], d.stage_id == ^stage_id), else: true
+    which =
+      if stage_id, do: dynamic([d], d.stage_id == ^stage_id), else: dynamic([d], not d.automatic)
 
     from(d in GateDecision,
       as: :decision,
       join: v in Processes.Version,
       on: v.id == d.process_version_id,
-      where: ^of_stage,
+      where: ^which,
       where:
         d.work_item_id == ^work_item.id and d.kind == :approve and
-          not d.automatic and
           not fragment(
             """
             COALESCE((SELECT s -> 'gate' ->> 'kind' = 'none'
@@ -13546,9 +13715,9 @@ defmodule Apiary.Stages do
   # whose run of the queue was made after the last approval a person made in that take in
   # at a gate with a person, of any stage, a withdrawn one included; with no such
   # approval, every run of the take in. So a later stage's gate does not count again what
-  # a person approved at an earlier gate. An approval at a gate `none` does not count:
-  # not the automatic one, and not the one a member's Accept as it is writes there
-  # (`approve_none!/4`), as no gate card showed that member the changes. A run a member
+  # a person approved at an earlier gate. An automatic approval does not count, and
+  # neither does the one a member's Accept as it is writes at a gate `none`
+  # (`approve_none!/4`), as no gate card showed a member the changes. A run a member
   # cancelled is left out. The gate card lists the changes these runs recorded
   # (`ApiaryWeb.WorkItemLive.GateChanges.note/1`).
   @spec runs_since_approval(WorkItem.t()) :: MapSet.t(pos_integer)

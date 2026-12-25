@@ -2822,6 +2822,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: factory, workflow_model -->
+- The last stage of a process, where it hands the change over, finishes by itself once
+  every change request of the work item is accepted, such as each pull request merged. The
+  work item then closes with "Every stage done". It counts the change requests that runs of
+  the current take in opened, and the one the work item was taken in from. One that you
+  linked does not count.
+- The gate card of such a stage shows each of these change requests with its link and its
+  state, in the place of **Approve**. **Approve** stays where no change request counts, and
+  where nothing can report the ones left as accepted. The process editor says "Gate: change
+  requests merged, or a member approves" for such a stage.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - **Model** no longer lists models that call no tools. A model that models.dev no longer
   lists keeps working where it is chosen, and shows there alone. A dated version has its

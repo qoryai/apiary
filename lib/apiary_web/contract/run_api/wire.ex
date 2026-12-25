@@ -16,7 +16,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   #   work item's notes, then a note for each open event of its change requests
   #   (`event_notes/1`), and the commits its earlier runs pushed (`pushed_commits`).
   # - `index/1`: every artifact of the work item with its versions, each version's files,
-  #   writer, approvals (by a person, or `automatic` at a gate `none`), whether it does
+  #   writer, approvals (by a person, or `automatic`), whether it does
   #   not count (`Apiary.Artifacts.cancelled?/1`), whether it is a withdrawal, and the
   #   person's note that asked for it with the note's time (`Apiary.Stages.artifact_index/1`).
   # - `version/3`: a version as a push returns it.
@@ -313,8 +313,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     ])
   end
 
-  # An approval that a gate `none` recorded with no member has no person: `by` null and
-  # `automatic` true.
+  # An approval that a gate `none`, or the change requests of a person's gate, recorded
+  # with no member has no person: `by` null and `automatic` true.
   defp approval(approval, context) do
     automatic = get(approval, :automatic) == true
 

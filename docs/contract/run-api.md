@@ -528,7 +528,7 @@ Returns `200` with the work item snapshot:
   run of its take in, in any stage, so a run does not raise again what the member
   accepted; a later take in does not get it. Any other note closes once the stage
   `stage_id` has an approval after `at`, and a `move` once the stage it moved to has one: a member's, or
-  the automatic approval of a gate `none`. An `answer` whose `stage_id` is null stays
+  an automatic one. An `answer` whose `stage_id` is null stays
   open. A `take_in` and a `comment`, whose `stage_id` is null too, close once any stage
   has an approval after the take in; a comment that a member ran another round on, or
   that went with a run that names its change request, closes once any stage has an
@@ -685,7 +685,10 @@ and versions with `cancelled` true, when the stage passes it:
 a workflow of the stage's sequence: of each name, the newest such version. A version that
 a person or another workflow wrote, or with a null `workflow`, is neither approved nor
 delivered. When a member accepted the escalation that ended
-such a stage, the approval has the member in `by` and `automatic` false. `decision` is
+such a stage, the approval has the member in `by` and `automatic` false. The
+approval of a person's gate is `automatic` true with `by` null too where the stage is the
+last of its process, has `hands_over: true`, and passed because its change requests were
+accepted. It lists the versions that a member's approval lists. `decision` is
 the id of the person's note that asked for the version (`POST artifacts`), and
 `decision_at` the time of that note, as `at` of the note in `GET work-item`; both are
 null for a version with none. While the newest `questions` file cannot be read, the

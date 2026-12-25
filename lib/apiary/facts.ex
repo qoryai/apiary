@@ -96,11 +96,16 @@ defmodule Apiary.Facts do
   #
   # An `open` event that changed the record of a change request that a run opened then
   # starts a run of the work item, where a process that starts besides at take in takes it
-  # and no run goes on (`Apiary.Facts.Starter`). It is the last write of the transaction,
-  # after the change request's rows and what `finish/3` writes. A `cleared` event that
+  # and no run goes on (`Apiary.Facts.Starter`), after the change request's rows and what
+  # `finish/3` writes. A `cleared` event that
   # changed a `change.base_failed` record of a collection then starts a run of each work
   # item with an open change request there, as an `open` event would
   # (`Starter.base_cleared/1`).
+  #
+  # An `open` `change.accepted` event that changed its record then passes the gate that
+  # the work item waits at, the one whose run opened the change request or the one taken
+  # in from it, where every change request that counts there is accepted
+  # (`Apiary.Stages.pass_when_accepted/1`). It is the last write of the transaction.
   #
   # Once the transaction has committed, the queue of a workspace whose run ended is told
   # (`Apiary.Dispatches.broadcast/1`), and the workspace of a changed work item is told
@@ -254,7 +259,8 @@ defmodule Apiary.Facts do
   # `{:ok, {:changed, of, work_item, queues}}` once the record says the event, `{:ok,
   # {:unchanged, of, work_item, []}}` where it changes nothing, and `{:ok, nil}` for no
   # subject. `of` and `work_item` are as `held/3` answers them, and `queues` the ids of the
-  # workspaces whose runs the event ended.
+  # workspaces whose runs the event ended, with what the gates it passed tell
+  # (`Apiary.Stages.pass_when_accepted/1`).
   # `{:error, :not_found}`, which rolls the record back, once the change request is gone.
   defp keep(key_scope, adapter_id, collection, %{subject: subject} = event) do
     with {of, work_item} <- held(adapter_id, collection, subject, event),
@@ -264,7 +270,8 @@ defmodule Apiary.Facts do
       with :ok <- if(stored == :changed, do: effect(of, event), else: :ok) do
         queues = if stored == :changed, do: cleared(of), else: []
         if stored == :changed, do: start(of, event)
-        {:ok, {stored, of, work_item, queues}}
+        passed = if stored == :changed, do: accepted(of, event), else: []
+        {:ok, {stored, of, work_item, queues ++ passed}}
       end
     else
       _no_subject -> {:ok, nil}
@@ -281,6 +288,23 @@ defmodule Apiary.Facts do
     do: Starter.base_cleared(id)
 
   defp start(_of, _event), do: :ok
+
+  # The gates that an accepted change request passes, of the work item that `held/3`
+  # holds.
+  defp accepted(
+         %{change_request: %ChangeRequest{} = row},
+         %{kind: "change.accepted", state: :open}
+       ) do
+    case row.work_item_id || taken_in_from(row.id) do
+      nil -> []
+      id -> Apiary.Stages.pass_when_accepted(id)
+    end
+  end
+
+  defp accepted(_of, _event), do: []
+
+  defp taken_in_from(id),
+    do: Repo.one(from w in WorkItem, where: w.source_change_request_id == ^id, select: w.id)
 
   # The subject, held: `{of, work_item}`, where `of` is the subject's columns of a record,
   # with the change request as read under its work item's lock, or under the lock of the

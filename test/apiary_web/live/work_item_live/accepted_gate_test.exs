@@ -1,0 +1,167 @@
+defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
+  # The gate card at the last stage of a process, where that stage hands the change over
+  # (`Apiary.Stages.AcceptedGate`): the change requests that count in the place of
+  # Approve, their state after an adapter's event with no reload, and where Approve stays.
+  use ApiaryWeb.ConnCase, async: true
+
+  import Ecto.Query, only: [from: 2]
+  import Phoenix.LiveViewTest
+  import Apiary.DeliveryFixtures
+  import Apiary.StagesFixtures
+
+  alias Apiary.{Facts, Processes, Repo, Stages}
+  alias Apiary.AccessKeys.AccessKey
+  alias Apiary.Accounts.Scope
+  alias Apiary.Nodes.Node
+  alias Apiary.Organisations.Workspace
+  alias Apiary.WorkItems.WorkItem
+
+  @moduletag needs: [:factory, :workflow_model]
+
+  @release "st_k9kpv17xmy"
+  @card "#work-item-stage-gate"
+  @url "https://code.example.com/acme/shop/pull/34"
+
+  setup :register_and_log_in_user
+
+  # A work item at Release's gate, the last stage, which hands over.
+  setup %{scope: scope} do
+    doc =
+      "software"
+      |> Processes.default_document()
+      |> update_stage(@release, &Map.put(&1, "hands_over", true))
+
+    {:ok, _version} = Processes.save(scope, scope.workspace, doc)
+    work_item = shape_gate_fixture(scope)
+    {:ok, _work_item} = Stages.enter(work_item, @release, :test)
+
+    Repo.update_all(from(n in Node, where: n.id == ^work_item.adapter_id),
+      set: [
+        event_kinds: [
+          %{"kind" => "change.accepted", "label" => "Accepted"},
+          %{"kind" => "change.closed", "label" => "Closed"}
+        ]
+      ]
+    )
+
+    %{work_item: Stages.at_row(Repo.get!(WorkItem, work_item.id))}
+  end
+
+  # A change request that the work item's run opened, with its sent version.
+  defp change!(work_item, attrs \\ []) do
+    row =
+      change_request_fixture(
+        work_item,
+        Keyword.merge(
+          [adapter_id: work_item.adapter_id, external_ref: "#34", url: @url],
+          attrs
+        )
+      )
+
+    version =
+      work_item
+      |> artifact_fixture("pull-request", "t-1")
+      |> version_fixture(1,
+        writer: :run,
+        run_id: newest_run(work_item).id,
+        delivery: :delivered,
+        delivery_adapter_id: work_item.adapter_id,
+        delivery_collection_ref: row.collection,
+        change_request_id: row.id
+      )
+
+    %{row: row, version: version}
+  end
+
+  defp report!(work_item, version, kind) do
+    adapter = Repo.get!(Node, work_item.adapter_id)
+    key_scope = %Scope{access_key: %AccessKey{node_id: adapter.id, node: adapter}}
+
+    {:ok, :accepted} =
+      Facts.report(key_scope, %{
+        time: DateTime.utc_now(),
+        kind: kind,
+        key: "k",
+        state: :open,
+        summary: "The change request changed.",
+        subject: {:change_request, version.public_id, version.delivery_collection_ref},
+        comment: nil,
+        url: nil
+      })
+  end
+
+  defp open(%{conn: conn, scope: scope, work_item: work_item}) do
+    {:ok, view, _html} =
+      live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}")
+
+    view
+  end
+
+  test "the change request is in the place of Approve, and Request changes stays", ctx do
+    %{row: row, version: version} = change!(ctx.work_item)
+    view = open(ctx)
+    line = "#{@card}-change-requests #{@card}-cr-#{row.public_id}"
+
+    assert has_element?(view, "#{line} a[href='#{@url}']", "#34")
+    assert has_element?(view, line, "Open, not handed over for review yet")
+    refute has_element?(view, "#{@card}-approve-go")
+    refute has_element?(view, "#{@card}-none")
+    refute has_element?(view, "#{@card} h3", "Outputs")
+    assert has_element?(view, "#{@card}-ask-changes", "Request changes")
+    refute render(view) =~ "approves next"
+    refute render(view) =~ "approve next"
+
+    # An Approve that an old page sends is refused, and the card stays.
+    render_hook(view, "stage_approve", %{
+      "seen" => @release,
+      "note" => "",
+      "number" => "#{ctx.work_item.number}"
+    })
+
+    assert %WorkItem{state: :exploring} = Repo.get!(WorkItem, ctx.work_item.id)
+    assert has_element?(view, line)
+
+    report!(ctx.work_item, version, "change.closed")
+    assert has_element?(view, line, "Closed without merging")
+    refute has_element?(view, "#{@card}-approve-go")
+  end
+
+  test "the page shows the work item closed once the change request is accepted", ctx do
+    %{version: version} = change!(ctx.work_item)
+    view = open(ctx)
+    assert has_element?(view, @card)
+
+    report!(ctx.work_item, version, "change.accepted")
+    refute has_element?(view, @card)
+    assert %WorkItem{state: :closed} = Repo.get!(WorkItem, ctx.work_item.id)
+  end
+
+  test "Approve stays with no change request, and the stage says it has no outputs", ctx do
+    view = open(ctx)
+    assert has_element?(view, "#{@card}-approve-go")
+    assert has_element?(view, "#{@card}-none", "This stage has no outputs.")
+    refute has_element?(view, "#{@card}-change-requests")
+  end
+
+  test "Approve stays beside a change request that no event can report accepted", ctx do
+    %{row: row} = change!(ctx.work_item)
+
+    Repo.update_all(from(n in Node, where: n.id == ^ctx.work_item.adapter_id),
+      set: [event_kinds: []]
+    )
+
+    view = open(ctx)
+    assert has_element?(view, "#{@card}-cr-#{row.public_id}")
+    assert has_element?(view, "#{@card}-approve-go")
+  end
+
+  test "the state is in the words of the workspace's type", ctx do
+    change!(ctx.work_item, state: :closed, ended_at: DateTime.utc_now())
+
+    Repo.update_all(from(w in Workspace, where: w.id == ^ctx.scope.workspace.id),
+      set: [domain: "example"]
+    )
+
+    assert has_element?(open(ctx), "#{@card}-change-requests", "Closed without being accepted")
+  end
+end

@@ -4667,7 +4667,7 @@ msgstr ""
 msgid "A path starts with / and may end in one *; no other wildcard and no query, such as %{example}."
 msgstr ""
 
-#: lib/apiary_web/live/stages_live/inspector.ex
+#: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "A person approves before the work item moves on"
 msgstr ""
@@ -11981,6 +11981,21 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Gate: a member approves"
 msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "Gate: change requests accepted, or %{person} approves"
+msgstr "Gate: change requests merged, or %{person} approves"
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "Gate: change requests accepted, or a member approves"
+msgstr "Gate: change requests merged, or a member approves"
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "Gate: change requests accepted, or one of %{people} approves"
+msgstr "Gate: change requests merged, or one of %{people} approves"
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
@@ -23234,6 +23249,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "The canvas did not load. Reload the page to see the stages."
 msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "The change requests are accepted, or a person approves"
+msgstr "The change requests are merged, or a person approves"
 
 #: lib/apiary/policy.ex
 #, elixir-autogen, elixir-format
