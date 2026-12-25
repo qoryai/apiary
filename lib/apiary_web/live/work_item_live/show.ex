@@ -326,6 +326,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             note_locked_from={@note_locked_from}
             pick={@stage_pick}
             note_draft={@note_draft}
+            change_noun={@source.change_noun}
+            workspace={@current_scope.workspace}
           />
           <StageComponents.start_card
             :if={@start}

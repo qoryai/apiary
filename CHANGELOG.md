@@ -2822,6 +2822,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: factory, workflow_model -->
+- The last stage of a process, where it hands the change over, finishes by itself once
+  every change request that counts is accepted, such as each pull request merged. The work
+  item then closes with "Every stage done". The change requests that count are those that
+  runs sent a version to since the work item was last taken in, and the one it was taken
+  in from. One that you linked does not count.
+- The gate card of such a stage shows each of these change requests with its link and its
+  state, in the place of **Approve**. **Approve** stays where no change request counts, and
+  where nothing can report the ones left as accepted. The process editor says "Gate: change
+  requests merged, or a member approves" for such a stage.
+<!-- /feature -->
 <!-- feature: factory -->
 - The branch of a new work item has its number and the first words of its title, such as
   `qory/6-show-the-opening-hours`, in place of its id. Anyone who can read the repository

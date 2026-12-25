@@ -159,7 +159,7 @@ defmodule ApiaryWeb.StagesLive.Canvas do
             description: Words.description(stage),
             label: Words.card_label(stage, people, document, lanes),
             lanes: lanes,
-            gate: Words.gate_line(stage, people),
+            gate: Words.gate_line(stage, people, document),
             add: Words.add_after(stage["name"]),
             alerts: Map.get(alerts, stage["id"], []),
             marks: marks(stage, listed, names)

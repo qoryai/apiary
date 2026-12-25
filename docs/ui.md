@@ -3475,7 +3475,9 @@ Executions tab use it.
   rounds), its gate line and its alert lines, joined to the next card by an arrow. A
   workflow with a return has one line under its name (13 px, muted), in a loop too:
   "Returns to Build, at most 2 times", or "Returns to this stage, from the start, at most
-  2 times". The
+  2 times". The gate line of a last stage that hands the change over reads "Gate: change
+  requests merged, or a member approves", and the inspector's choice "The change requests
+  are merged, or a person approves" (`ApiaryWeb.StagesLive.Words`). The
   cards are drawn at zoom 1; a pinch or the zoom buttons zoom from 0.75 to 1.5. You
   reach stages out of view by scrolling the canvas; there is no "more" control.
 - **Edit mode** (`mode={:edit}`): a "+" above the first card, between two cards and below
@@ -4107,7 +4109,31 @@ in that ran no session, and only merged the base, has one too. Else a run of a p
 "Run 12 of Release.", with the process's name. A run with none of these has no sentence,
 and with no sentence there is no block. Under the sentences, the reader who approved the
 stage reads that the approval stays on record, and every reader that Approve also covers
-the change.
+the change. The line about Approve is not there where change requests pass the gate.
+
+## The gate card where change requests pass the gate
+
+The last stage of a process, where it hands the change over (`hands_over: true`), passes a
+person's gate by itself once the change requests that count there are all accepted
+(`Apiary.Stages.AcceptedGate`). Those are the ones that a run of the current take in sent
+a version to, and the one the work item was taken in from. Of each artifact and place,
+only the newest counts. A linked one does not count.
+
+- **The change requests** (`#work-item-stage-gate-change-requests`) are above the buttons,
+  one line each: its link, and its state in the words of Details. Each place is once above
+  its lines, as in Details, and the card leaves out "Pull request: example/shop", but not
+  why a version was not sent. A state changes with no
+  reload. "This stage has no outputs." is not there beside them.
+- **Approve** is not there, and the server refuses one that an old page sends as
+  `stage_changed`. No line of the card names Approve or who may approve. **Request
+  changes** stays.
+- **Approve stays** where no change request counts, and where no event can report any of
+  the ones left as accepted: its integration is gone, is no longer connected or does not
+  declare `change.accepted`, or its sending failed for good.
+
+The pass holds to the checks of Approve: an open blocking finding, a missing required
+output or a run that holds the draft keeps the stage waiting. It happens with the event, on
+entry to the stage, or within a minute (`Apiary.Stages.AcceptedSweep`).
 
 ## The gate card while a run goes on
 
@@ -4115,9 +4141,12 @@ While a run of the work item waits for a machine or runs, **Approve** is off, an
 above the buttons says which run the gate waits for (`Apiary.Stages.gate_hold/1`).
 **Request changes** stays on where that run reads the note, with the workflow that reads
 it in the line: a process starts on `feedback` there, and the run can start it. Elsewhere
-both are off. The line is there only for a reader who may decide. The server refuses the
-acts too, and a move forward. Confirm, Move back and Close work item do not wait. A run
-that waits for checks to pass on its base holds no gate: **Approve**, a move forward, and
+both are off. Where change requests pass the gate, there is no **Approve** and the line
+does not name it: "You can request changes when Run 12 ends.", or "If you request changes
+now, Analyze feedback reads your note in that run." The line is there only for a reader
+who may decide. The server refuses the acts too, and a move forward. Confirm, Move back
+and Close work item do not wait. A run that waits for checks to pass on its base holds no
+gate: **Approve**, a move forward, and
 **Request changes** where no process reads the note, end it.
 
 With no run going on, **Request changes** starts a run of the process that starts on

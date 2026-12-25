@@ -149,6 +149,16 @@ defmodule Apiary.ChangeRequestsEndToEndTest do
     no_change_entry!(ctx)
   end
 
+  test "the work item closes once the pull request it was taken in from is merged", ctx do
+    ctx = at_release!(ctx)
+    event!(ctx, "#41", "change.accepted", "open", "k-merged")
+
+    assert %WorkItem{state: :closed, stage_state: :done, closed_by_id: nil} =
+             reload(ctx.work_item)
+
+    no_change_entry!(ctx)
+  end
+
   test "2. a comment on a linked pull request shows on the work item and starts nothing",
        ctx do
     ctx = ctx |> at_release!() |> commented!()

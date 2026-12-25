@@ -4666,7 +4666,7 @@ msgstr ""
 msgid "A path starts with / and may end in one *; no other wildcard and no query, such as %{example}."
 msgstr ""
 
-#: lib/apiary_web/live/stages_live/inspector.ex
+#: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "A person approves before the work item moves on"
 msgstr ""
@@ -11982,6 +11982,21 @@ msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
+msgid "Gate: change requests accepted, or %{person} approves"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "Gate: change requests accepted, or a member approves"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "Gate: change requests accepted, or one of %{people} approves"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
 msgid "Gate: one of %{people} approves"
 msgstr ""
 
@@ -12617,6 +12632,11 @@ msgstr ""
 #: lib/apiary/accounts/user_notifier.ex
 #, elixir-autogen, elixir-format
 msgid "If you did not create an account on %{name}, ignore this email."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "If you request changes now, %{workflow} reads your note in that run."
 msgstr ""
 
 #: lib/apiary/sources/body.ex
@@ -23233,6 +23253,11 @@ msgstr ""
 msgid "The canvas did not load. Reload the page to see the stages."
 msgstr ""
 
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "The change requests are accepted, or a person approves"
+msgstr ""
+
 #: lib/apiary/policy.ex
 #, elixir-autogen, elixir-format
 msgid "The change was not made: its entry in the audit trail could not be written."
@@ -27720,6 +27745,11 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/common.ex
 #, elixir-autogen, elixir-format
 msgid "You can read this policy but not change it."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "You can request changes when Run %{run} ends."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/comments.ex

@@ -586,6 +586,31 @@ defmodule ApiaryWeb.StagesLiveTest do
              )
     end
 
+    test "the gate of the last stage, which hands over, in the canvas and the panel", %{
+      conn: conn,
+      path: path,
+      scope: scope
+    } do
+      doc = Processes.default_document("software")
+      id = List.last(doc["stages"])["id"]
+      doc = Apiary.StagesFixtures.update_stage(doc, id, &Map.put(&1, "hands_over", true))
+      {:ok, _version} = Processes.save(scope, scope.workspace, doc)
+      {:ok, view, _html} = live(conn, path)
+
+      assert card(view, "Release")["gate"] ==
+               "Gate: change requests merged, or a member approves"
+
+      assert card(view, "Explore")["gate"] == "Gate: a member approves"
+      assert has_element?(view, "#stage-gate", "A person approves before the work item moves on")
+      select(view, "Release")
+
+      assert has_element?(
+               view,
+               "#stage-gate",
+               "The change requests are merged, or a person approves"
+             )
+    end
+
     test "a named approver shows by name in the history, never by id", %{
       conn: conn,
       path: path,
@@ -5811,6 +5836,42 @@ defmodule ApiaryWeb.StagesLiveTest do
                "Former member"
 
       assert Words.gate_line(gone, %{}) == "Gate: a former member approves"
+    end
+
+    test "the last stage's gate, where it hands over, names its change requests" do
+      doc = Processes.default_document("software")
+      id = List.last(doc["stages"])["id"]
+      doc = Apiary.StagesFixtures.update_stage(doc, id, &Map.put(&1, "hands_over", true))
+      last = List.last(doc["stages"])
+      person = %{Ecto.UUID.generate() => "Ada", Ecto.UUID.generate() => "Ben"}
+      named = &put_in(last, ["gate", "approvers"], %{"members" => &1})
+      [one, _other] = both = Map.keys(person)
+
+      words = fn stage, doc ->
+        {Words.gate_line(stage, person, doc), Words.person_gate(stage, doc)}
+      end
+
+      for {locale, done} <- [{"en", "accepted"}, {"en@software", "merged"}] do
+        Gettext.with_locale(ApiaryWeb.Gettext, locale, fn ->
+          radio = "The change requests are #{done}, or a person approves"
+
+          assert words.(last, doc) ==
+                   {"Gate: change requests #{done}, or a member approves", radio}
+
+          assert words.(named.([one]), doc) ==
+                   {"Gate: change requests #{done}, or #{person[one]} approves", radio}
+
+          assert {"Gate: change requests " <> line, ^radio} = words.(named.(both), doc)
+          assert line =~ ~r/^#{done}, or one of (Ada|Ben).+(Ada|Ben) approves$/
+
+          # A marked stage with a stage after it, and a last one without the mark.
+          today = {"Gate: a member approves", "A person approves before the work item moves on"}
+          more = Map.update!(doc, "stages", &(&1 ++ [%{last | "id" => "st_7h2xn4c9pf"}]))
+          assert words.(last, more) == today
+          plain = Processes.default_document("software")
+          assert words.(List.last(plain["stages"]), plain) == today
+        end)
+      end
     end
 
     test "a refused save says which stage and what to do" do

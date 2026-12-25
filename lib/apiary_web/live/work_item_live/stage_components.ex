@@ -30,6 +30,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   use ApiaryWeb, :html
 
   alias ApiaryWeb.{
+    ChangeRequestComponents,
     PauseWords,
     People,
     PreparationComponents,
@@ -169,6 +170,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     doc:
       "at the gate, what runs changed since the last approval by a member at any gate (`ApiaryWeb.WorkItemLive.GateChanges.note_lines/4`)"
 
+  attr :change_noun, :map,
+    default: nil,
+    doc: "as in `ApiaryWeb.ChangeRequestComponents.change_requests/1`"
+
+  attr :workspace, :any, default: nil, doc: "the workspace, whose domain chooses the icons"
+
   def stage_card(assigns) do
     ~H"""
     <section
@@ -214,6 +221,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         note_draft={@note_draft}
         plain={@plain}
         note={@note}
+        change_noun={@change_noun}
+        workspace={@workspace}
       />
     </section>
     """
@@ -408,6 +417,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :note_draft, :map, default: %{note: nil, ticked: []}
   attr :plain, :boolean, default: false
   attr :note, :list, default: []
+  attr :change_noun, :map, default: nil
+  attr :workspace, :any, default: nil
 
   defp stage_body(%{page: %{state: :running}} = assigns) do
     assigns =
@@ -522,6 +533,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       note_locked_from={@note_locked_from}
       plain={@plain}
       note={@note}
+      change_noun={@change_noun}
+      workspace={@workspace}
     />
     """
   end
@@ -566,6 +579,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :note_locked_from, :string, default: nil
   attr :plain, :boolean, default: false
   attr :note, :list, default: []
+  attr :change_noun, :map, default: nil
+  attr :workspace, :any, default: nil
 
   defp gate_card(assigns) do
     shown = assigns.page |> shown_outputs() |> Enum.flat_map(&named_rows/1) |> by_scenario()
@@ -578,8 +593,13 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         # At a Confirm gate the proposal can exist with no artifact, so an output with no
         # version is not shown as missing.
         shown: shown,
-        lines: Map.get(assigns.page, :lines, []),
+        lines: gate_lines(Map.get(assigns.page, :lines, []), assigns.page),
         areas: Map.get(assigns.page, :areas, []),
+        # The change requests that count at the gate, by place
+        # (`Apiary.Stages.AcceptedGate`).
+        gate_changes: Map.get(assigns.page, :gate_changes, []),
+        # Whether a person passes the gate, and not those change requests.
+        by_person: Map.get(assigns.page, :passes, :person) == :person,
         # The other versions the approval records, one line for each. The questions are
         # on the Questions tab.
         others:
@@ -636,15 +656,19 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         :if={not @page.confirm_gate && @page[:changed_since]}
         id={"#{@id}-since"}
         since={@page.changed_since}
+        by_person={@by_person}
         version_path={@version_path}
       />
       <h3
-        :if={not @no_outputs_yet and (@shown != [] or @page.outputs == [])}
+        :if={not @no_outputs_yet and (@shown != [] or (@page.outputs == [] and @gate_changes == []))}
         class="text-sm font-semibold"
       >
         {gettext("Outputs")}
       </h3>
-      <p :if={@page.outputs == [] and not @no_outputs_yet} id={"#{@id}-none"}>
+      <p
+        :if={@page.outputs == [] and @gate_changes == [] and not @no_outputs_yet}
+        id={"#{@id}-none"}
+      >
         {gettext("This stage has no outputs.")}
       </p>
       <ul :if={@shown != [] and not @no_outputs_yet} id={"#{@id}-outputs"} class="flex flex-col gap-1">
@@ -723,7 +747,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       />
       <p
         :if={
-          @decides and not @page.confirm_gate and match?({:listed, _ids}, @page.approvers) and
+          @decides and @by_person and not @page.confirm_gate and
+            match?({:listed, _ids}, @page.approvers) and
             not match?({:approvers, _line}, @lead)
         }
         id={"#{@id}-approvers"}
@@ -731,8 +756,24 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       >
         {gettext("Only the members this stage lists can approve.")}
       </p>
+      <div :if={@gate_changes != []} id={"#{@id}-change-requests"} class="q-cr">
+        <div :for={group <- @gate_changes} class="q-cr-group">
+          <ChangeRequestComponents.place heading={group.heading} />
+          <ul class="flex flex-col gap-1">
+            <li :for={line <- group.lines} id={"#{@id}-cr-#{line.id}"} class="q-cr-line">
+              <ChangeRequestComponents.change_request_ref
+                line={line}
+                noun={@change_noun}
+                workspace={@workspace}
+              />
+              <%!-- The link's hidden text says the state already. --%>
+              <span aria-hidden="true">{ChangeRequestComponents.state_hint(line.state)}</span>
+            </li>
+          </ul>
+        </div>
+      </div>
       <p :if={@hold && @controls != []} id={"#{@id}-hold"} class="opacity-70">
-        {hold_line(@hold)}
+        {hold_line(@hold, @by_person)}
       </p>
       <form
         :if={:form in @controls}
@@ -807,10 +848,21 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   end
 
   # Why the gate card's buttons are off while a run goes on (`Apiary.Stages.gate_hold/1`).
-  defp hold_line(%{run: run, workflow: nil}),
+  # Where the gate's change requests pass it, and no person (`by_person?` false), the card
+  # has no Approve, so the line does not name it.
+  defp hold_line(%{run: run, workflow: nil}, false),
+    do: gettext("You can request changes when Run %{run} ends.", run: run)
+
+  defp hold_line(%{workflow: workflow}, false) do
+    gettext("If you request changes now, %{workflow} reads your note in that run.",
+      workflow: workflow
+    )
+  end
+
+  defp hold_line(%{run: run, workflow: nil}, _by_person?),
     do: gettext("You can approve or request changes when Run %{run} ends.", run: run)
 
-  defp hold_line(%{run: run, workflow: workflow}) do
+  defp hold_line(%{run: run, workflow: workflow}, _by_person?) do
     gettext(
       "You can approve when Run %{run} ends. If you request changes now, %{workflow} reads your note in that run.",
       run: run,
@@ -824,7 +876,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # acceptance criteria that the page compared with the version approved before it
   # (`criteria`), its changes and the line above them (`lead`): what to do, as
   # `{:action, text}`, which contains only controls that the card shows, or who decides, as
-  # `{:approvers, text}`, for a reader who may not.
+  # `{:approvers, text}`, for a reader who may not, where a person passes the gate.
   defp with_changes(assigns) do
     page = assigns.page
     changes = page.changes
@@ -861,8 +913,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             text -> {:action, text}
           end
 
-        not page.can_decide and assigns.decides and not page.confirm_gate and
-            is_binary(page.gate_approver_line) ->
+        not page.can_decide and assigns.decides and assigns.by_person and
+          not page.confirm_gate and is_binary(page.gate_approver_line) ->
           {:approvers, page.gate_approver_line}
 
         true ->
@@ -2187,6 +2239,20 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       class="font-medium"
     >{@title}</span><span :if={@words} class="text-muted"> · {@words}</span>
     """
+  end
+
+  # The lines of the versions at the gate that the card shows. Where it lists the gate's
+  # change requests, their place says what "<type heading>: <target>" says, so only a line
+  # that says more stays: why a version is not sent, or on Verify's gate its title.
+  defp gate_lines(lines, page) do
+    if Map.get(page, :gate_changes, []) == [],
+      do: lines,
+      else:
+        Enum.filter(
+          lines,
+          &(match?({:failed, :invalid, _failure}, &1.delivery) or
+              (StageTab.verify?(page.stage) and titled?(&1)))
+        )
   end
 
   # The line of a version at the gate: "<type heading>: <target>", with the member whose value

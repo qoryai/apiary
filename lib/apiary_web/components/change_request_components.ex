@@ -61,9 +61,7 @@ defmodule ApiaryWeb.ChangeRequestComponents do
       <dt>{gettext("Change requests")}</dt>
       <dd id={"#{@id}-change-requests"} class="q-cr">
         <div :for={group <- @groups} class="q-cr-group">
-          <span :if={group.heading} class="q-cr-place q-mono q-faint">
-            <.external_text text={group.heading} />
-          </span>
+          <.place heading={group.heading} />
           <%= for line <- group.lines do %>
             <.line
               :if={@open != {:remove, line.id}}
@@ -101,6 +99,18 @@ defmodule ApiaryWeb.ChangeRequestComponents do
         ></span>
       </dd>
     <% end %>
+    """
+  end
+
+  attr :heading, :string, default: nil
+
+  @doc false
+  # place/1 is the heading of a group of change requests: their place; nothing for nil.
+  def place(assigns) do
+    ~H"""
+    <span :if={@heading} class="q-cr-place q-mono q-faint">
+      <.external_text text={@heading} />
+    </span>
     """
   end
 

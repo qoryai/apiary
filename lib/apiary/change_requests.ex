@@ -296,8 +296,27 @@ defmodule Apiary.ChangeRequests do
     ids = Enum.map(rows, & &1.id)
     kinds = open_kinds(ids)
     handed_over = last_written(ids)
-    titles = titles(organisation_id, rows)
 
+    by_place(organisation_id, rows, fn row ->
+      row
+      |> Slots.of(Map.get(kinds, row.id, []), handed_over?(row, handed_over))
+      |> Map.merge(%{
+        id: row.public_id,
+        ref: row.external_ref,
+        url: row.url,
+        linked_by: linked_by(row, links[row.id], id)
+      })
+    end)
+  end
+
+  @doc false
+  # by_place/3 is `rows`, change requests of the organisation, in the groups of
+  # `for_details/1`, in the order of `rows`, each row as the line that `line` gives.
+  @spec by_place(Ecto.UUID.t(), [ChangeRequest.t()], (ChangeRequest.t() -> line)) ::
+          [%{heading: String.t() | nil, lines: [line, ...]}]
+        when line: map
+  def by_place(organisation_id, rows, line) do
+    titles = titles(organisation_id, rows)
     place = &{&1.adapter_id, &1.collection}
     places = Enum.group_by(rows, place)
 
@@ -306,17 +325,7 @@ defmodule Apiary.ChangeRequests do
 
       %{
         heading: Enum.find_value(of_place, & &1.path) || titles[key],
-        lines:
-          for row <- of_place do
-            row
-            |> Slots.of(Map.get(kinds, row.id, []), handed_over?(row, handed_over))
-            |> Map.merge(%{
-              id: row.public_id,
-              ref: row.external_ref,
-              url: row.url,
-              linked_by: linked_by(row, links[row.id], id)
-            })
-          end
+        lines: Enum.map(of_place, line)
       }
     end
   end

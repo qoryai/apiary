@@ -452,7 +452,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                 disabled={not @may}
                 class="radio radio-sm radio-primary"
               />
-              <span>{gettext("A person approves before the work item moves on")}</span>
+              <span>{Words.person_gate(@stage, @doc)}</span>
             </label>
             <div :if={@named and @stage["gate"]["kind"] == "person"} class="grid gap-2 pl-6">
               <.input
