@@ -9,9 +9,9 @@ defmodule Apiary.Stages.AcceptedGate do
   #
   # ## The change requests that count (`counted/1`)
   #
-  #   * Those that a run of the work item opened, where a run of the current take in sent
-  #     a version to them. Of each artifact, only the one its newest such version went to
-  #     in each place (adapter and collection), so a new one replaces a closed one.
+  #   * Those that a run of the current take in sent a version to. Of each artifact, only
+  #     the one its newest such version went to in each place (adapter and collection), so
+  #     a new one replaces a closed one.
   #   * The one that the work item was taken in from (`source_change_request_id`).
   #
   # A change request that a member or an evidence linked (`Apiary.ChangeRequests.Link`)
@@ -22,7 +22,8 @@ defmodule Apiary.Stages.AcceptedGate do
 
   import Ecto.Query, warn: false
 
-  alias Apiary.{ChangeRequests, Processes, Repo}
+  alias Apiary.{AccessKeys, ChangeRequests, Processes, Repo}
+  alias Apiary.Adapters.Connections
   alias Apiary.Artifacts.{Delivery, Version}
   alias Apiary.ChangeRequests.ChangeRequest
   alias Apiary.Dispatches.DispatchRun
@@ -77,14 +78,14 @@ defmodule Apiary.Stages.AcceptedGate do
   @spec read(WorkItem.t(), Processes.Version.t(), map) :: {passes, [ChangeRequest.t()]}
   def read(%WorkItem{} = work_item, version, stage) do
     rows = if at?(version, stage), do: counted(work_item), else: []
-    {passes(rows, Enum.reject(rows, &(&1.state == :accepted))), rows}
+    {passes(work_item, rows, Enum.reject(rows, &(&1.state == :accepted))), rows}
   end
 
-  defp passes([], []), do: :person
-  defp passes(_rows, []), do: :accepted
+  defp passes(_work_item, [], []), do: :person
+  defp passes(_work_item, _rows, []), do: :accepted
 
-  defp passes(_rows, left) do
-    reporting = reporting(left)
+  defp passes(work_item, _rows, left) do
+    reporting = reporting(work_item, left)
     if Enum.all?(left, &unreported?(&1, reporting)), do: :person, else: :waiting
   end
 
@@ -128,17 +129,25 @@ defmodule Apiary.Stages.AcceptedGate do
   defp unreported?(row, reporting),
     do: not MapSet.member?(reporting, row.adapter_id) or never_sent?(row)
 
-  # The adapters of `rows` that are in use and declare the event.
-  defp reporting(rows) do
+  # The adapters of `rows` whose events of the kind count for the work item: in use, with
+  # the kind declared, and with a connected connection of the work item's organisation,
+  # which is in use, as `Apiary.Facts` asks for each event.
+  defp reporting(%WorkItem{organisation_id: organisation_id}, rows) do
     ids = for %{adapter_id: id} when is_binary(id) <- rows, uniq: true, do: id
 
-    from(n in Node,
-      where: n.id in ^ids and is_nil(n.deleted_at),
-      select: {n.id, n.event_kinds}
-    )
-    |> Repo.all()
-    |> Enum.filter(fn {_id, kinds} -> Enum.any?(kinds, &(&1["kind"] == @accepted)) end)
-    |> MapSet.new(&elem(&1, 0))
+    adapters =
+      Repo.all(
+        from n in Node,
+          where: n.id in ^ids and is_nil(n.deleted_at),
+          select: {n.id, n.event_kinds}
+      )
+
+    for {id, kinds} <- adapters,
+        Enum.any?(kinds, &(&1["kind"] == @accepted)),
+        Connections.connected(id, organisation_id) != nil,
+        AccessKeys.organisation_in_use?(organisation_id),
+        into: MapSet.new(),
+        do: id
   end
 
   defp never_sent?(%ChangeRequest{url: nil, external_ref: nil, id: id}) do

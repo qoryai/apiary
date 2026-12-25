@@ -15,6 +15,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Workspace
   alias Apiary.Runs.Run
+  alias Apiary.Stages.Session
   alias Apiary.WorkItems.WorkItem
 
   @moduletag needs: [:factory, :workflow_model]
@@ -22,6 +23,19 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
   @release "st_k9kpv17xmy"
   @card "#work-item-stage-gate"
   @url "https://code.example.com/acme/shop/pull/34"
+
+  @triage %{"id" => "triage", "workflow" => "triage-review", "when" => %{"feedback" => "new"}}
+  @conflicts %{
+    "id" => "conflicts",
+    "workflow" => "resolve-conflicts",
+    "when" => %{"event" => "change.conflicted"}
+  }
+  @delivered %{
+    "name" => "pull-request",
+    "base_view" => "structured",
+    "deliver" => %{"send" => "end_of_run"},
+    "json_schema" => %{"type" => "object"}
+  }
 
   setup :register_and_log_in_user
 
@@ -89,6 +103,13 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
         comment: nil,
         url: nil
       })
+  end
+
+  # A run of the process `id` that goes on, with its number.
+  defp run!(ctx, id) do
+    starts_fixture(ctx.scope.workspace, [@triage, @conflicts])
+    {:ok, run} = Repo.transact(fn -> Stages.queue_fact_run(ctx.work_item, start_id(id)) end)
+    {run, Repo.one!(from r in Run, where: r.dispatch_run_id == ^run.id, select: r.number)}
   end
 
   defp open(%{conn: conn, scope: scope, work_item: work_item}) do
@@ -166,21 +187,64 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
     assert has_element?(open(ctx), "#{@card}-change-requests", "Closed without being accepted")
   end
 
-  describe "while a run goes on" do
-    @triage %{"id" => "triage", "workflow" => "triage-review", "when" => %{"feedback" => "new"}}
-    @conflicts %{
-      "id" => "conflicts",
-      "workflow" => "resolve-conflicts",
-      "when" => %{"event" => "change.conflicted"}
-    }
+  describe "what runs changed since the reader last looked" do
+    # A run of a process that starts on a conflict, which made a version after the reader
+    # saw the gate asking.
+    defp changed!(ctx) do
+      view = open(ctx)
+      assert has_element?(view, "#{@card}-ask-changes")
+      {run, _number} = run!(ctx, "conflicts")
+      template = %{"commit" => String.duplicate("a", 40), "artifact_types" => [@delivered]}
 
-    # A run of the process `id` that goes on; its number.
-    defp run!(ctx, id) do
-      starts_fixture(ctx.scope.workspace, [@triage, @conflicts])
-      {:ok, run} = Repo.transact(fn -> Stages.queue_fact_run(ctx.work_item, start_id(id)) end)
-      Repo.one!(from r in Run, where: r.dispatch_run_id == ^run.id, select: r.number)
+      Repo.update_all(
+        from(v in Processes.Version, where: v.workspace_id == ^ctx.scope.workspace.id),
+        set: [template: template]
+      )
+
+      Repo.insert!(%Session{
+        organisation_id: run.organisation_id,
+        workspace_id: run.workspace_id,
+        dispatch_run_id: run.id,
+        sequence: 1,
+        forager_session: 1,
+        workflow: "resolve-conflicts",
+        base: "merged",
+        source: :list,
+        list_entry_id: start_id("conflicts"),
+        inserted_at: DateTime.utc_now()
+      })
+
+      ctx.work_item
+      |> artifact_fixture("pull-request", "t-2")
+      |> version_fixture(1,
+        writer: :run,
+        run_id: run.id,
+        stage_id: @release,
+        inserted_at: DateTime.utc_now()
+      )
+
+      end_run!(ctx.work_item, nil)
     end
 
+    test "does not name Approve where change requests pass the gate", ctx do
+      change!(ctx.work_item)
+      changed!(ctx)
+      view = open(ctx)
+
+      assert has_element?(view, "#{@card}-since", "resolved a conflict")
+      refute has_element?(view, "#{@card}-since-approve")
+      refute has_element?(view, @card, "Approve")
+    end
+
+    test "names Approve where a person passes the gate", ctx do
+      changed!(ctx)
+      view = open(ctx)
+
+      assert has_element?(view, "#{@card}-since-approve", "Approve also covers the change.")
+    end
+  end
+
+  describe "while a run goes on" do
     defp hold(view) do
       view
       |> render()
@@ -193,7 +257,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
 
     test "the card says when you can request changes, and names no Approve", ctx do
       change!(ctx.work_item)
-      number = run!(ctx, "conflicts")
+      {_run, number} = run!(ctx, "conflicts")
       view = open(ctx)
 
       assert hold(view) == "You can request changes when Run #{number} ends."
@@ -214,7 +278,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
     end
 
     test "the card names Approve where a person passes the gate", ctx do
-      number = run!(ctx, "conflicts")
+      {_run, number} = run!(ctx, "conflicts")
       view = open(ctx)
 
       assert hold(view) == "You can approve or request changes when Run #{number} ends."

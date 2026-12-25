@@ -5532,9 +5532,9 @@ defmodule Apiary.Stages do
     :ok
   end
 
-  # The live work items at a gate with a change request that is accepted, one that a run
-  # opened or the one the work item was taken in from. `pass_when_accepted/1` reads the
-  # rest.
+  # The live work items at a gate with a change request that is accepted, one of the work
+  # item's runs or the one the work item was taken in from. `pass_when_accepted/1` reads
+  # the rest.
   defp waiting_accepted do
     from w in WorkItem,
       join: p in WorkItemProcess,
@@ -7689,8 +7689,7 @@ defmodule Apiary.Stages do
   # stage that a stage passing on enters. Each of them reads the track the approval
   # records.
   defp would_start(work_item, version, stage, {:approve, opts}) do
-    with :ok <- by_person(work_item, version, stage),
-         {:ok, track} <- approve_checks(work_item, version, stage, opts),
+    with {:ok, track} <- approve_checks(work_item, version, stage, opts),
          do: approved_starts(work_item, version, stage, track),
          else: (_no_run -> :none)
   end

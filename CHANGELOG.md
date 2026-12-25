@@ -2824,10 +2824,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 <!-- feature: factory, workflow_model -->
 - The last stage of a process, where it hands the change over, finishes by itself once
-  every change request of the work item is accepted, such as each pull request merged. The
-  work item then closes with "Every stage done". It counts the change requests that runs of
-  the current take in opened, and the one the work item was taken in from. One that you
-  linked does not count.
+  every change request that counts is accepted, such as each pull request merged. The work
+  item then closes with "Every stage done". The change requests that count are those that
+  runs sent a version to since the work item was last taken in, and the one it was taken
+  in from. One that you linked does not count.
 - The gate card of such a stage shows each of these change requests with its link and its
   state, in the place of **Approve**. **Approve** stays where no change request counts, and
   where nothing can report the ones left as accepted. The process editor says "Gate: change

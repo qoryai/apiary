@@ -601,6 +601,10 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
     default: nil,
     doc: "a function of a version's public id (`av_…`): its page; nil for no links"
 
+  attr :by_person, :boolean,
+    default: true,
+    doc: "whether a person passes the gate, and not its change requests"
+
   @doc false
   # changed_since/1 is the gate card's block of what runs changed since the reader last
   # looked, above the stage's outputs.
@@ -612,7 +616,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
         <.rich text={changed_line(change, @version_path)} />
       </p>
       <p :if={@since.yours} id={"#{@id}-yours"} class="text-xs opacity-70">{@since.yours}</p>
-      <p id={"#{@id}-approve"}>{gettext("Approve also covers the change.")}</p>
+      <p :if={@by_person} id={"#{@id}-approve"}>{gettext("Approve also covers the change.")}</p>
     </div>
     """
   end

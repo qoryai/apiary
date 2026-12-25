@@ -16,7 +16,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
   import Apiary.StagesFixtures
   import Apiary.WorkItemsFixtures, only: [understood_result: 0]
 
-  alias Apiary.{Artifacts, Processes, Repo, Stages, WorkItems}
+  alias Apiary.{Artifacts, DeliveryFixtures, Processes, Repo, Stages, WorkItems}
   alias Apiary.OrganisationsFixtures, as: OF
   alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.WorkflowFake
@@ -733,6 +733,54 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     refute has_element?(view, "#{@card}-approve")
     refute has_element?(view, "#{@card}-ask-changes")
     refute has_element?(view, "#{@card}-changes")
+  end
+
+  test "a member who may not approve, where change requests pass the gate: not who decides",
+       %{conn: conn, scope: scope, kim: kim, names: names} do
+    work_item = changed!(scope)
+
+    # Build is the last stage and hands the change over, and its run sent a change
+    # request.
+    version = Processes.current(scope.workspace)
+    {stages, _after} = Enum.split_while(version.document["stages"], &(&1["id"] != @verify))
+    document = %{version.document | "stages" => stages}
+
+    version
+    |> Ecto.Changeset.change(
+      document: update_stage(document, @build, &Map.put(&1, "hands_over", true))
+    )
+    |> Repo.update!()
+
+    Repo.update_all(from(n in Apiary.Nodes.Node, where: n.id == ^work_item.adapter_id),
+      set: [event_kinds: [%{"kind" => "change.accepted", "label" => "Accepted"}]]
+    )
+
+    row =
+      DeliveryFixtures.change_request_fixture(work_item,
+        adapter_id: work_item.adapter_id,
+        external_ref: "#34",
+        url: "https://code.example.com/acme/shop/pull/34"
+      )
+
+    work_item
+    |> DeliveryFixtures.artifact_fixture("pull-request", "t-1")
+    |> DeliveryFixtures.version_fixture(1,
+      writer: :run,
+      run_id: newest_run(work_item).id,
+      delivery: :delivered,
+      delivery_adapter_id: work_item.adapter_id,
+      delivery_collection_ref: row.collection,
+      change_request_id: row.id
+    )
+
+    conn = log_in_user(conn, kim)
+    {:ok, view, _html} = live(conn, page(scope, work_item.number, "/stages/#{@build}"))
+
+    assert has_element?(view, "#{@card}-change-requests", "#34")
+    refute has_element?(view, "#{@list}-approvers")
+    refute has_element?(view, "#{@list}-action")
+    assert_criteria(view, "Changed on #{names.sam}'s request")
+    refute has_element?(view, "#{@card}-approvers")
   end
 
   test "a writer whose account is gone: a member's request",

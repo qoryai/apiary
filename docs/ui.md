@@ -4109,24 +4109,25 @@ in that ran no session, and only merged the base, has one too. Else a run of a p
 "Run 12 of Release.", with the process's name. A run with none of these has no sentence,
 and with no sentence there is no block. Under the sentences, the reader who approved the
 stage reads that the approval stays on record, and every reader that Approve also covers
-the change.
+the change. The line about Approve is not there where change requests pass the gate.
 
 ## The gate card where change requests pass the gate
 
 The last stage of a process, where it hands the change over (`hands_over: true`), passes a
 person's gate by itself once the change requests that count there are all accepted
-(`Apiary.Stages.AcceptedGate`). Those are the ones a run of the current take in opened,
-only the newest of each artifact and place, and the one the work item was taken in from.
-A linked one does not count.
+(`Apiary.Stages.AcceptedGate`). Those are the ones that a run of the current take in sent
+a version to, and the one the work item was taken in from. Of each artifact and place,
+only the newest counts. A linked one does not count.
 
 - **The change requests** (`#work-item-stage-gate-change-requests`) are above the buttons,
   one line each: its link, and its state in the words of Details. A state changes with no
   reload. "This stage has no outputs." is not there beside them.
 - **Approve** is not there, and the server refuses one that an old page sends as
-  `stage_changed`. **Request changes** stays.
+  `stage_changed`. No line of the card names Approve or who may approve. **Request
+  changes** stays.
 - **Approve stays** where no change request counts, and where no event can report any of
-  the ones left as accepted: its integration is gone or does not declare
-  `change.accepted`, or its sending failed for good.
+  the ones left as accepted: its integration is gone, is no longer connected or does not
+  declare `change.accepted`, or its sending failed for good.
 
 The pass holds to the checks of Approve: an open blocking finding, a missing required
 output or a run that holds the draft keeps the stage waiting. It happens with the event, on

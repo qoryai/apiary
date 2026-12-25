@@ -103,7 +103,7 @@ defmodule Apiary.Facts do
   # (`Starter.base_cleared/1`).
   #
   # An `open` `change.accepted` event that changed its record then passes the gate that
-  # the work item waits at, the one whose run opened the change request or the one taken
+  # the work item waits at, the one whose run sent the change request or the one taken
   # in from it, where every change request that counts there is accepted
   # (`Apiary.Stages.pass_when_accepted/1`). It is the last write of the transaction.
   #
@@ -120,7 +120,7 @@ defmodule Apiary.Facts do
   import Ecto.Query, only: [from: 2]
 
   alias Apiary.Accounts.Scope
-  alias Apiary.Adapters.{Collection, Collections, Connection, Connections, Wire}
+  alias Apiary.Adapters.{Collection, Collections, Connections, Wire}
   alias Apiary.Artifacts.Version
   alias Apiary.ChangeRequests
   alias Apiary.ChangeRequests.{ChangeRequest, Matching}
@@ -440,14 +440,7 @@ defmodule Apiary.Facts do
   defp connected?(_key_scope, _adapter_id, %{collection_id: _id}), do: true
 
   defp connected?(key_scope, adapter_id, %{organisation_id: organisation_id}) do
-    connection =
-      Repo.one(
-        from c in Connection,
-          where: c.organisation_id == ^organisation_id and c.adapter_id == ^adapter_id,
-          where: c.state == :connected,
-          limit: 1,
-          preload: :organisation
-      )
+    connection = Connections.connected(adapter_id, organisation_id)
 
     connection != nil and
       match?({:ok, _scope}, Connections.in_use(key_scope, connection, @action))

@@ -3,7 +3,7 @@ defmodule Apiary.Stages.AcceptedGateTest do
   # of a process, where that stage hands the change over. The adapter's events
   # (`Apiary.Facts.report/2`), the entry into the stage, the minute's sweep
   # (`Apiary.Stages.AcceptedSweep`) and a member's Approve, on a work item with the change
-  # requests its runs opened. Not async: the store's root is the application's setting.
+  # requests its runs sent. Not async: the store's root is the application's setting.
   use Apiary.DataCase, async: false
 
   import Apiary.DeliveryFixtures
@@ -14,12 +14,16 @@ defmodule Apiary.Stages.AcceptedGateTest do
   alias Apiary.{Artifacts, ChangeRequests, Facts, Processes, Stages, WorkItems}
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
+  alias Apiary.Adapters.Connection
   alias Apiary.Artifacts.{Delivery, Version}
   alias Apiary.Audit.Entry
   alias Apiary.ChangeRequests.{ChangeRequest, Links}
+  alias Apiary.Dispatches.DispatchRun
   alias Apiary.Facts.Fact
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Nodes.Node
+  alias Apiary.Organisations.Organisation
+  alias Apiary.Runs.Run
   alias Apiary.Stages.{AcceptedGate, AcceptedSweep, GateDecision}
   alias Apiary.WorkItems.{WorkItem, WorkItemProcess}
 
@@ -563,6 +567,72 @@ defmodule Apiary.Stages.AcceptedGateTest do
     end
   end
 
+  describe "a refusal after the approval is written" do
+    test "leaves no approval, and the next sweep passes the gate", ctx do
+      # Ship's run wrote a version that the approval sends, and its file cannot be read.
+      delivered = %{
+        "name" => "pull-request",
+        "base_view" => "structured",
+        "deliver" => %{"send" => "after_gate"},
+        "json_schema" => %{"type" => "object"}
+      }
+
+      doc =
+        update_stage(
+          document(@ship),
+          @ship,
+          &Map.put(&1, "outputs", [%{"type" => "pull-request", "required" => false}])
+        )
+
+      {:ok, _type} =
+        Artifacts.create_type(ctx.scope, ctx.scope.workspace, Map.delete(delivered, "deliver"))
+
+      {:ok, _version} = Processes.save(ctx.scope, ctx.scope.workspace, doc)
+      change = change!(ctx, "shop")
+      at!(ctx.work_item, @ship)
+
+      written =
+        stage_version!(ctx.work_item, "pull-request", [
+          %{
+            filename: "pull-request.json",
+            content_type: "application/json",
+            binary: Jason.encode!(%{"target" => %{"collection" => ctx.place}, "title" => "Fix"})
+          }
+        ])
+
+      Repo.update_all(from(r in Run, where: r.dispatch_run_id == ^written.run_id),
+        set: [run_documents: ~s({"access":"write"})]
+      )
+
+      # What the harness of its run delivers.
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^written.run_id),
+        set: [
+          harness_record: %{
+            "commit" => String.duplicate("a", 40),
+            "artifact_types" => [delivered]
+          }
+        ]
+      )
+
+      end_runs!(ctx.work_item)
+      at_gate!(ctx)
+      [file] = Repo.preload(written, files: Artifacts.files_query()).files
+      {:ok, path} = Artifacts.open_file(file)
+      File.rename!(path, path <> ".away")
+
+      accepted!(ctx, change)
+      assert_waits(ctx, @ship)
+      assert decisions(ctx) == []
+
+      # The event itself is kept.
+      assert %{state: :accepted} = Repo.reload!(change.row)
+
+      File.rename!(path <> ".away", path)
+      sweep!()
+      assert assert_passed(ctx).versions == [written.public_id]
+    end
+  end
+
   describe "Approve" do
     test "stays at a marked stage that is not the last", ctx do
       {:ok, _version} = Processes.save(ctx.scope, ctx.scope.workspace, document(@review))
@@ -632,6 +702,48 @@ defmodule Apiary.Stages.AcceptedGateTest do
       assert %{approvable?: true} = gate(ctx)
     end
 
+    test "stays while the adapter is not connected, as its events count for nothing", ctx do
+      change = change!(ctx, "shop")
+      at!(ctx.work_item, @ship)
+      assert %{approvable?: false} = gate(ctx)
+
+      connection =
+        from c in Connection,
+          where: c.organisation_id == ^ctx.scope.organisation.id,
+          where: c.adapter_id == ^ctx.adapter.id
+
+      Repo.update_all(connection,
+        set: [state: :ended, ended_at: DateTime.utc_now(), ended_reason: :adapter_reported]
+      )
+
+      accepted!(ctx, change)
+      assert_waits(ctx, @ship)
+      assert %{approvable?: true, change_requests: [%{state: :open}]} = gate(ctx)
+
+      assert {:ok, _work_item} = approve(ctx)
+    end
+
+    test "stays while the organisation is out of use, as events count for nothing then", ctx do
+      change!(ctx, "shop")
+      at!(ctx.work_item, @ship)
+      assert {:waiting, [_row]} = read(ctx)
+
+      Repo.update_all(from(o in Organisation, where: o.id == ^ctx.scope.organisation.id),
+        set: [
+          deletion_marked_at: DateTime.utc_now(),
+          purge_after: DateTime.utc_now(),
+          purge_trigger: "grace_period"
+        ]
+      )
+
+      assert {:person, [_row]} = read(ctx)
+    end
+
+    defp read(ctx) do
+      version = Processes.current(ctx.scope.workspace)
+      AcceptedGate.read(reload(ctx.work_item), version, Processes.stage(version, @ship))
+    end
+
     test "from an old page is refused while the change requests pass the gate", ctx do
       change = change!(ctx, "shop")
       at!(ctx.work_item, @ship)
@@ -680,12 +792,6 @@ defmodule Apiary.Stages.AcceptedGateTest do
 
       assert assert_passed(ctx).versions == [notes.public_id]
 
-      # The stage's page shows the versions of its approval.
-      assert [%{type: "release-notes", version: %{public_id: id}}] =
-               Stages.gate_frames(reload(ctx.work_item), version, @ship)
-
-      assert id == notes.public_id
-
       assert %{versions: [%{approvals: [approval]}]} =
                Enum.find(
                  Stages.artifact_index(reload(ctx.work_item)),
@@ -693,6 +799,24 @@ defmodule Apiary.Stages.AcceptedGateTest do
                )
 
       assert %{automatic: true, gate_none: false, user_id: nil} = approval
+
+      # The stage's page shows the versions of its approval, and not one written later.
+      Repo.insert!(%Version{
+        artifact_id: notes.artifact_id,
+        organisation_id: notes.organisation_id,
+        workspace_id: notes.workspace_id,
+        public_id: Apiary.PublicId.generate(Version.prefix()),
+        number: notes.number + 1,
+        writer: :run,
+        run_id: notes.run_id,
+        stage_id: @ship,
+        inserted_at: DateTime.utc_now()
+      })
+
+      assert [%{type: "release-notes", version: %{public_id: id}}] =
+               Stages.gate_frames(reload(ctx.work_item), version, @ship)
+
+      assert id == notes.public_id
     end
   end
 
@@ -760,6 +884,12 @@ defmodule Apiary.Stages.AcceptedGateTest do
       assert %WorkItemProcess{ended_at: %DateTime{}, stage_state: :done} = Repo.reload!(row)
       assert %WorkItem{state: :exploring, stage_id: @explore} = reload(ctx.work_item)
       assert [%GateDecision{automatic: true}] = decisions(ctx, @fix)
+
+      # The work item itself moved nowhere.
+      refute Repo.exists?(
+               from d in GateDecision,
+                 where: d.work_item_id == ^ctx.work_item.id and d.kind == :move
+             )
 
       # What it starts, once.
       assert [%WorkItemProcess{chain: 1}] =

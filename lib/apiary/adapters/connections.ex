@@ -576,6 +576,21 @@ defmodule Apiary.Adapters.Connections do
   end
 
   @doc false
+  # connected/2 is the connected connection of the organisation to the adapter, with its
+  # organisation, nil for none. An adapter's events about what the organisation has count
+  # only through one, while the organisation is in use (`Apiary.Facts`).
+  @spec connected(Ecto.UUID.t(), Ecto.UUID.t()) :: Connection.t() | nil
+  def connected(adapter_id, organisation_id) do
+    Repo.one(
+      from c in Connection,
+        where: c.organisation_id == ^organisation_id and c.adapter_id == ^adapter_id,
+        where: c.state == :connected,
+        limit: 1,
+        preload: :organisation
+    )
+  end
+
+  @doc false
   # in_use/3 is the key's scope narrowed to the organisation of `connection` (preloaded),
   # once `key_rights/2` let `action`: `{:ok, scope}` while the organisation is in use;
   # `{:error, :suspended}` while it is out of use, as `connection_for_key/3` decides it.

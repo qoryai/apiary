@@ -655,6 +655,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         :if={not @page.confirm_gate && @page[:changed_since]}
         id={"#{@id}-since"}
         since={@page.changed_since}
+        by_person={@by_person}
         version_path={@version_path}
       />
       <h3
@@ -869,7 +870,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # acceptance criteria that the page compared with the version approved before it
   # (`criteria`), its changes and the line above them (`lead`): what to do, as
   # `{:action, text}`, which contains only controls that the card shows, or who decides, as
-  # `{:approvers, text}`, for a reader who may not.
+  # `{:approvers, text}`, for a reader who may not, where a person passes the gate.
   defp with_changes(assigns) do
     page = assigns.page
     changes = page.changes
@@ -906,8 +907,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             text -> {:action, text}
           end
 
-        not page.can_decide and assigns.decides and not page.confirm_gate and
-            is_binary(page.gate_approver_line) ->
+        not page.can_decide and assigns.decides and assigns.by_person and
+          not page.confirm_gate and is_binary(page.gate_approver_line) ->
           {:approvers, page.gate_approver_line}
 
         true ->
