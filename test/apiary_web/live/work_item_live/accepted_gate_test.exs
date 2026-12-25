@@ -9,9 +9,10 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
   import Apiary.DeliveryFixtures
   import Apiary.StagesFixtures
 
-  alias Apiary.{Facts, Processes, Repo, Stages}
+  alias Apiary.{Artifacts, Facts, Processes, Repo, Stages}
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
+  alias Apiary.Artifacts.Version
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Workspace
   alias Apiary.Runs.Run
@@ -105,6 +106,16 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
       })
   end
 
+  # The harness of each process version of the workspace delivers `pull-request`.
+  defp deliver!(scope) do
+    template = %{"commit" => String.duplicate("a", 40), "artifact_types" => [@delivered]}
+
+    Repo.update_all(
+      from(v in Processes.Version, where: v.workspace_id == ^scope.workspace.id),
+      set: [template: template]
+    )
+  end
+
   # A run of the process `id` that goes on, with its number.
   defp run!(ctx, id) do
     starts_fixture(ctx.scope.workspace, [@triage, @conflicts])
@@ -146,6 +157,128 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
     report!(ctx.work_item, version, "change.closed")
     assert has_element?(view, line, "Closed without merging")
     refute has_element?(view, "#{@card}-approve-go")
+  end
+
+  describe "the places of the change requests" do
+    # The harness delivers `pull-request`, so the gate has a line for each version.
+    setup ctx do
+      {:ok, _type} =
+        Artifacts.create_type(ctx.scope, ctx.scope.workspace, Map.delete(@delivered, "deliver"))
+
+      deliver!(ctx.scope)
+      :ok
+    end
+
+    # A version of `pull-request` for the place `path`, sent to a change request there
+    # with the number `number`; with `fields` for the version in place of the sent ones.
+    defp sent!(ctx, path, number, fields \\ nil) do
+      content = %{
+        "target" => %{
+          "collection" => path,
+          "address" => %{"system" => "code.example.com", "path" => path}
+        }
+      }
+
+      {:ok, version} =
+        Artifacts.push(
+          {:run, live_stage_run!(ctx.work_item)},
+          ctx.work_item,
+          "pull-request",
+          [
+            %{
+              filename: "pull-request.json",
+              content_type: "application/json",
+              binary: Jason.encode!(content)
+            }
+          ],
+          stage_id: @release,
+          name: "t-#{number}"
+        )
+
+      end_runs!(ctx.work_item)
+
+      fields =
+        fields ||
+          [
+            delivery: :delivered,
+            delivery_adapter_id: ctx.work_item.adapter_id,
+            delivery_collection_ref: path,
+            change_request_id:
+              change_request_fixture(ctx.work_item,
+                adapter_id: ctx.work_item.adapter_id,
+                collection: path,
+                path: path,
+                external_ref: "##{number}",
+                url: "https://code.example.com/#{path}/pull/#{number}"
+              ).id
+          ]
+
+      Repo.update_all(from(v in Version, where: v.id == ^version.id), set: fields)
+      Repo.reload!(version)
+    end
+
+    defp places(view) do
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#{@card}-change-requests .q-cr-group")
+      |> Enum.map(fn group ->
+        text = &(group |> LazyHTML.query(&1) |> LazyHTML.text() |> String.trim())
+        {text.(".q-cr-place"), text.("li bdi"), text.("li > span:last-child")}
+      end)
+    end
+
+    test "one place is above its line, and the line of its version is left out", ctx do
+      sent!(ctx, "example/shop", 36)
+      view = open(ctx)
+
+      assert places(view) == [{"example/shop", "#36", "Open, not handed over for review yet"}]
+      refute has_element?(view, "#{@card}-line-0")
+    end
+
+    test "each of two places is above its line, one of them merged", ctx do
+      merged = sent!(ctx, "example/shop", 36)
+      sent!(ctx, "example/warehouse", 7)
+      report!(ctx.work_item, merged, "change.accepted")
+      view = open(ctx)
+
+      assert Enum.sort(places(view)) == [
+               {"example/shop", "#36", "Merged"},
+               {"example/warehouse", "#7", "Open, not handed over for review yet"}
+             ]
+
+      refute has_element?(view, "#{@card}-line-0")
+    end
+
+    test "the line that says why a version was not sent stays", ctx do
+      sent!(ctx, "example/shop", 36)
+
+      sent!(ctx, "example/warehouse", 7,
+        delivery: :failed,
+        delivery_failure: :invalid,
+        delivery_detail: "#"
+      )
+
+      view = open(ctx)
+
+      assert places(view) == [{"example/shop", "#36", "Open, not handed over for review yet"}]
+
+      assert has_element?(
+               view,
+               "#{@card}-line-0",
+               "Pull request: example/warehouse · not sent: the version has a value"
+             )
+
+      refute has_element?(view, "#{@card}-line-1")
+    end
+
+    test "a card that lists no change request keeps the line of each version", ctx do
+      sent!(ctx, "example/shop", 36, delivery: nil)
+      view = open(ctx)
+
+      assert has_element?(view, "#{@card}-line-0", "Pull request: example/shop")
+      refute has_element?(view, "#{@card}-change-requests")
+    end
   end
 
   test "the page shows the work item closed once the change request is accepted", ctx do
@@ -194,12 +327,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
       view = open(ctx)
       assert has_element?(view, "#{@card}-ask-changes")
       {run, _number} = run!(ctx, "conflicts")
-      template = %{"commit" => String.duplicate("a", 40), "artifact_types" => [@delivered]}
-
-      Repo.update_all(
-        from(v in Processes.Version, where: v.workspace_id == ^ctx.scope.workspace.id),
-        set: [template: template]
-      )
+      deliver!(ctx.scope)
 
       Repo.insert!(%Session{
         organisation_id: run.organisation_id,

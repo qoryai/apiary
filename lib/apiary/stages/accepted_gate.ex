@@ -90,16 +90,23 @@ defmodule Apiary.Stages.AcceptedGate do
   end
 
   @doc """
-  lines/1 is each of `rows` that has a `url`, as the gate card shows it.
+  groups/2 is each of `rows`, change requests of `work_item`, that has a `url`, as the
+  gate card shows it: under its place, as Details groups them
+  (`Apiary.ChangeRequests.for_details/1`).
   """
-  @spec lines([ChangeRequest.t()]) :: [line]
-  def lines([]), do: []
+  @spec groups(WorkItem.t(), [ChangeRequest.t()]) ::
+          [%{heading: String.t() | nil, lines: [line, ...]}]
+  def groups(_work_item, []), do: []
 
-  def lines(rows) do
+  def groups(%WorkItem{organisation_id: organisation_id}, rows) do
     slots = ChangeRequests.slots(rows)
+    sent = Enum.filter(rows, &is_binary(&1.url))
 
-    for %{url: url} = row when is_binary(url) <- rows,
-        do: Map.merge(slots[row.id], %{id: row.public_id, ref: row.external_ref, url: url})
+    ChangeRequests.by_place(
+      organisation_id,
+      sent,
+      &Map.merge(slots[&1.id], %{id: &1.public_id, ref: &1.external_ref, url: &1.url})
+    )
   end
 
   # The newest first, as Details lists them.

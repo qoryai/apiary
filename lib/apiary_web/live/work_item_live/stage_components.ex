@@ -593,9 +593,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         # At a Confirm gate the proposal can exist with no artifact, so an output with no
         # version is not shown as missing.
         shown: shown,
-        lines: Map.get(assigns.page, :lines, []),
+        lines: gate_lines(Map.get(assigns.page, :lines, []), assigns.page),
         areas: Map.get(assigns.page, :areas, []),
-        # The change requests that count at the gate (`Apiary.Stages.AcceptedGate`).
+        # The change requests that count at the gate, by place
+        # (`Apiary.Stages.AcceptedGate`).
         gate_changes: Map.get(assigns.page, :gate_changes, []),
         # Whether a person passes the gate, and not those change requests.
         by_person: Map.get(assigns.page, :passes, :person) == :person,
@@ -755,17 +756,22 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       >
         {gettext("Only the members this stage lists can approve.")}
       </p>
-      <ul :if={@gate_changes != []} id={"#{@id}-change-requests"} class="flex flex-col gap-1">
-        <li :for={line <- @gate_changes} id={"#{@id}-cr-#{line.id}"} class="q-cr-line">
-          <ChangeRequestComponents.change_request_ref
-            line={line}
-            noun={@change_noun}
-            workspace={@workspace}
-          />
-          <%!-- The link's hidden text says the state already. --%>
-          <span aria-hidden="true">{ChangeRequestComponents.state_hint(line.state)}</span>
-        </li>
-      </ul>
+      <div :if={@gate_changes != []} id={"#{@id}-change-requests"} class="q-cr">
+        <div :for={group <- @gate_changes} class="q-cr-group">
+          <ChangeRequestComponents.place heading={group.heading} />
+          <ul class="flex flex-col gap-1">
+            <li :for={line <- group.lines} id={"#{@id}-cr-#{line.id}"} class="q-cr-line">
+              <ChangeRequestComponents.change_request_ref
+                line={line}
+                noun={@change_noun}
+                workspace={@workspace}
+              />
+              <%!-- The link's hidden text says the state already. --%>
+              <span aria-hidden="true">{ChangeRequestComponents.state_hint(line.state)}</span>
+            </li>
+          </ul>
+        </div>
+      </div>
       <p :if={@hold && @controls != []} id={"#{@id}-hold"} class="opacity-70">
         {hold_line(@hold, @by_person)}
       </p>
@@ -2233,6 +2239,20 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       class="font-medium"
     >{@title}</span><span :if={@words} class="text-muted"> · {@words}</span>
     """
+  end
+
+  # The lines of the versions at the gate that the card shows. Where it lists the gate's
+  # change requests, their place says what "<type heading>: <target>" says, so only a line
+  # that says more stays: why a version is not sent, or on Verify's gate its title.
+  defp gate_lines(lines, page) do
+    if Map.get(page, :gate_changes, []) == [],
+      do: lines,
+      else:
+        Enum.filter(
+          lines,
+          &(match?({:failed, :invalid, _failure}, &1.delivery) or
+              (StageTab.verify?(page.stage) and titled?(&1)))
+        )
   end
 
   # The line of a version at the gate: "<type heading>: <target>", with the member whose value

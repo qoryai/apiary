@@ -282,9 +282,10 @@ defmodule Apiary.Stages.AcceptedGateTest do
       sweep!()
       assert_waits(ctx)
 
-      assert %{approvable?: false, passes: :waiting, change_requests: lines} = gate(ctx)
+      assert %{approvable?: false, passes: :waiting, change_requests: groups} = gate(ctx)
+      lines = for group <- groups, line <- group.lines, do: {line.ref, line.state}
 
-      assert Enum.sort(Enum.map(lines, &{&1.ref, &1.state})) == [
+      assert Enum.sort(lines) == [
                {"api-1", :open},
                {"shop-1", :accepted}
              ]
@@ -307,7 +308,7 @@ defmodule Apiary.Stages.AcceptedGateTest do
       report!(ctx, change, "change.closed", at: ~U[2026-12-01 09:00:00.000000Z])
       sweep!()
       assert_waits(ctx)
-      assert %{approvable?: false, change_requests: [%{state: :closed}]} = gate(ctx)
+      assert %{approvable?: false, change_requests: [%{lines: [%{state: :closed}]}]} = gate(ctx)
       assert approve(ctx) == {:error, :stage_changed}
 
       report!(ctx, change, "change.closed",
@@ -317,7 +318,7 @@ defmodule Apiary.Stages.AcceptedGateTest do
 
       sweep!()
       assert_waits(ctx)
-      assert %{approvable?: false, change_requests: [%{state: :open}]} = gate(ctx)
+      assert %{approvable?: false, change_requests: [%{lines: [%{state: :open}]}]} = gate(ctx)
 
       accepted!(ctx, change, at: ~U[2026-12-01 11:00:00.000000Z])
       assert_passed(ctx)
@@ -333,7 +334,7 @@ defmodule Apiary.Stages.AcceptedGateTest do
 
       new = change!(ctx, "shop", artifact: closed.artifact, number: 2)
       at!(ctx.work_item, @ship)
-      assert [%{ref: "shop-2", state: :open}] = gate(ctx).change_requests
+      assert [%{lines: [%{ref: "shop-2", state: :open}]}] = gate(ctx).change_requests
 
       accepted!(ctx, new)
       assert_passed(ctx)
@@ -365,7 +366,7 @@ defmodule Apiary.Stages.AcceptedGateTest do
       ctx = %{ctx | work_item: work_item}
       at!(work_item, @ship)
       assert_waits(ctx)
-      assert %{approvable?: false, change_requests: [%{state: :open}]} = gate(ctx)
+      assert %{approvable?: false, change_requests: [%{lines: [%{state: :open}]}]} = gate(ctx)
 
       accepted!(ctx, row)
       assert_passed(ctx)
@@ -696,7 +697,7 @@ defmodule Apiary.Stages.AcceptedGateTest do
       assert %{approvable?: false} = gate(ctx)
 
       Repo.update_all(node, set: [event_kinds: tl(@kinds)])
-      assert %{approvable?: true, change_requests: [%{state: :open}]} = gate(ctx)
+      assert %{approvable?: true, change_requests: [%{lines: [%{state: :open}]}]} = gate(ctx)
 
       Repo.update_all(node, set: [event_kinds: @kinds, deleted_at: DateTime.utc_now()])
       assert %{approvable?: true} = gate(ctx)
@@ -718,7 +719,7 @@ defmodule Apiary.Stages.AcceptedGateTest do
 
       accepted!(ctx, change)
       assert_waits(ctx, @ship)
-      assert %{approvable?: true, change_requests: [%{state: :open}]} = gate(ctx)
+      assert %{approvable?: true, change_requests: [%{lines: [%{state: :open}]}]} = gate(ctx)
 
       assert {:ok, _work_item} = approve(ctx)
     end

@@ -4120,7 +4120,9 @@ a version to, and the one the work item was taken in from. Of each artifact and 
 only the newest counts. A linked one does not count.
 
 - **The change requests** (`#work-item-stage-gate-change-requests`) are above the buttons,
-  one line each: its link, and its state in the words of Details. A state changes with no
+  one line each: its link, and its state in the words of Details. Each place is once above
+  its lines, as in Details, and the card leaves out "Pull request: example/shop", but not
+  why a version was not sent. A state changes with no
   reload. "This stage has no outputs." is not there beside them.
 - **Approve** is not there, and the server refuses one that an old page sends as
   `stage_changed`. No line of the card names Approve or who may approve. **Request

@@ -8159,7 +8159,7 @@ defmodule Apiary.Stages do
             state == :at_gate and passes == :person and
               Approvers.listed?(scope, acted || stage) and missing == [],
           passes: passes,
-          change_requests: AcceptedGate.lines(counted),
+          change_requests: AcceptedGate.groups(work_item, counted),
           approvals: approvals(work_item, stage, artifacts),
           # The findings left unfixed (`Apiary.Findings.unfixed/2`).
           unfixed: if(state == :at_gate, do: Findings.unfixed(work_item, [stage["id"]]), else: [])
