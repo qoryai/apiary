@@ -25,6 +25,8 @@ defmodule Apiary.Stages.AcceptedGateRacesTest do
   alias Apiary.WorkItems.WorkItem
   alias Ecto.Adapters.SQL.Sandbox
 
+  # A list in `needs:` is read by this hook (`Apiary.TestSetup`).
+  @before_compile Apiary.TestSetup
   @moduletag needs: [:workflow_model, :factory]
 
   @ship "st_r4sh1p0000"
