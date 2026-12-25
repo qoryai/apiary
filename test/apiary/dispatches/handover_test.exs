@@ -135,6 +135,14 @@ defmodule Apiary.Dispatches.HandoverTest do
   defp set_node!(%Node{id: id}, fields),
     do: {1, _rows} = Repo.update_all(from(n in Node, where: n.id == ^id), set: fields)
 
+  # The one line of `log` for the run `queued`, ended for its input.
+  defp inputs_line(log, queued, work_item) do
+    assert [line] = log |> String.split("\n") |> Enum.filter(&(&1 =~ "end_cause=inputs_invalid"))
+    assert line =~ "[warning]"
+    assert line =~ "run_id=#{queued.run_id} work_item=#{work_item.public_id} "
+    line
+  end
+
   # The run of the queue and the dispatch the claim wrote for it ended with `cause`, the
   # slot freed once, no run registered. A run the claim could not form gave an error,
   # stored with its end.
@@ -1383,8 +1391,9 @@ defmodule Apiary.Dispatches.HandoverTest do
           set: [explore: false, target_id: nil]
         )
 
-      assert claim(ctx) == {:ok, :none}
+      log = ExUnit.CaptureLog.capture_log(fn -> assert claim(ctx) == {:ok, :none} end)
       ended!(ctx, queued, :inputs_invalid)
+      assert inputs_line(log, queued, work_item) =~ "input=target rule=required"
     end
 
     test "whose work item's ticket is gone ends ticket_gone", ctx do
@@ -1435,8 +1444,13 @@ defmodule Apiary.Dispatches.HandoverTest do
           set: [first_instruction: "Look \e[31mhere\e[0m."]
         )
 
-      assert claim(ctx) == {:ok, :none}
+      log = ExUnit.CaptureLog.capture_log(fn -> assert claim(ctx) == {:ok, :none} end)
       ended!(ctx, queued, :inputs_invalid)
+
+      # The line has the input and the rule, and nothing of the text.
+      line = inputs_line(log, queued, work_item)
+      assert line =~ "input=instruction rule=character"
+      refute line =~ "here"
     end
 
     test "ends a stale dispatch of it run_ended", ctx do
@@ -1841,7 +1855,15 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert {:ok, _inputs} = Inputs.explore(instruction!.("Look\r\nhere."), queued, run)
 
       assert Inputs.explore(instruction!.("Look\u{E0067} here."), queued, run) ==
-               {:error, :inputs_invalid}
+               {:error, {:inputs_invalid, "instruction", "character"}}
+
+      long = %{work_item | first_instruction: String.duplicate("a", 4001)}
+
+      assert Inputs.explore(long, queued, run) ==
+               {:error, {:inputs_invalid, "instruction", "length"}}
+
+      assert Inputs.explore(%{work_item | url: "http://forge.example.com/12"}, queued, run) ==
+               {:error, {:inputs_invalid, "url", "format"}}
     end
 
     test "is inputs_invalid for a name with a tag character", ctx do
@@ -1857,7 +1879,7 @@ defmodule Apiary.Dispatches.HandoverTest do
                target: nil,
                destinations: []
              }) ==
-               {:error, :inputs_invalid}
+               {:error, {:inputs_invalid, "name", "character"}}
     end
   end
 

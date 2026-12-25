@@ -4709,6 +4709,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   gets the refusal `open_blocking_findings`: the verdict is stored and the stage goes on.
   `passed` is refused while the stage owns an open blocking finding and no later entry of
   its sequence would run.
+- A work item with no target gets one when a stage after Explore starts: the targets of its
+  proposal, else its ticket's. Before, the stage's run ended at once, and running it again
+  did not help. A run that ends for its input now has a line in the server's log with the
+  input and the rule it breaks.
 - Run another round at Explore sends the open review comments on every output type
   Explore's stage lists, such as the acceptance criteria, not only those on the proposal.
 - A run with access `write` merges no red base, whatever started it: a person's note, a

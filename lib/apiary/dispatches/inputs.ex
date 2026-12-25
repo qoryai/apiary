@@ -61,14 +61,17 @@ defmodule Apiary.Dispatches.Inputs do
   #   Every time is in UTC to the whole second, and every length is counted in code
   #   points, as the contract counts it. The answer is `{:ok, inputs}`, a
   #   `Jason.OrderedObject`, or `{:error, :ticket_gone}` when the ticket of a work item that
-  #   was taken in from one is no longer kept, or `{:error, :inputs_invalid}` when a value breaks the
-  #   contract's rule for it and no input can be formed: an address that is not the
-  #   contract's URL, an instruction or a name that holds a character the contract refuses,
-  #   or is too long.
+  #   was taken in from one is no longer kept, or `{:error, {:inputs_invalid, input, rule}}`
+  #   when a value breaks the contract's rule for it and no input can be formed. `input` and
+  #   `rule` are fixed words for the caller's log, never the value: `url` and `format`, an
+  #   address that is not the contract's URL; `name`, of who took the work item in, or
+  #   `instruction`, and `length` or `character`, a text of a length or with a character the
+  #   contract refuses; `inputs` and `size`, an input over `max_bytes/0`.
   #   Nothing is cut or cleaned: a run is never given an input other than the one Qory
   #   keeps.
   #
-  # Reads, never writes, and logs nothing.
+  # Reads, never writes, and logs nothing: the caller that ends a run for its input logs
+  # the input and the rule.
 
   import Ecto.Query, only: [from: 2]
 
@@ -107,7 +110,8 @@ defmodule Apiary.Dispatches.Inputs do
   # `budget` bytes encoded, `max_bytes/0` at most: the claim gives the budget the
   # documents' limit leaves (`Apiary.Dispatches.Handover`). An input that cannot be
   # within a budget below `max_bytes/0`, with every comment left out, is
-  # `{:error, :answer_too_large}`, and within `max_bytes/0`, `{:error, :inputs_invalid}`.
+  # `{:error, :answer_too_large}`, and within `max_bytes/0`,
+  # `{:error, {:inputs_invalid, "inputs", "size"}}`.
   @doc false
   @spec explore(
           WorkItem.t(),
@@ -121,7 +125,7 @@ defmodule Apiary.Dispatches.Inputs do
           pos_integer
         ) ::
           {:ok, Jason.OrderedObject.t()}
-          | {:error, :ticket_gone | :inputs_invalid | :answer_too_large}
+          | {:error, :ticket_gone | {:inputs_invalid, String.t(), String.t()} | :answer_too_large}
   def explore(
         %WorkItem{} = work_item,
         %DispatchRun{} = dispatch_run,
@@ -147,7 +151,7 @@ defmodule Apiary.Dispatches.Inputs do
       cond do
         size <= budget -> {:ok, inputs}
         size <= @max_bytes -> {:error, :answer_too_large}
-        true -> {:error, :inputs_invalid}
+        true -> invalid("inputs", "size")
       end
     end
   end
@@ -166,7 +170,7 @@ defmodule Apiary.Dispatches.Inputs do
   # Who took the work item in, by their account.
   defp taken_in_by(%WorkItem{taken_in_by_id: id}) do
     name = person_name(id)
-    if name?(name), do: {:ok, name}, else: {:error, :inputs_invalid}
+    with :ok <- text("name", name, 1..@max_name, []), do: {:ok, name}
   end
 
   # person_name/1 is the name the input gives the person whose account is `id`: the local
@@ -181,19 +185,25 @@ defmodule Apiary.Dispatches.Inputs do
     end
   end
 
-  defp name?(name),
-    do: code_points(name) in 1..@max_name and not Apiary.Names.refused?(name)
-
   # What the database does not hold to the contract's rules already. A test work item has
   # no address to check.
   defp valid(%WorkItem{test: test, url: url} = work_item) do
-    instruction = instruction(work_item)
-
-    if (test or AdapterWire.url?(url)) and code_points(instruction) <= @max_instruction and
-         not Apiary.Names.refused?(instruction, lines: :crlf),
-       do: :ok,
-       else: {:error, :inputs_invalid}
+    if test or AdapterWire.url?(url),
+      do: text("instruction", instruction(work_item), 0..@max_instruction, lines: :crlf),
+      else: invalid("url", "format")
   end
+
+  # Whether the text of `input` has a length in `lengths` and no character that
+  # `Apiary.Names.refused?/2` refuses with `opts`.
+  defp text(input, text, lengths, opts) do
+    cond do
+      code_points(text) not in lengths -> invalid(input, "length")
+      Apiary.Names.refused?(text, opts) -> invalid(input, "character")
+      true -> :ok
+    end
+  end
+
+  defp invalid(input, rule), do: {:error, {:inputs_invalid, input, rule}}
 
   # The instruction's text: a test work item's line, or the first instruction.
   defp instruction(%WorkItem{test: true, title: line}), do: line

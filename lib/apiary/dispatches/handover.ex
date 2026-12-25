@@ -71,7 +71,8 @@ defmodule Apiary.Dispatches.Handover do
   #      formed (`Apiary.Dispatches.Inputs`), or
   #      whose work item has no target in a domain that requires one
   #      (`Apiary.Lingo.Domain.target_required?/1`), is no test work item and is not
-  #      at Explore, `inputs_invalid`; a run of a stage whose workflows share one run, whose
+  #      at Explore, `inputs_invalid`, with the input and the rule it breaks in the log
+  #      (`inputs_ended/4`); a run of a stage whose workflows share one run, whose
   #      workflows would run with access levels that one run cannot have, with the levels
   #      their harness declares now (`Apiary.Stages.shared_access/1`),
   #      `shared_access_differs`; a run
@@ -1109,7 +1110,7 @@ defmodule Apiary.Dispatches.Handover do
       |> with_collection(collection)
       |> with_harness(entries)
     else
-      true -> {:end, :inputs_invalid}
+      true -> inputs_ended(dispatch_run, work_item, "target", "required")
       {:end, _cause} = ended -> ended
       :no_destination -> :no_destination
       :unavailable -> :unavailable
@@ -1596,11 +1597,23 @@ defmodule Apiary.Dispatches.Handover do
          }
        }}
     else
-      {:further, {:error, rule}} -> variables_ended(dispatch_run, work_item, target, rule)
-      {:variables, {:error, rule}} -> variables_ended(dispatch_run, work_item, target, rule)
-      {:resolved, {:error, refusal}} -> resolved_ended(dispatch_run, work_item, refusal)
-      {:inputs, {:error, :answer_too_large}} -> :unavailable
-      {:inputs, {:error, cause}} -> {:end, cause}
+      {:further, {:error, rule}} ->
+        variables_ended(dispatch_run, work_item, target, rule)
+
+      {:variables, {:error, rule}} ->
+        variables_ended(dispatch_run, work_item, target, rule)
+
+      {:resolved, {:error, refusal}} ->
+        resolved_ended(dispatch_run, work_item, refusal)
+
+      {:inputs, {:error, :answer_too_large}} ->
+        :unavailable
+
+      {:inputs, {:error, {:inputs_invalid, input, rule}}} ->
+        inputs_ended(dispatch_run, work_item, input, rule)
+
+      {:inputs, {:error, :ticket_gone}} ->
+        {:end, :ticket_gone}
     end
   end
 
@@ -1671,6 +1684,20 @@ defmodule Apiary.Dispatches.Handover do
     )
 
     {:end, :variables_invalid}
+  end
+
+  # A run whose input breaks a rule (`Apiary.Dispatches.Inputs`), or whose work item has no
+  # target where it needs one (`untargeted?/4`: the input `target`, the rule `required`),
+  # ends `inputs_invalid`, with one line in the instance's log: the run, its work item, the
+  # input and the rule, never the value.
+  defp inputs_ended(dispatch_run, work_item, input, rule) do
+    Logger.warning(
+      "a claim ended a run before it started, because its input breaks a rule " <>
+        "end_cause=inputs_invalid run_id=#{dispatch_run.run_id} " <>
+        "work_item=#{work_item.public_id} input=#{input} rule=#{rule}"
+    )
+
+    {:end, :inputs_invalid}
   end
 
   # The `build` member of the documents of a run that builds its target's environment
