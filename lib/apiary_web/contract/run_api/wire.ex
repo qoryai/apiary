@@ -121,6 +121,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
              {"pushed_commits", pushed_commits(Boundary.pushed_commits(work_item, run))}
            ]
        )}
+    else
+      {:error, {:inputs_invalid, _input, _rule}} -> {:error, :inputs_invalid}
+      {:error, :ticket_gone} -> {:error, :ticket_gone}
     end
   end
 

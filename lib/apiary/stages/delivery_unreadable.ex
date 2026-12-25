@@ -5,7 +5,12 @@ defmodule Apiary.Stages.DeliveryUnreadable do
   # send. At a run's end it is handled as `Apiary.Stages.VerdictUnreadable` is: the end
   # rolls back and is tried again later. A member's accept or approval gets
   # `{:error, :store_unavailable}`.
+  #
+  # Raised too where a run of a stage after Explore is queued for a work item with no
+  # target and the store cannot read the `targets.json` of its proposal
+  # (`Apiary.WorkItems.WorkItemTarget.settled/2`), so no run is queued without its target.
   @moduledoc false
 
-  defexception message: "a version that the approval sends cannot be read"
+  defexception message:
+                 "a version that the approval sends, or a proposal's targets.json, cannot be read"
 end

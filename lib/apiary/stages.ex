@@ -812,6 +812,8 @@ defmodule Apiary.Stages do
   # waits for a workflow, so the member's feedback is kept, and where the answer to a
   # question of a run of a process that starts besides at take in (`go_on/4`) starts no
   # run; `{:error,
+  # :store_unavailable}` where the newest questions, or a file that the round needs, such
+  # as the proposal's `targets.json` (`settled!/3`), cannot be read; `{:error,
   # :not_waiting}` when any other round waits for a workflow, where the process has the
   # stage no more, and for a work item in no stage whose start run (`start_run/3`) ended;
   # `:not_placed` for any other work item the runner did not place.
@@ -875,7 +877,8 @@ defmodule Apiary.Stages do
       end
     end)
   rescue
-    Apiary.Stages.QuestionsUnreadable -> questions_unreadable()
+    _unreadable in [Apiary.Stages.QuestionsUnreadable, Apiary.Stages.DeliveryUnreadable] ->
+      {:error, :store_unavailable}
   end
 
   # taken_in_by_start_run?/1 is whether the newest run of the work item's take in is its
@@ -4502,7 +4505,8 @@ defmodule Apiary.Stages do
   # with the settings of its entry as the claim kept them (`entry`). Its inputs take the
   # bytes of `session_answer_limit/0` that the rest of the answer leaves, with the oldest
   # comments left out first (`Apiary.Dispatches.Inputs`); inputs that cannot fit with
-  # every comment left out are `{:error, :inputs_invalid}`. That of a start run has
+  # every comment left out are `{:error, :inputs_invalid}`, as are inputs that break
+  # another rule, with one line in the instance's log. That of a start run has
   # `base_held`, and so has that of a run with access `write` while its base is red
   # (`red_write?/3`), with `red` whether the base is red where the order read it, nil
   # where it did not.
@@ -4526,6 +4530,16 @@ defmodule Apiary.Stages do
     stored = if held?, do: Map.put(stored, "base_held", true), else: stored
     rest = byte_size(Jason.encode!(stored)) - byte_size("{}")
 
+    ended = fn input, rule ->
+      Logger.warning(
+        "a next-session request ended a run, because its input breaks a rule " <>
+          "end_cause=inputs_invalid run_id=#{run.run_id} " <>
+          "work_item=#{work_item.public_id} input=#{input} rule=#{rule}"
+      )
+
+      {:error, :inputs_invalid}
+    end
+
     case Apiary.Dispatches.Inputs.explore(
            work_item,
            run,
@@ -4541,9 +4555,12 @@ defmodule Apiary.Stages do
         {:ok, Map.put(stored, "inputs", inputs |> Jason.encode!() |> Jason.decode!())}
 
       {:error, :answer_too_large} ->
-        {:error, :inputs_invalid}
+        ended.("inputs", "size")
 
-      {:error, _cause} = unformed ->
+      {:error, {:inputs_invalid, input, rule}} ->
+        ended.(input, rule)
+
+      {:error, :ticket_gone} = unformed ->
         unformed
     end
   end
@@ -9783,8 +9800,7 @@ defmodule Apiary.Stages do
         {work_item, {:session, spec}}
 
       {:queue, spec}, {work_item, _run} ->
-        {:ok, run} = queue!(work_item, version, stage, spec, Map.get(outcome, :asked))
-        {work_item, run}
+        queue!(work_item, version, stage, spec, Map.get(outcome, :asked))
 
       {:skip, spec}, {work_item, run} ->
         skip!(work_item, version, stage, spec)
@@ -10879,12 +10895,15 @@ defmodule Apiary.Stages do
   # (`stage_targets/3`) for a stage after Explore of the taken-in row (`per_target?/2`),
   # but for answers to questions, only in the targets whose run of the entry asked
   # (`asked`, `asked_place/2`); else one, in the target of the row of another process
-  # (`row_target/1`) or in the work item's first target; the first run queued. A run's `of`: in a
-  # loop, the attempt plus the rounds left; outside a loop, the runs its entry may have in
-  # one round in its target, as many as a take in of today's Explore (`@question_runs`),
-  # so a workflow may ask questions and run again with the answers.
+  # (`row_target/1`) or in the work item's first target. A work item with no target gets
+  # its targets first, for a stage after Explore (`settled!/3`). `{work_item, run}`, the
+  # work item with them and the first run queued. A run's `of`: in a loop, the attempt plus
+  # the rounds left; outside a loop, the runs its entry may have in one round in its
+  # target, as many as a take in of today's Explore (`@question_runs`), so a workflow may
+  # ask questions and run again with the answers.
   defp queue!(work_item, version, stage, spec, asked) do
     per_target? = not side?(work_item) and per_target?(version, stage)
+    work_item = if per_target?, do: settled!(work_item, version, stage), else: work_item
 
     targets =
       cond do
@@ -10914,7 +10933,19 @@ defmodule Apiary.Stages do
         run
       end
 
-    {:ok, hd(runs)}
+    {work_item, hd(runs)}
+  end
+
+  # The work item with its targets settled for a run of `stage`, a stage after Explore
+  # (`WorkItemTarget.settled/2`). A `targets.json` that the store cannot read raises
+  # `Apiary.Stages.DeliveryUnreadable`, so that no run is queued without its target.
+  defp settled!(work_item, version, stage) do
+    [%{"id" => explore_id} | _rest] = process_stages(version, stage)
+
+    case WorkItemTarget.settled(work_item, explore_id) do
+      {:ok, work_item} -> work_item
+      {:error, :store_unavailable} -> raise Apiary.Stages.DeliveryUnreadable
+    end
   end
 
   # The runs that the entry of `spec` may still have after the one it queues (`queue!/5`).
@@ -14706,7 +14737,8 @@ defmodule Apiary.Stages do
   rescue
     # A gate `none` that a member's action passes, whose send cannot read a version's file:
     # nothing is written, and the member gets the store's error. The same where the
-    # questions file cannot be read (`links_read!/1`).
+    # questions file cannot be read (`links_read!/1`), or the `targets.json` of a proposal
+    # (`settled!/3`).
     _unreadable in [Apiary.Stages.DeliveryUnreadable, Apiary.Stages.QuestionsUnreadable] ->
       {:error, :store_unavailable}
   end

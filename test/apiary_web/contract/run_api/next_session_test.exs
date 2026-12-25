@@ -1957,7 +1957,13 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       :ok = session_started!(ctx)
       :ok = verdict!(ctx, "passed")
       stored = sessions(ctx)
-      conn = request(ctx, ended(1))
+      {conn, log} = ExUnit.CaptureLog.with_log(fn -> request(ctx, ended(1)) end)
+
+      assert [line] =
+               log |> String.split("\n") |> Enum.filter(&(&1 =~ "end_cause=inputs_invalid"))
+
+      assert line =~ "run_id=#{ctx.dispatch_run.run_id} work_item=#{ctx.work_item.public_id} "
+      assert line =~ "input=inputs rule=size"
 
       assert json_response(conn, 409) == %{
                "error" => "run_ended",
