@@ -59,6 +59,7 @@ defmodule Apiary.WorkItems.WorkItemTest do
       organisation_id: scope.workspace.organisation_id,
       workspace_id: scope.workspace.id,
       number: 99,
+      place_name: "99-the-checkout-keeps-the-old-price",
       state: :exploring,
       taken_in_by_id: scope.user.id,
       taken_in_at: DateTime.utc_now()
@@ -114,6 +115,25 @@ defmodule Apiary.WorkItems.WorkItemTest do
 
       elsewhere = workspace_scope(scope.user, workspace_fixture(scope.organisation))
       assert %WorkItem{number: 1} = work_item_fixture(elsewhere)
+    end
+
+    test "a place's name is there, once in an organisation, and again in another", ctx do
+      %{scope: scope, work_item: item} = ctx
+      assert item.place_name == "1-the-checkout-keeps-the-old-price"
+
+      assert_raise Postgrex.Error, ~r/not_null_violation/, fn ->
+        update!("work_items", item.id, "place_name = NULL")
+      end
+
+      elsewhere = workspace_scope(scope.user, workspace_fixture(scope.organisation))
+      second = work_item_fixture(elsewhere)
+
+      refused("work_items_organisation_id_place_name_index", fn ->
+        update!("work_items", second.id, "place_name = $2", [item.place_name])
+      end)
+
+      %{scope: other} = sign_up_fixture()
+      assert work_item_fixture(other).place_name == item.place_name
     end
 
     test "the state is exploring, closed or undone; only a closed one has its closing", ctx do

@@ -143,7 +143,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A run's documents have `process`, the process and the stage the run is for, and every run
   of a work item with a target has `write_place`, the place it writes, which
   `must_understand` lists. The workspace type sets the place's kind and ref: in a software
-  factory the branch `qory/<work item id>`, as before, and a write run's push credential
+  factory a branch whose name starts with `qory/`, and a write run's push credential
   allows that branch and the branches of its change requests alone. A run that a member
   starts from a work item's "..." menu has the trigger `member`, and every run with access
   `write` at a stage has `shared_run`. The run, provisioner, diagnostics, explore and
@@ -2833,6 +2833,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   where nothing can report the ones left as accepted. The process editor says "Gate: change
   requests merged, or a member approves" for such a stage.
 <!-- /feature -->
+<!-- feature: factory -->
+- The branch of a new work item has its number and the first words of its title, such as
+  `qory/6-show-the-opening-hours`, in place of its id. Anyone who can read the repository
+  can read those words. The branch keeps its name when the title changes. When another
+  work item of the organisation has the name, `-2` or the next free number follows it. A
+  work item taken in before this release keeps its branch.
+<!-- /feature -->
+
 <!-- feature: factory, secrets -->
 - **Model** no longer lists models that call no tools. A model that models.dev no longer
   lists keeps working where it is chosen, and shows there alone. A dated version has its
@@ -3851,8 +3859,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The run configuration of a run with `write` access has two credentials for its target:
   `work-1`, with `purpose` `work` and read access, and `push-1`, with `purpose` `push` and
   write access. An apply item of `push-1` has `push_refs`, a list of one ref:
-  `refs/heads/qory/` and the work item's public id, for example
-  `["refs/heads/qory/wi_0123456789abcdef"]`, so a push through that item may create,
+  the work item's branch, for example
+  `["refs/heads/qory/6-show-the-opening-hours"]`, so a push through that item may create,
   update or delete only that ref. Each item of `push-1`'s value, sealed for the gateway,
   has the same `push_refs`; a sealed item's `push_refs` are 1 to 64 full refs, none twice.
   `work-1` has none. A run with `read` or `write-no-push` access has `work-1` alone, a
@@ -4689,6 +4697,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A hook's reason with several lines shows its line breaks on the run page.
 - A run page shows the checks after a session as their own step, Run the checks, under
   Save the outputs. Failed checks no longer show as a failed preparation.
+- A run that went on after a failed check, and ended badly later, no longer shows that
+  check as the cause on its page.
 
 <!-- feature: workflow_model -->
 - A workflow that ends `passed` before the one that repairs a blocking finding no longer
@@ -5262,6 +5272,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory -->
+- `work_items` (20261231110000): a new column `place_name`, the work item's branch after
+  `qory/`, and the unique index `work_items_organisation_id_place_name_index`. The migration
+  sets it to `public_id` on every row, so each work item there keeps its branch. A rollback
+  drops the column.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - `model_lists` (20261231100000): a new table of the models that models.dev lists, one row
   per model provider of the catalogue. It starts empty, and Qory Apiary uses the list of its

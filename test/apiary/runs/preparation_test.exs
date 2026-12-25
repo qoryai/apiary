@@ -506,6 +506,121 @@ defmodule Apiary.Runs.PreparationTest do
       assert Preparation.row_name(step) == "Run the hook after session 1"
       assert %{cause: :step_failed, step: 2, fixer: :workspace_admin} = preparation.stopped
     end
+
+    # Session 1, then a check that fails, then `events` from sequence 8 on.
+    defp failed_check!(ctx, events) do
+      ctx.scope
+      |> run_fixture()
+      |> project!(
+        [
+          {1, "run.started", started_data()},
+          step_started(2, 1, "join session 1", "join"),
+          step_exited(3, 1),
+          {4, "session.started", session_started_data()},
+          {5, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
+          step_started(6, 2, "run the hook after session 1", "host"),
+          step_exited(7, 2, "failed", 1)
+        ] ++ events
+      )
+    end
+
+    test "a failed one is no stop once an agent session started after it", ctx do
+      run =
+        failed_check!(ctx, [
+          {8, "session.started", session_started_data(%{"session" => 2})},
+          {9, "session.exited", %{"session" => 2, "state" => "failed", "exit_code" => 1}},
+          {10, "run.exited", %{"state" => "failed", "exit_code" => 1, "duration_ms" => 1000}}
+        ])
+
+      preparation = Preparation.read(ctx.scope, run)
+
+      assert [_join, %{number: 2, state: "failed", exit_code: 1}] = preparation.steps
+      assert preparation.stopped == nil
+      assert Preparation.stopped_step(preparation) == nil
+      assert Preparation.stop_line(preparation) == nil
+    end
+
+    test "the stop is the first failed one with no agent session after it", ctx do
+      run =
+        failed_check!(ctx, [
+          {8, "session.started", session_started_data(%{"session" => 2})},
+          {9, "session.exited", %{"session" => 2, "state" => "succeeded", "exit_code" => 0}},
+          step_started(10, 3, "run the hook after session 2", "host"),
+          step_exited(11, 3, "failed", 1),
+          step_started(12, 4, "stop before session 3", "host"),
+          step_exited(13, 4, "failed", 1)
+        ])
+
+      assert %{cause: :step_failed, step: 3} = Preparation.read(ctx.scope, run).stopped
+    end
+
+    test "with a later session's failed join after it, the stop is the join", ctx do
+      run =
+        failed_check!(ctx, [
+          step_started(8, 3, "join session 2", "join"),
+          step_exited(9, 3, "failed", -1)
+        ])
+
+      assert %{cause: :step_failed, step: 3, what: "Start the agent failed."} =
+               Preparation.read(ctx.scope, run).stopped
+    end
+
+    test "with a later session's failed compose after it, the stop is the compose", ctx do
+      run =
+        failed_check!(ctx, [
+          step_started(8, 3, "compose the harness", "compose"),
+          step_exited(9, 3, "failed", -1)
+        ])
+
+      assert %{cause: :step_failed, step: 3, what: "Compose the harness failed."} =
+               Preparation.read(ctx.scope, run).stopped
+    end
+
+    test "before the first session starts, a later join leaves it the stop", ctx do
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!([
+          {1, "run.started", started_data()},
+          step_started(2, 1, "run the hook before session 1", "host"),
+          step_exited(3, 1, "failed", 1),
+          step_started(4, 2, "join session 1", "join"),
+          step_exited(5, 2, "failed", -1)
+        ])
+
+      assert %{cause: :step_failed, step: 1} = Preparation.read(ctx.scope, run).stopped
+    end
+
+    test "a session that started while it ran, or a bare one after it, leaves it the stop",
+         ctx do
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!([
+          {1, "run.started", started_data()},
+          step_started(2, 1, "run the hook before session 1", "host"),
+          {3, "session.started", session_started_data()},
+          {4, "session.exited", %{"session" => 1, "state" => "succeeded", "exit_code" => 0}},
+          step_exited(5, 1, "failed", 1),
+          {6, "session.started",
+           %{"session" => 2, "runtime" => "git", "bare" => true, "command" => "git"}}
+        ])
+
+      assert %{cause: :step_failed, step: 1} = Preparation.read(ctx.scope, run).stopped
+    end
+
+    test "with a later session whose wall failed, the stop is the wall", ctx do
+      run =
+        failed_check!(ctx, [
+          {8, "session.started", session_started_data(%{"session" => 2})},
+          step_started(9, 3, "start the wall", "wall"),
+          step_exited(10, 3, "failed", 125)
+        ])
+
+      preparation = Preparation.read(ctx.scope, run)
+      assert [%{session: 2}] = preparation.unrun
+      assert %{cause: :step_failed, step: 3} = preparation.stopped
+    end
   end
 
   describe "agent sessions and helper steps" do

@@ -63,7 +63,7 @@ run, the change request's events start no run.
 
 For a run with access `write`, the push credential takes two more refs, which the
 workspace type gives: in a software factory `refs/heads/` with the `write_path`, and
-`refs/heads/qory/<work item id>-<name>`, the branch that qory pushes to when it cannot push
+`refs/heads/<write_place.ref>-<name>`, the branch that qory pushes to when it cannot push
 to the `write_path`. `<name>` is qory's name for the change request. They are on `push-1`
 for a change request of the run's target. Another collection has its credentials, for
 that run alone: `work-2`, to read, and `push-2`, to push those two refs only. A run with

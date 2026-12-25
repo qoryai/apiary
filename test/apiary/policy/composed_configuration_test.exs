@@ -470,7 +470,7 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       RunCredentials.insert!(entry, ctx.run)
 
       if push =
-           RunCredentials.push_from(entry, level, ["refs/heads/qory/" <> work_item.public_id]),
+           RunCredentials.push_from(entry, level, ["refs/heads/qory/" <> work_item.place_name]),
          do: RunCredentials.insert!(push, ctx.run)
 
       ctx |> Map.merge(fetched(ctx)) |> Map.put(:work_item, work_item)
@@ -526,7 +526,7 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
     test "a write run is given push-1 after work-1, with the branch and the same hosts", ctx do
       %{document: document, work_item: work_item} = work_run!(ctx.scope, "enforce", :write)
       decoded = Jason.decode!(document)
-      branch = "refs/heads/qory/" <> work_item.public_id
+      branch = "refs/heads/qory/" <> work_item.place_name
 
       # The model key and the registry credential come first.
       assert [model, %{"name" => "registry"}, work, push] = decoded["credentials"]

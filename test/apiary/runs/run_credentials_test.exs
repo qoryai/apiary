@@ -1218,14 +1218,14 @@ defmodule Apiary.Runs.RunCredentialsTest do
       {work_item, queued}
     end
 
-    defp branch(%WorkItem{public_id: public_id}), do: "refs/heads/qory/" <> public_id
+    defp branch(%WorkItem{place_name: name}), do: "refs/heads/qory/" <> name
 
     # The paths a run of `work_item` may push in a software workspace: those of its
     # `write_place` (`Apiary.Lingo.Domain.write_paths/2`); nil for no work item.
     defp paths(nil), do: nil
 
-    defp paths(%WorkItem{public_id: public_id}) do
-      place = Apiary.Lingo.Domain.write_place(nil, public_id, "R_1")
+    defp paths(%WorkItem{place_name: name}) do
+      place = Apiary.Lingo.Domain.write_place(nil, name, "R_1")
       Apiary.Lingo.Domain.write_paths(nil, place.ref)
     end
 
@@ -1418,7 +1418,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
       end
 
       # A work item with no public id, which the database does not store, ends the run.
-      nil_item = %{work_item | public_id: nil}
+      nil_item = %{work_item | place_name: nil}
 
       assert RunCredentials.form_work(queued, nil_item, @target, :write) ==
                {:end, :write_without_work_item}
@@ -1434,11 +1434,11 @@ defmodule Apiary.Runs.RunCredentialsTest do
       assert RunCredentials.form_work(queued, nil, @target, :write) == {:ok, nil}
       assert entries() == []
 
-      # A work item with no public id has no branch either: the database refuses to store
+      # A work item whose place has no name has no branch either: the database refuses to store
       # one, so only a struct is such.
       assert RunCredentials.work_from(
                queued,
-               %{work_item | public_id: nil},
+               %{work_item | place_name: nil},
                collection,
                @target,
                :write
@@ -1463,10 +1463,11 @@ defmodule Apiary.Runs.RunCredentialsTest do
       end
     end
 
-    test "the branch of a work item is the software type's refs/heads/qory/<public id>", ctx do
+    test "the branch of a work item is the software type's refs/heads/qory/ and its place's name",
+         ctx do
       {work_item, queued} = queued!(ctx)
       collection = RunCredentials.work_collection(queued, work_item, @target)
-      pinned = %{work_item | public_id: "wi_01HZX"}
+      pinned = %{work_item | place_name: "6-keep-the-price"}
 
       assert {:ok, %RunCredential{} = work} =
                RunCredentials.work_from(queued, pinned, collection, @target, :write)
@@ -1475,8 +1476,8 @@ defmodule Apiary.Runs.RunCredentialsTest do
                RunCredentials.push_from(work, :write, paths(pinned))
 
       assert Enum.map(apply, & &1["push_refs"]) == [
-               ["refs/heads/qory/wi_01HZX"],
-               ["refs/heads/qory/wi_01HZX"]
+               ["refs/heads/qory/6-keep-the-price"],
+               ["refs/heads/qory/6-keep-the-price"]
              ]
     end
 

@@ -253,6 +253,7 @@ defmodule Apiary.WorkItems.TestWorkItemTest do
       assert work_item.state == :exploring
       assert work_item.take_in == 1
       assert work_item.title == @line
+      assert work_item.place_name == "1-hello-where-are-you-running"
       assert work_item.collection_title == WorkItem.test_collection_title()
       assert work_item.first_instruction == ""
       assert {work_item.owner_id, work_item.taken_in_by_id} == {scope.user.id, scope.user.id}

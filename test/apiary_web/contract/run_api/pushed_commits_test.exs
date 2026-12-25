@@ -666,7 +666,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
                    system: "forge",
                    path: "acme/shop",
                    collection: "R_1001",
-                   write_path: "qory/" <> other_item.public_id,
+                   write_path: "qory/" <> other_item.place_name,
                    commit: @a
                  }
                ])

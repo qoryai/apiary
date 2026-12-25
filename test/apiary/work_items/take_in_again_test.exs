@@ -173,6 +173,7 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
     assert again.collection_title == "acme/shop-moved"
     assert again.external_ref == ctx.work_item.external_ref
     assert again.adapter_id == ctx.work_item.adapter_id
+    assert again.place_name == ctx.work_item.place_name
   end
 
   test "moves a work item whose confirmation set its targets, and keeps its first one there",
@@ -260,6 +261,10 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
     assert again.item_id == record.id
     assert again.title == "The checkout keeps the old price, again"
     assert again.take_in == 2
+
+    # Its place keeps its name: a new number and a new title change nothing of it.
+    assert again.place_name == ctx.work_item.place_name
+    assert Repo.reload!(again).place_name == ctx.work_item.place_name
 
     # Its run of the new count waits in the workspace it moved to; the old run stays.
     assert [run] =

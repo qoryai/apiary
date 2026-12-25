@@ -71,6 +71,18 @@ defmodule Apiary.WorkItems.TakeInTest do
       assert "wi_" <> _ = work_item.public_id
     end
 
+    test "names its place after its number and the ticket's title", ctx do
+      ticket =
+        backlog_ticket_fixture(ctx.scope,
+          connection: ctx.connection,
+          title: "Show the shop's opening hours"
+        )
+
+      assert {:ok, work_item} = WorkItems.take_in(ctx.scope, ticket.public_id)
+      assert work_item.place_name == "1-show-the-shops-opening-hours"
+      assert Repo.reload!(work_item).place_name == work_item.place_name
+    end
+
     test "numbers each new work item of the workspace next", ctx do
       {:ok, first} = WorkItems.take_in(ctx.scope, ctx.ticket.public_id)
       other = backlog_ticket_fixture(ctx.scope, connection: ctx.connection)

@@ -74,15 +74,16 @@ defmodule Apiary.WorkItems.Moves do
   # ticket's collection `FOR SHARE`, so no assign, move, Backlog switch or end changes its
   # link meanwhile, its adapter's `items` read after it; then the work item `FOR UPDATE`;
   # then, only right after the work item, the workspace's counter of numbers
-  # (`Apiary.WorkItems.Number`), for a new work item or one that moves; then the runs of
-  # the queue (`Apiary.Dispatches`); then the adapter's feed counter
-  # (`Apiary.Adapters.Feed`); then, last, the target's counter of run numbers: raised for
-  # a work item that moves (`Apiary.Runs.Number.raise_past/2`), then taken by the take in's
-  # first run, which a take in queues as its last step, as its run record takes the next
-  # number (`Apiary.Dispatches.Queued`). A comment at take in, written
-  # after the feed counter, locks the ticket's record `FOR KEY SHARE` through its key; a
-  # write of the record's comments (`Apiary.Sources.Ingest`) locks the record
-  # `FOR UPDATE` and waits on none of the locks above. An undo and a close take no
+  # (`Apiary.WorkItems.Number`), for a new work item or one that moves; then, for a new one
+  # alone, the lock on its number in the organisation, under which its place is named
+  # (`Apiary.WorkItems.PlaceName`); then the runs of the queue (`Apiary.Dispatches`); then
+  # the adapter's feed counter (`Apiary.Adapters.Feed`); then, last, the target's counter
+  # of run numbers: raised for a work item that moves (`Apiary.Runs.Number.raise_past/2`),
+  # then taken by the take in's first run, which a take in queues as its last step, as its
+  # run record takes the next number (`Apiary.Dispatches.Queued`). A comment at take in,
+  # written after the feed counter, locks the ticket's record `FOR KEY SHARE` through its
+  # key; a write of the record's comments (`Apiary.Sources.Ingest`) locks the record `FOR
+  # UPDATE` and waits on none of the locks above. An undo and a close take no
   # connection or collection: the work item, then its runs. An answer, a confirmation and
   # a run of Explore again take the work item alone, then queue through
   # `Apiary.Dispatches.queue_next/3`, which takes the work item again, in the same
@@ -410,7 +411,7 @@ defmodule Apiary.WorkItems.Moves do
   alias Apiary.Sources.{Item, Topic}
   alias Apiary.Sources.Comment, as: SourceComment
   alias Apiary.Explore.{Questions, ReviewComments}
-  alias Apiary.WorkItems.{Comment, Confirmation, Explore, Finished, Number, Proposal}
+  alias Apiary.WorkItems.{Comment, Confirmation, Explore, Finished, Number, PlaceName, Proposal}
   alias Apiary.WorkItems.{State, WorkItem, WorkItemTarget}
   alias Apiary.WorkItems.WorkItemEvent
 
@@ -526,7 +527,7 @@ defmodule Apiary.WorkItems.Moves do
   # one refused gives none back, as none was taken.
   defp insert(changeset, workspace, ticket) do
     changeset
-    |> Ecto.Changeset.put_change(:number, Number.next(workspace))
+    |> numbered(workspace)
     |> PublicId.Insert.insert()
     |> case do
       {:ok, work_item} ->
@@ -543,6 +544,18 @@ defmodule Apiary.WorkItems.Moves do
             {:error, refused}
         end
     end
+  end
+
+  # The new work item's number, then the name of its place, which has the number and the
+  # title (`Apiary.WorkItems.PlaceName`).
+  defp numbered(changeset, workspace) do
+    number = Number.next(workspace)
+    title = Ecto.Changeset.get_field(changeset, :title)
+
+    Ecto.Changeset.change(changeset,
+      number: number,
+      place_name: PlaceName.next(workspace, number, title)
+    )
   end
 
   ## Take in a test
@@ -669,7 +682,7 @@ defmodule Apiary.WorkItems.Moves do
   # The number is taken once the changeset holds, as for a first take in.
   defp insert_test(changeset, workspace) do
     changeset
-    |> Ecto.Changeset.put_change(:number, Number.next(workspace))
+    |> numbered(workspace)
     |> PublicId.Insert.insert()
     |> case do
       {:ok, work_item} ->
@@ -1205,7 +1218,7 @@ defmodule Apiary.WorkItems.Moves do
   # out; the unique index on the source is the backstop.
   defp insert_source(changeset, workspace, row) do
     changeset
-    |> Ecto.Changeset.put_change(:number, Number.next(workspace))
+    |> numbered(workspace)
     |> PublicId.Insert.insert()
     |> case do
       {:ok, work_item} ->
