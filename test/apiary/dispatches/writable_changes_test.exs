@@ -327,7 +327,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
     test "is the work item's branch, the change request's and qory's other branch", ctx do
       row = seen!(ctx)
       {run, _documents} = documents!(ctx, queued!(ctx, row))
-      branch = "refs/heads/qory/" <> ctx.work_item.public_id
+      branch = "refs/heads/qory/" <> ctx.work_item.place_name
 
       assert [%RunCredential{name: "push-1"} = push, %RunCredential{name: "work-1"} = work] =
                entries(run)
@@ -344,7 +344,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       with_domain(ctx.scope, "example")
       row = seen!(ctx, write_path: "qory/fix-total")
       {run, documents} = documents!(ctx, queued!(ctx, row))
-      ref = "drafts/" <> ctx.work_item.public_id
+      ref = "drafts/" <> ctx.work_item.place_name
       assert %{"kind" => "draft_reply", "ref" => ^ref} = documents["write_place"]
 
       assert [%RunCredential{name: "push-1"} = push, %RunCredential{name: "work-1"}] =
@@ -365,7 +365,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       seen!(ctx)
       {run, _documents} = documents!(ctx, queued!(ctx, nil))
       assert [%RunCredential{name: "push-1"} = push, _work] = entries(run)
-      assert refs(push) == [["refs/heads/qory/" <> ctx.work_item.public_id]]
+      assert refs(push) == [["refs/heads/qory/" <> ctx.work_item.place_name]]
     end
 
     test "is nothing with an adapter that issues no credential", ctx do
@@ -384,7 +384,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
          ctx do
       named = queued!(ctx, seen!(ctx, collection: "R_web"))
       {run, documents} = documents!(ctx, named)
-      branch = "refs/heads/qory/" <> ctx.work_item.public_id
+      branch = "refs/heads/qory/" <> ctx.work_item.place_name
 
       assert documents["target"]["collection"] == "R_web"
       assert [%{"collection" => "R_web", "why" => "named"}] = documents["change_requests"]
@@ -630,7 +630,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
                documents["change_requests"]
 
       assert {:ok, _} = JSV.validate(documents, validator())
-      branch = "refs/heads/qory/" <> ctx.work_item.public_id
+      branch = "refs/heads/qory/" <> ctx.work_item.place_name
       name = RunCredentials.folder_name(%{collection: "R_shop", ref: "#44"})
       assert [%RunCredential{name: "push-1"} = push, _work] = entries(run)
       assert refs(push) == [[branch, "refs/heads/fix-total", branch <> "-" <> name]]
@@ -964,7 +964,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       member = member!(ctx)
       queued = queued!(ctx, nil)
       {run, documents} = documents!(ctx, queued)
-      place = "qory/" <> member.public_id
+      place = "qory/" <> member.place_name
 
       assert documents["change_requests"] == [
                %{
@@ -978,7 +978,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       assert DocumentsCheck.check(documents) == :ok
       assert {:ok, _} = JSV.validate(documents, validator())
 
-      branch = "refs/heads/qory/" <> ctx.work_item.public_id
+      branch = "refs/heads/qory/" <> ctx.work_item.place_name
       assert [%RunCredential{name: "push-1"} = push, _work] = entries(run)
       assert refs(push) == [[branch, "refs/heads/" <> place]]
 
@@ -1029,7 +1029,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
              ]
 
       assert {:ok, _} = JSV.validate(documents, validator())
-      branch = "refs/heads/qory/" <> ctx.work_item.public_id
+      branch = "refs/heads/qory/" <> ctx.work_item.place_name
       name = RunCredentials.folder_name(%{collection: "R_shop", ref: "#44"})
       assert [%RunCredential{name: "push-1"} = push, _work] = entries(run)
       assert refs(push) == [[branch, "refs/heads/fix-total", branch <> "-" <> name]]
@@ -1038,7 +1038,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
     test "and the grouped work item's later runs list what it pushed to its place", ctx do
       member = member!(ctx)
       {run, _documents} = documents!(ctx, queued!(ctx, nil))
-      place = "qory/" <> member.public_id
+      place = "qory/" <> member.place_name
       commit = String.duplicate("a", 40)
 
       Repo.insert!(%PushedCommit{
@@ -1068,7 +1068,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       set!(ChangeRequest, row.id, state: :accepted, ended_at: DateTime.utc_now())
 
       {run, documents} = documents!(ctx, queued!(ctx, nil))
-      place = "qory/" <> member.public_id
+      place = "qory/" <> member.place_name
 
       assert documents["change_requests"] == [
                %{
@@ -1082,7 +1082,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       assert [%RunCredential{name: "push-1"} = push, _work] = entries(run)
 
       assert refs(push) == [
-               ["refs/heads/qory/" <> ctx.work_item.public_id, "refs/heads/" <> place]
+               ["refs/heads/qory/" <> ctx.work_item.place_name, "refs/heads/" <> place]
              ]
     end
 
@@ -1096,7 +1096,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
         ])
 
       {run, documents} = documents!(ctx, queued!(ctx, nil))
-      place = "qory/" <> member.public_id
+      place = "qory/" <> member.place_name
       adapter = adapter(ctx.connection.adapter_id)
 
       assert documents["change_requests"] == [
@@ -1117,7 +1117,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       assert DocumentsCheck.check(documents) == :ok
       assert {:ok, _} = JSV.validate(documents, validator())
 
-      branch = "refs/heads/qory/" <> ctx.work_item.public_id
+      branch = "refs/heads/qory/" <> ctx.work_item.place_name
       assert [push, other_push, _work, _other_work] = entries(run)
       assert refs(push) == [[branch, "refs/heads/" <> place]]
       assert refs(other_push) == [["refs/heads/" <> place]]
@@ -1154,7 +1154,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       assert documents["change_requests"] == [
                %{
                  "collection" => "R_shop",
-                 "write_path" => "qory/" <> member.public_id,
+                 "write_path" => "qory/" <> member.place_name,
                  "why" => "grouped",
                  "adapter" => adapter
                },
@@ -1179,7 +1179,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
       member = member!(ctx)
       [web] = targets!(ctx, member, [{other.adapter_id, "R_web", "acme/web"}])
       {run, documents} = documents!(ctx, queued!(ctx, nil))
-      place = "qory/" <> member.public_id
+      place = "qory/" <> member.place_name
 
       assert documents["change_requests"] == [
                %{
@@ -1191,7 +1191,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
              ]
 
       assert [push, other_push, _work, other_work] = entries(run)
-      assert refs(push) == [["refs/heads/qory/" <> ctx.work_item.public_id]]
+      assert refs(push) == [["refs/heads/qory/" <> ctx.work_item.place_name]]
       assert refs(other_push) == [["refs/heads/" <> place]]
       assert other_push.connection_id == other.id and other_work.connection_id == other.id
 

@@ -109,10 +109,10 @@ defmodule Apiary.Lingo.Domain.Software do
   @impl true
   def pushes?, do: true
 
-  # A run writes the branch `qory/` and the work item's public id, the branch qory wrote
-  # before Qory Apiary set the place, and pushes it as a branch of the repository.
+  # A run writes the branch `qory/` and the name of the work item's place, such as
+  # `qory/6-show-the-opening-hours`, and pushes it as a branch of the repository.
   @impl true
-  def write_place(subject_id), do: %{kind: "work_branch", ref: "qory/" <> subject_id}
+  def write_place(name), do: %{kind: "work_branch", ref: "qory/" <> name}
 
   @impl true
   def write_paths(ref), do: ["refs/heads/" <> ref]

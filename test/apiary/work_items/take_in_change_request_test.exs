@@ -155,6 +155,7 @@ defmodule Apiary.WorkItems.TakeInChangeRequestTest do
              } = work_item
 
       assert url == row.url
+      assert work_item.place_name == "1-keep-the-sale-price"
       assert work_item.source_change_request_id == row.id
       assert work_item.connection_id == ctx.connection.id
       assert work_item.owner_id == ctx.scope.user.id

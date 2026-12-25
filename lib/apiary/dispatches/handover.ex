@@ -1121,18 +1121,18 @@ defmodule Apiary.Dispatches.Handover do
   # The members of a run's documents about its process and its place
   # (`ApiaryWeb.Contract.DispatchAnswer.documents/1`):
   #
-  #   * `write_place`, the place that the run writes, for a run of a work item with a public
-  #     id and a target, at any access: the target's collection, and the kind and ref that
-  #     the workspace type makes from the work item's id (`Apiary.Lingo.Domain.write_place/3`);
-  #     nil for any other run;
+  #   * `write_place`, the place that the run writes, for a run of a work item with a
+  #     target, at any access: the target's collection, and the kind and ref that the
+  #     workspace type makes from the name of the work item's place
+  #     (`Apiary.Lingo.Domain.write_place/3`); nil for any other run;
   #   * `process`, the process and the stage the run is for, for a run with a stage
   #     (`Apiary.Stages.run_stage_id/2`): for a run of a process of a `qory.process/v2`
   #     file that a start runs (`Apiary.Processes.start_entries/1`), that process and its
   #     first stage; nil for any other run, as a start run, which has no stage.
   defp run_members(dispatch_run, workspace, work_item, target) do
     place =
-      if target && is_binary(work_item.public_id),
-        do: Domain.write_place(workspace, work_item.public_id, target.collection_external_ref)
+      if target && is_binary(work_item.place_name),
+        do: Domain.write_place(workspace, work_item.place_name, target.collection_external_ref)
 
     stage_id = Apiary.Stages.run_stage_id(dispatch_run, work_item)
     version = if is_binary(stage_id), do: run_version(dispatch_run, work_item)

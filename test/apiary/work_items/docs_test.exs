@@ -57,6 +57,7 @@ defmodule Apiary.WorkItems.DocsTest do
                Apiary.WorkItems.Group,
                Apiary.WorkItems.Moves,
                Apiary.WorkItems.Number,
+               Apiary.WorkItems.PlaceName,
                Apiary.WorkItems.Proposal,
                Apiary.WorkItems.State,
                Apiary.WorkItems.WorkItem,

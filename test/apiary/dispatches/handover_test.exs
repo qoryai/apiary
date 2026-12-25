@@ -1522,7 +1522,7 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert claimed.documents.write_place == %{
                collection: "Q_support",
                kind: "draft_reply",
-               ref: "drafts/" <> work_item.public_id
+               ref: "drafts/" <> work_item.place_name
              }
 
       # The documents and the input write the target without an address member.
@@ -1532,7 +1532,7 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert Jason.decode!(documents)["write_place"] == %{
                "collection" => "Q_support",
                "kind" => "draft_reply",
-               "ref" => "drafts/" <> work_item.public_id
+               "ref" => "drafts/" <> work_item.place_name
              }
 
       assert "/write_place" in Jason.decode!(documents)["must_understand"]
@@ -1621,7 +1621,7 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert claimed.documents.write_place == %{
                collection: "Q_billing",
                kind: "draft_reply",
-               ref: "drafts/" <> work_item.public_id
+               ref: "drafts/" <> work_item.place_name
              }
     end
 

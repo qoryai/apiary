@@ -225,12 +225,12 @@ defmodule Apiary.Lingo.Domain do
   @callback pushes?() :: boolean
 
   @doc """
-  The place that a run of the subject whose public id is `subject_id` writes, in a
-  collection: `kind`, what sort of place it is, and `ref`, the place inside the
-  collection, which Qory Apiary passes on and never reads. The run documents have it as
-  `write_place`.
+  The place that a run of the subject whose place has the name `name`, the `place_name` of
+  a work item, writes, in a collection: `kind`, what sort of place it is, and `ref`, the
+  place inside the collection, which Qory Apiary passes on and never reads. The run
+  documents have it as `write_place`.
   """
-  @callback write_place(subject_id :: String.t()) :: %{kind: String.t(), ref: String.t()}
+  @callback write_place(name :: String.t()) :: %{kind: String.t(), ref: String.t()}
 
   @doc """
   The paths that a run may write to write the place `ref`: what the run's push credential
@@ -441,14 +441,14 @@ defmodule Apiary.Lingo.Domain do
   def pushes?(workspace), do: for_workspace(workspace).pushes?()
 
   @doc """
-  The place that a run of the subject `subject_id` in the workspace writes in the
-  collection `collection`: `c:write_place/1` of its domain, with the collection.
+  The place named `name` that a run in the workspace writes in the collection
+  `collection`: `c:write_place/1` of its domain, with the collection.
   """
   @spec write_place(%Workspace{} | nil, String.t(), String.t()) ::
           %{collection: String.t(), kind: String.t(), ref: String.t()}
-  def write_place(workspace, subject_id, collection)
-      when is_binary(subject_id) and is_binary(collection),
-      do: Map.put(for_workspace(workspace).write_place(subject_id), :collection, collection)
+  def write_place(workspace, name, collection)
+      when is_binary(name) and is_binary(collection),
+      do: Map.put(for_workspace(workspace).write_place(name), :collection, collection)
 
   @doc "The paths a run of the workspace may write for the place `ref`: `c:write_paths/1`."
   @spec write_paths(%Workspace{} | nil, String.t()) :: [String.t()]

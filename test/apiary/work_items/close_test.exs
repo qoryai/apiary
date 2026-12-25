@@ -220,6 +220,7 @@ defmodule Apiary.WorkItems.CloseTest do
                  organisation_id: ctx.first.organisation.id,
                  workspace_id: ctx.first.workspace.id,
                  number: new.number + 1,
+                 place_name: "#{new.number + 1}-the-checkout",
                  state: :exploring,
                  taken_in_by_id: ctx.first.user.id,
                  taken_in_at: DateTime.utc_now()

@@ -781,7 +781,7 @@ defmodule Apiary.Dispatches.PauseTest do
         system: "forge",
         path: "acme/shop",
         collection: "R_1001",
-        write_path: "qory/" <> work_item.public_id,
+        write_path: "qory/" <> work_item.place_name,
         commit: String.duplicate("a1", 20)
       }
 

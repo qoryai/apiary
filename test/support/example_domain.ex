@@ -70,7 +70,7 @@ defmodule Apiary.Lingo.Domain.Example do
   def pushes?, do: true
 
   @impl true
-  def write_place(subject_id), do: %{kind: "draft_reply", ref: "drafts/" <> subject_id}
+  def write_place(name), do: %{kind: "draft_reply", ref: "drafts/" <> name}
 
   @impl true
   def write_paths(ref), do: ["refs/heads/" <> ref]

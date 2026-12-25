@@ -57,8 +57,11 @@ defmodule Apiary.WorkItems.WorkItem do
   # holds all three shapes (`work_items_test_check`).
   #
   # `public_id` is its name outside the database: `wi_`, then sixteen lowercase Crockford
-  # base32 characters, made once with it (`Apiary.PublicId`). The database holds every
-  # bound above, and counts characters as code points, as `take_in_changeset/2` does.
+  # base32 characters, made once with it (`Apiary.PublicId`). `place_name` is the name of
+  # the place its runs write, once in an organisation, from its number and its title when
+  # it was taken in; nothing changes it after (`Apiary.WorkItems.PlaceName`). The database
+  # holds every bound above, and counts characters as code points, as
+  # `take_in_changeset/2` does.
   #
   # Every module of the work items is left out of the documentation at `/docs`
   # (`@moduledoc false`): the feature they belong to is one the documentation does not
@@ -92,6 +95,7 @@ defmodule Apiary.WorkItems.WorkItem do
   schema "work_items" do
     field :public_id, :string
     field :number, :integer
+    field :place_name, :string
     field :external_ref, :string
     field :url, :string
     field :title, :string
@@ -183,8 +187,8 @@ defmodule Apiary.WorkItems.WorkItem do
   # instruction holds no character a run's input refuses (`validate_instruction/1`). A
   # value the database refuses all the same is an error on its field, and a second work
   # item of the same ticket in the organisation an error on `external_ref`. The
-  # workspace, the number, the state and who took it in, and when, are the caller's to
-  # put.
+  # workspace, the number, the place's name, the state and who took it in, and when, are
+  # the caller's to put.
   @doc false
   @spec take_in_changeset(t, map) :: Ecto.Changeset.t()
   def take_in_changeset(%__MODULE__{} = work_item, attrs) do
@@ -250,6 +254,7 @@ defmodule Apiary.WorkItems.WorkItem do
     )
     |> check_constraint(:first_instruction, name: :work_items_first_instruction_check)
     |> unique_constraint(:number, name: :work_items_workspace_id_number_index)
+    |> unique_constraint(:place_name, name: :work_items_organisation_id_place_name_index)
     |> foreign_key_constraint(:owner_id, name: :work_items_owner_id_fkey)
     |> foreign_key_constraint(:connection_id, name: :work_items_connection_id_fkey)
   end
@@ -324,8 +329,8 @@ defmodule Apiary.WorkItems.WorkItem do
   # `test_collection_title/0` as its collection's title, a fresh public id and take in 1.
   # It has no ticket, no connection, no adapter and no target, whatever
   # `attrs` holds, in every domain. A second live test work item of the workspace is an
-  # error on `test`. The workspace, the number, the state and who took it in, and when,
-  # are the caller's to put.
+  # error on `test`. The workspace, the number, the place's name, the state and who took it
+  # in, and when, are the caller's to put.
   @doc false
   @spec test_changeset(t, map) :: Ecto.Changeset.t()
   def test_changeset(%__MODULE__{} = work_item, attrs) do
@@ -347,6 +352,7 @@ defmodule Apiary.WorkItems.WorkItem do
     |> check_constraint(:test, name: :work_items_test_check)
     |> unique_constraint(:test, name: :work_items_workspace_id_live_test_index)
     |> unique_constraint(:number, name: :work_items_workspace_id_number_index)
+    |> unique_constraint(:place_name, name: :work_items_organisation_id_place_name_index)
     |> foreign_key_constraint(:owner_id, name: :work_items_owner_id_fkey)
   end
 
