@@ -39,7 +39,6 @@ defmodule ApiaryWeb.SetUpComponents do
   alias Apiary.{Access, Adapters, Features, Mail, Organisations, Processes, WorkspaceSetup}
   alias Apiary.Artifacts.TemplateTypes
   alias Apiary.Harnesses.Qory
-  alias Apiary.Processes.TypeTemplates
   alias Apiary.Stacks.Sources
   alias ApiaryWeb.HarnessComponents
   alias Apiary.Accounts.Scope
@@ -1227,7 +1226,7 @@ defmodule ApiaryWeb.SetUpComponents do
   defp cards do
     for domain <- card_domains() do
       type = Domain.definition(domain).key
-      %{domain: domain, type: type, texts: Processes.type_texts(TypeTemplates.newest(type))}
+      %{domain: domain, type: type, texts: Processes.type_texts(type)}
     end
   end
 

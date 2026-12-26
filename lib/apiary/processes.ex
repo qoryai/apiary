@@ -326,8 +326,19 @@ defmodule Apiary.Processes do
   type's default process: its name, its summary and its description, the "How it works"
   text. Each is the version's text where it has one (`Apiary.Processes.TypeTemplate`),
   else the text the release ships (`type_text_defaults/1`).
+
+  Given the key of a type instead, the version is the newest
+  (`Apiary.Processes.TypeTemplates.newest/1`). Where there is none, as before the Qory
+  harness is first read, each text is the one the release ships.
   """
-  @spec type_texts(TypeTemplate.t()) :: %{TypeTemplate.text() => String.t() | nil}
+  @spec type_texts(TypeTemplate.t() | String.t()) :: %{TypeTemplate.text() => String.t() | nil}
+  def type_texts(type) when is_binary(type) do
+    case TypeTemplates.newest(type) do
+      nil -> type_text_defaults(type)
+      version -> type_texts(version)
+    end
+  end
+
   def type_texts(%TypeTemplate{} = version) do
     for {text, default} <- type_text_defaults(version.type),
         into: %{},
