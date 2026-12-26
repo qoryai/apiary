@@ -18,7 +18,7 @@ defmodule Apiary.OutputVersionsTest do
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Nodes.Node
   alias Apiary.Processes.Version, as: ProcessVersion
-  alias Apiary.Runs.Run
+  alias Apiary.Runs.{PushedCommit, Run}
   alias Apiary.Stages.GateDecision
 
   @moduletag :tmp_dir
@@ -399,6 +399,30 @@ defmodule Apiary.OutputVersionsTest do
 
       assert [row] = rows(ctx)
       assert commits(row).base == %{commit: @base, line: :unknown}
+    end
+  end
+
+  describe "the Builds on line of a base that a run pushed" do
+    test "is unknown, as the commit is no version's head and not where the work starts", ctx do
+      Repo.insert!(%PushedCommit{
+        organisation_id: ctx.first_run.organisation_id,
+        workspace_id: ctx.first_run.workspace_id,
+        run_id: ctx.first_run.id,
+        sequence: 1,
+        collection: "northwind/storefront",
+        write_path: "qory/1-show-delivery-dates",
+        system: "git.example.com",
+        path: "northwind/storefront",
+        commit: @base,
+        at: DateTime.utc_now()
+      })
+
+      store!(ctx, ctx.first, work(@change, String.duplicate("8a", 20)))
+      store!(ctx, ctx.second, work(@head, @base))
+
+      assert [newest, oldest] = rows(ctx)
+      assert commits(newest).base == %{commit: @base, line: :unknown}
+      assert commits(oldest).base.line == :start
     end
   end
 

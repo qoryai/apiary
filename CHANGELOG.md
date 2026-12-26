@@ -2840,6 +2840,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Changed
 
 <!-- feature: factory, workflow_model -->
+- A run of a stage with `shared_run: true` whose highest access is `write-no-push`, such
+  as Verify, has access `write` where the harness gives no workflow of the stage `write`:
+  it can merge the base and push the merge before its first session. Its agents still push
+  nothing. Other runs that write the same branch wait until it ends.
 - The last stage of a process, where it hands the change over, finishes by itself once
   every change request that counts is accepted, such as each pull request merged. The work
   item then closes with "Every stage done". The change requests that count are those that

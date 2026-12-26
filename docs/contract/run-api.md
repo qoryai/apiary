@@ -29,6 +29,13 @@ of the workflow's entry in the stage of `process.yaml`, which may be `read` or
 none declares `read`. A run of a stage whose version has no entry for its workflow has
 `read`.
 
+A run of a stage with `shared_run: true` has the highest level of the stage's entries, and
+`write` where that is `write-no-push` and the harness's stack declares `write` for no
+workflow of the stage: qory merges the base before the run's first session and pushes the
+merge. The agents of such a run still push nothing. Where the stack declares `write` for one
+of them, the run keeps `write-no-push` and merges no base. A run of a stage whose workflows
+only read has `read`.
+
 ## A change request the run may write to
 
 A run may list two change requests: the one its work item was taken in from, and one
@@ -1901,7 +1908,8 @@ a person's note, a member's start, a process's `then`, or a take in. While a
 `change.base_failed` event of the collection of one of its change requests is open, a run
 with access `write` has `base_held` true in its documents and in the answer that starts
 each session, so qory merges no base. Once the event clears, the next answer has no
-`base_held`, and qory merges the base after that session.
+`base_held`, and in a run with a workflow that writes, qory merges the base after that
+session.
 
 A run of a process alone starts for a person's note too, where a process starts on
 `feedback` and its start holds, and a person requests changes at a gate. While a run of

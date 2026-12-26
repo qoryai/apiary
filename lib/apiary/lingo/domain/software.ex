@@ -134,9 +134,9 @@ defmodule Apiary.Lingo.Domain.Software do
   @impl true
   def definition, do: Definition.qory("qory.software")
 
-  # `full_suite` is true for a run with `write` access, for an entry of a loop's body
-  # (`loop_entry` an index), a loop, or an entry with `first_attempt: true`. A run that
-  # reads or does not push runs none, and neither does an entry with `full_suite: false`,
+  # `full_suite` is true for a run with a workflow that writes, for an entry of a loop's body
+  # (`loop_entry` an index), a loop, or an entry with `first_attempt: true`. A run whose
+  # workflows read or do not push runs none, and neither does an entry with `full_suite: false`,
   # in a loop's body too. A run of Explore follows the same rule.
   @impl true
   def type_settings(%{level: level, entry: entry, loop_entry: loop_entry}),

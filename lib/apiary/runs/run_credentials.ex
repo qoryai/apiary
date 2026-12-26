@@ -997,7 +997,9 @@ defmodule Apiary.Runs.RunCredentials do
   # run_access/1 is the access level of the run of the queue `dispatch_run`: its harness
   # walk's. With the workflow model, the lower of the walk's and the stage entry's, and
   # for a run of a stage that shares one run, the highest level of the stage's entries,
-  # each no higher than its workflow resolves (`Apiary.Stages.run_access/3`). A harness
+  # each no higher than its workflow resolves, and `:write` where that is
+  # `:write_no_push` and its harness gives no workflow of the stage `:write`
+  # (`Apiary.Stages.run_access/3`). A harness
   # that reads for every workflow keeps the run at `:read`, whatever its stage: a run with
   # no walk, and a run whose walk is the built-in harness of a test
   # work item (`Apiary.Harnesses.Builtin`), which reads only. The claim computes the level

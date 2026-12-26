@@ -39,6 +39,11 @@ defmodule Apiary.ProcessesEndToEndTest do
   #      Release whose Analyze feedback asks for changes moves the work item to Build,
   #      and the entry is written again with `handed_over` false. Every entry has
   #      `must_understand` `["/handed_over"]`.
+  #   6. A comment that no member acts on starts the next run of Build.
+  #   7. The workflow of Verify has the level write-no-push, and its run merges the base
+  #      before its first session: it starts at Build's commit, pushes the merge, and holds
+  #      the branch until it ends. On a conflict it runs no session, and Verify starts
+  #      again after a run of Resolve conflicts.
   #
   # The harness walk is not under test: each run's walk is written resolved, as its job
   # writes it after reading the target's harness file (`@walk`). The type `pull-request`
@@ -57,7 +62,7 @@ defmodule Apiary.ProcessesEndToEndTest do
   import Apiary.WorkflowEndToEnd
 
   alias Apiary.{Dispatches, Processes, Repo, Stages, WorkItems}
-  alias Apiary.Artifacts.Version
+  alias Apiary.Artifacts.{Delivery, Version}
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Facts.Fact
   alias Apiary.Nodes.Node
@@ -82,6 +87,7 @@ defmodule Apiary.ProcessesEndToEndTest do
   @ref "34"
   @draft String.duplicate("d", 40)
   @base String.duplicate("b", 40)
+  @merged String.duplicate("c", 40)
 
   # A run's harness walk as its job writes it once it read the target's harness file: the
   # level write, and the level of each workflow of the other processes, as the software
@@ -96,6 +102,12 @@ defmodule Apiary.ProcessesEndToEndTest do
       "fix-failed-checks" => :write
     }
   ]
+
+  # The walk of a run of Verify, whose workflow has the level write-no-push (case 7).
+  @verify_walk Keyword.merge(@walk,
+                 access_level: :write_no_push,
+                 workflow_levels: %{"verify-implementation" => :write_no_push}
+               )
 
   setup %{tmp_dir: tmp_dir} do
     put_env(:artifacts_dir, Path.join(tmp_dir, "store"))
@@ -549,6 +561,96 @@ defmodule Apiary.ProcessesEndToEndTest do
     end
   end
 
+  describe "7. Verify's run merges the base before its first session" do
+    setup ctx, do: %{ctx: ctx |> Map.put(:stop, :running) |> at_verify!()}
+
+    test "from Build's commit, and the next run reads the merge that it pushed", %{ctx: ctx} do
+      [build] = stage_runs(ctx.work_item, @build)
+      run = claim!(ctx, @verify_walk)
+
+      assert %{"access" => "write", "shared_run" => true, "write_place" => place} =
+               documents = documents(run)
+
+      refute documents["base_held"]
+
+      # qory starts at the commit that the artifact of the target's collection confirms.
+      # With `deliver` it reads the types listed there, else each type: both are Build's.
+      delivered = for %{"type" => type} <- documents["deliver"], do: type
+      index = json_response(read!(ctx, run, "/artifacts"), 200)
+      name = Delivery.name(@collection)
+      named = for %{"name" => ^name} = artifact <- index["artifacts"], do: artifact
+      assert [%{"type" => "pull-request"}] = named
+      assert Enum.filter(named, &(&1["type"] in delivered)) == named
+      assert ctx.first_change.run_id == build
+
+      assert [%{"commit" => @draft, "stage_id" => @build, "cancelled" => false}] =
+               pushed_commits(ctx, run)
+
+      # qory pushes the merge and reports it, then the session starts.
+      pushed!(ctx, run, place["ref"], @merged)
+      assert %{"workflow" => "verify-implementation"} = next!(ctx, run, merge("merged"))
+      verdict!(ctx, run, %{"verdict" => "changes-requested"})
+      assert next!(ctx, run, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, run)
+
+      # The verification sends no change: the change has Build's version alone.
+      assert Apiary.Artifacts.newest(ctx.work_item, "pull-request", name).id ==
+               ctx.first_change.id
+
+      event!(ctx, "change.checks_failed", "open")
+      next = claim!(ctx, @walk)
+
+      assert [%{"commit" => @draft}, %{"commit" => @merged, "stage_id" => @verify}] =
+               pushed_commits(ctx, next)
+    end
+
+    test "and a run for failed checks waits until Verify's run ends", %{ctx: ctx} do
+      verify = claim!(ctx, @verify_walk)
+      assert %{"workflow" => "verify-implementation"} = next!(ctx, verify, merge("merged"))
+
+      event!(ctx, "change.checks_failed", "open")
+      no_claim!(ctx)
+
+      verdict!(ctx, verify, %{"verdict" => "passed"})
+      assert next!(ctx, verify, ended(1)) == %{"next" => "end"}
+      end_run!(ctx, verify)
+      assert %{"process" => %{"id" => @checks}} = ctx |> claim!(@walk) |> documents()
+    end
+
+    test "but not while the base is red", %{ctx: ctx} do
+      event!(ctx, "change.base_failed", "open")
+      run = claim!(ctx, @verify_walk)
+      assert %{"access" => "write", "base_held" => true} = documents(run)
+    end
+
+    test "and a conflict runs Resolve conflicts, then Verify again", %{ctx: ctx} do
+      [first] = stage_runs(ctx.work_item, @verify)
+      run = claim!(ctx, @verify_walk)
+      assert run.dispatch_run_id == first
+
+      # No session of Verify runs.
+      assert next!(ctx, run, merge("conflicted")) == %{"next" => "end"}
+      end_run!(ctx, run)
+
+      # Both runs wait, and the one for the conflict goes first.
+      assert [^first, again] = stage_runs(ctx.work_item, @verify)
+      resolve = claim!(ctx, @walk)
+      assert %{"process" => %{"id" => @conflicts}} = documents(resolve)
+      no_claim!(ctx)
+      assert %{"workflow" => "resolve-conflicts"} = next!(ctx, resolve, merge("conflicted"))
+      push_change!(ctx, resolve, "Gift cards, merged with the newer checkout")
+      verdict!(ctx, resolve, %{"verdict" => "passed"})
+      resolved = Map.merge(ended(1), %{"draft_version" => @draft, "base" => "merged"})
+      assert next!(ctx, resolve, Map.put(resolved, "base_version", @base)) == %{"next" => "end"}
+      end_run!(ctx, resolve)
+
+      run = claim!(ctx, @verify_walk)
+      assert run.dispatch_run_id == again
+      assert %{"workflow" => "verify-implementation"} = next!(ctx, run, merge("merged"))
+      assert_place(reload(ctx.work_item), @verify, :running, 1)
+    end
+  end
+
   # A work item whose change is sent and handed over: the adapter lists the change kind
   # `pull-request`, Build's approval sends the first version with `handed_over` false,
   # and Verify's approval moves the work item to Release, which writes the entry again
@@ -599,8 +701,8 @@ defmodule Apiary.ProcessesEndToEndTest do
   ## The way to the gates
 
   # The file saved, and a work item taken in, whose runs of Build and Verify passed: the
-  # work item is at Verify's gate. Build's run made the first version of the change and
-  # opened the change request `#34` before it ended. Where the context `sends` (case 5),
+  # work item is at Verify's gate. Build's run made the first version of the change, pushed
+  # its commit `@draft` and opened the change request `#34` before it ended. Where the context `sends` (case 5),
   # Build's approval sends that version instead, and the adapter's reply opens `#34`.
   defp at_verify!(ctx) do
     %{scope: scope} = ctx
@@ -626,7 +728,8 @@ defmodule Apiary.ProcessesEndToEndTest do
     run = claim!(ctx, @walk)
     assert %{"session" => 1, "workflow" => "implement-plan"} = first_session!(ctx, run)
     push_change!(ctx, run, "Gift cards at checkout")
-    first_change = Apiary.Artifacts.newest(work_item, "pull-request")
+    pushed!(ctx, run, documents(run)["write_place"]["ref"], @draft)
+    first_change = Apiary.Artifacts.newest(work_item, "pull-request", Delivery.name(@collection))
     assert first_change.number == 1
 
     change_request =
@@ -902,13 +1005,35 @@ defmodule Apiary.ProcessesEndToEndTest do
         do: Map.put(content, "target", %{"collection" => @collection}),
         else: content
 
-    body = push_body("pull-request", "pull-request.json", content)
+    body =
+      "pull-request"
+      |> push_body("pull-request.json", content)
+      |> Map.put("name", Delivery.name(@collection))
+
     pushed = json_response(write!(ctx, run, "/artifacts", body), 201)
     assert %{"type" => "pull-request"} = pushed["artifact"]
     pushed["artifact"]
   end
 
+  # The run reports that it pushed `commit` to the branch `ref`.
+  defp pushed!(ctx, run, ref, commit) do
+    repository = %{
+      "system" => "code.example.com",
+      "path" => "acme/shop",
+      "collection" => @collection,
+      "write_path" => ref,
+      "commit" => commit
+    }
+
+    body = %{"repositories" => [repository]}
+    assert write!(ctx, run, "/pushed-commits", body).status == 204
+  end
+
   ## Reading
+
+  # The commits of the earlier runs, as the run reads them with its work item.
+  defp pushed_commits(ctx, run),
+    do: json_response(read!(ctx, run, "/work-item"), 200)["pushed_commits"]
 
   # The ids of the runs of Deliver at `stage_id`.
   defp stage_runs(work_item, stage_id),

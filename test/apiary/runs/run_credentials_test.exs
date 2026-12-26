@@ -557,6 +557,97 @@ defmodule Apiary.Runs.RunCredentialsTest do
       assert claimed_levels(ctx, queued) == {:read, :read}
     end
 
+    # A shared run merges its base before its first session and pushes the merge, though no
+    # workflow of its stage may push.
+    for {first, second, walk} <- [
+          {"implement-changes", "review-changes", :write_no_push},
+          {"review-changes", "implement-changes", :read}
+        ] do
+      @tag needs: [:factory, :workflow_model]
+      test "a run of a shared stage whose highest level is write-no-push writes, started on #{first}",
+           ctx do
+        entries = [%{"workflow" => unquote(first)}, %{"workflow" => unquote(second)}]
+        process!(ctx, entries, %{"shared_run" => true})
+        {_work_item, queued} = queued!(ctx)
+        :ok = table!(queued, %{"implement-changes" => :write_no_push, "review-changes" => :read})
+        assert queued.workflow == unquote(first)
+
+        assert claimed_levels(ctx, queued, unquote(walk)) == {:write, :write}
+        assert %{"access" => "write", "shared_run" => true} = sent_documents(queued)
+      end
+    end
+
+    # qory gets no entry's `access`: it pushes what an agent wrote where the documents and
+    # the harness both have write.
+    for {workflow, access} <- [{"implement-changes", "write-no-push"}, {"review-changes", "read"}] do
+      @tag needs: [:factory, :workflow_model]
+      test "a run of a shared stage does not push where an entry lowers a write workflow to #{access}",
+           ctx do
+        lowered = %{"workflow" => unquote(workflow), "access" => unquote(access)}
+        first = %{"workflow" => "plan-the-build", "access" => "write-no-push"}
+        process!(ctx, [first, lowered], %{"shared_run" => true})
+        {_work_item, queued} = queued!(ctx)
+        :ok = table!(queued, %{"plan-the-build" => :write_no_push})
+
+        assert claimed_levels(ctx, queued, :write_no_push) == {:write_no_push, :read}
+        assert %{"access" => "write-no-push"} = sent_documents(queued)
+      end
+    end
+
+    @tag needs: [:factory, :workflow_model]
+    test "a run of a shared stage does not push where the stacks lower a write workflow", ctx do
+      entries = [%{"workflow" => "plan-the-build"}, %{"workflow" => "implement-changes"}]
+      process!(ctx, entries, %{"shared_run" => true})
+
+      {:ok, stack} =
+        Apiary.Stacks.put_stack(
+          ctx.scope,
+          {:workspace, ctx.scope.workspace, "implement-changes"},
+          "extends: {git: https://code.example.com/team/stacks, ref: main, path: core}\n"
+        )
+
+      set!(Apiary.Stacks.Stack, stack.id, access: :read)
+      {_work_item, queued} = queued!(ctx)
+      :ok = table!(queued, %{"plan-the-build" => :write_no_push})
+
+      assert claimed_levels(ctx, queued, :write_no_push) == {:write_no_push, :read}
+    end
+
+    @tag needs: [:factory, :workflow_model]
+    test "a run of a shared stage whose walk kept no levels does not push at write-no-push",
+         ctx do
+      process!(ctx, [%{"workflow" => "build"}], %{"shared_run" => true})
+      {_work_item, queued} = queued!(ctx)
+
+      assert claimed_levels(ctx, queued, :write_no_push) == {:write_no_push, :read}
+    end
+
+    @tag needs: [:factory, :workflow_model]
+    test "a run of a shared stage whose workflows only read reads", ctx do
+      entries = [%{"workflow" => "plan-the-build"}, %{"workflow" => "review-changes"}]
+      process!(ctx, entries, %{"shared_run" => true})
+      {_work_item, queued} = queued!(ctx)
+      :ok = table!(queued, %{"plan-the-build" => :read, "review-changes" => :read})
+
+      assert claimed_levels(ctx, queued, :read) == {:read, :read}
+    end
+
+    # The agents of a write-no-push stage write no change that the run pushes, so Cancel
+    # run's confirm does not say that its changes are not pushed.
+    for {level, write?} <- [{:write_no_push, false}, {:write, true}] do
+      @tag needs: [:factory, :workflow_model]
+      test "Cancel run reads a run of a shared stage at #{level} as write: #{write?}", ctx do
+        process!(ctx, [%{"workflow" => "build"}], %{"shared_run" => true})
+        {_work_item, queued} = queued!(ctx)
+        :ok = table!(queued, %{"build" => unquote(level)})
+        assert claimed_levels(ctx, queued, unquote(level)) == {:write, :write}
+        run = Repo.get_by!(Run, dispatch_run_id: queued.id)
+
+        assert Apiary.Runs.Cancel.write_access?(run)
+        assert Apiary.Runs.Cancel.write_run?(ctx.scope.workspace, run) == unquote(write?)
+      end
+    end
+
     # The work item's target row, by its adapter and its collection ref.
     defp target_row!(ctx, work_item) do
       id =
