@@ -435,7 +435,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
           id={"#{@id}-matrix-#{i}"}
           class={[
             "grid min-w-0 gap-2 px-4 py-3",
-            row.criterion == @linked && "q-ruled scroll-mt-24 first:rounded-t-box last:rounded-b-box"
+            row.criterion == @linked && "q-ruled first:rounded-t-box last:rounded-b-box"
           ]}
           aria-current={row.criterion == @linked && "true"}
         >
