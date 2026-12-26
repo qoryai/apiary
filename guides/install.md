@@ -72,7 +72,8 @@ terminated by a reverse proxy in front of it.
   neither are requests to the hosts `localhost` and `127.0.0.1`.
 
 The console's pages are live over a WebSocket: let the proxy pass WebSocket upgrades
-through. Without them the pages fall back to long polling.
+through. Without them the pages fall back to long polling. Where the proxy gives no
+answer to them, each full page load then takes up to 2.5 s longer to connect.
 
 Links in emails, the Forager file lines and the command the console shows to connect a
 machine, and the URLs in the discovery document are all built from `PUBLIC_URL`, never
