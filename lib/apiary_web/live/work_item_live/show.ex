@@ -1302,6 +1302,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
+  # A draft starts no run, so it skips the read of every process version that `asked/3`
+  # makes: a person who types sends many.
+  def handle_event(event, %{"number" => _number} = params, socket)
+      when event in ["answer_draft", "page_draft"],
+      do: action(event, params, socket, :act)
+
   def handle_event(event, %{"number" => _number} = params, socket) when event in @actions,
     do: action(event, params, socket, :ask)
 
@@ -1691,7 +1697,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp spend("answer", params, socket) do
     noted = comment_of(params) != nil
 
-    if round_sends?(socket, drafted(params), comment_of(params)) and
+    if round_sends?(socket, drafted_answers(socket, params), comment_of(params)) and
          not no_run?(socket, :next_run, noted) do
       # The dialog has the words of the button that was clicked.
       action = answer_action(socket)
@@ -2208,7 +2214,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # move returns `{:error, :not_waiting}` with none open, and the error of
   # `Apiary.Access.authorize/3`, such as `{:error, :not_approver}`, for any other reader.
   defp act("answer", params, socket) do
-    draft = drafted(params)
+    draft = drafted_answers(socket, params)
     comment = comment_of(params)
     socket = assign(socket, :comment, params["comment"] || socket.assigns.comment)
 
@@ -3088,27 +3094,32 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # The drafts of the questions form and of the comment, as the reader changes them.
   defp drafts(socket, params) do
     socket
-    |> assign(:answers, params |> drafted() |> wording_picks(params, socket.assigns.questions))
+    |> assign(:answers, drafted_answers(socket, params))
     |> assign(:comment, if(is_binary(params["comment"]), do: params["comment"], else: ""))
     |> assign(:track, track_draft(params, socket.assigns.track))
   end
 
-  # The draft after an edit of the criterion's new wording (`_target` is the field
-  # `answers[<id>][wording]`) where no option is picked: the option with that wording
-  # (`change_option/1`) picked, so the edit counts when the round runs.
-  defp wording_picks(draft, %{"_target" => ["answers", id, "wording"]}, questions)
-       when is_binary(id) do
-    with %{} = given <- draft[id],
-         nil <- given["option"],
-         %{} = question <- Enum.find(questions, &(&1.id == id)),
-         %{place: place} <- change_option(question) do
-      Map.put(draft, id, Map.put(given, "option", Integer.to_string(place)))
-    else
-      _other -> draft
+  # The draft of `params`. Where the criterion's new wording is edited and no option is
+  # picked, the option with that wording (`change_option/1`) is picked, so the edit counts
+  # when the round runs: also where the click on Send answers comes before the page shows
+  # the pick. A wording that is the proposal's is not kept, so the field shows the new
+  # proposal when a run rewords it, and the old one never counts as an edit.
+  defp drafted_answers(socket, params) do
+    for question <- socket.assigns.questions,
+        %{place: place, proposal: proposal} <- [change_option(question)],
+        reduce: drafted(params) do
+      draft ->
+        case draft[question.id] do
+          %{"wording" => wording} = given ->
+            if line_feeds(wording) == line_feeds(proposal),
+              do: %{draft | question.id => Map.delete(given, "wording")},
+              else: %{draft | question.id => Map.put_new(given, "option", "#{place}")}
+
+          _no_wording ->
+            draft
+        end
     end
   end
-
-  defp wording_picks(draft, _params, _questions), do: draft
 
   # The track draft after a change of the gate's form: the radio's value where the reader
   # changed the radios (`_target` is `["track"]`), else the draft as it was. A change of the

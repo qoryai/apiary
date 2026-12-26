@@ -4908,6 +4908,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         name="comment"
         rows="3"
         maxlength={@answer_units}
+        phx-debounce="300"
         placeholder={@placeholder}
       >{["\n", @value || ""]}</textarea>
     </div>
@@ -5850,6 +5851,7 @@ defmodule ApiaryWeb.WorkItemComponents do
               rows="2"
               class="q-xp-dec-note"
               maxlength={@answer_units}
+              phx-debounce="300"
               placeholder={@placeholder}
               aria-label={@placeholder}
               aria-describedby={if(@message, do: "#{@q_id} #{@error_id}", else: @q_id)}
@@ -6173,6 +6175,7 @@ defmodule ApiaryWeb.WorkItemComponents do
                     name={"#{@name}[wording]"}
                     rows="2"
                     maxlength={@answer_units}
+                    phx-debounce="300"
                     aria-labelledby={"#{@field}-#{j}-label"}
                     aria-describedby={@wording_message && "#{@field}-#{j}-wording-error"}
                     aria-invalid={@wording_message && "true"}
@@ -6221,6 +6224,7 @@ defmodule ApiaryWeb.WorkItemComponents do
             name={"#{@name}[note]"}
             rows="2"
             maxlength={@answer_units}
+            phx-debounce="300"
             placeholder={@placeholder}
             aria-label={@placeholder}
             aria-describedby={if(@message, do: "#{@q_id} #{@error_id}", else: @q_id)}
@@ -6659,6 +6663,7 @@ defmodule ApiaryWeb.WorkItemComponents do
             maxlength={@answer_units}
             aria-describedby={@message && "#{@id}-error"}
             aria-invalid={@message && "true"}
+            phx-debounce="300"
             phx-mounted={JS.focus()}
           >{["\n", @value]}</textarea>
           <p :if={@message} id={"#{@id}-error"} class="q-xp-err">

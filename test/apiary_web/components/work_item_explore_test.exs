@@ -1948,6 +1948,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       assert attr(html, g, "phx-submit") == ["answer"]
       assert attr(html, g, "phx-change") == ["answer_draft"]
+      assert attr(html, "#{g}-comment", "phx-debounce") == ["300"]
       assert texts(html, "#{g} button") == ["Ask for a new proposal", "Approve"]
       assert attr(html, "#{g}-send", "type") == ["submit"]
       assert attr(html, "#{g}-send", "disabled") == [""]

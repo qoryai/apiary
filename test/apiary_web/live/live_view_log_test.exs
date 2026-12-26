@@ -221,4 +221,55 @@ defmodule ApiaryWeb.LiveViewLogTest do
     assert LiveViewLog.mask(~D[2026-10-16]) == "[FILTERED]"
     assert LiveViewLog.mask(:not_mounted_at_router) == "[FILTERED]"
   end
+
+  test "a page that falls behind its events warns once, and a pause between events does not" do
+    socket = %Phoenix.LiveView.Socket{view: ApiaryWeb.ActivityLive}
+
+    # Six events, each 40 ms after the one before, with `waiting` messages in the queue at
+    # the events listed in `at`.
+    warnings = fn waiting, at ->
+      log =
+        capture_log(fn ->
+          fn ->
+            for n <- 1..6 do
+              if n in at, do: for(_ <- 1..waiting, do: send(self(), :waits))
+
+              :telemetry.execute([:phoenix, :live_component, :handle_event, :start], %{}, %{
+                socket: socket,
+                component: __MODULE__,
+                event: "save",
+                params: %{"a" => @marker}
+              })
+
+              drain()
+              Process.sleep(40)
+            end
+          end
+          |> Task.async()
+          |> Task.await()
+        end)
+
+      refute log =~ @marker
+      log |> String.split("\n") |> Enum.filter(&(&1 =~ "is behind at"))
+    end
+
+    # 40 ms an event and 1,000 waiting: 40 s, over the client's 30 s.
+    assert [line] = warnings.(1_000, 1..6)
+    assert line =~ ~s([warning] ApiaryWeb.ActivityLive is behind at "save": the event before it)
+    assert line =~ "1000 messages wait"
+
+    # 10 waiting: 0.4 s, far below the client's 30 s on a slow machine too.
+    assert [] = warnings.(10, 1..6)
+    # Pauses with an empty queue, and one pause between two events at which messages wait.
+    assert [] = warnings.(1_000, [])
+    assert [] = warnings.(1_000, [2, 3])
+  end
+
+  defp drain do
+    receive do
+      :waits -> drain()
+    after
+      0 -> :ok
+    end
+  end
 end

@@ -433,6 +433,57 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       refute render(view) =~ "Choose an option or write an answer."
     end
 
+    test "a wording left as it is follows the proposal a run rewords, and picks nothing", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = work_item_fixture(scope)
+      explore_run_fixture(work_item, result: understood_result(%{"message" => @proposal}))
+
+      question = %{
+        "question" => "The proposal does not cover a phone.",
+        "about" => %{"type" => "proposal", "name" => "main"},
+        "options" => [
+          %{
+            "title" => "Cover a phone",
+            "explanation" => "The proposal takes the wording below.",
+            "proposal" => "The total fits on a phone."
+          }
+        ]
+      }
+
+      %{dispatch_run: asking} =
+        explore_run_fixture(work_item, result: questions_result([question]))
+
+      {:ok, view, _html} = live(conn, questions(scope, work_item.number))
+      q = "#work-item-questions-open"
+      noted = %{"answers" => %{"q1" => %{"note" => "Ask design."}}}
+
+      # The form sends the wording field with every draft, as the page shows it.
+      assert has_element?(view, "#{q}-answer-1-1-wording", "The total fits on a phone.")
+      view |> form("#{q}-form", noted) |> render_change()
+
+      change_question!(
+        asking,
+        work_item,
+        "q1",
+        &put_in(&1, ["options", Access.at(0), "proposal"], "The total fits in 320 px.")
+      )
+
+      send(view.pid, {:work_items_changed, [work_item.public_id]})
+      assert has_element?(view, "#{q}-answer-1-1-wording", "The total fits in 320 px.")
+      assert has_element?(view, "#{q}-answer-1", "Ask design.")
+
+      view |> form("#{q}-form") |> render_change()
+      refute has_element?(view, "#{q}-answer-1-1[checked]")
+
+      view |> form("#{q}-form") |> render_submit()
+      confirm_spend(view)
+
+      {_version, document} = Apiary.Explore.Questions.newest(work_item)
+      assert [%{"answer" => %{"option" => nil, "note" => "Ask design."}}] = document["questions"]
+    end
+
     test "questions that changed after the page showed them: no answer sent, the form shows that and the draft stays",
          %{conn: conn, scope: scope} do
       work_item = work_item_fixture(scope)
@@ -1023,12 +1074,16 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
 
   # A new version of the questions, pushed as the run of the queue `dispatch_run`, with
   # the question `id` withdrawn.
-  defp withdraw!(dispatch_run, work_item, id) do
+  defp withdraw!(dispatch_run, work_item, id),
+    do: change_question!(dispatch_run, work_item, id, &Map.put(&1, "state", "withdrawn"))
+
+  # As `withdraw!/3`, with the question `id` as `change` makes it.
+  defp change_question!(dispatch_run, work_item, id, change) do
     {_version, document} = Apiary.Explore.Questions.newest(work_item)
 
     questions =
       Enum.map(document["questions"], fn
-        %{"id" => ^id} = question -> Map.put(question, "state", "withdrawn")
+        %{"id" => ^id} = question -> change.(question)
         question -> question
       end)
 
@@ -1712,6 +1767,40 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
 
       assert [[%{"text" => "Done."}], []] =
                Enum.map(document["review_comments"], &(&1["replies"] || []))
+    end
+
+    # Typing sends drafts: the client waits for a pause between two, and the page reads no
+    # process version for one.
+    test "waits for a pause in the typing, a draft reads no process version, and the send has the whole text",
+         %{conn: conn, scope: scope} do
+      work_item = commented(scope)
+      {:ok, view, _html} = live(conn, explore(scope, work_item.number) <> "?reply=c1")
+      form = "#work-item-review-page-form"
+      assert has_element?(view, "#{form} textarea[phx-debounce='300']")
+
+      test = self()
+      handler = make_ref()
+
+      :telemetry.attach(
+        handler,
+        [:apiary, :repo, :query],
+        fn _event, _times, %{source: source}, _config ->
+          if self() == view.pid, do: send(test, {handler, source})
+        end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      view |> form(form, %{"text" => "Keep"}) |> render_change()
+      assert has_element?(view, "#{form} textarea", "Keep")
+      refute_received {^handler, "process_versions"}
+
+      # The rest was typed in the pause: only the send has it.
+      whole = String.trim(String.duplicate("Keep the old PDFs. ", 40))
+      view |> form(form, %{"text" => whole}) |> render_submit()
+      {_version, document} = Apiary.Explore.ReviewComments.newest(work_item)
+      assert %{"replies" => [%{"text" => ^whole}]} = hd(document["review_comments"])
     end
   end
 

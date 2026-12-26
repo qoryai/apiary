@@ -26,8 +26,10 @@ import {hooks as colocatedHooks} from "phoenix-colocated/apiary"
 import topbar from "../vendor/topbar"
 // The console's hooks, in one collection another bundle can import too (hooks.js).
 import {hooks, autoDismiss} from "./hooks.js"
+import {tryWebSocket} from "./transport.js"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
+tryWebSocket(window.sessionStorage)
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},

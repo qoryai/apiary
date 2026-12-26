@@ -17,6 +17,9 @@ defmodule ApiaryWeb.LiveViewLog do
   An event's name is written when it is text; a name of another kind, which a client can
   send as LiveView takes it unchecked, is written as `[FILTERED]`.
 
+  A page that falls behind its events writes one warning, with the page, the event's name,
+  the time of the event before it and the number of messages that wait (`behind/1`).
+
   The lines are this module's, so lowering the level of `Phoenix.LiveView.Logger` alone
   no longer shows them: lower `ApiaryWeb.LiveViewLog`'s too. Should the
   `phoenix_live_view` application be restarted after Qory's, LiveView's handlers come
@@ -36,6 +39,9 @@ defmodule ApiaryWeb.LiveViewLog do
   ]
 
   @handler_id "apiary-live-view-log"
+
+  # LiveView's client drops the page when an event has no answer after 30 s (PUSH_TIMEOUT).
+  @push_timeout_ms 30_000
 
   @doc """
   attach/0 detaches `Phoenix.LiveView.Logger`'s handlers of the mount, the parameters and
@@ -70,9 +76,34 @@ defmodule ApiaryWeb.LiveViewLog do
       Logger.log(level, fn -> line(event, metadata) end)
     end
 
+    if :handle_event in event, do: behind(metadata)
     :ok
   catch
     _kind, _reason -> :ok
+  end
+
+  # One warning per page, when the messages that wait take longer than the client waits. An
+  # event's cost, its render included, is at most the time from its start to the next event's,
+  # and counts only while messages wait at both. A person's pause can look the same once, when
+  # the message that waited was no event, so the warning needs two such events in a row.
+  defp behind(%{socket: socket, event: event}) do
+    now = System.monotonic_time(:millisecond)
+    {:message_queue_len, waiting} = Process.info(self(), :message_queue_len)
+
+    with {at, before, late?} <- Process.get(@handler_id, {now, 0, false}) do
+      ms = now - at
+      late_now? = before > 0 and ms * waiting >= @push_timeout_ms
+      warn? = late? and late_now?
+      Process.put(@handler_id, if(warn?, do: :warned, else: {now, waiting, late_now?}))
+
+      if warn? do
+        Logger.warning(
+          "#{inspect(socket.view)} is behind at #{event_name(event)}: the event before it " <>
+            "took #{ms} ms and #{waiting} messages wait. The browser drops the page after " <>
+            "30 s without an answer."
+        )
+      end
+    end
   end
 
   # The page's level, as LiveView reads it; nil for a mount and for the parameters before

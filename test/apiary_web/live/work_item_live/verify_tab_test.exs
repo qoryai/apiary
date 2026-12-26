@@ -1246,6 +1246,81 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute has_element?(view, "#work-item-tab-questions-open-answer-1-1[checked]")
     end
 
+    test "a wording sent before the page shows its pick is sent as Change AC-2", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = waiting_at_verify!(scope)
+      view = tab(conn, scope, work_item)
+      edited = String.duplicate("wording ", 80) <> "end."
+
+      send_answers(view, work_item, %{"q1" => %{"wording" => edited, "note" => ""}})
+
+      assert has_element?(view, "#spend-dialog")
+      assert has_element?(view, "#work-item-tab-questions-open-answer-1-1[checked]")
+      confirm_spend(view)
+
+      assert {_version, %{"questions" => questions}} = Apiary.Explore.Questions.newest(work_item)
+      assert %{"answer" => %{"note" => note}} = Enum.find(questions, &(&1["id"] == "q1"))
+      assert note =~ edited
+    end
+
+    test "a wording left as the agent wrote it picks nothing", %{conn: conn, scope: scope} do
+      work_item = waiting_at_verify!(scope)
+      view = tab(conn, scope, work_item)
+      field = "#work-item-tab-questions-open-answer-1-1-wording"
+      proposed = view |> render() |> LazyHTML.from_document() |> LazyHTML.query(field)
+
+      view
+      |> element("#work-item-tab-questions-open-form")
+      |> render_change(%{
+        "number" => "#{work_item.number}",
+        "answers" => %{"q1" => %{"wording" => LazyHTML.text(proposed), "note" => "A note."}}
+      })
+
+      refute has_element?(view, "#work-item-tab-questions-open-answer-1-1[checked]")
+    end
+
+    # Typing sends drafts: the client waits for a pause between two, and the page reads no
+    # process version for one, however many versions the workspace has.
+    test "each text field of the form waits for a pause, and a draft reads no process version",
+         %{conn: conn, scope: scope} do
+      work_item = waiting_at_verify!(scope)
+      view = tab(conn, scope, work_item)
+      form = "#work-item-tab-questions-open-form"
+
+      assert has_element?(view, "#{form} textarea[name$='[note]']")
+      assert has_element?(view, "#{form} textarea[name$='[wording]']")
+      assert has_element?(view, "#{form} textarea[name='comment']")
+      refute has_element?(view, "#{form} textarea:not([phx-debounce='300'])")
+
+      test = self()
+      handler = make_ref()
+
+      :telemetry.attach(
+        handler,
+        [:apiary, :repo, :query],
+        fn _event, _times, %{source: source}, _config ->
+          # Other tests' queries reach this handler too.
+          if self() == view.pid, do: send(test, {handler, source})
+        end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      view
+      |> element(form)
+      |> render_change(%{
+        "number" => "#{work_item.number}",
+        "answers" => %{"q1" => %{"note" => "A note."}},
+        "comment" => "A comment."
+      })
+
+      assert has_element?(view, "#{form} textarea[name='comment']", "A comment.")
+      refute_received {^handler, "process_versions"}
+    end
+
     test "the edited wording is one draft with the Questions tab", %{conn: conn, scope: scope} do
       work_item = waiting_at_verify!(scope)
       view = tab(conn, scope, work_item)

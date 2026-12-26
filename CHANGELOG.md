@@ -4703,6 +4703,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- Answers and a review comment's reply sent right after a long text is typed are saved.
+  Before, **Send answers** or **Reply** could end in "Reconnecting." and save nothing.
+- A browser tab that fell back to long polling connects by WebSocket again on the next
+  page load. Before, one page that took over 2.5 s to connect kept the tab on long polling
+  until it was closed. Where a proxy blocks WebSockets with no answer, each full page load
+  takes up to 2.5 s longer to connect.
+- The server logs one warning when a page is so far behind its events that the browser
+  drops it.
 - The workflow preview task, `apiary.demo.workflow`, fills a new database again: its
   process versions keep Shape's outputs, which a later stage's condition reads.
 - A version a run wrote no longer counts when the run could not push its work: the
