@@ -4707,6 +4707,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- The organisation overview, New workspace and the page of a workspace type open on a new
+  installation before the Qory harness is first read. Before, they crashed.
 - In a software workspace, four messages about a stage that did not start say "repository"
   where they said "target".
 - Answers and a review comment's reply sent right after a long text is typed are saved.

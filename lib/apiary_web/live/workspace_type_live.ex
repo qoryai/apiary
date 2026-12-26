@@ -17,7 +17,8 @@ defmodule ApiaryWeb.WorkspaceTypeLive do
   harness line, "Harness: Qory harness, stack software" (the template's `stack`),
   and **Create workspace**. Without `workflow_model` there is no canvas: "How it works"
   takes the main area, and the side panel has the name, the summary, the harness line
-  where there is one and Create workspace.
+  where there is one and Create workspace. Before the Qory harness is first read there is
+  no version: the page has the name, the summary and Create workspace alone.
 
   Create workspace creates the workspace and opens its Name step
   (`ApiaryWeb.SetUpComponents.choose_kind/3`). Where the organisation had no workspace when
@@ -67,14 +68,14 @@ defmodule ApiaryWeb.WorkspaceTypeLive do
   # The Qory template: the newest version of the type's default process and its texts.
   defp qory_template(socket, scope, domain, type) do
     newest = TypeTemplates.newest(type)
-    texts = Processes.type_texts(newest)
+    texts = Processes.type_texts(type)
 
     assign(socket,
       page_title: texts.name,
       domain: domain,
       texts: texts,
       paragraphs: paragraphs(texts.description),
-      document: newest.document,
+      document: newest && newest.document,
       canvas: Features.visible?(scope, :workflow_model),
       which: if(Organisations.has_workspace?(scope.organisation), do: :any, else: :first),
       harness: qory_harness_line(scope, domain),
@@ -244,14 +245,14 @@ defmodule ApiaryWeb.WorkspaceTypeLive do
 
       <div :if={@texts} id="workspace-type" class="q-canvas-fill">
         <Canvas.canvas
-          :if={@canvas}
+          :if={@canvas and @document}
           id="workspace-type-canvas"
           document={@document}
           mode={:view}
           selectable={false}
         />
         <section
-          :if={!@canvas}
+          :if={!@canvas and @document}
           id="workspace-type-how"
           aria-labelledby="workspace-type-how-title"
           class="grid max-w-[45rem] content-start gap-3 px-8 py-8"
@@ -264,7 +265,7 @@ defmodule ApiaryWeb.WorkspaceTypeLive do
 
         <aside
           id="workspace-type-side"
-          class="q-canvas-side"
+          class="q-canvas-side lg:col-start-2"
           style="--q-canvas-side: 24rem"
           aria-labelledby="workspace-type-title"
         >
@@ -289,7 +290,7 @@ defmodule ApiaryWeb.WorkspaceTypeLive do
               </p>
             </section>
             <section
-              :if={@canvas and @create}
+              :if={@canvas and @document}
               id="workspace-type-stages"
               aria-labelledby="workspace-type-stages-title"
               class="grid gap-2"

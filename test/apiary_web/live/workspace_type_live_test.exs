@@ -365,6 +365,64 @@ defmodule ApiaryWeb.WorkspaceTypeLiveTest do
     end
   end
 
+  describe "before the Qory harness is first read, with no version of the type stored," do
+    setup %{conn: conn, user: user} do
+      for table <- ~w(type_template_versions qory_harness_heads qory_harness_files),
+          do: Repo.delete_all(table)
+
+      %{conn: log_in_user(conn, user)}
+    end
+
+    for {title, features} <- [
+          {"", Apiary.Features.all()},
+          {", with the features factory and workflow_model off",
+           Apiary.Features.all() -- [:workflow_model | @needing_factory]}
+        ] do
+      @tag with_features: features
+      test "the organisation overview has the type's card#{title}",
+           %{conn: conn, organisation: organisation, path: path} do
+        {:ok, view, _html} = live(conn, ~p"/#{organisation}")
+        assert has_element?(view, ~s(#set-up-card-software a[href="#{path}"]), "Software factory")
+      end
+
+      @tag with_features: features
+      test "New workspace has the type's card#{title}",
+           %{conn: conn, organisation: organisation, path: path} do
+        {:ok, view, _html} = live(conn, ~p"/#{organisation}/workspaces/new")
+        assert has_element?(view, ~s(#set-up-card-software a[href="#{path}"]), "Software factory")
+      end
+
+      @tag with_features: features
+      test "the type's page has its name and Create workspace, which reads the harness#{title}",
+           %{conn: conn, path: path} do
+        {:ok, view, _html} = live(conn, path)
+        assert has_element?(view, "#workspace-type-side h1", "Software factory")
+
+        for part <- ~w(canvas how description stages harness),
+            do: refute(has_element?(view, "#workspace-type-#{part}"))
+
+        {:ok, name, _html} =
+          view
+          |> element("#workspace-type-create", "Create workspace")
+          |> render_click()
+          |> follow_redirect(conn)
+
+        assert has_element?(name, "h1", "Name this workspace")
+        assert %{number: 1} = TypeTemplates.newest("qory.software")
+      end
+    end
+
+    test "Create workspace shows an error where the harness cannot be read",
+         %{conn: conn, organisation: organisation, path: path} do
+      Apiary.PublicGitServer.serve(%{}, answer: &Plug.Conn.send_resp(&1, 503, ""))
+      {:ok, view, _html} = live(conn, path)
+      view |> element("#workspace-type-create") |> render_click()
+
+      assert has_element?(view, "#flash-error", "Create the workspace again")
+      refute Organisations.has_workspace?(organisation)
+    end
+  end
+
   test "with a template the reader refuses at main, the card and the page stay, and Create workspace shows an error",
        %{conn: conn, user: user, organisation: organisation, path: path} do
     assert %{number: 1} = TypeTemplates.newest("qory.software")
