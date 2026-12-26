@@ -9,7 +9,7 @@ defmodule Apiary.ContractCopiesTest do
   # and the path here of each file at `@ref`, one per line, sorted by path.
   # `.integration-contract-ref` has the command that writes that manifest again after a
   # new copy.
-  @ref "37a5e5bba4394ad6622f387995c66980d8cd7385"
+  @ref "823db0b32eb5e35e6e4418f6f1cb973ba9044400"
 
   @root Path.expand("../..", __DIR__)
 

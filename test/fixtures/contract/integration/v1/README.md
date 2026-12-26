@@ -122,17 +122,18 @@ setting `private_key_file`.
 
 ## Settings
 
-Every role is started the same way, so a reader needs no template language:
+Every role that a reader starts is started the same way, so a reader needs no template
+language:
 
 ```sh
 <program> <role> --settings <json> -- [the role's arguments]
 ```
 
 `<json>` is one word of the command line containing the settings document, valid against
-the description's `settings`. A program reads its settings from there and from nowhere
-else, and keeps none of them. `--` ends the flags, as it does for Go's `flag` package and
-POSIX `getopt`, and a program takes it so: an argument a policy defines is never read as
-a flag, whatever it starts with.
+the description's `settings`. A program started this way reads its settings from there
+and from nowhere else, and keeps none of them. `--` ends the flags, as it does for Go's
+`flag` package and POSIX `getopt`, and a program takes it so: an argument a policy defines
+is never read as a flag, whatever it starts with.
 
 A command line is visible to the machine's other processes, so the settings passed on a
 command line contain no `writeOnly` value. A secret reaches a program as a file whose
@@ -323,6 +324,22 @@ Examples, with example hosts. In each, the reference is on the system of its ent
   A bid change with the collection path `profile-5521/campaign-9` and the address path `30417`
   links to `https://ads.example.com/console/profile-5521/campaign-9/keywords/30417`, the
   keyword in the advertising console.
+
+## Webhooks
+
+An adapter that receives webhooks from its system runs as a server. It takes the optional
+setting `webhook_url`, in the environment `QORY_<ADAPTER>_WEBHOOK_URL`, such as
+`QORY_GITHUB_WEBHOOK_URL`: the full `https` address, with no query, to which the system
+sends them. The adapter receives at the path of that address. It refuses a `webhook_url`
+whose path it uses for something else, such as `/setup`. Left out, or with an empty
+environment variable, the address is the adapter's public address followed by its webhook
+path.
+
+An install can then have one public address for the webhooks of all adapters, with a path
+for each, such as `https://hooks.example.com/webhooks/github` and
+`https://hooks.example.com/webhooks/helpdesk`: a proxy forwards each to its adapter with the
+path unchanged. If the system signs the address too, the adapter checks the signature with
+`webhook_url`, not with the address that the request arrived at.
 
 ## Change feed and comments
 

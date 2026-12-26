@@ -1302,7 +1302,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
                Repo.get_by!(Apiary.Dispatches.DispatchRun, work_item_id: work_item.id)
     end
 
-    test "with shared_run starts a loop that writes in implement-changes and reads in review-changes, at write, with no access per session",
+    test "with shared_run starts a loop that writes in implement-changes and reads in review-changes, at write, and keeps the level of review-changes alone",
          ctx do
       build!(ctx, build_loop(%{"access" => "read"}), %{"shared_run" => true})
       work_item = walked!(ctx, :write)
@@ -1310,14 +1310,134 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       documents = Jason.decode!(json)
       valid!(documents)
 
-      # One access level for the run, at its top level; none for a session.
+      # One access level for the run, at its top level. The first session's entry sets none.
       assert %{"access" => "write", "shared_run" => true} = documents
       assert json |> String.split(~s("access":)) |> length() == 2
+      refute Map.has_key?(documents, "session_access")
+      assert documents["must_understand"] == ["/write_place"]
 
-      assert {%{session_settings: %{"1.1" => %{"workflow" => "review-changes"} = review}}, _} =
-               claimed(work_item)
+      {%{session_settings: settings}, _sessions} = claimed(work_item)
+      assert %{"workflow" => "review-changes", "session_access" => "read"} = settings["1.1"]
+      refute Map.has_key?(settings["0"], "session_access")
+      refute Map.has_key?(settings["1.0"], "session_access")
+    end
 
-      refute Map.has_key?(review, "access")
+    for {level, access, later} <- [
+          {"read", "write", %{}},
+          {"write-no-push", "write-no-push", %{"access" => "read"}}
+        ] do
+      test "with shared_run has the first session's level where its entry sets #{level}, as has the answer before it",
+           ctx do
+        build!(
+          ctx,
+          [
+            %{"workflow" => "plan-the-build", "access" => unquote(level)},
+            Map.merge(%{"workflow" => "implement-changes"}, unquote(Macro.escape(later)))
+          ],
+          %{"shared_run" => true}
+        )
+
+        work_item = walked!(ctx, :write)
+        table!(work_item, %{"plan-the-build" => :write, "implement-changes" => :write})
+        json = claim(ctx) |> stored()
+        documents = Jason.decode!(json)
+        valid!(documents)
+
+        assert %{"access" => unquote(access), "session_access" => unquote(level)} = documents
+        assert documents["must_understand"] == ["/session_access", "/write_place"]
+
+        assert around_settings(json) ==
+                 ~w(run_settings time_limit_minutes shared_run session_access type_settings)
+
+        run = Repo.get_by!(Apiary.Dispatches.DispatchRun, work_item_id: work_item.id)
+
+        assert {:session, %{session: 1, session_access: unquote(level)}} =
+                 Apiary.Stages.next_session(run, %{session: 0, state: nil, reason: nil})
+      end
+    end
+
+    test "with shared_run has the lower of its process's and each entry's level, whatever a later save sets",
+         ctx do
+      build!(ctx, build_loop(%{"access" => "read"}), %{"shared_run" => true})
+      %{document: v1} = Apiary.Processes.current(ctx.scope.workspace)
+
+      deliver = %{
+        "id" => "pr_7whv0xsbsg",
+        "name" => "Deliver",
+        "start" => %{"take_in" => true},
+        "access" => "write-no-push",
+        "stages" => v1["stages"]
+      }
+
+      document = %{
+        "schema" => "qory.process/v2",
+        "machine" => "default",
+        "processes" => [deliver]
+      }
+
+      save = &Apiary.Processes.save(ctx.scope, ctx.scope.workspace, &1)
+      {:ok, _version} = save.(document)
+      work_item = walked!(ctx, :write)
+      names = ~w(plan-the-build implement-changes review-changes)
+      table!(work_item, Map.new(names, &{&1, :write}))
+      documents = documents(claim(ctx))
+      valid!(documents)
+      assert %{"access" => "write-no-push", "session_access" => "write-no-push"} = documents
+
+      {:ok, _version} = save.(%{document | "processes" => [Map.delete(deliver, "access")]})
+      {%{session_settings: settings}, _sessions} = claimed(work_item)
+
+      assert for(place <- ~w(0 1.0 1.1), do: settings[place]["session_access"]) ==
+               ~w(write-no-push write-no-push read)
+
+      run = Repo.get_by!(Apiary.Dispatches.DispatchRun, work_item_id: work_item.id)
+
+      assert {:session, %{session_access: "write-no-push"}} =
+               Apiary.Stages.next_session(run, %{session: 0, state: nil, reason: nil})
+    end
+
+    # The documents of a run of a work item with a change request have shared_run true at
+    # any stage.
+    test "of a stage without shared_run has no session_access where its entry sets read",
+         ctx do
+      build!(ctx, [%{"workflow" => "plan-the-build", "access" => "read"}], %{})
+      work_item = walked!(ctx, :write)
+      Apiary.DeliveryFixtures.change_request_fixture(work_item)
+
+      {1, _rows} =
+        Repo.update_all(
+          from(d in Apiary.Dispatches.DispatchRun, where: d.work_item_id == ^work_item.id),
+          set: [explore: false]
+        )
+
+      documents = documents(claim(ctx))
+      assert %{"access" => "read", "shared_run" => true} = documents
+      refute Map.has_key?(documents, "session_access")
+
+      assert {%{session_settings: %{"0" => kept}}, _sessions} = claimed(work_item)
+      refute Map.has_key?(kept, "session_access")
+    end
+
+    # The contract allows session_access only with access, which a run with no target lacks.
+    test "with shared_run and no target has no session_access where its entry sets read", ctx do
+      ctx = %{ctx | scope: with_domain(ctx.scope, "example")}
+      entry = %{"workflow" => "plan-the-build", "access" => "read"}
+      build!(ctx, [entry], %{"shared_run" => true})
+
+      work_item =
+        explore!(ctx, [origin: :setting, document: section(), access_level: :write], %{
+          target_collection_external_ref: nil,
+          target_system: nil,
+          target_path: nil
+        })
+
+      documents = documents(claim(ctx))
+      assert %{"shared_run" => true} = documents
+      refute Map.has_key?(documents, "access")
+      refute Map.has_key?(documents, "session_access")
+
+      assert {%{session_settings: %{"0" => kept}}, _sessions} = claimed(work_item)
+      refute Map.has_key?(kept, "session_access")
     end
 
     test "with shared_run starts at write where the run's harness sets review-changes to read",

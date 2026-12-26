@@ -32,8 +32,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # - `next_session/1`: the result of a next-session request
   #   (`Apiary.Stages.next_session/2`): `next`, then, for a next session, `session`,
   #   `workflow`, `model_choice`, `model_provider_credential_name`, `time_limit_minutes`,
-  #   `type_settings` and `inputs`, each member that is nil left out, and `base_held`, with
-  #   `must_understand` naming it, for an answer that has it.
+  #   `type_settings` and `inputs`, each member that is nil left out, and `base_held` and
+  #   `session_access`, with `must_understand` listing each, for an answer that has them.
   #
   # A person is written by name, as Explore's input writes a person
   # (`Apiary.Dispatches.Inputs.person_name/1`); a run by its run id.
@@ -516,12 +516,17 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
           (value = Map.fetch!(next, key)) != nil,
           do: {Atom.to_string(key), value}
 
-    held =
-      if next[:base_held],
-        do: [{"base_held", true}, {"must_understand", ["/base_held"]}],
-        else: []
+    known =
+      for key <- ~w(base_held session_access)a,
+          value = next[key],
+          do: {Atom.to_string(key), value}
 
-    Jason.OrderedObject.new([{"next", "session"} | members ++ held])
+    must =
+      if known == [],
+        do: [],
+        else: [{"must_understand", for({name, _value} <- known, do: "/" <> name)}]
+
+    Jason.OrderedObject.new([{"next", "session"} | members ++ known ++ must])
   end
 
   @spec version(map, String.t(), String.t()) :: Jason.OrderedObject.t()

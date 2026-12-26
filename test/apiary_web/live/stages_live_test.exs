@@ -5063,6 +5063,37 @@ defmodule ApiaryWeb.StagesLiveTest do
       # An entry never raises the level: Write, no push under a harness that declares read.
       assert access_line(view, 5) == "Access: Read only (set by the harness)"
       assert access_line(view, 6) == "Access: Write, no push (set by the harness)"
+
+      # The same stages in a process with access write-no-push, which the line names where
+      # the process, not the entry, is what lowers the level.
+      %{document: v1} = Processes.current(scope.workspace)
+
+      deliver = %{
+        "id" => "pr_7whv0xsbsg",
+        "name" => "Deliver",
+        "start" => %{"take_in" => true},
+        "access" => "write-no-push",
+        "stages" => v1["stages"]
+      }
+
+      document = %{
+        "schema" => "qory.process/v2",
+        "machine" => v1["machine"],
+        "processes" => [deliver]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+      {:ok, view, _html} = live(conn, path)
+      render_async(view, 5_000)
+      select(view, "Build")
+
+      assert for(row <- [0, 1, 2, 3, 5], do: access_line(view, row)) == [
+               "Access: Read only (set for this stage; the harness allows Write and push)",
+               "Access: Write, no push (set for this process; the harness allows Write and push)",
+               "Access: Write, no push (set for this stage; the harness allows Write and push)",
+               "Access: Write, no push (set by the harness)",
+               "Access: Read only (set by the harness)"
+             ]
     end
 
     test "a row has no Access line while the level the harness declares is unknown",
@@ -6112,6 +6143,7 @@ defmodule ApiaryWeb.StagesLiveTest do
             "name" => "Fix failed checks",
             "start" => %{"feedback" => "new"},
             "round_limit" => 3,
+            "access" => "read",
             "stages" => [step.("st_dv07zvw92x", "Fix failed checks", "explore-a-ticket")]
           }
         ]
@@ -6216,6 +6248,9 @@ defmodule ApiaryWeb.StagesLiveTest do
                "event" => "change.checks_failed",
                "member" => true
              }
+
+      # The form has no access: the save keeps the process's.
+      assert Enum.map(processes, & &1["access"]) == [nil, nil, "read"]
     end
 
     test "Add process adds a lane with a new id, and a drag or the arrow keys set the rank",
