@@ -47,6 +47,10 @@ defmodule Apiary.Lingo.Domain.Software do
   @impl true
   def paths_label, do: @paths_label
 
+  # The rules of QORY_RUN_REPOSITORIES, which `run_variables/2` checks again at a claim.
+  @impl true
+  def check_further(path, picked), do: RunVariables.check_repositories(path, picked)
+
   @impl true
   def name, do: "software"
 
@@ -109,6 +113,13 @@ defmodule Apiary.Lingo.Domain.Software do
   @impl true
   def pushes?, do: true
 
+  # A full commit id: 40 or 64 lowercase hex characters. Qory Apiary reads no git, so it
+  # checks only that form.
+  @commit ~r/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/
+
+  @impl true
+  def result_ref?(ref), do: Regex.match?(@commit, ref)
+
   # A run writes the branch `qory/` and the name of the work item's place, such as
   # `qory/6-show-the-opening-hours`, and pushes it as a branch of the repository.
   @impl true
@@ -132,7 +143,7 @@ defmodule Apiary.Lingo.Domain.Software do
   def copy_noun, do: "checkout"
 
   @impl true
-  def definition, do: Definition.qory("qory.software")
+  def definition, do: Definition.qory("qory.software", "software-factory")
 
   # `full_suite` is true for a run with a workflow that writes, for an entry of a loop's body
   # (`loop_entry` an index), a loop, or an entry with `first_attempt: true`. A run whose

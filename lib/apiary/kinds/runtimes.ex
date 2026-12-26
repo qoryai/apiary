@@ -10,8 +10,8 @@ defmodule Apiary.Kinds.Runtimes do
   `paths`, which may be absent), its `one_of` groups (each with `id`, `required` and
   `of`), and its `model`, when it has one: the model API formats it sends, where a run's
   model id, effort and endpoint go, the effort values it accepts, and the variables it
-  reads a model key from (`keys`), and its `egress_hosts`, the exact hosts it needs to
-  reach, `[]` for none. The loader keeps `model` as it is and reads its
+  reads a model key from (`keys`), its `egress_hosts`, the exact hosts it needs to
+  reach, `[]` for none, and its `sources`, where its session events come from. The loader keeps `model` as it is and reads its
   `keys`, its run's effort values and its endpoint's variable into the fields of
   `Apiary.Kinds.Runtime` (`Apiary.Kinds.Runtime.read!/1`). It ignores a member that it
   does not read. The compile fails for a `model` without a list of `formats`, a key

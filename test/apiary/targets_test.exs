@@ -470,6 +470,35 @@ defmodule Apiary.TargetsTest do
       assert saved(scope, shop) == []
     end
 
+    test "in a domain without rules for them, only what the table holds is refused",
+         %{scope: scope, shop: shop} do
+      scope = with_domain(scope, "example")
+      Apiary.NodesFixtures.further_collections_fixture(shop, ["support", "other/billing/2026"])
+
+      assert {:ok, saved} =
+               Targets.set_further_repositories(scope, shop, "support\nother/billing/2026")
+
+      assert Targets.further_repositories(saved) == ["support", "other/billing/2026"]
+
+      assert further_errors(Targets.set_further_repositories(scope, shop, "support\nother/-a")) ==
+               ["Line 2 is not a path such as acme/docs."]
+
+      long = String.duplicate("a", 124)
+
+      # acme/shop, a comma, and 247 bytes: 257.
+      assert further_errors(
+               Targets.set_further_repositories(scope, shop, [long, String.duplicate("b", 122)])
+             ) == ["Together with acme/shop, these come to 257 characters; the most is 256."]
+
+      # At 256 bytes the list is long enough to store, and only its collections are missing.
+      assert [error] =
+               further_errors(
+                 Targets.set_further_repositories(scope, shop, [long, String.duplicate("b", 121)])
+               )
+
+      assert error =~ "Line 1: choose a target this integration lists."
+    end
+
     test "white space around a line and blank lines are dropped", %{scope: scope, shop: shop} do
       assert {:ok, _saved} =
                Targets.set_further_repositories(

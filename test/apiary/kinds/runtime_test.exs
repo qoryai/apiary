@@ -21,6 +21,15 @@ defmodule Apiary.Kinds.RuntimeTest do
     assert Runtimes.list() == Enum.map(~w(claude codex), &Runtime.read!(vendored(&1)))
   end
 
+  test "a runtime's sources are read, and a runtime without them stops the compile" do
+    assert Runtime.read!(vendored("claude")).sources == ["output", "hooks"]
+    assert Runtime.read!(vendored("codex")).sources == ["output"]
+
+    claude = vendored("claude")
+    assert %Runtime{} = Runtime.read!(Map.put(claude, "must_understand", ["/sources/0"]))
+    assert_raise KeyError, fn -> claude |> Map.delete("sources") |> Runtime.read!() end
+  end
+
   test "a member that Qory Apiary does not read is ignored, at any depth" do
     claude = vendored("claude")
     read = Runtime.read!(claude)

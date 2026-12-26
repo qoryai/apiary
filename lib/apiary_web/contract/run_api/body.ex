@@ -18,10 +18,11 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   #   the schema of the type `verdict` checks them
   #   (`priv/schemas/artifacts/verdict.schema.json`), and `Apiary.Artifacts.push/5` checks
   #   who may send a stage.
-  # - `pushed_commits/1`: `{"repositories": [{"system", "path", "collection",
+  # - `pushed_commits/2`: `{"repositories": [{"system", "path", "collection",
   #   "write_path", "commit"}]}`, at most `max_bytes(:pushed_commits)` bytes, else
   #   `{:error, :too_large}`, and at most `max_repositories/0` repositories, else
-  #   `{:error, :invalid_request, "repositories"}`.
+  #   `{:error, :invalid_request, "repositories"}`. `commit` has the form that the
+  #   workspace's domain gives a result (`Apiary.Lingo.Domain.result_ref?/2`).
   # - `next_session/1`: `{"session", "state", "reason", "draft_version"?, "base"?,
   #   "base_version"?, "change_requests"?}`, at most `max_bytes(:next_session)` bytes, as
   #   the run contract's
@@ -160,17 +161,17 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
     end
   end
 
-  @spec pushed_commits(binary) ::
+  @spec pushed_commits(binary, %Apiary.Organisations.Workspace{}) ::
           {:ok, [%{system: String.t(), path: String.t(), commit: String.t()}]}
           | {:error, :too_large}
           | {:error, :invalid_request, String.t()}
-  def pushed_commits(raw_body) when byte_size(raw_body) > @pushed_commits_max_bytes,
+  def pushed_commits(raw_body, _workspace) when byte_size(raw_body) > @pushed_commits_max_bytes,
     do: {:error, :too_large}
 
-  def pushed_commits(raw_body) do
+  def pushed_commits(raw_body, workspace) do
     with {:ok, body} <- object(raw_body),
          :ok <- members(body, ~w(repositories)) do
-      repositories(body["repositories"])
+      repositories(body["repositories"], workspace)
     end
   end
 
@@ -306,11 +307,12 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   defp reason_of(state, "gateway_lost") when state != "failed", do: invalid("reason")
   defp reason_of(_state, _reason), do: :ok
 
-  defp repositories([_ | _] = repositories) when length(repositories) <= @max_repositories do
+  defp repositories([_ | _] = repositories, workspace)
+       when length(repositories) <= @max_repositories do
     repositories
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, []}, fn {repository, index}, {:ok, read} ->
-      case repository(repository, index) do
+      case repository(repository, index, workspace) do
         {:ok, repository} -> {:cont, {:ok, [repository | read]}}
         error -> {:halt, error}
       end
@@ -321,9 +323,9 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
     end
   end
 
-  defp repositories(_repositories), do: invalid("repositories")
+  defp repositories(_repositories, _workspace), do: invalid("repositories")
 
-  defp repository(%{} = repository, index) do
+  defp repository(%{} = repository, index, workspace) do
     member = &"repositories[#{index}].#{&1}"
 
     with :ok <-
@@ -333,7 +335,7 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
          {:ok, collection} <- prefixed(required(repository, "collection", &label?/1), member),
          {:ok, write_path} <- prefixed(required(repository, "write_path", &label?/1), member),
          {:ok, commit} <-
-           prefixed(required(repository, "commit", &Apiary.Runs.PushedCommit.commit?/1), member) do
+           prefixed(required(repository, "commit", &result_ref?(&1, workspace)), member) do
       {:ok,
        %{
          system: system,
@@ -345,7 +347,11 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
     end
   end
 
-  defp repository(_repository, index), do: invalid("repositories[#{index}]")
+  defp repository(_repository, index, _workspace), do: invalid("repositories[#{index}]")
+
+  # A label's limits, which the table holds too, then the form of the workspace's domain.
+  defp result_ref?(value, workspace),
+    do: label?(value) and Apiary.Lingo.Domain.result_ref?(workspace, value)
 
   defp label?(value), do: Apiary.Runs.Target.label(value) != nil
 

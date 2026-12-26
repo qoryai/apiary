@@ -1490,9 +1490,11 @@ of the work item can continue from them. The body, at most 64 KiB:
   `write_path` and `commit`. Send every place the push moved. `system` and `path` are the
   repository the commit went to, and `collection` and `write_path` the place: the
   collection as the run documents name it, and the `write_place.ref` or a change request's
-  `write_path`. Each is 1 to 256 bytes with no control character. `commit` is the full
-  commit id: 40 or 64 lowercase hexadecimal characters. Qory Apiary reads no git and
-  checks only that form; whether a commit descends from another is the run's check.
+  `write_path`. Each is 1 to 256 bytes with no control character. `commit` is too, and is
+  the reference of what was pushed, in the form of the workspace's type. In a software
+  workspace it is the full commit id: 40 or 64 lowercase hexadecimal characters. Qory
+  Apiary reads no git and checks only that form; whether a commit descends from another is
+  the run's check.
 - Qory Apiary appends one entry for each commit and place, in the order of `repositories`,
   to the run's list. A commit that the run reported before for the same place, `system`
   and `path`, or twice in one body, is stored once and takes no position: the run may send
@@ -1514,9 +1516,10 @@ Checks, after checks 1 to 4 of the order of checks: a run that has not `write` a
 work item's lock after the body is read; a body over 64 KiB is `413`
 `payload_too_large`, as for a verdict; a body that is not an object with `repositories`,
 has more than 64 repositories, or has a member other than the ones above, or a `commit`
-that is not a full commit id, is `400` `invalid_request`, with the first member that failed
-in `names`, such as `repositories[1].commit`; `body` for a body that is not a JSON object,
-and `repositories` for a list that is empty, over 64 or not a list.
+that does not have the form of the workspace's type, is `400` `invalid_request`, with the
+first member that failed in `names`, such as `repositories[1].commit`; `body` for a body
+that is not a JSON object, and `repositories` for a list that is empty, over 64 or not a
+list.
 
 ## GET findings
 
@@ -2096,7 +2099,9 @@ The messages:
   push."
 - `invalid_request`, for a report of pushed commits: "Send 1 to 64 repositories, each with
   system, path, collection, write_path and a full commit id of 40 or 64 lowercase hex
-  characters."
+  characters." In a workspace of another type than software: "Send 1 to 64 entries, each
+  with system, path, collection, write_path and commit, in the form of the workspace's
+  type."
 - `unknown_type`, for a custom name: "Define the artifact type demo-findings in the
   workspace's Artifact types, then run the round again."
 - `unknown_type`, for a standard type the workspace hides: "Switch on the artifact type

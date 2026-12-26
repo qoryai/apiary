@@ -51,6 +51,7 @@ defmodule Apiary.MachineTypes do
   alias Apiary.Accounts.Scope
   alias Apiary.{Access, Audit, Features, InstanceConfig, Processes, Repo}
   alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Lingo.Domain
   alias Apiary.MachineTypes.MachineType
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
@@ -502,7 +503,12 @@ defmodule Apiary.MachineTypes do
     |> Enum.map(&elem(&1, 0))
     |> Enum.uniq()
     |> Enum.map(fn {git, module, commit} ->
-      %{repository: repository(git), module: module, path: file_path(commit), commit: commit}
+      %{
+        repository: repository(git),
+        module: module,
+        path: file_path(commit, module),
+        commit: commit
+      }
     end)
     |> Enum.sort_by(&{&1.repository, &1.module, &1.commit})
   end
@@ -520,22 +526,21 @@ defmodule Apiary.MachineTypes do
     |> Enum.sort_by(&{&1.name, &1.files})
   end
 
-  # The Qory harness's file at the commit `main` was at when it was last read, where the
-  # newest process of a workspace type is a copy of it (`release` set) that uses `key`: a
+  # The Qory harness's file of each workspace type whose newest process is a copy of it
+  # (`release` set) that uses `key`, at the commit `main` was at when it was last read: a
   # key change leaves such a copy as it is.
   defp harness_copy(key) do
-    if Enum.any?(TypeTemplates.machine_type_templates(key), &(&1.release != nil)) do
-      git = Apiary.Harnesses.Qory.git()
-      module = Apiary.Harnesses.Qory.template_module()
-      [{{git, module, Apiary.Harnesses.Qory.current()}, "qory", nil}]
-    else
-      []
+    for %{type: type, release: release} <- TypeTemplates.machine_type_templates(key),
+        release != nil,
+        domain = Domain.for_type(type) do
+      module = Domain.definition(domain).template
+      {{Apiary.Harnesses.Qory.git(), module, Apiary.Harnesses.Qory.current()}, "qory", nil}
     end
   end
 
   # The path of the Qory harness's file in its repository, as its files kept at `commit`
-  # resolve it (`Apiary.Harnesses.Qory.template_file/1`), nil for a commit with none kept.
-  defp file_path(commit), do: Apiary.Harnesses.Qory.template_file(commit)
+  # resolve it (`Apiary.Harnesses.Qory.template_file/2`), nil for a commit with none kept.
+  defp file_path(commit, module), do: Apiary.Harnesses.Qory.template_file(commit, module)
 
   # A git address as people write it: no scheme, no trailing slash, no `.git`.
   defp repository(git) do

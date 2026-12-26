@@ -561,7 +561,7 @@ defmodule ApiaryWeb.HarnessComponents do
         value={@edit.address}
         type="text"
         label={gettext("Public address")}
-        hint={pgettext("plain", "The repository's address, without a password or token in it.")}
+        hint={gettext("The source's address, without a password or token in it.")}
         errors={List.wrap(@edit.address_error)}
         debounce="blur"
         disabled={@edit.saving}

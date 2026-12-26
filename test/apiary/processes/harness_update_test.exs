@@ -670,7 +670,10 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       assert [{:stage_renamed, @shape, %{from: "Plan", to: "Shape"}}] = update.changes
 
       assert {:ok, version} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
-      assert version.document == Qory.template(QoryHarnessFixture.commit()).process
+
+      assert version.document ==
+               Qory.template(QoryHarnessFixture.commit(), "software-factory").process
+
       assert keep(ctx.workspace) == true
     end
 

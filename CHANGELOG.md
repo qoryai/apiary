@@ -4707,6 +4707,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- In a software workspace, four messages about a stage that did not start say "repository"
+  where they said "target".
 - Answers and a review comment's reply sent right after a long text is typed are saved.
   Before, **Send answers** or **Reply** could end in "Reconnecting." and save nothing.
 - A browser tab that fell back to long polling connects by WebSocket again on the next
@@ -5321,6 +5323,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory -->
+- `run_pushed_commits` (20261231130000), `write_places` (20261231130100) and both
+  (20261231130200): the checks on `commit` and `pushed_head` allow any text of 1 to 256
+  bytes. In a software workspace the run API still takes only a full commit id. No row
+  changes, and the existing rows are checked without blocking writes. A rollback deletes
+  the values that are not commit ids.
+<!-- /feature -->
 <!-- feature: factory -->
 - `work_item_facts` (20261231120000): a nullable column `failed_checks`, the failed checks
   of an open event. It rewrites no row. A rollback drops the column.

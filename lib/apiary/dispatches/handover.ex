@@ -1578,7 +1578,7 @@ defmodule Apiary.Dispatches.Handover do
 
       {:ok,
        %{
-         labels: labels(workspace, target, own),
+         labels: labels(workspace, target, picked),
          about: about,
          variables: variables,
          in_force: in_force,
@@ -1780,20 +1780,18 @@ defmodule Apiary.Dispatches.Handover do
   defp test?(%WorkItem{}), do: false
 
   # The run's labels: the target's address (`Apiary.Lingo.Domain.target_labels/1`) and,
-  # where the domain has one and gives run variables, the label of the run's paths
-  # (`Apiary.Lingo.Domain.paths_label/1`), whose value is the run variables'
-  # QORY_RUN_REPOSITORIES, the same list in the same order. None without a target, nor for
-  # a target without an address.
-  defp labels(_workspace, nil, _variables), do: %{}
-  defp labels(_workspace, %{system: nil, path: nil}, _variables), do: %{}
+  # where the domain has one, the label of the run's paths
+  # (`Apiary.Lingo.Domain.paths_label/1`): the target's path, then `picked`, the further
+  # paths, joined with commas. None without a target, nor for a target without an address.
+  defp labels(_workspace, nil, _picked), do: %{}
+  defp labels(_workspace, %{system: nil, path: nil}, _picked), do: %{}
 
-  defp labels(workspace, target, variables) do
+  defp labels(workspace, target, picked) do
     labels = Map.new(Enum.zip(Domain.target_labels(workspace), [target.system, target.path]))
 
-    case {Domain.paths_label(workspace), variables} do
-      {nil, _variables} -> labels
-      {_key, nil} -> labels
-      {key, variables} -> Map.put(labels, key, RunVariables.repositories(variables))
+    case Domain.paths_label(workspace) do
+      nil -> labels
+      key -> Map.put(labels, key, Enum.join([target.path | picked], ","))
     end
   end
 

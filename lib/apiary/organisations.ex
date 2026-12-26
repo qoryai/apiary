@@ -1847,11 +1847,11 @@ defmodule Apiary.Organisations do
     end
   end
 
-  # The Qory template, for a domain of a Qory type, by the domain's name, at the commit
+  # The type's template, for a domain of a Qory type, by the domain's name, at the commit
   # `main` of the Qory harness is at now, read before the transaction
   # (`Apiary.Harnesses.Qory.read/1`): `{:ok, start}`, `{:ok, nil}` for a domain whose type
   # is not the template's, which has no template, or `{:error, {:qory, failure}}` for a
-  # read that failed.
+  # read that failed or a commit without the template.
   defp qory_start(name) do
     case Map.fetch(Domain.domains(), name) do
       {:ok, domain} -> qory_start_of(Domain.definition(domain))
@@ -1859,9 +1859,9 @@ defmodule Apiary.Organisations do
     end
   end
 
-  defp qory_start_of(%{provided_by: "qory", key: key}) do
+  defp qory_start_of(%{provided_by: "qory", key: key, template: module}) do
     with {:ok, commit} <- Qory.read({:branch, Qory.default_branch()}) |> qory_read() do
-      case Qory.template(commit) do
+      case Qory.template(commit, module) do
         %{type: ^key} = template -> qory_template_start(template, commit)
         %{} -> {:ok, nil}
         nil -> {:error, {:qory, {:unreadable, :invalid, nil}}}

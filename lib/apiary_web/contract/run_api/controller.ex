@@ -74,6 +74,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   require Logger
 
+  alias Apiary.Accounts.Scope
   alias Apiary.Artifacts.Format
   alias Apiary.Dispatches.{RunEnd, WritableChanges}
   alias Apiary.Findings
@@ -428,7 +429,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     with {:ok, run} <- run(conn, run_id),
          :ok <- reporting(run),
          :ok <- writable(run),
-         {:ok, repositories} <- Body.pushed_commits(conn.assigns.raw_body),
+         {:ok, repositories} <- reported_commits(conn, run.work_item.workspace),
          :ok <- PushedCommit.record(run.work_item, run.run, repositories) do
       send_resp(
         put_resp_header(
@@ -452,21 +453,28 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
             "Start a new run to record pushed commits. This run ended, so it records no more commits."
         )
 
-      {:error, :invalid_request, member} ->
-        conn
-        |> put_status(400)
-        |> json(%{
-          error: "invalid_request",
-          names: [member],
-          message:
-            "Send 1 to 64 repositories, each with system, path, collection, write_path and a full commit id of 40 or 64 lowercase hex characters."
-        })
-
       error ->
         write_error(conn, error)
     end
   rescue
     exception -> unavailable(conn, exception)
+  end
+
+  # The body of a report of pushed commits, or its refusal with a message in the words of
+  # the run's workspace.
+  defp reported_commits(conn, workspace) do
+    with {:error, :invalid_request, member} <-
+           Body.pushed_commits(conn.assigns.raw_body, workspace) do
+      message =
+        ApiaryWeb.Lingo.with_locale(%Scope{workspace: workspace}, fn ->
+          gettext(
+            "Send 1 to 64 entries, each with system, path, collection, write_path and %{member}, in the form of the workspace's type.",
+            member: "commit"
+          )
+        end)
+
+      {:error, :invalid_request, member, message}
+    end
   end
 
   # The next-session request of a run whose documents have `shared_run` true, sent before

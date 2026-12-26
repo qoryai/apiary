@@ -48,9 +48,10 @@ defmodule Apiary.Targets do
   alias Apiary.{Access, Audit, PublicId}
   alias Apiary.Accounts.{Scope, User}
   alias Apiary.Adapters.Collection
+  alias Apiary.Lingo.Domain
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Repo
-  alias Apiary.Runs.{Connection, Run, RunApi, RunVariables, Target}
+  alias Apiary.Runs.{Connection, Run, RunApi, Target}
   alias Apiary.Targets.Pin
 
   @page_size 50
@@ -835,15 +836,16 @@ defmodule Apiary.Targets do
   # saved one writes nothing. The answers:
   #
   #   * `{:ok, target}`, the target as saved;
-  #   * `{:error, changeset}` for a list that breaks a rule, the rules a run's
-  #     QORY_RUN_REPOSITORIES keeps, the first of them on
-  #     `further_repositories`, naming its line, and nothing written: owner/name, two
+  #   * `{:error, changeset}` for a list that breaks a rule, the first of them on
+  #     `further_repositories`, naming its line, and nothing written. The rules of the
+  #     workspace's domain come first (`Apiary.Lingo.Domain.check_further/3`), in the
+  #     software domain those a run's QORY_RUN_REPOSITORIES keeps: owner/name, two
   #     segments of letters, digits, `.`, `_` and `-`, neither starting with `-`, neither
   #     `.` nor `..`, and neither `.git` in any case; at most 200 characters; of the
   #     target's owner, and neither the target's path nor a line before it, all compared
   #     without case; the target's path and the list, joined with commas, at most 256
-  #     bytes; and each path one of the collections of the target's adapter
-  #     (`further_collections/2`);
+  #     bytes. In every domain the table's limits hold (`stored_further/2`), and each path
+  #     is one of the collections of the target's adapter (`further_collections/2`);
   #   * `Apiary.Access`'s refusal, `{:error, :forbidden}` or `{:error, :not_found}`, and
   #     `{:error, :not_found}` for a target that is gone.
   #
@@ -857,7 +859,7 @@ defmodule Apiary.Targets do
     Repo.transact(fn ->
       with :ok <- Access.authorize(scope, :"target.set_further_repositories", target),
            %Target{} = held <- hold(target) || {:error, :not_found},
-           :ok <- check_further(held, lines) do
+           :ok <- check_further(scope.workspace, held, lines) do
         write_further(scope, held, Enum.map(lines, &elem(&1, 0)))
       end
     end)
@@ -886,20 +888,39 @@ defmodule Apiary.Targets do
     )
   end
 
-  defp check_further(%Target{}, []), do: :ok
+  # The rules of the workspace's domain (`Apiary.Lingo.Domain.check_further/3`), then those
+  # of every domain, `stored_further/2` and `further_collections/2`.
+  defp check_further(_workspace, %Target{}, []), do: :ok
 
   # A target without an address is no repository, so it has no further ones.
-  defp check_further(%Target{path: nil} = target, lines),
+  defp check_further(_workspace, %Target{path: nil} = target, lines),
     do: {:error, further_error(target, lines, :not_a_collection, 1)}
 
-  defp check_further(%Target{} = target, lines) do
+  defp check_further(workspace, %Target{} = target, lines) do
     paths = Enum.map(lines, &elem(&1, 0))
 
-    with :ok <- RunVariables.check_repositories(target.path, paths),
+    with :ok <- Domain.check_further(workspace, target.path, paths),
+         :ok <- stored_further(target.path, paths),
          :ok <- further_collections(target, paths) do
       :ok
     else
       {:error, {reason, n}} -> {:error, further_error(target, lines, reason, n)}
+    end
+  end
+
+  # What the table holds of every domain's list (`targets_further_repositories_check`,
+  # `targets_further_repositories_shape_check`): no segment that starts with a dash, and at
+  # most 256 bytes with the target's path, joined with commas.
+  defp stored_further(path, paths) do
+    cond do
+      index = Enum.find_index(paths, &String.match?(&1, ~r{(\A|/)-})) ->
+        {:error, {:not_a_path, index + 1}}
+
+      byte_size(Enum.join([path | paths], ",")) > 256 ->
+        {:error, {:too_long_together, length(paths)}}
+
+      true ->
+        :ok
     end
   end
 

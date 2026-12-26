@@ -3069,7 +3069,7 @@ defmodule ApiaryWeb.RunLive.Show do
       hooks?(run.runtime) and is_binary(run.wall) and index.hook_events == 0 and settled? ->
         :vm_wall
 
-      run.runtime == "claude" and is_nil(run.wall) and index.session_items == 0 and settled? ->
+      named_hooks?(run.runtime) and is_nil(run.wall) and index.session_items == 0 and settled? ->
         :no_hooks
 
       true ->
@@ -3078,14 +3078,18 @@ defmodule ApiaryWeb.RunLive.Show do
   end
 
   # Whether a runtime is one that sends no session events: a runtime of the catalogue
-  # sends them, Claude Code from its hooks and the others from the runtime's output; a
-  # program that is no runtime of the catalogue sends none.
+  # sends them, from its hooks or its output; a program that is no runtime of the catalogue sends none.
   defp other_runtime?(runtime),
     do: is_binary(runtime) and Runtimes.fetch(runtime) == :error
 
   # Whether a runtime's session events come from hooks, which a wall inside a virtual
-  # machine cuts off: Claude Code's, and a run's before its first session names a runtime.
+  # machine cuts off: a runtime's with hooks, and a run's before its first session names a
+  # runtime.
   defp hooks?(runtime), do: Timeline.hooks?(runtime)
+
+  # Whether `runtime` is a named runtime with hooks: a run with no runtime yet does not
+  # show that no session events arrived.
+  defp named_hooks?(runtime), do: is_binary(runtime) and hooks?(runtime)
 
   defp older_than?(%DateTime{} = at, seconds), do: DateTime.diff(DateTime.utc_now(), at) > seconds
   defp older_than?(_at, _seconds), do: false
@@ -4509,7 +4513,7 @@ defmodule ApiaryWeb.RunLive.Show do
   # Timeline is inside the sessions (`PreparationComponents.session_group?/2`), each note
   # is in the session it is about (`session_notes/4`), and none is here. The run's runtime
   # is its last session's (`Apiary.Runs.Fold`), so its note (`limit_reason/2`) is about that
-  # session; a run whose sessions ran Claude Code and another runtime has a second note,
+  # session; a run whose sessions ran a runtime with hooks and another has a second note,
   # for the others (`mixed_limit/4`).
   defp run_notes(limit, run, index, preparation, clean_up) do
     if PreparationComponents.session_group?(preparation, clean_up) do
@@ -4531,9 +4535,9 @@ defmodule ApiaryWeb.RunLive.Show do
   defp shown_limit(:vm_wall, %{session_started_at: nil}), do: nil
   defp shown_limit(limit, _preparation), do: limit
 
-  # The second note of a run whose sessions ran Claude Code and another runtime, nil for
-  # any other run: for a run whose last session ran a runtime without hooks, the note of
-  # the wall or the hooks of its Claude Code sessions; else the note of the program that
+  # The second note of a run whose sessions ran a runtime with hooks and another one, nil
+  # for any other run: for a run whose last session ran a runtime without hooks, the note
+  # of the wall or the hooks of its sessions with hooks; else the note of the program that
   # is no runtime of the catalogue.
   defp mixed_limit(:not_started, _run, _index, _preparation), do: nil
 
@@ -4546,9 +4550,9 @@ defmodule ApiaryWeb.RunLive.Show do
         _none -> nil
       end
     else
-      with true <- Enum.any?(sessions, &(&1.runtime == "claude")),
+      with %{runtime: runtime} <- Enum.find(sessions, &named_hooks?(&1.runtime)),
            reason when reason != nil <-
-             shown_limit(claude_limit(run, index, "claude"), preparation) do
+             shown_limit(hooks_limit(run, index, runtime), preparation) do
         {reason, nil}
       else
         _none -> nil
@@ -4557,9 +4561,9 @@ defmodule ApiaryWeb.RunLive.Show do
   end
 
   # The note in the agent session that started at `sequence`, above its Timeline: for a
-  # runtime that sends no session events, the note on that runtime; for Claude Code, the
-  # note of the wall or the hooks (`claude_limit/3`), which every Claude Code session of
-  # the run shows, as the wall and the hook count are the run's. A run of Claude Code alone
+  # runtime that sends no session events, the note on that runtime; for a runtime with
+  # hooks, the note of the wall or the hooks (`hooks_limit/3`), which every such session of
+  # the run shows, as the wall and the hook count are the run's. A run of that runtime alone
   # has that note as `limit`, read again when it settles (`limit_reason/2`).
   defp session_notes(limit, run, index, %{sessions: sessions}, sequence) do
     case Enum.find(sessions, &(&1.sequence == sequence)) do
@@ -4567,7 +4571,7 @@ defmodule ApiaryWeb.RunLive.Show do
         cond do
           other_runtime?(runtime) -> [{:other_runtime, runtime}]
           limit in [:vm_wall, :no_hooks] and hooks?(runtime) -> [{limit, nil}]
-          reason = not hooks?(run.runtime) && claude_limit(run, index, runtime) -> [{reason, nil}]
+          reason = not hooks?(run.runtime) && hooks_limit(run, index, runtime) -> [{reason, nil}]
           true -> []
         end
 
@@ -4578,16 +4582,16 @@ defmodule ApiaryWeb.RunLive.Show do
 
   defp session_notes(_limit, _run, _index, _preparation, _sequence), do: []
 
-  # The note of a run's Claude Code sessions, as `session_limit/2` reads it for a run of
-  # Claude Code alone.
-  defp claude_limit(run, index, runtime) do
+  # The note of a run's sessions of `runtime`, one with hooks, as `session_limit/2` reads it
+  # for a run of that runtime alone.
+  defp hooks_limit(run, index, runtime) do
     settled? = not alive?(run) or older_than?(run.inserted_at, 60)
 
     cond do
       hooks?(runtime) and is_binary(run.wall) and index.hook_events == 0 and settled? ->
         :vm_wall
 
-      runtime == "claude" and is_nil(run.wall) and index.session_items == 0 and settled? ->
+      named_hooks?(runtime) and is_nil(run.wall) and index.session_items == 0 and settled? ->
         :no_hooks
 
       true ->

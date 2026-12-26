@@ -165,6 +165,7 @@ defmodule Apiary.Lingo.DomainTest do
                  key: key,
                  provided_by: "qory",
                  harness: @harness,
+                 template: "software-factory",
                  model_plan: nil,
                  node_pool: nil
                }
@@ -335,6 +336,28 @@ defmodule Apiary.Lingo.DomainTest do
       assert Domain.paths_label(%Workspace{domain: "software"}) == "repositories"
       assert Domain.paths_label(nil) == "repositories"
       assert Domain.paths_label(%Workspace{domain: "example"}) == nil
+    end
+
+    test "result_ref?/2 asks the workspace's domain: in the software domain a full commit id" do
+      commit = String.duplicate("a1", 20)
+
+      for workspace <- [%Workspace{domain: "software"}, nil] do
+        assert Domain.result_ref?(workspace, commit)
+        assert Domain.result_ref?(workspace, String.duplicate("a1", 32))
+
+        for other <- ["reply-7", "main", String.upcase(commit), commit <> "a", commit <> "\n", ""],
+            do: refute(Domain.result_ref?(workspace, other), inspect(other))
+      end
+
+      assert Domain.result_ref?(%Workspace{domain: "example"}, "reply-7")
+      refute Domain.result_ref?(%Workspace{domain: "example"}, commit)
+    end
+
+    test "check_further/3 asks the workspace's domain, :ok for a domain without rules" do
+      check = &Domain.check_further(%Workspace{domain: &1}, "acme/shop", ["acme/docs", "other/a"])
+
+      assert check.("software") == {:error, {:other_owner, 2}}
+      assert check.("example") == :ok
     end
 
     test "change_icon/2 gives the software domain's git icons, with each state's colour" do

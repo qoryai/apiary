@@ -21,6 +21,7 @@ defmodule Apiary.MachineTypesTest do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.MachineTypes.MachineType
   alias Apiary.Processes.{TypeTemplate, TypeTemplates}
+  alias Apiary.QoryHarnessFixture
 
   @standard %{
     "vcpus" => 2,
@@ -771,6 +772,42 @@ defmodule Apiary.MachineTypesTest do
 
       assert %{workspaces: 1, files: [], organisations: []} =
                MachineTypes.key_change(browser_type())
+    end
+
+    test "lists the file of each workspace type's template" do
+      :ok = Apiary.Lingo.Domain.Example.put_template("example-factory")
+      QoryHarnessFixture.serve!(QoryHarnessFixture.with_example_template())
+      {:ok, commit} = Apiary.Harnesses.Qory.read("main")
+      browser = browser_type()
+
+      for type <- ["qory.software", "qory.example"] do
+        copy = TypeTemplates.newest(type)
+
+        document =
+          put_in(
+            copy.document,
+            ["stages", Access.at(0), "sequence", Access.at(0), "machine"],
+            "browser"
+          )
+
+        {1, _rows} =
+          Repo.update_all(from(t in TypeTemplate, where: t.id == ^copy.id),
+            set: [document: document]
+          )
+      end
+
+      assert [
+               %{
+                 module: "example-factory",
+                 path: "modules/example-factory/process.yaml",
+                 commit: ^commit
+               },
+               %{
+                 module: "software-factory",
+                 path: "modules/software-factory/process.yaml",
+                 commit: ^commit
+               }
+             ] = MachineTypes.key_change(browser).files
     end
 
     test "keeps a workspace type's copy of the Qory harness, and lists the harness's file", %{

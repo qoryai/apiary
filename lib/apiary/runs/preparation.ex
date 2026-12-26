@@ -1464,10 +1464,10 @@ defmodule Apiary.Runs.Preparation do
   def step_name(%{number: number}), do: gettext("Step %{number}", number: number)
 
   @doc """
-  What a row of the preparation calls a step of `kind`: Clone the repository for
-  `fetch`, Compose the harness for `compose`, Pull the images for `image`, Build the
-  image for `build`, Set up the dev container for `setup`, Start the agent for `join`,
-  or Start the build for the join of a prebuild from before, whose step has
+  What a row of the preparation calls a step of `kind`: Fetch the target for
+  `fetch` (Clone the repository in the software domain), Compose the harness for
+  `compose`, Pull the images for `image`, Build the image for `build`, Set up the dev
+  container for `setup`, Start the agent for `join`, or Start the build for the join of a prebuild from before, whose step has
   `prebuild: true`, Start the wall for `wall`, Start machine for `machine`, Build the
   environment image for `build_join`, the build of a run's environment image, Record the
   changes for `commit`, Update from the base for `merge`, Run the checks for `after`, a
@@ -1475,9 +1475,7 @@ defmodule Apiary.Runs.Preparation do
   sessions; nil for any other kind, whose row has the step's name (`step_name/1`).
   """
   @spec step_label(map) :: String.t() | nil
-  # A fetch clones a repository in a workspace of any domain, so the label is the same in
-  # every domain: the plain context (docs/lingo.md).
-  def step_label(%{kind: "fetch"}), do: pgettext("plain", "Clone the repository")
+  def step_label(%{kind: "fetch"}), do: gettext("Fetch the target")
   def step_label(%{kind: "compose"}), do: gettext("Compose the harness")
   def step_label(%{kind: "image"}), do: gettext("Pull the images")
   def step_label(%{kind: "build"}), do: gettext("Build the image")

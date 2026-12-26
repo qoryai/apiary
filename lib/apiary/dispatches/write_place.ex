@@ -17,7 +17,8 @@ defmodule Apiary.Dispatches.WritePlace do
   # its id, which holds nothing; add the key when a reader needs the run itself.
   #
   # `pushed_head` is the last commit that a run holding the place reported it pushed there
-  # (`pushed!/3`), with `pushed_at`; nil before the first.
+  # (`pushed!/3`), in the form of `Apiary.Lingo.Domain.result_ref?/2`, with `pushed_at`;
+  # nil before the first.
   @moduledoc false
   use Ecto.Schema
 

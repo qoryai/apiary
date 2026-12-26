@@ -825,9 +825,8 @@ defmodule ApiaryWeb.StagesLive.Index do
               {gettext("Export process.yaml")}
             </.button>
             <p id="stages-export-line" class="min-w-0 flex-1 text-[13px]/5 text-muted">
-              {pgettext(
-                "plain",
-                "Commit this file to a harness repository. Workspaces that use that harness get it at their next update."
+              {gettext(
+                "Save this file in a harness source. Workspaces that use that harness get it at their next update."
               )}
               <span :if={exports_people?(@versions)} id="stages-export-people">
                 {gettext("Gates that list people export as all members.")}

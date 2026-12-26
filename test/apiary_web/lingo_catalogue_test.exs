@@ -20,6 +20,10 @@ defmodule ApiaryWeb.LingoCatalogueTest do
   # examples, the examples of a secret's hosts and paths (a package registry), and the
   # heading of what to look at on Verify's gate card (merge).
   @software_sentences [
+    "Reading the harness from %{url} failed: the source has no version %{ref}.",
+    "Set a version that exists in the workspace's harness settings.",
+    "The source's address, without a password or token in it.",
+    "Save this file in a harness source. Workspaces that use that harness get it at their next update.",
     "%{contact_support} to correct the version of %{source}: a version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces.",
     "%{contact_support}. Reading the harness from %{url} failed: the source has no version %{ref}.",
     "%{number} earlier revision",

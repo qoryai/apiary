@@ -586,6 +586,19 @@ defmodule ApiaryWeb.HarnessLiveTest do
       PublicGitServer.serve(%{git => repo.dir})
     end
 
+    test "has its hint in the engine's words in another domain",
+         %{conn: conn, scope: scope, path: path} do
+      with_domain(scope, "example")
+      view = open(conn, path)
+      change(view, %{source: "address"})
+
+      assert has_element?(
+               view,
+               "#workflow_address-hint",
+               "The source's address, without a password or token in it."
+             )
+    end
+
     test "with a password is refused under the field, and nothing is read", %{
       conn: conn,
       path: path

@@ -18,8 +18,11 @@ defmodule ApiaryWeb.WorkspaceTypeLiveTest do
 
   alias Apiary.{Organisations, Repo}
   alias Apiary.Accounts.Scope
+  alias Apiary.Harnesses.Qory
+  alias Apiary.Lingo.Domain.Example
   alias Apiary.Organisations.{Membership, Workspace}
   alias Apiary.Processes.TypeTemplates
+  alias Apiary.QoryHarnessFixture
 
   @moduletag with_features: Apiary.Features.all()
 
@@ -328,6 +331,82 @@ defmodule ApiaryWeb.WorkspaceTypeLiveTest do
              Organisations.list_workspaces(
                Organisations.load_scope(Scope.for_user(user), organisation.id)
              )
+  end
+
+  for {title, features} <- [
+        {"", Apiary.Features.all()},
+        {", with the feature factory off", Apiary.Features.all() -- @needing_factory}
+      ] do
+    @tag with_features: features
+    test "with no commit read at the harness's address, the type has its card and its page#{title}",
+         %{conn: conn, user: user, organisation: organisation, path: path} do
+      # The type has a version, and QORY_HARNESS_URL changed: nothing is read there yet.
+      for type <- ["qory.software", "qory.example"], do: TypeTemplates.newest(type)
+      Repo.delete_all("qory_harness_heads")
+      Repo.delete_all("qory_harness_files")
+      conn = log_in_user(conn, user)
+
+      for page <- [~p"/#{organisation}", ~p"/#{organisation}/workspaces/new"] do
+        {:ok, view, _html} = live(conn, page)
+        assert view |> element(~s(a[href="#{path}"])) |> render() =~ "Software factory"
+        refute has_element?(view, ~s(a[href$="/workspaces/new/qory.example"]))
+      end
+
+      {:ok, view, _html} = live(conn, path)
+      assert has_element?(view, "h1", "Software factory")
+      refute render(view) =~ "Harness: Qory harness"
+
+      # Create workspace reads the harness.
+      assert {:ok, _name, _html} =
+               view
+               |> element("#workspace-type-create")
+               |> render_click()
+               |> follow_redirect(conn)
+    end
+  end
+
+  test "with a template the reader refuses at main, the card and the page stay, and Create workspace shows an error",
+       %{conn: conn, user: user, organisation: organisation, path: path} do
+    assert %{number: 1} = TypeTemplates.newest("qory.software")
+
+    QoryHarnessFixture.files()
+    |> Map.update!("modules/software-factory/process.yaml", &(&1 <> "added_later: true\n"))
+    |> QoryHarnessFixture.serve!()
+
+    {:ok, commit} = Qory.read("main")
+    assert Qory.template(commit, "software-factory") == nil
+    conn = log_in_user(conn, user)
+
+    {:ok, overview, _html} = live(conn, ~p"/#{organisation}")
+    assert overview |> element(~s(a[href="#{path}"])) |> render() =~ "Software factory"
+
+    {:ok, view, _html} = live(conn, path)
+    assert has_element?(view, "h1", "Software factory")
+
+    view |> element("#workspace-type-create") |> render_click()
+
+    assert view |> element("#flash-error") |> render() =~
+             "the harness files break the harness format"
+  end
+
+  test "the harness line of another type has the stack of that type's template", %{
+    conn: conn,
+    user: user,
+    organisation: organisation,
+    path: path
+  } do
+    :ok = Example.put_template("example-factory")
+    QoryHarnessFixture.serve!(QoryHarnessFixture.with_example_template())
+    {:ok, _commit} = Qory.read("main")
+    conn = log_in_user(conn, user)
+
+    # The first render runs in the test's process, which `put_template/1` sets.
+    page = fn path -> conn |> get(path) |> html_response(200) end
+
+    assert page.(~p"/#{organisation}/workspaces/new/qory.example") =~
+             "Harness: Qory harness, stack core"
+
+    assert page.(path) =~ "Harness: Qory harness, stack software"
   end
 
   test "a key of no type with a card is a path that does not exist", %{

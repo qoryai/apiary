@@ -66,6 +66,7 @@ defmodule Apiary.Processes.HarnessUpdate do
   alias Apiary.Artifacts.{TemplateTypes, Type}
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.Qory
+  alias Apiary.Lingo.Domain
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Processes.{TypeTemplate, Version}
   alias Apiary.Stacks.Sources
@@ -363,9 +364,11 @@ defmodule Apiary.Processes.HarnessUpdate do
     end
   end
 
-  defp qory_template(%Workspace{type: type}, commit) do
-    case Qory.template(commit) do
-      %{type: ^type} = template -> {:ok, Map.put(template, :module, Qory.template_module())}
+  defp qory_template(%Workspace{type: type} = workspace, commit) do
+    module = Domain.definition(Domain.for_workspace(workspace)).template
+
+    case Qory.template(commit, module) do
+      %{type: ^type} = template -> {:ok, Map.put(template, :module, module)}
       _none -> {:error, :no_template}
     end
   end

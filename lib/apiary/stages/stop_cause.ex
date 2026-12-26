@@ -2005,17 +2005,12 @@ defmodule Apiary.Stages.StopCause do
   defp variables(run, n) do
     case variable_rule(run, n) do
       {:system_invalid, target} ->
-        integration =
-          case reach(run, n) do
-            {_state, title} -> "the integration " <> title
-            nil -> "the integration that brings in target #{n.target}"
-          end
-
-        {"The stage did not start, because the address of target #{target.path} is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.",
-         "Owners and admins of #{n.organisation} check #{integration} in Organisation settings › Integrations."}
-
-      nil ->
-        {"The stage did not start, because one of its variables breaks its rule.", support(n)}
+        {in_domain_words(n, fn ->
+           gettext(
+             "The stage did not start, because the address of target %{target} is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.",
+             target: target.path
+           )
+         end), in_domain_words(n, fn -> address_fix(reach(run, n), n) end)}
 
       {:not_a_collection, _target} ->
         {in_domain_words(n, fn ->
@@ -2033,15 +2028,43 @@ defmodule Apiary.Stages.StopCause do
            )
          end), further_fix(n)}
 
-      {_repositories, _target} ->
+      {:repositories_invalid, _target} ->
         {in_domain_words(n, fn ->
            gettext(
              "The stage did not start, because the list of targets that %{target} also reads is not valid: each entry owner/name, from one owner, none twice, and at most 256 bytes together.",
              target: n.target
            )
          end), further_fix(n)}
+
+      # Another reason of the domain's (`c:Apiary.Lingo.Domain.run_variables/2`), or none.
+      _other ->
+        rule_broken(n)
     end
   end
+
+  defp rule_broken(n),
+    do:
+      {in_domain_words(n, fn ->
+         gettext("The stage did not start, because one of its variables breaks its rule.")
+       end), support(n)}
+
+  # Who corrects an address that is no host name, and where: the integration the run's
+  # target is reached through (`reach/2`), by its title when it is known.
+  defp address_fix({_state, title}, n),
+    do:
+      gettext(
+        "Owners and admins of %{organisation} check the integration %{integration} in Organisation settings › Integrations.",
+        organisation: n.organisation,
+        integration: title
+      )
+
+  defp address_fix(nil, n),
+    do:
+      gettext(
+        "Owners and admins of %{organisation} check the integration that brings in target %{target} in Organisation settings › Integrations.",
+        organisation: n.organisation,
+        target: n.target
+      )
 
   # `fun` in English, in the words of the domain of the run's workspace: the text is
   # written once. The software catalogue (`priv/gettext/en@software`) has "repository"
@@ -2049,9 +2072,15 @@ defmodule Apiary.Stages.StopCause do
   defp in_domain_words(n, fun),
     do: Gettext.with_locale(ApiaryWeb.Gettext, "en@" <> Domain.name(n.workspace_struct), fun)
 
-  defp further_fix(n),
-    do:
-      "Owners and admins of #{n.workspace} correct the targets its runs also read, on the page of target #{n.target}, under Targets."
+  defp further_fix(n) do
+    in_domain_words(n, fn ->
+      gettext(
+        "Owners and admins of %{workspace} correct the targets its runs also read, on the page of target %{target}, under Targets.",
+        workspace: n.workspace,
+        target: n.target
+      )
+    end)
+  end
 
   # The variables of the run's workspace and target that a run takes no more of: the
   # claim kept their count, or their size in bytes, as the end's detail
@@ -2062,7 +2091,7 @@ defmodule Apiary.Stages.StopCause do
         {words.(number), variables_fix(run, n)}
 
       _none ->
-        {"The stage did not start, because one of its variables breaks its rule.", support(n)}
+        rule_broken(n)
     end
   end
 
@@ -2145,8 +2174,9 @@ defmodule Apiary.Stages.StopCause do
 
   defp harness_reason("no_harness", _walk, n),
     do:
-      {"the target has no harness file, and the workspace sets no harness",
-       "Owners and admins of #{n.workspace} choose a harness on the set-up step Harness."}
+      {in_domain_words(n, fn ->
+         gettext("the target has no harness file, and the workspace sets no harness")
+       end), "Owners and admins of #{n.workspace} choose a harness on the set-up step Harness."}
 
   # A harness file with hooks and no `extends`: the fix first, then the cause after
   # "<Stage> stopped:", as one line of plain text.
@@ -2239,23 +2269,37 @@ defmodule Apiary.Stages.StopCause do
   defp harness_reason(
          "ref_missing",
          %RunHarness{failure_rule: %{"values" => %{"builtin" => true} = values}},
-         _n
+         n
        ),
        do:
          {:line,
-          "Reading the harness from #{values["url"]} failed: the repository has no branch #{values["ref"]}.",
-          "Contact support."}
+          in_domain_words(n, fn ->
+            gettext(
+              "Reading the harness from %{url} failed: the source has no version %{ref}.",
+              url: values["url"],
+              ref: values["ref"]
+            )
+          end), "Contact support."}
 
-  defp harness_reason("ref_missing", %RunHarness{failure_rule: %{"values" => values}}, _n),
+  defp harness_reason("ref_missing", %RunHarness{failure_rule: %{"values" => values}}, n),
     do:
-      {:line, "#{values["url"]} has no #{values["ref"]}.",
-       "Set a branch, tag or commit that exists in the workspace's harness settings."}
+      {:line,
+       in_domain_words(n, fn ->
+         gettext("%{url} has no %{ref}.", url: values["url"], ref: values["ref"])
+       end),
+       in_domain_words(n, fn ->
+         gettext("Set a version that exists in the workspace's harness settings.")
+       end)}
 
   defp harness_reason("harness_unreadable", %RunHarness{failure_rule: %{"values" => values}}, n),
     do:
       {:line,
-       "Reading the harness from #{values["url"]} failed: #{Qory.cause_words(Qory.cause_of(values["cause"]))}.",
-       "Run #{n.stage} again later. If it fails again, contact support."}
+       in_domain_words(n, fn ->
+         gettext("Reading the harness from %{url} failed: %{cause}.",
+           url: values["url"],
+           cause: Qory.cause_words(Qory.cause_of(values["cause"]))
+         )
+       end), "Run #{n.stage} again later. If it fails again, contact support."}
 
   defp harness_reason("walk_error", _walk, n),
     do: {"reading the harness stopped on an error in Qory Apiary", support(n)}

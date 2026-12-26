@@ -1067,7 +1067,7 @@ defmodule ApiaryWeb.HarnessLive do
             value={@address}
             type="text"
             label={gettext("Public address")}
-            hint={pgettext("plain", "The repository's address, without a password or token in it.")}
+            hint={gettext("The source's address, without a password or token in it.")}
             errors={List.wrap(@address_error)}
             debounce="blur"
             autocomplete="off"

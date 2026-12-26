@@ -28,16 +28,16 @@ defmodule Apiary.Runs.Filters do
   an older release and is dropped. `target_params/1` writes them, for every link to a
   filtered page.
 
-  A name a reader typed after `repo:` or `target:` that names no target is search text,
-  not an address: it stays in the query, `q=target:acme/nowhere`, and is the target filter
+  A name a reader typed after `target:` or the domain's word that names no target is
+  search text, not an address: it stays in the query, `q=target:acme/nowhere`, and is the target filter
   `{:name, text}`, the runs whose target's path is that text, none until a target has it.
   The free text is the query's other words. No path is ever a `target` value.
 
   `q` is the free text of the query: the runs whose id starts with it, or whose title or
   target holds it; the destinations whose host or path holds it. `apply_query/3` reads what
-  the reader typed: `qualifier:value` words set the filters the URL carries (`repo:` or
-  `target:`, `state:`, `runtime:`, `host:`, `machine:` (or `node:`, its older word),
-  `machine-type:`, `item:`, `started:` and `denied:` on the runs list; `repo:`, `host:`,
+  the reader typed: `qualifier:value` words set the filters the URL carries (`target:`
+  or the domain's word for it, `repo:` or `repository:` in the software domain, `state:`,
+  `runtime:`, `host:`, `machine:` (or `node:`, its older word), `machine-type:`, `item:`, `started:` and `denied:` on the runs list; `target:`, `host:`,
   `decision:`, `tools:` and `seen:` on the connections), and
   the other words are `q`. A value in double quotes may hold spaces. A word whose qualifier
   the page does not know is free text; a qualifier it knows with a value it cannot read is
@@ -104,12 +104,10 @@ defmodule Apiary.Runs.Filters do
   # More ids than a link to a filtered list gives: every target on one path, or a few.
   @max_targets 20
 
-  # The qualifiers a page reads, by the word typed; `repo` is the software domain's word,
-  # `target` the engine's, and both are read on every page.
+  # The qualifiers a page reads, by the word typed. `target` is the engine's word; the
+  # domain's words for it are read too (`target_word?/1`).
   @qualifiers %{
     runs: %{
-      "repo" => :target,
-      "repository" => :target,
       "target" => :target,
       "state" => :state,
       "runtime" => :runtime,
@@ -123,8 +121,6 @@ defmodule Apiary.Runs.Filters do
       "denials" => :denied
     },
     connections: %{
-      "repo" => :target,
-      "repository" => :target,
       "target" => :target,
       "host" => :host,
       "decision" => :decision,
@@ -542,12 +538,19 @@ defmodule Apiary.Runs.Filters do
 
   defp qualifier(word, kind) do
     with [_, name, value] <- Regex.run(~r/\A([A-Za-z][A-Za-z-]*):(.*)\z/su, word),
-         qualifier when not is_nil(qualifier) <- @qualifiers[kind][String.downcase(name)] do
+         name = String.downcase(name),
+         qualifier when not is_nil(qualifier) <-
+           @qualifiers[kind][name] || if(target_word?(name), do: :target) do
       {qualifier, unquote_word(value)}
     else
       _ -> nil
     end
   end
+
+  # Whether `name` is a word of the page's domain for a target: the one the page shows, or
+  # its long form (`repo` and `repository` in the software domain).
+  defp target_word?(name),
+    do: name in [pgettext("qualifier", "target"), pgettext("qualifier, long form", "target")]
 
   defp unquote_word(word), do: word |> String.replace("\"", "") |> String.trim()
 

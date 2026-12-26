@@ -2521,7 +2521,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
       }
 
       assert Apiary.Stages.StopCause.text(run, work_item) ==
-               "The stage did not start, because the address of target acme/shop is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.\n" <>
+               "The stage did not start, because the address of repository acme/shop is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.\n" <>
                  "Owners and admins of #{ctx.scope.organisation.name} check #{two.integration} in Organisation settings › Integrations."
     end
 

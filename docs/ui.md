@@ -881,8 +881,8 @@ A target is filtered by the id Qory Apiary gives it, never by its system or its 
 query scoped to the workspace (`ApiaryWeb.Narrowing`): an id that names no target of the
 workspace is dropped, like any value the page does not know, and the page says the link's
 target filter could not be read. An address of an older release, which named a target by
-`system=` and a path in `target=`, is dropped the same way. A typed `repo:` takes a
-target's name, or its id. A name that names no target is search text, never an address: it
+`system=` and a path in `target=`, is dropped the same way. A typed `repo:`,
+`repository:` or `target:` takes a target's name, or its id. A name that names no target is search text, never an address: it
 stays in the query (`?q=target:acme/nowhere`), the list matches nothing (no run on Runs, no
 destination on Network access), and the line names it as typed ("Showing the runs of
 acme/nowhere only.", "Showing acme/nowhere only."). A target chosen in its place, in the
@@ -1019,7 +1019,8 @@ version in force is exported; another version's path sends on to it.
   reader hears what a view, a filter or a search left; while the list is empty, the region
   contains the empty state's title.
 - **The search is a query** (`<.list_search live={false}>`, sent on Enter): qualifiers
-  (`repo:`, `state:`, `runtime:`, `host:`, `machine:` (or `node:`), `machine-type:large`
+  (`repo:` or `repository:`, the software domain's words, or `target:`, which every domain
+  reads, `state:`, `runtime:`, `host:`, `machine:` (or `node:`), `machine-type:large`
   (the runs queued on that machine type), `item:3` (a work item's number, `item:#3` too), `started:>2026-09-01`, `denied:yes`;
   `decision:`, `tools:`, `seen:` on Network access) become the URL's parameters and show
   as tokens, and the other words are the free text, `q`, matched as text without regard to
@@ -1747,8 +1748,10 @@ mark and the theme menu.
 - **The kind cards** (`SetUpComponents.kind_cards/1`) come before the workspace set-up:
   on the organisation's overview (`/<org>`) while it has no workspace, under "What will
   your first workspace do?", and, without the feature `factory`, on New workspace
-  (`/<org>/workspaces/new`), under "What will this workspace do?". There is one card per type of workspace, "Software factory"
-  the one, each with the type's name, its summary and an arrow, as the type's newest
+  (`/<org>/workspaces/new`), under "What will this workspace do?". There is a card for the
+  default type of workspace, and one for each other type whose template the Qory harness has
+  (`SetUpComponents.card_domains/0`), "Software factory" the one, each with the type's name,
+  its summary and an arrow, as the type's newest
   version shows them (`Apiary.Processes.type_texts/1`). The whole card is one link to the
   type's page, named after the type. Each card is 20rem wide, or the column's width where
   the column is narrower, and a further card wraps to the next line. A person who may not
@@ -2624,8 +2627,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      agent session, or the Build the image of a run of the step `prebuild` from before,
      begins or the preparation stops, and
      between two steps it has the word Running and no clock. A step of kind `fetch` is
-     Clone the repository, `compose` Compose the harness, `image` Pull the images, `build`
-     Build the image, `setup` Set up the dev container, `join` Start the agent, `wall`
+     Clone the repository (Fetch the target outside the software domain), `compose`
+     Compose the harness, `image` Pull the images, `build` Build the image, `setup` Set up the dev container, `join` Start the agent, `wall`
      Start the wall, `machine` Start machine (a run no pool claimed has this step here),
      `build_join` Build the environment image, `commit` Record the changes, `merge`
      Update from the base (Commit the changes and Merge the base in a software workspace),
@@ -2694,15 +2697,15 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        under Terminal, and its connections under Network access." For a reader without
        the Terminal, the note ends "its connections are under Network access." A Codex
        session has no note: it has no hooks, and its events come from the runtime's output.
-       A Claude Code session whose hooks sent no event has the note about the wall
-       instead, "This run's session events could not be recorded: the wall it ran behind
-       runs inside a virtual machine.", or, on a run with no wall, "No session events
-       arrived." Each Claude Code session of the run has that note, as the wall is the run's
-       and the hook events are counted for the run's Claude Code sessions together, never
-       those of a Codex session. In a run of two sessions on different runtimes, each session
-       has the note about its runtime. No note is above the Run list. A run with no
-       agent session's events, as one whose sessions ran no agent, has the notes after
-       the list, and a run with no Run list has them above its events.
+       A session of a runtime with hooks, such as Claude Code, whose hooks sent no event has
+       the note about the wall instead, "This run's session events could not be recorded:
+       the wall it ran behind runs inside a virtual machine.", or, on a run with no wall,
+       "No session events arrived." Each session of the run on a runtime with hooks has that
+       note, as the wall is the run's and the hook events are counted for those sessions
+       together, never for a session of a runtime without hooks. In a run of two sessions on
+       different runtimes, each session has the note about its runtime. No note is above the
+       Run list. A run with no agent session's events, as one whose sessions ran no agent,
+       has the notes after the list, and a run with no Run list has them above its events.
        Then come that session's events,
        with that session's Main session row: `timeline` for the first agent session,
        `timeline-2` for the second, and so on. An event whose `session` is an agent
@@ -3528,8 +3531,9 @@ Executions tab use it.
   Workspace settings adds a row under the tabs for owners and admins (`process.edit`), on
   both tabs:
   **Export process.yaml** downloads the current version, with no draft or trial. The text
-  beside the button is "Commit this file to a harness repository. Only new workspaces made
-  from it use it.", and "Gates that list people export as all members." follows it when a
+  beside the button is "Commit this file to a harness repository. Workspaces that use
+  that harness get it at their next update.", and "Gates that list people export as all
+  members." follows it when a
   gate of the current version lists people. The file has each machine type key as the
   version has it, with no line about it.
 - **Lanes.** A `qory.process/v2` file is drawn as one lane per process, top to bottom in

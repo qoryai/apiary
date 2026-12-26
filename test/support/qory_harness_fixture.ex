@@ -65,6 +65,22 @@ defmodule Apiary.QoryHarnessFixture do
     end)
   end
 
+  @doc """
+  with_example_template/0 is the fixture's files with a second template, of the module
+  `example-factory`: of the type `qory.example`, named "Example factory", on the stack
+  `core`, its first stage named "Listen".
+  """
+  @spec with_example_template() :: %{String.t() => binary}
+  def with_example_template do
+    process =
+      explore_named("Listen")["modules/software-factory/process.yaml"]
+      |> String.replace("name: Software factory\n", "name: Example factory\n", global: false)
+      |> String.replace("type: qory.software\n", "type: qory.example\n")
+      |> String.replace("stack: software\n", "stack: core\n")
+
+    Map.put(files(), "modules/example-factory/process.yaml", process)
+  end
+
   # The JSON Schema of the type `pull-request` of the Qory harness at commit ebe7f6bb
   # (`modules/software-factory/skills/running-a-software-workflow/schemas/`), the same as
   # its entry in that commit's `process.yaml`: it refers to the primitives of the harness.

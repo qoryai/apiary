@@ -10,7 +10,10 @@ defmodule ApiaryWeb.SetUpComponentsTest do
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
 
+  alias Apiary.Harnesses.Qory
+  alias Apiary.Lingo.Domain.{Example, Software}
   alias Apiary.Organisations
+  alias Apiary.QoryHarnessFixture
   alias ApiaryWeb.SetUpComponents
 
   defmodule Renamed do
@@ -57,6 +60,45 @@ defmodule ApiaryWeb.SetUpComponentsTest do
 
   # The flow's steps of a workspace that exists, none done but Name.
   defp made, do: List.keyreplace(@flow, :name, 0, {:name, :done})
+
+  describe "card_domains/0" do
+    test "leaves out a domain whose template has the key of another type" do
+      assert Apiary.Lingo.Domain.definition(Example).template == "software-factory"
+      assert SetUpComponents.card_domains() == [Software]
+      assert SetUpComponents.card_domain("qory.example") == nil
+    end
+
+    test "is the default domain alone while no commit is read at the harness's address" do
+      Apiary.Repo.delete_all("qory_harness_heads")
+      assert Qory.current() == nil
+
+      assert SetUpComponents.card_domains() == [Software]
+      :ok = Example.put_template("example-factory")
+      assert SetUpComponents.card_domains() == [Software]
+    end
+
+    test "keeps the default domain alone where the commit read has no template" do
+      :ok = Example.put_template("example-factory")
+
+      QoryHarnessFixture.files()
+      |> Map.delete("modules/software-factory/process.yaml")
+      |> QoryHarnessFixture.serve!()
+
+      {:ok, _commit} = Qory.read("main")
+      assert SetUpComponents.card_domains() == [Software]
+    end
+
+    test "has a domain once the Qory harness has its template" do
+      :ok = Example.put_template("example-factory")
+      assert SetUpComponents.card_domains() == [Software]
+
+      QoryHarnessFixture.serve!(QoryHarnessFixture.with_example_template())
+      {:ok, _commit} = Qory.read("main")
+
+      assert SetUpComponents.card_domains() == [Software, Example]
+      assert SetUpComponents.card_domain("qory.example") == Example
+    end
+  end
 
   describe "steps_for/3" do
     @describetag needs: [:factory, :secrets]
@@ -627,4 +669,23 @@ defmodule ApiaryWeb.SetUpComponentsTest do
   end
 
   defp html_doc(html), do: "<html><body>#{html}</body></html>"
+
+  test "the group of connected sources has the domain's words for a collection" do
+    group = fn ->
+      render_component(&SetUpComponents.template_cards/1,
+        title: "New workspace",
+        organisation: %Organisations.Organisation{slug: "acme"},
+        places: [%{group: :connected, prefix: "c1"}]
+      )
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#set-up-group-connected-title")
+      |> LazyHTML.text()
+      |> String.trim()
+    end
+
+    assert group.() == "Connected repositories"
+
+    assert Gettext.with_locale(ApiaryWeb.Gettext, "en@example", group) ==
+             "Connected collections"
+  end
 end

@@ -38,6 +38,7 @@ defmodule ApiaryWeb.SetUpComponents do
 
   alias Apiary.{Access, Adapters, Features, Mail, Organisations, Processes, WorkspaceSetup}
   alias Apiary.Artifacts.TemplateTypes
+  alias Apiary.Harnesses.Qory
   alias Apiary.Processes.TypeTemplates
   alias Apiary.Stacks.Sources
   alias ApiaryWeb.HarnessComponents
@@ -1033,7 +1034,7 @@ defmodule ApiaryWeb.SetUpComponents do
     for {group, title} <- [
           shared: gettext("Shared harness"),
           assigned: gettext("Assigned harnesses"),
-          connected: pgettext("plain", "Connected repositories")
+          connected: gettext("Connected collections")
         ],
         parts = group_parts(Enum.filter(places, &(&1.group == group)), reads, organisation),
         parts.cards != [] or parts.lines != [] or parts.reading do
@@ -1232,11 +1233,21 @@ defmodule ApiaryWeb.SetUpComponents do
 
   @doc """
   card_domains/0 is the domains of `Apiary.Lingo.Domain.choices/0` that have a kind card
-  and a type page, in their order: the software domain alone. A domain without one, such
-  as the tests' example domain, has neither, and no workspace is created of it here.
+  and a type page, in their order: the default domain (`Apiary.Lingo.Domain.default/0`)
+  always, whose Create workspace shows the error of a harness without its template, and each
+  other whose template (`Apiary.Lingo.Domain.Definition`) the Qory harness has at the
+  commit of `main` as last read, with the key of the domain's definition as its `type`. Any
+  other domain has neither, and no workspace is created of it here.
   """
   @spec card_domains() :: [module]
-  def card_domains, do: Enum.filter(Domain.choices(), &(&1 == Domain.Software))
+  def card_domains do
+    commit = Qory.current()
+
+    Enum.filter(Domain.choices(), fn domain ->
+      %{key: key, template: module} = Domain.definition(domain)
+      domain == Domain.default() or match?(%{type: ^key}, Qory.template(commit, module))
+    end)
+  end
 
   @doc """
   card_domain/1 is the domain of `card_domains/0` whose type has the key `type`, such as

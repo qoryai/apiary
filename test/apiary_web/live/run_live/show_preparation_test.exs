@@ -21,6 +21,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
   alias Apiary.Contract.{Ed25519, Enrolment, SignedMessage}
   alias Apiary.Dispatches
   alias Apiary.Dispatches.{Dispatch, DispatchRun}
+  alias Apiary.Kinds.Runtimes
   alias Apiary.Runs.{Projector, Run, RunCode}
   alias ApiaryWeb.Format
 
@@ -1970,6 +1971,27 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#prepare-machine-session-agent .q-limits")
       assert note_text(lv, "#prepare-machine-session-2-agent .q-limits") == @wall_note
       assert note_count(lv) == 1
+    end
+
+    test "another runtime with hooks gets the notes on hooks, as its sources in the catalogue say",
+         ctx do
+      {:ok, claude} = Runtimes.fetch("claude")
+      {:ok, codex} = Runtimes.fetch("codex")
+      :ok = Runtimes.put_test_list([%{claude | name: "hooked"}, codex])
+
+      run = sessions_run(ctx.scope, ["hooked", "codex"], wall: "docker", hooks: false)
+      lv = open(ctx.conn, ctx.scope, run)
+      assert note_text(lv, "#prepare-machine-session-agent .q-limits") == @wall_note
+      assert note_count(lv) == 1
+
+      for runtimes <- [["hooked"], ["hooked", "codex"]] do
+        run = sessions_run(ctx.scope, runtimes, hooks: false)
+        lv = open(ctx.conn, ctx.scope, run)
+
+        assert note_text(lv, "#prepare-machine-session-agent .q-limits") =~
+                 "No session events arrived.",
+               inspect(runtimes)
+      end
     end
 
     test "two Claude Code sessions behind a wall: each has the wall note", ctx do

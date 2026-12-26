@@ -521,6 +521,26 @@ defmodule Apiary.Runs.ListingTest do
       assert {%{target: {:name, "acme/shop"}}, []} = query("repo:acme/shop")
     end
 
+    test "a target's qualifier is target: in every domain, and the words of the page's domain" do
+      typed = fn word, kind ->
+        {f, []} = Filters.apply_query(Filters.new(kind), "#{word}:#{@tg_a}")
+        {f.target, f.q}
+      end
+
+      for kind <- [:runs, :connections] do
+        for word <- ~w(target repo repository Repository),
+            do: assert(typed.(word, kind) == {[@tg_a], nil}, word)
+
+        Gettext.with_locale(ApiaryWeb.Gettext, "en@example", fn ->
+          assert typed.("target", kind) == {[@tg_a], nil}
+
+          # The software domain's words are free text in another domain.
+          for word <- ~w(repo repository),
+              do: assert(typed.(word, kind) == {nil, "#{word}:#{@tg_a}"}, word)
+        end)
+      end
+    end
+
     test "a name in the query is the target filter only where the address names no target" do
       assert %{target: {:name, "acme/x"}, q: "fix", dropped: []} =
                parse(%{"q" => "fix repo:acme/x"})
