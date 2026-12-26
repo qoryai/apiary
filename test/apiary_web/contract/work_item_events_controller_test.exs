@@ -179,7 +179,7 @@ defmodule ApiaryWeb.Contract.WorkItemEventsControllerTest do
   describe "the contract's bodies" do
     test "each of work-item-events/ and closed/ is a signed 204 that keeps its record", ctx do
       paths = fixtures("work-item-events/*.json") ++ fixtures("closed/work-item-events-*.json")
-      assert length(paths) == 25
+      assert length(paths) == 27
 
       for {path, index} <- Enum.with_index(paths) do
         reset(ctx)
@@ -216,7 +216,7 @@ defmodule ApiaryWeb.Contract.WorkItemEventsControllerTest do
 
     test "each of invalid/ is 400 invalid_request, signed, as written, and keeps nothing", ctx do
       paths = fixtures("invalid/work-item-events-*.json")
-      assert length(paths) == 83
+      assert length(paths) == 95
 
       # The contract's time is far from the clock: the body's 400 comes before the time's 401.
       for path <- paths do

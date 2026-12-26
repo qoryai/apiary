@@ -11,8 +11,8 @@ e67d2be5a1ee18a453ea02e268618c8d4d789edc811c102d3429b3d334ad1d17  priv/contract/
 9ab6e03711cd74cea00a4dd52be42763e6ebd83e4625b6c002295ca835f15593  priv/contract/integration/descriptions/openai-subscription.json
 ff76e9c18df950c901e6764df4d71dffeeb9d601100130aaf137bb450a947f24  priv/contract/integration/descriptions/openai.json
 402607fa1378e8b0492d62929341c485c2e74e09bcef5fb908943ca977fffd6f  priv/contract/integration/descriptions/openrouter.json
-e4748ac7e728043b461036d9fe0ba5b293b934a7b641c191f30d84cbee6d3541  priv/contract/integration/work-item-events.schema.json
-918ab768b01d06a5aa73a9f248677e55d8ef585b5771022f7b37eb3fe83ed853  test/fixtures/contract/integration/v1/README.md
+911a4380e01082ba481e1609d8e2cced1fe17e1b8206dbe8804b5ed9c59cf985  priv/contract/integration/work-item-events.schema.json
+42ec1f9209bfd62b746966c6cb9cd2736f502dae4b3930a821c0797326088cf9  test/fixtures/contract/integration/v1/README.md
 808e085987cba2ef5abcd5d594e5ee4c0201d4e68a7c299457fd1f1fbe6574dd  test/fixtures/contract/integration/v1/adapter-secrets-answer.schema.json
 caa1d9b6b22f7ac4c642ed32356bc5ae78caecb30b1ee11b3a854b1afe28a09e  test/fixtures/contract/integration/v1/adapter-secrets-plaintext.schema.json
 6f56e67eabde6b4fe56e3ba09fd29f22e24c3c9249bdb896f0e38dee25972706  test/fixtures/contract/integration/v1/adapter-secrets.schema.json
@@ -41,7 +41,7 @@ bbd1f8b0d7c02bb1c02c080b580bac43ed3a40ff2d558969d53a17155e247b3b  test/fixtures/
 764e8661d817e01cb12935ac550cc43855dc0f40b5e5cfba343836dab50a6ce9  test/fixtures/contract/integration/v1/source-item-comments.schema.json
 8bd80d29be23734fc4218c9ad22a7fb885c01f7a946c85448c905e3b6ebc8958  test/fixtures/contract/integration/v1/source-items.schema.json
 1217e1b2e726b4caf2654d8f5fd7bb167fad250b8031f2e139b1bbaa071ed188  test/fixtures/contract/integration/v1/sources-disconnect.schema.json
-e4748ac7e728043b461036d9fe0ba5b293b934a7b641c191f30d84cbee6d3541  test/fixtures/contract/integration/v1/work-item-events.schema.json
+911a4380e01082ba481e1609d8e2cced1fe17e1b8206dbe8804b5ed9c59cf985  test/fixtures/contract/integration/v1/work-item-events.schema.json
 d7ef9c72f53b974aec79c3510447e135777262fbe2db2fe49de04ac823173f3c  test/fixtures/integration-contract/acme-chat.json
 ee2253122cace01cce8c1d04105ae64b852dfe96d0e94c1d170efcfe4658bcba  test/fixtures/integration-contract/acme-cloud.json
 a8cf2ace94de572e3838364b35d0e6899131e584436c8eaebde2984a78e6903b  test/fixtures/integration-contract/acme-models.json
@@ -163,6 +163,7 @@ bd2ac267b541c6664a6d3828e75c63414c6e35e46c7d1163cd126f311fe2f46a  test/fixtures/
 d90c8493664a5ed634bc49ef2fd1e09b4965376cb9d6fe3ab87937de86408a82  test/fixtures/integration-contract/adapter/closed/sources-disconnect-with-reason.json
 b78cab06d1a000c23618079f8a58abc2ecd7291c7bbcd72b762693a0b9bea925  test/fixtures/integration-contract/adapter/closed/work-item-events-change-ref-undefined-member.json
 64ab2c8fb5f22e5b32ffdaeae7fc0c5742b0b9b9da6cf50da6f6bb1f69b87793  test/fixtures/integration-contract/adapter/closed/work-item-events-comment-undefined-member.json
+acf1b72515444b9649833c9540573ca567df77748f0ce33daf7f9446b4a69913  test/fixtures/integration-contract/adapter/closed/work-item-events-failed-checks-undefined-member.json
 6928922728ba494f27e97912230d679fc85e289f18457a6ce84dfe46aeac4778  test/fixtures/integration-contract/adapter/closed/work-item-events-undefined-member.json
 dbb2ddf51f9ea3798ec8a68a304826a1a47224ccd70f09472a988ef02c85b37b  test/fixtures/integration-contract/adapter/connect-pass/payload-live-connection.json
 f95082dbe029074af2559f5b7702935e01dcae2d16dca061cef22aa7cafe3a2d  test/fixtures/integration-contract/adapter/connect-pass/payload.json
@@ -503,6 +504,18 @@ b6a8c9b82015ef5144127710f4707c917e4efe3ce5940fab575d8d6a98765f89  test/fixtures/
 504d069bd1ff33e266e98711efdfb298a33a85912b271023f4bd568b393968c1  test/fixtures/integration-contract/adapter/invalid/work-item-events-comment-without-url.json
 f64dfb5f15cf6847a3bd2e6d12ee15cf198cfdfa32af41e9b52e544a77d14c0f  test/fixtures/integration-contract/adapter/invalid/work-item-events-conflicted-with-collection.json
 5226d1d94dff961fb8e93463e4031b77b1f332da3009ddbec13bd97dde813431  test/fixtures/integration-contract/adapter/invalid/work-item-events-conflicted-with-work-item.json
+c540c7206c1b0304995cda6a45a3d63f45b8d3f56ca98f224cd9d4563c5e4661  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-6-items.json
+f8df9098565118d04d9bedf9c70b5b030cf149c824ff393eaa327958c188166c  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-cleared.json
+8e1efdd9732855b6fab261ff63bc7faeae166eaf9a307236706d1e0aa986fd08  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-empty.json
+6110b1126641465c2e671a57464167331640cd8b592374074571a592d3d3b419  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-log-65537-characters.json
+c08bf51fe68d910582cba43014f472169357ebc2f530ee006f69c794f4cfba81  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-log-nul.json
+a5eb0d621f1e8a65d1dc51be24569206be18c436bf1fb450c5beedd9f933d7da  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-log-null.json
+40e2c5114dcb9cf5d86b777a83145d059dd55d90292f422218b9695590f1ffd8  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-name-301-characters.json
+63866bb7d46676f0edc3dfa89c3545e8753cb4d9cf96661f5bddc67c0a26cf94  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-name-empty.json
+df7c58dee82798958c53fa72b16ca02b948ab8a43f61c5370df3c226ebbbc9c9  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-name-line-feed.json
+341fa3d17859d6aa8cb62c08d549430c3696ddfaf92cc0ede8ca21e4d43ef471  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-null.json
+c62497d4b895d96009d9371f24fc4f456bd5c0623c57cee8f7ebc8b244342e91  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-with-other-kind.json
+8a7ad60c83a0c69b7018571cef42694f4efa616591f962a48665d39fa81a4bf2  test/fixtures/integration-contract/adapter/invalid/work-item-events-failed-checks-without-name.json
 43cfa7c4f58fe55be8e3e1468c10fac99e9a827f574427ad90a8172e5a4506dc  test/fixtures/integration-contract/adapter/invalid/work-item-events-key-257-characters.json
 151d51ce580440b489434575e586505b8c0af59b7b12e8c25a4d1f4ab8cf5eb9  test/fixtures/integration-contract/adapter/invalid/work-item-events-key-empty.json
 e148e55275af0dd200fc4176e52a887135d5219ca730648ac7d2340c76f44827  test/fixtures/integration-contract/adapter/invalid/work-item-events-key-nul.json
@@ -639,6 +652,7 @@ a35e12fd01df1e06b4d5faaace09ccf419073cc2912119e76f24cbe0bd39a34a  test/fixtures/
 2d2e7c929bc03f9a758e5e9bda0efd2a5680e533d29262115b7882c74cfc27dc  test/fixtures/integration-contract/adapter/work-item-events/case-replied.json
 2ae906fb478ccc61ce5d0e0031942455a96e564c7191a7a813c796f20959c855  test/fixtures/integration-contract/adapter/work-item-events/change-accepted.json
 1fc6177e6f14f53ca7abbb2c67283854f7b036d604fd47d03072815556af4ec6  test/fixtures/integration-contract/adapter/work-item-events/change-base-failed.json
+d621c1dd645fde0f9c261a9c2ea6e076ccd16ee35321ef3701744c6e353158e1  test/fixtures/integration-contract/adapter/work-item-events/change-checks-failed-with-failed-checks.json
 1f61e2d0bab06f03fac80bac63cabdad41ac34424c08716cff00cb875b5a2b4d  test/fixtures/integration-contract/adapter/work-item-events/change-checks-failed.json
 a8f77926b3f1ff332f6eb7e3e127adcb9ea0779e05607a802b32bfec58b8867f  test/fixtures/integration-contract/adapter/work-item-events/change-checks-running-change-request-id-cleared.json
 d46a51323e2532c1d28cdaa9e21d7bbe0cac89327ac86d93c7de0c726f0c731c  test/fixtures/integration-contract/adapter/work-item-events/change-checks-running-change-request-id.json

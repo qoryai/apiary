@@ -110,7 +110,7 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
       # seven answers that the contract's open schema
       # accepts, `changes/unknown-kind.json` and the six under closed/, whose entries
       # `append/2` raises on.
-      # 59 of these 78 fixtures have change_request entries: the 54 under invalid/ fail
+      # 58 of these 77 fixtures have change_request entries: the 53 under invalid/ fail
       # the contract's check, and the 5 under closed/ have a member the contract does not
       # define.
       paths =
@@ -126,7 +126,7 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
             ]) or &1 == "invalid/changes-without-revision.json")
         )
 
-      assert length(paths) == 78
+      assert length(paths) == 77
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
 
       for path <- paths, change <- fixture(path)["changes"] do

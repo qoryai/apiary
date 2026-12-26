@@ -321,7 +321,12 @@ defmodule Apiary.Dispatches.WireTest do
   # At 345487e4 (#158), for the integration contract only:
   # - changes.schema.json: verification, the outcome of a change request's verification,
   #   on a change_request entry.
-  @integrations_ref "72606900fbd139e96ca75bbab6988723f982f3da"
+  # At 72606900 (#160), for the integration contract only:
+  # - changes.schema.json: a criterion's proof may be empty.
+  # At 37a5e5bb (#159), for the integration contract only:
+  # - work-item-events.schema.json: failed_checks, the checks that failed with their logs,
+  #   on an open change.checks_failed event.
+  @integrations_ref "37a5e5bba4394ad6622f387995c66980d8cd7385"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
