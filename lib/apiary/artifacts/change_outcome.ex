@@ -13,8 +13,8 @@ defmodule Apiary.Artifacts.ChangeOutcome do
   #     approval covers the verification; and `proof`, at most one link, to the row on the
   #     page of the stage that made the verification. Its kind is `film` where a proof file
   #     of the row (`Apiary.Artifacts.Verification.with_proof/4`) is a film, else `picture`
-  #     where one is a picture, else `record` for another file or an evidence line. A row
-  #     with none of them has no link, `[]`;
+  #     where one is a picture, else `record` for another file. A row with no file has no
+  #     link, `[]`, whatever its evidence line says;
   #   * `look_at`: one line with the names of the sensitive areas, where the change
   #     touches any, then the lines of the verification's `look_at` (`look_at/1`). The
   #     gate card shows the same lines before the approval.
@@ -228,13 +228,13 @@ defmodule Apiary.Artifacts.ChangeOutcome do
     end
   end
 
-  defp kind(%{proof: files, evidence: evidence}) do
+  defp kind(%{proof: files}) do
     kinds = Enum.map(files, & &1.kind)
 
     cond do
       :film in kinds -> "film"
       :picture in kinds -> "picture"
-      files != [] or evidence not in [nil, ""] -> "record"
+      files != [] -> "record"
       true -> nil
     end
   end

@@ -203,14 +203,13 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
   test "has the checked version, the work item's address, and each criterion met or not met",
        ctx do
     approved!(ctx)
-    record = &[%{"url" => page(ctx, &1), "kind" => "record"}]
 
     assert valid!(outcome(ctx)) == %{
              "version" => @commit,
              "url" => WorkItems.stable_url(reload(ctx.work_item)),
              "criteria" => [
-               %{"text" => @card, "state" => "met", "proof" => record.("ac-1")},
-               %{"text" => @left, "state" => "not_met", "proof" => record.("ac-3")}
+               %{"text" => @card, "state" => "met", "proof" => []},
+               %{"text" => @left, "state" => "not_met", "proof" => []}
              ],
              "look_at" => []
            }
@@ -345,8 +344,7 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
       end
     end
 
-    test "is a record for an evidence line alone, also where no version has the named file",
-         ctx do
+    test "is empty for an evidence line alone, also where no version has the named file", ctx do
       outcome =
         proved(ctx, [
           row("ac-1", [], "Compared on nine pages."),
@@ -354,8 +352,8 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
         ])
 
       assert for(c <- valid!(outcome)["criteria"], do: c["proof"]) == [
-               [%{"url" => page(ctx, "ac-1"), "kind" => "record"}],
-               [%{"url" => page(ctx, "ac-3"), "kind" => "record"}]
+               [],
+               []
              ]
     end
 
