@@ -575,6 +575,21 @@ defmodule Apiary.Processes.HarnessUpdateTest do
   end
 
   describe "save/4" do
+    test "keeps the access of a process of the template", ctx do
+      template =
+        "../../fixtures/harness/software-factory/process.yaml"
+        |> Path.expand(__DIR__)
+        |> File.read!()
+        |> String.replace("      name: Deliver\n", "      name: Deliver\n      access: read\n")
+
+      main_at!(files(fn _process -> template end))
+      assert {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+      assert {:ok, _version} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
+
+      assert %{"access" => "read"} =
+               ctx.workspace |> Processes.current() |> Processes.take_in_process()
+    end
+
     test "keeps the delivered types of the template in the record", ctx do
       for send <- ["end_of_run", "after_gate"] do
         main_at!(delivering(send))

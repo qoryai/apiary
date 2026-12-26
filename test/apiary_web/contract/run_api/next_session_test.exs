@@ -27,6 +27,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
   alias Apiary.Sources.Comment
   alias Apiary.Stages.{Escalation, Session}
   alias Apiary.WorkItems.WorkItem
+  alias ApiaryWeb.Contract.RunApi.Wire
   alias ApiaryWeb.RunApiStubs
 
   @moduletag needs: [:workflow_model, :factory, :secrets]
@@ -1166,14 +1167,114 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       ])
     end
 
-    # The process entry of review-changes sets read. The answer for its session has no
-    # access member: the run has one access level, which only its documents have.
+    # The process entry of review-changes sets read. The run has one access level, which
+    # only its documents have: `session_access` lowers the session.
     @tag :contract
-    test "answers review-changes with no access for the session", ctx do
-      body = json_response(request(ctx, ended(1)), 200)
+    test "answers review-changes with session_access read in each round, and implement-changes with none",
+         ctx do
+      for {session, workflow} <- [
+            {2, "review-changes"},
+            {3, "implement-changes"},
+            {4, "review-changes"}
+          ] do
+        if workflow == "implement-changes", do: verdict!(ctx, "changes-requested")
+        body = json_response(request(ctx, ended(session - 1)), 200)
 
-      assert %{"next" => "session", "session" => 2, "workflow" => "review-changes"} = body
-      refute Map.has_key?(body, "access")
+        assert %{"next" => "session", "session" => ^session, "workflow" => ^workflow} = body
+        refute Map.has_key?(body, "access")
+        assert_level(body, if(workflow == "review-changes", do: "read"))
+      end
+    end
+  end
+
+  # The level that the answer `body` holds its session to, nil for none: a valid answer
+  # has `session_access` and lists it in `must_understand`, or has neither.
+  defp assert_level(body, nil) do
+    refute Map.has_key?(body, "session_access")
+    refute Map.has_key?(body, "must_understand")
+    assert answer_valid?(body)
+  end
+
+  defp assert_level(body, level) do
+    assert %{"session_access" => ^level, "must_understand" => ["/session_access"]} = body
+    assert answer_valid?(body)
+  end
+
+  describe "a shared run whose entries set levels" do
+    # The Build stage as one run of three entries, each with its level in `levels`, nil
+    # for none.
+    defp build_levels(levels) do
+      ~w(plan-the-build review-changes write-acceptance-checks)
+      |> workflows()
+      |> Enum.zip_with(levels, &if(&2, do: Map.put(&1, "access", &2), else: &1))
+      |> then(&stage(@build, "Build", &1, %{"shared_run" => true}))
+    end
+
+    defp levels!(ctx, levels) do
+      for {level, session} <- Enum.with_index(levels, 1) do
+        before = %{"session" => 0, "state" => nil, "reason" => nil}
+        if session > 1, do: verdict!(ctx, "passed")
+        report = if session == 1, do: before, else: ended(session - 1)
+        body = json_response(request(ctx, report), 200)
+
+        assert %{"next" => "session", "session" => ^session} = body
+        assert_level(body, level)
+      end
+    end
+
+    # write-no-push shares a run with read alone.
+    for levels <- [[nil, "read", nil], ["read", "write-no-push", "read"], [nil, nil, nil]] do
+      @tag :contract
+      test "answers each session with the level of its entry: #{inspect(levels)}", ctx do
+        ctx |> shared!([build_levels(unquote(levels))]) |> levels!(unquote(levels))
+      end
+    end
+
+    @tag :contract
+    test "keeps the level of the claim after a later save of the process", ctx do
+      ctx = shared!(ctx, [build_levels([nil, "read", nil])])
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "stages" => [build_levels([nil, nil, nil])]
+      }
+
+      {:ok, _version} = Processes.save(ctx.scope, ctx.scope.workspace, document)
+      levels!(ctx, [nil, "read", nil])
+    end
+
+    @tag :contract
+    test "has no level where the run's claim kept none", ctx do
+      ctx = shared!(ctx, [build_levels([nil, "read", nil])])
+      run = Repo.get!(Run, ctx.gateway_run.id)
+
+      settings =
+        Map.new(run.session_settings, fn {k, v} -> {k, Map.delete(v, "session_access")} end)
+
+      Repo.update_all(from(r in Run, where: r.id == ^run.id), set: [session_settings: settings])
+
+      levels!(ctx, [nil, nil, nil])
+    end
+
+    @tag :contract
+    test "lists the level in must_understand beside a held base" do
+      next = %{
+        session: 2,
+        workflow: "review-changes",
+        model_choice: nil,
+        model_provider_credential_name: nil,
+        time_limit_minutes: 180,
+        type_settings: nil,
+        session_access: "read",
+        base_held: true,
+        inputs: %{"version" => 1}
+      }
+
+      body = {:session, next} |> Wire.next_session() |> Jason.encode!() |> Jason.decode!()
+
+      assert %{"base_held" => true, "session_access" => "read"} = body
+      assert body["must_understand"] == ["/base_held", "/session_access"]
       assert answer_valid?(body)
     end
   end

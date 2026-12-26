@@ -1282,6 +1282,37 @@ defmodule Apiary.ProcessesTest do
              ) == :ok
     end
 
+    test "takes the lower of an entry's access and its process's, those in a loop included" do
+      %{"stages" => stages} = shared(%{0 => %{"access" => "read"}, 3 => %{"access" => "read"}})
+
+      file = fn access ->
+        process = %{"id" => "pr_7whv0xsbsg", "name" => "Fix", "start" => %{"member" => true}}
+        process = Map.merge(process, %{"access" => access, "stages" => stages})
+        %{"schema" => "qory.process/v2", "machine" => "default", "processes" => [process]}
+      end
+
+      levels = fn access ->
+        assert Processes.validate(file.(access)) == :ok
+
+        [plan, checks, %{"loop" => %{"body" => body}}] =
+          Processes.run_stage(file.(access), "st_b0000000r1")["sequence"]
+
+        Enum.map([plan, checks | body], & &1["access"])
+      end
+
+      assert levels.("write") == ["read", nil, nil, "read"]
+      assert levels.("write-no-push") == ["read", "write-no-push", "write-no-push", "read"]
+      assert levels.("read") == ["read", "read", "read", "read"]
+
+      # A harness that sets one of them write-no-push beside write refuses the stage
+      # unless the process's access makes them one level.
+      harness = %{"write-acceptance-checks" => :write_no_push}
+      assert Processes.validate(file.("write-no-push"), harness) == :ok
+
+      assert {:error, [%{error: :shared_run_differs}]} =
+               Processes.validate(file.("write"), harness)
+    end
+
     # The first two cases guard against a rule that lets every mix share one run; the
     # last fails under a rule that refuses read beside write.
     test "fails on any other mix of access levels, at the first entry that makes it" do
@@ -1507,6 +1538,19 @@ defmodule Apiary.ProcessesTest do
         assert {:error, found} = Processes.validate(document)
         assert line in Enum.map(found, &ApiaryWeb.StagesLive.Words.refusal(&1, document))
       end
+    end
+  end
+
+  describe "diff/2 of processes" do
+    test "has a change of a process's access, added and removed" do
+      process = %{"id" => "pr_7whv0xsbsg", "name" => "Fix", "stages" => []}
+      file = &%{"schema" => "qory.process/v2", "processes" => [&1]}
+      {open, read} = {file.(process), file.(Map.put(process, "access", "read"))}
+      changed = [{:process_start_changed, nil, %{id: "pr_7whv0xsbsg", name: "Fix"}}]
+
+      assert Processes.diff(open, read) == changed
+      assert Processes.diff(read, open) == changed
+      assert Processes.diff(read, read) == []
     end
   end
 

@@ -1006,8 +1006,8 @@ defmodule Apiary.Runs.RunCredentials do
   # once, for the run's documents and its work entry (`Apiary.Dispatches.Handover`), and
   # Cancel run reads it for a run the claim recorded no level for (`Apiary.Runs.Cancel`).
   # `list` is the process that the claim kept for a run of a process that starts besides
-  # at take in, which has the walk's level; nil reads it now, for a caller that is no
-  # claim.
+  # at take in, which has the walk's level, lowered by its first entry's `access`; nil
+  # reads it now, for a caller that is no claim.
   @spec run_access(DispatchRun.t(), [map] | nil) :: :read | :write_no_push | :write
 
   def run_access(%DispatchRun{id: id} = dispatch_run, list \\ nil) do

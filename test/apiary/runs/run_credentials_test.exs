@@ -399,6 +399,47 @@ defmodule Apiary.Runs.RunCredentialsTest do
       assert %{"access" => "write-no-push"} = sent_documents(queued)
     end
 
+    for {process, entry, access, token} <- [
+          {"read", %{}, :read, :read},
+          {"write-no-push", %{}, :write_no_push, :read},
+          {"write", %{}, :write, :write},
+          {"write-no-push", %{"access" => "read"}, :read, :read},
+          {"read", %{"access" => "write-no-push"}, :read, :read},
+          {"write", %{"access" => "read"}, :read, :read}
+        ] do
+      @tag needs: [:factory, :workflow_model]
+      test "a run whose process sets #{process} and its entry #{entry["access"] || "nothing"} has #{access}",
+           ctx do
+        entry = Map.put(unquote(Macro.escape(entry)), "workflow", "build")
+        process_v2!(ctx, unquote(process), entry)
+        {_work_item, queued} = queued!(ctx)
+
+        assert claimed_levels(ctx, queued) == {unquote(access), unquote(token)}
+      end
+    end
+
+    # The version of `process!/3` with `entry`, as a v2 file whose one process has `access`.
+    defp process_v2!(ctx, access, entry) do
+      %{document: document} = process!(ctx, [entry])
+
+      process = %{
+        "id" => "pr_7whv0xsbsg",
+        "name" => "Deliver",
+        "start" => %{"take_in" => true},
+        "access" => access,
+        "stages" => document["stages"]
+      }
+
+      document = %{
+        "schema" => "qory.process/v2",
+        "machine" => "default",
+        "processes" => [process]
+      }
+
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.scope.workspace, document)
+      version
+    end
+
     @tag needs: [:factory, :workflow_model]
     test "an entry never raises the level its walk resolved", ctx do
       process!(ctx, [%{"workflow" => "build", "access" => "write-no-push"}])
@@ -577,8 +618,8 @@ defmodule Apiary.Runs.RunCredentialsTest do
       end
     end
 
-    # qory gets no entry's `access`: it pushes what an agent wrote where the documents and
-    # the harness both have write.
+    # The harness gives a workflow of the stage write, so the run's level stays the highest
+    # of its entries and never rises to write for the merge of the base.
     for {workflow, access} <- [{"implement-changes", "write-no-push"}, {"review-changes", "read"}] do
       @tag needs: [:factory, :workflow_model]
       test "a run of a shared stage does not push where an entry lowers a write workflow to #{access}",

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/run/v1/next-session-answer.schema.json",
   "title": "Next-session answer",
-  "description": "The answer to the next-session request, next-session-request.schema.json: either the next session of the run, with next session, or the end of the run, with next end. The next session has session, workflow, time_limit_minutes and inputs, and optionally type_settings, model_choice, model_provider_credential_name, base_held, process, subject, trigger and started_by; the end has next only. An answer with the members of both shapes is refused. A reader ignores a member that this schema does not define, at any depth, unless must_understand lists it. must_understand lists JSON Pointers, such as /model_choice/runtime. A reader refuses an answer whose must_understand lists a pointer to a member that it does not define. It answers a request that qory sends through Forager's link, which the gateway forwards to Qory Apiary.",
+  "description": "The answer to the next-session request, next-session-request.schema.json: either the next session of the run, with next session, or the end of the run, with next end. The next session has session, workflow, time_limit_minutes and inputs, and optionally type_settings, model_choice, model_provider_credential_name, base_held, session_access, process, subject, trigger and started_by; the end has next only. An answer with the members of both shapes is refused. A reader ignores a member that this schema does not define, at any depth, unless must_understand lists it. must_understand lists JSON Pointers, such as /model_choice/runtime. A reader refuses an answer whose must_understand lists a pointer to a member that it does not define. It answers a request that qory sends through Forager's link, which the gateway forwards to Qory Apiary.",
   "type": "object",
   "oneOf": [
     {
@@ -53,6 +53,10 @@
           "description": "Whether qory holds the merge of the base into the change request after the session that this answer starts, for example while the checks of the base fail. With true, qory makes no merge after that session in any folder, and sends the next-session request for it without base and base_version, in the request and in each entry of its change_requests. The answer to the session-0 request starts session 1, whether or not its workflow is the workflow of the run documents. The merge after a session is also the merge before the next session, because qory sends the request after it. The merge before session 1 follows base_held of the run documents: to hold the merge before session 1 and after it, the run documents and the answer to the session-0 request both set base_held. Absent and false mean the same: qory merges the base after the session. base_held is the fact when Qory Apiary answered: qory does not ask again at the end of the session. The end has no base_held.",
           "type": "boolean"
         },
+        "session_access": {
+          "description": "The most that the session may do on the target: read or write-no-push, as session_access of the run documents. It only lowers the session. Absent means that only the level of its workflow in the harness can lower the session below access of the run documents: an answer without session_access clears that of the run documents or of the answer before. Qory Apiary lists /session_access in must_understand whenever it sends session_access, so a qory that does not define the member refuses the answer.",
+          "$ref": "https://qory.dev/contracts/run/v1/documents.schema.json#/$defs/session_access"
+        },
         "process": {
           "description": "The process and the stage of the session, as process of the run documents. A session that the answer starts is for the same process and subject as the run, so Qory Apiary sends process, subject, trigger and started_by equal to those of the run documents. Absent means process of the run documents, and the same holds for subject, trigger and started_by.",
           "$ref": "https://qory.dev/contracts/run/v1/documents.schema.json#/$defs/process"
@@ -91,6 +95,7 @@
           {"required": ["type_settings"]},
           {"required": ["inputs"]},
           {"required": ["base_held"]},
+          {"required": ["session_access"]},
           {"required": ["process"]},
           {"required": ["subject"]},
           {"required": ["trigger"]},
@@ -118,7 +123,7 @@
         "type": "string",
         "maxLength": 256,
         "not": {"pattern": "\\n"},
-        "pattern": "^(?:/base_held|/inputs|/inputs(?:/(?:[^/~]|~[01])*)*|/model_choice|/model_choice/effort|/model_choice/model|/model_choice/provider_models|/model_choice/provider_models/(?:0|[1-9][0-9]*)|/model_choice/provider_models/(?:0|[1-9][0-9]*)/effort|/model_choice/provider_models/(?:0|[1-9][0-9]*)/effort/(?:0|[1-9][0-9]*)|/model_choice/provider_models/(?:0|[1-9][0-9]*)/id|/model_choice/runtime|/model_choice/tiers|/model_choice/tiers/balanced|/model_choice/tiers/balanced/effort|/model_choice/tiers/balanced/model|/model_choice/tiers/light|/model_choice/tiers/light/effort|/model_choice/tiers/light/model|/model_choice/tiers/thinking|/model_choice/tiers/thinking/effort|/model_choice/tiers/thinking/model|/model_provider_credential_name|/next|/process|/process/id|/process/stage|/session|/started_by|/started_by/event|/started_by/process|/started_by/run|/subject|/subject/id|/subject/kind|/subject/title|/subject/url|/time_limit_minutes|/trigger|/type_settings|/type_settings(?:/(?:[^/~]|~[01])*)*|/workflow)$"
+        "pattern": "^(?:/base_held|/inputs|/inputs(?:/(?:[^/~]|~[01])*)*|/model_choice|/model_choice/effort|/model_choice/model|/model_choice/provider_models|/model_choice/provider_models/(?:0|[1-9][0-9]*)|/model_choice/provider_models/(?:0|[1-9][0-9]*)/effort|/model_choice/provider_models/(?:0|[1-9][0-9]*)/effort/(?:0|[1-9][0-9]*)|/model_choice/provider_models/(?:0|[1-9][0-9]*)/id|/model_choice/runtime|/model_choice/tiers|/model_choice/tiers/balanced|/model_choice/tiers/balanced/effort|/model_choice/tiers/balanced/model|/model_choice/tiers/light|/model_choice/tiers/light/effort|/model_choice/tiers/light/model|/model_choice/tiers/thinking|/model_choice/tiers/thinking/effort|/model_choice/tiers/thinking/model|/model_provider_credential_name|/next|/process|/process/id|/process/stage|/session|/session_access|/started_by|/started_by/event|/started_by/process|/started_by/run|/subject|/subject/id|/subject/kind|/subject/title|/subject/url|/time_limit_minutes|/trigger|/type_settings|/type_settings(?:/(?:[^/~]|~[01])*)*|/workflow)$"
       }
     }
   }

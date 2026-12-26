@@ -26,6 +26,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   import ApiaryWeb.PolicyComponents, only: [sect: 1]
 
   alias Apiary.Artifacts.Type
+  alias Apiary.Processes
   alias Apiary.Stages
   alias Apiary.Stages.Runner
   alias Apiary.TimeLimits
@@ -266,6 +267,9 @@ defmodule ApiaryWeb.StagesLive.Inspector do
       "the workflows' model choices, nil for none: what `ApiaryWeb.StagesLive.ModelPart.load/1` reads, with `rows`, each row's state by its row (`time_limit_key/2`); `editable`; and `workflows`, those of the saved process"
 
   def stage_panel(assigns) do
+    process = Processes.process_of(assigns.doc, assigns.stage["id"]) || %{}
+    assigns = assign(assigns, process_access: process["access"])
+
     ~H"""
     <section
       id="stage-panel"
@@ -398,6 +402,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                       return_errors={List.wrap(@rounds_errors["#{i}-#{j}"])}
                       declared={@declared}
                       declared_access={@declared_access}
+                      process_access={@process_access}
                       names={@names}
                       machine={@machine}
                       machine_types={@machine_types}
@@ -432,6 +437,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                   return_errors={List.wrap(@rounds_errors[to_string(i)])}
                   declared={@declared}
                   declared_access={@declared_access}
+                  process_access={@process_access}
                   names={@names}
                   machine={@machine}
                   machine_types={@machine_types}
@@ -621,6 +627,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :stage_id, :string, required: true
   attr :declared, :list, required: true
   attr :declared_access, :map, required: true
+  attr :process_access, :string, default: nil, doc: "the `access` of the entry's process"
   attr :names, :map, required: true
   attr :machine, :string, required: true
   attr :machine_types, :list, required: true
@@ -796,7 +803,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
         </div>
       </details>
       <p
-        :if={access = access_line(@entry, @marks, @declared_access)}
+        :if={access = access_line(@entry, @process_access, @marks, @declared_access)}
         id={"#{@id}-access"}
         class="flex items-center gap-1.5 text-[12.5px]/[18px] text-muted max-md:min-h-10 pointer-coarse:min-h-10"
       >
@@ -818,21 +825,31 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   end
 
   # The line under a workflow's machine type: the access level of the runs of the entry.
-  # The harness sets the level (`Apiary.Processes.declared_access/1`); the entry in
-  # `process.yaml` may lower it, never raise it (`Apiary.Stages.Runner.limits/4`). nil, so
-  # no line, for a workflow the harness does not list.
-  defp access_line(entry, marks, declared_access) do
+  # The harness sets the level (`Apiary.Processes.declared_access/1`); the entry and its
+  # process in `process.yaml` may lower it, never raise it
+  # (`Apiary.Processes.document_access/2`). The line names the entry's stage where the
+  # entry's level is no higher than the process's. nil, so no line, for a workflow the
+  # harness does not list.
+  defp access_line(entry, process_access, marks, declared_access) do
     with true <- listed?(entry, marks),
          {:ok, harness} <- Map.fetch(declared_access, entry["workflow"]) do
-      level = entry_level(entry["access"])
+      level = entry |> Processes.document_access(process_access) |> entry_level()
 
-      if level != nil and rank(level) < rank(harness) do
-        gettext("Access: %{level} (set for this stage; the harness allows %{harness})",
-          level: level_words(level),
-          harness: level_words(harness)
-        )
-      else
-        gettext("Access: %{level} (set by the harness)", level: level_words(harness))
+      cond do
+        level == nil or rank(level) >= rank(harness) ->
+          gettext("Access: %{level} (set by the harness)", level: level_words(harness))
+
+        level == entry_level(entry["access"]) ->
+          gettext("Access: %{level} (set for this stage; the harness allows %{harness})",
+            level: level_words(level),
+            harness: level_words(harness)
+          )
+
+        true ->
+          gettext("Access: %{level} (set for this process; the harness allows %{harness})",
+            level: level_words(level),
+            harness: level_words(harness)
+          )
       end
     else
       _not_listed -> nil
