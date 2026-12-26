@@ -326,7 +326,11 @@ defmodule Apiary.Dispatches.WireTest do
   # At 37a5e5bb (#159), for the integration contract only:
   # - work-item-events.schema.json: failed_checks, the checks that failed with their logs,
   #   on an open change.checks_failed event.
-  @integrations_ref "37a5e5bba4394ad6622f387995c66980d8cd7385"
+  # At 823db0b3 (#163):
+  # - documents.schema.json and next-session-answer.schema.json: session_access, the most
+  #   that one session may do on the target, read or write-no-push.
+  # - The integration contract's README: the optional setting webhook_url of an adapter.
+  @integrations_ref "823db0b32eb5e35e6e4418f6f1cb973ba9044400"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
@@ -362,16 +366,16 @@ defmodule Apiary.Dispatches.WireTest do
     count = &(fixtures |> Path.join(&1) |> Path.wildcard() |> length())
 
     counts = %{
-      "documents" => 61,
+      "documents" => 63,
       "next-session-request" => 16,
-      "next-session-answer" => 11,
+      "next-session-answer" => 13,
       "next-session-refusal" => 9,
       "outcome" => 31,
       "findings" => 5,
       "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 346,
+      "invalid" => 351,
       "closed" => 55,
       "check" => 16
     }
@@ -407,7 +411,7 @@ defmodule Apiary.Dispatches.WireTest do
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==
-             "b55ae03a2721bc04243273ac4a00273d96f0b79e72049f0120265b31be1530c0"
+             "1b744998b75207764f49c5bf0be9aec9177266659641d5d09689e11a9f2269f4"
   end
 
   @tag :contract

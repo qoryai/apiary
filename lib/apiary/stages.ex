@@ -173,6 +173,9 @@ defmodule Apiary.Stages do
   # The most bytes a session's result takes, encoded (`session_answer_limit/0`).
   @session_answer_bytes 1_048_576
 
+  # The access levels, by their names in a process, in a run's documents and in a harness.
+  @access_levels %{"read" => :read, "write-no-push" => :write_no_push, "write" => :write}
+
   alias Apiary.{
     Access,
     Audit,
@@ -493,7 +496,7 @@ defmodule Apiary.Stages do
       })
     end
 
-    result = enter_locked(work_item, version, Processes.stage(version, stage_id))
+    result = enter_locked(work_item, version, Processes.run_stage(version, stage_id))
     :ok = process_row!(work_item.id, version)
     result
   end
@@ -1586,6 +1589,8 @@ defmodule Apiary.Stages do
   # with an `event` start that starts on a red base, for a member's note
   # (`Apiary.Facts.Base`); and for every run with access `write` whose base is red, whatever
   # started it (`red_write?/3`);
+  # `session_access`, the level that qory holds the run's first session to
+  # (`session_access/2`);
   # and `type_settings`, the type settings of the workspace's domain for the run's entry
   # (`type_settings/4`), nil for a domain whose runs have none. False and nil for a run
   # the stage runner did not queue.
@@ -1593,6 +1598,7 @@ defmodule Apiary.Stages do
   @spec session_flags(DispatchRun.t(), :read | :write_no_push | :write) :: %{
           shared_run: boolean,
           base_held: boolean,
+          session_access: String.t() | nil,
           type_settings: map | nil
         }
   def session_flags(%DispatchRun{list_entry_id: id} = run, level) when is_binary(id) do
@@ -1601,6 +1607,7 @@ defmodule Apiary.Stages do
     %{
       shared_run: true,
       base_held: start_run?(run) or (Base.red?(run) and (level == :write or Base.event?(run))),
+      session_access: nil,
       type_settings: type_settings(workspace, %{"workflow" => run.workflow}, nil, level)
     }
   end
@@ -1611,9 +1618,9 @@ defmodule Apiary.Stages do
         level
       )
       when is_binary(stage_id) and is_binary(version_id) and is_integer(entry) do
-    case Processes.stage(Processes.get_version!(version_id), stage_id) do
+    case Processes.run_stage(Processes.get_version!(version_id), stage_id) do
       nil ->
-        %{shared_run: false, base_held: false, type_settings: nil}
+        %{shared_run: false, base_held: false, session_access: nil, type_settings: nil}
 
       stage ->
         workspace = Repo.get!(Workspace, run.workspace_id)
@@ -1622,6 +1629,7 @@ defmodule Apiary.Stages do
         %{
           shared_run: shared? or level == :write,
           base_held: (shared? and continues_stage_session?(run)) or red_write?(run, level),
+          session_access: session_access(run, run_entry(stage, entry, run.loop_entry)),
           type_settings:
             run_type_settings(
               workspace,
@@ -1635,7 +1643,34 @@ defmodule Apiary.Stages do
   end
 
   def session_flags(%DispatchRun{}, _level),
-    do: %{shared_run: false, base_held: false, type_settings: nil}
+    do: %{shared_run: false, base_held: false, session_access: nil, type_settings: nil}
+
+  # session_access/2: the level that qory holds the session of `run` at the workflow entry
+  # `entry` to, `session_access` of the run contract: the entry's `access`, `read` or
+  # `write-no-push`, in a stage with `shared_run: true`. Nil for an entry with none, in any
+  # other stage, and for a run with no target: the contract allows the member only with
+  # `access`, which such a run's documents lack.
+  defp session_access(run, %{"access" => access}) when access in ["read", "write-no-push"],
+    do: if(shared_stage(run) && Apiary.Runs.Target.dispatched(run.id), do: access)
+
+  defp session_access(_run, _entry), do: nil
+
+  # started_level/2: the access level of a run of a process that starts besides at take in
+  # (`list_entry_id`), whose harness gives its workflow the level `level`: the lower of
+  # `level` and the `access` of the process's first entry in the run's process version
+  # (`Apiary.Processes.start_entries/1`), the one entry the run runs, in a stage with
+  # `shared_run: true` too. `level` where the version does not have the process.
+  defp started_level(%DispatchRun{list_entry_id: id, process_version_id: version_id}, level)
+       when is_binary(version_id) do
+    entries = version_id |> Processes.get_version!() |> Processes.start_entries()
+
+    case Enum.find(entries || [], &(&1["id"] == id)) do
+      %{"access" => access} -> lower_level(level, Map.fetch!(@access_levels, access))
+      _none -> level
+    end
+  end
+
+  defp started_level(%DispatchRun{}, level), do: level
 
   # The level that the type settings of `run`, with access `level`, are read at: that of its
   # workflows, `:write_no_push` for a run that pushes its merge of the base alone
@@ -1683,8 +1718,8 @@ defmodule Apiary.Stages do
   #     claim read them, `Apiary.Dispatches.RunSettings.hold/1`, else read now; none with
   #     `factory` off), `type_settings` (`type_settings/4`, with `settings_level/2`,
   #     which every session of the run has, a `read` entry's in a `write` run included; nil
-  #     for a domain whose runs have none), and
-  #     `model_choice`, the workflow's runtime and
+  #     for a domain whose runs have none), `session_access` where the entry sets it
+  #     (`session_access/2`), and `model_choice`, the workflow's runtime and
   #     model in `models` as the claim formed them
   #     (`Apiary.Dispatches.RunSettings.build/2`, `sessions`), present for every entry of
   #     a run that the claim formed run settings for, and
@@ -1749,7 +1784,8 @@ defmodule Apiary.Stages do
                  "model_choice",
                  "model_provider_credential_name"
                ])
-             )}
+             )
+             |> put_access(session_access(run, entry))}
           end)
           |> with_not_kept(first && Map.delete(list.not_kept, run.list_entry_id))
           |> with_shared_mark(run)
@@ -1792,6 +1828,9 @@ defmodule Apiary.Stages do
         :ok
     end
   end
+
+  defp put_access(settings, nil), do: settings
+  defp put_access(settings, access), do: Map.put(settings, "session_access", access)
 
   # A claim that keeps no sessions for `run` forgets what an earlier claim of it kept,
   # where the run reported no session since: its rows and the settings on its run record.
@@ -2057,7 +2096,7 @@ defmodule Apiary.Stages do
          process_version_id: version_id
        })
        when is_binary(work_item_id) and is_binary(stage_id) and is_binary(version_id) do
-    stage = Processes.stage(Processes.get_version!(version_id), stage_id)
+    stage = Processes.run_stage(Processes.get_version!(version_id), stage_id)
     if stage && Processes.shared_run?(stage), do: stage
   end
 
@@ -2140,7 +2179,7 @@ defmodule Apiary.Stages do
        when is_binary(work_item_id) and is_binary(stage_id) and is_binary(version_id) and
               (is_integer(entry) or is_binary(list_entry_id)) do
     if list_entry_id || not explore_run?(run) || source?(work_item_id),
-      do: Processes.stage(Processes.get_version!(version_id), stage_id)
+      do: Processes.run_stage(Processes.get_version!(version_id), stage_id)
   end
 
   defp list_stage(%DispatchRun{}), do: nil
@@ -2159,7 +2198,7 @@ defmodule Apiary.Stages do
        })
        when is_binary(work_item_id) and is_binary(stage_id) and is_binary(version_id) and
               is_integer(entry),
-       do: Processes.stage(Processes.get_version!(version_id), stage_id)
+       do: Processes.run_stage(Processes.get_version!(version_id), stage_id)
 
   defp entry_stage(%DispatchRun{}), do: nil
 
@@ -2188,7 +2227,8 @@ defmodule Apiary.Stages do
   # `Apiary.Dispatches.Inputs.explore/4`, with the work item's track at the step,
   # `input_track/2`), and `model_choice` and
   # `model_provider_credential_name`, the runtime and model of the entry's workflow and
-  # the credential the session joins with, as the claim kept them (`claim_sessions!/5`);
+  # the credential the session joins with, and `session_access`, the level that qory holds
+  # the session to, as the claim kept them (`claim_sessions!/5`);
   # each nil where the claim kept none. With no `model_provider_credential_name`, the
   # session joins with the group of the run's default model provider credential.
   #
@@ -2825,7 +2865,7 @@ defmodule Apiary.Stages do
   # sessions of the run that ended.
   defp order_input(%{run: run, version: version} = step, work_item, sessions, waiting) do
     listed = ranked_entries(work_item)
-    stage = Processes.stage(version, work_item.stage_id)
+    stage = Processes.run_stage(version, work_item.stage_id)
     feedback? = feedback?(work_item, stage, listed, run)
     facts = Apiary.Facts.Reader.open(work_item, run: run, feedback: feedback?)
     base = order_base(step.report)
@@ -3011,7 +3051,7 @@ defmodule Apiary.Stages do
   defp again!(work_item, run, version, ended, waiting) do
     cond do
       waiting ->
-        stage = Processes.stage(version, work_item.stage_id)
+        stage = Processes.run_stage(version, work_item.stage_id)
         {_work_item, _run} = apply_event(work_item, version, stage, :resume)
 
       is_nil(ended) and process_run?(run) ->
@@ -3076,18 +3116,19 @@ defmodule Apiary.Stages do
   defp kept?(_no_workflow, _settings), do: false
 
   # Those of `entries`, processes with a workflow, whose workflow has the access
-  # level in the documents that the claim sent `run`, a run of the queue.
+  # level in the documents that the claim sent `run`, a run of the queue: the level that
+  # its harness gives the workflow, or that level lowered by the process's first entry
+  # (`started_level/2`). Documents sent before a claim lowered it have the first.
   defp at_level([], _run), do: []
 
   defp at_level(entries, %DispatchRun{id: id} = run) do
     levels = run_levels(run, %{"sequence" => Enum.map(entries, &Map.take(&1, ["workflow"]))})
 
-    level =
-      %{"read" => :read, "write-no-push" => :write_no_push, "write" => :write}[
-        Cancel.sent_access(dispatch_run_id: id)
-      ]
+    level = @access_levels[Cancel.sent_access(dispatch_run_id: id)]
 
-    Enum.filter(entries, &(levels[&1["workflow"]] == level))
+    Enum.filter(entries, fn %{"workflow" => workflow} ->
+      level in [levels[workflow], started_level(run, levels[workflow])]
+    end)
   end
 
   # The sessions that the round count of the processes reads at a request of `run`
@@ -3403,7 +3444,7 @@ defmodule Apiary.Stages do
   defp reads_feedback?(run, place) do
     version = Processes.get_version!(run.process_version_id)
     id = run.list_entry_id
-    stage = Processes.stage(version, run.stage_id)
+    stage = Processes.run_stage(version, run.stage_id)
 
     cond do
       is_binary(id) ->
@@ -3527,7 +3568,7 @@ defmodule Apiary.Stages do
   defp process_started!(%WorkItem{} = work_item, %{"start" => _start} = entry, fields) do
     {at, loop_at} =
       with {version, _entries} <- file_entries(Repo.get!(Workspace, work_item.workspace_id)),
-           %{} = stage <- Processes.stage(version, entry["stage"]),
+           %{} = stage <- Processes.run_stage(version, entry["stage"]),
            do: Place.start(stage),
            else: (_none -> {0, nil})
 
@@ -3598,7 +3639,7 @@ defmodule Apiary.Stages do
           where: is_nil(p.ended_at)
       )
 
-    case row && Processes.stage(version, row.stage_id) do
+    case row && Processes.run_stage(version, row.stage_id) do
       nil when is_nil(row) ->
         nil
 
@@ -3773,7 +3814,7 @@ defmodule Apiary.Stages do
   # member named a change request for moves nothing. Nil, as a move asks nothing.
   defp then_move!(work_item, row, version, stage_id, run) do
     with nil <- run.named_change_request_id,
-         %{} = stage <- Processes.stage(version, stage_id) do
+         %{} = stage <- Processes.run_stage(version, stage_id) do
       moved = at_row(lock!(work_item.id), row)
       :ok = returned!([run.id], stage_id, version, nil, nil)
       :ok = runner_move!(moved, version, moved.stage_id, stage_id)
@@ -4402,7 +4443,7 @@ defmodule Apiary.Stages do
              do: Processes.get_version!(version_id),
              else: Processes.version_for(work_item)
            ),
-         %{} = stage <- Processes.stage(version, work_item.stage_id) do
+         %{} = stage <- Processes.run_stage(version, work_item.stage_id) do
       {:ok, version, stage}
     else
       _other -> {:error, :run_ended}
@@ -4524,7 +4565,7 @@ defmodule Apiary.Stages do
   # another rule, with one line in the instance's log. That of a start run has
   # `base_held`, and so has that of a run with access `write` while its base is red
   # (`red_write?/3`), with `red` whether the base is red where the order read it, nil
-  # where it did not.
+  # where it did not. `session_access` is there where the claim kept it for the entry.
   defp session_answer(work_item, run, session, entry, red) do
     workspace = Repo.get!(Workspace, work_item.workspace_id)
 
@@ -4543,6 +4584,7 @@ defmodule Apiary.Stages do
 
     held? = start_run?(run) or red_write?(run, nil, red)
     stored = if held?, do: Map.put(stored, "base_held", true), else: stored
+    stored = put_access(stored, entry["session_access"])
     rest = byte_size(Jason.encode!(stored)) - byte_size("{}")
 
     ended = fn input, rule ->
@@ -4599,6 +4641,7 @@ defmodule Apiary.Stages do
       model_provider_credential_name: stored["model_provider_credential_name"],
       time_limit_minutes: stored["time_limit_minutes"],
       type_settings: stored["type_settings"],
+      session_access: stored["session_access"],
       inputs: stored["inputs"]
     }
 
@@ -4758,7 +4801,7 @@ defmodule Apiary.Stages do
       when is_binary(stage_id) and is_binary(version_id) do
     with true <- on?(),
          %Processes.Version{} = version <- Repo.get(Processes.Version, version_id) do
-      stage = Processes.stage(version, stage_id) || %{}
+      stage = Processes.run_stage(version, stage_id) || %{}
       workspace = Repo.get!(Workspace, run.workspace_id)
       declaration = run.workflow && Processes.workflow_declaration(workspace, run.workflow)
       position = %{entry: run.stage_entry, loop_entry: run.loop_entry, round: run.round}
@@ -4790,8 +4833,9 @@ defmodule Apiary.Stages do
   #
   # `list` is the processes the claim kept (`list_entries/1`), or nil to read them now,
   # for a caller that is no claim. A run of a process that starts besides at take in
-  # (`list_entry_id`) has the walk's level; a stage's run runs no other process's session,
-  # so its `list` is empty (`with_list_level/4`).
+  # (`list_entry_id`) runs that process's first entry alone, so it has the walk's level
+  # lowered by that entry's `access`, in a shared stage too (`started_level/2`); a stage's
+  # run runs no other process's session, so its `list` is empty (`with_list_level/4`).
   #
   # A run moved onto another workflow's entry, or onto no entry, keeps `:read` in a
   # stage with `shared_run: true`, and the level of its entry in any other stage.
@@ -4809,7 +4853,8 @@ defmodule Apiary.Stages do
         ) :: :read | :write_no_push | :write
   def run_access(walk, run, list \\ nil)
 
-  def run_access(walk, %DispatchRun{list_entry_id: id}, _list) when is_binary(id), do: walk
+  def run_access(walk, %DispatchRun{list_entry_id: id} = run, _list) when is_binary(id),
+    do: started_level(run, walk)
 
   def run_access(walk, %DispatchRun{stage_id: stage_id} = run, list) when is_binary(stage_id) do
     # A read walk gives more than `:read` only with the workflow model on (`limits/1` is
@@ -4885,9 +4930,10 @@ defmodule Apiary.Stages do
 
   # Whether the harness of `run` declares `:write` for a workflow of `stage`, before an
   # entry's `access` or a recorded level lowers it; true for a walk that kept no levels.
-  # qory gives a session the lower of the documents' access and the harness's level, and
-  # gets neither of the other two: with `write` in the documents, it would push what the
-  # agent of such a lowered workflow wrote.
+  # qory gives a session the lowest of the documents' access, its `session_access` (the
+  # entry's `access`) and the harness's level, and never gets a recorded level: with
+  # `write` in the documents, it would push what the agent of a workflow lowered by one
+  # wrote.
   defp harness_writes?(%DispatchRun{id: id}, stage) do
     levels =
       Repo.one(
@@ -5397,7 +5443,7 @@ defmodule Apiary.Stages do
 
       with :ok <- live(work_item),
            stage when is_map(stage) <-
-             Processes.stage(version, stage_id) || {:error, :unknown_stage} do
+             Processes.run_stage(version, stage_id) || {:error, :unknown_stage} do
         :ok = close_open(work_item, :move_back, nil, nil)
 
         {work_item, _run} = enter_locked(work_item, version, stage, true)
@@ -6417,11 +6463,12 @@ defmodule Apiary.Stages do
 
   # The process in force that a run naming `change_request` runs for
   # (`named_entry/2`), where such a run may push to it: `:no_entry` for none, or for an
-  # entry whose workflow is known not to push; `:change_request_unwritable` for a change
-  # request it may not push to.
+  # entry whose workflow is known not to push, by the process or the harness;
+  # `:change_request_unwritable` for a change request it may not push to.
   defp named_start(work_item, change_request) do
     with id when is_binary(id) <- named_entry(work_item, change_request.id),
          %{} = entry <- Enum.find(ranked_entries(work_item), &(&1["id"] == id)),
+         false <- is_map_key(entry, "access"),
          level when level in [:write, nil] <- declared_access(work_item, entry["workflow"]) do
       if Apiary.Dispatches.WritableChanges.writable?(change_request, work_item),
         do: {:ok, entry},
@@ -7534,7 +7581,7 @@ defmodule Apiary.Stages do
     |> Enum.find_value(fn %{stage_id: stage_id, process_version_id: version_id} ->
       recorded = recorded_version(version_id, version)
 
-      with %{} = gate <- Processes.stage(recorded, stage_id),
+      with %{} = gate <- Processes.run_stage(recorded, stage_id),
            [_ | _] = offered <- gate_tracks(recorded, gate),
            true <- Enum.any?(offered, &(&1.id == current)) do
         {gate, offered}
@@ -7566,7 +7613,7 @@ defmodule Apiary.Stages do
              {:ok, work_item, version, stage} <- hold(scope, work_item, opts, :move),
              held_state = work_item.stage_state,
              target when is_map(target) <-
-               Processes.stage(version, stage_id) || {:error, :unknown_stage},
+               Processes.run_stage(version, stage_id) || {:error, :unknown_stage},
              {:ok, track} <- move_checks(work_item, version, stage, target),
              {:ok, criteria} <- note_criteria(work_item, note, opts, version, target["id"]),
              {:ok, _decision} <-
@@ -7911,7 +7958,7 @@ defmodule Apiary.Stages do
   # (`withdrawn_by/2`). A move forward records the track of `moved_track/4`.
   defp moved_starts(work_item, version, stage, {:move, stage_id}, read)
        when is_binary(stage_id) do
-    with %{} = target <- Processes.stage(version, stage_id),
+    with %{} = target <- Processes.run_stage(version, stage_id),
          {:ok, track} <- move_checks(work_item, version, stage, target) do
       moved_in(work_item, version, target, read |> on_track(track) |> withdrawn_by(stage_id))
     else
@@ -8093,7 +8140,7 @@ defmodule Apiary.Stages do
 
       {:return, stage_id}, {_none, later, read} = acc ->
         # The return writes a move (`runner_move!/4`).
-        back = Processes.stage(version, stage_id)
+        back = Processes.run_stage(version, stage_id)
         read = withdrawn_by(read, stage_id)
         {:halt, put_elem(acc, 0, entered(work_item, version, back, later, read))}
 
@@ -8253,7 +8300,7 @@ defmodule Apiary.Stages do
   # only the trial has it.
   defp acted_stage(work_item, %{status: :trial}, stage) do
     workspace = Repo.get!(Workspace, work_item.workspace_id)
-    Processes.stage(Processes.current(workspace), stage["id"])
+    Processes.run_stage(Processes.current(workspace), stage["id"])
   end
 
   defp acted_stage(_work_item, _version, stage), do: stage
@@ -8331,7 +8378,7 @@ defmodule Apiary.Stages do
 
     found =
       for departure <- departures,
-          left = Processes.stage(version, departure.stage_id),
+          left = Processes.run_stage(version, departure.stage_id),
           Enum.find_index(ids, &(&1 == departure.stage_id)) > here,
           output <- Map.get(left, "outputs", []),
           found =
@@ -9217,7 +9264,7 @@ defmodule Apiary.Stages do
           |> Map.new()
 
     for {id, version_id, stage_id} <- rows,
-        stage = Processes.stage(documents[version_id], stage_id),
+        stage = Processes.run_stage(documents[version_id], stage_id),
         Processes.shared_run?(stage),
         into: %{},
         do: {id, stage["sequence"] || []}
@@ -9906,7 +9953,7 @@ defmodule Apiary.Stages do
         returned = [run_id | Map.get(outcome, :returned_runs, [])]
         returned!(returned, stage_id, version, stage, position)
         :ok = runner_move!(work_item, version, stage["id"], stage_id)
-        enter_locked(work_item, version, Processes.stage(version, stage_id))
+        enter_locked(work_item, version, Processes.run_stage(version, stage_id))
 
       :advance, {work_item, _run} ->
         advance(work_item, version, stage)
@@ -9991,7 +10038,7 @@ defmodule Apiary.Stages do
 
     with %{id: other} = ran <- recorded_version(id, version),
          true <- other != version.id,
-         %{} = ran_stage <- Processes.stage(ran, stage["id"]),
+         %{} = ran_stage <- Processes.run_stage(ran, stage["id"]),
          {entry, _loop_entry} <- Place.find(ran_stage, at, Place.workflow(stage, at)) do
       entry
     else
@@ -10046,7 +10093,9 @@ defmodule Apiary.Stages do
   def held_entries(%WorkItem{} = work_item, stage_ids, read \\ %{}) do
     with [_ | _] <- stage_ids,
          {:ok, version, _stage} <- placed(work_item) do
-      stages = for id <- stage_ids, stage = Processes.stage(version, id), stage != nil, do: stage
+      stages =
+        for id <- stage_ids, stage = Processes.run_stage(version, id), stage != nil, do: stage
+
       conditioned = Enum.filter(stages, &conditioned?/1)
 
       artifacts =
@@ -10316,7 +10365,7 @@ defmodule Apiary.Stages do
         }
   def track_offers(%WorkItem{stage_id: stage_id} = work_item, version)
       when is_binary(stage_id) do
-    case Processes.stage(version, stage_id) do
+    case Processes.run_stage(version, stage_id) do
       nil -> %{offered: [], skipped: []}
       stage -> track_offers(work_item, version, stage)
     end
@@ -10595,7 +10644,7 @@ defmodule Apiary.Stages do
   defp process_stages(%{document: %{"stages" => stages}}, _stage), do: stages
 
   defp process_stages(version, stage),
-    do: (Processes.process_of(version, stage["id"]) || %{})["stages"] || []
+    do: Processes.run_stages(Processes.process_of(version, stage["id"]) || %{})
 
   # The stage of the version after `stage` in its process; nil after the process's last.
   defp next_stage(version, stage) do
@@ -10844,7 +10893,7 @@ defmodule Apiary.Stages do
       recorded ->
         match?(
           %{"workflow" => ^workflow},
-          placed_entry(Processes.stage(recorded, stage["id"]), at, loop_at)
+          placed_entry(Processes.run_stage(recorded, stage["id"]), at, loop_at)
         )
     end
   end
@@ -11291,7 +11340,7 @@ defmodule Apiary.Stages do
        })
        when is_binary(stage_id) and is_binary(version_id) do
     version = Processes.get_version!(version_id)
-    per_target?(version, Processes.stage(version, stage_id))
+    per_target?(version, Processes.run_stage(version, stage_id))
   end
 
   defp target_run?(%DispatchRun{}), do: false
@@ -12356,7 +12405,7 @@ defmodule Apiary.Stages do
         false
 
       version ->
-        get_in(Processes.stage(version, approval.stage_id) || %{}, ["gate", "kind"]) == "none"
+        get_in(Processes.run_stage(version, approval.stage_id) || %{}, ["gate", "kind"]) == "none"
     end
   end
 
@@ -12469,7 +12518,7 @@ defmodule Apiary.Stages do
     there = Enum.find_index(ids, &(&1 == stage_id))
 
     if is_integer(there) and there < here,
-      do: {:ok, Processes.stage(version, stage_id)},
+      do: {:ok, Processes.run_stage(version, stage_id)},
       else: {:error, :not_earlier}
   end
 
@@ -12948,7 +12997,7 @@ defmodule Apiary.Stages do
         ]
   def gate_frames(%WorkItem{} = work_item, %Processes.Version{} = version, stage_id)
       when is_binary(stage_id) do
-    case Processes.stage(version, stage_id) do
+    case Processes.run_stage(version, stage_id) do
       nil ->
         []
 
@@ -13147,7 +13196,7 @@ defmodule Apiary.Stages do
   end
 
   defp outputs_of(document, stage_id) do
-    case Processes.stage(document, stage_id) do
+    case Processes.run_stage(document, stage_id) do
       %{} = stage -> Map.get(stage, "outputs", [])
       nil -> []
     end
@@ -13340,7 +13389,7 @@ defmodule Apiary.Stages do
   defp changes_return(version, stage) do
     case gate_return_id(version, stage) do
       nil -> nil
-      stage_id -> Processes.stage(version, stage_id)["name"]
+      stage_id -> Processes.run_stage(version, stage_id)["name"]
     end
   end
 
@@ -14536,7 +14585,7 @@ defmodule Apiary.Stages do
        when is_binary(stage_id) and is_binary(version_id) do
     version = Processes.get_version!(version_id)
 
-    case Processes.stage(version, stage_id) do
+    case Processes.run_stage(version, stage_id) do
       nil -> place(work_item)
       stage -> {:ok, version, stage}
     end
@@ -14549,7 +14598,7 @@ defmodule Apiary.Stages do
   defp place(%WorkItem{stage_id: stage_id} = work_item) when is_binary(stage_id) do
     version = Processes.version_for(work_item)
 
-    case Processes.stage(version, stage_id) do
+    case Processes.run_stage(version, stage_id) do
       nil -> {:removed, version, removed_stage(work_item)}
       stage -> {:ok, version, stage}
     end

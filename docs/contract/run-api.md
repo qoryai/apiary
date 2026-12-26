@@ -21,20 +21,22 @@ not what it may do through the run API: a run of any level reads its work item a
 artifacts and a verdict. A run with `write-no-push` has a writable checkout and a work
 credential with read access, so its credential cannot push to the target.
 
-Qory Apiary computes the level once, when it claims the run. The level is the lower of two
-levels, from lowest to highest `read`, `write-no-push` and `write`: the level the run's
-workflow declares in the harness's stack (`workflows.<workflow>.access`), and the `access`
-of the workflow's entry in the stage of `process.yaml`, which may be `read` or
-`write-no-push`. An entry with no `access` leaves the stack's level; a workflow that sets
-none declares `read`. A run of a stage whose version has no entry for its workflow has
-`read`.
+Qory Apiary computes the level once, when it claims the run. The level is the lowest of
+three levels, from lowest to highest `read`, `write-no-push` and `write`: the level the
+run's workflow declares in the harness's stack (`workflows.<workflow>.access`), the
+`access` of the workflow's entry in the stage of `process.yaml`, which may be `read` or
+`write-no-push`, and the `access` of the entry's process there. An entry or a process
+with no `access` leaves the level as it is; a workflow that sets none declares `read`. A
+run of a stage whose version has no entry for its workflow has `read`.
 
 A run of a stage with `shared_run: true` has the highest level of the stage's entries, and
 `write` where that is `write-no-push` and the harness's stack declares `write` for no
 workflow of the stage: qory merges the base before the run's first session and pushes the
 merge. The agents of such a run still push nothing. Where the stack declares `write` for one
 of them, the run keeps `write-no-push` and merges no base. A run of a stage whose workflows
-only read has `read`.
+only read has `read`. The first run of a process that starts besides at take in runs the
+process's first entry alone: it has that entry's level, in a stage with `shared_run: true`
+too, and no `session_access`.
 
 ## A change request the run may write to
 
@@ -1760,6 +1762,11 @@ that process:
 - `base_held`, `true` with `/base_held` in `must_understand`, only for the first session of
   a run of a work item in no stage, and for a session of a run with access `write` while
   the base of one of its change requests is red.
+- `session_access`, `read` or `write-no-push` with `/session_access` in `must_understand`,
+  only in a stage with `shared_run: true`, where the session's entry or its process
+  sets `read` or `write-no-push` and the run has a target: qory holds the session to that
+  level, the lower of the two. It is the level as the claim kept it, so a process saved
+  after the claim changes nothing for the run.
 - `inputs`: the input of the session, in the shape of the documents' `inputs`, with
   the work item's `track` ([The run's track](#the-runs-track)).
 - `model_choice`: the runtime and model of the session's workflow, as `runtime`, `model`,
@@ -1869,7 +1876,8 @@ after a session of such a process is the end: that session handles the events, b
 note, and moves nothing.
 
 An entry starts no session in a run whose claim kept no settings for it, or whose access
-level is not the level of the entry's workflow; its fact stays open.
+level is neither the level of the entry's workflow nor that level lowered by the
+`access` of its process or of the process's first entry; its fact stays open.
 
 Qory Apiary asks a person, and the answer is the end, where:
 

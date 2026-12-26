@@ -225,6 +225,7 @@ defmodule Apiary.Stages.SharedRunTest do
                  model_provider_credential_name: nil,
                  time_limit_minutes: 180,
                  type_settings: %{"full_suite" => false},
+                 session_access: nil,
                  inputs: next.inputs
                }
 
@@ -1144,10 +1145,17 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert Apiary.Runs.RunCredentials.run_access(continuation) == :write
 
+      # Its documents, and the answer before its first session, have the level of
+      # review-changes, where it goes on, and the answer after it has none.
+      assert Stages.session_flags(continuation, :write).session_access == "read"
       continuation = claim!(continuation)
+
+      assert {:session, %{workflow: "review-changes", session_access: "read"}} =
+               Stages.next_session(continuation, %{session: 0, state: nil, reason: nil})
+
       :ok = verdict!(continuation, "changes-requested")
 
-      assert {:session, %{session: 2, workflow: "implement-changes"}} =
+      assert {:session, %{session: 2, workflow: "implement-changes", session_access: nil}} =
                report(continuation, 1)
     end
 
@@ -6767,6 +6775,16 @@ defmodule Apiary.Stages.SharedRunTest do
       assert %Fact{acted_at: nil} = Repo.reload!(fact)
     end
 
+    test "starts nothing on a comment where the process's access lets it push nothing", %{
+      scope: scope
+    } do
+      ctx = at_adapter!(scope, [Map.put(@triage, "access", "write-no-push"), @conflicts])
+      fact = ctx |> named_row!() |> comment!()
+
+      assert start_on(scope, ctx.work_item, fact) == {:error, :no_entry}
+      assert newest_run(ctx.work_item).id == ctx.run.id
+    end
+
     test "is refused before anything is written", %{scope: scope} do
       ctx = at_adapter!(scope, [@triage, @conflicts])
       row = named_row!(ctx)
@@ -7293,6 +7311,115 @@ defmodule Apiary.Stages.SharedRunTest do
       claim_listing!(scope, next)
       assert {:session, %{workflow: "fix-checks"}} = before_first(next)
       assert [%{ended_at: %DateTime{}}, %{ended_at: nil}] = process_rows(work_item, @fix_a)
+    end
+
+    # Fix checks started by a failed check, its one stage with `sequence` and `extra`, and
+    # the process with `more`: its run, claimed and handed over by a pool with a harness
+    # that gives the workflow write, its registered run and its documents, valid for the
+    # documents check.
+    defp started_fix!(scope, sequence, extra, more \\ %{}) do
+      event = %{"event" => "change.checks_failed"}
+      stage = stage(@fix_a_stage, "Fix checks", sequence, extra)
+
+      fix =
+        side(
+          @fix_a,
+          @fix_a_stage,
+          "Fix checks",
+          "fix-checks",
+          event,
+          Map.put(more, "stages", [stage])
+        )
+
+      ctx = at_build_v2!(scope, [fix])
+      :ok = verdict!(ctx.run, "passed")
+      assert report(ctx.run, 1) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+      checks_failed!(ctx, "9a8b7c6d5e4f")
+      run = newest_run(ctx.work_item)
+      assert %DispatchRun{state: :waiting, list_entry_id: @fix_a} = run
+      {_pool, key} = pool!(scope)
+      registered = handed!(scope, key, run)
+      documents = Jason.decode!(registered.run_documents)
+      assert ApiaryWeb.Contract.DocumentsCheck.check(documents) == :ok
+      Map.merge(ctx, %{fix: run, fix_registered: registered, documents: documents, key: key})
+    end
+
+    test "the first entry's access lowers the first run of a started process whose stage shares its run",
+         %{scope: scope} do
+      body = [
+        %{"workflow" => "fix-checks", "access" => "read"},
+        %{"workflow" => "review-changes"}
+      ]
+
+      ctx = started_fix!(scope, [loop(body)], %{"shared_run" => true})
+
+      assert %{"access" => "read", "shared_run" => true} = ctx.documents
+      refute Map.has_key?(ctx.documents, "session_access")
+      assert Apiary.Runs.RunCredentials.push(ctx.fix_registered) == nil
+      assert {:session, first} = before_first(ctx.fix)
+      assert %{session: 1, workflow: "fix-checks", session_access: nil} = first
+
+      # The process goes on in a run of its row, whose sessions have the level of their
+      # entries, round after round.
+      :ok = verdict!(ctx.fix, "changes-requested")
+      assert report(ctx.fix, 1) == :end
+      exited!(ctx.fix, Repo.reload!(ctx.fix_registered))
+      next = newest_run(ctx.work_item)
+      assert %DispatchRun{workflow: "review-changes", list_entry_id: nil, loop_entry: 1} = next
+      claim_listing!(scope, next)
+      assert Apiary.Runs.RunCredentials.run_access(next) == :write
+      assert Stages.session_flags(next, :write).session_access == nil
+      assert {:session, %{workflow: "review-changes", session_access: nil}} = before_first(next)
+
+      :ok = verdict!(next, "changes-requested")
+      assert {:session, again} = report(next, 1)
+      assert %{workflow: "fix-checks", session_access: "read"} = again
+    end
+
+    test "the first entry's access lowers the first run of a started process whose stage does not share its run",
+         %{scope: scope} do
+      ctx =
+        started_fix!(scope, [%{"workflow" => "fix-checks", "access" => "read"}], %{})
+
+      assert ctx.documents["access"] == "read"
+      refute Map.has_key?(ctx.documents, "session_access")
+      assert Apiary.Runs.RunCredentials.push(ctx.fix_registered) == nil
+
+      assert {:session, %{workflow: "fix-checks", session_access: nil}} = before_first(ctx.fix)
+    end
+
+    test "the access of a started process lowers its first run as its entry's does",
+         %{scope: scope} do
+      sequence = workflows(["fix-checks"])
+      ctx = started_fix!(scope, sequence, %{"shared_run" => true}, %{"access" => "read"})
+      assert ctx.documents["access"] == "read"
+      refute Map.has_key?(ctx.documents, "session_access")
+      assert {:session, %{session_access: nil}} = before_first(ctx.fix)
+    end
+
+    test "a started process's run whose first entry sets no access has the level of its harness",
+         %{} do
+      for extra <- [%{}, %{"shared_run" => true}] do
+        %{scope: scope} = sign_up_fixture()
+        ctx = started_fix!(scope, workflows(["fix-checks"]), extra)
+        assert ctx.documents["access"] == "write"
+        refute Map.has_key?(ctx.documents, "session_access")
+        assert {:session, %{session_access: nil}} = before_first(ctx.fix)
+      end
+    end
+
+    # The documents of a run claimed before the entry's access lowered it have write.
+    test "a started process's run that a claim sent write still starts its session", %{
+      scope: scope
+    } do
+      ctx =
+        started_fix!(scope, [%{"workflow" => "fix-checks", "access" => "read"}], %{})
+
+      documents = Jason.encode!(%{ctx.documents | "access" => "write"})
+      ctx.fix_registered |> Ecto.Changeset.change(run_documents: documents) |> Repo.update!()
+
+      assert {:session, %{workflow: "fix-checks"}} = before_first(ctx.fix)
     end
 
     test "a process's result starts the process its then names, up to the chain limit", %{

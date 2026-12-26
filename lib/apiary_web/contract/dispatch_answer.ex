@@ -38,14 +38,15 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
   # `process` and its `write_place` (`process/1`, `write_place/1`), its
   # `run_settings` (a `Jason.OrderedObject`; every run of the step workflow has them,
   # `Apiary.Dispatches.RunSettings`), the members about its first session,
-  # `time_limit_minutes`, `shared_run`, `base_held` and `type_settings`, each where present
-  # (`:session`, `{name, value}` members), its `workflow`, `harness_hidden` and `harness`
-  # (`harness/1`), its `change_requests` (`change_requests/1`), its `deliver`
-  # (`deliver/1`), the `build` of a run that builds its
+  # `time_limit_minutes`, `shared_run`, `base_held`, `session_access` and `type_settings`,
+  # each where present (`:session`, `{name, value}` members), its `workflow`,
+  # `harness_hidden` and `harness` (`harness/1`), its `change_requests`
+  # (`change_requests/1`), its `deliver` (`deliver/1`), the `build` of a run that builds its
   # target's environment image (`:build`, a `Jason.OrderedObject`, none for any other
-  # run), `must_understand` listing `/build`, `/base_held`, `/change_requests`, the
-  # `base_ref` of each change request and `/write_place` where they are there, so a
-  # machine that cannot build, that merges the base all the same, that does not know the
+  # run), `must_understand` listing `/build`, `/base_held`, `/session_access`,
+  # `/change_requests`, the `base_ref` of each change request and `/write_place` where they
+  # are there, so a machine that cannot build, that merges the base all the same, that
+  # would let the first session push at the run's level, that does not know the
   # change requests, or that does not know where to write, refuses the run rather than
   # start it without its image, on a merge, or where it cannot write, and its `inputs`. The claim
   # measures them (`Apiary.Dispatches.Handover`).
@@ -58,7 +59,7 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
           required(:run_settings) => Jason.OrderedObject.t() | nil,
           required(:harness) => harness | nil,
           required(:inputs) => Jason.OrderedObject.t(),
-          optional(:session) => [{String.t(), pos_integer | boolean | map}],
+          optional(:session) => [{String.t(), pos_integer | boolean | String.t() | map}],
           optional(:deliver) => [Jason.OrderedObject.t()],
           optional(:build) => Jason.OrderedObject.t() | nil,
           optional(:change_requests) => [WritableChanges.change()],
@@ -157,10 +158,11 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
   defp build(build), do: [{"build", build}]
 
   # What the run's qory must know, or it refuses the documents: the build, a base held
-  # back, the change requests, with the base of each that has one, and the place written.
+  # back, the level of the first session, the change requests, with the base of each that
+  # has one, and the place written.
   defp must_understand(members, changes) do
     pointers = for {name, _value} <- members, do: "/" <> name
-    first = Enum.filter(pointers, &(&1 in ~w(/build /base_held)))
+    first = Enum.filter(pointers, &(&1 in ~w(/build /base_held /session_access)))
     listed = if changes == [], do: [], else: ["/change_requests"]
 
     bases =

@@ -44,4 +44,4 @@
 # description's value from the body of the start-up. The schema checks the shape of each
 # `links` entry. Qory Apiary does not check that each system is listed once or that the
 # host of a template is its system, which integrations' `contracts.CheckLinks` checks.
-37a5e5bba4394ad6622f387995c66980d8cd7385
+823db0b32eb5e35e6e4418f6f1cb973ba9044400

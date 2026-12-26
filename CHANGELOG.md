@@ -4707,6 +4707,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: factory, workflow_model -->
+- A step set to `access: read` in `process.yaml` no longer pushes when it shares a run with
+  steps that push. This needs a qory version that supports `session_access`: an older one
+  stops the run at that step.
+- The first run of a process that an event, feedback, or a member starts has the `access` of
+  the process's first step. Before, it had the access that the harness gives the workflow.
+- `access` on a whole process in `process.yaml` holds for each of its workflows. Before, it
+  had no effect.
+<!-- /feature -->
 - The organisation overview, New workspace and the page of a workspace type open on a new
   installation before the Qory harness is first read. Before, they crashed.
 - In a software workspace, four messages about a stage that did not start say "repository"
