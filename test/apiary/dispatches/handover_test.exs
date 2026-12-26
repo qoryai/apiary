@@ -664,7 +664,8 @@ defmodule Apiary.Dispatches.HandoverTest do
       |> Apiary.Targets.get("forge.example.com", "acme/shop")
       |> further_collections_fixture(String.split(paths, "\n", trim: true))
 
-    {:ok, target} = Apiary.Targets.set_further_repositories(ctx.scope, target, paths)
+    scope = %{ctx.scope | workspace: Repo.reload!(ctx.scope.workspace)}
+    {:ok, target} = Apiary.Targets.set_further_repositories(scope, target, paths)
     target
   end
 
@@ -1507,6 +1508,28 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert run.registration_labels == %{
                "platform" => "ads.example.com",
                "account" => "accounts/1234/-a"
+             }
+
+      assert run.registration_variables == nil
+    end
+
+    test "has the domain's label for a run's paths, the target's first, whatever variables it gives",
+         ctx do
+      with_domain(ctx.scope, "example")
+      Apiary.Lingo.Domain.Example.put_paths_label("accounts")
+
+      {work_item, _queued} =
+        queued!(ctx, %{target_system: "forge.example.com", target_path: "acme/shop"})
+
+      # Paths that the software domain's rules refuse: of no owner, and of another one.
+      further!(ctx, work_item, "support\nother/billing/2026")
+
+      run = Repo.get!(Run, claimed!(ctx).registered.id)
+
+      assert run.registration_labels == %{
+               "platform" => "forge.example.com",
+               "account" => "acme/shop",
+               "accounts" => "acme/shop,support,other/billing/2026"
              }
 
       assert run.registration_variables == nil

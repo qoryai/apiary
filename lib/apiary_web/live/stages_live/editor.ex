@@ -13,6 +13,7 @@ defmodule ApiaryWeb.StagesLive.Editor do
 
   import Phoenix.Component, only: [assign: 2]
 
+  alias Apiary.Lingo.Domain
   alias Apiary.Processes
   alias ApiaryWeb.StagesLive.{Draft, Words}
 
@@ -422,21 +423,21 @@ defmodule ApiaryWeb.StagesLive.Editor do
     end
   end
 
-  # The first workflow offered, else the first of the Qory harness at the commit the
-  # workspace's harness settings choose (`Apiary.Harnesses.Qory.workspace_commit/1`), at
-  # `main`'s on a page of no workspace.
+  # The first workflow offered, else the first of the type's template in the Qory harness:
+  # at the commit the workspace's harness settings choose
+  # (`Apiary.Harnesses.Qory.workspace_commit/1`), at `main`'s on a workspace type's page.
   defp first_workflow(socket) do
-    commit =
+    {commit, domain} =
       case socket.assigns do
         %{current_scope: %{workspace: %Apiary.Organisations.Workspace{} = workspace}} ->
-          Apiary.Harnesses.Qory.workspace_commit(workspace)
+          {Apiary.Harnesses.Qory.workspace_commit(workspace), Domain.for_workspace(workspace)}
 
-        _no_workspace ->
-          Apiary.Harnesses.Qory.current()
+        %{type: type} ->
+          {Apiary.Harnesses.Qory.current(), Domain.for_type(type)}
       end
 
     List.first(socket.assigns.declared) ||
-      List.first(Apiary.Processes.qory_workflows(commit))
+      List.first(Apiary.Processes.qory_workflows(commit, Domain.definition(domain).template))
   end
 
   defp first_type(socket), do: List.first(socket.assigns.types).name

@@ -2007,6 +2007,18 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, "#stages-export-button")
     end
 
+    test "the line is in the engine's words in another domain",
+         %{conn: conn, path: path, scope: scope} do
+      with_domain(scope, "example")
+      {:ok, view, _html} = live(conn, path)
+
+      assert has_element?(
+               view,
+               "#stages-export-line",
+               "Save this file in a harness source. Workspaces that use that harness get it at their next update."
+             )
+    end
+
     test "the line adds the people's gates when the current version lists people", %{
       conn: conn,
       path: path,

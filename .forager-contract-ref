@@ -167,12 +167,13 @@
 # on `dev.qory.run.exited`, the harness module that wrote the fault on which qory closed
 # the run, with `from`, `qory` or `workspace`, where the module comes from; and the host
 # step kind `host`, any other host work of qory's outside every session, named by what it
-# does.
+# does; and a runtime's `sources` in runtimes.json, where its session events come from,
+# `output`, `hooks` or both.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-e9b59c9541fa0ae68b51bc389a2dda8819ae8e92
+9fb21701aded629e06e5396162b5426628ee6024
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json

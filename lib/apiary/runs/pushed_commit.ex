@@ -8,9 +8,10 @@ defmodule Apiary.Runs.PushedCommit do
   # `collection` and `write_path` are the place the commit moved, as the run sent them: the
   # collection's ref and the path there, such as the run's `write_place` ref or a change
   # request's `write_path`. `system` and `path` are the repository the commit went
-  # to, labels as the run sent them (`Apiary.Runs.Target.label/1`). `commit` is the full
-  # commit id, 40 or 64 lowercase hex characters: Qory Apiary reads no git, so it checks
-  # only that form. `sequence` is the position in the run's list, from 1; `at` is when
+  # to, labels as the run sent them (`Apiary.Runs.Target.label/1`). `commit` is the
+  # reference of the result, 1 to 256 bytes in the form of the workspace's domain
+  # (`Apiary.Lingo.Domain.result_ref?/2`): in the software domain the full commit id.
+  # `sequence` is the position in the run's list, from 1; `at` is when
   # Qory Apiary stored the row.
   #
   # Not an event projection: the rows are kept when a run's events are pruned
@@ -56,12 +57,6 @@ defmodule Apiary.Runs.PushedCommit do
     belongs_to :workspace, Apiary.Organisations.Workspace
     belongs_to :run, Apiary.Runs.Run
   end
-
-  @commit ~r/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/
-
-  @doc "Whether `commit` is a full commit id: 40 or 64 lowercase hex characters."
-  @spec commit?(term) :: boolean
-  def commit?(commit), do: is_binary(commit) and Regex.match?(@commit, commit)
 
   @doc """
   Why a run's report is refused, or nil: `:run_ended` once the run's end is recorded, its

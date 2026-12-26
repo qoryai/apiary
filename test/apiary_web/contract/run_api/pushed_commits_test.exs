@@ -381,6 +381,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
         {report([repo(String.duplicate("a", 41))]), "repositories[0].commit"},
         {report([repo(String.duplicate("g", 40))]), "repositories[0].commit"},
         {report([repo(String.duplicate("a", 63))]), "repositories[0].commit"},
+        {report([repo("reply-7")]), "repositories[0].commit"},
         {too_many, "repositories"}
       ]
 
@@ -400,6 +401,36 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       # The limit itself: 64 repositories.
       assert write(ctx, at_limit).status == 204
       assert length(rows(ctx.run)) == 64
+    end
+
+    test "in another domain, a commit is a reference of that domain's form", ctx do
+      with_domain(ctx.scope, "example")
+
+      place =
+        Repo.insert!(%WritePlace{
+          organisation_id: ctx.run.organisation_id,
+          collection: "R_1001",
+          path: @place,
+          dispatch_run_id: ctx.dispatch_run.id
+        })
+
+      # As long as the table takes: 256 bytes.
+      longest = "reply-" <> String.duplicate("é", 125)
+      assert write(ctx, report([repo("reply-7"), repo(longest)])).status == 204
+      assert commits(ctx.run) == ["reply-7", longest]
+      assert %WritePlace{pushed_head: ^longest} = Repo.reload!(place)
+
+      # The form of another domain, and what the table refuses in every domain.
+      for commit <- [@a, "", longest <> "a", "reply-\0", "reply-\n", 7] do
+        assert json_response(write(ctx, report([repo(commit)])), 400) == %{
+                 "error" => "invalid_request",
+                 "names" => ["repositories[0].commit"],
+                 "message" =>
+                   "Send 1 to 64 entries, each with system, path, collection, write_path and commit, in the form of the workspace's type."
+               }
+      end
+
+      assert length(rows(ctx.run)) == 2
     end
 
     test "a body over 64 KiB is 413 payload_too_large, signed, and stores nothing", ctx do

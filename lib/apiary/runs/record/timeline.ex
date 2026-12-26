@@ -37,6 +37,7 @@ defmodule Apiary.Runs.Record.Timeline do
 
   use Gettext, backend: ApiaryWeb.Gettext
 
+  alias Apiary.Kinds.Runtimes
   alias Apiary.Runs
   alias Apiary.Runs.Fold
 
@@ -176,11 +177,19 @@ defmodule Apiary.Runs.Record.Timeline do
   def index(events, opts \\ []), do: extend(new(), events, opts)
 
   @doc """
-  Whether a runtime's session events come from hooks: Claude Code's, and those of a session
-  that names no runtime. The other runtimes of the catalogue send theirs from the
-  runtime's output, so none of their events counts as `:hook_events`.
+  Whether a runtime's session events come from hooks: those of a runtime whose `sources` in
+  the catalogue (`Apiary.Kinds.Runtimes`) have `hooks`, and those of a session that names no
+  runtime. A runtime without hooks sends its events from its output, so none of them counts
+  as `:hook_events`.
   """
-  def hooks?(runtime), do: runtime in [nil, "claude"]
+  def hooks?(nil), do: true
+
+  def hooks?(runtime) do
+    case Runtimes.fetch(runtime) do
+      {:ok, %{sources: sources}} -> "hooks" in sources
+      :error -> false
+    end
+  end
 
   @doc "The index of a run with no events."
   def new, do: finalize(new_state(), false)

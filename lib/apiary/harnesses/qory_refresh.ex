@@ -5,7 +5,7 @@ defmodule Apiary.Harnesses.QoryRefresh do
   # choice of the Qory harness follows, at the address the instance sets now, and keeps
   # their files (`Apiary.Harnesses.Qory.read/1`), so the pages read those commits' files
   # from the database. A tag and a commit never move: one is read only while its files
-  # are not kept at that address, as after the address changed. Oban's cron
+  # are not all kept at that address, as after the address changed. Oban's cron
   # plugin enqueues it every five minutes, from the crontab the application starts Oban
   # with, and the application enqueues it once at boot (`enqueue_at_boot/0`); it is the
   # instance's work and names no organisation. A read that fails is one line in the log,
@@ -58,8 +58,8 @@ defmodule Apiary.Harnesses.QoryRefresh do
     Enum.uniq([Qory.default_branch() | chosen])
   end
 
-  # Each tag and commit a row of the Qory harness's choice has, whose files are not kept
-  # at the address the instance sets now (`Apiary.Harnesses.Qory.head/1`).
+  # Each tag and commit a row of the Qory harness's choice has, whose files are not all
+  # kept at the address the instance sets now (`Apiary.Harnesses.Qory.complete?/1`).
   defp unread do
     Repo.all(
       from s in Stack,
@@ -68,7 +68,7 @@ defmodule Apiary.Harnesses.QoryRefresh do
         order_by: [s.version_kind, s.version_name],
         select: {s.version_kind, s.version_name}
     )
-    |> Enum.reject(&Qory.head/1)
+    |> Enum.reject(&Qory.complete?/1)
   end
 
   @doc false

@@ -5,11 +5,15 @@ defmodule Apiary.Lingo.Domain.Example do
   has no catalogue, so its locales fall back to the language's. A work item needs no
   target. A target it has may have no address; an address it has is a host name
   (`Apiary.Lingo.Domain.host?/1`) and a path of 1 to 200 characters that can be a label.
-  A run gets no run variables, no environment is prebuilt, and no target has a harness
-  file. A run that writes pushes, as in the software domain. In the texts about why a run
+  A run gets no run variables; an address that is no host name, or the path `closed`,
+  breaks its rules for them. No environment is prebuilt, and no target has a harness
+  file. It has no label for a run's paths until a test gives it one
+  (`put_paths_label/1`). A run that writes pushes, as in the software domain; the
+  reference of what it pushed starts with `reply-`. In the texts about why a run
   stopped, a target is an "account" and the copy a run writes to is a "copy". Its
-  workspace type is `qory.example` (`definition/0`). A session of a stage's run has no
-  type settings.
+  workspace type is `qory.example` (`definition/0`), with the software domain's template,
+  or the one a test sets for its process (`put_template/1`). A session of a stage's run
+  has no type settings.
   """
   @behaviour Apiary.Lingo.Domain
 
@@ -29,6 +33,12 @@ defmodule Apiary.Lingo.Domain.Example do
 
   @impl true
   def target_labels, do: ["platform", "account"]
+
+  @impl true
+  def paths_label, do: Process.get({__MODULE__, :paths_label})
+
+  @doc "The label of a run's paths in the example domain, in the calling process."
+  def put_paths_label(label), do: Process.put({__MODULE__, :paths_label}, label)
 
   @impl true
   def name, do: "example"
@@ -58,7 +68,13 @@ defmodule Apiary.Lingo.Domain.Example do
   end
 
   @impl true
-  def run_variables(%{}, picked) when is_list(picked), do: {:ok, nil}
+  def run_variables(%{system: system, path: path}, picked) when is_list(picked) do
+    cond do
+      not Domain.host?(system) -> {:error, :system_invalid}
+      path == "closed" -> {:error, :account_closed}
+      true -> {:ok, nil}
+    end
+  end
 
   @impl true
   def prebuilds?, do: false
@@ -68,6 +84,9 @@ defmodule Apiary.Lingo.Domain.Example do
 
   @impl true
   def pushes?, do: true
+
+  @impl true
+  def result_ref?(ref), do: String.starts_with?(ref, "reply-")
 
   @impl true
   def write_place(name), do: %{kind: "draft_reply", ref: "drafts/" <> name}
@@ -88,7 +107,18 @@ defmodule Apiary.Lingo.Domain.Example do
   def copy_noun, do: "copy"
 
   @impl true
-  def definition, do: Definition.qory("qory.example")
+  def definition,
+    do: Definition.qory("qory.example", Process.get({__MODULE__, :template}, "software-factory"))
+
+  @doc """
+  put_template/1 sets the module of the Qory harness with the type's template, for the
+  calling process.
+  """
+  @spec put_template(String.t()) :: :ok
+  def put_template(module) when is_binary(module) do
+    Process.put({__MODULE__, :template}, module)
+    :ok
+  end
 
   @impl true
   def type_settings(%{}), do: nil

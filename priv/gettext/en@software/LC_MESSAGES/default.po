@@ -3879,6 +3879,11 @@ msgstr ""
 msgid "%{type}: %{target} · not sent: %{member} has a value that the output type does not allow"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "%{url} has no %{ref}."
+msgstr ""
+
 #: lib/apiary_web/components/node_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{url} works only on the computer Qory Apiary runs on. Set PUBLIC_URL to the address machines use, and the command will carry it."
@@ -8600,12 +8605,6 @@ msgstr[1] ""
 msgid "Click Sign in with %{product} for a new code."
 msgstr ""
 
-#: lib/apiary/runs/preparation.ex
-#, elixir-autogen, elixir-format
-msgctxt "plain"
-msgid "Clone the repository"
-msgstr ""
-
 #: lib/apiary_web/components/backlog_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/spend_dialog.ex
@@ -8785,12 +8784,6 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Comments"
-msgstr ""
-
-#: lib/apiary_web/live/stages_live/index.ex
-#, elixir-autogen, elixir-format
-msgctxt "plain"
-msgid "Commit this file to a harness repository. Workspaces that use that harness get it at their next update."
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
@@ -9026,9 +9019,8 @@ msgstr ""
 
 #: lib/apiary_web/components/set_up_components.ex
 #, elixir-autogen, elixir-format
-msgctxt "plain"
-msgid "Connected repositories"
-msgstr ""
+msgid "Connected collections"
+msgstr "Connected repositories"
 
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
@@ -11388,6 +11380,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Fetch the release"
 msgstr ""
+
+#: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "Fetch the target"
+msgstr "Clone the repository"
 
 #: lib/apiary_web/live/integration_live/release.ex
 #, elixir-autogen, elixir-format
@@ -17788,6 +17785,16 @@ msgstr ""
 msgid "Owners and admins can change these."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Owners and admins of %{organisation} check the integration %{integration} in Organisation settings › Integrations."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Owners and admins of %{organisation} check the integration that brings in target %{target} in Organisation settings › Integrations."
+msgstr "Owners and admins of %{organisation} check the integration that brings in repository %{target} in Organisation settings › Integrations."
+
 #: lib/apiary_web/components/harness_components.ex
 #, elixir-autogen, elixir-format
 msgctxt "plain"
@@ -17820,6 +17827,11 @@ msgstr ""
 msgctxt "plain"
 msgid "Owners and admins of %{org} check the address on the set-up step Harness, or link the repository through a connection. %{host} did not serve %{source} as a git repository over HTTPS."
 msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Owners and admins of %{workspace} correct the targets its runs also read, on the page of target %{target}, under Targets."
+msgstr "Owners and admins of %{workspace} correct the repositories its runs also read, on the page of repository %{target}, under Repositories."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
@@ -18892,6 +18904,16 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Reading the harness failed. %{cause}"
 msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Reading the harness from %{url} failed: %{cause}."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Reading the harness from %{url} failed: the source has no version %{ref}."
+msgstr "Reading the harness from %{url} failed: the repository has no branch %{ref}."
 
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
@@ -20625,6 +20647,11 @@ msgstr ""
 msgid "Save the stage first to set this workflow's time limit."
 msgstr ""
 
+#: lib/apiary_web/live/stages_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Save this file in a harness source. Workspaces that use that harness get it at their next update."
+msgstr "Commit this file to a harness repository. Workspaces that use that harness get it at their next update."
+
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Save time limit"
@@ -20924,6 +20951,11 @@ msgstr ""
 msgid "Select every %{collection} shown"
 msgstr ""
 
+#: lib/apiary_web/contract/run_api/controller.ex
+#, elixir-autogen, elixir-format
+msgid "Send 1 to 64 entries, each with system, path, collection, write_path and %{member}, in the form of the workspace's type."
+msgstr "Send 1 to 64 repositories, each with system, path, collection, write_path and a full %{member} id of 40 or 64 lowercase hex characters."
+
 #: lib/apiary_web/live/user_live/confirmation.ex
 #, elixir-autogen, elixir-format
 msgid "Send a new link"
@@ -21128,6 +21160,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Set a variable"
 msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Set a version that exists in the workspace's harness settings."
+msgstr "Set a branch, tag or commit that exists in the workspace's harness settings."
 
 #: lib/apiary_web/components/harness_components.ex
 #, elixir-autogen, elixir-format
@@ -24178,13 +24215,6 @@ msgstr ""
 msgid "The rendered bytes stayed the same, so no version was made."
 msgstr ""
 
-#: lib/apiary_web/components/harness_components.ex
-#: lib/apiary_web/live/harness_live.ex
-#, elixir-autogen, elixir-format
-msgctxt "plain"
-msgid "The repository's address, without a password or token in it."
-msgstr ""
-
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "The review of %{stage} found %{number} problem outside the acceptance criteria."
@@ -24388,6 +24418,12 @@ msgstr "The code expired before the sign-in was approved."
 msgid "The size the runtime ran at"
 msgstr ""
 
+#: lib/apiary_web/components/harness_components.ex
+#: lib/apiary_web/live/harness_live.ex
+#, elixir-autogen, elixir-format
+msgid "The source's address, without a password or token in it."
+msgstr "The repository's address, without a password or token in it."
+
 #: lib/apiary_web/live/harness_live.ex
 #, elixir-autogen, elixir-format
 msgid "The stack of %{source} lists no workflow: add one under %{key} in its %{file}."
@@ -24412,8 +24448,18 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
+msgid "The stage did not start, because one of its variables breaks its rule."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
 msgid "The stage did not start, because target %{target} is among the targets its runs also read."
 msgstr "The stage did not start, because target %{target} is among the repositories its runs also read."
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The stage did not start, because the address of target %{target} is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row."
+msgstr "The stage did not start, because the address of repository %{target} is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
@@ -29803,6 +29849,7 @@ msgstr "tag or commit"
 msgid "target"
 msgstr "repository"
 
+#: lib/apiary/runs/filters.ex
 #: lib/apiary_web/live/connection_live/index.ex
 #: lib/apiary_web/live/policy_live/common.ex
 #: lib/apiary_web/live/run_live/index.ex
@@ -29810,6 +29857,12 @@ msgstr "repository"
 msgctxt "qualifier"
 msgid "target"
 msgstr "repo"
+
+#: lib/apiary/runs/filters.ex
+#, elixir-autogen, elixir-format
+msgctxt "qualifier, long form"
+msgid "target"
+msgstr "repository"
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
@@ -30125,6 +30178,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "the starter released it"
 msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "the target has no harness file, and the workspace sets no harness"
+msgstr "the repository has no harness file, and the workspace sets no harness"
 
 #: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex

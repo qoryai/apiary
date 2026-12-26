@@ -8,13 +8,14 @@ defmodule Apiary.Processes.TypeTemplates do
 
   A type is known by the key of its definition (`Apiary.Lingo.Domain.Definition`), such
   as `qory.software`; the types are the domains of `Apiary.Lingo.Domain.choices/0`. The
-  first read of a type inserts its version 1, a copy of the process of the template of the
-  Qory harness (`Apiary.Processes.template_process/1`), at the commit of `main` as last
+  first read of a type inserts its version 1, a copy of the process of its template in the
+  Qory harness (Apiary.Harnesses.Qory.template/2), at the commit of `main` as last
   read (Apiary.Harnesses.Qory.current/0), or at the commit a new workspace read
   (`newest/2`), with no author. A later read where that process differs from the newest
   version's adds it as a new version, but only while every version of the type is a copy
   of the Qory harness's: once an instance admin has saved one, the Qory harness changes
-  nothing. Before the Qory harness is first read, a type with no version has none.
+  nothing. A type with no version has none before the Qory harness is first read, and while
+  the commit does not have its template.
 
   A save (`save/4`) is a new version, the newest at once; there is no trial.
 
@@ -176,23 +177,31 @@ defmodule Apiary.Processes.TypeTemplates do
   end
 
   @doc """
-  workflows/0 is the workflows a type's process may place: the names the Qory harness
-  declares at the commit of `main` (`Apiary.Processes.qory_workflows/1`). Every new
+  workflows/1 is the workflows the process of the type with the key `type` may place: the
+  names the stack of its template declares in the Qory harness at the commit of `main`
+  (`Apiary.Processes.qory_workflows/2`), empty for a key no type has. Every new
   workspace composes the Qory harness (§ 8 of the workflow model); no workspace's harness
   is read.
   """
-  @spec workflows() :: [String.t()]
-  def workflows, do: Processes.qory_workflows(Qory.current())
-
-  @doc """
-  workflow_names/0 is the name each workflow of `workflows/0` gives in the Qory harness, by
-  id (Apiary.Harnesses.Qory.workflow_names/2).
-  """
-  @spec workflow_names() :: %{String.t() => String.t()}
-  def workflow_names do
+  @spec workflows(String.t()) :: [String.t()]
+  def workflows(type) when is_binary(type) do
     commit = Qory.current()
 
-    case Qory.template(commit) do
+    case template(type, commit) do
+      %{stack: stack} -> Qory.workflows(commit, stack)
+      nil -> []
+    end
+  end
+
+  @doc """
+  workflow_names/1 is the name each workflow of `workflows/1` gives in the Qory harness, by
+  id (Apiary.Harnesses.Qory.workflow_names/2).
+  """
+  @spec workflow_names(String.t()) :: %{String.t() => String.t()}
+  def workflow_names(type) when is_binary(type) do
+    commit = Qory.current()
+
+    case template(type, commit) do
       %{stack: stack} -> Qory.workflow_names(commit, stack)
       nil -> %{}
     end
@@ -227,13 +236,13 @@ defmodule Apiary.Processes.TypeTemplates do
   @doc """
   offered_types/1 is the artifact types the page of the type with the key `type` offers
   for a stage's inputs and outputs, and the list `Apiary.Processes.placement_check/3`
-  checks them against on that page: the standard types, and, where `type` is the `type` of
-  the template of the Qory harness at the commit of `main`
-  (Apiary.Harnesses.Qory.template/1), that template's custom types.
+  checks them against on that page: the standard types, and, where the type's template in
+  the Qory harness at the commit of `main` (Apiary.Harnesses.Qory.template/2) has the
+  `type` `type`, that template's custom types.
   """
   @spec offered_types(String.t()) :: [%{name: String.t(), base_view: atom}]
   def offered_types(type) when is_binary(type) do
-    case Qory.template(Qory.current()) do
+    case template(type, Qory.current()) do
       %{type: ^type} = template -> artifact_types(template.artifact_types)
       _other -> artifact_types()
     end
@@ -487,11 +496,18 @@ defmodule Apiary.Processes.TypeTemplates do
     Enum.find(Domain.choices(), &(Domain.definition(&1).key == type))
   end
 
-  # The type's newest row, after the insert of the process of the Qory harness at
+  # The template of the type with the key `type` in the Qory harness at `commit`, nil for
+  # none and for a key no type has.
+  defp template(type, commit) do
+    with domain when domain != nil <- domain(type),
+         do: Qory.template(commit, Domain.definition(domain).template)
+  end
+
+  # The type's newest row, after the insert of the process of the type's template at
   # `commit` where the type has none, or where its newest row copies another process of
-  # the Qory harness's. Nil for a type with no row and no files of `commit` kept.
+  # the Qory harness's. Nil for a type with no row and no template kept at `commit`.
   defp ensure(type, commit) do
-    document = Processes.template_process(commit)
+    document = with %{process: process} <- template(type, commit), do: process
     row = newest_row(type)
 
     if current?(row, document), do: row, else: seed(type, document)

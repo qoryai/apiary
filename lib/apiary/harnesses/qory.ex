@@ -17,8 +17,9 @@ defmodule Apiary.Harnesses.Qory do
   #   * `read/1` resolves the ref, then keeps the files of that commit in
   #     `qory_harness_files`, where it has none yet, and the commit the ref is at in
   #     `qory_harness_heads`, by its full name (`refs/heads/main`). The files are the
-  #     root `qory.yaml`, the `process.yaml` of the module `software-factory`
-  #     (`template_module/0`), and the `qory-stack.yaml` of each stack `qory.yaml`
+  #     root `qory.yaml`, the `process.yaml` of each domain's template
+  #     (`Apiary.Lingo.Domain.Definition`), kept as nothing for a module the commit does
+  #     not have, and the `qory-stack.yaml` of each stack `qory.yaml`
   #     exports, at most 32; a stack whose name is not one path segment is left out, with
   #     one line in the log. One read takes at most 60 seconds and 64 requests. A new workspace and a save of the workspace's harness
   #     settings call it; so does `Apiary.Harnesses.QoryRefresh`, for `main` and each
@@ -34,7 +35,7 @@ defmodule Apiary.Harnesses.Qory do
   # Every page, the workspace types and the stages read the stored files only, never the
   # repository: `head/1` is the commit a branch or tag was at when last read, `current/0`
   # that of `main`, and `workspace_commit/1` the commit of a workspace's harness settings.
-  # `template/1`, `workflows/2`, `stacks/1` and `texts/1` read a commit's files, and are
+  # `template/2`, `workflows/2`, `stacks/1` and `texts/2` read a commit's files, and are
   # nil or empty for a commit with none stored. What they decode is
   # kept in memory by commit (`Apiary.Harnesses.Qory.Memo`), as a commit's files never
   # change.
@@ -48,6 +49,7 @@ defmodule Apiary.Harnesses.Qory do
 
   alias Apiary.Harnesses.{PublicGit, Reader}
   alias Apiary.Harnesses.Qory.Memo
+  alias Apiary.Lingo.Domain
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Repo
   alias Apiary.Stacks
@@ -55,7 +57,6 @@ defmodule Apiary.Harnesses.Qory do
 
   @default_branch "main"
   @default_stack "core"
-  @template "software-factory"
   @root "qory.yaml"
   @commit ~r/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/
   @max_stacks 32
@@ -98,12 +99,6 @@ defmodule Apiary.Harnesses.Qory do
   # template names none: `core`.
   @spec default_stack() :: String.t()
   def default_stack, do: @default_stack
-
-  @doc false
-  # template_module/0 is the module of the Qory harness with the software type's
-  # template.
-  @spec template_module() :: String.t()
-  def template_module, do: @template
 
   @doc false
   # commit?/1 is whether `ref` is a full commit id: 40 or 64 lower-case hex digits.
@@ -190,7 +185,7 @@ defmodule Apiary.Harnesses.Qory do
   end
 
   defp store(git, commit, ref) do
-    if stored?(git, commit), do: :ok, else: fetch(git, commit, ref)
+    if complete?(git, commit), do: :ok, else: fetch(git, commit, ref)
   end
 
   defp fetch(git, commit, ref) do
@@ -198,9 +193,9 @@ defmodule Apiary.Harnesses.Qory do
 
     with {:ok, root} <- file(git, commit, name, @root),
          {:ok, exports} <- exports(root),
-         {:ok, template} <- template_path(exports),
+         {:ok, templates} <- template_paths(exports),
          stacks = Enum.map(valid_stacks(exports, git, commit), &Reader.stack_file(exports, &1)),
-         {:ok, files} <- files(git, commit, name, Enum.uniq([template | stacks])) do
+         {:ok, files} <- files(git, commit, name, Enum.uniq(templates ++ stacks)) do
       now = DateTime.utc_now()
 
       rows =
@@ -255,10 +250,19 @@ defmodule Apiary.Harnesses.Qory do
     end
   end
 
-  defp template_path(exports) do
-    case Reader.module_file(exports, @template, "process.yaml") do
-      {:ok, path} -> {:ok, path}
-      {:error, _reason} -> {:error, {:unreadable, :invalid, nil}}
+  # The path of the template of each domain (`Apiary.Lingo.Domain.Definition`).
+  defp template_paths(exports) do
+    paths =
+      for domain <- Domain.choices(),
+          do: template_path(exports, Domain.definition(domain).template)
+
+    if nil in paths, do: {:error, {:unreadable, :invalid, nil}}, else: {:ok, Enum.uniq(paths)}
+  end
+
+  defp template_path(exports, module) do
+    case Reader.module_file(exports, module, "process.yaml") do
+      {:ok, path} -> path
+      {:error, _reason} -> nil
     end
   end
 
@@ -312,6 +316,16 @@ defmodule Apiary.Harnesses.Qory do
       _other ->
         nil
     end
+  end
+
+  @doc false
+  # complete?/1 is whether the commit `ref` was at when it was last read (`head/1`) has
+  # every file a read keeps: false too for a commit read before a domain was added, whose
+  # template it does not have yet.
+  @spec complete?(ref) :: boolean
+  def complete?(ref) do
+    commit = head(ref)
+    is_binary(commit) and complete?(git(), commit)
   end
 
   @doc false
@@ -386,42 +400,42 @@ defmodule Apiary.Harnesses.Qory do
   end
 
   @doc false
-  # template/1 is the software type's template at `commit`, as `Reader.template/1` reads
-  # it, nil for a commit with no files kept or a template the reader refuses.
-  @spec template(String.t() | nil) :: Reader.template() | nil
-  def template(commit) do
-    decoded(commit, :template, fn files, exports ->
-      with {:ok, path} <- Reader.module_file(exports, @template, "process.yaml"),
-           content when is_binary(content) <- Map.get(files, path),
+  # template/2 is the template of the module `module` at `commit`, as `Reader.template/1`
+  # reads it, nil for a commit with no files kept, a module the commit does not have or a
+  # template the reader refuses.
+  @spec template(String.t() | nil, String.t()) :: Reader.template() | nil
+  def template(commit, module) do
+    decoded(commit, {:template, module}, fn files, exports ->
+      with {:ok, content} when is_binary(content) <-
+             Map.fetch(files, template_path(exports, module)),
            {:ok, template} <- Reader.template(content) do
         template
       else
+        # Not read yet: the next read of the commit keeps it (`complete?/2`).
+        :error -> :none
         _none -> nil
       end
     end)
   end
 
   @doc false
-  # template_file/1 is the path of the software type's `process.yaml` at `commit`, as the
-  # kept `qory.yaml` resolves it (`Reader.module_file/3`), nil for a commit with no files
-  # kept.
-  @spec template_file(String.t() | nil) :: String.t() | nil
-  def template_file(commit) do
-    decoded(commit, :template_file, fn _files, exports ->
-      case Reader.module_file(exports, @template, "process.yaml") do
-        {:ok, path} -> path
-        {:error, _reason} -> nil
-      end
+  # template_file/2 is the path of the `process.yaml` of the module `module` at `commit`,
+  # as the kept `qory.yaml` resolves it (`Reader.module_file/3`), nil for a commit with no
+  # files kept.
+  @spec template_file(String.t() | nil, String.t()) :: String.t() | nil
+  def template_file(commit, module) do
+    decoded(commit, {:template_file, module}, fn _files, exports ->
+      template_path(exports, module)
     end)
   end
 
   @doc false
-  # texts/1 is the name, summary and description of the template at `commit`, nil for
-  # none (`template/1`).
-  @spec texts(String.t() | nil) ::
+  # texts/2 is the name, summary and description of the template of the module `module` at
+  # `commit`, nil for none (`template/2`).
+  @spec texts(String.t() | nil, String.t()) ::
           %{name: String.t(), summary: String.t(), description: String.t()} | nil
-  def texts(commit) do
-    case template(commit) do
+  def texts(commit, module) do
+    case template(commit, module) do
       %{} = template -> Map.take(template, [:name, :summary, :description])
       nil -> nil
     end
@@ -481,14 +495,15 @@ defmodule Apiary.Harnesses.Qory do
   def workflow_names(_commit, nil), do: %{}
 
   # What `decode` makes of the files of `commit` and their exports, kept by commit; nil
-  # for a commit with no files kept.
+  # for a commit with no files kept, and for `:none`, which is not kept.
   defp decoded(commit, key, decode) when is_binary(commit) do
     git = git()
 
     Memo.fetch({git, commit, key}, fn ->
       with %{@root => root} = files when is_binary(root) <- stored_files(git, commit),
-           {:ok, exports} <- Reader.exports(root) do
-        {:ok, decode.(files, exports)}
+           {:ok, exports} <- Reader.exports(root),
+           value when value != :none <- decode.(files, exports) do
+        {:ok, value}
       else
         _none -> :none
       end
@@ -502,6 +517,20 @@ defmodule Apiary.Harnesses.Qory do
       from f in "qory_harness_files",
         where: f.git == ^git and f.commit == ^commit and f.path == @root
     )
+  end
+
+  # Whether the files kept for `commit` have a row for the template of each domain, one
+  # with no content for a module the commit does not have.
+  defp complete?(git, commit) do
+    files = stored_files(git, commit)
+
+    with root when is_binary(root) <- files[@root],
+         {:ok, exports} <- exports(root),
+         {:ok, templates} <- template_paths(exports) do
+      Enum.all?(templates, &is_map_key(files, &1))
+    else
+      _none -> false
+    end
   end
 
   defp stored_files(git, commit) do

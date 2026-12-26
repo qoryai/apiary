@@ -279,24 +279,29 @@ defmodule Apiary.Processes do
   @doc """
   default_document/1 is the default process of a workspace type, given as its domain
   (`Apiary.Lingo.Domain`, a module or its name) or a workspace: the process of the
-  template of the Qory harness (Apiary.Harnesses.Qory.template/1), as its stored files
-  have it, at the commit of `main` for a domain, and at the commit the workspace's
-  harness settings choose for a workspace (Apiary.Harnesses.Qory.workspace_commit/1).
-  Every domain takes that one. Nil where the files of that commit are not kept.
+  template of the type's definition (Apiary.Harnesses.Qory.template/2), as the stored
+  files of the Qory harness have it, at the commit of `main` for a domain, and at the
+  commit the workspace's harness settings choose for a workspace
+  (Apiary.Harnesses.Qory.workspace_commit/1). Nil where the files of that commit are not
+  kept, or have no such template.
   """
   @spec default_document(module | String.t() | %Workspace{}) :: document | nil
   def default_document(%Workspace{} = workspace),
-    do: template_process(Qory.workspace_commit(workspace))
+    do: template_process(Qory.workspace_commit(workspace), template_module(workspace))
 
-  def default_document(_domain), do: template_process(Qory.current())
+  def default_document(name) when is_binary(name),
+    do: default_document(Map.fetch!(Domain.domains(), name))
 
-  @doc """
-  template_process/1 is the process of the template of the Qory harness at `commit`, nil
-  for a commit whose files are not kept.
-  """
-  @spec template_process(String.t() | nil) :: document | nil
-  def template_process(commit) do
-    case Qory.template(commit) do
+  def default_document(domain), do: template_process(Qory.current(), template_module(domain))
+
+  # The module of the Qory harness with the template of a workspace's type, or a domain's.
+  defp template_module(%Workspace{} = workspace),
+    do: template_module(Domain.for_workspace(workspace))
+
+  defp template_module(domain), do: Domain.definition(domain).template
+
+  defp template_process(commit, module) do
+    case Qory.template(commit, module) do
       %{process: process} -> process
       nil -> nil
     end
@@ -331,9 +336,9 @@ defmodule Apiary.Processes do
 
   @doc """
   type_text_defaults/1 is the texts of the workspace type with the key `type` where no
-  version has texts saved: the texts of the template of the Qory harness at the commit of
-  `main` (Apiary.Harnesses.Qory.texts/1), in English, for the template's type. Another
-  domain, and the template's before the Qory harness is first read, has its
+  version has texts saved: the texts of the type's template in the Qory harness at the
+  commit of `main` (Apiary.Harnesses.Qory.texts/2), in English, where that template's
+  `type` is `type`. Any other type, and each before the Qory harness is first read, has its
   `c:Apiary.Lingo.Domain.type_name/0` as its name and its
   `c:Apiary.Lingo.Domain.type_line/0` as its summary, translated in the locale of the
   caller's process, with no description. For a key no type has, the name is the key, with
@@ -346,7 +351,7 @@ defmodule Apiary.Processes do
         %{name: type, summary: nil, description: nil}
 
       domain ->
-        case Qory.template(Qory.current()) do
+        case Qory.template(Qory.current(), template_module(domain)) do
           %{type: ^type} = template -> Map.take(template, [:name, :summary, :description])
           _other -> %{name: domain.type_name(), summary: domain.type_line(), description: nil}
         end
@@ -354,31 +359,33 @@ defmodule Apiary.Processes do
   end
 
   @doc """
-  qory_workflows/1 is the workflows the stack of the template of the Qory harness lists
-  at `commit` (Apiary.Harnesses.Qory.workflows/2), as the stored files have it: for what
-  has no workspace, at the commit of `main`. Empty for a commit whose files are not kept.
-  A workspace's marks read it with its harness choice.
-
-  Given the harness as Apiary.Stacks.Sources.chosen/1 returns it, it is the workflows the
-  stack of a workspace on the Qory harness lists, at the version the choice has: the
-  stack its runs compose. With no row that is `Workspace.qory_stack/1`, and `core` lists
-  none. With a row, it is the stack of the row's document, which a harness the
-  organisation shares sets for every workspace. A stack the harness does not export
-  lists none.
+  qory_workflows/2 is the workflows the stack of the template of the module `module` of the
+  Qory harness lists at `commit` (Apiary.Harnesses.Qory.workflows/2), as the stored files
+  have it: for what has no workspace, at the commit of `main`. Empty for a commit whose
+  files are not kept or that has no such template. A workspace's marks read
+  `qory_workflows/1`.
   """
-  @spec qory_workflows(String.t() | nil | %{choice: :qory, stack: String.t() | nil}) ::
-          [String.t()]
-  def qory_workflows(%{choice: :qory, stack: stack} = chosen) when is_binary(stack),
-    do: Qory.workflows(Qory.chosen_commit(chosen), stack)
-
-  def qory_workflows(%{choice: :qory}), do: []
-
-  def qory_workflows(commit) do
-    case Qory.template(commit) do
+  @spec qory_workflows(String.t() | nil, String.t()) :: [String.t()]
+  def qory_workflows(commit, module) do
+    case Qory.template(commit, module) do
       %{stack: stack} -> Qory.workflows(commit, stack)
       nil -> []
     end
   end
+
+  @doc """
+  qory_workflows/1 is, given the harness as Apiary.Stacks.Sources.chosen/1 returns it, the
+  workflows the stack of a workspace on the Qory harness lists, at the version the choice
+  has: the stack its runs compose. With no row that is `Workspace.qory_stack/1`, and `core`
+  lists none. With a row, it is the stack of the row's document, which a harness the
+  organisation shares sets for every workspace. A stack the harness does not export
+  lists none.
+  """
+  @spec qory_workflows(%{choice: :qory, stack: String.t() | nil}) :: [String.t()]
+  def qory_workflows(%{choice: :qory, stack: stack} = chosen) when is_binary(stack),
+    do: Qory.workflows(Qory.chosen_commit(chosen), stack)
+
+  def qory_workflows(%{choice: :qory}), do: []
 
   @doc """
   qory_workflow_levels/1 is the access level each workflow of `qory_workflows/1` declares
@@ -1680,16 +1687,16 @@ defmodule Apiary.Processes do
   """
   @spec copy_qory_template(%Workspace{}, String.t()) :: {:ok, Version.t()} | {:error, term}
   def copy_qory_template(%Workspace{} = workspace, commit) when is_binary(commit) do
-    key = Domain.definition(Domain.for_workspace(workspace)).key
+    %{key: key, template: module} = Domain.definition(Domain.for_workspace(workspace))
     newest = TypeTemplates.newest(key, commit)
-    template = Qory.template(commit)
+    template = Qory.template(commit, module)
 
     record =
       %{
         "source" => "qory",
         "git" => Qory.git(),
         "commit" => commit,
-        "module" => Qory.template_module(),
+        "module" => module,
         "stack" => Workspace.qory_stack(workspace),
         "type" => template.type,
         "version" => newest.number
@@ -1734,12 +1741,13 @@ defmodule Apiary.Processes do
   @doc false
   # type_settings_schema/1 is the JSON Schema of type settings that the process of
   # `record`, the record of a harness commit (`harness_template/1`), registers: for a Qory
-  # harness record, read from the files kept for its commit (`Qory.template/1`); for a
+  # harness record, read from the files kept for its commit (`Qory.template/2`); for a
   # harness repository's record, the schema in the record (`with_type_settings/2`).
   # Nil for none, and for no record.
   @spec type_settings_schema(map | nil) :: map | nil
-  def type_settings_schema(%{"source" => "qory", "commit" => commit}) when is_binary(commit) do
-    case Qory.template(commit) do
+  def type_settings_schema(%{"source" => "qory", "commit" => commit, "module" => module})
+      when is_binary(commit) and is_binary(module) do
+    case Qory.template(commit, module) do
       %{type_settings: schema} -> schema
       nil -> nil
     end

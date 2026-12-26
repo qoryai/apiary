@@ -16,7 +16,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
   one draft has the edits of both tabs, and a switch of tabs keeps it. Save makes a new
   version at once, with its author; there are no trials and no work items. A stage's
   workflow is a dropdown of the Qory harness's workflows
-  (`Apiary.Processes.TypeTemplates.workflows/0`), with the entry's workflow last when the
+  (`Apiary.Processes.TypeTemplates.workflows/1`), with the entry's workflow last when the
   list does not have it; each workflow has a check when the Qory harness lists it, else a
   cross. A gate is none or any member, since a type has no members to name. A
   `qory.process/v2` document's processes are lanes on the canvas, read only
@@ -71,8 +71,8 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
         |> assign(
           tab: tab(params),
           type: type,
-          declared: TypeTemplates.workflows(),
-          workflow_names: TypeTemplates.workflow_names(),
+          declared: TypeTemplates.workflows(type),
+          workflow_names: TypeTemplates.workflow_names(type),
           types: TypeTemplates.offered_types(type),
           notice: nil,
           save_errors: [],

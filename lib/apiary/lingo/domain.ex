@@ -136,6 +136,22 @@ defmodule Apiary.Lingo.Domain do
   # are those its target's runs also read (`Apiary.Targets.further_repositories/1`).
   @callback paths_label() :: String.t()
 
+  @typedoc """
+  The rule that a further path breaks. The target's page has a line for each of them, so a
+  domain's `c:check_further/2` returns only these.
+  """
+  @type further_reason ::
+          :not_a_path | :too_long | :other_owner | :itself | :repeats | :too_long_together
+
+  @doc """
+  Whether `picked`, the further paths that the runs of the target at `path` also read, in
+  order, keep the domain's rules: `:ok`, or `{:error, {reason, n}}` for the first they
+  break, at place `n` of `picked`, from 1. A save of the list asks it. A domain without it
+  has no rules for them.
+  """
+  @callback check_further(path :: String.t(), picked :: [String.t()]) ::
+              :ok | {:error, {further_reason, pos_integer}}
+
   @doc """
   The icon of each state of a change request (`t:change_state/0`), every state named: a
   name `<.icon>` draws, such as `lucide-git-merge`. A domain without it shows the general
@@ -143,7 +159,7 @@ defmodule Apiary.Lingo.Domain do
   """
   @callback change_icons() :: %{change_state => String.t()}
 
-  @optional_callbacks paths_label: 0, change_icons: 0
+  @optional_callbacks paths_label: 0, check_further: 2, change_icons: 0
 
   @doc """
   The domain's name: what a workspace of the domain stores, and the GNU `@modifier` of its
@@ -224,6 +240,13 @@ defmodule Apiary.Lingo.Domain do
   repository's run does: the line of a cancel of such a run lists what it pushed.
   """
   @callback pushes?() :: boolean
+
+  @doc """
+  Whether `ref`, the reference that a run gives a result it pushed, has the domain's form:
+  in the software domain a full commit id. `ref` is 1 to 256 bytes with no control
+  character, which the run API checks for every domain before it asks.
+  """
+  @callback result_ref?(ref :: String.t()) :: boolean
 
   @doc """
   The place that a run of the subject whose place has the name `name`, the `place_name` of
@@ -364,11 +387,26 @@ defmodule Apiary.Lingo.Domain do
   domain without one.
   """
   @spec paths_label(%Workspace{} | nil) :: String.t() | nil
-  def paths_label(workspace) do
+  def paths_label(workspace), do: optional(workspace, :paths_label, [], nil)
+
+  @doc """
+  Whether `picked`, further paths that the runs of the target at `path` also read, keep
+  the rules of the workspace's domain: its `c:check_further/2`, `:ok` for a domain without
+  it.
+  """
+  @spec check_further(%Workspace{} | nil, String.t(), [String.t()]) ::
+          :ok | {:error, {further_reason, pos_integer}}
+  def check_further(workspace, path, picked) when is_binary(path) and is_list(picked),
+    do: optional(workspace, :check_further, [path, picked], :ok)
+
+  # What the optional callback `name` of the workspace's domain returns, `default` for a
+  # domain without it.
+  defp optional(workspace, name, args, default) do
     domain = for_workspace(workspace)
 
-    if Code.ensure_loaded?(domain) and function_exported?(domain, :paths_label, 0),
-      do: domain.paths_label()
+    if Code.ensure_loaded?(domain) and function_exported?(domain, name, length(args)),
+      do: apply(domain, name, args),
+      else: default
   end
 
   @doc """
@@ -382,13 +420,7 @@ defmodule Apiary.Lingo.Domain do
   def change_icon(_workspace, :running), do: {nil, @change_colours.running}
 
   def change_icon(workspace, state) when is_map_key(@change_icons, state) do
-    domain = for_workspace(workspace)
-
-    icons =
-      if Code.ensure_loaded?(domain) and function_exported?(domain, :change_icons, 0),
-        do: domain.change_icons(),
-        else: @change_icons
-
+    icons = optional(workspace, :change_icons, [], @change_icons)
     {Map.fetch!(icons, state), Map.fetch!(@change_colours, state)}
   end
 
@@ -440,6 +472,14 @@ defmodule Apiary.Lingo.Domain do
   @doc "Whether a run of the workspace that writes pushes: `c:pushes?/0` of its domain."
   @spec pushes?(%Workspace{} | nil) :: boolean
   def pushes?(workspace), do: for_workspace(workspace).pushes?()
+
+  @doc """
+  Whether `ref` has the form of a reference to a result that a run of the workspace pushed:
+  `c:result_ref?/1` of its domain.
+  """
+  @spec result_ref?(%Workspace{} | nil, String.t()) :: boolean
+  def result_ref?(workspace, ref) when is_binary(ref),
+    do: for_workspace(workspace).result_ref?(ref)
 
   @doc """
   The place named `name` that a run in the workspace writes in the collection

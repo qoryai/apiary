@@ -1,6 +1,7 @@
 defmodule Apiary.Runs.Record.TimelineTest do
   use ExUnit.Case, async: true
 
+  alias Apiary.Kinds.Runtimes
   alias Apiary.Runs.Record.Timeline
 
   @t0 ~U[2026-09-16 12:00:00.000000Z]
@@ -248,6 +249,20 @@ defmodule Apiary.Runs.Record.TimelineTest do
       assert index.hook_events == 2
       assert Timeline.hooks?("claude") and Timeline.hooks?(nil)
       refute Timeline.hooks?("codex")
+    end
+
+    test "a runtime of the catalogue has hooks when its sources list them; another name has none" do
+      {:ok, claude} = Runtimes.fetch("claude")
+
+      :ok =
+        Runtimes.put_test_list([
+          %{claude | name: "hooked", sources: ["hooks"]},
+          %{claude | name: "printing", sources: ["output"]}
+        ])
+
+      assert Timeline.hooks?("hooked")
+      refute Timeline.hooks?("printing")
+      refute Timeline.hooks?("aider")
     end
 
     test "an event of a session whose start is not in the record takes the runtime of the last start" do

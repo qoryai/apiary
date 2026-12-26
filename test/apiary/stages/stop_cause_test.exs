@@ -174,8 +174,8 @@ defmodule Apiary.Stages.StopCauseTest do
     work_item = %{work_item | target_system: "Not_A_Host"}
 
     assert text(:variables_invalid, work_item) ==
-             "The stage did not start, because the address of target acme/web-shop is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.\n" <>
-               "Owners and admins of #{org} check the integration that brings in target acme/web-shop in Organisation settings › Integrations."
+             "The stage did not start, because the address of repository acme/web-shop is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.\n" <>
+               "Owners and admins of #{org} check the integration that brings in repository acme/web-shop in Organisation settings › Integrations."
 
     work_item = %{work_item | target_system: "git.example.com", target_path: "-acme/web-shop"}
 
@@ -186,6 +186,20 @@ defmodule Apiary.Stages.StopCauseTest do
     work_item = %{work_item | target_path: "acme/web-shop"}
 
     assert text(:variables_invalid, work_item) ==
+             "The stage did not start, because one of its variables breaks its rule.\n" <>
+               "Contact support with work item #12."
+  end
+
+  test "a run variable's rule in the words of another domain, a rule of that domain's last",
+       %{work_item: work_item, org: org, scope: scope} do
+    with_domain(scope, "example")
+
+    assert text(:variables_invalid, %{work_item | target_system: "Not_A_Host"}) ==
+             "The stage did not start, because the address of target acme/web-shop is not a host name: use a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.\n" <>
+               "Owners and admins of #{org} check the integration that brings in target acme/web-shop in Organisation settings › Integrations."
+
+    # A reason that only this domain has: no other rule's words.
+    assert text(:variables_invalid, %{work_item | target_path: "closed"}) ==
              "The stage did not start, because one of its variables breaks its rule.\n" <>
                "Contact support with work item #12."
   end
@@ -216,6 +230,18 @@ defmodule Apiary.Stages.StopCauseTest do
 
     assert text(:variables_invalid, work_item) ==
              "The stage did not start, because the runs of target acme/web-shop also read a repository that its integration does not list.\n" <>
+               "Owners and admins of #{ws} correct the repositories its runs also read, on the page of repository acme/web-shop, under Repositories."
+  end
+
+  test "a further path that the integration does not list, in the words of another domain",
+       %{work_item: work_item, ws: ws, scope: scope} do
+    with_domain(scope, "example")
+    Apiary.Lingo.Domain.Example.put_paths_label("accounts")
+    work_item = at(work_item, scope, "git.example.com", "acme/web-shop")
+    further!(work_item, ["acme/docs"])
+
+    assert text(:variables_invalid, work_item) ==
+             "The stage did not start, because the runs of target acme/web-shop also read a target that its integration does not list.\n" <>
                "Owners and admins of #{ws} correct the targets its runs also read, on the page of target acme/web-shop, under Targets."
   end
 
@@ -248,7 +274,7 @@ defmodule Apiary.Stages.StopCauseTest do
 
     assert text(:variables_invalid, work_item) ==
              "The stage did not start, because target acme/web-shop is among the repositories its runs also read.\n" <>
-               "Owners and admins of #{ws} correct the targets its runs also read, on the page of target acme/web-shop, under Targets."
+               "Owners and admins of #{ws} correct the repositories its runs also read, on the page of repository acme/web-shop, under Repositories."
   end
 
   test "variables over the count a run takes show the limit, and who removes some, and where",
@@ -626,7 +652,7 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, work_item} = walk_failed(scope, "no_harness", nil)
 
       assert StopCause.text(run, work_item) ==
-               "Qory Apiary could not read the harness of #{ws} (the target has no harness file, and the workspace sets no harness).\n" <>
+               "Qory Apiary could not read the harness of #{ws} (the repository has no harness file, and the workspace sets no harness).\n" <>
                  "Owners and admins of #{ws} choose a harness on the set-up step Harness."
 
       assert StopCause.set_up_step(run) == :harness
@@ -634,6 +660,16 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, _work_item} = walk_failed(scope, "invalid", "https://code.example.com/team/stacks")
       assert StopCause.set_up_step(run) == nil
       assert StopCause.set_up_step(%DispatchRun{end_cause: :provider_gone}) == nil
+    end
+
+    test "no harness anywhere, in the words of another domain" do
+      %{scope: scope} = sign_up_fixture()
+      ws = scope.workspace.name
+      {run, work_item} = scope |> with_domain("example") |> walk_failed("no_harness", nil)
+
+      assert StopCause.text(run, work_item) ==
+               "Qory Apiary could not read the harness of #{ws} (the target has no harness file, and the workspace sets no harness).\n" <>
+                 "Owners and admins of #{ws} choose a harness on the set-up step Harness."
     end
 
     test "an address in the form user@host:path: it isn't https, and the fix is on the set-up step Harness" do
@@ -668,6 +704,48 @@ defmodule Apiary.Stages.StopCauseTest do
                  "Contact support."
 
       assert StopCause.set_up_step(run) == nil
+    end
+
+    test "a read of the Qory harness that failed, in the words of the workspace's domain" do
+      url = "https://code.example.com/acme/harness"
+
+      # The end of `failure` with the rule's `values`, in a workspace of `domain`.
+      words = fn domain, failure, values ->
+        %{scope: scope} = sign_up_fixture()
+        {run, work_item} = scope |> with_domain(domain) |> walk_failed(failure, url)
+
+        {1, _rows} =
+          Repo.update_all(
+            from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^run.id),
+            set: [
+              failure_rule: %{"rule" => "claim", "values" => Map.put(values, "url", url)}
+            ]
+          )
+
+        StopCause.text(run, work_item)
+      end
+
+      gone = %{"ref" => "gone"}
+      builtin = %{"ref" => "gone", "builtin" => true}
+      failed = %{"cause" => %{"cause" => "failed"}}
+
+      assert words.("software", "ref_missing", gone) ==
+               "#{url} has no gone.\n" <>
+                 "Set a branch, tag or commit that exists in the workspace's harness settings."
+
+      assert words.("example", "ref_missing", gone) ==
+               "#{url} has no gone.\n" <>
+                 "Set a version that exists in the workspace's harness settings."
+
+      assert words.("example", "ref_missing", builtin) ==
+               "Reading the harness from #{url} failed: the source has no version gone.\n" <>
+                 "Contact support."
+
+      assert words.("software", "harness_unreadable", failed) =~
+               "Reading the harness from #{url} failed: the host returned something other than a git repository over HTTPS.\n"
+
+      assert words.("example", "harness_unreadable", failed) =~
+               "Reading the harness from #{url} failed: the host returned something other than a git source over HTTPS.\n"
     end
 
     test "a harness file with hooks and no extends: the fix first, as the stop line and the whole point; another invalid rule keeps the general line" do

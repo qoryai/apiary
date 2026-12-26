@@ -82,7 +82,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
     |> QoryHarnessFixture.serve!()
 
     {:ok, commit} = Qory.read("main")
-    assert Qory.template(commit).artifact_types == listed
+    assert Qory.template(commit, "software-factory").artifact_types == listed
   end
 
   # The type options of an output added to Explore, whose one output is at 0.
@@ -267,7 +267,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
 
       # The workflow field is a dropdown of the Qory harness's workflows alone.
       options = workflow_options(view)
-      assert Enum.map(options, &elem(&1, 0)) == TypeTemplates.workflows()
+      assert Enum.map(options, &elem(&1, 0)) == TypeTemplates.workflows("qory.software")
       assert {"explore-a-ticket", true} in options
       refute has_element?(view, "input#stage-entry-0-workflow")
 
@@ -687,14 +687,14 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
 
       assert {:missing_type, first["id"], @custom_type} in Processes.placement_check(
                document,
-               TypeTemplates.workflows(),
+               TypeTemplates.workflows("qory.software"),
                TypeTemplates.artifact_types()
              )
 
       refute Enum.any?(
                Processes.placement_check(
                  document,
-                 TypeTemplates.workflows(),
+                 TypeTemplates.workflows("qory.software"),
                  TypeTemplates.offered_types(@type_key)
                ),
                &match?({:missing_type, _id, _type}, &1)

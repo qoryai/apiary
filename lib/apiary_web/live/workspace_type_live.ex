@@ -45,6 +45,7 @@ defmodule ApiaryWeb.WorkspaceTypeLive do
 
   alias Apiary.{Access, Features, Organisations, Processes}
   alias Apiary.Harnesses.Qory
+  alias Apiary.Lingo.Domain
   alias Apiary.Processes.TypeTemplates
   alias Apiary.Stacks.Sources
   alias ApiaryWeb.{SetUpComponents, SettingsComponents}
@@ -76,7 +77,7 @@ defmodule ApiaryWeb.WorkspaceTypeLive do
       document: newest.document,
       canvas: Features.visible?(scope, :workflow_model),
       which: if(Organisations.has_workspace?(scope.organisation), do: :any, else: :first),
-      harness: qory_harness_line(scope),
+      harness: qory_harness_line(scope, domain),
       create: true,
       start: nil,
       reading: false,
@@ -88,9 +89,9 @@ defmodule ApiaryWeb.WorkspaceTypeLive do
   # The harness line of the Qory template, at the commit of `main` as last read, with the
   # feature `factory`; without it, or before the Qory harness is first read, the page has
   # no harness line.
-  defp qory_harness_line(scope) do
+  defp qory_harness_line(scope, domain) do
     with true <- Features.visible?(scope, :factory),
-         %{stack: stack} <- Qory.template(Qory.current()) do
+         %{stack: stack} <- Qory.template(Qory.current(), Domain.definition(domain).template) do
       gettext("Harness: Qory harness, stack %{stack}", stack: stack)
     else
       _none -> nil

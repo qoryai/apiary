@@ -5,7 +5,7 @@ defmodule Apiary.Kinds.Runtime do
   JSON maps with string keys. `model` is the runtime's `model` member as a JSON map, or
   nil for a runtime without one; its `formats` are the model API formats the runtime
   sends. `egress_hosts` is the exact hosts a run of the runtime needs to reach, `[]` for
-  none.
+  none. `sources` is where its session events come from: `output`, `hooks` or both.
 
   Three fields are read out of `model`, empty for a runtime without them:
 
@@ -64,7 +64,7 @@ defmodule Apiary.Kinds.Runtime do
              &["model" | &1]
            ) ++
            Enum.map(@auth_reads, &["model", "keys", :index, "auth", &1]) ++
-           [["egress_hosts"], ["egress_hosts", :index]]
+           [["egress_hosts"], ["egress_hosts", :index], ["sources"], ["sources", :index]]
 
   @enforce_keys [:name, :title]
   defstruct name: nil,
@@ -78,7 +78,8 @@ defmodule Apiary.Kinds.Runtime do
             model_keys: [],
             effort_values: [],
             endpoint_variable: nil,
-            egress_hosts: []
+            egress_hosts: [],
+            sources: []
 
   @typedoc "A runtime of the catalogue."
   @type t :: %__MODULE__{
@@ -93,7 +94,8 @@ defmodule Apiary.Kinds.Runtime do
           model_keys: [%{String.t() => String.t() | map}],
           effort_values: [String.t()],
           endpoint_variable: String.t() | nil,
-          egress_hosts: [String.t()]
+          egress_hosts: [String.t()],
+          sources: [String.t()]
         }
 
   @doc """
@@ -130,7 +132,8 @@ defmodule Apiary.Kinds.Runtime do
       model_keys: keys,
       effort_values: get_in(model || %{}, ["effort", "run", "values"]) || [],
       endpoint_variable: get_in(model || %{}, ["endpoint", "variable"]),
-      egress_hosts: Map.fetch!(runtime, "egress_hosts")
+      egress_hosts: Map.fetch!(runtime, "egress_hosts"),
+      sources: Map.fetch!(runtime, "sources")
     }
   end
 

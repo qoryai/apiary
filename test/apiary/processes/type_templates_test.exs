@@ -14,6 +14,7 @@ defmodule Apiary.Processes.TypeTemplatesTest do
   alias Apiary.Artifacts.Type
   alias Apiary.Audit.Entry
   alias Apiary.Harnesses.Qory
+  alias Apiary.Lingo.Domain.Example
   alias Apiary.QoryHarnessFixture
   alias Apiary.Processes.{TypeTemplate, TypeTemplates}
 
@@ -77,7 +78,7 @@ defmodule Apiary.Processes.TypeTemplatesTest do
                document: document
              } = TypeTemplates.newest(@type_key)
 
-      assert document == Qory.template(Qory.current()).process
+      assert document == Qory.template(Qory.current(), "software-factory").process
       assert [2, 1] = Enum.map(TypeTemplates.versions(@type_key), & &1.number)
     end
 
@@ -117,6 +118,46 @@ defmodule Apiary.Processes.TypeTemplatesTest do
 
       assert TypeTemplates.newest(@type_key).id == saved.id
       assert [3, 2, 1] = Enum.map(TypeTemplates.versions(@type_key), & &1.number)
+    end
+  end
+
+  describe "a type with a template of another module" do
+    setup do
+      Repo.delete_all(from t in TypeTemplate, where: t.type == "qory.example")
+      Example.put_template("example-factory")
+    end
+
+    test "has the process, the texts, the workflows and the types of that template" do
+      QoryHarnessFixture.serve!(QoryHarnessFixture.with_example_template())
+      {:ok, _commit} = Qory.read("main")
+
+      example = TypeTemplates.newest("qory.example")
+      assert Processes.stage(example.document, @explore)["name"] == "Listen"
+      assert Processes.default_document("example") == example.document
+      assert Processes.type_texts(example).name == "Example factory"
+
+      assert %{name: "submission", base_view: :structured} in TypeTemplates.offered_types(
+               example.type
+             )
+
+      software = TypeTemplates.newest(@type_key)
+      assert Processes.stage(software.document, @explore)["name"] == "Explore"
+      assert Processes.type_texts(software).name == "Software factory"
+
+      # Its stack, `core`, lists no workflow.
+      assert TypeTemplates.workflows("qory.example") == []
+      assert TypeTemplates.workflow_names("qory.example") == %{}
+      assert TypeTemplates.workflows(@type_key) == ["explore-a-ticket"]
+      assert TypeTemplates.workflow_names(@type_key) == %{"explore-a-ticket" => "Analyze request"}
+    end
+
+    test "has no version while the commit does not have the module" do
+      QoryHarnessFixture.serve!(QoryHarnessFixture.explore_named("Discover"))
+      {:ok, _commit} = Qory.read("main")
+
+      assert TypeTemplates.newest("qory.example") == nil
+      assert Enum.map(TypeTemplates.list(), & &1.type) == [@type_key]
+      assert Processes.type_text_defaults("qory.example").name == "Example"
     end
   end
 
@@ -303,7 +344,8 @@ defmodule Apiary.Processes.TypeTemplatesTest do
       assert %{name: "Software factory", summary: @summary, description: description} =
                Processes.type_texts(version)
 
-      assert Processes.type_text_defaults(@type_key) == Qory.texts(Qory.current())
+      assert Processes.type_text_defaults(@type_key) ==
+               Qory.texts(Qory.current(), "software-factory")
 
       assert description =~
                ~r/\AEach ticket comes from a work source, such as an issue tracker\..*connect\.\n\nYou connect: where work comes from, where changes go, and a model\.\z/s
@@ -424,10 +466,13 @@ defmodule Apiary.Processes.TypeTemplatesTest do
     end
   end
 
-  describe "workflows/0 and artifact_types/0" do
+  describe "workflows/1 and artifact_types/0" do
     test "are the Qory harness's workflows and the twelve standard types" do
-      assert TypeTemplates.workflows() == ["explore-a-ticket"]
-      assert TypeTemplates.workflows() == Qory.workflows(Qory.current(), "software")
+      assert TypeTemplates.workflows("qory.software") == ["explore-a-ticket"]
+
+      assert TypeTemplates.workflows("qory.software") ==
+               Qory.workflows(Qory.current(), "software")
+
       assert length(TypeTemplates.artifact_types()) == 12
       assert %{name: "review-comments", base_view: :structured} in TypeTemplates.artifact_types()
       assert %{name: "verification", base_view: :structured} in TypeTemplates.artifact_types()
@@ -448,7 +493,7 @@ defmodule Apiary.Processes.TypeTemplatesTest do
 
   describe "offered_types/1" do
     test "the template's type offers the standard types and the template's custom types" do
-      template = Qory.template(Qory.current())
+      template = Qory.template(Qory.current(), "software-factory")
 
       assert %{name: "submission", base_view: :structured} in TypeTemplates.offered_types(
                template.type

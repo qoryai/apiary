@@ -9,6 +9,7 @@ defmodule Apiary.Harnesses.QoryTest do
 
   alias Apiary.Artifacts.TemplateTypes
   alias Apiary.Harnesses.{Qory, QoryRefresh}
+  alias Apiary.Lingo.Domain.Example
   alias Apiary.Processes
   alias Apiary.PublicGitServer
   alias Apiary.QoryHarnessFixture
@@ -74,17 +75,22 @@ defmodule Apiary.Harnesses.QoryTest do
     end
 
     test "has the software type's template, whose process passes the rules" do
-      template = Qory.template(Qory.current())
+      template = Qory.template(Qory.current(), "software-factory")
 
       assert template.type == "qory.software"
       assert template.stack == "software"
       assert Processes.validate(template.process) == :ok
       assert TemplateTypes.check(template) == :ok
-      assert Qory.texts(Qory.current()) == Map.take(template, [:name, :summary, :description])
+
+      assert Qory.texts(Qory.current(), "software-factory") ==
+               Map.take(template, [:name, :summary, :description])
     end
 
     test "keeps the stage ids that work items keep" do
-      assert Enum.map(Qory.template(Qory.current()).process["stages"], &{&1["id"], &1["name"]}) ==
+      assert Enum.map(
+               Qory.template(Qory.current(), "software-factory").process["stages"],
+               &{&1["id"], &1["name"]}
+             ) ==
                [
                  {"st_r79kph11eg", "Explore"},
                  {"st_p9w5cvh311", "Shape"},
@@ -164,11 +170,11 @@ defmodule Apiary.Harnesses.QoryTest do
       commit = String.duplicate("a", 40)
 
       assert Qory.head(commit) == nil
-      assert Qory.template(commit) == nil
+      assert Qory.template(commit, "software-factory") == nil
       assert Qory.stacks(commit) == []
       assert Qory.workflows(commit, "software") == []
       assert Qory.workflow_levels(commit, "software") == %{}
-      assert Qory.template(nil) == nil
+      assert Qory.template(nil, "software-factory") == nil
     end
   end
 
@@ -222,7 +228,7 @@ defmodule Apiary.Harnesses.QoryTest do
       assert Qory.read({:tag, "v1.0.0"}) == {:ok, repository.commit}
       assert Qory.head({:tag, "v1.0.0"}) == repository.commit
       assert Qory.head({:branch, "v1.0.0"}) == nil
-      assert Qory.template(repository.commit).type == "qory.software"
+      assert Qory.template(repository.commit, "software-factory").type == "qory.software"
     end
 
     test "of a commit keeps its files, and the head of the commit is the commit" do
@@ -283,6 +289,93 @@ defmodule Apiary.Harnesses.QoryTest do
       assert Qory.read("main") == {:ok, newer}
       assert %{commit: ^newer, read_at: read_at} = head_row("main")
       assert NaiveDateTime.compare(read_at, before.read_at) == :gt
+    end
+  end
+
+  describe "the templates of two domains" do
+    setup do
+      :ok = Example.put_template("example-factory")
+    end
+
+    # Removes the row a read before the domain was added did not keep.
+    defp forget_example_template(commit) do
+      {1, _rows} =
+        Repo.delete_all(
+          from f in "qory_harness_files",
+            where: f.commit == ^commit and f.path == "modules/example-factory/process.yaml"
+        )
+    end
+
+    test "are read and kept apart" do
+      %{commit: commit} = QoryHarnessFixture.serve!(QoryHarnessFixture.with_example_template())
+      assert Qory.read("main") == {:ok, commit}
+
+      assert %{type: "qory.software", stack: "software"} =
+               Qory.template(commit, "software-factory")
+
+      assert %{type: "qory.example", stack: "core"} = Qory.template(commit, "example-factory")
+      assert Qory.texts(commit, "software-factory").name == "Software factory"
+      assert Qory.texts(commit, "example-factory").name == "Example factory"
+
+      assert Qory.template_file(commit, "software-factory") ==
+               "modules/software-factory/process.yaml"
+
+      assert Qory.template_file(commit, "example-factory") ==
+               "modules/example-factory/process.yaml"
+    end
+
+    test "a commit without one of them loads, and is fetched once" do
+      repository = serve_harness!()
+      older = PublicGitServer.commit!(repository.dir, %{"NOTES.md" => "older"})
+
+      assert Qory.read("main") == {:ok, older}
+      assert Qory.template(older, "software-factory").type == "qory.software"
+      assert Qory.template(older, "example-factory") == nil
+      assert "modules/example-factory/process.yaml" in stored_paths(older)
+
+      # A second fetch would keep this file again. The requests do not show one: the files
+      # of a commit come from `Apiary.Harnesses.PublicGit.Cache`.
+      {1, _rows} =
+        Repo.delete_all(
+          from f in "qory_harness_files",
+            where: f.commit == ^older and f.path == "stacks/core/qory-stack.yaml"
+        )
+
+      assert perform_job(QoryRefresh, %{}) == :ok
+      assert Qory.current() == older
+      refute "stacks/core/qory-stack.yaml" in stored_paths(older)
+    end
+
+    test "a commit read before a domain was added gets that domain's template at the next read" do
+      %{commit: commit} = QoryHarnessFixture.serve!(QoryHarnessFixture.with_example_template())
+      assert Qory.read("main") == {:ok, commit}
+      forget_example_template(commit)
+
+      assert Qory.head("main") == commit
+      assert Qory.head(commit) == commit
+      refute Qory.complete?("main")
+      assert Qory.template(commit, "software-factory").type == "qory.software"
+      assert Qory.template(commit, "example-factory") == nil
+
+      assert perform_job(QoryRefresh, %{}) == :ok
+      assert Qory.complete?("main")
+      assert Qory.template(commit, "example-factory").type == "qory.example"
+    end
+
+    @tag needs: :factory
+    test "a refresh reads a tag again that has no row for a domain's template" do
+      %{commit: commit} =
+        repository =
+        QoryHarnessFixture.serve!(QoryHarnessFixture.with_example_template(), tags: ["v1.0.0"])
+
+      _newer = PublicGitServer.commit!(repository.dir, %{"NOTES.md" => "newer"})
+      %{scope: scope} = Apiary.OrganisationsFixtures.sign_up_fixture()
+      {:ok, _row} = Apiary.Stacks.Sources.choose(scope, {:qory, {:tag, "v1.0.0"}})
+      forget_example_template(commit)
+
+      assert perform_job(QoryRefresh, %{}) == :ok
+      assert Qory.complete?({:tag, "v1.0.0"})
+      assert Qory.template(commit, "example-factory").type == "qory.example"
     end
   end
 

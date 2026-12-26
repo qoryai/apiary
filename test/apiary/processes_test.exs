@@ -143,14 +143,14 @@ defmodule Apiary.ProcessesTest do
     end
 
     test "is the process of the template at main's commit, as the stored files have it" do
-      assert default() == Qory.template(Qory.current()).process
+      assert default() == Qory.template(Qory.current(), "software-factory").process
     end
 
     test "places only workflows the template's stack lists, so its stages do not wait on a harness update" do
       placed = Enum.flat_map(default()["stages"], &Processes.workflows/1)
 
       assert placed != []
-      assert placed -- Processes.qory_workflows(Qory.current()) == []
+      assert placed -- Processes.qory_workflows(Qory.current(), "software-factory") == []
     end
 
     # A take in starts the first workflow of the first stage (`Apiary.Stages.first_workflow/1`).
@@ -1893,11 +1893,11 @@ defmodule Apiary.ProcessesTest do
       assert Qory.default_stack() == "core"
       assert Qory.workflows(Qory.current(), "core") == []
 
-      assert Processes.qory_workflows(Qory.current()) ==
+      assert Processes.qory_workflows(Qory.current(), "software-factory") ==
                Qory.workflows(Qory.current(), "software")
 
       assert Processes.declared_workflows(scope.workspace) ==
-               Processes.qory_workflows(Qory.current())
+               Processes.qory_workflows(Qory.current(), "software-factory")
 
       assert {:ok, ["explore-a-ticket"]} = Sources.chosen_workflows(scope, scope.workspace)
     end
@@ -1908,7 +1908,7 @@ defmodule Apiary.ProcessesTest do
 
       assert %{choice: :qory, stack: "core", saved: false} = chosen = Sources.chosen(workspace)
       assert Processes.qory_workflows(chosen) == []
-      assert Processes.qory_workflows(Qory.current()) == ["explore-a-ticket"]
+      assert Processes.qory_workflows(Qory.current(), "software-factory") == ["explore-a-ticket"]
       assert Processes.declared_workflows(workspace) == []
       assert Processes.workflow_declaration(workspace, "explore-a-ticket") == nil
       assert Sources.chosen_workflows(scope, workspace) == {:ok, []}
@@ -2528,7 +2528,7 @@ defmodule Apiary.ProcessesTest do
 
       # A Qory commit whose files are not kept: no template, so no schema.
       unkept = %{"source" => "qory", "commit" => String.duplicate("0", 40)}
-      assert Qory.template(unkept["commit"]) == nil
+      assert Qory.template(unkept["commit"], "software-factory") == nil
       assert Processes.type_settings_schema(unkept) == nil
     end
 

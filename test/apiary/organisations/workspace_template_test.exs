@@ -19,7 +19,7 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
   alias Apiary.Lingo.Domain
   alias Apiary.QoryHarnessFixture
   alias Apiary.Organisations.Workspace
-  alias Apiary.Processes.{TypeTemplates, Version}
+  alias Apiary.Processes.{HarnessUpdate, TypeTemplates, Version}
   alias Apiary.Stacks.{Sources, Stack}
 
   @moduletag :capture_log
@@ -191,10 +191,41 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
                "version" => newest.number
              }
 
-      assert version.template["type"] == Qory.template(Qory.current()).type
+      assert version.template["type"] == Qory.template(Qory.current(), "software-factory").type
       assert version.template["type"] == workspace.type
 
       assert Stacks.choice(workspace) == nil
+    end
+
+    test "create_workspace_of_kind/3 makes a workspace of another type from its template" do
+      :ok = Domain.Example.put_template("example-factory")
+
+      %{commit: commit} =
+        QoryHarnessFixture.serve!(QoryHarnessFixture.with_example_template())
+
+      scope = scope_fixture()
+
+      assert {:ok, workspace} =
+               Organisations.create_workspace_of_kind(scope, Domain.Example, :any)
+
+      assert workspace.type == "qory.example"
+      assert Workspace.qory_stack(workspace) == "core"
+
+      version = first_version(workspace)
+      assert Processes.stage(version, "st_r79kph11eg")["name"] == "Listen"
+
+      assert %{"module" => "example-factory", "type" => "qory.example", "commit" => ^commit} =
+               version.template
+
+      # The schema comes from the module of the record.
+      assert %{"required" => ["full_suite"]} = Processes.type_settings_schema(version.template)
+
+      assert Processes.type_settings_schema(%{version.template | "module" => "no-such-module"}) ==
+               nil
+
+      # A harness update reads the same module.
+      assert {:ok, %{template: %{"module" => "example-factory"}}} =
+               HarnessUpdate.read(%{scope | workspace: workspace}, workspace)
     end
 
     test "create_workspace_of_kind/3 keeps the template's delivered types in version 1" do
@@ -1002,8 +1033,10 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
   end
 
   test "the Qory harness's template is what the first workspace records" do
-    assert %{stack: "software", type: "qory.software"} = Qory.template(Qory.current())
-    assert Qory.template_module() == "software-factory"
+    assert %{stack: "software", type: "qory.software"} =
+             Qory.template(Qory.current(), "software-factory")
+
+    assert Domain.definition(Domain.Software).template == "software-factory"
     assert Qory.default_stack() == "core"
   end
 end
@@ -1064,7 +1097,7 @@ defmodule Apiary.Organisations.WorkspaceTemplateFeaturesTest do
 
     test "the copy lists types, and create_workspace_of_kind/3 gives the workspace them" do
       scope = scope_fixture()
-      assert [_type | _more] = Qory.template(Qory.current()).artifact_types
+      assert [_type | _more] = Qory.template(Qory.current(), "software-factory").artifact_types
       before = actions(scope)
 
       assert {:ok, %Workspace{shown_standard_types: @standard} = workspace} =

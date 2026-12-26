@@ -181,6 +181,12 @@ defmodule ApiaryWeb.PreparationStepsTest do
     assert ids == ["prepare-machine-step-5", "prepare-machine-step-6"]
   end
 
+  test "a fetch is Fetch the target in a domain without a catalogue" do
+    Gettext.with_locale(ApiaryWeb.Gettext, "en@example", fn ->
+      assert PreparationComponents.step_label(%{kind: "fetch"}) == "Fetch the target"
+    end)
+  end
+
   test "a step of a kind the labels have is its label; any other kind keeps qory's name" do
     assert PreparationComponents.step_label(%{kind: "fetch"}) == "Clone the repository"
     assert PreparationComponents.step_label(%{kind: "compose"}) == "Compose the harness"

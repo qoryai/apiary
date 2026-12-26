@@ -60,7 +60,7 @@ This is done with Gettext, not with a list of word swaps:
 | Engine (msgid) | Software domain (`en@software`) |
 |---|---|
 | target, targets | repository, repositories |
-| collection, collections | same, except "Turned on/off taking a repository's %{items}…" |
+| collection, collections | same, except "Turned on/off taking a repository's %{items}…" and "Connected repositories" |
 | system, systems | forge, forges |
 | change request | change request; a line about one change request, the integration's word |
 | apply, applied | merge, merged |
@@ -72,7 +72,8 @@ reports work from, which an organisation assigns to a workspace. The software do
 a target a repository. A collection stays "collection" and "collections" there when its
 adapter has no word for it, except in "Turned on taking a collection's %{items} into the
 Backlog" and the same sentence with "Turned off": the software domain writes "a
-repository's" in both.
+repository's" in both. The other exception is the heading "Connected collections" of a new
+workspace's templates, "Connected repositories" there.
 
 A heading or a line that can span systems says "change request" in every domain, with no
 translation: "No open change requests". A line about one change request, such as "Qory
