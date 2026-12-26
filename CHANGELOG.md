@@ -4711,6 +4711,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   where they said "target".
 - Answers and a review comment's reply sent right after a long text is typed are saved.
   Before, **Send answers** or **Reply** could end in "Reconnecting." and save nothing.
+- **Save** on Workflows and on a workspace type's page works at the first click after
+  typing. Before, that click did nothing.
+- **Save** with a number out of its range shows the error and saves nothing. Before, it
+  saved the other changes with the old number.
+- Enter in a stage's name no longer reloads Workflows and loses the unsaved changes.
 - A browser tab that fell back to long polling connects by WebSocket again on the next
   page load. Before, one page that took over 2.5 s to connect kept the tab on long polling
   until it was closed. Where a proxy blocks WebSockets with no answer, each full page load

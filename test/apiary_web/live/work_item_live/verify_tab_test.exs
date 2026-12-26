@@ -1281,8 +1281,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute has_element?(view, "#work-item-tab-questions-open-answer-1-1[checked]")
     end
 
-    # Typing sends drafts: the client waits for a pause between two, and the page reads no
-    # process version for one, however many versions the workspace has.
+    # Typing sends drafts: the browser sets a pause after a field's first change, and removes
+    # it on blur. The page reads no process version for a draft, however many versions the
+    # workspace has.
     test "each text field of the form waits for a pause, and a draft reads no process version",
          %{conn: conn, scope: scope} do
       work_item = waiting_at_verify!(scope)
@@ -1292,7 +1293,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert has_element?(view, "#{form} textarea[name$='[note]']")
       assert has_element?(view, "#{form} textarea[name$='[wording]']")
       assert has_element?(view, "#{form} textarea[name='comment']")
-      refute has_element?(view, "#{form} textarea:not([phx-debounce='300'])")
+
+      refute has_element?(view, "#{form} textarea:not([phx-blur*='phx-debounce'])")
+      refute has_element?(view, "#{form} textarea[phx-debounce]")
 
       test = self()
       handler = make_ref()

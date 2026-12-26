@@ -4666,7 +4666,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     <form
       id={@id}
       class="q-xp-reply"
-      phx-change="answer_draft"
+      phx-change={draft_change("answer_draft")}
       phx-submit="answer"
       novalidate
       hidden={@empty}
@@ -4881,7 +4881,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   # The comment on the whole proposal, or on a stage's outputs, one field with its label:
   # in the questions form, and at the gate. Send answers, Ask for a new proposal or Run
   # <stage> again sends it, as a review comment on the round. Where the tab shows
-  # decisions, its placeholder covers them too.
+  # decisions, its placeholder covers them too. Its first change is sent at once
+  # (`draft_change/1`).
   defp comment_field(assigns) do
     assigns =
       assign(assigns,
@@ -4908,7 +4909,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         name="comment"
         rows="3"
         maxlength={@answer_units}
-        phx-debounce="300"
+        phx-blur={JS.remove_attribute("phx-debounce")}
         placeholder={@placeholder}
       >{["\n", @value || ""]}</textarea>
     </div>
@@ -5314,7 +5315,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         <%= if @form? do %>
           <form
             id={"#{@id}-form"}
-            phx-change="answer_draft"
+            phx-change={draft_change("answer_draft")}
             phx-submit="answer"
             novalidate
             aria-labelledby={"#{@id}-h"}
@@ -5725,8 +5726,9 @@ defmodule ApiaryWeb.WorkItemComponents do
   # the fold's `open` as the reader set it, so a pick does not fold the decision. For the
   # same reason, a send with an error in this row opens a folded row with a click on its
   # `<summary>`, and the reader can fold it again; a command that sets `open` would set it
-  # back after every patch. The anchor of "Follows question" and "Asked as question" is the
-  # number in the row's head.
+  # back after every patch. The note's first change is sent at once (`draft_change/1`).
+  # The anchor of "Follows question" and "Asked as question" is the number in the row's
+  # head.
   defp decision_row(assigns) do
     question = assigns.question
     n = question.number
@@ -5851,7 +5853,7 @@ defmodule ApiaryWeb.WorkItemComponents do
               rows="2"
               class="q-xp-dec-note"
               maxlength={@answer_units}
-              phx-debounce="300"
+              phx-blur={JS.remove_attribute("phx-debounce")}
               placeholder={@placeholder}
               aria-label={@placeholder}
               aria-describedby={if(@message, do: "#{@q_id} #{@error_id}", else: @q_id)}
@@ -6068,7 +6070,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   # (`change_option/1`) shows its label, "Change AC-4:" for a criterion's new wording or
   # "Add:" for a new entry, and that wording in a field the reader may edit, in place of
   # its explanation; the field sits in the option's box, outside the radio's label, with
-  # the error of the wording under it. As text: its options only.
+  # the error of the wording under it. The first change of each field is sent at once
+  # (`draft_change/1`). As text: its options only.
   defp open_question(assigns) do
     question = assigns.question
     n = question.number
@@ -6175,7 +6178,7 @@ defmodule ApiaryWeb.WorkItemComponents do
                     name={"#{@name}[wording]"}
                     rows="2"
                     maxlength={@answer_units}
-                    phx-debounce="300"
+                    phx-blur={JS.remove_attribute("phx-debounce")}
                     aria-labelledby={"#{@field}-#{j}-label"}
                     aria-describedby={@wording_message && "#{@field}-#{j}-wording-error"}
                     aria-invalid={@wording_message && "true"}
@@ -6224,7 +6227,7 @@ defmodule ApiaryWeb.WorkItemComponents do
             name={"#{@name}[note]"}
             rows="2"
             maxlength={@answer_units}
-            phx-debounce="300"
+            phx-blur={JS.remove_attribute("phx-debounce")}
             placeholder={@placeholder}
             aria-label={@placeholder}
             aria-describedby={if(@message, do: "#{@q_id} #{@error_id}", else: @q_id)}

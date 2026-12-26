@@ -147,6 +147,29 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
   ## Helpers
 
+  # The form sends its draft, then the browser sets a pause on the field typed in.
+  defp assert_draft_change(html, form) do
+    assert [change] = attr(html, form, "phx-change")
+
+    assert Jason.decode!(change) == [
+             ["push", %{"event" => "answer_draft"}],
+             [
+               "set_attr",
+               %{
+                 "attr" => ["phx-debounce", "300"],
+                 "to" => "textarea:focus, input[type=text]:focus"
+               }
+             ]
+           ]
+  end
+
+  # The field has no pause until its first change, and none again once it loses the focus.
+  defp assert_first_change_at_once(html, field) do
+    assert attr(html, field, "phx-debounce") == []
+    assert [blur] = attr(html, field, "phx-blur")
+    assert Jason.decode!(blur) == [["remove_attr", %{"attr" => "phx-debounce"}]]
+  end
+
   defp doc(html), do: LazyHTML.from_fragment(html)
   defp query(html, selector), do: html |> doc() |> LazyHTML.query(selector)
   defp squish(text), do: text |> String.replace(~r/\s+/, " ") |> String.trim()
@@ -1947,8 +1970,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              ]
 
       assert attr(html, g, "phx-submit") == ["answer"]
-      assert attr(html, g, "phx-change") == ["answer_draft"]
-      assert attr(html, "#{g}-comment", "phx-debounce") == ["300"]
+      assert_draft_change(html, g)
+      assert_first_change_at_once(html, "#{g}-comment")
       assert texts(html, "#{g} button") == ["Ask for a new proposal", "Approve"]
       assert attr(html, "#{g}-send", "type") == ["submit"]
       assert attr(html, "#{g}-send", "disabled") == [""]
@@ -2145,7 +2168,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert "Asked in Explore, attempt 2" in texts(html, "#{q}-2 .q-xp-cm-m > .q-xp-by")
 
       # Open: in the form, one Run another round for all.
-      assert attr(html, "#{open}-form", "phx-change") == ["answer_draft"]
+      assert_draft_change(html, "#{open}-form")
       assert attr(html, "#{open}-form", "phx-submit") == ["answer"]
       assert attr(html, "#{open}-form input[type=hidden]", "value") == ["41"]
 

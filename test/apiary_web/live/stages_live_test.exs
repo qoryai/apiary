@@ -76,6 +76,17 @@ defmodule ApiaryWeb.StagesLiveTest do
   defp change_stage(view, stage),
     do: view |> form("#stage-form") |> render_change(%{"stage" => stage})
 
+  # The number field `field` shows no error and sends its change at blur, and Save, with
+  # nothing changed, is one of the buttons the browser enables while a person types in it.
+  defp assert_draft_number(view, field) do
+    assert has_element?(
+             view,
+             "#{field}[data-draft-number][phx-debounce='blur']:not([aria-invalid])"
+           )
+
+    assert has_element?(view, "#stages-save[data-draft='false'][disabled]")
+  end
+
   # The options of the select `id`, in order: each value, and whether it is selected.
   defp workflow_options(view, id) do
     view
@@ -838,6 +849,61 @@ defmodule ApiaryWeb.StagesLiveTest do
                Processes.stage(Processes.current(scope.workspace), id_of("Shape")),
                "description"
              )
+    end
+
+    test "the first change of a stage's name or description is sent at once, for Save", %{
+      conn: conn,
+      path: path
+    } do
+      {:ok, view, _html} = live(conn, path)
+      assert has_element?(view, "#stages-save[disabled]")
+
+      # The browser sets the pause after that change, and removes it on blur.
+      assert has_element?(view, "#stage-form[phx-change*='phx-debounce']")
+
+      for field <- ["#stage-name", "#stage-description"] do
+        assert has_element?(view, "#{field}[phx-blur*='phx-debounce']:not([phx-debounce])")
+      end
+
+      view |> form("#stage-form", stage: %{name: "D"}) |> render_change()
+      assert has_element?(view, "#stages-save:not([disabled])")
+
+      # An emptied name shows no error before a save.
+      view |> form("#stage-form", stage: %{name: ""}) |> render_change()
+      refute has_element?(view, "#stage-name-error")
+      refute has_element?(view, "#stage-name[aria-invalid]")
+    end
+
+    # The browser enables the draft's buttons while a number field has a valid new number
+    # (assets/js/draft_numbers.js); the field sends its change when it loses the focus.
+    test "a loop's rounds: Save saves a valid number, and shows the error of another", %{
+      conn: conn,
+      path: path,
+      scope: scope
+    } do
+      {:ok, view, _html} = live(conn, path)
+      view |> element("#stage-add-loop") |> render_click()
+      view |> element("#stages-save") |> render_click()
+
+      assert_draft_number(view, "#stage-loop-1-rounds")
+
+      change_stage(view, %{"sequence" => %{"1" => %{"rounds" => "12"}}})
+      assert has_element?(view, "#stage-loop-1", "Give the loop 1 to 10 rounds.")
+      assert has_element?(view, "#stages-save[disabled]")
+
+      change_stage(view, %{"sequence" => %{"1" => %{"rounds" => "4"}}})
+      view |> element("#stages-save") |> render_click()
+
+      assert %{"sequence" => [_entry, %{"loop" => %{"rounds" => 4}}]} =
+               Processes.stage(Processes.current(scope.workspace), id_of("Explore"))
+    end
+
+    test "Enter in a field of the stage's form does not submit it", %{conn: conn, path: path} do
+      {:ok, view, _html} = live(conn, path)
+
+      # A disabled submit button before the fields: the browser then ignores Enter.
+      assert has_element?(view, "#stage-form > button[type=submit][disabled]:first-child")
+      refute has_element?(view, "#stage-form button[type=submit]:not([disabled])")
     end
 
     test "a save of a stage without a name is refused", %{conn: conn, path: path} do
@@ -3546,26 +3612,34 @@ defmodule ApiaryWeb.StagesLiveTest do
       refute Map.has_key?(verify_entry(scope, verify), "return")
     end
 
-    test "Returns at most outside 1 to 10 shows the error under the field", %{
-      conn: conn,
-      path: path,
-      build: build,
-      returning: returning
-    } do
+    test "Returns at most outside 1 to 10 shows the error under the field, and Save saves 1 to 10",
+         %{
+           conn: conn,
+           path: path,
+           scope: scope,
+           verify: verify,
+           build: build,
+           returning: returning
+         } do
       returning.(%{"stage" => build})
       {:ok, view, _html} = live(conn, path)
       select(view, "Verify")
       fold = "details[id^=stage-entry-1-return-]"
+      assert_draft_number(view, "#stage-entry-1-returns")
 
       for text <- ["0", "11", ""] do
         change_stage(view, %{"sequence" => %{"1" => %{"returns" => text}}})
         assert has_element?(view, "#{fold} .q-stage-rounds", "Enter 1 to 10 returns.")
         assert has_element?(view, fold, "at most 2 returns")
+        assert has_element?(view, "#stages-save[disabled]")
       end
 
       change_stage(view, %{"sequence" => %{"1" => %{"returns" => "4"}}})
       refute has_element?(view, fold, "Enter 1 to 10 returns.")
       assert has_element?(view, fold, "at most 4 returns")
+
+      view |> element("#stages-save") |> render_click()
+      assert verify_entry(scope, verify)["return"] == %{"stage" => build, "limit" => 4}
     end
 
     test "the first stage: a return to itself shows in the fold and on the card, saves, and a member sees it disabled",
@@ -4292,7 +4366,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       refute has_element?(view, "#stage-panel button")
       refute has_element?(view, "#stage-panel summary", "Change")
       refute has_element?(view, "#stage-panel summary", "Close")
-      assert has_element?(editor, ~s(#stage-form[phx-change="edit_stage"]))
+      assert has_element?(editor, ~s(#stage-form[phx-change*="edit_stage"]))
       assert has_element?(view, "#stage-form")
       refute has_element?(view, "#stage-form[phx-change]")
 
@@ -6112,11 +6186,14 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, ~s(#process-when option[value="@feedback"][selected]))
       assert has_element?(view, "#process-workflow")
       assert has_element?(view, ~s(input[name="process[round_limit]"][value="3"]))
+      assert_draft_number(view, ~s(input[name="process[round_limit]"]))
+      assert has_element?(view, "#process-form > button[type=submit][disabled]:first-child")
 
       # A round limit outside 1 to 10 changes nothing and says so.
       change_process(view, %{"round_limit" => "12"})
 
       assert render(view) =~ "Choose 1 to 10 rounds."
+      assert has_element?(view, "#stages-save[disabled]")
       assert Draft.process(draft(view), @fix)["round_limit"] == 3
 
       change_process(view, %{

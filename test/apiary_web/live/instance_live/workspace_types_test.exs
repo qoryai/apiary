@@ -587,6 +587,58 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
       assert has_element?(list, "#workspace-type-qory-software", "Web shop factory")
     end
 
+    test "the first change of each text is sent at once, for Save", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @edit <> "?tab=details")
+      assert has_element?(view, "#type-save[disabled]")
+
+      # The browser sets the pause after that change, and removes it on blur.
+      assert has_element?(view, "#type-texts-form[phx-change*='phx-debounce']")
+
+      for field <- ["#type-name", "#type-summary", "#type-description"] do
+        assert has_element?(view, "#{field}[phx-blur*='phx-debounce']:not([phx-debounce])")
+      end
+
+      # An emptied name shows no error before a save.
+      view |> form("#type-texts-form", texts: %{name: ""}) |> render_change()
+      assert has_element?(view, "#type-save:not([disabled])")
+      refute has_element?(view, "#type-name-error")
+    end
+
+    # The browser enables the draft's buttons while a number field has a valid new number
+    # (assets/js/draft_numbers.js); the field sends its change when it loses the focus.
+    test "a loop's rounds and the most returns: Save saves a valid number alone", %{conn: conn} do
+      {:ok, view, _html} = live(conn, @edit)
+      %{"id" => id} = hd(TypeTemplates.newest(@type_key).document["stages"])
+
+      change = fn sequence ->
+        view |> form("#stage-form") |> render_change(%{"stage" => %{"sequence" => sequence}})
+      end
+
+      view |> element("#stage-add-loop") |> render_click()
+      change.(%{"0" => %{"return" => id}})
+      view |> element("#type-save") |> render_click()
+
+      assert has_element?(view, "#type-save[data-draft='false'][disabled]")
+
+      for field <- ["#stage-loop-1-rounds", "#stage-entry-0-returns"] do
+        assert has_element?(
+                 view,
+                 "#{field}[data-draft-number][phx-debounce='blur']:not([aria-invalid])"
+               )
+      end
+
+      change.(%{"0" => %{"returns" => "12"}, "1" => %{"rounds" => ""}})
+      assert has_element?(view, "#stage-form", "Enter 1 to 10 returns.")
+      assert has_element?(view, "#stage-form", "Give the loop 1 to 10 rounds.")
+      assert has_element?(view, "#type-save[disabled]")
+
+      change.(%{"0" => %{"returns" => "3"}, "1" => %{"rounds" => "4"}})
+      view |> element("#type-save") |> render_click()
+
+      assert %{"sequence" => [%{"return" => %{"limit" => 3}}, %{"loop" => %{"rounds" => 4}}]} =
+               Processes.stage(TypeTemplates.newest(@type_key).document, id)
+    end
+
     test "a text over its limit shows under its field on Details", %{conn: conn} do
       {:ok, view, _html} = live(conn, @edit)
       render_hook(view, "edit_texts", %{"texts" => %{"name" => String.duplicate("a", 61)}})
