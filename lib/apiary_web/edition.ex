@@ -360,13 +360,13 @@ defmodule ApiaryWeb.Edition do
 
   @doc """
   The edition's guides that only instance admins read at `/docs`, by file name, such as
-  `"admin.md"`: beyond the core's, `install.md` and `hosting-checklist.md`, which every
-  edition keeps. The list extends the core's and never replaces it
-  (`ApiaryWeb.DocsController.admin_guides/0`), so an edition cannot drop one of the core's
-  by mistake. `mix docs.all` builds them only into the tree for instance admins, served at
-  `/docs/admin`, and leaves them out of the public tree, its sidebar and its search; a
-  link to one from a public guide becomes the link's words there. The core's list is
-  empty.
+  `"admin.md"`: beyond the core's, `install.md`, `webhook-proxy.md` and
+  `hosting-checklist.md`, which every edition keeps. The list extends the core's and never
+  replaces it (`ApiaryWeb.DocsController.admin_guides/0`), so an edition cannot drop one
+  of the core's by mistake. `mix docs.all` builds them only into the tree for instance
+  admins, served at `/docs/admin`, and leaves them out of the public tree, its sidebar and
+  its search; a link to one from a public guide becomes the link's words there.
+  The core's list is empty.
   """
   @callback admin_guides() :: [String.t()]
 

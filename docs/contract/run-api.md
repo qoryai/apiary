@@ -1177,8 +1177,11 @@ version cannot be read or lists no criterion, or its outcome does not fit the co
   `text` is from the version of the acceptance criteria that `criteria_version` names. The
   `state` of a row with the state `person` is `met` once a member approved, else
   `not_met`.
-- `proof` has the page of each version with a proof file, `picture`, `film` or `record`. A
-  row with no such file has the page of the verification, a `record`.
+- `proof` has at most one link: the page of the stage that made the verification, with
+  the row's criterion in the query, such as `…/work/12/stages/st_m1mqbeywdg?criterion=ac-2`.
+  Its `kind` is `film` where a proof file of the row is a film, else `picture` where one is
+  a picture, else `record` for another file. A row with no file found has `[]`, also with
+  an `evidence` line.
 - `look_at` starts with the names of the sensitive areas on one line, where there are
   any, cut to 2,000 characters. The lines of the verification's `look_at` follow, at most 5.
 

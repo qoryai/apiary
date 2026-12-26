@@ -1147,6 +1147,14 @@ shell that runs it before `.env`: a value exported in the shell wins over the li
 | `APIARY_IMAGE` | `ghcr.io/qoryai/apiary` | The image, without its tag. |
 | `COMPOSE_PROFILES` | `postgres` in `.env.example` | `postgres` runs the bundled Postgres. Take the line out, or leave it empty, with an external Postgres in `DATABASE_URL`. |
 
+<!-- feature: factory -->
+For adapters that receive webhooks through a proxy, `compose.yaml` reads one more variable:
+
+| Variable | Required or default | Meaning and accepted values |
+|---|---|---|
+| `WEBHOOK_URL` | none | The public address for webhooks, such as `https://hooks.example.com`: `https`, with no path and no slash at the end. Each adapter receives its webhooks at a path under it, the GitHub adapter at `/webhooks/github` ([Receive webhooks through a proxy](webhook-proxy.md)). Not set, or empty: each adapter receives them at its public address. |
+<!-- /feature -->
+
 `compose.yaml` publishes the release's port on `127.0.0.1:4100` only, for a reverse proxy
 on the same machine. For a proxy elsewhere, a `compose.override.yaml` beside it publishes
 the port on an address that proxy reaches, as well:

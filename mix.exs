@@ -219,6 +219,7 @@ defmodule Apiary.MixProject do
       extras: [
         "guides/quickstart.md",
         "guides/install.md",
+        "guides/webhook-proxy.md",
         "guides/upgrading.md",
         "guides/backup.md",
         "guides/retention.md",
@@ -239,6 +240,7 @@ defmodule Apiary.MixProject do
         "Start here": ["guides/quickstart.md"],
         "Self-hosting": [
           "guides/install.md",
+          "guides/webhook-proxy.md",
           "guides/upgrading.md",
           "guides/backup.md",
           "guides/retention.md",
@@ -332,6 +334,8 @@ defmodule Apiary.MixProject do
             Mix.Tasks.Apiary.Policy.Rerender
           ]
         ],
+        # Adapters belong to `factory`.
+        factory: [extras: ["guides/webhook-proxy.md"]],
         # Operators and the workspaces they operate.
         managed_organisations: [
           extras: ["guides/operators.md"],

@@ -53,6 +53,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   each acceptance criterion with its result and proof, the sensitive areas, and what to
   look at. It gets the change request again when the outcome changes. Verify's gate card
   shows what to look at under **Look at this before you merge**, before you approve.
+- Each link in a pull request's comment opens Verify at its criterion, where you see the
+  proof.
+- Verify shows a criterion's observed line on the lines it was written with. Pictures of
+  the locked checks show with their criterion, not under Scenarios.
 <!-- /feature -->
 
 <!-- feature: secrets -->
@@ -2826,6 +2830,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   that a JSON pointer points into, the state of a version's delivery, and a version's
   destination from its `target`.
 <!-- /feature -->
+<!-- feature: factory -->
+- `WEBHOOK_URL` in `.env` sets one public address for the webhooks of all adapters, for an
+  install whose adapters are not public. `compose.yaml` gives the GitHub adapter
+  `/webhooks/github` under it. The new guide Receive webhooks through a proxy
+  (`guides/webhook-proxy.md`) sets up a proxy, with frp as the example.
+<!-- /feature -->
 
 ### Changed
 
@@ -5127,6 +5137,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   counted the run API's requests (the host `run-api.qory.invalid`) as a destination
   enforce would deny.
 <!-- /feature -->
+<!-- feature: factory -->
+- With `compose.yaml`, a run gets its GitHub token. Before, the GitHub adapter reported no
+  address for Qory Apiary's calls, so each request for a token failed.
+<!-- /feature -->
 
 ### Security
 
@@ -5280,6 +5294,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Qory Apiary needs Postgres 15 or later: the migration 20261206100000 makes unique
   indexes that count a missing value as one (`NULLS NOT DISTINCT`). An install on an
   earlier Postgres stops at that migration; upgrade Postgres first.
+<!-- feature: factory -->
+- `compose.yaml` changes for the GitHub adapter: replace yours with the release's. Set
+  `QORY_GITHUB_PUBLIC_URL` in `.env` to `https://github.<host of PUBLIC_URL>`, with no
+  slash at the end: Qory Apiary calls the adapter at no other name. If this changes the
+  address:
+  - route the new name to the adapter in the reverse proxy;
+  - if the reverse proxy runs on this machine, set `PUBLIC_HOST` in `.env` to the host of
+    `PUBLIC_URL`;
+  - in the GitHub App's settings on GitHub, change the host of three addresses to the new
+    name: **Webhook URL** (`/v1/events`), **Setup URL** (`/v1/connect/return`) and
+    **Callback URL** (`/v1/connect/authorized`).
+<!-- /feature -->
 
 ### Migrations
 

@@ -20,8 +20,9 @@ defmodule ApiaryWeb.DocsController do
 
   ## The guides for instance admins
 
-  Some guides are for whoever runs the instance (`admin_guides/0`): `install.md` and
-  `hosting-checklist.md`, and an edition's (`c:ApiaryWeb.Edition.admin_guides/0`).
+  Some guides are for whoever runs the instance (`admin_guides/0`): `install.md`,
+  `webhook-proxy.md` and `hosting-checklist.md`, and an edition's
+  (`c:ApiaryWeb.Edition.admin_guides/0`).
   `mix docs` builds each tree twice: the public tree without them, so its pages, sidebar
   and search never list them, and the tree for instance admins with every guide, under
   `admin/` of the same root (`admin_dir/1`). The endpoint serves only the public tree, so
@@ -35,7 +36,7 @@ defmodule ApiaryWeb.DocsController do
   use ApiaryWeb, :controller
 
   # The core's guides for instance admins, by file name.
-  @admin_guides ["install.md", "hosting-checklist.md"]
+  @admin_guides ["install.md", "webhook-proxy.md", "hosting-checklist.md"]
 
   @doc """
   Redirects to the first page of the built documentation: the admins' tree for an
@@ -102,10 +103,10 @@ defmodule ApiaryWeb.DocsController do
   end
 
   @doc """
-  The guides only instance admins read, by file name: the core's, `install.md` and
-  `hosting-checklist.md`, then the edition's (`c:ApiaryWeb.Edition.admin_guides/0`), which
-  extend the core's list and never replace it. `mix docs.all` reads it to split the
-  trees.
+  The guides only instance admins read, by file name: the core's, `install.md`,
+  `webhook-proxy.md` and `hosting-checklist.md`, then the edition's
+  (`c:ApiaryWeb.Edition.admin_guides/0`), which extend the core's list and never replace
+  it. `mix docs.all` reads it to split the trees.
   """
   @spec admin_guides() :: [String.t()]
   def admin_guides, do: Enum.uniq(@admin_guides ++ ApiaryWeb.Edition.admin_guides())
