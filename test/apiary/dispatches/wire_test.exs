@@ -321,7 +321,7 @@ defmodule Apiary.Dispatches.WireTest do
   # At 345487e4 (#158), for the integration contract only:
   # - changes.schema.json: verification, the outcome of a change request's verification,
   #   on a change_request entry.
-  @integrations_ref "345487e4fa7d27d7cf4b8cfc472e13be560f1380"
+  @integrations_ref "72606900fbd139e96ca75bbab6988723f982f3da"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},

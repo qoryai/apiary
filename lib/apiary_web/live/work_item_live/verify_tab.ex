@@ -68,9 +68,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # pictures (`media`), title and steps; with `commit`, only the evidence of that commit.
   # At a stage with no `demo-evidence`, each `demo-video` and `screenshot` name's newest
   # version is a scenario, but for the pictures of the locked checks (`checks?/1`), with the
-  # title and steps of the newest `demo-script` of the same name. Only the versions that a run of the take in wrote count
-  # (`Apiary.Artifacts.of_take_in/2`), and a version a cancelled run wrote
-  # counts for none (`Apiary.Artifacts.cancelled?/1`). `read_json` is a version's JSON
+  # title and steps of the newest `demo-script` of the same name. Only the versions that a
+  # run of the take in wrote count (`Apiary.Artifacts.of_take_in/2`), and a version a
+  # cancelled run wrote counts for none (`Apiary.Artifacts.cancelled?/1`). `read_json` is a version's JSON
   # document, nil for none, for each version of `documents/3`.
   @spec scenarios([map], String.t(), integer | nil, String.t() | nil, (map -> map | nil)) ::
           [map]

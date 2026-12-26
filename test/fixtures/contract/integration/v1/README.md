@@ -473,10 +473,11 @@ The steps:
      - `url`: the work item's page in Qory Apiary, `https`, or `http` to a loopback address
        only. The `url` of a proof has the same rule.
      - `criteria`: at least one. Each has its `text`, plain text of 1 to 2000 characters
-       that may have line breaks, a `state`, `met` or `not_met`, and `proof`, at least one
-       item of `url` and `kind`. The `kind` is `picture`, `film` or `record`. A `record` is
-       any other proof, such as the page of the verification in Qory Apiary. A person may
-       accept the work with a criterion that is `not_met`.
+       that may have line breaks, a `state`, `met` or `not_met`, and `proof`, items of
+       `url` and `kind`, possibly none: the adapter then writes no link for the criterion.
+       The `kind` is `picture`, `film` or `record`. A `record` is any other proof, such as
+       the page of the verification in Qory Apiary. A person may accept the work with a
+       criterion that is `not_met`.
      - `look_at`: optional, what a person looks at before they accept the work. At most 6
        sentences, possibly none, each 1 to 2000 characters on one line.
    - `data`: the part, an object. It has at most 786432 bytes serialized, and Qory Apiary

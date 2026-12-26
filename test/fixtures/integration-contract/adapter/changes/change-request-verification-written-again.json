@@ -104,12 +104,7 @@
           {
             "text": "An order line with no delivery date shows:\n\"Date not known yet\".",
             "state": "not_met",
-            "proof": [
-              {
-                "url": "https://control.example.com/work-items/wi_1/verification",
-                "kind": "record"
-              }
-            ]
+            "proof": []
           }
         ],
         "look_at": [
