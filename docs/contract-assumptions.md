@@ -421,7 +421,9 @@ A run with no workflow, queued before such runs ended at the queue, has no
 and absent where it would be `false`, `base_held`, `true` for such a run that continues one
 that paused in a session of its stage, and for a run of a work item in no stage yet, and
 absent for any other, with `/base_held` in
-`must_understand`, and `type_settings`, the type settings of the
+`must_understand`, `session_access`, the lower `access` of the run's entry and its process,
+`read` or `write-no-push`, for a run of a stage with `shared_run: true` that has a target,
+with `/session_access` in `must_understand`, and `type_settings`, the type settings of the
 workspace's domain (`Apiary.Lingo.Domain.type_settings/2`). A software factory's run of a
 stage entry of its process has `type_settings` with `full_suite`, `true` for a run
 with a workflow that writes, of an entry in a loop or with `first_attempt: true`, else

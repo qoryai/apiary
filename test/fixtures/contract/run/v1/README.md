@@ -58,6 +58,23 @@ answer is the next-session answer, and its schema does not change. Qory Apiary s
   unless it repeats a session-0 request that was answered. Then it gets the answer that was
   stored.
 
+## The access of a session
+
+`access` of the run documents is the level of the run. `session_access`, optional, is the
+most that one session may do on the target: `read` or `write-no-push`. With it, a session
+that changes the target and a session that only checks the change can be in one run.
+
+- The run documents have `session_access` for session 1, only with `access` and with
+  `shared_run` `true`. A next-session answer that has `next` `session` has it for the session
+  that the answer starts, session 1 included. An answer with `next` `end` and
+  `session_access` is refused.
+- `session_access` only lowers a session, so `write` is no value.
+- Without `session_access`, only the level of its workflow in the harness can lower the
+  session below `access`. An answer without it clears the one before.
+- Qory Apiary lists `/session_access` in `must_understand` whenever it sends
+  `session_access`, so a qory that does not define the member refuses the session. The schema
+  cannot check that Qory Apiary lists it.
+
 ## The change request and the base in the request
 
 The request can say what the merge of the base into the change request did, the merge that

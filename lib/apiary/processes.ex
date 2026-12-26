@@ -125,11 +125,11 @@ defmodule Apiary.Processes do
   document's, else `default`), and its entries have one access level, or `read` entries
   beside entries of one other level, `write-no-push` or `write`, so a save fails when two
   entries differ in machine type or the access levels mix in any other way
-  (`:shared_run_differs`). An entry's level is the lower of its `access` and the level its
-  workflow declares in the workspace's harness at a save, and in the run's harness at the
-  claim (`shared_access/2`). The run has the highest level of its entries
-  (`shared_level/2`), and `write` where that is `write-no-push` and the harness gives no
-  workflow of the stage `write`: it pushes its merge of the base.
+  (`:shared_run_differs`). An entry's level is the lowest of its `access`, its process's
+  `access` and the level its workflow declares in the workspace's harness at a save, and in
+  the run's harness at the claim (`shared_access/2`). The run has the highest level of its
+  entries (`shared_level/2`), and `write` where that is `write-no-push` and the harness
+  gives no workflow of the stage `write`: it pushes its merge of the base.
 
   The run of such a stage takes keys of at most 6 model providers, one provider per
   session, and starts on the provider of its first workflow's model choice. Given the
@@ -459,7 +459,8 @@ defmodule Apiary.Processes do
           {:ok, _document} ->
             errors =
               for {process, index} <- Enum.with_index(document["processes"]),
-                  {:error, errors} <- [validate(as_v1(document, process), levels, models)],
+                  v1 = as_v1(document, process),
+                  {:error, errors} <- [validate_v1(v1, levels, models, process["access"])],
                   error <- errors,
                   uniq: true,
                   do: %{error | path: in_process(error.path, index)}
@@ -472,7 +473,15 @@ defmodule Apiary.Processes do
     end
   end
 
-  def validate(document, levels, models) when is_map(document) do
+  def validate(document, levels, models) when is_map(document),
+    do: validate_v1(document, levels, models, nil)
+
+  def validate(_document, _levels, _models),
+    do: {:error, [%{path: "#", error: :schema, detail: :type}]}
+
+  # `access` is that of the process of a v2 document that `document` is (`as_v1/2`), nil
+  # for none.
+  defp validate_v1(document, levels, models, access) do
     cond do
       not Bounds.within?(document, @limits) ->
         {:error, [%{path: "#", error: :too_large, detail: Map.new(@limits)}]}
@@ -486,7 +495,7 @@ defmodule Apiary.Processes do
                    track_errors(document) ++
                    output_errors(document["stages"]) ++
                    condition_errors(document["stages"]) ++
-                   shared_run_errors(document, levels) ++
+                   shared_run_errors(document, levels, access) ++
                    shared_model_errors(document, models) do
               [] -> :ok
               errors -> {:error, errors}
@@ -497,9 +506,6 @@ defmodule Apiary.Processes do
         end
     end
   end
-
-  def validate(_document, _levels, _models),
-    do: {:error, [%{path: "#", error: :schema, detail: :type}]}
 
   @doc false
   def root, do: Schema.file!(@schema)
@@ -623,14 +629,16 @@ defmodule Apiary.Processes do
   end
 
   # The entries of a stage with `shared_run: true` that one run cannot take, those in a
-  # loop's body included, each at its place: the first entry whose access level, with the
-  # levels of the entries before it, is a mix that one run cannot have (`access_differs/2`),
-  # and the first entry whose machine type differs from the first entry's. An entry's
-  # access level is the lower of its `access` and its workflow's level in `levels`
-  # (`shared_access/2`); its machine type is its `machine`, else the document's, else
-  # `default`, as the stage runner reads it.
-  defp shared_run_errors(document, levels) do
-    for {stage, index} <- Enum.with_index(document["stages"]),
+  # loop's body included, each at its place: the first entry whose access level, with
+  # the levels of the entries before it, is a mix that one run cannot have
+  # (`access_differs/2`), and the first entry whose machine type differs from the first
+  # entry's. An entry's access level is the lowest of its `access`, the process's
+  # `access` and its workflow's level in `levels` (`shared_access/2`); its machine type
+  # is its `machine`, else the document's, else `default`, as the stage runner reads it.
+  defp shared_run_errors(document, levels, access) do
+    stages = run_stages(%{"access" => access, "stages" => document["stages"]})
+
+    for {stage, index} <- Enum.with_index(stages),
         shared_run?(stage),
         [_first | _rest] = entries <- [shared_entries(stage, "#/stages/#{index}")],
         kind <- [:access, :machine],
@@ -940,20 +948,20 @@ defmodule Apiary.Processes do
   defp entries_of(_entry), do: []
 
   @doc """
-  shared_access/2 checks that the workflow entries of `stage`, a stage with
-  `shared_run: true`, those in a loop's body included, have access levels that one run
-  can have: one level, or `read` entries beside entries of one other level, `write-no-push`
-  or `write`. An entry's level is the lower of its `access` and the level its workflow
-  has in `levels`, from lowest to highest `read`, `write-no-push` and `write`: at a save
-  the levels the workspace's harness declares (`declared_access/1`), at the claim the
-  levels the run's harness resolves, as the run's credential takes them. An entry with no
-  `access` takes the workflow's level, and a workflow with no level in `levels` is
-  lowered by its entry's `access` alone. Every other mix is refused: `write-no-push`
-  beside `write`, with or without `read`. `:ok`, or `{:error, detail}` for the first
-  entry that makes such a mix with the entries before it, with the detail of
-  `:shared_run_differs` (`validate/2`), its difference from the first entry. The save
-  checks it, and the claim checks it again, as the run's harness can resolve other levels
-  than the workspace's harness declared at the save.
+  shared_access/2 checks that the workflow entries of `stage`, a stage with `shared_run:
+  true` as a run takes it (`run_stage/2`), those in a loop's body included, have access
+  levels that one run can have: one level, or `read` entries beside entries of one other
+  level, `write-no-push` or `write`. An entry's level is the lower of its `access` and
+  the level its workflow has in `levels`, from lowest to highest `read`, `write-no-push`
+  and `write`: at a save the levels the workspace's harness declares
+  (`declared_access/1`), at the claim the levels the run's harness resolves, as the
+  run's credential takes them. An entry with no `access` takes the workflow's level, and
+  a workflow with no level in `levels` is lowered by its entry's `access` alone. Every
+  other mix is refused: `write-no-push` beside `write`, with or without `read`. `:ok`,
+  or `{:error, detail}` for the first entry that makes such a mix with the entries
+  before it, with the detail of `:shared_run_differs` (`validate/2`), its difference
+  from the first entry. The save checks it, and the claim checks it again, as the run's
+  harness can resolve other levels than the workspace's harness declared at the save.
   """
   @spec shared_access(map, %{String.t() => :read | :write_no_push | :write}) ::
           :ok | {:error, :access | {:access, String.t(), String.t(), String.t()}}
@@ -1440,8 +1448,10 @@ defmodule Apiary.Processes do
   process's id; `"name"`; `"when"`, its `event` start, else its `feedback` start, none
   for neither; `"member"`, whether a member may start it from the "..." menu; `"stage"`,
   the id of its first stage; `"workflow"`, the first workflow of that stage, which the
-  start's first session runs, none for a stage with no workflow; `"round_limit"`, 2 where
-  the process has none; and `"machine"`, `"start"` and `"then"` as the file has them.
+  start's first session runs, none for a stage with no workflow; `"access"`, the level that
+  the document gives the entry of that workflow (`document_access/2`), none where it lowers
+  nothing; `"round_limit"`, 2 where the process has none; and `"machine"`, `"start"` and
+  `"then"` as the file has them.
   From that session on, the stage runner runs the process's stages on its own row. Nil
   for a `qory.process/v1` document, which starts at take in alone.
   """
@@ -1449,9 +1459,11 @@ defmodule Apiary.Processes do
   def start_entries(%Version{document: document}), do: start_entries(document)
 
   def start_entries(%{"schema" => "qory.process/v2"} = document) do
-    for %{"id" => id, "stages" => [stage | _rest]} = process <- processes(document),
+    for %{"id" => id, "stages" => [_first | _rest]} = process <- processes(document),
         not take_in?(process) do
       start = process["start"] || %{}
+      [stage | _rest] = run_stages(process)
+      entry = stage |> shared_entries_of() |> List.first()
 
       %{
         "id" => id,
@@ -1462,6 +1474,7 @@ defmodule Apiary.Processes do
         "stage" => stage["id"]
       }
       |> put_some("workflow", List.first(workflows(stage)))
+      |> put_some("access", entry["access"])
       |> put_some("when", entry_when(start))
       |> put_some("machine", process["machine"])
       |> put_some("then", process["then"])
@@ -1483,6 +1496,50 @@ defmodule Apiary.Processes do
   """
   @spec stage(document | Version.t(), String.t() | nil) :: map | nil
   def stage(document, stage_id), do: Enum.find(stages(document), &(&1["id"] == stage_id))
+
+  @doc """
+  run_stage/2 is `stage/2` as a run takes it: the `access` of each workflow entry is the
+  level that the document gives it (`run_stages/1`).
+  """
+  @spec run_stage(document | Version.t(), String.t() | nil) :: map | nil
+  def run_stage(document, stage_id) do
+    case process_of(document, stage_id) do
+      nil -> nil
+      process -> Enum.find(run_stages(process), &(&1["id"] == stage_id))
+    end
+  end
+
+  @doc """
+  run_stages/1 is the stages of `process`, a process of `processes/1`, as a run takes them:
+  the `access` of each workflow entry, those in a loop's body included, is the lower of the
+  entry's and the process's (`document_access/2`).
+  """
+  @spec run_stages(map) :: [map]
+  def run_stages(%{"access" => access, "stages" => stages})
+      when access in ["read", "write-no-push"] do
+    for stage <- stages do
+      Map.replace_lazy(stage, "sequence", fn sequence ->
+        Enum.map(sequence, &with_access(&1, access))
+      end)
+    end
+  end
+
+  def run_stages(process), do: process["stages"] || []
+
+  defp with_access(%{"loop" => %{"body" => body} = loop} = item, access),
+    do: %{item | "loop" => %{loop | "body" => Enum.map(body, &with_access(&1, access))}}
+
+  defp with_access(entry, access),
+    do: Map.put(entry, "access", document_access(entry, access))
+
+  @doc """
+  document_access/2 is the access level that a process document gives `entry`, a workflow
+  entry, whose process has the access `access`: the lower of the two, `"read"` or
+  `"write-no-push"`; nil where neither lowers the harness's level, as `write` does not.
+  """
+  @spec document_access(map, String.t() | nil) :: String.t() | nil
+  def document_access(entry, access),
+    do: Enum.find(["read", "write-no-push"], &(&1 in [entry["access"], access]))
 
   @doc """
   workflows/1 is the workflow names of a stage's sequence, in order, a loop's body
@@ -2523,10 +2580,10 @@ defmodule Apiary.Processes do
   @doc """
   diff/2 is what changed from `older` to `newer`, two versions or documents; `older` nil
   for none, as before version 1. First a change of the document's `machine`, then of its
-  `tracks`, then the processes (`processes/1`), matched by `id`: each process `newer`
-  adds (`:process_added`) and removes (`:process_removed`), with `%{id, name}`, a change of
-  the order of those both have (`:process_order_changed`, `%{}`), and each of those
-  whose `start` or `round_limit` changed (`:process_start_changed`, `%{id, name}`); a
+  `tracks`, then the processes (`processes/1`), matched by `id`: each process `newer` adds
+  (`:process_added`) and removes (`:process_removed`), with `%{id, name}`, a change of the
+  order of those both have (`:process_order_changed`, `%{}`), and each of those whose
+  `start`, `round_limit` or `access` changed (`:process_start_changed`, `%{id, name}`); a
   process with no id, as of a v1 document, is none of these. Then, for each stage of
   `newer` in its order, whether it was added, or renamed, moved, or had its description,
   sequence, inputs, outputs, gate or condition changed, then each stage `older` had and
@@ -2599,8 +2656,8 @@ defmodule Apiary.Processes do
   end
 
   # The changes of the processes, matched by `id`: each process `newer` adds, each process
-  # it removes, a change of the order of those both have, and each of those whose start or
-  # round limit changed. A process with no id, as of a v1 document, is none of these.
+  # it removes, a change of the order of those both have, and each of those whose start,
+  # round limit or access changed. A process with no id, as of a v1 document, is none of these.
   defp process_changes(older, newer) do
     old = for %{"id" => id} = process <- processes(older), into: %{}, do: {id, process}
     new = for %{"id" => _id} = process <- processes(newer), do: process
@@ -2633,7 +2690,7 @@ defmodule Apiary.Processes do
   end
 
   defp start_or_limits(process),
-    do: {process["start"] || %{}, process["round_limit"] || 2}
+    do: {process["start"] || %{}, process["round_limit"] || 2, process["access"]}
 
   defp stage_changes(old, new, move) do
     id = new["id"]

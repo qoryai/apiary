@@ -234,6 +234,7 @@ defmodule Apiary.Runs.Run do
     # the stage as the claim read them (`Apiary.Stages.claim_sessions!/5`): by the entry's
     # place, `"0"`, or `"2.1"` for an entry of a loop's body, a map of `"workflow"`,
     # `"time_limit_minutes"`, `"type_settings"` (nil for a domain whose runs have none),
+    # `"session_access"` (only where the entry of a shared stage sets `access`),
     # `"model_choice"` and `"model_provider_credential_name"`
     # (`Apiary.Dispatches.RunSettings.build/2`). A run of any other stage that
     # answers from the processes that start besides at take in has the same of the one

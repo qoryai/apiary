@@ -3596,10 +3596,12 @@ Executions tab use it.
   levels Write, no push and Write and push, the same line. Where the stage's entry in
   `process.yaml` has a lower `access` than the harness's stack declares for the workflow,
   the line shows the lower level first: **Access: Read only (set for this stage; the harness
-  allows Write and push)**. An entry never raises the level. A workflow the harness does not
-  list has no Access line; its row has the mark "Not in the harness". A workflow the harness
+  allows Write and push)**. Where the `access` of its process is what lowers it: **Access:
+  Read only (set for this process; the harness allows Write and push)**. Neither raises the
+  level. A workflow the harness does not list has no Access line; its row has the mark "Not in the harness". A workflow the harness
   lists with no access level that Qory Apiary knows has no Access line either. The form
-  writes no `access`, and a save keeps the entry's. Workspace types has no Access line.
+  writes no `access`, and a save keeps the entry's and the process's. Workspace
+  types has no Access line.
   The last line of a workflow is its return, in a `<details>` too: "On changes requested:
   do not return" for a workflow with none. Its select, **On changes requested, return
   to**, offers **Do not return**, each earlier stage by name and **This stage, from the
