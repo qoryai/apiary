@@ -61,12 +61,12 @@ defmodule Mix.Tasks.Docs.All do
 
   Each tree is built twice. The public tree, `<output>/<tree>`, leaves out the guides only
   instance admins read (`ApiaryWeb.DocsController.admin_guides/0`: the core's
-  `install.md` and `hosting-checklist.md`, and an edition's), so its pages, sidebar and
-  search never list them; a link to one from another guide becomes the link's words
-  there (`unlink/2`). The admins' tree, `<output>/admin/<tree>`, has every guide, and
-  `ApiaryWeb.DocsController.admin/2` serves it only to a signed-in instance admin. A guide
-  is matched by its file name, wherever its path is, so an edition's `mix.exs` lists the
-  core's guides by their paths in the core as before.
+  `install.md`, `webhook-proxy.md` and `hosting-checklist.md`, and an edition's), so its
+  pages, sidebar and search never list them; a link to one from another guide becomes the
+  link's words there (`unlink/2`). The admins' tree, `<output>/admin/<tree>`, has every
+  guide, and `ApiaryWeb.DocsController.admin/2` serves it only to a signed-in instance
+  admin. A guide is matched by its file name, wherever its path is, so an edition's
+  `mix.exs` lists the core's guides by their paths in the core as before.
 
   ## Another application's modules
 
