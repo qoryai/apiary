@@ -269,7 +269,8 @@ export const stageCard = (h, {data, selected, words, handle}) =>
       ...(data.run ? {"data-run": data.run.place} : {}),
     },
     handle("target"),
-    // On the Executions tab, the stage's word beside its name, if it has one.
+    // On the Executions tab, the stage's word beside its name, if it has one. Elsewhere the
+    // name's line keeps its height while a person clears the name to type a new one.
     data.run?.word
       ? h(
           "div",
@@ -277,7 +278,7 @@ export const stageCard = (h, {data, selected, words, handle}) =>
           line(h, data.name, "n", "truncate text-[18px]/[26px] font-semibold text-base-content"),
           badge(h, data.run.place, data.run.word, "w"),
         )
-      : line(h, data.name, "name", "truncate text-[18px]/[26px] font-semibold text-base-content"),
+      : line(h, data.name, "name", "min-h-[26px] truncate text-[18px]/[26px] font-semibold text-base-content"),
     // On the Executions tab, why the work started at this stage, if it did.
     ...(data.run?.line ? [line(h, data.run.line, "started", "text-[14px]/5 text-muted")] : []),
     // The line of the tracks that skip the stage, if any, under the name.

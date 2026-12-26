@@ -101,6 +101,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
         novalidate
         class="grid gap-4"
       >
+        <.no_submit />
         <input type="hidden" name="process[id]" value={@process["id"]} />
         <div class="grid gap-2">
           <.input
@@ -138,10 +139,20 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           label={gettext("Rounds before a member is asked")}
           errors={if @limit_refused, do: [gettext("Choose 1 to 10 rounds.")], else: []}
           phx-debounce="blur"
+          data-draft-number
           class="w-20"
         />
       </.form>
     </section>
+    """
+  end
+
+  # The page's Save saves the panel's form, which has no submit button. Enter in the only
+  # one-line field of such a form submits it, which would load the page again without the
+  # draft; with a disabled submit button in the form, Enter does nothing.
+  defp no_submit(assigns) do
+    ~H"""
+    <button type="submit" disabled hidden></button>
     """
   end
 
@@ -283,10 +294,11 @@ defmodule ApiaryWeb.StagesLive.Inspector do
         for={%{}}
         as={:stage}
         id="stage-form"
-        phx-change={@may && "edit_stage"}
+        phx-change={@may && draft_change("edit_stage")}
         novalidate
         class="grid gap-4"
       >
+        <.no_submit :if={@may} />
         <input type="hidden" id="stage-form-id" name="stage[id]" value={@stage["id"]} />
         <.input
           id="stage-name"
@@ -295,6 +307,8 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           errors={Map.get(@stage_errors, @stage["id"], [])}
           label={gettext("Name")}
           maxlength="60"
+          debounce={nil}
+          phx-blur={JS.remove_attribute("phx-debounce")}
           autocomplete="off"
           disabled={not @may}
         />
@@ -305,6 +319,8 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           value={@stage["description"]}
           label={gettext("Description")}
           maxlength={Apiary.Processes.description_limit()}
+          debounce={nil}
+          phx-blur={JS.remove_attribute("phx-debounce")}
           rows="3"
           disabled={not @may}
         />
@@ -344,6 +360,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                         max="10"
                         value={loop["rounds"]}
                         errors={List.wrap(@rounds_errors[to_string(i)])}
+                        data-draft-number
                         label={gettext("Loop: rounds at most")}
                         class="w-14"
                         disabled={not @may}
@@ -1376,6 +1393,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             value={@limit}
             errors={@errors}
             label={gettext("Returns at most")}
+            data-draft-number
             class="w-14"
             disabled={not @may}
           />

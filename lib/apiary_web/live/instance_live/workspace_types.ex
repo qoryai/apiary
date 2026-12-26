@@ -309,10 +309,22 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
                 </span>
               </p>
               <div class="flex flex-wrap gap-2">
-                <.button id="type-save" variant="primary" phx-click="save" disabled={!@dirty}>
+                <.button
+                  id="type-save"
+                  variant="primary"
+                  phx-click="save"
+                  data-draft={to_string(@dirty)}
+                  disabled={!@dirty}
+                >
                   {gettext("Save")}
                 </.button>
-                <.button id="type-discard" variant="ghost" phx-click="discard" disabled={!@dirty}>
+                <.button
+                  id="type-discard"
+                  variant="ghost"
+                  phx-click="discard"
+                  data-draft={to_string(@dirty)}
+                  disabled={!@dirty}
+                >
                   {gettext("Discard changes")}
                 </.button>
               </div>
@@ -383,7 +395,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
               for={%{}}
               as={:texts}
               id="type-texts-form"
-              phx-change="edit_texts"
+              phx-change={draft_change("edit_texts")}
               novalidate
               class="grid max-w-[45rem] gap-1"
             >
@@ -393,6 +405,8 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
                 value={@texts.name}
                 label={gettext("Name")}
                 maxlength={@limits.name}
+                debounce={nil}
+                phx-blur={JS.remove_attribute("phx-debounce")}
                 errors={text_errors(@text_error, :name)}
                 autocomplete="off"
               />
@@ -407,6 +421,8 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
                   )
                 }
                 maxlength={@limits.summary}
+                debounce={nil}
+                phx-blur={JS.remove_attribute("phx-debounce")}
                 errors={text_errors(@text_error, :summary)}
                 autocomplete="off"
               />
@@ -422,6 +438,8 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
                   )
                 }
                 maxlength={@limits.description}
+                debounce={nil}
+                phx-blur={JS.remove_attribute("phx-debounce")}
                 rows="5"
                 errors={text_errors(@text_error, :description)}
               />

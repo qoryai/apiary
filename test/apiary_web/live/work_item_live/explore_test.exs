@@ -2989,8 +2989,14 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       {:ok, view, _html} = live(conn, explore(scope, work_item.number))
       gate = "#work-item-explore-gate"
       noted = draft(work_item, "q1", "1", "  A note.  ")
+      note = "#work-item-explore-decisions-answer-1"
 
+      # The note enables the button, so its first change is sent at once: no pause until
+      # the browser sets one.
+      assert has_element?(view, "#{gate}-send[disabled]")
+      assert has_element?(view, "#{note}[phx-blur]:not([phx-debounce])")
       view |> element(gate) |> render_change(noted)
+      assert has_element?(view, "#{gate}-send:not([disabled])")
       assert has_element?(view, "#work-item-step-go[disabled]")
       view |> element(gate) |> render_submit(noted)
       html = confirm_spend(view)

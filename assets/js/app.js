@@ -24,6 +24,7 @@ import {Socket} from "phoenix"
 import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/apiary"
 import topbar from "../vendor/topbar"
+import {draftNumbers, keepDraftButton} from "./draft_numbers.js"
 // The console's hooks, in one collection another bundle can import too (hooks.js).
 import {hooks, autoDismiss} from "./hooks.js"
 import {tryWebSocket} from "./transport.js"
@@ -38,9 +39,12 @@ const liveSocket = new LiveSocket("/live", Socket, {
     // showModal() sets `open` on the client; keep it across patches.
     onBeforeElUpdated(from, to) {
       if (from.tagName === "DIALOG" && from.open) to.setAttribute("open", "")
+      keepDraftButton(from, to, document.activeElement)
     },
   },
 })
+
+draftNumbers(document)
 
 // Pages rendered by a controller have no hooks: run the toast timer by hand.
 window.addEventListener("DOMContentLoaded", () => {

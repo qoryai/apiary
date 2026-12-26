@@ -659,7 +659,10 @@ defmodule ApiaryWeb.CoreComponents do
 
   attr :value, :any
   attr :size, :string, default: "sm", values: ~w(sm md), doc: "md (40 px) on auth pages"
-  attr :debounce, :string, default: "blur", doc: "errors show after blur, not while typing"
+
+  attr :debounce, :any,
+    default: "blur",
+    doc: "errors show after blur, not while typing; nil for none (`draft_change/1`)"
 
   attr :type, :string,
     default: "text",
@@ -1049,6 +1052,23 @@ defmodule ApiaryWeb.CoreComponents do
       <.error :for={{msg, i} <- Enum.with_index(@errors)} id={error_id(@id, i)}>{msg}</.error>
     </fieldset>
     """
+  end
+
+  @doc """
+  The `phx-change` of a form whose text enables its button: sends `event`, then sets a
+  pause of 300 ms on the text field with the focus. A field with no `phx-debounce` so sends
+  its first character at once, which enables the button, and the next ones together after
+  the pause; `phx-blur={JS.remove_attribute("phx-debounce")}` on the field removes the
+  pause. The browser sets the pause, since a pause in the server's reply comes too late
+  while the person types faster than the server replies. An `input/1` takes
+  `debounce={nil}` for no `phx-debounce`: use it only where a change shows no error.
+  """
+  def draft_change(event) when is_binary(event) do
+    event
+    |> JS.push()
+    |> JS.set_attribute({"phx-debounce", "300"},
+      to: "textarea:focus, input[type=text]:focus"
+    )
   end
 
   # A radio group none of whose choices is picked sends nothing, so it is never a used

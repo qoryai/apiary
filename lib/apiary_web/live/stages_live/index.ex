@@ -784,6 +784,7 @@ defmodule ApiaryWeb.StagesLive.Index do
                   variant="primary"
                   phx-click="save"
                   phx-value-trial="false"
+                  data-draft={to_string(@dirty)}
                   disabled={!@dirty}
                 >
                   {gettext("Save")}
@@ -792,11 +793,18 @@ defmodule ApiaryWeb.StagesLive.Index do
                   id="stages-save-trial"
                   phx-click="save"
                   phx-value-trial="true"
+                  data-draft={@trial == nil && to_string(@dirty)}
                   disabled={!@dirty or @trial != nil}
                 >
                   {gettext("Save as trial")}
                 </.button>
-                <.button id="stages-discard" variant="ghost" phx-click="discard" disabled={!@dirty}>
+                <.button
+                  id="stages-discard"
+                  variant="ghost"
+                  phx-click="discard"
+                  data-draft={to_string(@dirty)}
+                  disabled={!@dirty}
+                >
                   {gettext("Discard changes")}
                 </.button>
               </div>
