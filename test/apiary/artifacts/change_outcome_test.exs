@@ -176,13 +176,10 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
     version
   end
 
-  defp page(ctx, version) do
-    Apiary.Setup.public_url() <>
-      ApiaryWeb.ArtifactComponents.version_path(
-        ctx.scope,
-        reload(ctx.work_item).number,
-        version.public_id
-      )
+  # The address of the criterion on Check's tab.
+  defp page(%{scope: scope} = ctx, criterion) do
+    "#{Apiary.Setup.public_url()}/#{scope.organisation.slug}/#{scope.workspace.slug}/work/" <>
+      "#{reload(ctx.work_item).number}/stages/#{@check}?criterion=#{criterion}"
   end
 
   # The outcome fits the contract's entry.
@@ -205,15 +202,14 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
 
   test "has the checked version, the work item's address, and each criterion met or not met",
        ctx do
-    version = approved!(ctx)
-    record = [%{"url" => page(ctx, version), "kind" => "record"}]
+    approved!(ctx)
 
     assert valid!(outcome(ctx)) == %{
              "version" => @commit,
              "url" => WorkItems.stable_url(reload(ctx.work_item)),
              "criteria" => [
-               %{"text" => @card, "state" => "met", "proof" => record},
-               %{"text" => @left, "state" => "not_met", "proof" => record}
+               %{"text" => @card, "state" => "met", "proof" => []},
+               %{"text" => @left, "state" => "not_met", "proof" => []}
              ],
              "look_at" => []
            }
@@ -299,75 +295,110 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
     end
   end
 
-  test "has a link for each film and picture page, and the verification's page for the rest",
-       ctx do
-    proof = &%{"type" => &1, "file" => &2}
+  describe "the proof" do
+    # The outcome after Check's run pushed the film with its captions, two pictures, and a
+    # verification of `matrix`, and a member approved.
+    defp proved(ctx, matrix) do
+      checked!(ctx, ctx.target, fn run ->
+        criteria!(run)
 
-    matrix = [
-      %{
-        "criterion" => "ac-1",
-        "state" => "met",
-        "proof" => [
-          proof.("demo-video", "scenario-1.mp4"),
-          proof.("screenshot", "step-1.png"),
-          proof.("screenshot", "step-2.png")
-        ]
-      },
-      # A file that no version has.
-      %{"criterion" => "ac-3", "state" => "met", "proof" => [proof.("screenshot", "gone.png")]}
-    ]
+        push!(run, "demo-video", "scenario-1", [
+          {"scenario-1.mp4", @mp4},
+          {"scenario-1.vtt", "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nOpen\n"}
+        ])
 
-    checked!(ctx, ctx.target, fn run ->
-      criteria!(run)
-
-      film = push!(run, "demo-video", "scenario-1", [{"scenario-1.mp4", @mp4}])
-
-      pictures =
         push!(run, "screenshot", "scenario-1", [{"step-1.png", @png}, {"step-2.png", @png}])
+        verification!(run, %{"matrix" => matrix})
+      end)
 
-      send(self(), {:made, film, pictures, verification!(run, %{"matrix" => matrix})})
-    end)
+      approve!(ctx)
+      outcome(ctx)
+    end
 
-    approve!(ctx)
-    assert_received {:made, film, pictures, verification}
+    defp row(criterion, files, evidence \\ nil) do
+      proof = for {type, file} <- files, do: %{"type" => type, "file" => file}
 
-    assert for(c <- valid!(outcome(ctx))["criteria"], do: c["proof"]) == [
-             [
-               %{"url" => page(ctx, film), "kind" => "film"},
-               %{"url" => page(ctx, pictures), "kind" => "picture"}
-             ],
-             [%{"url" => page(ctx, verification), "kind" => "record"}]
-           ]
+      %{"criterion" => criterion, "state" => "met"}
+      |> Map.merge(if proof == [], do: %{}, else: %{"proof" => proof})
+      |> Map.merge(if evidence, do: %{"evidence" => evidence}, else: %{})
+    end
+
+    @film {"demo-video", "scenario-1.mp4"}
+    @captions {"demo-video", "scenario-1.vtt"}
+    @picture {"screenshot", "step-1.png"}
+
+    for {name, files, kind} <- [
+          {"a film with pictures", [@captions, @picture, @film], "film"},
+          {"pictures", [@captions, @picture, {"screenshot", "step-2.png"}], "picture"},
+          {"another file", [@captions], "record"}
+        ] do
+      test "is one link to the criterion on the stage's page, of the kind #{kind}, for #{name}",
+           ctx do
+        outcome =
+          proved(ctx, [row("ac-1", unquote(files)), row("ac-3", unquote(files), "Seen.")])
+
+        assert for(c <- valid!(outcome)["criteria"], do: c["proof"]) == [
+                 [%{"url" => page(ctx, "ac-1"), "kind" => unquote(kind)}],
+                 [%{"url" => page(ctx, "ac-3"), "kind" => unquote(kind)}]
+               ]
+      end
+    end
+
+    test "is empty for an evidence line alone, also where no version has the named file", ctx do
+      outcome =
+        proved(ctx, [
+          row("ac-1", [], "Compared on nine pages."),
+          row("ac-3", [{"screenshot", "gone.png"}], "Seen.")
+        ])
+
+      assert for(c <- valid!(outcome)["criteria"], do: c["proof"]) == [
+               [],
+               []
+             ]
+    end
+
+    test "is empty with no evidence line where no version has the named file", ctx do
+      outcome = proved(ctx, [row("ac-1", [@picture]), row("ac-3", [{"screenshot", "gone.png"}])])
+
+      assert for(c <- valid!(outcome)["criteria"], do: c["proof"]) == [
+               [%{"url" => page(ctx, "ac-1"), "kind" => "picture"}],
+               []
+             ]
+    end
   end
 
   @tag targets: ["acme/shop-web", "acme/shop-api"]
   test "is the target's, with its proof, where one approval covers two targets", ctx do
     [web, api] = ctx.targets
     commits = %{web.id => String.duplicate("b2", 20), api.id => String.duplicate("c3", 20)}
-    film = [%{"type" => "demo-video", "file" => "scenario-1.mp4"}]
 
-    for {target, state} <- [{web, "met"}, {api, "not_met"}] do
+    # Both runs name a film and a picture: the web's made the film, the API's the picture.
+    proof = [
+      %{"type" => "demo-video", "file" => "scenario-1.mp4"},
+      %{"type" => "screenshot", "file" => "step-1.png"}
+    ]
+
+    for {target, state, type, file} <- [
+          {web, "met", "demo-video", {"scenario-1.mp4", @mp4}},
+          {api, "not_met", "screenshot", {"step-1.png", @png}}
+        ] do
       checked!(ctx, target, fn run ->
         criteria!(run)
-        made = push!(run, "demo-video", "scenario-1", [{"scenario-1.mp4", @mp4}])
+        push!(run, type, "scenario-1", [file])
 
         verification!(run, %{
           "target_version" => commits[target.id],
-          "matrix" => [%{"criterion" => "ac-1", "state" => state, "proof" => film}]
+          "matrix" => [%{"criterion" => "ac-1", "state" => state, "proof" => proof}]
         })
-
-        send(self(), {:film, target.id, made})
       end)
     end
 
     approve!(ctx)
 
-    for {%{id: id} = target, state} <- [{web, "met"}, {api, "not_met"}] do
-      assert_received {:film, ^id, made}
+    for {%{id: id} = target, state, kind} <- [{web, "met", "film"}, {api, "not_met", "picture"}] do
       outcome = outcome(ctx, target)
       assert outcome["version"] == commits[id]
-      assert [%{"state" => ^state, "proof" => [%{"url" => url}]}] = outcome["criteria"]
-      assert url == page(ctx, made)
+      assert [%{"state" => ^state, "proof" => [%{"kind" => ^kind}]}] = outcome["criteria"]
     end
 
     # A target of the workspace that the work item does not run in.
@@ -411,7 +442,7 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
     checked!(ctx, ctx.target, fn run ->
       criteria!(run)
       verification!(run)
-      send(self(), {:second, verification!(run, %{"look_at" => ["Read the text of the mail."]})})
+      verification!(run, %{"look_at" => ["Read the text of the mail."]})
     end)
 
     # The gate is ready: the first version asks for nothing.
@@ -420,11 +451,7 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
     assert outcome(ctx) == nil
 
     approve!(ctx)
-    assert_received {:second, second}
-    assert %{number: 2} = second
-    assert %{"criteria" => [%{"proof" => [proof]} | _]} = outcome = valid!(outcome(ctx))
-    assert proof["url"] == page(ctx, second)
-    assert outcome["look_at"] == ["Read the text of the mail."]
+    assert valid!(outcome(ctx))["look_at"] == ["Read the text of the mail."]
   end
 
   test "is of the second verification after a round that asked for changes stored two", ctx do

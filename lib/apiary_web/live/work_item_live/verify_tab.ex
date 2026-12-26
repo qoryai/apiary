@@ -67,10 +67,10 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # Each `demo-evidence` name's newest version at the stage gives one scenario: its film or
   # pictures (`media`), title and steps; with `commit`, only the evidence of that commit.
   # At a stage with no `demo-evidence`, each `demo-video` and `screenshot` name's newest
-  # version is a scenario, with the title and steps of the newest `demo-script` of the same
-  # name. Only the versions that a run of the take in wrote count
-  # (`Apiary.Artifacts.of_take_in/2`), and a version a cancelled run wrote
-  # counts for none (`Apiary.Artifacts.cancelled?/1`). `read_json` is a version's JSON
+  # version is a scenario, but for the pictures of the locked checks (`checks?/1`), with the
+  # title and steps of the newest `demo-script` of the same name. Only the versions that a
+  # run of the take in wrote count (`Apiary.Artifacts.of_take_in/2`), and a version a
+  # cancelled run wrote counts for none (`Apiary.Artifacts.cancelled?/1`). `read_json` is a version's JSON
   # document, nil for none, for each version of `documents/3`.
   @spec scenarios([map], String.t(), integer | nil, String.t() | nil, (map -> map | nil)) ::
           [map]
@@ -209,9 +209,16 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         do: {artifact.name, version}
   end
 
+  @doc false
+  # checks?/1 is whether `artifact` is the pictures of the locked checks, `screenshot`
+  # `checks`: proof of a criterion, and never a scenario.
+  @spec checks?(map) :: boolean
+  def checks?(artifact), do: match?(%{type: "screenshot", name: "checks"}, artifact)
+
   defp media(artifacts, stage_id) do
     for %{type: type} = artifact <- artifacts,
         type in @media,
+        not checks?(artifact),
         version = at_stage(artifact, stage_id),
         version != nil,
         do: {artifact, version}
@@ -399,6 +406,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     doc: "by criterion id, the open question about it, `{number, path}`"
 
   attr :accepted, :string, default: nil, doc: "the member who accepted the escalation"
+  attr :linked, :string, default: nil, doc: "the id of the criterion that the page's link opens"
 
   attr :anchors, :map,
     default: %{},
@@ -408,7 +416,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # verification_body/1 is the verification frame's body: who accepted the escalation, then
   # each criterion of the matrix, its id in upper case and its text from the newest
   # acceptance criteria, its state, its observed line and its proof (`proof/1`). A row
-  # whose criterion has an open question links to it ("Answer question 4.").
+  # whose criterion has an open question links to it ("Answer question 4."). The row of the
+  # criterion `linked` is highlighted, and the `RevealRow` hook scrolls to it.
   def verification_body(assigns) do
     ~H"""
     <div id={@id} class="grid gap-4">
@@ -417,13 +426,18 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
       </p>
       <ul
         id={"#{@id}-matrix"}
+        phx-hook="RevealRow"
         class="grid divide-y divide-base-300 rounded-box border border-line bg-base-100 shadow-xs"
         aria-label={gettext("Acceptance criteria")}
       >
         <li
           :for={{row, i} <- Enum.with_index(@verification.rows)}
           id={"#{@id}-matrix-#{i}"}
-          class="grid min-w-0 gap-2 px-4 py-3"
+          class={[
+            "grid min-w-0 gap-2 px-4 py-3",
+            row.criterion == @linked && "q-ruled first:rounded-t-box last:rounded-b-box"
+          ]}
+          aria-current={row.criterion == @linked && "true"}
         >
           <div class="flex items-start justify-between gap-4">
             <p id={"#{@id}-matrix-#{i}-criterion"} class="min-w-0 text-[14px]/6">
@@ -441,9 +455,12 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
               </.link>
             </div>
           </div>
-          <p :if={row.evidence} id={"#{@id}-matrix-#{i}-observed"} class="text-[13px]/5 text-muted">
-            <.evidence text={row.evidence} anchors={@anchors} />
-          </p>
+          <p
+            :if={row.evidence}
+            id={"#{@id}-matrix-#{i}-observed"}
+            class="whitespace-pre-line text-[13px]/5 text-muted"
+            phx-no-format
+          ><.evidence text={row.evidence} anchors={@anchors} /></p>
           <div
             :if={row.proof != []}
             id={"#{@id}-matrix-#{i}-proof"}
@@ -556,8 +573,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   attr :text, :string, required: true
   attr :anchors, :map, required: true
 
-  # An observed line: its text, each reference to a scenario of the Scenarios frame a link
-  # to that scenario.
+  # An observed line: its text, on the lines it was written with, each reference to a
+  # scenario of the Scenarios frame a link to that scenario.
   # The parts are joined with no space between them, which a template would add.
   defp evidence(assigns), do: ~H"{evidence_html(@text, @anchors)}"
 

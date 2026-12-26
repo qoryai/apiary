@@ -10,9 +10,11 @@ defmodule Apiary.Artifacts.ChangeOutcome do
   #     criterion: `text` from the version of the acceptance criteria that the
   #     verification names (`criteria_version`), whatever version is the newest; `state`,
   #     `met` or `not_met`, where a row for a person to judge is `met` once a member's
-  #     approval covers the verification; and `proof`, the page of the version that has
-  #     each proof file (`Apiary.Artifacts.Verification.with_proof/4`), `picture`, `film`
-  #     or `record`, else the verification's page, a `record`;
+  #     approval covers the verification; and `proof`, at most one link, to the row on the
+  #     page of the stage that made the verification. Its kind is `film` where a proof file
+  #     of the row (`Apiary.Artifacts.Verification.with_proof/4`) is a film, else `picture`
+  #     where one is a picture, else `record` for another file. A row with no file has no
+  #     link, `[]`, whatever its evidence line says;
   #   * `look_at`: one line with the names of the sensitive areas, where the change
   #     touches any, then the lines of the verification's `look_at` (`look_at/1`). The
   #     gate card shows the same lines before the approval.
@@ -50,7 +52,6 @@ defmodule Apiary.Artifacts.ChangeOutcome do
   @criterion_members ~w(text state proof)
   @proof_members ~w(url kind)
 
-  @kinds %{picture: "picture", film: "film", file: "record"}
   # The most lines the member takes from the verification's `look_at`.
   @max_look_at 5
   # The most characters of a line, by the contract, counted as code points.
@@ -100,7 +101,7 @@ defmodule Apiary.Artifacts.ChangeOutcome do
          verification =
            Verification.with_proof(verification, artifacts, work_item.take_in, version.number),
          [_ | _] = listed <- listed(verification.rows, criteria) do
-      base = base(work_item)
+      page = page(work_item, version)
       judged? = Enum.any?(approvals, &(not &1.automatic))
 
       outcome = %{
@@ -111,7 +112,7 @@ defmodule Apiary.Artifacts.ChangeOutcome do
             %{
               "text" => text,
               "state" => state(row.state, judged?),
-              "proof" => proof(row.proof, version, base)
+              "proof" => proof(row, page)
             }
           end,
         "look_at" => look_at(document)
@@ -216,18 +217,31 @@ defmodule Apiary.Artifacts.ChangeOutcome do
   defp state(:person, true), do: "met"
   defp state(_state, _judged?), do: "not_met"
 
-  # A link per page: the pictures of one version share its page.
-  defp proof([], version, base), do: [link(base, version, :file)]
+  # The criterion is in the query, which sign-in keeps; it drops a fragment.
+  defp proof(row, page) do
+    case kind(row) do
+      nil ->
+        []
 
-  defp proof(proof, _version, base),
-    do: proof |> Enum.map(&link(base, &1.version, &1.kind)) |> Enum.uniq()
+      kind ->
+        [%{"url" => "#{page}?#{URI.encode_query(criterion: row.criterion)}", "kind" => kind}]
+    end
+  end
 
-  defp link(base, version, kind),
-    do: %{"url" => base <> version.public_id, "kind" => @kinds[kind]}
+  defp kind(%{proof: files}) do
+    kinds = Enum.map(files, & &1.kind)
 
-  # The address of a version's page without its id
-  # (`ApiaryWeb.ArtifactComponents.version_path/3`).
-  defp base(%WorkItem{} = work_item) do
+    cond do
+      :film in kinds -> "film"
+      :picture in kinds -> "picture"
+      files != [] -> "record"
+      true -> nil
+    end
+  end
+
+  # The address of the tab of the stage that made `version`
+  # (`ApiaryWeb.WorkItemLive.Show`).
+  defp page(%WorkItem{} = work_item, %Version{stage_id: stage_id}) do
     {organisation, workspace} =
       Repo.one!(
         from w in Workspace,
@@ -237,7 +251,7 @@ defmodule Apiary.Artifacts.ChangeOutcome do
           select: {o.slug, w.slug}
       )
 
-    "#{Apiary.Setup.public_url()}/#{organisation}/#{workspace}/work/#{work_item.number}/artifacts/"
+    "#{Apiary.Setup.public_url()}/#{organisation}/#{workspace}/work/#{work_item.number}/stages/#{stage_id}"
   end
 
   @doc """

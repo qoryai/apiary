@@ -3638,7 +3638,7 @@
   .q-views > a:is(:hover, [aria-current="page"]),
   .q-rail-list a:is(:hover, [aria-current="true"]),
   .q-vlist > a[aria-current],
-  tr.q-ruled {
+  :is(tr, li).q-ruled {
     --q-faint: var(--q-muted);
   }
   .q-views > a[aria-current="page"] .q-views-n {
@@ -9023,7 +9023,8 @@
   tr.q-fresh > td {
     background-color: var(--q-added-tint);
   }
-  tr.q-ruled > td {
+  tr.q-ruled > td,
+  li.q-ruled {
     background-color: var(--q-primary-soft);
   }
 
