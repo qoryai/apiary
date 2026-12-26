@@ -118,9 +118,9 @@ services:
   # QORY_INSTALLED_ADAPTERS=github and QORY_GITHUB_PUBLIC_URL. Leave QORY_FEATURES unset,
   # or keep factory in it with the features factory needs: observability, security and
   # secrets.
-  # The adapter needs a separate public name, which the reverse proxy routes by host name
-  # to 127.0.0.1 on QORY_GITHUB_HOST_PORT (8080 unless set). Keep the query strings of
-  # /setup out of the proxy's access logs.
+  # The adapter's public name is github.<host of PUBLIC_URL>, the only name Qory Apiary
+  # calls it at. The reverse proxy routes that name to 127.0.0.1 on QORY_GITHUB_HOST_PORT
+  # (8080 unless set). Keep the query strings of /setup out of the proxy's access logs.
   # Turning the profile off removes nothing from Qory Apiary. To remove the adapter, take
   # github off QORY_INSTALLED_ADAPTERS, then remove it under Instance settings › Adapters.
   github:
@@ -136,6 +136,8 @@ services:
       QORY_GITHUB_LISTEN: ":8080"
       QORY_GITHUB_STATE_DIR: /var/lib/qory-github
       QORY_GITHUB_PUBLIC_URL: ${QORY_GITHUB_PUBLIC_URL:-}
+      QORY_GITHUB_CALL_URL: ${QORY_GITHUB_PUBLIC_URL:+${QORY_GITHUB_PUBLIC_URL}/v1/calls/}
+      QORY_GITHUB_WEBHOOK_URL: ${WEBHOOK_URL:+${WEBHOOK_URL}/webhooks/github}
       QORY_GITHUB_APIARY_URL: http://127.0.0.1:4100
       QORY_GITHUB_APIARY_PUBLIC_URL: ${PUBLIC_URL:-}
       QORY_GITHUB_ENROLMENT_CODE_FILE: /run/qory/enrolment/code
