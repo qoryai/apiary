@@ -13,24 +13,12 @@
 // line under it and the button) alone, and the button reads Leave full screen while it does.
 // Escape leaves, and so does the button. A browser or a page with no full screen
 // (`document.fullscreenEnabled`) hides the button, and a refused request changes nothing.
-//
-// A Watch link on the Verify tab leaves a note (`watch_handoff.js`): where the film is
-// opened at the note's time and speed, the film is not started.
-import {applyHandoff, takeHandoff} from "./watch_handoff.js"
 
 export const CINEMA_KEY = "qory:artifact-cinema"
 
 function local() {
   try {
     return globalThis.localStorage ?? null
-  } catch {
-    return null
-  }
-}
-
-function session() {
-  try {
-    return globalThis.sessionStorage ?? null
   } catch {
     return null
   }
@@ -62,7 +50,6 @@ export const ArtifactPlayer = {
   mounted() {
     const el = this.el
     this.box = el.closest("figure")
-    this.video = this.box?.querySelector("video") ?? null
     this.cinema = el.querySelector("[data-cinema-toggle]")
     this.full = el.querySelector("[data-full-screen]")
 
@@ -88,9 +75,6 @@ export const ArtifactPlayer = {
         this.setFull(document.fullscreenElement === this.box)
       }
     }
-
-    const note = this.video && takeHandoff(session(), el.dataset.version, Number(el.dataset.film ?? 0))
-    if (note) applyHandoff(this.video, note)
   },
 
   updated() {

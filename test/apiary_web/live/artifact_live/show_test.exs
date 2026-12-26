@@ -502,6 +502,20 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       refute html =~ "Screens"
     end
 
+    test "has each picture under the id that a link to it names", ctx do
+      version = pushed!(ctx, "mockup", [{"b.png", @png}, {"a.png", @png}])
+      {:ok, view, _html} = live(ctx.conn, page(ctx, version))
+      [%{versions: [version]}] = Artifacts.list(ctx.work_item)
+      assert has_element?(view, "#artifact-view-#{version.public_id}[phx-hook=RevealPicture]")
+
+      for file <- version.files do
+        path = ArtifactComponents.picture_path(ctx.scope, ctx.work_item.number, version, file)
+        [address, picture] = String.split(path, "#")
+        assert address == page(ctx, version)
+        assert has_element?(view, "##{picture} figcaption", file.filename)
+      end
+    end
+
     test "shows a video with its captions", ctx do
       version = pushed!(ctx, "demo-video", [{"demo.mp4", @mp4}, {"en.vtt", "WEBVTT\n"}])
       {:ok, view, _html} = live(ctx.conn, page(ctx, version))
@@ -573,8 +587,6 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
              )
 
       assert has_element?(view, ~s|#{sizes} [data-leave-title="Leave full screen (Esc)"]|)
-      assert has_element?(view, "#{sizes}[data-version=\"#{version.public_id}\"]")
-      assert has_element?(view, "#{sizes}[data-film=\"0\"]")
 
       # One Cinema and one Full screen for the page, on the first film.
       assert html

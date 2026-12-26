@@ -2825,27 +2825,39 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        Apiary sends it again after a failure (for 24 hours), or "· not delivered" for any
        other failure. Every other list reads "<type> v<number>" alone.
 
-       On Verify's tab, the verification frame lists each acceptance criterion with its id,
-       its text, its state and its proof. The state is Met, Not met, or "Yours to judge" for
-       a criterion that only a person can judge. The proof is an observed line, files, or
-       both. An observed line shows on the lines it was written with. A file shows by
-       its content type: a film plays in place, a picture is at most the frame's width
-       and 70% of the window's height, and any other file is a link. A film or a picture
-       has **Full screen**. A link with `?criterion=<id>`, such as those in a change
-       request's comment, opens the frame, highlights the criterion's row and scrolls to
-       it when the page opens. An id that the frame does not have changes nothing.
-       The Scenarios frame shows each scenario's title, its film or pictures, each step
-       with its expected result, and **Watch**, which opens the scenario's page. The
-       pictures of the artifact `screenshot` `checks`, those of the locked checks, are
-       no scenario: they show in their criteria's rows. Each other output's frame, such
-       as Walkthrough, has a link to the newest version of each artifact. No output
-       frame has the model families, the file count or the run: the list under the tab's
-       attempts links the newest version of each artifact and its run; the version's
-       page lists the earlier ones. Verify's gate card has **Look at this before you
-       merge** under its pull request line: "Sensitive areas: dependencies, secrets",
-       the names as the verification has them, then each point of the verification, as
-       plain text. Once a member approves, the change request gets the same lines where
-       the verification has criteria. With no area and no point there is no heading.
+       On Verify's tab, the verification frame has one film and one list. The film is the
+       file that the verification's proofs with a moment (`at`) name. The line under it is
+       the caption of the moment, from the film's `.vtt`; in full screen the captions are
+       over the film. The list has each acceptance criterion with its id, its text and its
+       state: Not met first, then "Yours to judge", for a criterion that only a person can
+       judge, then Met, each in the order of the verification. **Watch at 1:12** plays the
+       film from that moment, brings it into view and highlights the row, until another film
+       takes its place; a further moment of the criterion is a link with its time alone,
+       "2:05". A film that starts pauses the tab's other films. The observed line shows, on
+       the lines it was written with, where the criterion is not met or has no moment. A
+       film or a picture that is not in the one film is a link, **Watch** or **Picture**, to
+       the page of its version, there at the picture, and any other file a download. A page
+       that shows a scenario's pictures one at a time opens at the first. Where the
+       verification's run asked a question about a criterion that is still open, the row has
+       a link to it, "Answer question 4.", in that repository's list. A verification with no
+       moment, such as one stored before the one film, has the list alone. A work item in
+       several repositories has a film and a list for each, under its name, with its
+       version. A link with `?criterion=<id>`, such as those in a change request's comment,
+       opens the frame, highlights the criterion's row, and plays the film from the
+       criterion's first moment, or scrolls to the row where it has none. With several
+       repositories the link has `&target=<id>`, and does it in that repository's list; a
+       link with no target, in the first by name that has the criterion. A browser that does
+       not let a film start leaves it at the moment. A criterion or a target that the frame
+       does not have changes nothing. The films and pictures of the stage have no frame.
+       Each other output's frame, such as Walkthrough, has a link to the newest version of
+       each artifact. No output frame has the model families, the file count or the run: the
+       list under the tab's attempts links the newest version of each artifact and its run;
+       the version's page lists the earlier ones. Verify's gate card has no list of outputs.
+       It has **Look at this before you merge** under its pull request line: "Sensitive
+       areas: dependencies, secrets", the names as the verification has them, then each
+       point of the verification, as plain text. Once a member approves, the change request
+       gets the same lines where the verification has criteria. With no area and no point
+       there is no heading.
 
      A run of the step `prebuild` from before, a run of the queue that only built its
      target's environment image, built it in one session that `qory` started with no

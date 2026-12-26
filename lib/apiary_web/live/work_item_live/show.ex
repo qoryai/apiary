@@ -140,7 +140,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   alias Apiary.{Access, AccessKeys, Artifacts, ChangeRequests, Edition, Findings, Gateways}
   alias Apiary.{Processes, Runs}
-  alias Apiary.{OutputVersions, Stages, WorkItems, WorkspaceSetup}
+  alias Apiary.{OutputVersions, Stages, Targets, WorkItems, WorkspaceSetup}
   alias Apiary.Artifacts.{ChangeOutcome, Verification}
   alias Apiary.ChangeRequests.Links
   alias Apiary.Runs.Run
@@ -154,7 +154,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     RunPaths,
     SettingsComponents,
     SourceComponents,
-    SpendDialog
+    SpendDialog,
+    TargetComponents
   }
 
   alias ApiaryWeb.ArtifactLive.{Load, MockupViewer}
@@ -677,6 +678,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 delivered={@delivered_types}
                 viewers={@mockup_viewers}
                 linked={@linked_criterion}
+                linked_target={@linked_target}
+                opening={@opening}
               />
             </:row>
           </.stage_tab>
@@ -837,9 +840,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   attr :delivered, :list, required: true
   attr :viewers, :map, required: true
   attr :linked, :string, default: nil, doc: "the criterion of the address, `?criterion=<id>`"
+  attr :linked_target, :string, default: nil, doc: "its target, `?target=<id>`"
+  attr :opening, :boolean, default: false, doc: "whether the page now opens the address"
 
   # The body of an output frame with no text, on Explore's tab and on a stage's: the
-  # criteria, the verification, the scenarios, the mockup, the changes or the artifact rows.
+  # criteria, the verification, the mockup, the changes or the artifact rows.
   defp output_row(assigns) do
     ~H"""
     <VerifyTab.criteria_body
@@ -850,21 +855,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     <VerifyTab.verification_body
       :if={@output.kind == :verification}
       id={"work-item-tab-output-#{@output.type}-parts"}
-      verification={elem(@output.read, 1)}
-      criteria={elem(@output.read, 1).criteria}
+      verifications={elem(@output.read, 1)}
       scope={@scope}
       number={@number}
-      answers={matrix_answers(@questions, @scope, @number, @flow)}
+      answers={matrix_answers(@questions, elem(@output.read, 1), @scope, @number, @flow)}
       accepted={@output[:accepted]}
       linked={@linked}
-      anchors={@output[:anchors] || %{}}
-    />
-    <VerifyTab.scenarios_body
-      :if={@output.kind == :scenarios}
-      id="work-item-tab-scenarios"
-      scenarios={elem(@output.read, 1)}
-      scope={@scope}
-      number={@number}
+      linked_target={@linked_target}
+      opening={@opening}
     />
     <ArtifactComponents.view
       :if={@output[:mockup] && @viewers[@output.mockup]}
@@ -908,7 +906,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     </ul>
     <ArtifactComponents.list
       :if={
-        @output.kind not in [:verification, :scenarios, :criteria] and !@output[:changes] and
+        @output.kind not in [:verification, :criteria] and !@output[:changes] and
           !(@output[:mockup] && @viewers[@output.mockup])
       }
       id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-row"}
@@ -1004,6 +1002,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            frame_session: MockupViewer.session(socket, session),
            linked_frame: nil,
            linked_criterion: nil,
+           linked_target: nil,
+           opening: false,
+           rejoined: rejoined?(socket),
            stage_asking: nil,
            stage_error: nil,
            stage_check: nil,
@@ -1034,6 +1035,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
        linked_frame: if(is_binary(params["open"]), do: params["open"]),
        linked_criterion:
          if(action == :stage and is_binary(params["criterion"]), do: params["criterion"]),
+       linked_target: if(is_binary(params["target"]), do: params["target"]),
+       opening: not socket.assigns.rejoined,
+       rejoined: false,
        move_error: nil,
        confirm_error: nil,
        form_error: nil,
@@ -1045,6 +1049,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
      |> opened()
      |> ticketed()}
   end
+
+  # Whether the browser had this page open before the connection was lost: its address is
+  # then no newly opened one.
+  defp rejoined?(socket), do: match?(%{"_mounts" => n} when n > 0, get_connect_params(socket))
 
   # The form page of an address on a stage's tab: `?reply=<id>` for Reply to that review
   # comment; nil for none.
@@ -3481,11 +3489,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     if socket.redirected, do: socket, else: socket |> load() |> next.()
   end
 
-  # Everything the page draws, read again with its scope. A reader on the Questions tab
+  # Everything the page draws, read again with its scope: the address was opened before
+  # (`opening`), so what is new does not play or scroll. A reader on the Questions tab
   # whose read leaves no question to show lands on the work item's address, as an address
   # with no question does (`addressed/2`).
   defp load(socket) do
-    case read_page(socket) do
+    case socket |> assign(:opening, false) |> read_page() do
       %{assigns: %{live_action: :questions}} = read -> addressed(read, %{})
       read -> read
     end
@@ -3909,14 +3918,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       |> Enum.map(&approver(socket, &1))
       |> Enum.map(&if(&1.type == assigns.linked_frame, do: %{&1 | open: true}, else: &1))
 
-    # The scenarios are read whatever the frame's fold, so a tab with none has no frame. So
-    # is the verification for a link to a criterion (`?criterion=<id>`), whose frame opens
-    # where it has the criterion. A frame of the kind `:row` shows no text, so none is read
-    # for it.
+    # The verification is read whatever the frame's fold for a link to a criterion
+    # (`?criterion=<id>`), whose frame opens where it has the criterion. A frame of the kind
+    # `:row` shows no text, so none is read for it.
     wanted =
       for %{type: type, name: name, open: open} = frame <- frames,
           frame.kind != :row,
-          open or frame.kind == :scenarios or MapSet.member?(assigns.opened_frames, {type, name}) or
+          open or MapSet.member?(assigns.opened_frames, {type, name}) or
             (type == "verification" and assigns.linked_criterion != nil),
           do: read_key(frame, assigns)
 
@@ -3933,9 +3941,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     texts = View.shown_outputs(scope(socket), assigns.number, texts)
 
     {frames, reads} =
-      Enum.flat_map_reduce(frames, reads, fn
+      Enum.map_reduce(frames, reads, fn
         %{kind: :row} = frame, reads ->
-          {[Map.put(frame, :read, nil)], reads}
+          {Map.put(frame, :read, nil), reads}
 
         frame, reads ->
           frame
@@ -3944,7 +3952,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       end)
 
     {frames, reads} = Enum.map_reduce(frames, reads, &with_changes(&1, assigns, &2))
-    frames = anchored(frames)
     {output_lists, output_reads} = output_lists(socket, frames)
     {frames, viewers} = with_viewers(socket, frames)
 
@@ -4105,8 +4112,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The output frames of the tab of `stage`: on a tab whose stage has a `verification`
-  # output (`StageTab.verify?/1`), the verification, the Scenarios frame and the row frames
-  # of the newest versions the take in's runs wrote (`StageTab.verify_frames/2`); on any
+  # output (`StageTab.verify?/1`), the verification and the row frames of the newest
+  # versions the take in's runs wrote (`StageTab.verify_frames/2`); on any
   # other tab, one frame for each version an approval of the stage records
   # (`StageTab.frames/1`), on Explore's without the proposal, which that tab draws
   # (`StageTab.beside_proposal/1`).
@@ -4178,22 +4185,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # The frames, the verification's with `anchors`: the DOM id of each scenario of the
-  # Scenarios frame by its number, which the matrix's observed lines link to
-  # (`VerifyTab.evidence_parts/2`).
-  defp anchored(frames) do
-    anchors =
-      for %{kind: :scenarios, read: {:scenarios, scenarios}} <- frames,
-          %{number: number, key: key} when is_integer(number) <- scenarios,
-          reduce: %{} do
-        anchors -> Map.put_new(anchors, number, "work-item-tab-scenarios-#{key}")
-      end
-
-    for frame <- frames do
-      if frame.kind == :verification, do: Map.put(frame, :anchors, anchors), else: frame
-    end
-  end
-
   # The member of a frame's approval (`StageTab.approved/3`) as the components show a
   # person (`View.person/2`), Former member for one whose account is gone: read for that
   # frame alone, as they may be in no other part of the page.
@@ -4204,56 +4195,64 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp approver(_socket, frame), do: frame
 
-  # A frame's key among the texts the page read: its type, name and version; for the
-  # Scenarios frame, the stage, the take in and the newest version of each name of the types
-  # its scenarios are read from, so a new version of any of them reads them again.
-  defp read_key(%{kind: :scenarios}, %{view: view, artifacts: artifacts, row: row}) do
-    ids =
-      for artifact <- artifacts,
-          artifact.type in ["verification", "demo-evidence", "demo-script" | VerifyTab.media()],
-          %{public_id: id} <- [Artifacts.newest_counted(artifact)],
-          do: id
-
-    {:scenarios, view.stage.id, row.take_in, Enum.sort(ids)}
-  end
-
-  # A verification's key has the newest acceptance criteria's version too, whose texts its
-  # matrix shows, so a new version of the criteria reads it again.
-  defp read_key(%{type: "verification", name: "main", version: version}, %{artifacts: artifacts}) do
+  # A frame's key among the texts the page read: its type, name and version. A
+  # verification's key has each version its frame shows (`verified/2`) and the newest
+  # acceptance criteria's version too, whose texts its rows show, so a new version of the
+  # criteria reads it again.
+  defp read_key(
+         %{type: "verification", name: "main", version: version},
+         %{artifacts: artifacts} = assigns
+       ) do
     criteria =
       case Enum.find(artifacts, &(&1.type == "acceptance-criteria" and &1.name == "main")) do
         nil -> nil
         artifact -> artifact |> Artifacts.newest_counted() |> then(&(&1 && &1.public_id))
       end
 
-    {"verification", "main", version, criteria}
+    {"verification", "main", version, Enum.map(verified(version, assigns), & &1.number), criteria}
   end
 
   defp read_key(%{type: type, name: name, version: version}, _assigns),
     do: {type, name, version}
 
-  # A verification is read as its parts (`Verification.verification/1`) with the newest
-  # acceptance criteria, and the acceptance criteria as their table
-  # (`Verification.criteria/1`), each from its JSON document; else, as any other output, as
-  # Markdown. The scenarios are those of the verified commit, that of the stage's
-  # verification, where it has one (`VerifyTab.scenarios/5`). `reads` is what the page
-  # read from the store before (`stored_reads`), by version: a version never changes, so
-  # each is read once. Each clause returns the read and `reads`.
-  defp read_output(%{assigns: assigns}, {:scenarios, stage_id, take_in, _ids}, reads) do
-    {scenarios, reads} =
-      VerifyTab.queue(assigns.row, assigns.artifacts, stage_id, take_in, reads)
-
-    {{:scenarios, scenarios}, reads}
+  # The versions of the verification `main` that the frame of its version `number` shows:
+  # the newest of each target at the stage that made it (`ChangeOutcome.to_approve/3`), as
+  # the runs of each target write their results; for a version not among those, such as an
+  # older one, that version alone.
+  defp verified(number, %{artifacts: artifacts, row: row}) do
+    for %{type: "verification", name: "main"} = artifact <- artifacts,
+        %{number: ^number} = version <- artifact.versions,
+        newest = ChangeOutcome.to_approve(artifacts, version.stage_id, row.take_in),
+        shown <- if(Enum.any?(newest, &(&1.number == number)), do: newest, else: [version]),
+        do: shown
   end
 
-  defp read_output(socket, {"verification", "main", number, _criteria}, reads) do
-    case VerifyTab.verification_parts(socket.assigns.artifacts, number, reads) do
-      {%{} = verification, reads} ->
-        {criteria, _version, reads} = VerifyTab.newest_criteria(socket.assigns.artifacts, reads)
-        {{:verification, Map.put(verification, :criteria, criteria)}, reads}
+  # A verification is read as its parts (`Verification.verification/1`), those of each
+  # target (`verified/2`) by the target's name, with the newest acceptance criteria; and the
+  # acceptance criteria as their table (`Verification.criteria/1`), each from its JSON
+  # document; else, as any other output, as Markdown. `reads` is what the page read from
+  # the store before (`stored_reads`), by version: a version never changes, so each is
+  # read once. Each clause returns the read and `reads`.
+  defp read_output(socket, {"verification", "main", number, _numbers, _criteria}, reads) do
+    %{artifacts: artifacts} = assigns = socket.assigns
 
-      {nil, reads} ->
-        {shown_output(socket, {"verification", "main", number}), reads}
+    {read, reads} =
+      Enum.flat_map_reduce(verified(number, assigns), reads, fn version, reads ->
+        case VerifyTab.verification_parts(artifacts, version.number, reads) do
+          {%{} = parts, reads} -> {[Map.put(parts, :version, version)], reads}
+          {nil, reads} -> {[], reads}
+        end
+      end)
+
+    if Enum.any?(read, &(&1.version.number == number)) do
+      {criteria, _version, reads} = VerifyTab.newest_criteria(artifacts, reads)
+
+      verifications =
+        for parts <- with_targets(read, scope(socket)), do: Map.put(parts, :criteria, criteria)
+
+      {{:verification, verifications}, reads}
+    else
+      {shown_output(socket, {"verification", "main", number}), reads}
     end
   end
 
@@ -4274,6 +4273,36 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp read_output(socket, key, reads), do: {shown_output(socket, key), reads}
+
+  # The verifications of a frame with the `target` of each, `%{id:, name:}`, nil for none,
+  # by name.
+  defp with_targets(verifications, scope) do
+    targets =
+      Targets.by_ids(
+        scope,
+        for(%{version: %{run: %{target_id: id}}} when id != nil <- verifications, do: id)
+      )
+
+    shared =
+      Runs.shared_paths(scope, for({_id, %{path: path}} when path != nil <- targets, do: path))
+
+    verifications
+    |> Enum.map(fn %{version: %{run: run}} = verification ->
+      Map.put(verification, :target, target(targets[run.target_id], shared))
+    end)
+    |> Enum.sort_by(&(&1.target && &1.target.name))
+  end
+
+  defp target(nil, _shared), do: nil
+
+  defp target(%{path: nil} = target, _shared),
+    do: %{id: target.public_id, name: Apiary.ExternalText.present(target.collection_external_ref)}
+
+  defp target(target, shared),
+    do: %{
+      id: target.public_id,
+      name: TargetComponents.target_label(target.system, target.path, shared)
+    }
 
   # The output's Markdown as read, which `View.shown_outputs/3` renders.
   defp shown_output(%{assigns: %{row: row}}, {type, name, version}),
@@ -4363,52 +4392,37 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp with_criteria(flow, reads), do: {flow, reads}
 
-  # A frame as the tab draws it, once read: the Scenarios frame with its count, or none
-  # where it has no scenario; a verification, read as its parts or shown as its Markdown,
-  # with the member who accepted the stage's escalation (`accepted/3`). Returns the frames
+  # A frame as the tab draws it, once read: a verification, read as its parts or shown as
+  # its Markdown, with the member who accepted the stage's escalation (`accepted/3`); one
+  # of several targets has no version, as each target has its version. Returns the frame
   # and `reads`.
-  defp verify_frame(%{kind: :scenarios, read: {:scenarios, []}}, _socket, reads), do: {[], reads}
-
-  defp verify_frame(%{kind: :scenarios, read: {:scenarios, scenarios}} = frame, _socket, reads) do
-    count = length(scenarios)
-
-    caption =
-      ngettext(
-        "Version %{version} · %{number} scenario",
-        "Version %{version} · %{number} scenarios",
-        count,
-        number: Format.number(count),
-        version: ApiaryWeb.Format.number(frame.version)
-      )
-
-    {[Map.put(frame, :caption, caption)], reads}
-  end
-
   defp verify_frame(%{read: {:criteria, _criteria}} = frame, _socket, reads),
-    do: {[%{frame | kind: :criteria}], reads}
+    do: {%{frame | kind: :criteria}, reads}
 
-  defp verify_frame(%{read: {:verification, verification}} = frame, socket, reads) do
-    %{artifacts: artifacts, row: row, linked_criterion: linked} = socket.assigns
-    verification = Verification.with_proof(verification, artifacts, row.take_in, frame.version)
-    open = frame.open or Enum.any?(verification.rows, &(&1.criterion == linked))
+  defp verify_frame(%{read: {:verification, verifications}} = frame, socket, reads) do
+    %{artifacts: artifacts, row: row} = assigns = socket.assigns
 
-    {frame, reads} =
-      accepted(
-        %{frame | kind: :verification, read: {:verification, verification}, open: open},
-        socket,
-        reads
-      )
+    verifications =
+      for %{version: %{number: number}} = verification <- verifications,
+          do: Verification.with_proof(verification, artifacts, row.take_in, number)
 
-    {[frame], reads}
+    linked = VerifyTab.linked(verifications, assigns.linked_criterion, assigns.linked_target)
+
+    frame
+    |> Map.merge(%{
+      kind: :verification,
+      read: {:verification, verifications},
+      open: frame.open or linked != nil,
+      versions?: length(verifications) > 1
+    })
+    |> accepted(socket, reads)
   end
 
   defp verify_frame(%{type: "verification", read: read} = frame, socket, reads)
-       when is_map(read) do
-    {frame, reads} = accepted(frame, socket, reads)
-    {[frame], reads}
-  end
+       when is_map(read),
+       do: accepted(frame, socket, reads)
 
-  defp verify_frame(frame, _socket, reads), do: {[frame], reads}
+  defp verify_frame(frame, _socket, reads), do: {frame, reads}
 
   # The member who accepted as it is the newest escalation of the stage after the run
   # pushed the frame's verification (`Apiary.Stages.accepted/2`), by name, as the page
@@ -5525,15 +5539,20 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp tab_numbers(questions, flow),
     do: tab_numbers(questions, question_stages(flow), question_fallback(flow), stage_id_now(flow))
 
-  # The open question about each criterion of the acceptance criteria `main`, by the
-  # criterion's id (`about.item`), the first one asked, with the path to that question
-  # (`question_path/4`): a matrix row of the verification links to it.
-  defp matrix_answers(questions, scope, number, flow) do
+  # The open question about each criterion of the acceptance criteria `main`, by the public
+  # id of a version of `verifications` and the criterion's id (`about.item`): the first one
+  # that a run of that version's target asked, with the path to it (`question_path/4`). A
+  # matrix row of the verification links to it.
+  defp matrix_answers(questions, verifications, scope, number, flow) do
     for %{state: :open, number: n, about: %{"type" => "acceptance-criteria", "name" => "main"}} =
           question <- Enum.reverse(questions),
-        is_binary(question.about["item"]) and is_integer(n),
+        is_integer(n),
+        %{version: %{run: %{target_id: target_id}} = version} <- verifications,
+        target_id == question.run_target_id,
         into: %{},
-        do: {question.about["item"], {n, question_path(scope, number, flow, n)}}
+        do:
+          {{version.public_id, question.about["item"]},
+           {n, question_path(scope, number, flow, n)}}
   end
 
   # The place of question `n` in the Open questions frame of the current stage's tab, or of

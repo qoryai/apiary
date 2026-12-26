@@ -1,12 +1,11 @@
 // The controls under a version page's player (assets/js/hooks/artifact_player.js): Cinema
-// kept in the browser's storage across pages, Full screen on the player's `<figure>`, and
-// the Watch note applied to the film. `node --test 'assets/js/test/*.test.mjs'` (no npm).
+// kept in the browser's storage across pages, and Full screen on the player's `<figure>`.
+// `node --test 'assets/js/test/*.test.mjs'` (no npm).
 
 import {test, beforeEach} from "node:test"
 import assert from "node:assert/strict"
 
 import {ArtifactPlayer, CINEMA_KEY, readCinema, writeCinema} from "../hooks/artifact_player.js"
-import {HANDOFF_KEY} from "../hooks/watch_handoff.js"
 
 // A Storage with a `Map`.
 const storage = (items = {}) => {
@@ -50,14 +49,9 @@ const button = (dataset = {}) => {
   })
 }
 
-const film = () => {
-  const video = target({defaultPlaybackRate: 1, playbackRate: 1, currentTime: 0, readyState: 0})
-  return video
-}
-
-// The hook mounted on the controls of a player: a `<figure>` with `video`, and the
-// controls with Cinema and Full screen. `fullscreen` is false for a browser with none.
-const mount = ({video = film(), fullscreen = true, version = "av_one", filmIndex = "0"} = {}) => {
+// The hook mounted on the controls of a player: a `<figure>`, and the controls
+// with Cinema and Full screen. `fullscreen` is false for a browser with none.
+const mount = ({fullscreen = true} = {}) => {
   const cinema = button()
   const full = button({
     title: "Full screen",
@@ -65,10 +59,10 @@ const mount = ({video = film(), fullscreen = true, version = "av_one", filmIndex
     leaveTitle: "Leave full screen (Esc)",
     leaveLabel: "Leave full screen",
   })
-  const box = {querySelector: selector => (selector === "video" ? video : null)}
+  const box = {}
   if (fullscreen) box.requestFullscreen = () => (globalThis.document.fullscreenElement = box)
   const el = {
-    dataset: {version, film: filmIndex},
+    dataset: {},
     closest: selector => (selector === "figure" ? box : null),
     querySelector: selector =>
       selector === "[data-cinema-toggle]" ? cinema : selector === "[data-full-screen]" ? full : null,
@@ -76,12 +70,11 @@ const mount = ({video = film(), fullscreen = true, version = "av_one", filmIndex
   const hook = Object.create(ArtifactPlayer)
   hook.el = el
   hook.mounted()
-  return {hook, el, cinema, full, box, video}
+  return {hook, el, cinema, full, box}
 }
 
 beforeEach(() => {
   globalThis.localStorage = storage()
-  globalThis.sessionStorage = storage()
   globalThis.document = target({
     fullscreenEnabled: true,
     fullscreenElement: null,
@@ -213,84 +206,6 @@ test("a browser with no full screen has no Full screen button", () => {
   assert.equal(cinema.hidden, false)
 })
 
-test("a note for this film opens it at the note's time and speed, deletes the note, and does not play", () => {
-  globalThis.sessionStorage.setItem(
-    HANDOFF_KEY,
-    JSON.stringify({version: "av_one", index: 0, time: 4.5, rate: 1.5}),
-  )
-  const video = film()
-  video.readyState = 1
-  video.play = () => assert.fail("the film must not start")
-  mount({video})
-  assert.equal(video.currentTime, 4.5)
-  assert.equal(video.playbackRate, 1.5)
-  assert.equal(video.defaultPlaybackRate, 1.5)
-  assert.equal(globalThis.sessionStorage.getItem(HANDOFF_KEY), null)
-})
-
-test("a note for another film changes nothing and is deleted", () => {
-  globalThis.sessionStorage.setItem(
-    HANDOFF_KEY,
-    JSON.stringify({version: "av_other", index: 0, time: 4.5, rate: 2}),
-  )
-  const video = film()
-  video.readyState = 1
-  mount({video})
-  assert.equal(video.currentTime, 0)
-  assert.equal(video.playbackRate, 1)
-  assert.equal(globalThis.sessionStorage.getItem(HANDOFF_KEY), null)
-})
-
-test("a note for another film of the version is not applied to the film with the controls", () => {
-  globalThis.sessionStorage.setItem(
-    HANDOFF_KEY,
-    JSON.stringify({version: "av_one", index: 1, time: 4.5, rate: 2}),
-  )
-  const video = film()
-  video.readyState = 1
-  mount({video})
-  assert.equal(video.currentTime, 0)
-  assert.equal(video.playbackRate, 1)
-  assert.equal(globalThis.sessionStorage.getItem(HANDOFF_KEY), null)
-})
-
-test("a note applies its time when the film's length is known", () => {
-  globalThis.sessionStorage.setItem(
-    HANDOFF_KEY,
-    JSON.stringify({version: "av_one", index: 0, time: 3, rate: 0.5}),
-  )
-  const video = film()
-  mount({video})
-  assert.equal(video.currentTime, 0)
-  assert.equal(video.playbackRate, 0.5)
-  video.fire("loadedmetadata")
-  assert.equal(video.currentTime, 3)
-})
-
-test("no note leaves the film at 0:00 and 1x", () => {
-  const video = film()
-  mount({video})
-  assert.equal(video.currentTime, 0)
-  assert.equal(video.playbackRate, 1)
-})
-
-test("controls with no film (a set of pictures) mount, and leave Cinema and Full screen working", () => {
-  const box = {requestFullscreen() {}, querySelector: () => null}
-  const cinema = button()
-  const full = button({title: "a", label: "b", leaveTitle: "c", leaveLabel: "d"})
-  const el = {
-    dataset: {version: "av_one"},
-    closest: () => box,
-    querySelector: selector => (selector === "[data-cinema-toggle]" ? cinema : full),
-  }
-  const hook = Object.create(ArtifactPlayer)
-  hook.el = el
-  assert.doesNotThrow(() => hook.mounted())
-  cinema.fire("click")
-  assert.equal(el.dataset.cinema, "true")
-  assert.doesNotThrow(() => hook.destroyed())
-})
-
 test("the hook stops listening once removed", () => {
   const {hook, cinema, full} = mount()
   hook.destroyed()
@@ -301,7 +216,7 @@ test("the hook stops listening once removed", () => {
 
 test("no hook of the player page starts a film or reacts to its end", async () => {
   const {readFileSync} = await import("node:fs")
-  for (const name of ["artifact_player", "queue_media", "watch_handoff"]) {
+  for (const name of ["artifact_player", "queue_media"]) {
     const source = readFileSync(new URL(`../hooks/${name}.js`, import.meta.url), "utf8")
       .split("\n")
       .filter(line => !line.trim().startsWith("//"))

@@ -593,6 +593,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         # At a Confirm gate the proposal can exist with no artifact, so an output with no
         # version is not shown as missing.
         shown: shown,
+        # A verification's tab shows the results, so its card has no list of versions.
+        lists?: not StageTab.verify?(assigns.page.stage),
         lines: gate_lines(Map.get(assigns.page, :lines, []), assigns.page),
         look_at: Map.get(assigns.page, :look_at, []),
         # The change requests that count at the gate, by place
@@ -668,7 +670,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         version_path={@version_path}
       />
       <h3
-        :if={not @no_outputs_yet and (@shown != [] or (@page.outputs == [] and @gate_changes == []))}
+        :if={
+          @lists? and not @no_outputs_yet and
+            (@shown != [] or (@page.outputs == [] and @gate_changes == []))
+        }
         class="text-sm font-semibold"
       >
         {gettext("Outputs")}
@@ -679,7 +684,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       >
         {gettext("This stage has no outputs.")}
       </p>
-      <ul :if={@shown != [] and not @no_outputs_yet} id={"#{@id}-outputs"} class="flex flex-col gap-1">
+      <ul
+        :if={@lists? and @shown != [] and not @no_outputs_yet}
+        id={"#{@id}-outputs"}
+        class="flex flex-col gap-1"
+      >
         <li :for={output <- @shown} id={"#{@id}-output-#{frame_key(output)}"}>
           <.link
             :if={@version_path && output[:version_id]}
@@ -710,7 +719,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           </div>
         </li>
       </ul>
-      <ul :if={@others != []} id={"#{@id}-recorded"} class="flex flex-col gap-1">
+      <ul :if={@lists? and @others != []} id={"#{@id}-recorded"} class="flex flex-col gap-1">
         <li :for={other <- @others} id={"#{@id}-recorded-#{frame_key(other)}"}>
           <.link
             :if={@version_path}
@@ -992,7 +1001,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   defp named_rows(output), do: [Map.put(output, :name, "main")]
 
-  # The gate card's rows at a stage with a `verification` output: the films and pictures
+  # The choices of About at a stage with a `verification` output: the films and pictures
   # (`ApiaryWeb.WorkItemLive.VerifyTab.media/0`) together, in the place of the first, in
   # the order of their names (`Apiary.Artifacts.name_order/1`), so each scenario's film or
   # pictures follow the one before; the other rows as they are. Elsewhere, `rows`.

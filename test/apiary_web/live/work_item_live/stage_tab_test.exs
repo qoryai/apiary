@@ -1520,23 +1520,27 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "the input frames beside a Scenarios frame" do
-    # The frames of a Verify gate as `StageTab.verify_frames/2` and `input_frames/2` return
-    # them: a film and pictures are one Scenarios frame, and Verify's inputs are a film,
-    # pictures and a walkthrough.
-    test "fold every film and picture into the Scenarios frame" do
-      stage = %{outputs: ~w(verification demo-video screenshot)}
-      outputs = StageTab.verify_frames(stage, %{"demo-video" => 1, "screenshot" => 2})
+  describe "the frames of a stage with a verification" do
+    test "the films and pictures have none, those it wrote and those it read" do
+      stage = %{outputs: ~w(verification demo-video screenshot walkthrough)}
+
+      newest = %{"verification" => 2, "demo-video" => 1, "screenshot" => 2, "walkthrough" => 1}
+      outputs = StageTab.verify_frames(stage, newest)
+
+      assert [
+               %{type: "verification", kind: :output, version: 2},
+               %{type: "walkthrough", kind: :row}
+             ] = outputs
 
       inputs =
-        for {type, place} <- Enum.with_index(~w(demo-video screenshot walkthrough)) do
+        for {type, place} <- Enum.with_index(~w(demo-video walkthrough spec)) do
           %{type: type, name: "main", version: 1, open: place == 0, kind: :output}
         end
 
-      assert [%{type: "demo-video", kind: :scenarios, version: 2}] = outputs
-
-      assert [%{kind: :scenarios}, %{type: "walkthrough", open: false}] =
+      assert [%{type: "verification"}, %{type: "walkthrough", kind: :row}, %{type: "spec"} = spec] =
                StageTab.with_inputs(outputs, inputs)
+
+      refute spec.open
     end
   end
 
@@ -6610,9 +6614,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      # Verify has no output frame, so no Scenarios frame folds the two inputs together.
+      # Verify has no output frame, so each input has a frame.
       refute has_element?(view, "#work-item-stage-gate-no-run")
-      refute has_element?(view, "#work-item-tab-scenarios")
       assert has_element?(view, "#work-item-tab-output-demo-video")
       assert has_element?(view, "#work-item-tab-output-screenshot")
     end

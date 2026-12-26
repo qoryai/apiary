@@ -19,8 +19,9 @@ defmodule ApiaryWeb.ArtifactLive.Show do
   # of the right column, the work item's scenarios as a queue, each a link to that
   # scenario's page. A film, in a scenario or not, has Cinema and Full screen beside its
   # Speed row; a scenario's pictures show one at a time (`picture-prev` and `picture-next`,
-  # not in the address). A version in no scenario has no queue and no scenario section, and
-  # a set of pictures in none stays a stack.
+  # not in the address). A version in no scenario, or in several, as the one film of a
+  # verification is, has no queue and no scenario section, and a set of pictures in none
+  # stays a stack.
   #
   # **A change.** A version of a type the work item's process delivers, with a title, shows
   # the change it makes (`change/2`): the title as the page's title, a link to the change
@@ -427,10 +428,10 @@ defmodule ApiaryWeb.ArtifactLive.Show do
   end
 
   # The scenarios of the verification stage that the version's film or pictures belong
-  # to (`VerifyTab.queue/4`), as the Verify tab lists them for the version's take in, and
-  # `scenario`, the one whose version this page shows, with its `place` in the queue. A
-  # version in no scenario (an older one, a withdrawal, one of a cancelled run,
-  # another type) has neither, so the page shows no queue.
+  # to (`VerifyTab.queue/4`), for the version's take in, and `scenario`, the one whose
+  # version this page shows, with its `place` in the queue. A version in no scenario (an
+  # older one, a withdrawal, one of a cancelled run, another type), or in several, has
+  # neither, so the page shows no queue.
   defp load_queue(socket) do
     %{work_item: work_item, version: version, reads: reads} = socket.assigns
     {queue, scenario, reads} = read_queue(work_item, version, reads)
@@ -475,9 +476,9 @@ defmodule ApiaryWeb.ArtifactLive.Show do
                                                                                 {_q, _s, reads} ->
         {queue, reads} = VerifyTab.queue(work_item, artifacts, stage_id, take_in, reads)
 
-        case Enum.find(queue, &(&1.version.id == version.id)) do
-          nil -> {:cont, {[], nil, reads}}
-          scenario -> {:halt, {queue, scenario, reads}}
+        case Enum.filter(queue, &(&1.version.id == version.id)) do
+          [scenario] -> {:halt, {queue, scenario, reads}}
+          _none_or_several -> {:cont, {[], nil, reads}}
         end
       end)
     else

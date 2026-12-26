@@ -176,7 +176,7 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
     version
   end
 
-  # The address of the criterion on Check's tab.
+  # The address of the criterion on Check's tab, for a work item with one target.
   defp page(%{scope: scope} = ctx, criterion) do
     "#{Apiary.Setup.public_url()}/#{scope.organisation.slug}/#{scope.workspace.slug}/work/" <>
       "#{reload(ctx.work_item).number}/stages/#{@check}?criterion=#{criterion}"
@@ -372,9 +372,11 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
     [web, api] = ctx.targets
     commits = %{web.id => String.duplicate("b2", 20), api.id => String.duplicate("c3", 20)}
 
-    # Both runs name a film and a picture: the web's made the film, the API's the picture.
+    # Both runs name two moments of a film and a picture: the web's made the film, the API's
+    # the picture.
     proof = [
-      %{"type" => "demo-video", "file" => "scenario-1.mp4"},
+      %{"type" => "demo-video", "file" => "scenario-1.mp4", "at" => 4.5},
+      %{"type" => "demo-video", "file" => "scenario-1.mp4", "at" => 9},
       %{"type" => "screenshot", "file" => "step-1.png"}
     ]
 
@@ -398,7 +400,11 @@ defmodule Apiary.Artifacts.ChangeOutcomeTest do
     for {%{id: id} = target, state, kind} <- [{web, "met", "film"}, {api, "not_met", "picture"}] do
       outcome = outcome(ctx, target)
       assert outcome["version"] == commits[id]
-      assert [%{"state" => ^state, "proof" => [%{"kind" => ^kind}]}] = outcome["criteria"]
+      # The address names the target, as the page has a list for each.
+      url = "#{page(ctx, "ac-1")}&target=#{target.public_id}"
+
+      assert [%{"state" => ^state, "proof" => [%{"kind" => ^kind, "url" => ^url}]}] =
+               valid!(outcome)["criteria"]
     end
 
     # A target of the workspace that the work item does not run in.

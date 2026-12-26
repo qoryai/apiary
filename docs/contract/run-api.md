@@ -857,13 +857,18 @@ Checks, in order, after the checks of every request:
    and `look_at`. All but `criteria_version`, `sensitive_areas` and `look_at` are
    required. A row of `matrix` has `criterion`, `state` (`met`, `not_met` or `person`, a
    criterion only a person can judge) and at least one of `evidence`, the observed line,
-   and `proof`, at least one file `{"type": "demo-video", "file": "scenario-2.mp4"}`. A
-   proof's `type` is any artifact type; the page shows the file by its content type, a
-   picture for an image and a player for a film. `sensitive_areas` lists each area the
-   change touches, `{"area": "dependencies", "files": ["package.json"]}`, and the gate
-   shows the names as written. `look_at` lists what a person looks at before they accept
-   the work, at most 5 sentences of 1 to 200 characters on one line, and the gate shows
-   them under the names. A verification with `not_verified` is refused at `#`.
+   and `proof`, at least one file
+   `{"type": "demo-video", "file": "demo.mp4", "at": 72.4}`. A proof's `type` is any
+   artifact type. `at` is optional: the seconds from the start of the film where it shows
+   the result, a number of at least 0. The film that the proofs with `at` name is the one
+   film of the page, and each `at` a link to its moment; a criterion that the film shows
+   several times has one proof for each, the first the one that a link to the criterion
+   opens. A file with no `at` is a link to its version's page. `sensitive_areas` lists
+   each area the change touches,
+   `{"area": "dependencies", "files": ["package.json"]}`, and the gate shows the names as
+   written. `look_at` lists what a person looks at before they accept the work, at most 5
+   sentences of 1 to 200 characters on one line, and the gate shows them under the names.
+   A verification with `not_verified` is refused at `#`.
    `criteria_version` is the number of the version of the acceptance criteria that the
    verification checked, an integer of at least 1, and the criterion ids of `matrix` are
    ids of that version; it is absent for a work item with no acceptance criteria, such as
@@ -1186,11 +1191,12 @@ version cannot be read or lists no criterion, or its outcome does not fit the co
   `text` is from the version of the acceptance criteria that `criteria_version` names. The
   `state` of a row with the state `person` is `met` once a member approved, else
   `not_met`.
-- `proof` has at most one link: the page of the stage that made the verification, with
-  the row's criterion in the query, such as `…/work/12/stages/st_m1mqbeywdg?criterion=ac-2`.
-  Its `kind` is `film` where a proof file of the row is a film, else `picture` where one is
-  a picture, else `record` for another file. A row with no file found has `[]`, also with
-  an `evidence` line.
+- `proof` has at most one link: the page of the stage that made the verification, with the
+  row's criterion in the query, such as `…/work/12/stages/st_m1mqbeywdg?criterion=ac-2`. For
+  a work item with several targets the query names the change's target too, such as
+  `?criterion=ac-2&target=tg_4k8s2m6q9v3x7z1b`. Its `kind` is `film` where a proof file of
+  the row is a film, else `picture` where one is a picture, else `record` for another file.
+  A row with no file found has `[]`, also with an `evidence` line.
 - `look_at` starts with the names of the sensitive areas on one line, where there are
   any, cut to 2,000 characters. The lines of the verification's `look_at` follow, at most 5.
 
