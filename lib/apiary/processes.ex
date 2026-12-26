@@ -127,8 +127,9 @@ defmodule Apiary.Processes do
   entries differ in machine type or the access levels mix in any other way
   (`:shared_run_differs`). An entry's level is the lower of its `access` and the level its
   workflow declares in the workspace's harness at a save, and in the run's harness at the
-  claim (`shared_access/2`). The run's credential
-  is at the highest level of its entries (`shared_level/2`).
+  claim (`shared_access/2`). The run has the highest level of its entries
+  (`shared_level/2`), and `write` where that is `write-no-push` and the harness gives no
+  workflow of the stage `write`: it pushes its merge of the base.
 
   The run of such a stage takes keys of at most 6 model providers, one provider per
   session, and starts on the provider of its first workflow's model choice. Given the
@@ -949,7 +950,7 @@ defmodule Apiary.Processes do
   shared_level/2 is the highest access level of the workflow entries of `stage`, a stage
   with `shared_run: true`, those in a loop's body included, each the lower of its
   `access` and its workflow's level in `levels`, as `shared_access/2` compares them. The
-  credential of the stage's run is at this level, so that a `write` entry beside `read`
+  access of the stage's run comes from this level, so that a `write` entry beside `read`
   entries can push. Nil for a stage with no entry.
   """
   @spec shared_level(map, %{String.t() => :read | :write_no_push | :write}) ::

@@ -420,7 +420,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   # A report of the commits the run pushed: `204`, signed, with no body. A run that has
   # ended is `409` `run_ended`, a run whose access is not `write` `409` `not_writable`
-  # (`Apiary.Runs.Cancel.write_run?/2`), then the body (`400` `invalid_request`), then
+  # (`Apiary.Runs.Cancel.pushes?/2`), then the body (`400` `invalid_request`), then
   # `Apiary.Runs.PushedCommit.record/3`, which reads the run of the queue again under the
   # work item's lock and refuses a run with no target with `409` `not_writable`. A cancel
   # that a member requested does not refuse the report.
@@ -585,7 +585,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   end
 
   defp writable(run) do
-    if Apiary.Runs.Cancel.write_run?(run.work_item.workspace, run.run),
+    if Apiary.Runs.Cancel.pushes?(run.work_item.workspace, run.run),
       do: :ok,
       else: {:error, :not_writable}
   end

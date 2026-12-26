@@ -149,15 +149,23 @@ defmodule Apiary.Runs.Cancel do
   def ended?(run, at), do: Run.ended?(run, at)
 
   @doc """
-  Whether `run` writes changes that its end pushes: a run of a workspace (`workspace`)
-  whose domain pushes (`Apiary.Lingo.Domain.pushes?/1`), whose access level is `write`
-  (`write_access?/1`).
+  Whether `run` writes changes that its end pushes: a run that may push (`pushes?/2`), with
+  a workflow that writes (`Apiary.Stages.workflow_writes?/1`). A run that pushes its merge
+  of the base alone is none.
   """
   @spec write_run?(Workspace.t(), Run.t()) :: boolean
-  def write_run?(%Workspace{} = workspace, %Run{} = run),
-    do: Domain.pushes?(workspace) and write_access?(run)
+  def write_run?(%Workspace{} = workspace, %Run{dispatch_run_id: id} = run),
+    do: pushes?(workspace, run) and Apiary.Stages.workflow_writes?(Repo.get!(DispatchRun, id))
 
   def write_run?(_workspace, _run), do: false
+
+  @doc """
+  Whether `run` may push: a run of a workspace (`workspace`) whose domain pushes
+  (`Apiary.Lingo.Domain.pushes?/1`), whose access level is `write` (`write_access?/1`).
+  """
+  @spec pushes?(Workspace.t(), Run.t()) :: boolean
+  def pushes?(%Workspace{} = workspace, %Run{} = run),
+    do: Domain.pushes?(workspace) and write_access?(run)
 
   @doc """
   Whether the access level of `run` is `write`, as its claim recorded it, in a workspace
@@ -168,7 +176,7 @@ defmodule Apiary.Runs.Cancel do
   (`runs.run_documents`); else, for a run with neither, the level the claim computes
   (`Apiary.Runs.RunCredentials.run_access/1`): the level of its harness walk
   (`Apiary.Harnesses.RunHarness`) lowered by its stage entry, or for a run of a stage that
-  shares one run the highest of its entries' levels (`Apiary.Stages.run_access/3`), and
+  shares one run the level its entries give it (`Apiary.Stages.run_access/3`), and
   `read` for a run with no walk or with the built-in harness. False for a run with no
   dispatch run.
   """

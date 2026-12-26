@@ -31,7 +31,7 @@ defmodule Apiary.OutputVersions do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Nodes.Node
-  alias Apiary.Runs.{Preparation, Run}
+  alias Apiary.Runs.{Preparation, PushedCommit, Run}
   alias Apiary.Stages.Artifacts, as: StageArtifacts
   alias Apiary.Stages.{GateDecision, Withdrawals}
   alias Apiary.WorkItems.WorkItem
@@ -153,6 +153,7 @@ defmodule Apiary.OutputVersions do
     texted = Enum.filter(everything, &changes?(Map.get(reads, &1.public_id)))
     plan_types = plan_types(texted)
     plans = plans(artifacts, Map.values(plan_types))
+    pushed = pushed_bases(work_item, Map.values(reads))
 
     {rows, state} =
       Enum.flat_map_reduce(lists, state, fn {all, listed}, state ->
@@ -165,7 +166,7 @@ defmodule Apiary.OutputVersions do
             if is_nil(read) do
               {rows, heads, state}
             else
-              hidden? = hidden_before?(all, version, included)
+              hidden? = hidden_before?(all, version, included) or pushed?(read, pushed)
 
               {read, state} =
                 with_texts(read, plans[plan_types[version.run_id]], version, state)
@@ -541,6 +542,30 @@ defmodule Apiary.OutputVersions do
     end)
   end
 
+  # The bases of `reads` that a run of the work item reported it pushed
+  # (`Apiary.Runs.PushedCommit`).
+  defp pushed_bases(%WorkItem{id: id}, reads) do
+    case for %{commits: %{base: base}} <- reads, is_binary(base), uniq: true, do: base do
+      [] ->
+        MapSet.new()
+
+      bases ->
+        Repo.all(
+          from c in PushedCommit,
+            join: r in Run,
+            on: r.id == c.run_id,
+            join: d in DispatchRun,
+            on: d.id == r.dispatch_run_id,
+            where: d.work_item_id == ^id and c.commit in ^bases,
+            select: c.commit
+        )
+        |> MapSet.new()
+    end
+  end
+
+  defp pushed?(%{commits: %{base: base}}, pushed), do: base in pushed
+  defp pushed?(_read, _pushed), do: false
+
   # When each run ended, by the run's public id.
   defp run_ends(versions) do
     ids = for %{run: %{run: %Run{public_id: id}}} <- versions, is_binary(id), do: id
@@ -844,7 +869,8 @@ defmodule Apiary.OutputVersions do
 
   # The Builds on line of the Commits entry of a read: the head of an earlier row's version when
   # its commit is that row's, at the same destination; else where the work starts, unless a
-  # version that is no row (`hidden?`) may have the commit as its head. `base.line` is
+  # version that is no row may have the commit as its head, or a run pushed the commit, as
+  # its merge of the base (`hidden?`). `base.line` is
   # `{:head, attempt}`, `:start` or `:unknown`.
   defp based(%{commits: %{base: base} = commits, target: target} = read, heads, hidden?)
        when is_binary(base) do

@@ -1622,13 +1622,28 @@ defmodule Apiary.Stages do
         %{
           shared_run: shared? or level == :write,
           base_held: (shared? and continues_stage_session?(run)) or red_write?(run, level),
-          type_settings: run_type_settings(workspace, stage, entry, run.loop_entry, level)
+          type_settings:
+            run_type_settings(
+              workspace,
+              stage,
+              entry,
+              run.loop_entry,
+              settings_level(run, level)
+            )
         }
     end
   end
 
   def session_flags(%DispatchRun{}, _level),
     do: %{shared_run: false, base_held: false, type_settings: nil}
+
+  # The level that the type settings of `run`, with access `level`, are read at: that of its
+  # workflows, `:write_no_push` for a run that pushes its merge of the base alone
+  # (`workflow_writes?/1`).
+  defp settings_level(run, :write),
+    do: if(workflow_writes?(run), do: :write, else: :write_no_push)
+
+  defp settings_level(_run, level), do: level
 
   # run_type_settings/5: the type settings of a run at `entry` and `loop_entry` of
   # `stage`, those of its workflow entry (`run_entry/3`).
@@ -1666,7 +1681,7 @@ defmodule Apiary.Stages do
   #     of the stage, those in a loop's body included, by its place, its `workflow`, its
   #     `time_limit_minutes` (the workflow's minutes in `limits`, the time limits as the
   #     claim read them, `Apiary.Dispatches.RunSettings.hold/1`, else read now; none with
-  #     `factory` off), `type_settings` (`type_settings/4`, with the run's access level,
+  #     `factory` off), `type_settings` (`type_settings/4`, with `settings_level/2`,
   #     which every session of the run has, a `read` entry's in a `write` run included; nil
   #     for a domain whose runs have none), and
   #     `model_choice`, the workflow's runtime and
@@ -1715,7 +1730,7 @@ defmodule Apiary.Stages do
         forget_sessions(run)
 
       {entries, models} ->
-        level = Apiary.Runs.RunCredentials.run_access(run, list.entries)
+        level = settings_level(run, Apiary.Runs.RunCredentials.run_access(run, list.entries))
         workspace = Repo.get!(Workspace, run.workspace_id)
 
         settings =
@@ -4768,6 +4783,10 @@ defmodule Apiary.Stages do
   # entries (`shared_level/3`), each as the run's harness resolves it, on whichever entry
   # it starts or, after a pause, starts again: a run that starts on a `read` entry of a
   # loop with a `write` entry writes, so the next session of the `write` entry can push.
+  # Where that highest level is `:write_no_push` and the harness gives no workflow of the
+  # stage `:write` (`harness_writes?/2`), the run has `:write`: qory merges the base before
+  # the first session and pushes the merge, and the workflows still push nothing
+  # (`workflow_writes?/1`).
   #
   # `list` is the processes the claim kept (`list_entries/1`), or nil to read them now,
   # for a caller that is no claim. A run of a process that starts besides at take in
@@ -4817,7 +4836,7 @@ defmodule Apiary.Stages do
 
       {_limits, %{} = stage} ->
         if at_own_entry?(stage, run),
-          do: with_list_level(shared_level(walk, run, stage), run, walk, list),
+          do: with_list_level(shared_run_level(walk, run, stage), run, walk, list),
           else: :read
 
       {%{access: entry}, nil} when entry in [:read, :write_no_push] ->
@@ -4857,8 +4876,47 @@ defmodule Apiary.Stages do
     end
   end
 
-  # shared_level/3 is the level of `run`, a run of the queue of `stage`, a stage with
-  # `shared_run: true`, whose walk resolved `walk`: the highest level of the stage's
+  # The level of a run of `stage`, a stage with `shared_run: true`: `shared_level/3`, and
+  # `:write` for `:write_no_push` where `harness_writes?/2` is false (`run_access/3`).
+  defp shared_run_level(walk, run, stage) do
+    level = shared_level(walk, run, stage)
+    if level == :write_no_push and not harness_writes?(run, stage), do: :write, else: level
+  end
+
+  # Whether the harness of `run` declares `:write` for a workflow of `stage`, before an
+  # entry's `access` or a recorded level lowers it; true for a walk that kept no levels.
+  # qory gives a session the lower of the documents' access and the harness's level, and
+  # gets neither of the other two: with `write` in the documents, it would push what the
+  # agent of such a lowered workflow wrote.
+  defp harness_writes?(%DispatchRun{id: id}, stage) do
+    levels =
+      Repo.one(
+        from h in Apiary.Harnesses.RunHarness,
+          where: h.dispatch_run_id == ^id,
+          select: h.workflow_levels
+      )
+
+    is_nil(levels) or
+      Enum.any?(workflow_entries(stage), fn {_place, %{"workflow" => workflow}, _loop_entry} ->
+        levels[workflow] == :write
+      end)
+  end
+
+  # workflow_writes?/1 is whether a workflow of `run`, a run of the queue with access
+  # `write`, may push what its agent writes: false where the highest level of the entries
+  # of its stage, a stage with `shared_run: true`, is lower than `:write`, so that the run
+  # pushes its merge of the base alone (`run_access/3`).
+  @doc false
+  @spec workflow_writes?(DispatchRun.t()) :: boolean
+  def workflow_writes?(%DispatchRun{} = run) do
+    case shared_stage(run) do
+      nil -> true
+      stage -> Processes.shared_level(stage, run_levels(run, stage)) == :write
+    end
+  end
+
+  # shared_level/3 is, for `run`, a run of the queue of `stage`, a stage with
+  # `shared_run: true`, whose walk resolved `walk`, the highest level of the stage's
   # entries (`Apiary.Processes.shared_level/2`), each the lower of its `access` and the
   # level the run's harness resolves for its workflow (`harness_levels/3`).
   defp shared_level(walk, %DispatchRun{} = run, stage),

@@ -423,9 +423,9 @@ that paused in a session of its stage, and for a run of a work item in no stage 
 absent for any other, with `/base_held` in
 `must_understand`, and `type_settings`, the type settings of the
 workspace's domain (`Apiary.Lingo.Domain.type_settings/2`). A software factory's run of a
-stage entry of its process has `type_settings` with `full_suite`, `true` for a run with
-`write` access of an entry in a loop or with `first_attempt: true`, else `false`, and
-`false` for an entry with `full_suite: false`, in a loop's body too. A run of
+stage entry of its process has `type_settings` with `full_suite`, `true` for a run
+with a workflow that writes, of an entry in a loop or with `first_attempt: true`, else
+`false`, and `false` for an entry with `full_suite: false`, in a loop's body too. A run of
 no stage entry, and a run of a domain without type settings, have no `type_settings`. The
 claim registers the run, and the run endpoint refuses, under any
 key, a registration whose `run_id` is that of such a run, waiting, claimed, handed over or

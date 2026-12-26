@@ -101,9 +101,10 @@ defmodule Apiary.Lingo.Domain do
   @type variables :: %{required(String.t()) => String.t()}
 
   @typedoc """
-  A session of a stage's run, as `c:type_settings/1` reads it: `level`, the run's access
-  level; `entry`, the stage's entry of the session, a workflow entry or a loop; and
-  `loop_entry`, the index of the session's entry in its loop's body, nil outside a loop.
+  A session of a stage's run, as `c:type_settings/1` reads it: `level`, the highest access
+  level of the workflows that the run runs, which can be lower than the run's; `entry`, the
+  stage's entry of the session, a workflow entry or a loop; and `loop_entry`, the index of
+  the session's entry in its loop's body, nil outside a loop.
   """
   @type session_facts :: %{
           level: :read | :write_no_push | :write,

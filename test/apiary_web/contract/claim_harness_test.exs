@@ -1260,6 +1260,8 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       work_item = walked!(ctx, :write)
       table!(work_item, %{"plan-the-build" => :write, "implement-changes" => :write_no_push})
 
+      # The harness gives plan-the-build write: with write in the documents, qory would push
+      # what its agent wrote.
       assert %{"access" => "write-no-push", "shared_run" => true} = documents(claim(ctx))
     end
 
@@ -1400,7 +1402,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
                Repo.get_by!(Apiary.Dispatches.DispatchRun, work_item_id: work_item.id)
     end
 
-    test "of a run that reads or does not push has full_suite false, as does every session",
+    test "of a run whose workflows do not push has full_suite false, as does every session",
          ctx do
       build!(
         ctx,
@@ -1416,7 +1418,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       documents = documents(claim(ctx))
 
       assert %{
-               "access" => "write-no-push",
+               "access" => "write",
                "shared_run" => true,
                "type_settings" => %{"full_suite" => false}
              } = documents
