@@ -129,8 +129,7 @@ defmodule Apiary.Processes do
   workflow declares in the workspace's harness at a save, and in the run's harness at the
   claim (`shared_access/2`). The run has the highest level of its entries
   (`shared_level/2`), and `write` where that is `write-no-push` and the harness gives no
-  workflow of the stage `write`: it pushes its merge of the base
-  (`Apiary.Stages.run_access/3`).
+  workflow of the stage `write`: it pushes its merge of the base.
 
   The run of such a stage takes keys of at most 6 model providers, one provider per
   session, and starts on the provider of its first workflow's model choice. Given the
@@ -951,8 +950,8 @@ defmodule Apiary.Processes do
   shared_level/2 is the highest access level of the workflow entries of `stage`, a stage
   with `shared_run: true`, those in a loop's body included, each the lower of its
   `access` and its workflow's level in `levels`, as `shared_access/2` compares them. The
-  access of the stage's run comes from this level (`Apiary.Stages.run_access/3`), so that a
-  `write` entry beside `read` entries can push. Nil for a stage with no entry.
+  access of the stage's run comes from this level, so that a `write` entry beside `read`
+  entries can push. Nil for a stage with no entry.
   """
   @spec shared_level(map, %{String.t() => :read | :write_no_push | :write}) ::
           :read | :write_no_push | :write | nil
