@@ -2827,7 +2827,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        a criterion that only a person can judge. The proof is an observed line, files, or
        both. A file shows by its content type: a film plays in place, a picture is at most
        the frame's width and 70% of the window's height, and any other file is a link. A
-       film or a picture has **Full screen**. The Scenarios frame shows each scenario's title,
+       film or a picture has **Full screen**. A link with `?criterion=<id>`, such as those in
+       a change request's comment, opens the frame, highlights the criterion's row and
+       scrolls to it once, when the page opens. An id that the frame does not have changes
+       nothing. The Scenarios frame shows each scenario's title,
        its film or pictures, each step with its expected result, and **Watch**, which opens
        the scenario's page. Each other output's frame, such as Walkthrough, has a link to the
        newest version of each artifact. No output frame has the model families, the file

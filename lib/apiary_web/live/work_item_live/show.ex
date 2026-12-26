@@ -676,6 +676,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 number={@number}
                 delivered={@delivered_types}
                 viewers={@mockup_viewers}
+                linked={@linked_criterion}
               />
             </:row>
           </.stage_tab>
@@ -835,6 +836,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   attr :number, :integer, required: true
   attr :delivered, :list, required: true
   attr :viewers, :map, required: true
+  attr :linked, :string, default: nil, doc: "the criterion of the address, `?criterion=<id>`"
 
   # The body of an output frame with no text, on Explore's tab and on a stage's: the
   # criteria, the verification, the scenarios, the mockup, the changes or the artifact rows.
@@ -854,6 +856,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       number={@number}
       answers={matrix_answers(@questions, @scope, @number, @flow)}
       accepted={@output[:accepted]}
+      linked={@linked}
       anchors={@output[:anchors] || %{}}
     />
     <VerifyTab.scenarios_body
@@ -1000,6 +1003,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            mockup_viewers: %{},
            frame_session: MockupViewer.session(socket, session),
            linked_frame: nil,
+           linked_criterion: nil,
            stage_asking: nil,
            stage_error: nil,
            stage_check: nil,
@@ -1028,6 +1032,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
      |> assign(
        tab: if(action == :stage, do: params["stage_id"], else: action),
        linked_frame: if(is_binary(params["open"]), do: params["open"]),
+       linked_criterion:
+         if(action == :stage and is_binary(params["criterion"]), do: params["criterion"]),
        move_error: nil,
        confirm_error: nil,
        form_error: nil,
@@ -3892,12 +3898,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       |> Enum.map(&approver(socket, &1))
       |> Enum.map(&if(&1.type == assigns.linked_frame, do: %{&1 | open: true}, else: &1))
 
-    # The scenarios are read whatever the frame's fold, so a tab with none has no frame. A
-    # frame of the kind `:row` shows no text, so none is read for it.
+    # The scenarios are read whatever the frame's fold, so a tab with none has no frame. So
+    # is the verification for a link to a criterion (`?criterion=<id>`), whose frame opens
+    # where it has the criterion. A frame of the kind `:row` shows no text, so none is read
+    # for it.
     wanted =
       for %{type: type, name: name, open: open} = frame <- frames,
           frame.kind != :row,
-          open or frame.kind == :scenarios or MapSet.member?(assigns.opened_frames, {type, name}),
+          open or frame.kind == :scenarios or MapSet.member?(assigns.opened_frames, {type, name}) or
+            (type == "verification" and assigns.linked_criterion != nil),
           do: read_key(frame, assigns)
 
     {texts, reads} =
@@ -4368,12 +4377,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     do: {[%{frame | kind: :criteria}], reads}
 
   defp verify_frame(%{read: {:verification, verification}} = frame, socket, reads) do
-    %{artifacts: artifacts, row: row} = socket.assigns
+    %{artifacts: artifacts, row: row, linked_criterion: linked} = socket.assigns
     verification = Verification.with_proof(verification, artifacts, row.take_in, frame.version)
+    open = frame.open or Enum.any?(verification.rows, &(&1.criterion == linked))
 
     {frame, reads} =
       accepted(
-        %{frame | kind: :verification, read: {:verification, verification}},
+        %{frame | kind: :verification, read: {:verification, verification}, open: open},
         socket,
         reads
       )

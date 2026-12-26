@@ -50,6 +50,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   each acceptance criterion with its result and proof, the sensitive areas, and what to
   look at. It gets the change request again when the outcome changes. Verify's gate card
   shows what to look at under **Look at this before you merge**, before you approve.
+- Each link in a pull request's comment opens Verify at its criterion, where you see the
+  proof.
 <!-- /feature -->
 
 <!-- feature: secrets -->

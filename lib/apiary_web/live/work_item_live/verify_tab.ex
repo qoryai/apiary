@@ -399,6 +399,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     doc: "by criterion id, the open question about it, `{number, path}`"
 
   attr :accepted, :string, default: nil, doc: "the member who accepted the escalation"
+  attr :linked, :string, default: nil, doc: "the id of the criterion that the page's link opens"
 
   attr :anchors, :map,
     default: %{},
@@ -408,7 +409,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # verification_body/1 is the verification frame's body: who accepted the escalation, then
   # each criterion of the matrix, its id in upper case and its text from the newest
   # acceptance criteria, its state, its observed line and its proof (`proof/1`). A row
-  # whose criterion has an open question links to it ("Answer question 4.").
+  # whose criterion has an open question links to it ("Answer question 4."). The row of the
+  # criterion `linked` is highlighted, and the `RevealRow` hook scrolls to it once.
   def verification_body(assigns) do
     ~H"""
     <div id={@id} class="grid gap-4">
@@ -417,13 +419,18 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
       </p>
       <ul
         id={"#{@id}-matrix"}
+        phx-hook="RevealRow"
         class="grid divide-y divide-base-300 rounded-box border border-line bg-base-100 shadow-xs"
         aria-label={gettext("Acceptance criteria")}
       >
         <li
           :for={{row, i} <- Enum.with_index(@verification.rows)}
           id={"#{@id}-matrix-#{i}"}
-          class="grid min-w-0 gap-2 px-4 py-3"
+          class={[
+            "grid min-w-0 gap-2 px-4 py-3",
+            row.criterion == @linked && "q-ruled first:rounded-t-box last:rounded-b-box"
+          ]}
+          aria-current={row.criterion == @linked && "true"}
         >
           <div class="flex items-start justify-between gap-4">
             <p id={"#{@id}-matrix-#{i}-criterion"} class="min-w-0 text-[14px]/6">

@@ -28,6 +28,7 @@ import {VideoSpeed} from "./hooks/video_speed"
 import {ArtifactPlayer} from "./hooks/artifact_player"
 import {MockupFullScreen} from "./hooks/mockup_full_screen"
 import {QueueMedia} from "./hooks/queue_media"
+import {RevealRow} from "./hooks/reveal_row"
 import {WatchHandoff} from "./hooks/watch_handoff"
 
 export {autoDismiss}
@@ -63,5 +64,6 @@ export const hooks = {
   ArtifactPlayer,
   MockupFullScreen,
   QueueMedia,
+  RevealRow,
   WatchHandoff,
 }
