@@ -14,7 +14,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   #   its outputs with each check result, the newest verdict with its points, the stage's
   #   gaps (why it waits for a workflow, or the failed checks that started its round), the
   #   work item's notes, then a note for each open event of its change requests
-  #   (`event_notes/1`), and the commits its earlier runs pushed (`pushed_commits`).
+  #   (`event_notes/2`), and the commits its earlier runs pushed (`pushed_commits`).
   # - `index/1`: every artifact of the work item with its versions, each version's files,
   #   writer, approvals (by a person, or `automatic`), whether it does
   #   not count (`Apiary.Artifacts.cancelled?/1`), whether it is a withdrawal, and the
@@ -117,7 +117,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
            [
              {"notes",
               notes(Boundary.notes(work_item, dispatch_run)) ++
-                event_notes(Boundary.open_facts(work_item, dispatch_run))},
+                event_notes(Boundary.open_facts(work_item, dispatch_run), dispatch_run)},
              {"pushed_commits", pushed_commits(Boundary.pushed_commits(work_item, run))}
            ]
        )}
@@ -373,7 +373,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
 
   @event_kinds ~w(change.conflicted change.out_of_date change.checks_failed)
 
-  # event_notes/1 is one note of kind `event` for each of `facts`, the open records of the
+  # event_notes/2 is one note of kind `event` for each of `facts`, the open records of the
   # work item's change requests and of the one the run names (`Boundary.open_facts/2`),
   # that is of one of the three kinds about the change or of a kind that a process that
   # starts besides at take in names, once for a record that several processes name. A
@@ -381,8 +381,16 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # No person wrote the note, so `id` and `by` are null. `note` is the adapter's line,
   # `at` the event's time and `event.label` the label of the kind at the adapter, null
   # where the adapter lists no such kind.
-  @spec event_notes([map]) :: [Jason.OrderedObject.t()]
-  def event_notes(facts) do
+  #
+  # `event.failed_checks` is the failed checks that the adapter sent with the event, each
+  # with its `name` and, where it has one, its `log`. Only the runs of a process that
+  # starts on the event get them, its first run and each later one: the process of
+  # `dispatch_run` (`Boundary.run_process/1`) is the entry of a fact of the record. The
+  # member is left out in every run of another process and where the event had none.
+  @spec event_notes([map], DispatchRun.t()) :: [Jason.OrderedObject.t()]
+  def event_notes(facts, dispatch_run) do
+    failed_checks = facts |> of_process(dispatch_run) |> Boundary.failed_checks()
+
     for fact <- Enum.uniq_by(facts, & &1.id),
         fact.kind not in MemberStart.kinds(),
         fact.kind in @event_kinds or fact.entry != nil do
@@ -393,9 +401,40 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
         {"by", nil},
         {"note", fact.summary},
         {"at", time(fact.reported_at)},
-        {"event", object([{"kind", fact.kind}, {"key", fact.key}, {"label", fact.label}])}
+        {"event",
+         object(
+           [{"kind", fact.kind}, {"key", fact.key}, {"label", fact.label}] ++
+             failed_checks(failed_checks[fact.id])
+         )}
       ])
     end
+  end
+
+  # The ids of the records of failed checks in `facts` that start the process of the run.
+  # The process is read only where a fact has one, as the read takes queries.
+  defp of_process(facts, dispatch_run) do
+    case for %{kind: "change.checks_failed", entry_id: id} = fact when id != nil <- facts,
+             do: fact do
+      [] ->
+        []
+
+      started ->
+        process = Boundary.run_process(dispatch_run)
+        for fact <- started, fact.entry_id == process, do: fact.id
+    end
+  end
+
+  defp failed_checks(nil), do: []
+
+  defp failed_checks(checks) do
+    [
+      {"failed_checks",
+       for check <- checks do
+         object(
+           for member <- ~w(name log), is_map_key(check, member), do: {member, check[member]}
+         )
+       end}
+    ]
   end
 
   @criteria_kinds ~w(request_changes move escalation)

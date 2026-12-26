@@ -5471,6 +5471,102 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert Enum.map(note["event"].values, &elem(&1, 0)) == ~w(kind key label)
     end
 
+    # The run of `ctx` as the first run of the process of the entry `id`, of the
+    # workspace's process file, nil for a run of the taken-in process.
+    defp run_of!(ctx, id) do
+      workspace = Repo.get!(Apiary.Organisations.Workspace, ctx.work_item.workspace_id)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [
+            list_entry_id: id && Apiary.StagesFixtures.start_id(id),
+            process_version_id: Apiary.Processes.current(workspace).id
+          ]
+        )
+    end
+
+    test "failed checks are in the note in a run of a process that starts on the event alone",
+         ctx do
+      entry = fn id, kind ->
+        %{"id" => id, "workflow" => id, "when" => %{"event" => kind}}
+      end
+
+      starts!(ctx, [
+        entry.("fix-checks", "change.checks_failed"),
+        entry.("report-checks", "change.checks_failed"),
+        entry.("resolve-conflicts", "change.conflicted")
+      ])
+
+      checks = [
+        %{"name" => "test", "log" => "prices_test: want 1200\n"},
+        %{"name" => "links"},
+        %{"name" => "lint", "log" => ""}
+      ]
+
+      change_request = event_change_request!(ctx)
+      event_fact!(change_request, "change.checks_failed", key: "k1", failed_checks: checks)
+
+      event_fact!(change_request, "change.checks_failed",
+        key: "k2",
+        reported_at: ~U[2026-12-01 09:31:00.000000Z]
+      )
+
+      event_fact!(change_request, "change.conflicted",
+        key: "k3",
+        reported_at: ~U[2026-12-01 09:32:00.000000Z]
+      )
+
+      without = for key <- ~w(k1 k2 k3), do: {key, ~w(key kind label)}
+      with_checks = List.replace_at(without, 0, {"k1", ~w(failed_checks key kind label)})
+
+      members = fn ->
+        for %{"event" => event} <- work_item_answer(ctx)["notes"],
+            do: {event["key"], event |> Map.keys() |> Enum.sort()}
+      end
+
+      run_of!(ctx, nil)
+      assert members.() == without
+      run_of!(ctx, "resolve-conflicts")
+      assert members.() == without
+
+      for id <- ~w(report-checks fix-checks) do
+        run_of!(ctx, id)
+        assert members.() == with_checks, id
+      end
+
+      [%{"event" => event} | _] = work_item_answer(ctx)["notes"]
+      assert event["failed_checks"] == checks
+    end
+
+    test "the log of a failed check is in no log line of the answer", ctx do
+      starts!(ctx, [
+        %{
+          "id" => "fix-checks",
+          "workflow" => "fix-checks",
+          "when" => %{"event" => "change.checks_failed"}
+        }
+      ])
+
+      event_fact!(event_change_request!(ctx), "change.checks_failed",
+        failed_checks: [%{"name" => "test", "log" => "prices_test: want 1200"}]
+      )
+
+      run_of!(ctx, "fix-checks")
+
+      level = Logger.level()
+      Logger.configure(level: :debug)
+      on_exit(fn -> Logger.configure(level: level) end)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert [%{"event" => %{"failed_checks" => [%{"log" => "prices_test: want 1200"}]}}] =
+                   work_item_answer(ctx)["notes"]
+        end)
+
+      assert log =~ ~s(FROM "work_item_facts")
+      refute log =~ "prices_test"
+    end
+
     test "a member's comment has no note", ctx do
       starts!(ctx, [
         %{

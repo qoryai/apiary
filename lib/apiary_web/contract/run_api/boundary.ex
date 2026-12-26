@@ -181,6 +181,16 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   def open_facts(work_item, dispatch_run),
     do: Apiary.Facts.Reader.open(work_item, run: dispatch_run)
 
+  # The id of the process that the run of the queue `dispatch_run` is a run of, nil for none
+  # (`Apiary.Stages.run_process/1`).
+  @spec run_process(Apiary.Dispatches.DispatchRun.t()) :: String.t() | nil
+  def run_process(dispatch_run), do: Apiary.Stages.run_process(dispatch_run)
+
+  # The failed checks of each of the open records `ids`, by the record's id
+  # (`Apiary.Facts.Reader.failed_checks/1`).
+  @spec failed_checks([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => [map]}
+  def failed_checks(ids), do: Apiary.Facts.Reader.failed_checks(ids)
+
   # The commits the work item's earlier runs reported pushing (`Apiary.Runs.PushedCommit`).
   @spec pushed_commits(WorkItem.t(), Apiary.Runs.Run.t()) :: [map]
   def pushed_commits(work_item, run), do: Apiary.Runs.PushedCommit.for_run(work_item, run)

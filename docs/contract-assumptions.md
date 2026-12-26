@@ -2241,7 +2241,9 @@ The `204` changes nothing for:
 - an `open` event of a `collection_ref` of a linked collection that has no open item;
 - a `cleared` event with no record of its subject, kind and key;
 - an event whose state is the record's state, and an event whose `time` is not later
-  than the record's `time`.
+  than the record's `time`. One exception: an `open` `change.checks_failed` event with a
+  later `time` than its open record replaces the record's `summary`, `failed_checks` and
+  `time`, and starts no run.
 
 Three kinds change the change request as well as the record:
 
@@ -2258,6 +2260,13 @@ Three kinds change the change request as well as the record:
   while any `change.handed_over` record of it is open, whichever key each has. A close or
   an accept clears those records, so it is then not handed over until the adapter reports
   it again. It changes no `handed_over` of an entry and writes no entry.
+
+An `open` `change.checks_failed` event may have `failed_checks`: 1 to 5 checks, each with
+its `name` and, optionally, its `log`. The schema refuses it for `cleared` and for every
+other kind. Qory Apiary keeps it on the record until the record is cleared, by an event or
+by the close or the accept of the change request. Only a run of a process that starts on
+the event gets it, in the event's note ([run-api.md](contract/run-api.md)). It is on no
+page and in no log line.
 
 A `ticket.change_linked` event has `url`, the https address of a change request, and
 `work_item_id` as its subject. The schema refuses the kind without `url`, with another

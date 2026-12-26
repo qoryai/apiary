@@ -121,18 +121,18 @@ defmodule Apiary.Adapters.FeedTest do
     test "the entries of the refused fixtures are refused, and nothing is written", %{
       adapter: adapter
     } do
-      # 59 of these 78 fixtures have change_request entries: the 54 under invalid/ fail
+      # 58 of these 77 fixtures have change_request entries: the 53 under invalid/ fail
       # the contract's check, and the 5 under closed/ pass it with a member the contract
       # does not define.
       paths = refused_entries()
-      assert length(paths) == 78
+      assert length(paths) == 77
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
       assert "invalid/changes-watch-work-item-id-wrong-prefix.json" in paths
 
       requests =
         for path <- paths, String.contains?(path, "change-request"), do: path
 
-      assert length(requests) == 59
+      assert length(requests) == 58
 
       for path <- paths do
         assert [_ | _] = fixture(path)["changes"], path

@@ -41,6 +41,11 @@ defmodule Apiary.Facts.Reader do
   # When a session of the fact's entry handled its record (`handled_by`), else the
   # record's `handled_at`; nil while none did. Feedback that is handled is no fact, so its
   # `handled_on` is nil.
+  #
+  # ## The failed checks of a record
+  #
+  # No fact has them: `failed_checks/1` reads them, for the answer that hands them to a run
+  # (`ApiaryWeb.Contract.RunApi.Wire`).
   @moduledoc false
 
   import Ecto.Query
@@ -117,6 +122,23 @@ defmodule Apiary.Facts.Reader do
     mine = dynamic([c], c.work_item_id == ^id and c.origin == :run)
     mine = if source, do: dynamic([c], ^mine or c.id == ^source), else: mine
     from c in ChangeRequest, where: ^mine, where: c.state == :open
+  end
+
+  @doc """
+  The failed checks of each of the records `ids`, by the record's id, each check a map with
+  `name` and, where the adapter sent one, `log`. A record without failed checks has no
+  entry. The logs are text from outside: hand them to a run alone, and log none of them.
+  """
+  @spec failed_checks([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => [%{String.t() => String.t()}]}
+  def failed_checks([]), do: %{}
+
+  def failed_checks(ids) do
+    from(f in Fact,
+      where: f.id in ^ids and not is_nil(f.failed_checks),
+      select: {f.id, f.failed_checks}
+    )
+    |> Repo.all(log: false)
+    |> Map.new()
   end
 
   # The records of the work item's change requests (`owned/1`) whose runs run in the

@@ -125,6 +125,24 @@ defmodule ApiaryWeb.WorkItemLive.ChangeRequestsTest do
     assert has_element?(view, line <> " .lucide-git-merge-conflict")
   end
 
+  test "the page has nothing of a failed check", %{conn: conn, scope: scope} = ctx do
+    post_event(ctx, "change.checks_failed", "open", %{
+      "change_request_id" => ctx.version.public_id,
+      "target" => %{"collection" => @collection},
+      "failed_checks" => [%{"name" => "prices-check", "log" => "prices_test: want 1200"}]
+    })
+
+    {:ok, view, html} =
+      live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/work/#{ctx.work_item.number}")
+
+    assert has_element?(view, "#work-item-details-cr-#{ctx.row.public_id}")
+
+    for page <- [html, render(view)] do
+      refute page =~ "prices-check"
+      refute page =~ "prices_test"
+    end
+  end
+
   test "a run's change request shows with no reload once its adapter gives its address",
        %{conn: conn, scope: scope} = ctx do
     %{version: version, row: row} = ctx

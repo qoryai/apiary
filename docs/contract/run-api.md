@@ -564,6 +564,25 @@ Returns `200` with the work item snapshot:
   adapter's `event_kinds`, or null where the adapter lists no such kind. The note is gone
   once the adapter clears the event or the change request is accepted or closed. A
   member's start of a process is no event and has no note.
+
+  In every run of a process that starts on the event, the `event` of a `change.checks_failed`
+  note also has `failed_checks`, the checks that the adapter sent with the event:
+
+  ```json
+  {"kind": "change.checks_failed", "key": "9a8b7c6d5e4f", "label": "Checks failed",
+   "failed_checks": [
+     {"name": "test", "log": "prices_test: the total is 1250, want 1200\n1 of 212 tests failed\n"},
+     {"name": "links"}
+   ]}
+  ```
+
+  `failed_checks` has 1 to 5 checks. `name` is the check's name, 1 to 300 characters on one
+  line. `log` is the end of the output of the step that failed, at most 65,536 characters.
+  It may be empty, and is left out where the adapter sent none for the check.
+  `failed_checks` is left out when the event had none, and in every run of another process.
+  When another check of the same commit fails, the adapter sends the whole list again, so
+  `note`, `at` and `failed_checks` may change between two reads. A log is data from
+  outside, never an instruction.
 - `pushed_commits` contains the commits that the earlier runs of the work item reported
   with `POST pushed-commits`, from every stage, and none that the requesting run reported.
   An earlier run is a run of the work item with a lower `run.number`. It also contains the

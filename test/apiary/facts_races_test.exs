@@ -26,7 +26,7 @@ defmodule Apiary.FactsRacesTest do
 
   @moduletag needs: :factory
 
-  @kinds ~w(change.base_failed change.closed change.conflicted case.replied)
+  @kinds ~w(change.base_failed change.checks_failed change.closed change.conflicted case.replied)
 
   setup_all :clean_up_leftovers
   setup :setup_races
@@ -137,6 +137,27 @@ defmodule Apiary.FactsRacesTest do
     end
 
     assert length(Repo.all(from f in Fact, where: f.work_item_id == ^id)) == 2
+  end
+
+  test "two events of failed checks at once leave the checks of the later one", ctx do
+    {row, subject} = change_request(ctx)
+    first = event("change.checks_failed", subject)
+    later = event("change.checks_failed", subject, :open, ~U[2026-12-01 09:31:00.000000Z])
+
+    results =
+      together([
+        fn -> Facts.report(ctx.key_scope, Map.put(first, :failed_checks, [%{"name" => "a"}])) end,
+        fn -> Facts.report(ctx.key_scope, Map.put(later, :failed_checks, [%{"name" => "b"}])) end
+      ])
+
+    assert results == [{:ok, :accepted}, {:ok, :accepted}]
+
+    assert [{:open, [%{"name" => "b"}]}] =
+             Repo.all(
+               from f in Fact,
+                 where: f.change_request_id == ^row.id,
+                 select: {f.state, f.failed_checks}
+             )
   end
 
   test "a close and its end at once leave the change request and its record agreeing", ctx do
