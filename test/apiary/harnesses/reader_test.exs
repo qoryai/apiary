@@ -1170,25 +1170,29 @@ defmodule Apiary.Harnesses.ReaderTest do
       end
     end
 
-    # The parse of `input` in a caller of its own, `{caller, child}`, with `caller` and its
-    # parse process `child` suspended: the parse ends by itself within seconds, and on a
-    # busy machine it can end before the test acts on it. The caller is suspended first,
-    # so it cannot kill the parse at its budget either. A parse that ends before both are
-    # suspended is started again, its caller killed, up to 3 times.
+    # The parse of `input` in a caller of its own, `{caller, child, ref}`, with `caller` and
+    # its parse process `child` suspended and `child` monitored by `ref`: the parse ends by
+    # itself within seconds, and on a busy machine it can end before the test acts on it.
+    # The caller is suspended first, so it cannot kill the parse at its budget either. The
+    # watcher still can, at the parse's 10 s, and `child` can handle that kill right after
+    # its suspend: so `child` is monitored first, then checked alive. A parse that ends
+    # before that check is started again, its caller killed, up to 3 times.
     defp suspended_parse(input, tries \\ 3) do
       caller = spawn(fn -> Reader.parse(input) end)
 
       with child when is_pid(child) <- parse_process(caller),
            true <- suspend(caller),
-           true <- suspend(child) do
-        {caller, child}
+           true <- suspend(child),
+           ref = Process.monitor(child),
+           true <- Process.alive?(child) do
+        {caller, child, ref}
       else
         _ended when tries > 1 ->
           Process.exit(caller, :kill)
           suspended_parse(input, tries - 1)
 
         _ended ->
-          flunk("each of 3 parses ended before it was suspended")
+          flunk("each of 3 parses ended before the test could act on it")
       end
     end
 
@@ -1239,8 +1243,7 @@ defmodule Apiary.Harnesses.ReaderTest do
             "[" <> String.duplicate("a,", 32_000) <> "a]",
             String.duplicate("{a: ", 16_000)
           ] do
-        {caller, child} = suspended_parse(input)
-        ref = Process.monitor(child)
+        {caller, child, ref} = suspended_parse(input)
         Process.exit(caller, :kill)
         assert_receive {:DOWN, ^ref, :process, ^child, :killed}, 1_000
       end
