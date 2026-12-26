@@ -14,6 +14,9 @@ defmodule Apiary.Environments.ArchMigrationTest do
   # only when a test fails.
   @moduletag :capture_log
 
+  # The setup makes a collection of an adapter, which the factory has.
+  @moduletag needs: :factory
+
   import Apiary.AccessKeysFixtures
   import Apiary.MachineTypesFixtures
   import Apiary.NodesFixtures

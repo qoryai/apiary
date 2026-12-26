@@ -347,7 +347,13 @@ defmodule Apiary.Harnesses.QoryTest do
     end
 
     test "a commit read before a domain was added gets that domain's template at the next read" do
-      %{commit: commit} = QoryHarnessFixture.serve!(QoryHarnessFixture.with_example_template())
+      # A file no other test has makes a commit no other test has: the memory of what a
+      # commit's files say is the whole run's, and holds this template once a test read it.
+      %{commit: commit} =
+        QoryHarnessFixture.with_example_template()
+        |> Map.put("NOTES.md", "#{System.unique_integer()}")
+        |> QoryHarnessFixture.serve!()
+
       assert Qory.read("main") == {:ok, commit}
       forget_example_template(commit)
 

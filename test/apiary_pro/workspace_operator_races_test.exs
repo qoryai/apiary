@@ -29,8 +29,9 @@ defmodule ApiaryPro.WorkspaceOperatorRacesTest do
   alias ApiaryPro.Tenants.Tenant
   alias Ecto.Adapters.SQL.Sandbox
 
-  # An operator is `managed_organisations`': left out of a run without it.
-  @moduletag needs: :managed_organisations
+  # An operator is `managed_organisations`', and the time limit its person sets is
+  # `factory`'s: left out of a run without both.
+  @moduletag needs: [:managed_organisations, :factory]
 
   setup_all :clean_up_leftovers
   setup :setup_races

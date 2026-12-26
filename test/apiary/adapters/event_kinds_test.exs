@@ -9,6 +9,7 @@ defmodule Apiary.Adapters.EventKindsTest do
   alias Apiary.Nodes.Node
   alias Apiary.Repo
 
+  @tag needs: :factory
   test "a start stores the description's event_kinds, and the next start replaces them" do
     adapter = adapter_fixture()
     assert adapter.event_kinds == []
