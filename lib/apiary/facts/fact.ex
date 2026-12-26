@@ -15,6 +15,12 @@ defmodule Apiary.Facts.Fact do
   # that is shown as data, and nil for every other kind. `url` is the address of a
   # `ticket.change_linked` event, and nil for every other kind.
   #
+  # `failed_checks` is the failed checks of an open `change.checks_failed` record, each a
+  # map with `name` and, where the adapter sent one, `log`. It is nil for an event without
+  # them, for every other kind, and once the record is cleared. A log is text from outside
+  # that can have anything in it, so no query loads the column unless it selects it, and
+  # no inspect prints it: `Apiary.Facts.Reader.failed_checks/1` alone reads it, for a run.
+  #
   # `handled_at` is when a session of a run handled the open record
   # (`Apiary.Stages.Order`), or, for a comment, when a take in took it with the
   # work item (`Apiary.WorkItems.Moves`) or when a run that no member's act sent it to read
@@ -58,6 +64,7 @@ defmodule Apiary.Facts.Fact do
     field :comment_text, :string
     field :comment_url, :string
     field :url, :string
+    field :failed_checks, {:array, :map}, load_in_query: false, redact: true
     field :handled_at, :utc_datetime_usec
     field :handled_by, :map, default: %{}
     field :started_by, :map

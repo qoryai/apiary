@@ -38,8 +38,8 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     %{pool: pool, key: key, gateway: gateway, a: a, b: b, c: c}
   end
 
-  defp queued!(scope) do
-    work_item = work_item_fixture(scope)
+  defp queued!(scope, attrs \\ %{}) do
+    work_item = work_item_fixture(scope, attrs)
     {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
     run
   end
@@ -579,6 +579,9 @@ defmodule Apiary.Dispatches.InstancePoolTest do
   # workspaces of the organisation of `ctx.a`, with a node pool in every second one, and
   # 400 workspaces with no run, each with a work item, with its collection, and a target,
   # then the tables analyzed. The counts of runs, workspaces and harness walks.
+  # Each work item has a title no other has. They are all number 1 of their workspace, in
+  # one organisation, so with one title `Apiary.WorkItems.PlaceName.next/3` would try the
+  # name of each earlier work item for each new one: 179,700 taken names for the 599.
   defp queue_of_200!(ctx) do
     organisation = ctx.a.organisation
 
@@ -586,7 +589,7 @@ defmodule Apiary.Dispatches.InstancePoolTest do
       workspace = workspace_fixture(organisation)
       scope = %{ctx.a | workspace: workspace}
       if rem(n, 2) == 0, do: pool_fixture(scope)
-      queued!(scope)
+      queued!(scope, title: "The checkout keeps the old price #{n}")
     end
 
     # Workspaces with no run, each with a work item, with its collection, and a target,
@@ -596,7 +599,8 @@ defmodule Apiary.Dispatches.InstancePoolTest do
 
     for n <- 1..400 do
       workspace = workspace_fixture(organisation)
-      work_item_fixture(%{ctx.a | workspace: workspace})
+      scope = %{ctx.a | workspace: workspace}
+      work_item_fixture(scope, title: "The basket keeps the old price #{n}")
 
       target_fixture(%{
         organisation_id: organisation.id,

@@ -865,6 +865,111 @@ defmodule ApiaryWeb.Contract.WorkItemEventsControllerTest do
     end
   end
 
+  describe "the failed checks" do
+    @checks_failed "work-item-events/change-checks-failed.json"
+    @checks [
+      %{"name" => "test", "log" => "prices_test: the total is 1250, want 1200\n"},
+      %{"name" => "links"}
+    ]
+
+    # What the record of `kind` stores, which no read of a whole record loads.
+    defp stored do
+      Repo.one(from f in Fact, where: f.kind == "change.checks_failed", select: f.failed_checks)
+    end
+
+    test "are stored with the open event, and are nil for an event without them", ctx do
+      # A member that the schema does not define is not kept.
+      checks = List.update_at(@checks, 1, &Map.put(&1, "acme_member", "x"))
+      accept!(ctx, @checks_failed, -20, %{"failed_checks" => checks})
+      assert stored() == @checks
+
+      assert [%Fact{failed_checks: nil}] = facts()
+      refute inspect(%Fact{failed_checks: @checks}) =~ "prices_test"
+
+      reset(ctx)
+      accept!(ctx, @checks_failed)
+      assert [%Fact{state: :open}] = facts()
+      assert stored() == nil
+    end
+
+    test "are gone once the record is cleared, by an event, a close or an accept", ctx do
+      # Each body has another time: one sent twice is refused.
+      for {path, changes, offset} <- [
+            {@checks_failed, %{"state" => "cleared"}, -20},
+            {"work-item-events/change-closed.json", %{}, -30},
+            {"work-item-events/change-accepted.json", %{}, -40}
+          ] do
+        reset(ctx)
+        accept!(ctx, @checks_failed, offset, %{"failed_checks" => @checks})
+        assert stored() == @checks
+
+        accept!(ctx, path, offset + 5, changes)
+        assert fact("change.checks_failed").state == :cleared, path
+        assert stored() == nil, path
+      end
+    end
+
+    test "a later open event replaces the summary, the checks and the time, and nothing else",
+         ctx do
+      accept!(ctx, @checks_failed, -30, %{"failed_checks" => @checks})
+      handled = [handled_at: ~U[2026-12-01 10:00:00.000000Z], handled_by: %{"pr_1" => "x"}]
+      Repo.update_all(Fact, set: handled)
+      [kept] = facts()
+
+      # The same time, and an older one.
+      other = %{"summary" => "3 checks failed.", "failed_checks" => [%{"name" => "lint"}]}
+      accept!(ctx, @checks_failed, -30, other)
+      accept!(ctx, @checks_failed, -31, other)
+      assert facts() == [kept]
+      assert stored() == @checks
+
+      accept!(ctx, @checks_failed, -20, other)
+      assert [now] = facts()
+      assert now.summary == "3 checks failed."
+      assert DateTime.diff(now.reported_at, kept.reported_at) == 10
+      assert %{now | summary: kept.summary, reported_at: kept.reported_at} == kept
+      assert stored() == [%{"name" => "lint"}]
+
+      # A later event without them leaves none.
+      accept!(ctx, @checks_failed, -10)
+      assert stored() == nil
+    end
+
+    test "no log has their text, also when the event is refused or cannot be stored", ctx do
+      level = Logger.level()
+      Logger.configure(level: :debug)
+      on_exit(fn -> Logger.configure(level: level) end)
+
+      checks = %{"failed_checks" => @checks}
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          accept!(ctx, @checks_failed, -30, checks)
+          accept!(ctx, @checks_failed, -29, checks)
+          accept!(ctx, @checks_failed, -28, %{"state" => "cleared"})
+          accept!(ctx, @checks_failed, -27, checks)
+
+          refused = body(ctx, @checks_failed, 0, Map.put(checks, "summary", ""))
+          assert json_response(send_post(ctx, refused), 400) == @invalid
+
+          reset(ctx)
+
+          Repo.query!("""
+          ALTER TABLE work_item_facts
+            ADD CONSTRAINT refused_in_this_test CHECK (kind <> 'change.checks_failed') NOT VALID
+          """)
+
+          conn = send_post(ctx, body(ctx, @checks_failed, 0, checks))
+          assert json_response(conn, 503) == %{"error" => "unavailable"}
+        end)
+
+      # The queries are in the log, and so is the failure.
+      assert log =~ ~s(FROM "work_item_facts")
+      assert log =~ "an adapter's work item event could not be stored"
+      refute log =~ "prices_test"
+    end
+  end
+
   describe "another adapter, another collection" do
     test "a version sent to another adapter is no subject of that adapter's event", ctx do
       # One artifact's versions went to two targets: the third to another adapter, while

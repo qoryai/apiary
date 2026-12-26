@@ -5673,10 +5673,11 @@ defmodule Apiary.Stages.SharedRunTest do
         kind: kind,
         key: Keyword.get(opts, :key, "9a8b7c6d5e4f"),
         state: Keyword.get(opts, :state, :open),
-        summary: "The change needs work.",
+        summary: Keyword.get(opts, :summary, "The change needs work."),
         subject: subject,
         comment: nil,
-        url: nil
+        url: nil,
+        failed_checks: opts[:failed_checks]
       }
 
       key_scope = %Apiary.Accounts.Scope{access_key: key}
@@ -6037,6 +6038,49 @@ defmodule Apiary.Stages.SharedRunTest do
       # Once it cleared and opens again, it is a new fact.
       event!(ctx, "change.checks_failed", state: :cleared)
       assert starts!(ctx, "change.checks_failed").list_entry_id == @checks_id
+    end
+
+    test "failed checks sent again reach the run that goes on, and start no second run", %{
+      scope: scope
+    } do
+      ctx = at_adapter!(scope, [@checks])
+      run = starts!(ctx, "change.checks_failed", failed_checks: [%{"name" => "test"}])
+      registered = claim_listing!(scope, run)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(run)
+
+      checks = [%{"name" => "test", "log" => "1 of 212 tests failed"}, %{"name" => "lint"}]
+      more = [summary: "2 checks failed.", failed_checks: checks]
+      event!(ctx, "change.checks_failed", more)
+      assert newest_run(ctx.work_item).id == run.id
+
+      facts = Apiary.Facts.Reader.open(reload(ctx.work_item), run: run)
+      [note] = ApiaryWeb.Contract.RunApi.Wire.event_notes(facts, run)
+
+      assert %{"note" => "2 checks failed.", "event" => %{"failed_checks" => ^checks}} =
+               note |> Jason.encode!() |> Jason.decode!()
+
+      # None at the run's end, whether it failed or handled the record, and none for the
+      # same checks sent once more after it.
+      exited!(run, Repo.reload!(registered), @failed)
+      assert newest_run(ctx.work_item).id == run.id
+      event!(ctx, "change.checks_failed", more)
+      assert newest_run(ctx.work_item).id == run.id
+    end
+
+    test "failed checks sent again leave a handled record handled", %{scope: scope} do
+      ctx = at_adapter!(scope, [@checks])
+      run = starts!(ctx, "change.checks_failed")
+      registered = claim_listing!(scope, run)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(registered))
+      fact = Repo.get_by!(Fact, kind: "change.checks_failed")
+      assert handled?(fact)
+
+      event!(ctx, "change.checks_failed", failed_checks: [%{"name" => "lint"}])
+      assert handled?(fact)
+      assert newest_run(ctx.work_item).id == run.id
     end
 
     # The event of `kind`, cleared.
@@ -7040,7 +7084,7 @@ defmodule Apiary.Stages.SharedRunTest do
       [fact] = Apiary.Facts.Reader.open(reload(ctx.work_item))
       assert %{kind: "member.start", entry_id: @conflicts_id, summary: nil} = fact
       # The run reads no note for it.
-      assert ApiaryWeb.Contract.RunApi.Wire.event_notes([fact]) == []
+      assert ApiaryWeb.Contract.RunApi.Wire.event_notes([fact], newest_run(ctx.work_item)) == []
     end
 
     test "at Explore's gate, runs the process in a run of its own", %{scope: scope} do
@@ -8724,6 +8768,49 @@ defmodule Apiary.Stages.SharedRunTest do
       assert approvals(work_item, @two_review) == 1
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
       assert open_escalations(work_item) == [{@build, taken_in}]
+    end
+
+    test "each run of a process that failed checks start gets them, and no run of Build", %{
+      scope: scope
+    } do
+      ctx = two_stages_started!(scope)
+      %{work_item: work_item, side: side} = ctx
+      checks = [%{"name" => "test", "log" => "1 of 212 tests failed"}]
+
+      Repo.update_all(from(f in Apiary.Facts.Fact, where: f.work_item_id == ^work_item.id),
+        set: [failed_checks: checks]
+      )
+
+      given = fn run ->
+        facts = Apiary.Facts.Reader.open(reload(work_item), run: run)
+        [note] = ApiaryWeb.Contract.RunApi.Wire.event_notes(facts, run)
+        %{"event" => event} = note |> Jason.encode!() |> Jason.decode!()
+        assert event["kind"] == "change.checks_failed"
+        event["failed_checks"]
+      end
+
+      assert given.(side) == checks
+      assert given.(ctx.run) == nil
+
+      # The run asks a person, and Run another round queues the next run of Fix checks.
+      :ok = verdict!(side, "escalate")
+      assert report(side, 1) == :end
+      exited!(side, Repo.reload!(ctx.side_registered))
+
+      assert {:ok, _work_item} =
+               Stages.resolve_escalation(scope, reload(work_item), :another_round, nil,
+                 expect_stage: @two_fix
+               )
+
+      again = newest_run(work_item)
+      assert %{stage_id: @two_fix, list_entry_id: nil} = again
+      assert given.(again) == checks
+
+      # So does the run of the process's next stage.
+      end_run!(work_item, fn run, _registered -> verdict!(run, "passed") end)
+      review = newest_run(work_item)
+      assert %{stage_id: @two_review, list_entry_id: nil} = review
+      assert given.(review) == checks
     end
 
     test "the gate lists the changes of another process's runs, at its stages too",

@@ -21,6 +21,10 @@ defmodule Apiary.Facts do
   # the summary: set when the record is made, and replaced by an event that changes the
   # record.
   #
+  # The schema has `failed_checks` for an `open` event of the kind `change.checks_failed`
+  # alone. The event has it as sent, each check with its `name` and, where it has one, its
+  # `log`, and nil for a body without it. No other member of a check is kept.
+  #
   # ## The answers: `report/2`
   #
   # In the contract's order: `{:error, :forbidden}` for a key that may not report
@@ -61,9 +65,17 @@ defmodule Apiary.Facts do
   #
   # An `open` event with no record makes one. An event whose state is the record's, and
   # one whose `time` is not later than the record's, changes nothing, so a repeat and a
-  # late event are dropped. A `cleared` event with no record changes nothing. Any other
-  # event sets the record's state, summary, time and comment, and an `open` one takes off
-  # the mark of a member's Run another round on a comment (`Apiary.Facts.Comments`).
+  # late event are dropped, with one exception: a later `open` event of an open
+  # `change.checks_failed` record. The adapter sends it when another check of the same
+  # commit fails. It replaces the record's summary, failed checks and time, and does
+  # nothing else: the record stays handled if it was, and no run starts. A `cleared` event
+  # with no record changes nothing. Any other event sets the record's state, summary, time,
+  # comment and failed checks, and an `open` one takes off the mark of a member's Run
+  # another round on a comment (`Apiary.Facts.Comments`).
+  #
+  # The failed checks go once the record is cleared, by an event or with its change
+  # request. The logs in them are text from outside, so each statement that writes them is
+  # kept out of the query log (`log: false`).
   #
   # A record of a seen change request has no work item and no workspace, so nothing that
   # reads the records of a work item finds it.
@@ -144,6 +156,7 @@ defmodule Apiary.Facts do
 
   @typedoc "An adapter's event."
   @type event :: %{
+          optional(:failed_checks) => [%{String.t() => String.t()}] | nil,
           time: DateTime.t(),
           kind: String.t(),
           key: String.t(),
@@ -172,7 +185,8 @@ defmodule Apiary.Facts do
          summary: body["summary"],
          subject: subject(body),
          comment: comment(body["comment"]),
-         url: body["url"]
+         url: body["url"],
+         failed_checks: failed_checks(body["failed_checks"])
        }}
     else
       _ -> :error
@@ -194,6 +208,9 @@ defmodule Apiary.Facts do
     do: %{author_name: name, text: text, url: url}
 
   defp comment(nil), do: nil
+
+  defp failed_checks(nil), do: nil
+  defp failed_checks(checks), do: Enum.map(checks, &Map.take(&1, ["name", "log"]))
 
   @doc """
   report/2 keeps `event`, sent with the key of `key_scope`, as the module says:
@@ -466,7 +483,8 @@ defmodule Apiary.Facts do
   end
 
   # `:changed` once the record of `of`, the event's kind and its key says the event;
-  # `:unchanged` for a repeat, a late event, and a `cleared` with no record.
+  # `:unchanged` for a repeat, a late event, and a `cleared` with no record, and for a
+  # later event of failed checks, which replaces what the open record says and starts no run.
   defp store(of, adapter_id, event) do
     case {Repo.one(from f in record(of, event), lock: "FOR UPDATE"), event.state} do
       {nil, :cleared} ->
@@ -474,6 +492,9 @@ defmodule Apiary.Facts do
 
       {nil, :open} ->
         insert(of, adapter_id, event)
+
+      {%Fact{state: :open} = fact, :open} when event.kind == "change.checks_failed" ->
+        say_again(fact, event)
 
       {%Fact{state: state}, state} ->
         :unchanged
@@ -493,13 +514,17 @@ defmodule Apiary.Facts do
               else: []
 
           {1, _rows} =
-            Repo.update_all(from(f in Fact, where: f.id == ^fact.id),
-              set:
-                [
-                  {:handled_at, nil},
-                  {:handled_by, %{}},
-                  {:updated_at, DateTime.utc_now()} | unmarked
-                ] ++ said(event)
+            Repo.update_all(
+              from(f in Fact, where: f.id == ^fact.id),
+              [
+                set:
+                  [
+                    {:handled_at, nil},
+                    {:handled_by, %{}},
+                    {:updated_at, DateTime.utc_now()} | unmarked
+                  ] ++ said(event)
+              ],
+              log: false
             )
 
           :changed
@@ -507,6 +532,20 @@ defmodule Apiary.Facts do
           :unchanged
         end
     end
+  end
+
+  # `updated_at` stays: it is when the record opened, which a start compares with the runs
+  # before it (`Apiary.Facts.Starter`).
+  defp say_again(fact, event) do
+    if DateTime.compare(event.time, fact.reported_at) == :gt do
+      Repo.update_all(
+        from(f in Fact, where: f.id == ^fact.id),
+        [set: Keyword.take(said(event), [:summary, :failed_checks, :reported_at])],
+        log: false
+      )
+    end
+
+    :unchanged
   end
 
   # Another request may have made the record since the read: the insert then waits for it
@@ -527,7 +566,7 @@ defmodule Apiary.Facts do
       })
       |> Map.merge(Map.new(said(event)))
 
-    case Repo.insert_all(Fact, [fields], on_conflict: :nothing) do
+    case Repo.insert_all(Fact, [fields], on_conflict: :nothing, log: false) do
       {1, _rows} -> :changed
       {0, _rows} -> store(of, adapter_id, event)
     end
@@ -541,7 +580,8 @@ defmodule Apiary.Facts do
       comment_author_name: comment && comment.author_name,
       comment_text: comment && comment.text,
       comment_url: comment && comment.url,
-      url: event.url
+      url: event.url,
+      failed_checks: event[:failed_checks]
     ]
   end
 
@@ -610,7 +650,7 @@ defmodule Apiary.Facts do
           where: f.change_request_id == ^id and f.state == :open,
           where: not (f.kind == ^event.kind and f.key == ^event.key)
         ),
-        set: [state: :cleared, updated_at: DateTime.utc_now()]
+        set: [state: :cleared, failed_checks: nil, updated_at: DateTime.utc_now()]
       )
 
       reported_handed_over(id)

@@ -34,6 +34,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The inputs of every run of a stage have `highlight`, Qory Apiary's highlight colour,
   for the click rings of the demo films a run records.
 <!-- feature: factory, workflow_model -->
+- A run of a process that starts on failed checks gets the name and the log of each failed
+  check, where the adapter sends them. When another check of the same commit fails, the
+  adapter sends the whole list again, and the run reads the new list.
 - Verify lists each acceptance criterion with its state and its proof: a picture or a
   film, each with **Full screen**, or an observed line. A criterion only a person can
   judge reads "Yours to judge". Verify's gate card shows "Sensitive areas: <names>" when
@@ -5307,6 +5310,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Migrations
 
 <!-- feature: factory -->
+- `work_item_facts` (20261231120000): a nullable column `failed_checks`, the failed checks
+  of an open event. It rewrites no row. A rollback drops the column.
 - `work_items` (20261231110000): a new column `place_name`, the work item's branch after
   `qory/`, and the unique index `work_items_organisation_id_place_name_index`. The migration
   sets it to `public_id` on every row, so each work item there keeps its branch. A rollback
