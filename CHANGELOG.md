@@ -52,6 +52,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   shows what to look at under **Look at this before you merge**, before you approve.
 - Each link in a pull request's comment opens Verify at its criterion, where you see the
   proof.
+- Verify shows a criterion's observed line on the lines it was written with. Pictures of
+  the locked checks show with their criterion, not under Scenarios.
 <!-- /feature -->
 
 <!-- feature: secrets -->

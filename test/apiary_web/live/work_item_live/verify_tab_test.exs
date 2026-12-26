@@ -1517,6 +1517,65 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
              ]
     end
 
+    test "the pictures of the locked checks are no scenario, and show in their criterion's row",
+         %{conn: conn, scope: scope} do
+      document =
+        proved([
+          %{
+            "criterion" => "ac-1",
+            "state" => "met",
+            "proof" => [proof("screenshot", "logo.png")]
+          }
+        ])
+
+      checks = &push!(&1, &2, "screenshot", "checks", [{"logo.png", @png}])
+
+      # With no other film or picture, there is no Scenarios frame.
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          checks.(run, work_item)
+          verification!(run, work_item, document)
+        end)
+
+      view = tab(conn, scope, work_item)
+      picture = "#work-item-tab-output-verification-parts-matrix-0-proof-0 img"
+      assert has_element?(view, ~s|#{picture}[alt="Image: logo.png"]|)
+      refute has_element?(view, "#work-item-tab-scenarios")
+      refute has_element?(view, "#work-item-tab-output-screenshot")
+      refute has_element?(view, "#work-item-tab-output-demo-video")
+
+      artifacts = Artifacts.list(work_item)
+      assert VerifyTab.documents(artifacts, @verify, work_item.take_in) == []
+      assert VerifyTab.queue(work_item, artifacts, @verify, work_item.take_in) == []
+
+      # A second version of the checks' pictures is not the Scenarios frame's version, and a
+      # film with the same name is a scenario.
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          checks.(run, work_item)
+          checks.(run, work_item)
+          push!(run, work_item, "demo-video", "checks", [{"checks.mp4", @mp4}])
+          push!(run, work_item, "screenshot", "scenario-1", [{"step-1.png", @png}])
+
+          for name <- ~w(checks scenario-1),
+              do: push!(run, work_item, "demo-script", name, [{"#{name}.json", "{}"}])
+
+          verification!(run, work_item, document)
+        end)
+
+      view = tab(conn, scope, work_item)
+      artifacts = Artifacts.list(work_item)
+      queue = VerifyTab.queue(work_item, artifacts, @verify, work_item.take_in)
+      assert Enum.map(queue, & &1.key) == ["screenshot-scenario-1", "demo-video-checks"]
+      assert length(VerifyTab.documents(artifacts, @verify, work_item.take_in)) == 2
+
+      assert texts(view, "#work-item-tab-output-demo-video-s .q-xp-cap") == [
+               "Version 1 · 2 scenarios"
+             ]
+
+      assert has_element?(view, ~s|#{picture}[alt="Image: logo.png"]|)
+    end
+
     test "with no scenario of the verified commit, no Scenarios frame", %{
       conn: conn,
       scope: scope
@@ -2282,6 +2341,45 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert has_element?(view, "#{matrix}-3-observed", "<script>alert(1)</script>")
       refute has_element?(view, "#{matrix} script")
       refute has_element?(view, "#{matrix} img")
+    end
+
+    test "is shown on the lines it was written with, met or not, with its links",
+         %{conn: conn, scope: scope} do
+      lines = "At most 1.70 % of the pixels differ.\nPictures: scenario 2"
+
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          verification!(
+            run,
+            work_item,
+            matrix([{"ac-1", "met", lines}, {"ac-2", "not_met", lines}])
+          )
+
+          scenario!(run, work_item, 2, :pictures)
+        end)
+
+      view = tab(conn, scope, work_item)
+
+      for i <- 0..1 do
+        observed = "#work-item-tab-output-verification-parts-matrix-#{i}-observed"
+
+        # The text is the line's whole content: the template adds no line of its own.
+        assert [line] =
+                 view
+                 |> render()
+                 |> LazyHTML.from_document()
+                 |> LazyHTML.query(observed)
+                 |> Enum.to_list()
+
+        assert LazyHTML.text(line) == lines
+        assert has_element?(view, "#{observed}.whitespace-pre-line")
+
+        assert has_element?(
+                 view,
+                 ~s|#{observed} a[href="#work-item-tab-scenarios-scenario-2"]|,
+                 "Pictures: scenario 2"
+               )
+      end
     end
 
     test "evidence_parts/2 links the three phrases whole, and no other text" do

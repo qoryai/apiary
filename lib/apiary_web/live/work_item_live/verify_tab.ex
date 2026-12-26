@@ -67,8 +67,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # Each `demo-evidence` name's newest version at the stage gives one scenario: its film or
   # pictures (`media`), title and steps; with `commit`, only the evidence of that commit.
   # At a stage with no `demo-evidence`, each `demo-video` and `screenshot` name's newest
-  # version is a scenario, with the title and steps of the newest `demo-script` of the same
-  # name. Only the versions that a run of the take in wrote count
+  # version is a scenario, but for the pictures of the locked checks (`checks?/1`), with the
+  # title and steps of the newest `demo-script` of the same name. Only the versions that a run of the take in wrote count
   # (`Apiary.Artifacts.of_take_in/2`), and a version a cancelled run wrote
   # counts for none (`Apiary.Artifacts.cancelled?/1`). `read_json` is a version's JSON
   # document, nil for none, for each version of `documents/3`.
@@ -209,9 +209,16 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         do: {artifact.name, version}
   end
 
+  @doc false
+  # checks?/1 is whether `artifact` is the pictures of the locked checks, `screenshot`
+  # `checks`: proof of a criterion, and never a scenario.
+  @spec checks?(map) :: boolean
+  def checks?(artifact), do: match?(%{type: "screenshot", name: "checks"}, artifact)
+
   defp media(artifacts, stage_id) do
     for %{type: type} = artifact <- artifacts,
         type in @media,
+        not checks?(artifact),
         version = at_stage(artifact, stage_id),
         version != nil,
         do: {artifact, version}
@@ -448,9 +455,12 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
               </.link>
             </div>
           </div>
-          <p :if={row.evidence} id={"#{@id}-matrix-#{i}-observed"} class="text-[13px]/5 text-muted">
-            <.evidence text={row.evidence} anchors={@anchors} />
-          </p>
+          <p
+            :if={row.evidence}
+            id={"#{@id}-matrix-#{i}-observed"}
+            class="whitespace-pre-line text-[13px]/5 text-muted"
+            phx-no-format
+          ><.evidence text={row.evidence} anchors={@anchors} /></p>
           <div
             :if={row.proof != []}
             id={"#{@id}-matrix-#{i}-proof"}
@@ -563,8 +573,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   attr :text, :string, required: true
   attr :anchors, :map, required: true
 
-  # An observed line: its text, each reference to a scenario of the Scenarios frame a link
-  # to that scenario.
+  # An observed line: its text, on the lines it was written with, each reference to a
+  # scenario of the Scenarios frame a link to that scenario.
   # The parts are joined with no space between them, which a template would add.
   defp evidence(assigns), do: ~H"{evidence_html(@text, @anchors)}"
 

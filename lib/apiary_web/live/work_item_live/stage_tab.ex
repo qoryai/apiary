@@ -495,11 +495,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   # each type of the tab's `artifacts` that has no `main` there: the highest number among
   # the newest version of each of its names that a run of the take in `take_in` wrote
   # (`Apiary.Artifacts.of_take_in/2`) and that counts (`Apiary.Artifacts.newest_counted/1`).
+  # The pictures of the locked checks (`VerifyTab.checks?/1`) are in no Scenarios frame, so
+  # their number is not among them.
   @spec newest(%{String.t() => pos_integer}, [map], integer | nil) ::
           %{String.t() => pos_integer}
   def newest(newest, artifacts, take_in) do
     for artifact <- Artifacts.of_take_in(artifacts, take_in),
         not Map.has_key?(newest, artifact.type),
+        not VerifyTab.checks?(artifact),
         %{number: number} = version <- [Artifacts.newest_counted(artifact)],
         not Map.get(version, :withdrawn, false),
         reduce: newest do
