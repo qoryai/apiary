@@ -279,7 +279,7 @@ defmodule Apiary.Harnesses.WalkJob do
   # item to tell once it commits (`Apiary.Dispatches.broadcast/1`).
   defp end_failed(id, failure, attempt, now, row_id \\ nil) do
     # Hand-over: with the workflow model, the stage runner acts on the run's end
-    # (`Apiary.Stages.run_ended_or_later/2`) and writes its work item, locked first,
+    # (`Apiary.Stages.run_ended_or_later/1`) and writes its work item, locked first,
     # before the run. Where the stage cannot read the questions, the run still ends here
     # and the stage sweep acts on its end later (`Apiary.Stages.sweep/3`).
     stages? = Apiary.Stages.on?()

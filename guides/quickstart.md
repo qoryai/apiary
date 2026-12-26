@@ -191,8 +191,7 @@ bearer token, as the password of a **User name**, or in a header of **Header nam
 such as a check that installs packages, and refuses their other requests to those hosts.
 The run's gateway sets the token on the requests the run sends to those hosts and paths;
 the run receives only a placeholder under the secret's name, never the token. Leave the
-host's sign-in and token paths out of **Paths**. The gateway's access keys must allow
-stored secrets ([Machines, pools and their keys](nodes.md)).
+host's sign-in and token paths out of **Paths**.
 <!-- /feature -->
 
 Your preferences are under **Your settings › Preferences**, in the menu of your account: the
@@ -417,17 +416,16 @@ later.
    pool, you choose between **Qory Pool** and **A pool for
    Main**. While the instance's pool is not ready, only an instance admin sees **Qory
    Pool**: anyone else who may add a pool sees **A pool for Main** alone, and a member
-   reads who adds one. The test run passes only through the instance's gateway, set with
-   `QORY_INSTALLED_GATEWAY`, whose key allows stored secrets, and this trial's
-   `compose.yaml` runs neither the instance's pool nor its gateway ([The instance's pool
-   and gateway](install.md#the-instance-s-pool-and-gateway)). A gateway added
-   on **Machines** gets a key without stored secrets, so a test run through it ends before
-   a machine starts it. On an install with the instance's pool and gateway, keep
-   **Qory Pool**; an instance admin selects **Check the Qory Pool and Qory Gateway**,
-   which opens **Instance settings › Pool and gateway**: each is ready when **State** shows **Running**
-   or **Last seen**. Under **A pool for Main**, the step shows "Runs in Main then wait
-   for this pool, and the Qory Pool stops taking them." While **Qory Pool** does not
-   show, the line ends at "wait for this pool." Its **Add pool** adds a
+   reads who adds one. The test run goes through a gateway: the instance's, or one you
+   add on **Machines**. This trial's `compose.yaml` runs neither the instance's pool nor
+   its gateway ([The instance's pool and
+   gateway](install.md#the-instance-s-pool-and-gateway)). On an install with the
+   instance's pool and gateway, keep **Qory Pool**; an instance admin selects **Check
+   the Qory Pool and Qory Gateway**, which opens **Instance settings › Pool and
+   gateway**: each is ready when **State** shows **Running** or **Last seen**. Under **A
+   pool for Main**, the step shows "Runs in Main then wait for this pool, and the Qory
+   Pool stops taking them." While **Qory Pool** does not show, the line ends at "wait
+   for this pool." Its **Add pool** adds a
    pool with the name Main. **Get the command** then shows "On the machine for the
    pool Main, run:" and the enrol command, with **Copy command**. Under it, the step
    shows the command that installs qory. Run it first on the Linux machine with Docker

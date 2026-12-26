@@ -29,6 +29,7 @@ defmodule Apiary.Gateways do
     use at one of the workspace's levels.
   - `default_gateway_for/1` is the workspace's default gateway: the default of the most
     specific level that has one, or none.
+  - `receives_secrets?/2` says whether a gateway may receive the secrets of a run.
   - `resolve/1` is where a node's choice leads now: directly, to a gateway, or nowhere,
     with the reason.
   - `chosen/1` is the gateway a node's choice names now, whether or not it holds an
@@ -157,6 +158,35 @@ defmodule Apiary.Gateways do
       do: {:organisation, organisation_id}
 
   def level(%Node{kind: :gateway, workspace_id: nil, organisation_id: nil}), do: :instance
+
+  @doc """
+  receives_secrets?/2 says whether `gateway` may receive the secrets of `run`: its model
+  keys, its work, push and harness credentials and its stored secrets. Only a gateway
+  made in the run's workspace, one made at the run's organisation, or the instance's.
+  False for any other node, and for a run without an organisation or a workspace.
+
+  The claim and each secrets request ask it. It is apart from
+  `Apiary.Access.may_serve?/2`: a gateway that serves a run by another rule does not
+  receive the run's secrets by it.
+  """
+  @spec receives_secrets?(Node.t(), %{
+          optional(any) => any,
+          organisation_id: Ecto.UUID.t() | nil,
+          workspace_id: Ecto.UUID.t() | nil
+        }) :: boolean
+  def receives_secrets?(%Node{kind: :gateway} = gateway, %{
+        organisation_id: organisation_id,
+        workspace_id: workspace_id
+      })
+      when is_binary(organisation_id) and is_binary(workspace_id) do
+    case level(gateway) do
+      {:workspace, id} -> id == workspace_id and gateway.organisation_id == organisation_id
+      {:organisation, id} -> id == organisation_id
+      :instance -> true
+    end
+  end
+
+  def receives_secrets?(_node, _run), do: false
 
   @doc """
   instance_gateway/0 is the instance's gateway in use, or nil when the instance has none.

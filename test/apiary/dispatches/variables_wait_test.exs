@@ -263,12 +263,10 @@ defmodule Apiary.Dispatches.VariablesWaitTest do
 
     assert waits(next) == nil
 
-    # A claim takes it: this gateway's key may not receive stored secrets, so the claim
-    # ends it there.
-    assert {:ok, _none} = walked_claim(ctx.key, Dispatches.now())
-
-    assert %DispatchRun{state: :ended, end_cause: :secrets_not_allowed} =
-             Repo.get!(DispatchRun, next.id)
+    # A claim takes it, with both secrets.
+    assert {:ok, %{registered: run}} = walked_claim(ctx.key, Dispatches.now())
+    assert run.dispatch_run_id == next.id
+    assert length(Apiary.Runs.RunSecrets.rows(run)) == 2
   end
 
   test "a secret of several values does not end the wait", ctx do

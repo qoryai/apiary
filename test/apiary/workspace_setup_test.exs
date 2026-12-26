@@ -159,7 +159,7 @@ defmodule Apiary.WorkspaceSetupTest do
       _pool_key = installed_key_fixture(pool)
       assert WorkspaceSetup.machines(ctx.workspace) == nil
 
-      _gateway_key = installed_key_fixture(gateway, allow_secrets: true)
+      _gateway_key = installed_key_fixture(gateway)
 
       assert %{pool: %Node{id: pool_id}, gateway: %Node{id: gateway_id}} =
                WorkspaceSetup.machines(ctx.workspace)
@@ -201,7 +201,7 @@ defmodule Apiary.WorkspaceSetupTest do
       assert states(ctx.workspace) == [{pool.id, true, {:not_ready, :gateway_without_key}}]
       refute WorkspaceSetup.done?(:machines, organisation, {@software, ctx.workspace})
 
-      _gateway_key = installed_key_fixture(gateway, allow_secrets: true)
+      _gateway_key = installed_key_fixture(gateway)
 
       assert [{^pool_id, true, {:ready, %Node{id: gateway_id}}}] = states(ctx.workspace)
       assert gateway_id == gateway.id
@@ -213,7 +213,7 @@ defmodule Apiary.WorkspaceSetupTest do
       organisation = ctx.scope.organisation
       instance_pool = instance_pool_fixture()
       _key = installed_key_fixture(instance_pool)
-      _gateway_key = installed_key_fixture(instance_gateway_fixture(), allow_secrets: true)
+      _gateway_key = installed_key_fixture(instance_gateway_fixture())
       assert WorkspaceSetup.done?(:machines, organisation, {@software, ctx.workspace})
 
       # A pool of the workspace that has not enrolled serves the workspace alone, and is
@@ -249,7 +249,7 @@ defmodule Apiary.WorkspaceSetupTest do
 
       _key = installed_key_fixture(instance_pool)
       gateway = instance_gateway_fixture()
-      _gateway_key = installed_key_fixture(gateway, allow_secrets: true)
+      _gateway_key = installed_key_fixture(gateway)
 
       assert %{state: {:ready, %Node{id: gateway_id}}} = WorkspaceSetup.instance_line()
       assert gateway_id == gateway.id
@@ -274,7 +274,7 @@ defmodule Apiary.WorkspaceSetupTest do
       gateway = gateway_fixture(ctx.scope)
       _gateway_key = node_key_fixture(ctx.scope, gateway)
       instance_gateway = instance_gateway_fixture()
-      _instance_key = installed_key_fixture(instance_gateway, allow_secrets: true)
+      _instance_key = installed_key_fixture(instance_gateway)
 
       pool = instance_pool_fixture(gateway_choice: :direct)
       _pool_key = installed_key_fixture(pool)

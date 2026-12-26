@@ -62,7 +62,7 @@ defmodule ApiaryWeb.Contract.AdapterKeysTest do
 
   test "an adapter enrols with a code: adapter and its na_ id in the answer, no stored secrets",
        %{admin: admin, adapter: adapter} do
-    {:ok, _row, code} = AccessKeys.create_enrolment_code(admin, adapter, %{allow_secrets: true})
+    {:ok, _row, code} = AccessKeys.create_enrolment_code(admin, adapter, %{})
     assert EnrolmentCode.of_kind?(code, :adapter)
     conn = enrol(code <> "." <> SigningKey.fingerprint(), ed25519_key_pair())
 

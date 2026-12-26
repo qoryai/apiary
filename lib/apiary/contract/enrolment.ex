@@ -204,8 +204,9 @@ defmodule Apiary.Contract.Enrolment do
   @doc """
   answer_body/1 is the body of the `201` answer, its members in the contract's order:
   `version`, `access_key_id`, `node_id`, `node_kind` (`node` for an `nd_` id, `pool` for
-  an `np_` one, `gateway` for an `ng_` one), `stored_secrets` and `apiary_public_key`, the server's keys as
-  `Apiary.SigningKey.apiary_public_key/1` lists them. A `201` means the key is active.
+  an `np_` one, `gateway` for an `ng_` one), `stored_secrets`, true for a gateway, and
+  `apiary_public_key`, the server's keys as `Apiary.SigningKey.apiary_public_key/1` lists
+  them. A `201` means the key is active.
   """
   @spec answer_body(%{
           access_key_id: String.t(),

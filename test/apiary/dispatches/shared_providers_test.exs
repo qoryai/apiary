@@ -38,7 +38,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
     %{scope: scope} = sign_up_fixture()
 
     scope
-    |> handover_place_fixture(allow_secrets: true)
+    |> handover_place_fixture()
     |> Map.put(:scope, scope)
   end
 
@@ -1025,7 +1025,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       do: Apiary.Stages.at_row(Repo.get!(WorkItem, id))
 
     defp line(%DispatchRun{id: id} = queued),
-      do: StopCause.text(Repo.get!(DispatchRun, id), work_item(queued), %{})
+      do: StopCause.text(Repo.get!(DispatchRun, id), work_item(queued))
 
     defp view_models(queued),
       do: ExploreView.explore(work_item(queued), DateTime.utc_now()).run.shared_models

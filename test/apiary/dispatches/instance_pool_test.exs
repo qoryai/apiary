@@ -27,7 +27,7 @@ defmodule Apiary.Dispatches.InstancePoolTest do
 
   setup do
     gateway = instance_gateway_fixture()
-    installed_key_fixture(gateway, allow_secrets: true)
+    installed_key_fixture(gateway)
     pool = instance_pool_fixture()
     %{access_key: key} = installed_key_fixture(pool)
 

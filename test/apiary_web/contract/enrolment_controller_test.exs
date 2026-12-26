@@ -153,7 +153,6 @@ defmodule ApiaryWeb.Contract.EnrolmentControllerTest do
                "label" => "build-01",
                "key_id" => key.key_id,
                "fingerprint" => Ed25519.fingerprint(pair.public_key),
-               "allow_secrets" => false,
                "arrived_by" => "code"
              }
 
@@ -165,11 +164,11 @@ defmodule ApiaryWeb.Contract.EnrolmentControllerTest do
       refute dump =~ proof
     end
 
-    test "carries the code's stored-secrets flag and label hint, and a pool's kind", %{
+    test "carries the code's label hint, and a pool's kind", %{
       scope: scope
     } do
       pool = pool_fixture(scope)
-      %{code: code} = code(scope, pool, %{allow_secrets: true, label_hint: "spot-runners"})
+      %{code: code} = code(scope, pool, %{label_hint: "spot-runners"})
       pair = ed25519_key_pair()
       body = body(code, pair, name: "ip-10-0-0-1")
 
@@ -178,10 +177,9 @@ defmodule ApiaryWeb.Contract.EnrolmentControllerTest do
       answer = assert_signed(conn, body)
       assert answer["node_id"] == pool.public_id
       assert answer["node_kind"] == "pool"
-      assert answer["stored_secrets"] == true
+      assert answer["stored_secrets"] == false
 
       key = Repo.get_by!(AccessKey, public_key: pair.public_key)
-      assert key.allow_secrets
       assert key.label == "spot-runners"
     end
 
@@ -197,6 +195,7 @@ defmodule ApiaryWeb.Contract.EnrolmentControllerTest do
       assert answer["node_id"] == gateway.public_id
       assert "ng_" <> _ = answer["node_id"]
       assert answer["node_kind"] == "gateway"
+      assert answer["stored_secrets"] == true
 
       key = Repo.get_by!(AccessKey, public_key: pair.public_key)
       assert key.node_id == gateway.id

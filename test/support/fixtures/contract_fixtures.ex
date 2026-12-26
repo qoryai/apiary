@@ -65,7 +65,7 @@ defmodule Apiary.ContractFixtures do
       arrived_by: :browser,
       received_at: now
     }
-    |> AccessKey.insert_changeset(%{allow_secrets: false, label: name})
+    |> AccessKey.changeset(%{label: name})
     |> AccessKey.put_integrity()
     |> Repo.insert!()
   end

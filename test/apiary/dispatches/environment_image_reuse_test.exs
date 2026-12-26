@@ -35,7 +35,7 @@ defmodule Apiary.Dispatches.EnvironmentImageReuseTest do
   end
 
   # A fresh workspace of the organisation of `ctx`, with a scope in it and what a claim
-  # needs (`handover_place_fixture/2`).
+  # needs (`handover_place_fixture/1`).
   defp other_workspace!(ctx) do
     workspace = workspace_fixture(ctx.scope.organisation)
     scope = workspace_scope(ctx.scope.user, workspace)

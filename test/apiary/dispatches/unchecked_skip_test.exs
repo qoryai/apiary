@@ -161,7 +161,7 @@ defmodule Apiary.Dispatches.UncheckedSkipTest do
 
   test "a claim skips the run and takes the next of the workspace", _ctx do
     %{scope: scope} = sign_up_fixture()
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
     provider = chosen!(scope, 1)
     first = queued!(scope)
 
@@ -198,7 +198,7 @@ defmodule Apiary.Dispatches.UncheckedSkipTest do
 
   test "a claim with no other run takes none, and the run waits", _ctx do
     %{scope: scope} = sign_up_fixture()
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
     _provider = chosen!(scope, 1)
     only = queued!(scope)
     stops_first(2)
@@ -218,7 +218,7 @@ defmodule Apiary.Dispatches.UncheckedSkipTest do
 
   test "a claim checks a stopping provider once, and the next claim again", _ctx do
     gateway = instance_gateway_fixture()
-    installed_key_fixture(gateway, allow_secrets: true)
+    installed_key_fixture(gateway)
     pool = instance_pool_fixture()
     %{access_key: key} = installed_key_fixture(pool)
 
@@ -251,7 +251,7 @@ defmodule Apiary.Dispatches.UncheckedSkipTest do
 
   test "the claim's query leaves out the runs of a stopped provider", _ctx do
     gateway = instance_gateway_fixture()
-    installed_key_fixture(gateway, allow_secrets: true)
+    installed_key_fixture(gateway)
     pool = instance_pool_fixture()
     %{access_key: key} = installed_key_fixture(pool)
 
@@ -281,7 +281,7 @@ defmodule Apiary.Dispatches.UncheckedSkipTest do
 
   test "a run whose fallback stops forms on its choice", _ctx do
     %{scope: scope} = sign_up_fixture()
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
     {:ok, good} = Connections.create_provider(scope, %{provider: "anthropic", keys: [@api_key]})
     stopping = provider!(scope, 1)
 
@@ -304,7 +304,7 @@ defmodule Apiary.Dispatches.UncheckedSkipTest do
 
   test "a fallback known stopped is passed over without a check in the same claim", _ctx do
     %{scope: scope} = sign_up_fixture()
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
     stopping = chosen!(scope, 1)
     first = queued!(scope)
 
@@ -335,7 +335,7 @@ defmodule Apiary.Dispatches.UncheckedSkipTest do
   test "a run waits for a stopped fallback too while every key of its choice cools down",
        _ctx do
     %{scope: scope} = sign_up_fixture()
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
 
     {:ok, cooling} =
       Connections.create_provider(scope, %{provider: "anthropic", keys: [@api_key]})
@@ -375,7 +375,7 @@ defmodule Apiary.Dispatches.UncheckedSkipTest do
   test "a claim leaves out the runs whose choice cools down and whose fallback stopped",
        _ctx do
     %{scope: scope} = sign_up_fixture()
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
     stopping = provider!(scope, 1)
     _cooling = cooling_choice!(scope, "Cooling keys", stopping)
     first = queued!(scope)
@@ -413,7 +413,7 @@ defmodule Apiary.Dispatches.UncheckedSkipTest do
 
   test "a run waits for its choice alone when its fallback applies elsewhere", _ctx do
     %{scope: scope} = sign_up_fixture()
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
     site = workspace!(scope, "Site")
 
     {:ok, other} =
@@ -438,7 +438,7 @@ defmodule Apiary.Dispatches.UncheckedSkipTest do
 
   test "the instance's pool skips the run and takes one of another workspace", _ctx do
     gateway = instance_gateway_fixture()
-    installed_key_fixture(gateway, allow_secrets: true)
+    installed_key_fixture(gateway)
     pool = instance_pool_fixture()
     %{access_key: key} = installed_key_fixture(pool)
 

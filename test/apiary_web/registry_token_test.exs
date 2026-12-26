@@ -14,7 +14,6 @@ defmodule ApiaryWeb.RegistryTokenTest do
 
   alias Apiary.{InstanceConfig, Policy, Registry, Repo, SealedOpen, SigningKey}
   alias Apiary.Adapters.Collection
-  alias Apiary.Contract.Ed25519
   alias Apiary.Environments.Record
   alias Apiary.Registry.{Credential, Names, RunAccess}
   alias Apiary.Runs.{RateLimit, Registration, Run, Target}
@@ -327,50 +326,22 @@ defmodule ApiaryWeb.RegistryTokenTest do
       assert {:ok, _run, :registry} = Credential.verify(ctx.run.public_id, ctx.secret)
     end
 
-    test "is sealed nothing for a key of its gateway not allowed stored secrets", ctx do
-      # A key of the gateway made in a browser after the handover, without the flag. With
-      # the feature on, the key passes the flag's check and the run's run key does not
-      # list it: `404`, as for any key of the gateway the run key does not list.
-      %{access_key: plain, secret: seed} =
+    test "is sealed nothing for a key of its gateway that its run key does not list", ctx do
+      # A key of the gateway made after the handover.
+      %{access_key: later, secret: seed} =
         Apiary.ContractFixtures.contract_key_fixture(ctx.scope, node: ctx.gateway)
 
       conn =
-        seal(%{ctx | secrets_key: {plain, seed}}, ["#{ctx.provider.public_id}-1", "registry"])
+        seal(%{ctx | secrets_key: {later, seed}}, ["#{ctx.provider.public_id}-1", "registry"])
 
       assert {conn.status, Jason.decode!(conn.resp_body)["error"]} == {404, "not_found"}
       assert Credential.verify(ctx.run.public_id, ctx.secret) |> elem(0) == :ok
     end
 
-    test "is sealed the registry credential alone for a listed key not allowed stored secrets",
-         ctx do
-      # The claim ends a run with a model key whose gateway has such a key, so the test
-      # writes the run's run key to list one.
-      %{access_key: plain, secret: seed} =
-        Apiary.ContractFixtures.contract_key_fixture(ctx.scope, node: ctx.gateway)
-
-      refute plain.allow_secrets
-      payload = Jason.decode!(ctx.run.run_key_payload)
-      keys = [%{"alg" => "ed25519", "public_key" => Ed25519.encode(plain.public_key)}]
-      listed = Jason.encode!(%{payload | "gateway_public_key" => keys})
-
-      {1, _} =
-        Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id),
-          set: [run_key_payload: listed]
-        )
-
-      ctx = %{ctx | secrets_key: {plain, seed}}
-
-      conn = seal(ctx, ["#{ctx.provider.public_id}-1", "registry"])
+    test "is sealed nothing for the key of its pool, which is no gateway's", ctx do
+      conn = seal(%{ctx | secrets_key: {ctx.key, ctx.seed}}, ["registry"])
       assert {conn.status, Jason.decode!(conn.resp_body)["error"]} == {409, "secrets_not_allowed"}
-
-      conn = seal(ctx, ["registry"])
-      assert conn.status == 200, conn.resp_body
-      plaintext = open(ctx, conn)
-      assert [%{"credential" => "registry"}] = plaintext["values"]
-      refute Jason.encode!(plaintext) =~ model_key()
-
-      assert {:ok, _run, :registry} =
-               Credential.verify(ctx.run.public_id, registry_value(plaintext))
+      assert Credential.verify(ctx.run.public_id, ctx.secret) |> elem(0) == :ok
     end
 
     # The gate checks the credential once, and the controller takes that check.

@@ -447,8 +447,7 @@ defmodule Mix.Tasks.Apiary.Demo.History do
 
     case AccessKeys.add_access_key(scope, node, %{
            "label" => label,
-           "public_key" => Base.url_encode64(public_key, padding: false),
-           "allow_secrets" => false
+           "public_key" => Base.url_encode64(public_key, padding: false)
          }) do
       {:ok, key} -> key
       {:error, reason} -> Shell.raise!("the key #{label} was not made: #{inspect(reason)}")

@@ -109,7 +109,7 @@ defmodule Apiary.Environments do
   # waiting run, read without a lock, `FOR UPDATE`, by id, in one statement; then the
   # record `FOR UPDATE` (`lock_record/3`), before the run of the queue. The end of the
   # runs held on the build writes each one's place in its stage
-  # (`Apiary.Stages.run_ended/2`), so their work items are locked `FOR UPDATE` from the
+  # (`Apiary.Stages.run_ended/1`), so their work items are locked `FOR UPDATE` from the
   # start.
   #
   # Only a build that did not land counts as one that ended badly: a run whose image was

@@ -133,7 +133,7 @@ defmodule Apiary.ChangeRequestsEndToEndTest do
 
     %{
       scope: scope,
-      place: Apiary.DispatchedRunsFixtures.handover_place_fixture(scope, allow_secrets: true),
+      place: Apiary.DispatchedRunsFixtures.handover_place_fixture(scope),
       adapter: Repo.get!(Node, adapter.id),
       adapter_key: {key, pair.secret}
     }

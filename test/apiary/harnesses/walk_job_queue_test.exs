@@ -130,7 +130,7 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
   end
 
   # A run with no stage, of a work item in a running stage, ends at the queue: the
-  # stage acts on that end in the same transaction (`Apiary.Stages.run_ended_or_later/2`)
+  # stage acts on that end in the same transaction (`Apiary.Stages.run_ended_or_later/1`)
   # and stops with the cause's words. It queues no run, so no run ends at the queue again.
   @tag with_features: Apiary.Features.all()
   test "with the workflow model, a stage whose run ends at the queue stops and queues no run",

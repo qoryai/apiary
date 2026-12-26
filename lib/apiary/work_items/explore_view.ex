@@ -920,7 +920,7 @@ defmodule Apiary.WorkItems.ExploreView do
       # (`Apiary.Stages.StopCause.action/4`); nil otherwise.
       action: action(step, work_item, ctx),
       # For a run that qory closed as a call to Qory Apiary failed, the line the work item
-      # says (`Apiary.Stages.StopCause.text/3`); nil for any other run.
+      # says (`Apiary.Stages.StopCause.text/2`); nil for any other run.
       api_failed: api_failed(step, work_item),
       adapter_failure: adapter_failure(step.dispatch_run),
       harness_failure: harness_failure(step.dispatch_run),

@@ -36,18 +36,15 @@ defmodule Apiary.Runs.SecretsRequest do
   #     schema does not define, a member twice, a member of the wrong form;
   #  2. `{:error, :unauthorized}`, a `timestamp` more than 300 seconds from the server's
   #     clock, either way;
-  #  3. `{:error, :secrets_not_allowed}`, a key not allowed stored secrets, here where
-  #     the `registry` feature is off for the run (the features it kept when it was
-  #     claimed, `Apiary.Features.on?/2`), else at step 7, for a request that names the
-  #     run's model key;
+  #  3. `{:error, :secrets_not_allowed}`, a key that is no gateway's: only a gateway seals;
   #  4. as a reload of the run is refused (`Apiary.Runs.Registration.fetch/3`):
-  #     `{:error, :not_found}` for a run that does not go through a gateway, since only a
-  #     gateway seals, for a run whose run key does not list the access key among the
-  #     gateway's keys (`Apiary.Runs.RunKey.lists_key?/2`), and for a run the key may not
-  #     reload; then `{:error, :workspace_not_served}`; then `{:error, :gone}` for a run
-  #     that is not live on the server's clock at the request
-  #     (`Apiary.Runs.Sender.live?/2`): not pending or running, unless it is lost after
-  #     its attach and not lost for good, or with its exit or its events pruned;
+  #     `{:error, :not_found}` for a run that does not go through a gateway, for a run
+  #     whose run key does not list the access key among the gateway's keys
+  #     (`Apiary.Runs.RunKey.lists_key?/2`), and for a run the key may not reload; then
+  #     `{:error, :workspace_not_served}`; then `{:error, :gone}` for a run that is not
+  #     live on the server's clock at the request (`Apiary.Runs.Sender.live?/2`): not
+  #     pending or running, unless it is lost after its attach and not lost for good, or
+  #     with its exit or its events pruned;
   #  5. `{:error, :run_configuration_superseded}`, a digest other than the one a reload
   #     of the run returns now: the gateway reads the run configuration and its digest
   #     from a reload;
@@ -61,11 +58,10 @@ defmodule Apiary.Runs.SecretsRequest do
   #  7. `{:error, :credentials_differ}`, a `credentials` list that is not a subset of the
   #     credential names of that run configuration, in its order, or a `session_secrets`
   #     list that is not a subset of its session secrets, in its order (the schema already
-  #     refuses an empty list or a name twice); then `:secrets_not_allowed` for a key not
-  #     allowed stored secrets, of a request that names the run's model key, its work
-  #     entry or a stored secret; then `{:error, :not_found}` where `Apiary.Access`
-  #     refuses the key `secret.seal` on the run, for a request that names the model key
-  #     or a stored secret: a gateway that may no longer serve the run's workspace;
+  #     refuses an empty list or a name twice); then `{:error, :not_found}` where
+  #     `Apiary.Access` refuses the key `secret.seal` on the run, for a request that names
+  #     the model key or a stored secret: a gateway that may no longer serve the run's
+  #     workspace;
   #  8. `{:error, :credential_unavailable}`, a key Qory may not seal for the gateway (the
   #     checks of a provider apply to a request that lists one of its keys, and run for
   #     each provider of the listed keys; one failure refuses the whole request): the
@@ -77,16 +73,16 @@ defmodule Apiary.Runs.SecretsRequest do
   #     another workspace; the provider of the organisation's chain is of another
   #     organisation than the run's (`provider_organisation/2`); the gateway may not
   #     receive the key (`Apiary.Runs.ProviderCredential.sealable_to?/3`): any gateway
-  #     for a provider of any other chain; the instance's gateway may receive a key of
-  #     the organisation's chain; for a request for the work entry, the push entry or a
-  #     harness entry, a gateway that may not receive its credential
+  #     for a provider of any other chain, and one that may not receive the run's secrets
+  #     (`Apiary.Gateways.receives_secrets?/2`); for a request for the work entry, the push
+  #     entry or a harness entry, a gateway that may not receive its credential
   #     (`Apiary.Runs.WorkCredential.entry_sealable_to?/3`): a harness entry from another
   #     organisation's grant goes only to a run on a gateway and a node pool that Qory
   #     Apiary provides, and its refusal for the run's machine alone has an Activity
   #     entry, `machine_not_provided`;
   #     both checks are also false for a gateway of another organisation or of another
   #     workspace, whose request step 4 ends first; for a request that names a stored
-  #     secret, a gateway that `Apiary.Runs.WorkCredential.sealable_to?/2` refuses, then,
+  #     secret, a gateway that `Apiary.Gateways.receives_secrets?/2` refuses, then,
   #     at the read of its value: a secret that is gone, or is not in the run's chain; an
   #     organisation's secret where the edition no longer seals them; a value that cannot
   #     be decrypted, because the data key is not the instance's or the row was changed; a
@@ -137,10 +133,11 @@ defmodule Apiary.Runs.SecretsRequest do
 
   require Logger
 
-  alias Apiary.{Access, Audit, Features, ModelKeys, Repo, Secrets}
+  alias Apiary.{Access, Audit, Gateways, ModelKeys, Repo, Secrets}
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
   alias Apiary.Contract.Ed25519
+  alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
   alias Apiary.Registry.{Credential, RunAccess}
 
@@ -196,7 +193,7 @@ defmodule Apiary.Runs.SecretsRequest do
 
     with {:ok, request} <- parse(raw_body),
          :ok <- fresh(request, now),
-         :ok <- allowed(access_key, request) do
+         :ok <- gateway(access_key) do
       for_run(access_key, request, instance_id, now, deadline)
     end
   end
@@ -224,7 +221,6 @@ defmodule Apiary.Runs.SecretsRequest do
           %{model: model, works: works, packages: packages, sessions: sessions} =
             credentials} <-
            named(request, credentials),
-         :ok <- stored_allowed(model, works ++ packages ++ sessions, access_key),
          :ok <- may_seal(run, model, packages ++ sessions, access_key),
          :ok <- sealable(run, model, access_key),
          :ok <- work_sealable(run, works, access_key),
@@ -315,23 +311,10 @@ defmodule Apiary.Runs.SecretsRequest do
     if abs(timestamp - now) <= @window_seconds, do: :ok, else: {:error, :unauthorized}
   end
 
-  # A key not allowed stored secrets is refused here, unless the `registry` feature is on
-  # among the features the request's run kept when it was claimed, or the instance's for a
-  # run that kept none, that has ended, or that the key does not find
-  # (`Apiary.Runs.Sender.recorded/2`, `Apiary.Features.on?/2`): then it
-  # may receive a run's registry credential, and is refused only where the request names
-  # the run's model key, its work entry or a stored secret (`stored_allowed/3`).
-  defp allowed(%AccessKey{allow_secrets: true}, _request), do: :ok
-
-  defp allowed(%AccessKey{} = access_key, %{run_id: run_id}) do
-    if Features.on?(:registry, Sender.recorded(access_key, run_id)),
-      do: :ok,
-      else: {:error, :secrets_not_allowed}
-  end
-
-  defp stored_allowed(nil, [], _access_key), do: :ok
-  defp stored_allowed(_model, _works, %AccessKey{allow_secrets: true}), do: :ok
-  defp stored_allowed(_model, _works, %AccessKey{}), do: {:error, :secrets_not_allowed}
+  # Only a gateway's key receives a run's secrets. Which runs' follows from the gateway's
+  # place (`Apiary.Gateways.receives_secrets?/2`), checked once the run is read.
+  defp gateway(%AccessKey{node: %Node{kind: :gateway}}), do: :ok
+  defp gateway(%AccessKey{}), do: {:error, :secrets_not_allowed}
 
   # Only a request that names the run's model key or a stored secret seals a stored
   # secret: one for `registry` alone asks nothing here, as the `factory` feature of
@@ -538,10 +521,10 @@ defmodule Apiary.Runs.SecretsRequest do
   @doc false
   # work_sealable/3 is `:ok` where the credentials of the entries `works` (each with its
   # `row`) of `run` may be sealed for the gateway of `access_key`. The work entry's and
-  # the push entry's credentials may be sealed for a gateway of the run's organisation, or
-  # the instance's gateway (`Apiary.Runs.WorkCredential.sealable_to?/2`); a harness
-  # entry's from another organisation's grant only for a run on a machine that Qory
-  # Apiary provides (`Apiary.Runs.WorkCredential.entry_sealable_to?/3`). A harness entry
+  # the push entry's credentials may be sealed for a gateway that may receive the run's
+  # secrets (`Apiary.Gateways.receives_secrets?/2`); a harness entry's from another
+  # organisation's grant only for a run on a machine that Qory Apiary provides
+  # (`Apiary.Runs.WorkCredential.entry_sealable_to?/3`). A harness entry
   # refused for its machine alone gets its Activity entry, `machine_not_provided`
   # (`Apiary.Runs.WorkCredential.seal_refusal/3`); `{:error, :unavailable}` where it
   # cannot be written. Every other refusal is `{:error, :credential_unavailable}`, with
@@ -575,13 +558,16 @@ defmodule Apiary.Runs.SecretsRequest do
     end
   end
 
-  # A stored secret's value may be sealed for a gateway that may receive the run's work
-  # credential: a gateway of the run's organisation, or the instance's gateway
-  # (`Apiary.Runs.WorkCredential.sealable_to?/2`).
-  defp packages_sealable(_run, [], _access_key), do: :ok
+  @doc false
+  # packages_sealable/3 is `:ok` where the stored secrets `packages` of `run` may be sealed
+  # for the gateway of `access_key`, one that may receive the run's secrets
+  # (`Apiary.Gateways.receives_secrets?/2`), else `{:error, :credential_unavailable}`.
+  @spec packages_sealable(Run.t(), list, AccessKey.t()) ::
+          :ok | {:error, :credential_unavailable}
+  def packages_sealable(_run, [], _access_key), do: :ok
 
-  defp packages_sealable(%Run{} = run, [_ | _], %AccessKey{node: node}) do
-    if WorkCredential.sealable_to?(node, run) do
+  def packages_sealable(%Run{} = run, [_ | _], %AccessKey{node: node}) do
+    if Gateways.receives_secrets?(node, run) do
       :ok
     else
       Logger.warning(

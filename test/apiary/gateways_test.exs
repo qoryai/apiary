@@ -585,6 +585,52 @@ defmodule Apiary.GatewaysTest do
     end
   end
 
+  describe "receives_secrets?/2" do
+    @organisation Ecto.UUID.generate()
+    @run %{organisation_id: @organisation, workspace_id: Ecto.UUID.generate()}
+
+    defp at(organisation_id, workspace_id, kind \\ :gateway),
+      do: %Node{kind: kind, organisation_id: organisation_id, workspace_id: workspace_id}
+
+    test "a gateway made in the run's workspace, one at its organisation, and the instance's" do
+      assert Gateways.receives_secrets?(at(@organisation, @run.workspace_id), @run)
+      assert Gateways.receives_secrets?(at(@organisation, nil), @run)
+      assert Gateways.receives_secrets?(at(nil, nil), @run)
+    end
+
+    test "not a gateway of another workspace, nor one of another organisation" do
+      other = Ecto.UUID.generate()
+
+      refute Gateways.receives_secrets?(at(@organisation, Ecto.UUID.generate()), @run)
+      refute Gateways.receives_secrets?(at(other, nil), @run)
+      refute Gateways.receives_secrets?(at(other, Ecto.UUID.generate()), @run)
+      refute Gateways.receives_secrets?(at(other, @run.workspace_id), @run)
+    end
+
+    test "no node of another kind, wherever it is" do
+      for kind <- Ecto.Enum.values(Node, :kind) -- [:gateway],
+          {organisation_id, workspace_id} <- [
+            {@organisation, @run.workspace_id},
+            {@organisation, nil},
+            {nil, nil}
+          ] do
+        refute Gateways.receives_secrets?(at(organisation_id, workspace_id, kind), @run)
+      end
+    end
+
+    test "no gateway for a run without an organisation or a workspace" do
+      for run <- [
+            %{@run | organisation_id: nil},
+            %{@run | workspace_id: nil},
+            Map.delete(@run, :organisation_id),
+            Map.delete(@run, :workspace_id)
+          ],
+          gateway <- [at(@organisation, @run.workspace_id), at(@organisation, nil), at(nil, nil)] do
+        refute Gateways.receives_secrets?(gateway, run)
+      end
+    end
+  end
+
   describe "deleting a gateway" do
     test "refused while nodes name it, naming them", %{scope: scope} do
       gateway = gateway_fixture(scope)

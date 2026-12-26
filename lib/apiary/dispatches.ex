@@ -786,7 +786,7 @@ defmodule Apiary.Dispatches do
       end
 
     # Hand-over: with the workflow model, the stage runner acts on each run's end
-    # (`Apiary.Stages.run_ended_or_later/2`). It writes the work items, which the caller
+    # (`Apiary.Stages.run_ended_or_later/1`). It writes the work items, which the caller
     # holds `FOR UPDATE`. Where the stage cannot read a work item's questions, the run
     # still ends here and the stage sweep acts on its end later (`Apiary.Stages.sweep/3`).
     staged =
@@ -1458,18 +1458,17 @@ defmodule Apiary.Dispatches do
 
             case take(key, pool, through, now) do
               {:error, :unavailable} = error -> error
-              {taken, ended} -> {:ok, {taken, freed ++ ended, through}}
+              {taken, ended} -> {:ok, {taken, freed ++ ended}}
             end
           end
         end)
       end)
 
     case result do
-      {:ok, {taken, freed, through}} ->
+      {:ok, {taken, freed}} ->
         # Hand-over: with the workflow model, the stage runner acts on the end of each run
         # the claim ended, once the claim commits, in a transaction of its own that locks
-        # the work item before the run, with the claim's gateway and its keys, which its
-        # text of why a run stopped reads (`Apiary.Stages.claim_ended/2`).
+        # the work item before the run (`Apiary.Stages.claim_ended/1`).
         {staged, freed} = Enum.split_with(freed, &match?({:stage_run, _id}, &1))
         ids = Enum.map(staged, &elem(&1, 1))
         # A run taken leaves the workspace's queue: why its other queued runs wait may change
@@ -1477,7 +1476,7 @@ defmodule Apiary.Dispatches do
         broadcast(
           freed ++
             taken_in(taken) ++
-            Apiary.Stages.claim_ended(ids, Map.take(through, [:gateway, :keys]))
+            Apiary.Stages.claim_ended(ids)
         )
 
         Handover.broadcast_run({:ok, %{run: registered(taken)}})

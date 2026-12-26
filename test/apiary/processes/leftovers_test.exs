@@ -9,7 +9,7 @@ defmodule Apiary.Processes.LeftoversTest do
   use Apiary.DataCase, async: true
   use Oban.Testing, repo: Apiary.Repo
 
-  import Apiary.DispatchedRunsFixtures, only: [handed_over: 4, handover_place_fixture: 2]
+  import Apiary.DispatchedRunsFixtures, only: [handed_over: 4, handover_place_fixture: 1]
   import Apiary.OrganisationsFixtures
 
   import Apiary.WorkItemsFixtures,
@@ -190,7 +190,7 @@ defmodule Apiary.Processes.LeftoversTest do
         tiers: @tiers
       })
 
-    _place = handover_place_fixture(scope, allow_secrets: true)
+    _place = handover_place_fixture(scope)
     explore!(scope, ["shape-a-ticket"])
     {work_item, queued} = in_trial!(scope, [@workflow])
     override!(scope, provider)
@@ -289,7 +289,7 @@ defmodule Apiary.Processes.LeftoversTest do
           tiers: @tiers
         })
 
-      place = handover_place_fixture(scope, allow_secrets: true)
+      place = handover_place_fixture(scope)
 
       # The run waits on a trial, which runs explore-a-ticket; the current version does
       # not.

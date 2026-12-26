@@ -85,9 +85,7 @@ defmodule Apiary.Dispatches.Handover do
   #      (`Apiary.Dispatches.RunSettings`):
   #      `provider_gone`, `runtime_unserved`, `key_gone` or `model_gone`; and, checked
   #      last, with the features `factory` and `secrets` on, an explore run whose model
-  #      choice has a provider, while one of the gateway's active keys the run key lists
-  #      was made without the stored-secrets flag (`allow_secrets`), or the provider's key
-  #      may not be sealed for the gateway
+  #      choice has a provider whose key may not be sealed for the gateway
   #      (`Apiary.Runs.ProviderCredential.sealable_to?/3`): `secrets_not_allowed`, as such
   #      a gateway never receives the run's model key, and the run never starts on a model
   #      nobody chose. Before that check, a run whose work entry comes from a collection
@@ -100,9 +98,9 @@ defmodule Apiary.Dispatches.Handover do
   #      it may not write to ends `change_request_unwritable`
   #      (`Apiary.Dispatches.WritableChanges`,
   #      `Apiary.Runs.RunCredentials.change_request_entries/6`). A run
-  #      with a work credential entry also ends `secrets_not_allowed` when one of those
-  #      keys was made without `allow_secrets`, whatever the features and its model
-  #      choice, and so does a run that receives a stored secret
+  #      with a work credential entry also ends `secrets_not_allowed` when the gateway may
+  #      not receive its secrets (`Apiary.Gateways.receives_secrets?/2`), whatever the
+  #      features and its model choice, and so does a run that receives a stored secret
   #      (`Apiary.Runs.RunSecrets.form/2`), with the features `factory` and `secrets` on.
   #      A run whose secrets with hosts take more of the 16 credentials than the run has
   #      left ends `variables_invalid`, `hosts_<count>_<room>`;
@@ -443,7 +441,7 @@ defmodule Apiary.Dispatches.Handover do
          |> formed(workspace)
          |> with_work()
          |> with_secrets(locked.run)
-         |> sealable(gateway, locked.run, keys) do
+         |> sealable(gateway, locked.run) do
       {:end, cause} ->
         {:ended, end_claimed(locked.run, cause, locked.now)}
 
@@ -885,47 +883,40 @@ defmodule Apiary.Dispatches.Handover do
   @spec serves?(Node.t(), Workspace.t() | nil) :: boolean
   def serves?(gateway, workspace), do: Access.may_serve?(gateway, workspace)
 
-  # A run formed with a work credential entry, a harness credential entry or a package
-  # source ends `secrets_not_allowed` when one of `keys`, the gateway's keys its run key lists, was
-  # made without `allow_secrets`, as either key may attach the run and ask for the entry's
-  # value, and a key without it never receives a stored secret. A run formed with a model
-  # provider, with the features under which it is given its credential
-  # (`Apiary.Runs.ProviderCredential.applies?/0`), ends `secrets_not_allowed` on the same
-  # keys, or when the key of one of its providers may not be sealed for the gateway
-  # (`Apiary.Runs.ProviderCredential.sealable_to?/3`). `run` is the run of the queue, read
-  # under lock at the claim.
-  defp sealable({:ok, formed} = ok, gateway, run, keys) do
+  @doc false
+  # sealable/3 is `formed`, or `{:end, :secrets_not_allowed}` for a run formed with a work
+  # credential entry, a harness credential entry or a stored secret when `gateway` may not
+  # receive the run's secrets (`Apiary.Gateways.receives_secrets?/2`), and for one formed
+  # with a model key that may not be sealed for it (`model_sealable/3`). `run` is the run of
+  # the queue, read under lock at the claim.
+  @spec sealable(term, Node.t(), DispatchRun.t()) :: term
+  def sealable({:ok, formed} = ok, gateway, run) do
     stored? =
       match?(%{work: %RunCredential{}}, formed) or Map.get(formed, :harness, []) != [] or
         Map.get(formed, :secrets, []) != []
 
-    if stored? and not Enum.all?(keys, & &1.allow_secrets),
+    if stored? and not Gateways.receives_secrets?(gateway, run),
       do: {:end, :secrets_not_allowed},
-      else: model_sealable(ok, gateway, run, keys)
+      else: model_sealable(ok, gateway, run)
   end
 
-  defp sealable(formed, gateway, run, keys), do: model_sealable(formed, gateway, run, keys)
+  def sealable(formed, gateway, run), do: model_sealable(formed, gateway, run)
 
   @doc false
-  # model_sealable/4 is `formed` when every model key of the run, of each of its
-  # providers, may be sealed for `gateway`, else `{:end, :secrets_not_allowed}`. The seal
-  # is checked for the organisation and the workspace of `dispatch_run`, the run of the
-  # queue read under lock at the claim, not for the workspace of the claiming pool.
-  @spec model_sealable(term, Node.t(), DispatchRun.t(), [AccessKey.t()]) :: term
-  def model_sealable(
-        {:ok, %{settings: settings}} = ok,
-        %Node{} = gateway,
-        %DispatchRun{organisation_id: organisation_id, workspace_id: workspace_id},
-        keys
-      ) do
-    run = %{organisation_id: organisation_id, workspace_id: workspace_id}
+  # model_sealable/3 is `formed` when every model key of the run, of each of its
+  # providers, may be sealed for `gateway`, else `{:end, :secrets_not_allowed}`. It passes
+  # with the features off under which a run is given its keys
+  # (`Apiary.Runs.ProviderCredential.applies?/0`). The seal is checked for the organisation
+  # and the workspace of `run`, the run of the queue read under lock at the claim, not for
+  # the workspace of the claiming pool.
+  @spec model_sealable(term, Node.t(), DispatchRun.t()) :: term
+  def model_sealable({:ok, %{settings: settings}} = ok, %Node{} = gateway, %DispatchRun{} = run) do
     chains = model_chains(settings)
 
     cond do
       # A run formed with no model key: nothing to seal.
       chains == [] -> ok
       not ProviderCredential.applies?() -> ok
-      not Enum.all?(keys, & &1.allow_secrets) -> {:end, :secrets_not_allowed}
       Enum.all?(chains, &ProviderCredential.sealable_to?(&1, gateway, run)) -> ok
       true -> {:end, :secrets_not_allowed}
     end
@@ -933,7 +924,7 @@ defmodule Apiary.Dispatches.Handover do
 
   # A run not formed: nothing to seal. Any gateway or run of
   # the queue of another shape raises `FunctionClauseError`, so the seal is not skipped.
-  def model_sealable(formed, %Node{}, %DispatchRun{}, _keys), do: formed
+  def model_sealable(formed, %Node{}, %DispatchRun{}), do: formed
 
   # The chains of the run's keys; for a run whose keys are all in cooldown, which waits
   # for them, the chain of its choice's provider, so that such a run ends before it waits.

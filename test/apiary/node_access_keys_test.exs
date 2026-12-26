@@ -46,15 +46,13 @@ defmodule Apiary.NodeAccessKeysTest do
       assert {:ok, key} =
                AccessKeys.add_access_key(scope, node, %{
                  "label" => "build-01",
-                 "public_key" => pair.encoded,
-                 "allow_secrets" => "true"
+                 "public_key" => pair.encoded
                })
 
       assert AccessKey.status(key) == :active
       assert key.public_key == pair.public_key
       assert key.node_id == node.id
       assert key.arrived_by == :browser
-      assert key.allow_secrets
       assert key.created_by_id == scope.user.id
       assert "ak_" <> _ = key.key_id
       assert String.length(AccessKey.fingerprint(key)) == 22
@@ -65,12 +63,6 @@ defmodule Apiary.NodeAccessKeysTest do
       assert [entry] = entries("access_key", key.id)
       assert entry.action == "access_key.add"
       assert entry.after["fingerprint"] == AccessKey.fingerprint(key)
-      assert entry.after["allow_secrets"] == true
-    end
-
-    test "has stored secrets off unless they are asked for", ctx do
-      assert {:ok, key} = add(ctx.scope, ctx.node)
-      refute key.allow_secrets
     end
 
     test "its label is refused with a control character or a bidirectional control" do
@@ -372,19 +364,14 @@ defmodule Apiary.NodeAccessKeysTest do
     end
   end
 
-  describe "stored secrets" do
-    test "are fixed when the key is made", ctx do
+  describe "fixed when the key is made" do
+    test "are its node, and the column that nothing reads", ctx do
       %{scope: scope, node: node} = ctx
-      {:ok, key} = add(scope, node, %{allow_secrets: true})
+      {:ok, key} = add(scope, node)
 
-      # No changeset after the insert casts it.
-      changeset = AccessKeys.change_access_key(key, %{allow_secrets: false, label: "renamed"})
-      refute Map.has_key?(changeset.changes, :allow_secrets)
-
-      # Nor does the database let a change of it through, whatever writes it.
       assert_raise Postgrex.Error, ~r/access_keys_fixed_at_insert/, fn ->
         Repo.update_all(from(k in AccessKey, where: k.id == ^key.id),
-          set: [allow_secrets: false]
+          set: [allow_secrets: true]
         )
       end
 
@@ -395,7 +382,7 @@ defmodule Apiary.NodeAccessKeysTest do
       end
     end
 
-    test "so are the public key, the arrival and the code it arrived by", ctx do
+    test "are the public key, the arrival and the code it arrived by", ctx do
       %{scope: scope, node: node} = ctx
       %{access_key: key} = enrolled_key_fixture(scope, node)
       %{code: other_code} = enrolled_key_fixture(scope, node_fixture(scope))
@@ -410,13 +397,6 @@ defmodule Apiary.NodeAccessKeysTest do
           Repo.update_all(from(k in AccessKey, where: k.id == ^key.id), set: set)
         end
       end
-    end
-
-    test "come from the code's settings", ctx do
-      %{scope: scope, node: node} = ctx
-      %{access_key: key} = enrolled_key_fixture(scope, node, %{allow_secrets: true})
-      assert key.allow_secrets
-      assert AccessKey.status(key) == :active
     end
   end
 
@@ -485,6 +465,29 @@ defmodule Apiary.NodeAccessKeysTest do
       assert result == {:error, :integrity}
     end
 
+    # A key made while the column could be set.
+    test "a key stored with `allow_secrets` true keeps its code", %{scope: scope, node: node} do
+      key =
+        %AccessKey{
+          id: Ecto.UUID.generate(),
+          organisation_id: node.organisation_id,
+          workspace_id: node.workspace_id,
+          node_id: node.id,
+          key_id: AccessKey.generate_key_id(),
+          public_key: ed25519_key_pair().public_key,
+          allow_secrets: true,
+          arrived_by: :browser,
+          created_by_id: scope.user.id,
+          received_at: DateTime.utc_now()
+        }
+        |> AccessKey.changeset(%{label: "build-01"})
+        |> AccessKey.put_integrity()
+        |> Repo.insert!()
+
+      assert {:ok, %AccessKey{allow_secrets: true}} =
+               AccessKeys.fetch_for_verification(key.key_id)
+    end
+
     test "a code's row is coded too", ctx do
       {:ok, row, _code} = AccessKeys.create_enrolment_code(ctx.scope, ctx.node, %{})
       assert EnrolmentCode.verify_integrity(row) == :ok
@@ -500,14 +503,13 @@ defmodule Apiary.NodeAccessKeysTest do
 
       assert {:ok, row, code} =
                AccessKeys.create_enrolment_code(scope, node, %{
-                 allow_secrets: true,
                  label_hint: "build-01"
                })
 
       prefix = Regex.escape(EnrolmentCode.prefix(:node))
       assert code =~ ~r/\A#{prefix}[0-9A-HJKMNP-TV-Z]{26}\z/
       assert row.code_sha256 == :crypto.hash(:sha256, code)
-      assert row.allow_secrets and row.label_hint == "build-01"
+      assert row.label_hint == "build-01"
       assert DateTime.diff(row.expires_at, row.inserted_at, :second) in (15 * 60 - 1)..(15 * 60)
       refute inspect(row) =~ code
 
@@ -775,7 +777,7 @@ defmodule Apiary.NodeAccessKeysTest do
             arrived_by: :browser,
             received_at: DateTime.utc_now()
           }
-          |> AccessKey.insert_changeset(%{label: unique_label()})
+          |> AccessKey.changeset(%{label: unique_label()})
           |> AccessKey.put_integrity()
           |> Ecto.Changeset.apply_changes()
 
@@ -831,7 +833,7 @@ defmodule Apiary.NodeAccessKeysTest do
           arrived_by: :browser,
           received_at: DateTime.utc_now()
         }
-        |> AccessKey.insert_changeset(%{label: "x"})
+        |> AccessKey.changeset(%{label: "x"})
         |> AccessKey.put_integrity()
 
       assert_raise Ecto.ConstraintError, ~r/access_keys_node_id_fkey/, fn ->

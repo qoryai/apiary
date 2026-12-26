@@ -769,7 +769,7 @@ defmodule Apiary.Dispatches.PauseTest do
         })
 
       # A run that takes model keys is claimed through a gateway that may receive secrets.
-      %{key: key} = handover_place_fixture(ctx.scope, allow_secrets: true)
+      %{key: key} = handover_place_fixture(ctx.scope)
       %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, key)
       assert run.run_settings["runtime"] == release.name
       assert run.provider_connection_id == ctx.provider.id

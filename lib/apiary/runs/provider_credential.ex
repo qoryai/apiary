@@ -216,37 +216,18 @@ defmodule Apiary.Runs.ProviderCredential do
 
   @doc false
   # sealable_to?/3 is whether the key of a provider of `chain`, of a run in the workspace
-  # `workspace_id` of the organisation `organisation_id`, may be sealed for `gateway`, by
-  # the level it lives at (`Apiary.Gateways.level/1`). Only a key of the organisation's
-  # chain: for a gateway of the run's organisation, and a gateway made in a workspace
-  # only for a run of that workspace; or for the instance's gateway, which serves every
-  # organisation. A key of any other chain is never sealed, and neither is a key for a run
-  # map without both `organisation_id` and `workspace_id`. The claim
-  # (`Apiary.Dispatches.Handover`) and the secrets request
+  # `workspace_id` of the organisation `organisation_id`, may be sealed for `gateway`: only
+  # a key of the organisation's chain, for a gateway that may receive the run's secrets
+  # (`Apiary.Gateways.receives_secrets?/2`). A key of any other chain is never sealed. The
+  # claim (`Apiary.Dispatches.Handover`) and the secrets request
   # (`Apiary.Runs.SecretsRequest`) both check it.
   @spec sealable_to?(String.t(), Node.t(), %{
+          optional(any) => any,
           organisation_id: Ecto.UUID.t(),
           workspace_id: Ecto.UUID.t()
         }) :: boolean
-  def sealable_to?(
-        chain,
-        %Node{kind: :gateway} = gateway,
-        %{organisation_id: organisation_id, workspace_id: workspace_id}
-      )
-      when is_binary(organisation_id) do
-    (is_nil(gateway.workspace_id) or gateway.workspace_id == workspace_id) and
-      sealable_at?(chain, Gateways.level(gateway), gateway.organisation_id, organisation_id)
-  end
-
-  def sealable_to?(_chain, _gateway, _run), do: false
-
-  defp sealable_at?("organisation", :instance, nil, _run_organisation_id), do: true
-
-  defp sealable_at?("organisation", _level, gateway_organisation_id, run_organisation_id),
-    do: gateway_organisation_id == run_organisation_id
-
-  defp sealable_at?(_chain, _level, _gateway_organisation_id, _run_organisation_id),
-    do: false
+  def sealable_to?(chain, gateway, run),
+    do: chain == "organisation" and Gateways.receives_secrets?(gateway, run)
 
   defp credential(run, rows) do
     groups = rows |> Enum.group_by(& &1.connection_id) |> Map.new()

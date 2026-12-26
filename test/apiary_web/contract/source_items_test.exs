@@ -367,7 +367,7 @@ defmodule ApiaryWeb.Contract.SourceItemsSignedTest do
         arrived_by: :browser,
         received_at: DateTime.utc_now()
       }
-      |> AccessKey.insert_changeset(%{allow_secrets: false, label: "integration fixture"})
+      |> AccessKey.changeset(%{label: "integration fixture"})
       |> AccessKey.put_integrity()
       |> Repo.insert!()
 

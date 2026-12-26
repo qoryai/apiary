@@ -287,23 +287,19 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       assert unsigned_answer?(conn)
     end
 
-    test "409 secrets_not_allowed for a key not allowed stored secrets", ctx do
-      # A key of the gateway made in a browser after the handover, without the flag.
-      %{access_key: plain, secret: seed} =
-        Apiary.ContractFixtures.contract_key_fixture(ctx.scope, node: ctx.gateway)
-
-      conn = post_secrets(ctx, request(ctx), key: {plain, seed})
+    test "409 secrets_not_allowed for the key of the run's pool, which is no gateway's", ctx do
+      conn = post_secrets(ctx, request(ctx), key: {ctx.key, ctx.seed})
       assert conn.status == 409
       assert code(conn) == "secrets_not_allowed"
       assert signed_answer?(conn)
+      assert seals() == []
     end
 
     test "404 for a key that is not the run's gateway's", ctx do
       %{access_key: other, pair: pair} =
         Apiary.AccessKeysFixtures.enrolled_key_fixture(
           ctx.scope,
-          Apiary.NodesFixtures.gateway_fixture(ctx.scope),
-          %{allow_secrets: true}
+          Apiary.NodesFixtures.gateway_fixture(ctx.scope)
         )
 
       conn = post_secrets(ctx, request(ctx), key: {other, pair.secret})
@@ -313,11 +309,9 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
     end
 
     test "404 for a key of the run's gateway that its run key does not list", ctx do
-      # Enrolled after the handover, allowed stored secrets.
+      # Enrolled after the handover.
       %{access_key: later, pair: pair} =
-        Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, ctx.gateway, %{
-          allow_secrets: true
-        })
+        Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, ctx.gateway)
 
       conn = post_secrets(ctx, request(ctx), key: {later, pair.secret})
       assert conn.status == 404
@@ -625,7 +619,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
           arrived_by: :browser,
           received_at: DateTime.utc_now()
         }
-        |> Apiary.AccessKeys.AccessKey.insert_changeset(%{allow_secrets: true, label: "fixture"})
+        |> Apiary.AccessKeys.AccessKey.changeset(%{label: "fixture"})
         |> Apiary.AccessKeys.AccessKey.put_integrity()
         |> Repo.insert!()
 
@@ -866,33 +860,10 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
   # reads of its requests follow them, whatever the instance has since: a feature turned
   # off after the claim still applies to the run, and one turned on after it does not.
   describe "a run whose features change after its claim" do
-    setup ctx do
+    setup do
       previous = Application.get_env(:apiary, :features)
       on_exit(fn -> Application.put_env(:apiary, :features, previous) end)
-
-      %{access_key: plain, secret: seed} =
-        Apiary.ContractFixtures.contract_key_fixture(ctx.scope, node: ctx.gateway)
-
-      %{plain: {plain, seed}}
-    end
-
-    test "registry off since the claim: a key not allowed stored secrets passes step 3",
-         ctx do
-      keep_features!(ctx, Apiary.Features.recorded() ++ ["registry"])
-
-      # Past step 3 the key is not among the run key's, so the request stops at step 4.
-      conn = post_secrets(ctx, request(ctx), key: ctx.plain)
-      assert conn.status == 404
-      assert code(conn) == "not_found"
-    end
-
-    test "registry on since a claim without it: a key not allowed stored secrets is refused at step 3",
-         ctx do
-      instance_with!(:registry)
-
-      conn = post_secrets(ctx, request(ctx), key: ctx.plain)
-      assert conn.status == 409
-      assert code(conn) == "secrets_not_allowed"
+      :ok
     end
 
     test "factory off since the claim: the secrets request is still answered", ctx do
@@ -983,22 +954,21 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
                {:error, :not_found}
     end
 
-    test "registry off since the claim: the key's document lists the secrets endpoint while the run is live",
+    test "registry off since the claim: the pool key's document lists the secrets endpoint while the run is live",
          ctx do
-      {plain, _seed} = ctx.plain
-      plain = Repo.preload(plain, [:node, :workspace])
-      refute document_secrets?(plain)
+      key = Repo.preload(ctx.key, [:node, :workspace])
+      refute document_secrets?(key)
 
       keep_features!(ctx, Apiary.Features.recorded() ++ ["registry"])
-      assert document_secrets?(plain)
+      assert document_secrets?(key)
 
       {1, _rows} =
         Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id), set: [state: "completed"])
 
-      refute document_secrets?(plain)
+      refute document_secrets?(key)
     end
 
-    test "factory off since the claim: an allowed key's document lists the secrets endpoint while the run is live",
+    test "factory off since the claim: a gateway key's document lists the secrets endpoint while the run is live",
          ctx do
       {key, _seed} = ctx.secrets_key
       key = Repo.preload(key, [:node, :workspace])
@@ -1372,27 +1342,69 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       refute log =~ @token
     end
 
-    test "409 secrets_not_allowed for a key without allow_secrets that names push-1", ctx do
+    test "is answered under a second key of the gateway, enrolled with a code", ctx do
       {ctx, _pushing} = push_entry!(ctx, @branch)
+      ctx = harness_entry!(ctx, own_grant!(ctx))
 
-      %{access_key: plain, secret: seed} =
-        Apiary.ContractFixtures.contract_key_fixture(ctx.scope, node: ctx.gateway)
+      %{access_key: %{key_id: id}, pair: pair} =
+        Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, ctx.gateway)
 
-      list_key!(ctx.run, plain.public_key)
-      conn = post_secrets(ctx, request(ctx, credentials: ["push-1"]), key: {plain, seed})
-      assert conn.status == 409
-      assert code(conn) == "secrets_not_allowed"
+      {:ok, enrolled} = Apiary.AccessKeys.fetch_for_verification(id)
+
+      # The run key lists it, as the claim writes it for a gateway that has two keys.
+      list_key!(ctx.run, enrolled.public_key)
+      ctx = %{ctx | secrets_key: {enrolled, pair.secret}}
+
+      issue_both!(ctx)
+      conn = post_secrets(ctx, request(ctx, credentials: all(ctx)))
+      assert conn.status == 200, conn.resp_body
+      {_bytes, plaintext} = opened(ctx, conn)
+      assert %{"value" => model} = value(plaintext, default_name(ctx))
+      assert model == model_key()
+      assert %{"value" => @token} = value(plaintext, "work-1")
+      assert %{"value" => @push_token} = value(plaintext, "push-1")
+
+      WorkCredentialStub.issue(
+        ctx.adapter_seed,
+        WorkCredentialStub.credential(@harness_token, @harness_apply)
+      )
+
+      conn = post_secrets(ctx, request(ctx, credentials: ["harness-1"]))
+      assert conn.status == 200, conn.resp_body
+      {_bytes, plaintext} = opened(ctx, conn)
+      assert %{"value" => @harness_token} = value(plaintext, "harness-1")
+    end
+
+    # The run key lists each key, as no claim writes it, so the refusal is the gateway's.
+    test "404 for a gateway of another workspace or organisation, for each entry", ctx do
+      {ctx, _pushing} = push_entry!(ctx, @branch)
+      ctx = harness_entry!(ctx, own_grant!(ctx))
+
+      for {key, _seed} = other <- other_gateway_keys_fixture(ctx.scope) do
+        list_key!(ctx.run, key.public_key)
+
+        for name <- ["work-1", "push-1", "harness-1"] do
+          conn = post_secrets(ctx, request(ctx, credentials: [name]), key: other)
+          assert {conn.status, code(conn)} == {404, "not_found"}
+        end
+
+        # The rule itself, past the checks of the request.
+        run = Repo.get!(Run, ctx.run.id)
+
+        for row <- [work_row(ctx), push_row(ctx), harness_row(ctx)],
+            do: assert(WorkCredential.seal_refusal(key.node, run, row) == :not_sealable)
+      end
+
       assert WorkCredentialStub.calls() == []
       assert issues() == []
+      assert seals() == []
     end
 
     test "404 for a key the run key does not list that names push-1", ctx do
       {ctx, _pushing} = push_entry!(ctx, @branch)
 
       %{access_key: later, pair: pair} =
-        Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, ctx.gateway, %{
-          allow_secrets: true
-        })
+        Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, ctx.gateway)
 
       conn = post_secrets(ctx, request(ctx, credentials: all(ctx)), key: {later, pair.secret})
       assert conn.status == 404
@@ -1627,12 +1639,10 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       assert issues() == []
     end
 
-    test "409 secrets_not_allowed for a key not allowed stored secrets, before any call", ctx do
-      %{access_key: plain, secret: seed} =
-        Apiary.ContractFixtures.contract_key_fixture(ctx.scope, node: ctx.gateway)
+    test "409 secrets_not_allowed for the key of the run's pool, before any call", ctx do
+      conn =
+        post_secrets(ctx, request(ctx, credentials: ["work-1"]), key: {ctx.key, ctx.seed})
 
-      list_key!(ctx.run, plain.public_key)
-      conn = post_secrets(ctx, request(ctx, credentials: ["work-1"]), key: {plain, seed})
       assert conn.status == 409
       assert code(conn) == "secrets_not_allowed"
       assert WorkCredentialStub.calls() == []
@@ -2014,6 +2024,28 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       assert issues() == []
       assert seals() == []
       assert WorkCredentialStub.calls() == []
+    end
+  end
+
+  describe "a stored secret refused for the gateway" do
+    test "is credential_unavailable for a gateway of another workspace", ctx do
+      run = Repo.get!(Run, ctx.run.id)
+      key = gateway_key(ctx)
+      assert Apiary.Runs.SecretsRequest.packages_sealable(run, [%{}], key) == :ok
+
+      other = %Apiary.Nodes.Node{
+        kind: :gateway,
+        organisation_id: run.organisation_id,
+        workspace_id: Ecto.UUID.generate()
+      }
+
+      {result, log} =
+        with_log(fn ->
+          Apiary.Runs.SecretsRequest.packages_sealable(run, [%{}], %{key | node: other})
+        end)
+
+      assert result == {:error, :credential_unavailable}
+      assert log =~ "its stored secrets may not be sealed for its gateway"
     end
   end
 

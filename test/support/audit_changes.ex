@@ -484,7 +484,7 @@ defmodule Apiary.AuditChanges do
   def make(:"access_key.create_code", %{scope: scope}) do
     node = node_fixture(scope)
     before = entries()
-    {:ok, _row, code} = AccessKeys.create_enrolment_code(scope, node, %{allow_secrets: true})
+    {:ok, _row, code} = AccessKeys.create_enrolment_code(scope, node, %{})
     %{scope: scope, subject: {"node", node.id}, secret: code, before: before}
   end
 

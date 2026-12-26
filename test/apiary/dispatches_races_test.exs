@@ -343,8 +343,8 @@ defmodule Apiary.DispatchesRacesTest do
     Agent.update(ctx.made, &%{&1 | adapters: [gateway.id, pool.id | &1.adapters]})
 
     keys =
-      for {node, secrets} <- [{gateway, true}, {pool, false}, {pool, false}] do
-        %{access_key: key, pair: pair} = installed_key_fixture(node, allow_secrets: secrets)
+      for node <- [gateway, pool, pool] do
+        %{access_key: key, pair: pair} = installed_key_fixture(node)
         Agent.update(ctx.made, &%{&1 | public_keys: [pair.public_key | &1.public_keys]})
         key
       end
@@ -1114,12 +1114,11 @@ defmodule Apiary.DispatchesRacesTest do
       assert raised == []
     end
 
-    # A gateway of the scope's workspace whose key has the stored-secrets flag, as a run
-    # with a model provider needs, with `pool` pointed at it; the key's public half
-    # remembered for `on_exit`.
+    # A gateway of the scope's workspace, with `pool` pointed at it; the public half of its
+    # key remembered for `on_exit`.
     defp secrets_gateway!(ctx, pool) do
       gateway = gateway_fixture(ctx.scope)
-      %{pair: pair} = enrolled_key_fixture(ctx.scope, gateway, %{allow_secrets: true})
+      %{pair: pair} = enrolled_key_fixture(ctx.scope, gateway)
       Agent.update(ctx.made, &%{&1 | public_keys: [pair.public_key | &1.public_keys]})
 
       {1, _rows} =
@@ -1238,8 +1237,8 @@ defmodule Apiary.DispatchesRacesTest do
       %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
       key = key!(ctx, pool_fixture(ctx.scope))
 
-      # The workspace's model provider, which the gateway's key, without the
-      # stored-secrets flag, cannot be sent: the registration of each run ends it.
+      # The workspace's model provider, moved below to a chain that no claim reads: the
+      # registration of each run ends it.
       {:ok, provider} =
         Apiary.Connections.create_provider(ctx.scope, %{
           provider: "anthropic",
@@ -1260,6 +1259,11 @@ defmodule Apiary.DispatchesRacesTest do
 
       [first, second] = for c <- [one, two], do: held!(ctx, c.target_path)
       :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+      {1, _rows} =
+        Repo.update_all(from(c in Apiary.Connections.Connection, where: c.id == ^provider.id),
+          set: [chain: "operator"]
+        )
 
       # The claim gives the first run the build, which locks the first target's record,
       # and its registration ends the run. It passes the second run, which would build.
@@ -1613,8 +1617,8 @@ defmodule Apiary.DispatchesRacesTest do
     end
 
     # An installed key of `node`, its public half remembered for `on_exit`.
-    defp installed_key!(ctx, node, secrets \\ false) do
-      %{access_key: key, pair: pair} = installed_key_fixture(node, allow_secrets: secrets)
+    defp installed_key!(ctx, node) do
+      %{access_key: key, pair: pair} = installed_key_fixture(node)
       Agent.update(ctx.made, &%{&1 | public_keys: [pair.public_key | &1.public_keys]})
       key
     end
@@ -1626,7 +1630,7 @@ defmodule Apiary.DispatchesRacesTest do
       gateway = instance_gateway_fixture()
       pool = instance_pool_fixture()
       Agent.update(ctx.made, &%{&1 | adapters: [gateway.id, pool.id | &1.adapters]})
-      _gateway_key = installed_key!(ctx, gateway, true)
+      _gateway_key = installed_key!(ctx, gateway)
       key = installed_key!(ctx, pool)
 
       # Two workspaces, A the lower id: the sweep takes A's counter, then B's.

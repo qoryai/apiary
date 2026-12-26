@@ -27,7 +27,7 @@ defmodule Apiary.Dispatches.RunSettingsBudgetTest do
 
   setup do
     %{scope: scope} = sign_up_fixture()
-    Map.put(handover_place_fixture(scope, allow_secrets: true), :scope, scope)
+    Map.put(handover_place_fixture(scope), :scope, scope)
   end
 
   # A LiteLLM provider, chosen for the workspace with three tiers, each id 200 characters,
@@ -204,10 +204,6 @@ defmodule Apiary.Dispatches.RunSettingsBudgetTest do
         })
 
       Application.put_env(:apiary, :features, off)
-
-      # A second key of the gateway, without the stored-secrets flag: no credential is
-      # written with `secrets` off, so the run does not end `secrets_not_allowed`.
-      Apiary.AccessKeysFixtures.node_key_fixture(ctx.scope, ctx.gateway)
 
       work_item = work_item_fixture(ctx.scope)
       {:ok, _queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)

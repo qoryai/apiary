@@ -503,8 +503,9 @@ defmodule Apiary.Access do
     # A gateway's secrets request: a run's model key, sealed to the gateway's access key
     # (`Apiary.Runs.SecretsRequest`), which asks this of the run for a request that names
     # the key. The key is held to what its gateway may serve (`key_subject/4`). The run key,
-    # the sender and `allow_secrets` are the secrets request's to check: data of the run and
-    # of the key it verified under.
+    # the sender and whether the gateway receives the run's secrets
+    # (`Apiary.Gateways.receives_secrets?/2`) are the secrets request's to check: data of
+    # the run and of the key it verified under.
     Action.new(:"secret.seal", "seal a run's model key to the gateway's access key",
       feature: :factory,
       roles: [:access_key]

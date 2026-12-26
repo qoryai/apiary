@@ -18,8 +18,7 @@ defmodule Apiary.Nodes.Installed do
   # **What follows from them.** Once the instance is set up, the installer
   # (`Apiary.Adapters.Installer`) finds or makes each node declared (`install/2`, the
   # instance's `node.install`) and keeps one valid code for it while it holds no key
-  # (`Apiary.AccessKeys.issue_installed_code/2`): the pool's without stored secrets, the
-  # gateway's with them, since the gateway receives the runs' sealed secrets. A node no
+  # (`Apiary.AccessKeys.issue_installed_code/2`). A node no
   # longer declared stays, with its keys; its outstanding codes are cancelled and its file
   # deleted. Each holds one key at most, gets no code from a person, and enrols with a code
   # that names no maker only while it is declared (`declared?/1`). Both are always on.

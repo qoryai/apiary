@@ -46,7 +46,7 @@ defmodule Apiary.Dispatches.Settle do
   # in the order every path keeps (`Apiary.Dispatches.RunEnd`), then read the work item's
   # artifacts with no lock. With the workflow model on, the work item is locked
   # `FOR UPDATE` before the run of the queue, since the stage runner writes it
-  # (`Apiary.Stages.hold_work_item/1`, `run_ended/2`).
+  # (`Apiary.Stages.hold_work_item/1`, `run_ended/1`).
   #
   # **What is told.** Each write is told once its transaction commits, on the topic of
   # the work items of the work item's workspace (`Apiary.WorkItems.topic/1`),

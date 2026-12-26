@@ -775,8 +775,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
     {:ok, key} =
       AccessKeys.add_access_key(dana, pool, %{
         "public_key" => Base.url_encode64(public, padding: false),
-        "label" => @pool,
-        "allow_secrets" => false
+        "label" => @pool
       })
 
     {:ok, verified} = AccessKeys.fetch_for_verification(key.key_id)

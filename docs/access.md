@@ -512,8 +512,9 @@ alone gets `200`.
 A request for the work entry or the push entry gets that `404`, even for a run made while
 `factory` was on.
 A request for a model key gets `409` `credentials_differ`, because no model key exists
-without `factory`. The run key, the sender and `allow_secrets` stay checks of the
-secrets request: they are data of the run and of the key it verified under.
+without `factory`. The run key, the sender and whether the gateway
+receives the run's secrets stay checks of the secrets request: they are data of the run
+and of the key it verified under.
 
 `diagnostics_key` has three actions:
 

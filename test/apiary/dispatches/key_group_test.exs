@@ -29,7 +29,7 @@ defmodule Apiary.Dispatches.KeyGroupTest do
     %{scope: scope} = sign_up_fixture()
 
     scope
-    |> handover_place_fixture(allow_secrets: true)
+    |> handover_place_fixture()
     |> Map.put(:scope, scope)
   end
 

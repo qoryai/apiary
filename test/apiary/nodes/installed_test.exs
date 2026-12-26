@@ -2,9 +2,9 @@ defmodule Apiary.Nodes.InstalledTest do
   # The instance's node pool and gateway (`Apiary.Nodes.Installed`): the settings that
   # declare them and their checks at boot, then the installer's pass
   # (`Apiary.Adapters.Installer.pass/0`): each made once, its code written to its folder
-  # while it has no key, the pool's without stored secrets and the gateway's with them, the
-  # enrolment with the file's code, a revocation that brings a code at once, and a node no
-  # longer declared, whose codes are cancelled and enrol nothing. Then the refusals of
+  # while it has no key, the enrolment with the file's code, a revocation that brings a
+  # code at once, and a node no longer declared, whose codes are cancelled and enrol
+  # nothing. Then the refusals of
   # `install/2`, `authorize_install/1` and `set_instance_limit/3`, and of a key made in a
   # browser. Not async: the settings, the directory and the instance's one pool and one
   # gateway are the whole node's.
@@ -187,8 +187,8 @@ defmodule Apiary.Nodes.InstalledTest do
         assert mode(CodeFile.folder(name)) == 0o700
       end
 
-      assert [%EnrolmentCode{allow_secrets: false, created_by_id: nil}] = outstanding(pool)
-      assert [%EnrolmentCode{allow_secrets: true, created_by_id: nil}] = outstanding(gateway)
+      assert [%EnrolmentCode{created_by_id: nil}] = outstanding(pool)
+      assert [%EnrolmentCode{created_by_id: nil}] = outstanding(gateway)
 
       # Again: the same nodes, the same codes, no entry.
       assert Installer.pass() == {:ok, []}
@@ -217,7 +217,7 @@ defmodule Apiary.Nodes.InstalledTest do
       assert Installer.pass() == {:ok, []}
       gateway = declared_node(:gateway)
 
-      assert {:ok, %AccessKey{allow_secrets: true, organisation_id: nil} = key} =
+      assert {:ok, %AccessKey{organisation_id: nil} = key} =
                enrol(code_in_file("gateway"))
 
       assert key.node_id == gateway.id
@@ -231,7 +231,7 @@ defmodule Apiary.Nodes.InstalledTest do
       assert {actor_id, entry.organisation_id} == {key.id, instance.organisation.id}
       refute CodeFile.exists?("gateway")
 
-      assert {:ok, %AccessKey{allow_secrets: false}} = enrol(code_in_file("pool"))
+      assert {:ok, %AccessKey{}} = enrol(code_in_file("pool"))
       refute CodeFile.exists?("pool")
 
       # Enrolled: no new code, the outstanding ones cancelled.
@@ -411,8 +411,7 @@ defmodule Apiary.Nodes.InstalledTest do
         assert {:error, reason} =
                  AccessKeys.add_access_key(admin, node, %{
                    label: "browser",
-                   public_key: pair.encoded,
-                   allow_secrets: false
+                   public_key: pair.encoded
                  })
 
         assert reason == :not_found

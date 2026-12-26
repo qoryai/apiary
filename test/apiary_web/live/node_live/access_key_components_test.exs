@@ -27,8 +27,7 @@ defmodule ApiaryWeb.NodeLive.AccessKeyComponentsTest do
         created_by: %User{email: "dana@example.com"},
         public_key: :binary.copy(<<7>>, 32),
         last_used_at: @at,
-        last_forager_version: "0.9.0",
-        allow_secrets: false
+        last_forager_version: "0.9.0"
       },
       fields
     )
@@ -89,16 +88,11 @@ defmodule ApiaryWeb.NodeLive.AccessKeyComponentsTest do
   defp has?(doc, selector), do: LazyHTML.query(doc, selector) |> Enum.count() > 0
 
   describe "key_card/1" do
-    @tag :feature_sets
     test "a node's key card has its Secret, Last used with Forager's version, and the Forager file" do
       doc = card(key(), false)
 
       assert labels(doc) ==
-               ["Key ID", "Added", "Secret", "Last used", "Fingerprint"] ++
-                 if(Apiary.Features.visible?(%Scope{}, :secrets),
-                   do: ["Stored secrets"],
-                   else: []
-                 )
+               ["Key ID", "Added", "Secret", "Last used", "Fingerprint"]
 
       assert text(LazyHTML.query(doc, "#key-ak_3n7p2x9k4m8q1v5t-secret")) ==
                "On example-host, saved there by the command"
@@ -124,7 +118,7 @@ defmodule ApiaryWeb.NodeLive.AccessKeyComponentsTest do
     end
 
     test "an adapter's key card says where its secret is and when it was last used, without Forager's rows" do
-      doc = card(key(allow_secrets: true), true)
+      doc = card(key(), true)
 
       assert labels(doc) == ["Key ID", "Added", "Secret", "Last used", "Fingerprint"]
 
@@ -134,7 +128,6 @@ defmodule ApiaryWeb.NodeLive.AccessKeyComponentsTest do
       assert text(LazyHTML.query(doc, "#key-ak_3n7p2x9k4m8q1v5t-used")) ==
                text(LazyHTML.from_fragment(ApiaryWeb.Format.datetime(@at)))
 
-      refute has?(doc, "#key-ak_3n7p2x9k4m8q1v5t-stored-secrets")
       refute has?(doc, "#key-ak_3n7p2x9k4m8q1v5t-forager-file")
       refute text(doc) =~ "Forager"
       refute text(doc) =~ "example-host"

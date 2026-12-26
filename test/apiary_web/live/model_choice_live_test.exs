@@ -563,7 +563,7 @@ defmodule ApiaryWeb.ModelChoiceLiveTest do
 
   test "a saved choice is what a run's settings then use", ctx do
     %{conn: conn, scope: scope} = ctx
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
     {:ok, lv, _html} = live(conn, path(scope))
 
     tiers = %{@tiers | "thinking" => %{"model" => "claude-sonnet-5-5", "effort" => "low"}}

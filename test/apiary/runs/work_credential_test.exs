@@ -1,12 +1,10 @@
 defmodule Apiary.Runs.WorkCredentialTest do
   # The parts of a run's work credential that need no call (`Apiary.Runs.WorkCredential`):
   # the sealed value a checked answer makes, against Forager's known answer, vendored
-  # under test/fixtures/forager-contract/, and which gateways it may be sealed for.
-  # The call, its refusals and its Activity entries are
-  # `ApiaryWeb.Contract.SecretsControllerTest`'s.
+  # under test/fixtures/forager-contract/. The call, its refusals and its Activity entries
+  # are `ApiaryWeb.Contract.SecretsControllerTest`'s.
   use ExUnit.Case, async: true
 
-  alias Apiary.Nodes.Node
   alias Apiary.Runs.{RunCredentialIssue, WorkCredential}
   alias Apiary.Secrets.Sealing
 
@@ -59,60 +57,5 @@ defmodule Apiary.Runs.WorkCredentialTest do
              "value" => "fixture-token",
              "apply" => [Map.put(item, "push_refs", [branch])]
            }
-  end
-
-  describe "sealable_to?/2" do
-    @run_organisation Ecto.UUID.generate()
-    @run %{organisation_id: @run_organisation, workspace_id: Ecto.UUID.generate()}
-
-    test "a gateway of the run's organisation, at the run's workspace or the organisation" do
-      for workspace_id <- [@run.workspace_id, nil] do
-        gateway = %Node{
-          kind: :gateway,
-          organisation_id: @run_organisation,
-          workspace_id: workspace_id
-        }
-
-        assert WorkCredential.sealable_to?(gateway, @run)
-      end
-    end
-
-    test "not a gateway of the run's organisation made in another of its workspaces" do
-      gateway = %Node{
-        kind: :gateway,
-        organisation_id: @run_organisation,
-        workspace_id: Ecto.UUID.generate()
-      }
-
-      refute WorkCredential.sealable_to?(gateway, @run)
-    end
-
-    test "the instance's gateway" do
-      gateway = %Node{kind: :gateway, organisation_id: nil, workspace_id: nil}
-      assert WorkCredential.sealable_to?(gateway, @run)
-    end
-
-    test "not a gateway of another organisation, nor another node" do
-      refute WorkCredential.sealable_to?(
-               %Node{kind: :gateway, organisation_id: Ecto.UUID.generate()},
-               @run
-             )
-
-      refute WorkCredential.sealable_to?(
-               %Node{kind: :pool, organisation_id: @run_organisation},
-               @run
-             )
-    end
-
-    test "no gateway for a run without a workspace id" do
-      without = %{organisation_id: @run_organisation}
-
-      for gateway <- [
-            %Node{kind: :gateway, organisation_id: nil, workspace_id: nil},
-            %Node{kind: :gateway, organisation_id: @run_organisation, workspace_id: nil}
-          ] do
-        refute WorkCredential.sealable_to?(gateway, without)
-      end
-    end
   end
 end

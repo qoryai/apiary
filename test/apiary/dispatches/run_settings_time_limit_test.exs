@@ -330,7 +330,7 @@ defmodule Apiary.Dispatches.RunSettingsTimeLimitTest do
 
       {:ok, _} = TimeLimits.put_limit(ctx.scope, :workspace, "explore-a-ticket", 45)
 
-      claimed = claim!(ctx, handover_place_fixture(ctx.scope, allow_secrets: true))
+      claimed = claim!(ctx, handover_place_fixture(ctx.scope))
 
       assert %{"model" => "claude-opus-5-5"} = settings(claimed)
       assert session(claimed) == %{"time_limit_minutes" => 45, "type_settings" => @no_full_suite}
@@ -361,7 +361,7 @@ defmodule Apiary.Dispatches.RunSettingsTimeLimitTest do
     test "apply to the runs of the workspace's workflow, the target's over the workspace's",
          ctx do
       workflow!(ctx, "explore-a-ticket")
-      place = handover_place_fixture(ctx.scope, allow_secrets: true)
+      place = handover_place_fixture(ctx.scope)
       target = target!(ctx)
 
       ctx.choose.({:workspace, "review"}, "claude-haiku-5-5")
@@ -375,7 +375,7 @@ defmodule Apiary.Dispatches.RunSettingsTimeLimitTest do
     end
 
     test "do not apply to a run of another workflow", ctx do
-      place = handover_place_fixture(ctx.scope, allow_secrets: true)
+      place = handover_place_fixture(ctx.scope)
       ctx.choose.({:workspace, "hello"}, "claude-sonnet-5-5")
 
       assert %{"model" => "claude-opus-5-5"} = settings(claim!(ctx, place))
@@ -383,7 +383,7 @@ defmodule Apiary.Dispatches.RunSettingsTimeLimitTest do
 
     @tag needs: [:factory, :workflow_model]
     test "apply to a stage's run of that workflow, with no stack row", ctx do
-      place = handover_place_fixture(ctx.scope, allow_secrets: true)
+      place = handover_place_fixture(ctx.scope)
       ctx.choose.({:workspace, "explore-a-ticket"}, "claude-sonnet-5-5")
 
       assert %{"model" => "claude-sonnet-5-5"} = settings(claim!(ctx, place))
@@ -392,7 +392,7 @@ defmodule Apiary.Dispatches.RunSettingsTimeLimitTest do
     @tag needs: [:factory, :workflow_model]
     test "of a saved row's workflow do not apply to a stage's run of another", ctx do
       workflow!(ctx, "hello")
-      place = handover_place_fixture(ctx.scope, allow_secrets: true)
+      place = handover_place_fixture(ctx.scope)
       ctx.choose.({:workspace, "hello"}, "claude-sonnet-5-5")
 
       assert %{"model" => "claude-opus-5-5"} = settings(claim!(ctx, place))

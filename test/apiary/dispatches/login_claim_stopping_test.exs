@@ -33,7 +33,7 @@ defmodule Apiary.Dispatches.LoginClaimStoppingTest do
 
     ctx =
       scope
-      |> handover_place_fixture(allow_secrets: true)
+      |> handover_place_fixture()
       |> Map.put(:scope, scope)
 
     stub!()

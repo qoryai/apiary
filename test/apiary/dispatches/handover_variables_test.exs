@@ -11,7 +11,7 @@ defmodule Apiary.Dispatches.HandoverVariablesTest do
 
   import ExUnit.CaptureLog
   import Ecto.Query, only: [from: 2]
-  import Apiary.DispatchedRunsFixtures, only: [handover_place_fixture: 2, walked_claim: 3]
+  import Apiary.DispatchedRunsFixtures, only: [handover_place_fixture: 1, walked_claim: 3]
   import Apiary.NodesFixtures, only: [collection_fixture: 2]
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
@@ -36,10 +36,9 @@ defmodule Apiary.Dispatches.HandoverVariablesTest do
 
     {target, of} = ticket_target_fixture(scope)
 
-    # The gateway's key may receive stored secrets, which a run with a secret in force is
-    # given.
+    # The gateway may receive stored secrets, which a run with a secret in force is given.
     scope
-    |> handover_place_fixture(allow_secrets: true)
+    |> handover_place_fixture()
     |> Map.merge(%{scope: scope, target: target, of: of})
   end
 
@@ -116,8 +115,8 @@ defmodule Apiary.Dispatches.HandoverVariablesTest do
     :ok
   end
 
-  # AGENT_ names by default: they have no copy, so each is one name of the run.
-  defp names(count, prefix \\ "AGENT_V"),
+  # `count` variables whose names start with `prefix`.
+  defp names(count, prefix),
     do: for(n <- 1..count, do: {prefix <> String.pad_leading(Integer.to_string(n), 3, "0"), "x"})
 
   # The run of the queue ended `variables_invalid` with `detail`, its run failed before it

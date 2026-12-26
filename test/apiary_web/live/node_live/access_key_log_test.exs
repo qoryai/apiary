@@ -144,14 +144,13 @@ defmodule ApiaryWeb.NodeLive.AccessKeyLogTest do
       debug =
         capture_log([level: :debug], fn ->
           render_hook(lv, "generate_key", %{
-            "key" => %{"label" => "qak_x", "allow_secrets" => "true", "public_key" => "x"}
+            "key" => %{"label" => "qak_x", "secret" => "x", "public_key" => "x"}
           })
         end)
 
       assert debug =~ ~s(HANDLE EVENT "generate_key")
-      # Phoenix's name filter: the flag's name holds "secret". A flag sent anyway is
-      # refused, and filtered from the line.
-      assert debug =~ ~s("allow_secrets" => "[FILTERED]")
+      # Phoenix's name filter: a secret sent anyway is refused, and filtered from the line.
+      assert debug =~ ~s("secret" => "[FILTERED]")
       refute debug =~ ~r/qak_/i
     end
   end

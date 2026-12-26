@@ -286,7 +286,7 @@ defmodule Apiary.Runs.ExploreEntriesTest do
   describe "an Explore run's claim" do
     setup do
       %{scope: scope} = sign_up_fixture()
-      Map.put(handover_place_fixture(scope, allow_secrets: true), :scope, scope)
+      Map.put(handover_place_fixture(scope), :scope, scope)
     end
 
     test "records a read entry over every destination of the workspace, none of another, and no target's work-1",

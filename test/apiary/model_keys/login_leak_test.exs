@@ -27,7 +27,7 @@ defmodule Apiary.ModelKeys.LoginLeakTest do
 
   setup do
     %{scope: scope} = sign_up_fixture()
-    ctx = scope |> handover_place_fixture(allow_secrets: true) |> Map.put(:scope, scope)
+    ctx = scope |> handover_place_fixture() |> Map.put(:scope, scope)
 
     old = login_tokens(expires_in: 3600, tag: "old")
     renewed = login_tokens(tag: "renewed")

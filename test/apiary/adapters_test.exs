@@ -374,18 +374,17 @@ defmodule Apiary.AdaptersTest do
   end
 
   describe "its keys" do
-    test "a code never brings stored secrets, and a key made in a browser is refused",
+    test "a key made in a browser is refused",
          %{admin: admin} do
       adapter = adapter_fixture()
 
-      assert {:ok, %EnrolmentCode{allow_secrets: false, organisation_id: nil, workspace_id: nil},
-              _code} = AccessKeys.create_enrolment_code(admin, adapter, %{allow_secrets: true})
+      assert {:ok, %EnrolmentCode{organisation_id: nil, workspace_id: nil}, _code} =
+               AccessKeys.create_enrolment_code(admin, adapter, %{})
 
       assert {:error, _refused} =
                AccessKeys.add_access_key(admin, adapter, %{
                  label: "acme",
-                 public_key: ed25519_key_pair().encoded,
-                 allow_secrets: false
+                 public_key: ed25519_key_pair().encoded
                })
 
       assert Repo.aggregate(from(k in AccessKey, where: k.node_id == ^adapter.id), :count) == 0
@@ -416,10 +415,10 @@ defmodule Apiary.AdaptersTest do
       assert AccessKeys.list_for_node(scope, adapter) == []
     end
 
-    test "a machine enrols one with a code: the key is the adapter's, without an organisation, a workspace or stored secrets",
+    test "a machine enrols one with a code: the key is the adapter's, without an organisation or a workspace",
          %{admin: admin} do
       adapter = adapter_fixture()
-      {_row, code} = issued(admin, adapter, %{allow_secrets: true})
+      {_row, code} = issued(admin, adapter)
       pair = ed25519_key_pair()
 
       assert {:ok, %AccessKey{} = key} = AccessKeys.enrol(enrol_request(code, pair))
@@ -427,14 +426,13 @@ defmodule Apiary.AdaptersTest do
       assert key.node.kind == :adapter
       assert key.organisation_id == nil
       assert key.workspace_id == nil
-      assert key.allow_secrets == false
       assert key.arrived_by == :code
 
       assert Enrolment.answer_body(%{
                access_key_id: key.key_id,
                node_id: key.node.public_id,
                node_kind: key.node.kind,
-               stored_secrets: key.allow_secrets,
+               stored_secrets: false,
                apiary_public_key: Apiary.SigningKey.apiary_public_key()
              }) =~
                ~s("node_id":"#{adapter.public_id}","node_kind":"adapter","stored_secrets":false,)
@@ -592,7 +590,6 @@ defmodule Apiary.AdaptersTest do
                Adapters.create_adapter_with_code(admin, %{name: name})
 
       assert row.node_id == adapter.id
-      assert row.allow_secrets == false
       assert EnrolmentCode.hash(code) == row.code_sha256
       assert [%EnrolmentCode{id: id}] = Adapters.list_codes(admin, adapter)
       assert id == row.id
@@ -615,7 +612,7 @@ defmodule Apiary.AdaptersTest do
       adapter = adapter_fixture()
       %{key: key} = keyed(admin, adapter)
 
-      assert {:ok, %EnrolmentCode{allow_secrets: false} = row, _code} =
+      assert {:ok, %EnrolmentCode{} = row, _code} =
                Adapters.create_code(admin, adapter)
 
       assert [%AccessKey{id: key_row_id}] = Adapters.list_keys(admin, adapter)

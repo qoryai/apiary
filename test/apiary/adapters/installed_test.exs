@@ -328,7 +328,6 @@ defmodule Apiary.Adapters.InstalledTest do
       [head, _fingerprint] = String.split(code_in_file(name), ".", parts: 2)
       assert [%EnrolmentCode{created_by_id: nil} = row] = outstanding(adapter)
       assert row.code_sha256 == EnrolmentCode.hash(head)
-      refute row.allow_secrets
 
       assert [%Entry{actor_kind: :instance} = entry] = entries(:"access_key.create_code", adapter)
       assert entry.details == %{"installed" => true}

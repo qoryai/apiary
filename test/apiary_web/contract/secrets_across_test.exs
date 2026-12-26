@@ -50,10 +50,10 @@ defmodule ApiaryWeb.Contract.SecretsAcrossTest do
   end
 
   # The instance's gateway, the default of every workspace that has no other default, with
-  # one key allowed stored secrets.
+  # one key.
   defp instance_gateway do
     %{access_key: key, pair: pair} =
-      installed_key_fixture(instance_gateway_fixture(), allow_secrets: true)
+      installed_key_fixture(instance_gateway_fixture())
 
     {:ok, key} = AccessKeys.fetch_for_verification(key.key_id)
     {key, pair.secret}
@@ -219,7 +219,7 @@ defmodule ApiaryWeb.Contract.SecretsAcrossTest do
         })
 
       %{access_key: pool_key, pair: pair} =
-        installed_key_fixture(instance_pool_fixture(), allow_secrets: true)
+        installed_key_fixture(instance_pool_fixture())
 
       {:ok, pool_key} = AccessKeys.fetch_for_verification(pool_key.key_id)
 
@@ -234,13 +234,13 @@ defmodule ApiaryWeb.Contract.SecretsAcrossTest do
       digest = digest(gateway_key, run)
 
       # The pool's key reads the run, as its pool claimed it: the refusal is of the key,
-      # which the run key does not list among the gateway's keys.
+      # which is no gateway's.
       assert %Run{id: id} = Repo.one(Sender.run_query(pool_key, run.node_run_id))
       assert id == run.id
 
       conn = post_secrets({pool_key, pair.secret}, run, digest, ctx.provider)
-      assert conn.status == 404
-      assert code(conn) == "not_found"
+      assert conn.status == 409
+      assert code(conn) == "secrets_not_allowed"
       assert seals() == []
     end
   end
