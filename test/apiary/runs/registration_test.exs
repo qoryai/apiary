@@ -269,6 +269,7 @@ defmodule Apiary.Runs.RegistrationTest do
       assert Repo.get!(AccessKey, key.id).last_used_at
     end
 
+    @tag needs: :secrets
     test "a run registered outside the workspace's queue has no run variables", %{
       key: key,
       scope: scope

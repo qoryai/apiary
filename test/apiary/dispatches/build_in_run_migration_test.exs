@@ -12,6 +12,9 @@ defmodule Apiary.Dispatches.BuildInRunMigrationTest do
   # only when a test fails.
   @moduletag :capture_log
 
+  # Each test makes a collection of an adapter, which the factory has.
+  @moduletag needs: :factory
+
   import Ecto.Query, only: [from: 2]
   import Apiary.AccessKeysFixtures
   import Apiary.NodesFixtures

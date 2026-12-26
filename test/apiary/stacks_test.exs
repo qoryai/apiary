@@ -853,6 +853,8 @@ defmodule Apiary.StacksTest do
     end
   end
 
+  # With `workflow_model` off, the workflow where no row has one is the first workflow of the
+  # process, not nil (`Apiary.Stages.FeatureOffTest`): the tests of nil for no row need it on.
   describe "workflow/2" do
     test "is the workflow of the one row with a workflow at the workspace", ctx do
       workflow!(ctx)
@@ -863,6 +865,7 @@ defmodule Apiary.StacksTest do
       assert Stacks.workflow(ctx.scope.workspace, nil) == "explore"
     end
 
+    @tag needs: :workflow_model
     test "is the workflow of the one row with a workflow at the run's target", ctx do
       put!(ctx, {:target, ctx.target, "review"}, doc("core"))
 
@@ -879,6 +882,7 @@ defmodule Apiary.StacksTest do
       assert Stacks.workflow(ctx.scope.workspace, other) == nil
     end
 
+    @tag needs: :workflow_model
     test "leaves out the rows of another workspace", ctx do
       %{scope: other} = sign_up_fixture()
       {:ok, _stack} = Stacks.put_stack(other, {:workspace, other.workspace, "explore"}, doc("c"))
@@ -886,6 +890,7 @@ defmodule Apiary.StacksTest do
       assert Stacks.workflow(ctx.scope.workspace, ctx.target) == nil
     end
 
+    @tag needs: :workflow_model
     test "is nil for no row with a workflow", ctx do
       put!(ctx, {:target, ctx.target}, doc("core"))
       put!(ctx, {:workspace, ctx.scope.workspace}, doc("core"))
@@ -907,6 +912,7 @@ defmodule Apiary.StacksTest do
   end
 
   describe "workflow_for/2" do
+    @tag needs: :workflow_model
     test "is the workflow of the one row with a workflow at the run's places", ctx do
       put!(ctx, {:target, ctx.target, "review"}, doc("core"))
       target = Map.take(ctx.target, [:adapter_id, :collection_external_ref, :system, :path])

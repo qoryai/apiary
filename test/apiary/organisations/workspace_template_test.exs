@@ -222,8 +222,17 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
 
       assert Processes.type_settings_schema(%{version.template | "module" => "no-such-module"}) ==
                nil
+    end
 
-      # A harness update reads the same module.
+    @tag needs: :workflow_model
+    test "a harness update of a workspace of another type reads the module of its template" do
+      :ok = Domain.Example.put_template("example-factory")
+      QoryHarnessFixture.serve!(QoryHarnessFixture.with_example_template())
+      scope = scope_fixture()
+
+      assert {:ok, workspace} =
+               Organisations.create_workspace_of_kind(scope, Domain.Example, :any)
+
       assert {:ok, %{template: %{"module" => "example-factory"}}} =
                HarnessUpdate.read(%{scope | workspace: workspace}, workspace)
     end
