@@ -2830,7 +2830,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        and 70% of the window's height, and any other file is a link. A film or a picture
        has **Full screen**. A link with `?criterion=<id>`, such as those in a change
        request's comment, opens the frame, highlights the criterion's row and scrolls to
-       it once, when the page opens. An id that the frame does not have changes nothing.
+       it when the page opens. An id that the frame does not have changes nothing.
        The Scenarios frame shows each scenario's title, its film or pictures, each step
        with its expected result, and **Watch**, which opens the scenario's page. The
        pictures of the artifact `screenshot` `checks`, those of the locked checks, are

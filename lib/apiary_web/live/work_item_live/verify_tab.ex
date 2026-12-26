@@ -417,7 +417,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # each criterion of the matrix, its id in upper case and its text from the newest
   # acceptance criteria, its state, its observed line and its proof (`proof/1`). A row
   # whose criterion has an open question links to it ("Answer question 4."). The row of the
-  # criterion `linked` is highlighted, and the `RevealRow` hook scrolls to it once.
+  # criterion `linked` is highlighted, and the `RevealRow` hook scrolls to it.
   def verification_body(assigns) do
     ~H"""
     <div id={@id} class="grid gap-4">
@@ -435,7 +435,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
           id={"#{@id}-matrix-#{i}"}
           class={[
             "grid min-w-0 gap-2 px-4 py-3",
-            row.criterion == @linked && "q-ruled first:rounded-t-box last:rounded-b-box"
+            row.criterion == @linked && "q-ruled scroll-mt-24 first:rounded-t-box last:rounded-b-box"
           ]}
           aria-current={row.criterion == @linked && "true"}
         >
