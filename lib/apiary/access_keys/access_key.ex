@@ -5,13 +5,12 @@ defmodule Apiary.AccessKeys.AccessKey do
   on a node or a node pool of the workspace (`node_id`). Qory Apiary holds no secret of
   it. It arrived (`arrived_by`) by an enrolment code (`:code`), or made in a browser that
   sent its public key alone (`:browser`); it is active from the moment it is made until it
-  is revoked, and carries the stored-secrets flag (`allow_secrets`) it was made with.
+  is revoked.
 
-  A key's node, public key, stored-secrets flag and arrival are fixed when it is made
-  (`insert_changeset/2`): no changeset casts them after, and the database refuses an
-  UPDATE that changes them. Its row carries an integrity code (`Apiary.Integrity`) over
-  `integrity_fields/1`, which `Apiary.AccessKeys` writes with every change of those
-  fields and checks before the key is trusted.
+  A key's node, public key and arrival are fixed when it is made: no changeset casts them,
+  and the database refuses an UPDATE that changes them. Its row carries an integrity
+  code (`Apiary.Integrity`) over `integrity_fields/1`, which `Apiary.AccessKeys` writes
+  with every change of those fields and checks before the key is trusted.
   """
   use Ecto.Schema
   use Gettext, backend: ApiaryWeb.Gettext
@@ -32,6 +31,9 @@ defmodule Apiary.AccessKeys.AccessKey do
     field :last_heartbeat_at, :utc_datetime_usec
     field :public_key, :binary
     field :received_at, :utc_datetime_usec
+    # Nothing reads it: which gateway receives a run's secrets follows from the gateway's
+    # place (`Apiary.Gateways.receives_secrets?/2`). It stays, `false` in each new row,
+    # because the integrity code of every stored key covers it (`integrity_fields/1`).
     field :allow_secrets, :boolean, default: false
     field :rate, :integer
     field :burst, :integer
@@ -54,8 +56,8 @@ defmodule Apiary.AccessKeys.AccessKey do
   @integrity_version 2
 
   @doc """
-  changeset/2 is the changeset of a key's label: 1 to 80 characters without control
-  characters, unique among the node's keys in use.
+  changeset/2 is the changeset of a key's label, a new key's or a stored one's: 1 to 80
+  characters without control characters, unique among the node's keys in use.
   """
   @spec changeset(t, map) :: Ecto.Changeset.t()
   def changeset(access_key, attrs) do
@@ -81,20 +83,6 @@ defmodule Apiary.AccessKeys.AccessKey do
     changeset
     |> add_error(:public_key, dgettext_noop("errors", "this key cannot be used"))
     |> Map.put(:action, :insert)
-  end
-
-  @doc """
-  insert_changeset/2 is the changeset of a new key, `access_key` carrying its
-  organisation, workspace, node, key id, public key, arrival and maker as the caller set
-  them: the label as `changeset/2` checks it, and the stored-secrets flag from `attrs`,
-  the one time it is cast.
-  """
-  @spec insert_changeset(t, map) :: Ecto.Changeset.t()
-  def insert_changeset(%__MODULE__{} = access_key, attrs) do
-    access_key
-    |> cast(attrs, [:allow_secrets])
-    |> validate_required([:allow_secrets])
-    |> changeset(attrs)
   end
 
   def touch_changeset(access_key, attrs) do
@@ -130,8 +118,8 @@ defmodule Apiary.AccessKeys.AccessKey do
 
   @doc """
   integrity_fields/1 is what a key's integrity code covers, in its fixed order:
-  what names it and binds it to its workspace and node, its public key, its stored-secrets
-  flag and rate, how and when it arrived, and its revocation. Its label and
+  what names it and binds it to its workspace and node, its public key, its rate, the unread
+  `allow_secrets`, how and when it arrived, and its revocation. Its label and
   its last use are outside the code.
   """
   @spec integrity_fields(t) :: Apiary.Integrity.fields()

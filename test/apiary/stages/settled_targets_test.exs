@@ -40,7 +40,7 @@ defmodule Apiary.Stages.SettledTargetsTest do
   setup ctx do
     %{scope: scope} = sign_up_fixture()
     scope = if ctx[:domain], do: with_domain(scope, ctx[:domain]), else: scope
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
     save!(scope, ctx[:gate] || "person")
 
     connection = ticket_connection_fixture(scope)

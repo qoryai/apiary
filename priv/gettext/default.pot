@@ -6044,7 +6044,6 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/live/connection_live/index.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
-#: lib/apiary_web/live/node_live/access_key.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/policy_live/target.ex
 #: lib/apiary_web/live/run_live/show.ex
@@ -11652,11 +11651,6 @@ msgstr ""
 msgid "Fixed when it was made."
 msgstr ""
 
-#: lib/apiary_web/live/node_live/access_key.ex
-#, elixir-autogen, elixir-format
-msgid "Fixed when the key was made."
-msgstr ""
-
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/live/stages_live/canvas.ex
 #, elixir-autogen, elixir-format
@@ -16237,7 +16231,6 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
-#: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "Not allowed"
 msgstr ""
@@ -21270,11 +21263,6 @@ msgstr ""
 msgid "Set the key's ID."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Set the run's pool to go through the Qory Gateway in the pool's Settings, or %{contact_support} with work item #%{number}. The gateway for this run is not allowed to receive the secrets the run needs; only the Qory Gateway is."
-msgstr ""
-
 #: lib/apiary_web/live/harness_live.ex
 #, elixir-autogen, elixir-format
 msgid "Set the stages of %{workspace}, and the workflows each stage runs, on the Workflows page."
@@ -22167,11 +22155,6 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Stored secret changed"
-msgstr ""
-
-#: lib/apiary_web/live/node_live/access_key.ex
-#, elixir-autogen, elixir-format
-msgid "Stored secrets"
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/features.ex

@@ -2,9 +2,8 @@ defmodule Apiary.Stages.StopCause do
   # StopCause is why a run of a stage stopped, as an escalation's point shows it
   # (`Apiary.Stages.Points.run_stopped/2`): the cause and, where one exists, its fix; for a
   # run that ended before it started, two lines, the cause, then who fixes it and on which
-  # page (`text/3`). The text is written once, when the run ends, from what
-  # the end left: the run of the queue, its work item, and, for a run a claim ended, the
-  # claim's gateway and that gateway's keys (`context`).
+  # page (`text/2`). The text is written once, when the run ends, from what
+  # the end left: the run of the queue and its work item.
   @moduledoc false
 
   use Gettext, backend: ApiaryWeb.Gettext
@@ -13,9 +12,7 @@ defmodule Apiary.Stages.StopCause do
 
   alias Apiary.Adapters.Collection
   alias Apiary.ChangeRequests
-  alias Apiary.Connections.Connection
   alias Apiary.Dispatches.{Dispatch, DispatchRun, RunEnd}
-  alias Apiary.Gateways
   alias Apiary.Harnesses.{Qory, RunHarness, Walk, WorkflowGap}
   alias Apiary.Integrations.ApplyTemplates
   alias Apiary.Lingo.Domain
@@ -75,21 +72,12 @@ defmodule Apiary.Stages.StopCause do
   # The walk failures whose fix is on the set-up step Harness.
   @harness_step_failures ~w(no_harness scp_form credential_in_address too_many ref_missing)
 
-  @typedoc """
-  What a claim knew when it ended a run: its gateway and the gateway's keys, as
-  `Apiary.Dispatches.Handover.gateway/1` returns them, the gateway with the claim's workspace.
-  """
-  @type context :: %{
-          optional(:gateway) => {Node.t(), Workspace.t() | nil},
-          optional(:keys) => [map]
-        }
-
-  # text/3 is why `run` stopped: one line for a run that started, two for one that ended
+  # text/2 is why `run` stopped: one line for a run that started, two for one that ended
   # before it started.
   @doc false
-  @spec text(DispatchRun.t(), WorkItem.t(), context) :: String.t()
-  def text(run, work_item, context \\ %{}) do
-    case split(run, work_item, context) do
+  @spec text(DispatchRun.t(), WorkItem.t()) :: String.t()
+  def text(run, work_item) do
+    case split(run, work_item) do
       {:one, cause} -> cause
       {:whole, line} -> line
       {:then, cause, fix} -> cause <> " " <> fix
@@ -98,14 +86,14 @@ defmodule Apiary.Stages.StopCause do
     end
   end
 
-  # parts/3 is why `run` stopped as an escalation's point takes it
+  # parts/2 is why `run` stopped as an escalation's point takes it
   # (`Apiary.Stages.Points.stopped/1`): the cause, and what fixes it, nil where only
   # running the stage again does; or `{:whole, line}`, a line that is the whole point.
   @doc false
-  @spec parts(DispatchRun.t(), WorkItem.t(), context) ::
+  @spec parts(DispatchRun.t(), WorkItem.t()) ::
           {String.t(), String.t() | nil} | {:whole, String.t()}
-  def parts(run, work_item, context \\ %{}) do
-    case split(run, work_item, context) do
+  def parts(run, work_item) do
+    case split(run, work_item) do
       {:one, cause} -> {cause, nil}
       {:whole, line} -> {:whole, line}
       {:then, cause, fix} -> {cause, fix}
@@ -123,11 +111,11 @@ defmodule Apiary.Stages.StopCause do
   #
   # A run a member cancelled (`Apiary.Runs.Cancel`) stopped because they did, whatever it
   # ended by: "<person> cancelled <stage>.".
-  defp split(%DispatchRun{} = run, work_item, context) do
+  defp split(%DispatchRun{} = run, work_item) do
     work_item = at_run_target(work_item, run)
 
     case Apiary.Runs.Cancel.cancelled_run(run) do
-      nil -> stopped_split(run, work_item, context)
+      nil -> stopped_split(run, work_item)
       cancelled -> {:one, cancelled(cancelled, cancelled_stage(run, work_item))}
     end
   end
@@ -149,8 +137,7 @@ defmodule Apiary.Stages.StopCause do
 
   defp stopped_split(
          %DispatchRun{end_cause: :run_ended, result_outcome: :error},
-         _work_item,
-         _ctx
+         _work_item
        ),
        do: {:one, "The stage ended with an error."}
 
@@ -160,31 +147,31 @@ defmodule Apiary.Stages.StopCause do
   # (`Apiary.Runs.ReadNeeds`), or `write_needs_wall` when a run that writes has no wall
   # (`Apiary.Runs.WriteNeeds`), or `timeout` when it reached its time limit; or with
   # `next_session_failed`, `outputs_invalid` or `run_api_failed` (`end_code/3`).
-  defp stopped_split(%DispatchRun{end_cause: :run_ended} = run, %WorkItem{} = work_item, _context) do
+  defp stopped_split(%DispatchRun{end_cause: :run_ended} = run, %WorkItem{} = work_item) do
     case WorkflowGap.of_dispatch_run(run) do
       %{} = facts -> workflow_gap(facts, work_item)
       nil -> no_gap(run, work_item)
     end
   end
 
-  defp stopped_split(%DispatchRun{end_cause: :run_ended}, _work_item, _context),
+  defp stopped_split(%DispatchRun{end_cause: :run_ended}, _work_item),
     do: {:one, @no_result}
 
   # A run the lost-run check ended for its silence: its machine stopped responding
   # (`stopped_by/2`). Any other run it ended lost keeps the line of a lost run.
-  defp stopped_split(%DispatchRun{end_cause: :lost} = run, %WorkItem{} = work_item, _context) do
+  defp stopped_split(%DispatchRun{end_cause: :lost} = run, %WorkItem{} = work_item) do
     case stopped_by(registered_run(run), run) do
       :machine_lost -> stopped_by_words(:machine_lost, nil, names(work_item))
       _other -> lost_split()
     end
   end
 
-  defp stopped_split(%DispatchRun{end_cause: :lost}, _work_item, _context), do: lost_split()
+  defp stopped_split(%DispatchRun{end_cause: :lost}, _work_item), do: lost_split()
 
-  defp stopped_split(%DispatchRun{} = run, %WorkItem{} = work_item, context) do
+  defp stopped_split(%DispatchRun{} = run, %WorkItem{} = work_item) do
     n = work_item |> names() |> Map.merge(%{run: run, stage: stage_name(run, work_item)})
 
-    case lines(run, n, context) do
+    case lines(run, n) do
       {:whole, line} -> {:whole, line}
       {:one, cause} -> {:one, cause}
       {cause, fix} -> {:lines, cause, fix}
@@ -1557,7 +1544,7 @@ defmodule Apiary.Stages.StopCause do
   defp gap_source(:qory, _work_item), do: "The harness is the Qory harness."
   defp gap_source(nil, _work_item), do: nil
 
-  defp lines(%DispatchRun{end_cause: :run_refused, end_detail: "model_key_missing"}, n, _ctx),
+  defp lines(%DispatchRun{end_cause: :run_refused, end_detail: "model_key_missing"}, n),
     do:
       {"The stage did not start, because no model key is set.",
        "Owners and admins of #{n.workspace} add a model key on the set-up step Model."}
@@ -1566,7 +1553,7 @@ defmodule Apiary.Stages.StopCause do
   # reads: a run that needs a wall on a machine without one, by where its pool is; one its
   # machine could not start; and two credentials that sign in to one host, as the person
   # knows them. A conflict the lines cannot name reads as a code they do not know.
-  defp lines(%DispatchRun{end_cause: :run_refused, end_detail: code} = run, n, _ctx) do
+  defp lines(%DispatchRun{end_cause: :run_refused, end_detail: code} = run, n) do
     case StartRefusal.of(run) do
       :wall_required ->
         wall_required(run, n)
@@ -1585,20 +1572,19 @@ defmodule Apiary.Stages.StopCause do
   # A run held on the build of its target's environment, which failed: the line of the
   # run that built (`build_run/2`), with no fix, so the card asks for another round, which
   # builds again. With no such run, a run lost before a claim registered it, Qory's line.
-  defp lines(%DispatchRun{end_cause: :build_failed} = run, n, _ctx),
+  defp lines(%DispatchRun{end_cause: :build_failed} = run, n),
     do: {:one, build_failed(build_run(run, n.work_item), n)}
 
-  defp lines(%DispatchRun{end_cause: :harness_unresolved} = run, n, _ctx),
+  defp lines(%DispatchRun{end_cause: :harness_unresolved} = run, n),
     do: harness(Repo.get_by(RunHarness, dispatch_run_id: run.id), n)
 
-  defp lines(%DispatchRun{end_cause: :variables_invalid} = run, n, _ctx), do: variables(run, n)
+  defp lines(%DispatchRun{end_cause: :variables_invalid} = run, n), do: variables(run, n)
 
   # Neither cause can come from a change request, so a work item taken in from one has the
   # bare line.
   defp lines(
          %DispatchRun{end_cause: cause} = run,
-         %{work_item: %{source_change_request_id: source}},
-         _ctx
+         %{work_item: %{source_change_request_id: source}}
        )
        when cause in [:ticket_gone, :inputs_invalid] and is_binary(source) do
     case Apiary.Stages.ended_after_session_named(run) do
@@ -1618,7 +1604,7 @@ defmodule Apiary.Stages.StopCause do
   # after a session, when the input of its next session cannot be formed
   # (`Apiary.Stages.next_session/2`); `Apiary.Stages.ended_after_session/1` is then the
   # session that ended.
-  defp lines(%DispatchRun{end_cause: :ticket_gone} = run, _n, _ctx) do
+  defp lines(%DispatchRun{end_cause: :ticket_gone} = run, _n) do
     cause =
       case Apiary.Stages.ended_after_session(run) do
         nil ->
@@ -1631,7 +1617,7 @@ defmodule Apiary.Stages.StopCause do
     {cause, "Close the work item, or take the ticket in again."}
   end
 
-  defp lines(%DispatchRun{end_cause: :inputs_invalid} = run, _n, _ctx) do
+  defp lines(%DispatchRun{end_cause: :inputs_invalid} = run, _n) do
     cause =
       case Apiary.Stages.ended_after_session(run) do
         nil ->
@@ -1645,7 +1631,7 @@ defmodule Apiary.Stages.StopCause do
      "Whoever can edit the ticket where it comes from shortens or corrects it, then takes it in again."}
   end
 
-  defp lines(%DispatchRun{end_cause: :provider_gone}, n, _ctx),
+  defp lines(%DispatchRun{end_cause: :provider_gone}, n),
     do:
       {"The stage did not start, because the model provider of its model choice was removed, or no longer applies to #{n.workspace}.",
        "Owners and admins of #{n.workspace} choose another model provider in Workspace settings › Model."}
@@ -1654,7 +1640,7 @@ defmodule Apiary.Stages.StopCause do
   # one run at its claim. While the fault remains, the fix has the values of the check run
   # again (`Apiary.Stages.shared_models/1`); once it is fixed, or the check finds the other
   # fault, the fix is to run the round again.
-  defp lines(%DispatchRun{end_cause: cause} = run, _n, _ctx)
+  defp lines(%DispatchRun{end_cause: cause} = run, _n)
        when cause in [:model_choice_missing, :too_many_providers, :session_key_missing] do
     {stage, detail} = shared_models(run)
 
@@ -1662,30 +1648,32 @@ defmodule Apiary.Stages.StopCause do
      shared_models_fix(cause, named_detail(detail, run), stage)}
   end
 
-  defp lines(%DispatchRun{end_cause: :runtime_unserved}, n, _ctx),
+  defp lines(%DispatchRun{end_cause: :runtime_unserved}, n),
     do:
       {"The stage did not start, because the chosen model provider no longer serves the chosen runtime.",
        "Owners and admins of #{n.workspace} choose another runtime or model provider in Workspace settings › Model."}
 
-  defp lines(%DispatchRun{end_cause: :key_gone}, n, _ctx),
+  defp lines(%DispatchRun{end_cause: :key_gone}, n),
     do:
       {"The stage did not start, because the chosen model provider has no key.",
        "Owners and admins of #{n.workspace} choose another provider on the set-up step Model, or add a key to that provider in Organisation settings › Model provider keys."}
 
-  defp lines(%DispatchRun{end_cause: :model_gone}, n, _ctx),
+  defp lines(%DispatchRun{end_cause: :model_gone}, n),
     do:
       {"The stage did not start, because the model provider has no model for the stage.",
        "Owners and admins of #{n.workspace} choose another model in Workspace settings › Model."}
 
-  defp lines(%DispatchRun{end_cause: :secrets_not_allowed}, n, ctx), do: secrets(n, ctx)
+  defp lines(%DispatchRun{end_cause: :secrets_not_allowed}, n),
+    do:
+      {"The stage did not start, because its gateway is not allowed to receive the secrets of this stage.",
+       support(n)}
 
   # An Explore run of a work item with no target ended for a destination whose path the
   # templates refuse (`Apiary.Runs.RunCredentials.form_destinations/1`), as that
   # destination is now; without one now, the run ended without a result.
   defp lines(
          %DispatchRun{end_cause: :target_access_gone} = run,
-         %{work_item: %WorkItem{target_path: nil}} = n,
-         _ctx
+         %{work_item: %WorkItem{target_path: nil}} = n
        ) do
     case Apiary.Runs.RunCredentials.refused_destination(run) do
       {path, _adapter} -> path_refused(%{n | target: path}, nil)
@@ -1693,7 +1681,7 @@ defmodule Apiary.Stages.StopCause do
     end
   end
 
-  defp lines(%DispatchRun{end_cause: :target_access_gone} = run, n, _ctx) do
+  defp lines(%DispatchRun{end_cause: :target_access_gone} = run, n) do
     case reach(run, n) do
       {:path_refused, title} ->
         path_refused(n, title)
@@ -1710,7 +1698,7 @@ defmodule Apiary.Stages.StopCause do
     end
   end
 
-  defp lines(%DispatchRun{end_cause: :write_without_work_item}, _n, _ctx),
+  defp lines(%DispatchRun{end_cause: :write_without_work_item}, _n),
     do:
       {"The stage did not start, because it writes and has no work item to take its branch from.",
        "Contact support."}
@@ -1718,7 +1706,7 @@ defmodule Apiary.Stages.StopCause do
   # A run that may not write to the change request a member named for it, or that its
   # work item was taken in from (`Apiary.Dispatches.WritableChanges.unwritable/1`): one
   # line, with no fix, as the page says it (`ApiaryWeb.ChangeRequestListComponents`).
-  defp lines(%DispatchRun{end_cause: :change_request_unwritable} = run, _n, _ctx) do
+  defp lines(%DispatchRun{end_cause: :change_request_unwritable} = run, _n) do
     in_default_locale(fn ->
       noun =
         run
@@ -1730,7 +1718,7 @@ defmodule Apiary.Stages.StopCause do
     end)
   end
 
-  defp lines(%DispatchRun{end_cause: :shared_access_differs} = run, _n, _ctx) do
+  defp lines(%DispatchRun{end_cause: :shared_access_differs} = run, _n) do
     {stage, detail} = shared_access(run)
 
     case named_detail(detail, run) do
@@ -1748,7 +1736,7 @@ defmodule Apiary.Stages.StopCause do
     end
   end
 
-  defp lines(%DispatchRun{end_cause: cause}, n, _ctx),
+  defp lines(%DispatchRun{end_cause: cause}, n),
     do: unknown("The stage ended before it started.", cause, n)
 
   # build_failed/2 is why a run stopped whose target's environment was not built, by the
@@ -1924,67 +1912,6 @@ defmodule Apiary.Stages.StopCause do
     if Regex.match?(~r/\A[\x{21}-\x{7E}]\z/u, char),
       do: ~s("#{char}"),
       else: "U+" <> String.pad_leading(Integer.to_string(code, 16), 4, "0")
-  end
-
-  # A gateway that may not receive the run's secrets: one of its keys was made without
-  # stored secrets, or the model key may not be sealed for it. The claim passes its keys;
-  # the stage sweep reads them again when it acts on the end (`Apiary.Stages.claim_context/1`).
-  # A gateway of the run's organisation, or one made in the run's workspace, may receive
-  # the model key, so when every key of that gateway read now allows stored secrets, a key
-  # changed after the claim.
-  defp secrets(n, %{gateway: {%Node{} = gateway, _workspace}} = ctx) do
-    cond do
-      # The instance's gateway: the person sees neither it nor its keys.
-      Gateways.level(gateway) == :instance ->
-        secrets(n, %{})
-
-      not Enum.all?(Map.get(ctx, :keys, []), & &1.allow_secrets) ->
-        {who, page} = gateway_fixer(gateway, n)
-
-        {"The stage did not start, because gateway #{gateway.name} is not allowed to receive the secrets of this stage.",
-         "#{who} an access key for #{gateway.name} with stored secrets allowed, on #{page}."}
-
-      # A provider whose key is never sealed for a gateway: another round ends the same way.
-      of_run?(gateway, n.run) and not organisation_chain?(n.run) ->
-        secrets(n, %{})
-
-      of_run?(gateway, n.run) ->
-        {"The stage did not start, because the access key of gateway #{gateway.name} changed after #{n.stage} started.",
-         "Run #{n.stage} again. It then uses the current access key of #{gateway.name}."}
-
-      true ->
-        {"The stage did not start, because the model key of its model choice may not be sent to gateway #{gateway.name}, which belongs to another organisation.",
-         "Owners and admins of #{n.workspace} choose a model provider of #{n.organisation} in Workspace settings › Model."}
-    end
-  end
-
-  defp secrets(n, _ctx),
-    do:
-      {"The stage did not start, because its gateway is not allowed to receive the secrets of this stage.",
-       support(n)}
-
-  # Whether `gateway` lives at the organisation of `run`, the run of the queue, or at its
-  # workspace.
-  defp of_run?(gateway, %DispatchRun{organisation_id: organisation_id, workspace_id: workspace_id}),
-       do:
-         gateway.organisation_id == organisation_id and
-           (is_nil(gateway.workspace_id) or gateway.workspace_id == workspace_id)
-
-  # Whether every model provider of `run` that still exists is of the organisation's
-  # chain, the only chain whose key may be sealed for a gateway of the organisation
-  # (`Apiary.Runs.ProviderCredential.sealable_to?/3`).
-  defp organisation_chain?(%DispatchRun{model_provider_ids: ids}) do
-    not Repo.exists?(from c in Connection, where: c.id in ^ids and c.chain != "organisation")
-  end
-
-  defp gateway_fixer(gateway, n) do
-    case Gateways.level(gateway) do
-      {:organisation, _id} ->
-        {"Owners and admins of #{n.organisation} add", "Gateways › #{gateway.name} › Access key"}
-
-      {:workspace, _id} ->
-        {"Owners and admins of #{n.workspace} add", "Machines › #{gateway.name} › Access key"}
-    end
   end
 
   # A run variable that breaks its rule, found again from the work item's target as the

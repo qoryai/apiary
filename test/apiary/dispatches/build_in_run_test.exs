@@ -378,7 +378,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
 
   describe "why a failed build stopped the runs" do
     # Why the run of the queue `queued` stopped, after "The run stopped:", and its fix
-    # (`Apiary.Stages.StopCause.parts/3`), read again from the database.
+    # (`Apiary.Stages.StopCause.parts/2`), read again from the database.
     defp stopped(%DispatchRun{} = queued) do
       queued = Repo.reload!(queued)
 
@@ -740,11 +740,11 @@ defmodule Apiary.Dispatches.BuildInRunTest do
 
   describe "the environment image's place" do
     # A fresh workspace of the organisation of `ctx`, with a scope in it and what a claim
-    # needs (`handover_place_fixture/2`).
-    defp other_workspace!(ctx, opts \\ []) do
+    # needs (`handover_place_fixture/1`).
+    defp other_workspace!(ctx) do
       workspace = workspace_fixture(ctx.scope.organisation)
       scope = workspace_scope(ctx.scope.user, workspace)
-      %{scope: scope, place: handover_place_fixture(scope, opts)}
+      %{scope: scope, place: handover_place_fixture(scope)}
     end
 
     # The environment place in the documents the claim sent the run of `build`.
@@ -753,7 +753,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     @tag needs: [:factory, :registry, :secrets]
     test "is one for the workspace, the ref and the architecture, whatever the egress hosts or model keys",
          ctx do
-      keyed = other_workspace!(ctx, allow_secrets: true)
+      keyed = other_workspace!(ctx)
 
       # A run of the workspace before it has a model key or an allowed egress host.
       plain_build = build_handed_over!(keyed.scope, keyed.place.key)

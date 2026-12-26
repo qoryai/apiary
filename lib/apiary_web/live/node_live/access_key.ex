@@ -11,42 +11,42 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
   key**.
 
   - **Connect with a command** makes an enrolment code at once, in one click (`create_code`,
-    with the defaults: stored secrets not allowed, no label hint), and opens the command's
-    page (`…/access-key/new-code`): the whole command, `qory access-key enrol <server>
-    <code>`, wrapped, with Copy; until when it works; and "Waiting for … to run it". The
-    code exists only inside the command. The page hears the key arrive (`Apiary.AccessKeys`'
-    topic of the node, `{:key_enrolled, …}`, sent once the enrolment committed) and turns
-    to "… is connected", with the key and its fingerprint to check. A command that no longer
-    works, expired or cancelled, says so. Where the server's address is a loopback one, a
-    notice says machines can't reach it and names `PUBLIC_URL`.
+    with no label hint), and opens the command's page (`…/access-key/new-code`): the whole
+    command, `qory access-key enrol <server> <code>`, wrapped, with Copy; until when it
+    works; and "Waiting for … to run it". The code exists only inside the command. The
+    page hears the key arrive (`Apiary.AccessKeys`' topic of the node, `{:key_enrolled,
+    …}`, sent once the enrolment committed) and turns to "… is connected", with the key
+    and its fingerprint to check. A command that no longer works, expired or cancelled,
+    says so. Where the server's address is a loopback one, a notice says machines can't
+    reach it and names `PUBLIC_URL`.
   - **Generate a key** (`…/access-key/generate`), a separate page: the key's name alone,
     prefilled with the node's. The browser makes the key (the `GenerateKey` hook,
     `assets/js/hooks/generate_key.js`) and sends Qory its public half alone, in the one
     event `generate_key` (`{"key" => %{"label", "public_key"}}`); the form has no field for
     anything else, and no `phx-submit`. The event is taken only on that page, with its
     form open, from one who may add keys, and only as exactly those two strings: any other
-    field, a stored-secrets flag among them, or a label holding `qak_` (an access key's
-    secret, in any case), is refused before anything is stored, and the public key passes
-    the strict decoding of the key checks, which no secret passes. Every key is added with
-    stored secrets not allowed (`Apiary.AccessKeys.add_access_key/3`, `arrived_by:
-    :browser`), and the page patches to **Key for a node** (`…/access-key/keys/:key_id/
-    generated`), rendered by the same clause so that the hook's `<section
-    id="key-generate">` lives through the patch, with no flash. It is four numbered steps:
-    store the secret, its slot `phx-update="ignore"`, empty from the server, carrying the
-    public key the server stored (`data-public-key`), its ids the key's, so that a patch to
-    another key's page replaces it; set the key's ID; set Qory Apiary's public key; point
-    the node, node pool or gateway at Qory Apiary, the Forager file's address. The hook
-    writes the secret into the slot only beside the secret's public key, empties a slot that
-    shows a secret for another public key, and empties it as the page goes. The server never
-    has the secret: not in assigns, a render, a log line or the record. What the page says
-    of the secret follows what the browser holds, not the server, whose render is the same
-    whether the page made the key, was opened again or was joined again after a dropped
-    connection: the notice that the secret is shown once, the secret's Copy and the note
-    beside Done come hidden (`data-secret-shown`), and the hook shows them while the slot
-    shows the secret; while it holds nothing for the key, it shows the slot's "Not shown"
-    line instead. A reconnect never empties the slot. It is the page of an active key the
-    reader made in a browser, while they may add keys; any other key's address goes to its
-    Forager file, or back to the tab.
+    field, or a label holding `qak_` (an access key's secret, in any case), is refused
+    before anything is stored, and the public key passes the strict decoding of the key
+    checks, which no secret passes. The key is added
+    (`Apiary.AccessKeys.add_access_key/3`, `arrived_by: :browser`), and the page patches
+    to **Key for a node** (`…/access-key/keys/:key_id/generated`), rendered by the same
+    clause so that the hook's `<section id="key-generate">` lives through the patch, with
+    no flash. It is four numbered steps: store the secret, its slot `phx-update="ignore"`,
+    empty from the server, carrying the public key the server stored (`data-public-key`),
+    its ids the key's, so that a patch to another key's page replaces it; set the key's
+    ID; set Qory Apiary's public key; point the node, node pool or gateway at Qory Apiary,
+    the Forager file's address. The hook writes the secret into the slot only beside the
+    secret's public key, empties a slot that shows a secret for another public key, and
+    empties it as the page goes. The server never has the secret: not in assigns, a
+    render, a log line or the record. What the page says of the secret follows what the
+    browser holds, not the server, whose render is the same whether the page made the key,
+    was opened again or was joined again after a dropped connection: the notice that the
+    secret is shown once, the secret's Copy and the note beside Done come hidden
+    (`data-secret-shown`), and the hook shows them while the slot shows the secret; while
+    it holds nothing for the key, it shows the slot's "Not shown" line instead. A
+    reconnect never empties the slot. It is the page of an active key the reader made in a
+    browser, while they may add keys; any other key's address goes to its Forager file, or
+    back to the tab.
 
   **The tab.** While the node holds no active key, owners and admins read "How do you want
   to connect …?" and the two ways as two equal options, side by side and of one height:
@@ -62,10 +62,10 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
   - **Keys**, those in use first, then the revoked, newest first: each its label and state,
     Active or Revoked (read from `revoked_at` alone: a key is active from the moment it
     arrives), its key id with Copy, how and by whom it was added, where its secret is, its
-    use where the record holds any, its fingerprint and its stored-secrets flag, and who
-    revoked it and when. A key whose row does not match its integrity code says so: it
-    can't be used. Owners and admins revoke an active key, confirmed in place, at a separate
-    path (`…/access-key/keys/:key_id/revoke`).
+    use where the record holds any, its fingerprint, and who revoked it and when. A key
+    whose row does not match its integrity code says so: it can't be used. Owners and
+    admins revoke an active key, confirmed in place, at a separate path
+    (`…/access-key/keys/:key_id/revoke`).
   - **Add a key**, once the node holds an active key: the same two ways as rows, in the
     same order, for moving to a new key; at the limit, only the line that says to revoke
     one first, and a command still waiting, which can still be cancelled.
@@ -501,10 +501,10 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
   end
 
   # The key the browser made, by its public half: exactly the label and the public key,
-  # each a string, the label holding no access key's secret. Anything else, a stored-secrets
-  # flag among it, is refused before anything is stored, and logged by nothing here. The
-  # reply carries the key id once it is added, which tells the hook to keep the secret for
-  # the page it patches to; any other reply tells it to drop the secret.
+  # each a string, the label holding no access key's secret. Anything else is refused
+  # before anything is stored, and logged by nothing here. The reply carries the key id
+  # once it is added, which tells the hook to keep the secret for the page it patches to;
+  # any other reply tells it to drop the secret.
   def handle_event(
         "generate_key",
         params,
@@ -530,9 +530,9 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
          )}
   end
 
-  # Get the command: a code made at once, with the defaults (stored secrets not allowed,
-  # no label hint), whatever the event carries, and its page opened with the command. Only
-  # from the tab, from one who may make codes, while the node has room for a key.
+  # Get the command: a code made at once, with no label hint, whatever the event
+  # carries, and its page opened with the command. Only from the tab, from one who may
+  # make codes, while the node has room for a key.
   def handle_event(
         "create_code",
         _params,
@@ -727,15 +727,14 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
   # case (Forager's rule for a value that holds a secret). The public key is not read
   # for it: a random one holds `qak_` now and then, and its decoding
   # (`Apiary.Contract.Ed25519.decode_public_key/1`, in the key checks) takes 43 characters
-  # of base64url alone, which a secret, `qak_` and 43 more, never is. No stored-secrets
-  # flag is taken: there is no choice, and every key is added with them not allowed.
+  # of base64url alone, which a secret, `qak_` and 43 more, never is.
   defp generated_key_params(%{"key" => %{} = key} = params) when map_size(params) == 1 do
     fields = ~w(label public_key)
 
     if key |> Map.keys() |> Enum.sort() == fields and
          Enum.all?(key, fn {_name, value} -> is_binary(value) end) and
          not holds_secret?(key["label"]),
-       do: {:ok, key |> Map.take(fields) |> Map.put("allow_secrets", "false")},
+       do: {:ok, key},
        else: :error
   end
 
@@ -969,9 +968,6 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
 
   defp state_words(:active), do: gettext("Active")
   defp state_words(:revoked), do: gettext("Revoked")
-
-  defp secrets_words(true), do: gettext("Allowed")
-  defp secrets_words(_false), do: gettext("Not allowed")
 
   defp when_words(person, at, reader) do
     if person,
@@ -2478,12 +2474,12 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
   # A key: what it is, how it came and what was done to it, and the acts its state allows.
   # An act asked of it is confirmed in place of the acts. With `adapter`, it is an
   # adapter's key, for an adapter's Access key tab, without what only Forager's keys have:
-  # the Forager file, the Forager version it was last used with, and stored secrets; and
-  # its secret is said to be on the machine that ran the command, since the adapter the
-  # card names is not that machine; for an adapter installed with Qory Apiary, the key was
-  # enrolled at the adapter's first start, with the instance's code, and the adapter keeps
-  # its secret. Its Last used is the key's `last_used_at`, which every accepted request of
-  # an adapter's key records. An adapter's card is for an instance admin's page alone
+  # the Forager file and the Forager version it was last used with; and its secret is said
+  # to be on the machine that ran the command, since the adapter the card names is not
+  # that machine; for an adapter installed with Qory Apiary, the key was enrolled at the
+  # adapter's first start, with the instance's code, and the adapter keeps its secret. Its
+  # Last used is the key's `last_used_at`, which every accepted request of an adapter's
+  # key records. An adapter's card is for an instance admin's page alone
   # (`ApiaryWeb.AdapterLive.AccessKey`, at `/instance/adapters`): an adapter's key and
   # when it was used are the instance admins'. The instance's pool and gateway enrol as an
   # installed adapter does, and their cards say so (`ApiaryWeb.InstanceLive.Node`), with
@@ -2493,7 +2489,6 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
 
     assigns =
       assign(assigns,
-        secrets: !assigns.adapter and Apiary.Features.visible?(assigns.scope, :secrets),
         state: state(key),
         dom: "key-#{key.key_id}",
         acts: key_acts(key, may)
@@ -2608,12 +2603,6 @@ defmodule ApiaryWeb.NodeLive.AccessKey do
         </dd>
         <dt class="text-faint">{gettext("Fingerprint")}</dt>
         <dd id={"#{@dom}-fingerprint"} class="q-mono break-all">{AccessKey.fingerprint(@key)}</dd>
-        <%!-- Stored secrets asks `visible?(scope, :secrets)`. --%>
-        <dt :if={@secrets} class="text-faint">{gettext("Stored secrets")}</dt>
-        <dd :if={@secrets} id={"#{@dom}-stored-secrets"}>
-          {secrets_words(@key.allow_secrets)}
-          <span class="text-muted">{gettext("Fixed when the key was made.")}</span>
-        </dd>
       </dl>
 
       <%= case @confirming do %>

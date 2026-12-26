@@ -1180,7 +1180,7 @@ defmodule ApiaryWeb.StagesLive.ModelTest do
     openrouter: openrouter
   } do
     default!(scope, anthropic)
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
 
     # The run's workflow comes from the workspace's stack row.
     {:ok, _stack} =

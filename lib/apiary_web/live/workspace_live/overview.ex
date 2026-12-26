@@ -1046,9 +1046,9 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
 
   def handle_event("chart_size", _params, socket), do: {:noreply, socket}
 
-  # Get the command, in the box: a code made at once for the box's node, with the defaults
-  # (stored secrets not allowed, no label hint), whatever the event carries, as on the
-  # node's Access key tab. The code is held in a function, and shown in the box alone.
+  # Get the command, in the box: a code made at once for the box's node, with no label
+  # hint, whatever the event carries, as on the node's Access key tab. The code is held
+  # in a function, and shown in the box alone.
   def handle_event(
         "get_command",
         _params,

@@ -62,7 +62,7 @@ defmodule Apiary.Runs.ModelKeysMigrationTest do
 
   setup do
     %{scope: scope} = sign_up_fixture()
-    %{key: key} = handover_place_fixture(scope, allow_secrets: true)
+    %{key: key} = handover_place_fixture(scope)
 
     {:ok, provider} =
       Connections.create_provider(scope, %{

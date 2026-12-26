@@ -55,7 +55,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       })
 
     scope
-    |> handover_place_fixture(allow_secrets: true)
+    |> handover_place_fixture()
     |> Map.merge(%{scope: scope, provider: provider})
   end
 
@@ -195,13 +195,6 @@ defmodule Apiary.Dispatches.RunSettingsTest do
   end
 
   describe "a claim with no choice at any level" do
-    test "registers the run through a gateway key without the stored-secrets flag", ctx do
-      Apiary.AccessKeysFixtures.node_key_fixture(ctx.scope, ctx.gateway)
-
-      {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
-      assert settings(handed) == %{"runtime" => @runtime}
-    end
-
     test "sends the runtime alone, and the run keeps no provider", ctx do
       {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
 
@@ -782,20 +775,29 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       assert DateTime.compare(at, until) == :eq
     end
 
+    @tag needs: [:factory, :secrets]
     test "end the run for its cause before leaving it waiting for its keys", ctx do
       # A run with no providers, so the claim's filter passes it, as in the test above.
       choose!(ctx.scope, :workspace, %{provider: ctx.provider.public_id})
       for key <- ["main", "spare"], do: state!(ctx.provider, key, until: in_seconds(3600))
       queued = queued_without_providers!(ctx.scope)
 
-      # A second active key of the gateway, without the stored-secrets flag.
-      Apiary.AccessKeysFixtures.node_key_fixture(ctx.scope, ctx.gateway)
+      # More secrets with hosts than the 16 credentials a run takes.
+      for n <- 1..17 do
+        {:ok, _secret} =
+          Apiary.Secrets.create_secret(ctx.scope, %{
+            name: "TOKEN_#{n}",
+            value: "fixture-token-#{n}-for-tests-only",
+            package_source: %{hosts: ["p#{n}.example.com"], scheme: "bearer"}
+          })
+      end
 
       assert {:ok, :none} =
                Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now(), @body)
 
       dispatch = Repo.one!(from d in Dispatch, where: d.dispatch_run_id == ^queued.id)
-      ended!(queued, dispatch, :secrets_not_allowed)
+      ended!(queued, dispatch, :variables_invalid)
+      assert "hosts_17_" <> _room = Repo.get!(DispatchRun, queued.id).end_detail
     end
 
     test "are never built with a default model provider credential in cooldown", ctx do
@@ -1230,59 +1232,26 @@ defmodule Apiary.Dispatches.RunSettingsTest do
     end
   end
 
-  describe "a claim ends the run" do
-    test "secrets_not_allowed for a provider and a gateway key without the stored-secrets flag",
-         ctx do
+  # The gateway of the setup, which a person added to the workspace, with a key made in a
+  # browser and a second one enrolled with a code. Either may attach the run.
+  describe "a claim through an added gateway registers a run with" do
+    setup ctx do
+      Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, ctx.gateway)
+      keys = Apiary.AccessKeys.active_keys(ctx.gateway)
+      assert Enum.sort(Enum.map(keys, & &1.arrived_by)) == [:browser, :code]
+      :ok
+    end
+
+    test "a model key", ctx do
       choose!(ctx.scope, :workspace, %{provider: ctx.provider.public_id})
 
-      # A second active key of the gateway, made in a browser, without the flag: the run
-      # key lists both, and either may attach the run.
-      Apiary.AccessKeysFixtures.node_key_fixture(ctx.scope, ctx.gateway)
-
-      {answer, queued, dispatch} = handover!(ctx)
-      assert answer == {:error, :gone}
-      ended!(queued, dispatch, :secrets_not_allowed)
+      {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
+      run = Repo.get!(Run, handed.run.id)
+      assert run.provider_connection_id == ctx.provider.id
     end
 
     @tag needs: [:factory, :secrets]
-    test "secrets_not_allowed for a stored secret and a gateway key without the stored-secrets flag",
-         ctx do
-      # No model choice at any level: the workspace's secret with hosts alone is a stored
-      # secret the run's gateway would receive.
-      {:ok, _secret} =
-        Apiary.Secrets.create_secret(ctx.scope, %{
-          name: "NPM_TOKEN",
-          value: "npm-fixture-token-for-tests-only",
-          package_source: %{hosts: ["npm.example.com"], paths: ["/npm/*"], scheme: "bearer"}
-        })
-
-      Apiary.AccessKeysFixtures.node_key_fixture(ctx.scope, ctx.gateway)
-
-      {answer, queued, dispatch} = handover!(ctx)
-      assert answer == {:error, :gone}
-      ended!(queued, dispatch, :secrets_not_allowed)
-      assert Repo.aggregate(Apiary.Runs.RunSecrets, :count) == 0
-    end
-
-    @tag needs: [:factory, :secrets]
-    test "secrets_not_allowed for a secret without hosts and a gateway key without the stored-secrets flag",
-         ctx do
-      {:ok, _secret} =
-        Apiary.Secrets.create_secret(ctx.scope, %{
-          name: "SIGNING_KEY",
-          value: "fixture-session-value-for-tests-only"
-        })
-
-      Apiary.AccessKeysFixtures.node_key_fixture(ctx.scope, ctx.gateway)
-
-      {answer, queued, dispatch} = handover!(ctx)
-      assert answer == {:error, :gone}
-      ended!(queued, dispatch, :secrets_not_allowed)
-      assert Repo.aggregate(Apiary.Runs.RunSecrets, :count) == 0
-    end
-
-    @tag needs: [:factory, :secrets]
-    test "not for a stored secret when each of the gateway's keys has the flag", ctx do
+    test "a stored secret with hosts", ctx do
       {:ok, secret} =
         Apiary.Secrets.create_secret(ctx.scope, %{
           name: "NPM_TOKEN",
@@ -1291,9 +1260,10 @@ defmodule Apiary.Dispatches.RunSettingsTest do
         })
 
       {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
+      run = Repo.get!(Run, handed.run.id)
 
       assert [%{name: "secret-1", hosts: ["npm.example.com"], row: row}] =
-               handed.run |> Apiary.Runs.RunSecrets.rows() |> Apiary.Runs.RunSecrets.entries()
+               run |> Apiary.Runs.RunSecrets.rows() |> Apiary.Runs.RunSecrets.entries()
 
       assert row.secret_id == secret.id
       assert {row.kind, row.placeholder, row.steps} == {:credential, "NPM_TOKEN", nil}
@@ -1303,6 +1273,25 @@ defmodule Apiary.Dispatches.RunSettingsTest do
              ]
     end
 
+    @tag needs: [:factory, :secrets]
+    test "a stored secret without hosts", ctx do
+      {:ok, secret} =
+        Apiary.Secrets.create_secret(ctx.scope, %{
+          name: "SIGNING_KEY",
+          value: "fixture-session-value-for-tests-only"
+        })
+
+      {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
+      run = Repo.get!(Run, handed.run.id)
+
+      assert [%Apiary.Runs.RunSecrets{kind: :session, name: "SIGNING_KEY"} = row] =
+               Apiary.Runs.RunSecrets.rows(run)
+
+      assert row.secret_id == secret.id
+    end
+  end
+
+  describe "a claim ends the run" do
     test "never for an effort the chosen model does not offer: the run has no effort", ctx do
       # Past the save, which refuses each: choices stored before the description changed.
       for {{model, effort}, n} <-

@@ -3515,13 +3515,6 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
 
     @no_run_lead "The test run ended before a machine started it. "
     @no_run_unknown @no_run_lead <> "No run was recorded, so this step cannot show why."
-    # ITEM_ID stands for the number of the test run's work item.
-    @no_run_secrets @no_run_lead <>
-                      "Set the run's pool to go through the Qory Gateway in the pool's " <>
-                      "Settings, or contact support with work item #ITEM_ID. The gateway for " <>
-                      "this run is not allowed to receive the secrets the run needs; only the " <>
-                      "Qory Gateway is."
-
     # The Test run step's line for `item`'s run ended at its claim on `cause`.
     defp no_run_line(conn, scope, item, cause) do
       test_run!(item,
@@ -3971,7 +3964,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
             {:key_gone, @no_run_unknown},
             {:model_gone, @no_run_unknown},
             {:provider_gone, @no_run_unknown},
-            {:secrets_not_allowed, @no_run_secrets},
+            {:secrets_not_allowed, @no_run_unknown},
             {:harness_unresolved, @no_run_unknown},
             {:variables_invalid, @no_run_unknown},
             {:closed, @no_run_unknown},
@@ -3991,7 +3984,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
                "providers, and one run takes keys of at most 6."}
           ] do
         assert no_run_line(conn, scope, item, cause) ==
-                 String.replace(line, "ITEM_ID", to_string(item.number)),
+                 line,
                "#{cause}"
       end
     end
@@ -4039,11 +4032,11 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       # The workspace's choice (level 5), which the Model step saves, with a model.
       workspace_choice = choose.(:workspace, %{model: "claude-opus-5-5"})
 
-      others = %{secrets_not_allowed: @no_run_secrets, model_gone: @no_run_unknown}
+      others = %{secrets_not_allowed: @no_run_unknown, model_gone: @no_run_unknown}
 
       for {cause, line} <- Map.merge(fixes, others) do
         assert no_run_line(conn, scope, item, cause) ==
-                 String.replace(line, "ITEM_ID", to_string(item.number)),
+                 line,
                "#{cause}"
       end
 
@@ -6125,7 +6118,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.MachinesTest do
     pool = instance_pool_fixture()
     _pool_key = installed_key_fixture(pool)
     gateway = instance_gateway_fixture(name: "instance gateway")
-    _gateway_key = installed_key_fixture(gateway, allow_secrets: true)
+    _gateway_key = installed_key_fixture(gateway)
     pool
   end
 
@@ -6241,7 +6234,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.MachinesTest do
     assert words(lv, "#set-up-pool-instance-state") == "Not ready: the gateway has no active key"
     assert words(lv, "#set-up-pool-instance-check") == check
 
-    _gateway_key = installed_key_fixture(gateway, allow_secrets: true)
+    _gateway_key = installed_key_fixture(gateway)
     lv = open_admin(ctx)
     assert words(lv, "#set-up-pool-instance-state") == "Ready · gateway: Qory Gateway"
     refute has_element?(lv, "#set-up-pool-instance-check")
@@ -6277,7 +6270,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.MachinesTest do
     gateway = instance_gateway_fixture(name: "instance gateway")
     no_qory_pool.(open(ctx))
 
-    _gateway_key = installed_key_fixture(gateway, allow_secrets: true)
+    _gateway_key = installed_key_fixture(gateway)
     lv = open(ctx)
     assert words(lv, "#set-up-pool-instance-state") == "Ready · gateway: Qory Gateway"
     assert has_element?(lv, "#set-up-pool-instance-radio[checked]")

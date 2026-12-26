@@ -12,7 +12,7 @@ defmodule Apiary.Adapters do
   # it, as `Apiary.InstanceConfig.save/3` asks.
   # Each leaves its entry, in its transaction, in the trail of the instance's organisation
   # (`instance_scope/1`). Its access keys are `Apiary.AccessKeys`'s: enrolled with a code
-  # an instance admin makes, never made in a browser, never with stored secrets.
+  # an instance admin makes, never made in a browser.
   #
   # The people of an organisation read the instance's adapters in use (`adapter.read`,
   # members) where they are shown the feature, and their organisation's connections to

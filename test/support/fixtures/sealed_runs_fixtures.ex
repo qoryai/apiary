@@ -3,7 +3,7 @@ defmodule Apiary.SealedRunsFixtures do
   Test helpers for a run whose model key a gateway fetches with the secrets request: a
   model provider of the scope's organisation with one key, chosen at the workspace, and a
   run of the workspace's queue claimed with it, its run code redeemed, and attached by the
-  gateway, under a key of the gateway allowed stored secrets.
+  gateway, under a key of the gateway.
   """
 
   import Ecto.Query, only: [from: 2]
@@ -21,8 +21,8 @@ defmodule Apiary.SealedRunsFixtures do
   @doc """
   A run claimed with an `anthropic` provider of the scope's organisation, whose one key
   is `model_key/0` under the value id `main`, and attached by the gateway of
-  `Apiary.DispatchedRunsFixtures.handover_place_fixture/2`, under the gateway's one key,
-  allowed stored secrets. The work item's target, where it has one, has its row, as an
+  `Apiary.DispatchedRunsFixtures.handover_place_fixture/1`, under the gateway's one key.
+  The work item's target, where it has one, has its row, as an
   assign of its collection makes it (`Apiary.Runs.Target.insert_new/3`). Returns the
   place's map with `provider`, `run` (as stored after the attach), `attached` (the
   attach's answer: `settings`, its bytes, and `digest`) and `secrets_key: {key, seed}`.
@@ -60,8 +60,8 @@ defmodule Apiary.SealedRunsFixtures do
   `attached`, for a test that sends the attach.
 
   With `machine: :instance`, the instance's node pool claims the run through the
-  instance's gateway, each with a key installed with the instance, the gateway's allowed
-  stored secrets; with `machine: :instance_gateway`, the workspace's node pool claims it
+  instance's gateway, each with a key installed with the instance;
+  with `machine: :instance_gateway`, the workspace's node pool claims it
   through the instance's gateway, which the pool names. A test with either is not async:
   the instance has one pool and one gateway in use.
   """
@@ -138,7 +138,7 @@ defmodule Apiary.SealedRunsFixtures do
   end
 
   defp machine(scope, nil),
-    do: Apiary.DispatchedRunsFixtures.handover_place_fixture(scope, allow_secrets: true)
+    do: Apiary.DispatchedRunsFixtures.handover_place_fixture(scope)
 
   defp machine(_scope, :instance) do
     gateway = Apiary.NodesFixtures.instance_gateway_fixture()
@@ -165,7 +165,7 @@ defmodule Apiary.SealedRunsFixtures do
 
   defp instance_gateway_key(gateway) do
     %{access_key: key, pair: pair} =
-      Apiary.AccessKeysFixtures.installed_key_fixture(gateway, allow_secrets: true)
+      Apiary.AccessKeysFixtures.installed_key_fixture(gateway)
 
     {:ok, key} = Apiary.AccessKeys.fetch_for_verification(key.key_id)
     {key, pair.secret}
@@ -197,6 +197,29 @@ defmodule Apiary.SealedRunsFixtures do
       )
 
     %{adapter: Repo.get!(Node, adapter_id), adapter_seed: pair.secret}
+  end
+
+  @doc """
+  A gateway of another workspace of the scope's organisation, made in that workspace, one
+  made at another organisation, and one made in another organisation's workspace, each with
+  a key: `[{key, seed}]`.
+  """
+  def other_gateway_keys_fixture(%Scope{} = scope) do
+    workspace = Apiary.OrganisationsFixtures.workspace_fixture(scope.organisation)
+    sibling = Apiary.OrganisationsFixtures.workspace_scope(scope.user, workspace)
+    %{scope: stranger} = Apiary.OrganisationsFixtures.sign_up_fixture()
+
+    for {scope, gateway} <- [
+          {sibling, Apiary.NodesFixtures.gateway_fixture(sibling)},
+          {stranger, Apiary.NodesFixtures.organisation_gateway_fixture(stranger)},
+          {stranger, Apiary.NodesFixtures.gateway_fixture(stranger)}
+        ] do
+      %{access_key: key, pair: pair} =
+        Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, gateway)
+
+      {:ok, key} = Apiary.AccessKeys.fetch_for_verification(key.key_id)
+      {key, pair.secret}
+    end
   end
 
   @doc """

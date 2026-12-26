@@ -26,6 +26,12 @@ and its recent runs; its **Settings** change its name and a pool's limit, and de
 A **gateway** is a machine of yours that the runs of your machines and pools go through:
 the machine where you run `qory gateway`. On **Machines** it is a separate kind, under the
 heading **Gateways**, `edge-01` say. Its key enrols the gateway and registers no run.
+<!-- feature: factory, secrets -->
+A gateway receives the model keys, repository access and stored secrets of its
+workspace's runs, or of its organisation's. Whoever controls its machine can read them.
+Removing a person doesn't end that: revoke the gateway's key, then replace the model keys
+and stored secrets it received.
+<!-- /feature -->
 
 To add one:
 
@@ -94,10 +100,6 @@ key of the machine or pool.
 
 A key is active from the moment it arrives until it is revoked. A machine or pool has two keys at a
 time, so that a machine can move to a new key before the old one is revoked.
-<!-- feature: secrets -->
-Each key's **Stored secrets** is fixed when it is made, and every new key, either way,
-gets **Not allowed**.
-<!-- /feature -->
 A key is never rotated: a new one is made, and the old one revoked.
 
 There are two ways to connect a machine or pool, both on its **Access key** tab, for
@@ -128,9 +130,6 @@ Once the machine or pool has a key, the tab lists it under **Keys**, one card pe
 its label and **Active**: its **Key ID**, with **Copy**, which can always be seen again;
 how it was added ("Connected with a command by …" or "Generated in a browser by …");
 where its secret is; when it was last used ("Not yet" while unused); its **Fingerprint**;
-<!-- feature: secrets -->
-its **Stored secrets**;
-<!-- /feature -->
 with **Forager file** and **Revoke…**. Under the keys, **Add a
 key** offers the same two ways, in the same order, to move the machine or pool to a new key: add it
 either way, then revoke the old one. At two keys it offers neither, and shows "build-01
@@ -161,9 +160,6 @@ where the machine runs qory." Then four numbered steps:
 
 1. On the **Access key** tab of the machine or pool, select **Get the command**. There is nothing to fill
    in.
-   <!-- feature: secrets -->
-   The key the command brings gets **Stored secrets** **Not allowed**.
-   <!-- /feature -->
 2. The page **Connect build-01 with a command** shows the whole command to run on the
    machine, with Qory Apiary's address and a one-time code in it, and **Copy command**:
 
@@ -287,11 +283,7 @@ A fleet of short-lived CI runners is a pool with one key.
    for spot-runners** has one field, **Name of the key**, filled in with the pool's name
    (`spot-runners-2` when a key has that name already). Select **Generate key**.
 2. Your browser makes the Ed25519 key and sends Qory Apiary only its name and its public
-   half. The key
-   <!-- feature: secrets -->
-   gets **Stored secrets** **Not allowed**, and
-   <!-- /feature -->
-   is active as soon as it arrives.
+   half. The key is active as soon as it arrives.
 3. The page **Key for spot-runners** says "Do these where spot-runners runs. Only the
    secret can't be seen again." Under the notice "The secret is shown once.", four
    numbered steps, each value with **Copy**:

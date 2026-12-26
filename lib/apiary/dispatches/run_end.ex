@@ -187,7 +187,7 @@ defmodule Apiary.Dispatches.RunEnd do
   # no run of it, it only writes the run of the queue, and a release or a close still
   # waits for it there with its `FOR UPDATE`. With the workflow model on, the end writes
   # the work item's place in its stage and may queue its next run
-  # (`Apiary.Stages.run_ended/2`), so the work item is locked `FOR UPDATE`.
+  # (`Apiary.Stages.run_ended/1`), so the work item is locked `FOR UPDATE`.
   # An end by an exit writes the run of the queue a second time when it stores what the
   # run gave on a row that holds no outcome yet (`settled/4`,
   # `Apiary.Dispatches.Settle`, which writes only while the row holds none), and
@@ -868,7 +868,7 @@ defmodule Apiary.Dispatches.RunEnd do
     {:ok, changed} =
       Repo.transact(fn ->
         # Hand-over: with the workflow model, the end writes the work item's place in its
-        # stage (`Apiary.Stages.run_ended/2`), so the work item is locked first, in the
+        # stage (`Apiary.Stages.run_ended/1`), so the work item is locked first, in the
         # order every path keeps.
         if Apiary.Stages.on?(), do: :ok = Apiary.Stages.hold_work_item(dispatch_run_id)
 

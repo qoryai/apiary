@@ -46,7 +46,7 @@ defmodule ApiaryWeb.RunLive.ShowFixerTest do
 
     if ctx[:instance_pool] do
       # No pool of the workspace: the instance's pool, Qory Pool, serves it.
-      installed_key_fixture(instance_gateway_fixture(), allow_secrets: true)
+      installed_key_fixture(instance_gateway_fixture())
       pool = instance_pool_fixture()
       %{access_key: key} = installed_key_fixture(pool)
       %{pool: pool, key: key}

@@ -4,7 +4,7 @@ defmodule Apiary.WorkflowEndToEnd do
   (`Apiary.WorkflowEndToEndTest`, `Apiary.ProcessesEndToEndTest`): a gateway claims,
   attaches and ends each run of a work item and signs every run API request through the
   whole endpoint. Each function takes the test's context: `place`, the handover place
-  (`Apiary.DispatchedRunsFixtures.handover_place_fixture/2`), and `work_item`.
+  (`Apiary.DispatchedRunsFixtures.handover_place_fixture/1`), and `work_item`.
   """
 
   import ExUnit.Assertions

@@ -118,13 +118,13 @@ defmodule Apiary.GatewaysInstanceTest do
       assert Gateways.chosen(pool).id == ctx.gateway.id
       assert Gateways.resolve(pool) == {:error, :gateway_without_key}
 
-      installed_key_fixture(ctx.gateway, allow_secrets: true)
+      installed_key_fixture(ctx.gateway)
       assert {:gateway, %Node{id: id}} = Gateways.resolve(pool)
       assert id == ctx.gateway.id
     end
 
     test "it may name the instance's gateway alone, and go direct", ctx do
-      installed_key_fixture(ctx.gateway, allow_secrets: true)
+      installed_key_fixture(ctx.gateway)
       named = instance_pool_fixture(gateway_choice: :named, gateway_id: ctx.gateway.id)
       assert {:gateway, %Node{}} = Gateways.resolve(named)
 
@@ -207,7 +207,7 @@ defmodule Apiary.GatewaysInstanceTest do
 
     test "the gateway's key acts on its gateway alone", ctx do
       pool = instance_pool_fixture()
-      %{access_key: key} = installed_key_fixture(ctx.gateway, allow_secrets: true)
+      %{access_key: key} = installed_key_fixture(ctx.gateway)
       scope = Scope.for_access_key(key)
 
       assert Access.role(scope) == :access_key

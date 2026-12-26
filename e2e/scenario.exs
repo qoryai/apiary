@@ -98,8 +98,7 @@ defmodule E2E do
     {:ok, access_key} =
       AccessKeys.add_access_key(scope, node, %{
         "public_key" => public_key,
-        "label" => "e2e",
-        "allow_secrets" => false
+        "label" => "e2e"
       })
 
     :active = AccessKey.status(access_key)

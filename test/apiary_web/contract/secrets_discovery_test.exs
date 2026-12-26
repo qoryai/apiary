@@ -1,5 +1,5 @@
 defmodule ApiaryWeb.Contract.SecretsDiscoveryTest do
-  # Discovery lists the secrets endpoint for a key allowed stored secrets, with the
+  # Discovery lists the secrets endpoint for a gateway's key, with the
   # `factory` and `secrets` features both on, and for every key with the `registry`
   # feature on; with neither, a secrets request that verifies is given a signed 404. Not
   # async: the features are the whole node's.
@@ -14,11 +14,20 @@ defmodule ApiaryWeb.Contract.SecretsDiscoveryTest do
     %{scope: scope} = sign_up_fixture()
     gateway = Apiary.NodesFixtures.gateway_fixture(scope)
 
-    %{access_key: allowed, pair: pair} =
-      Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, gateway, %{allow_secrets: true})
+    %{access_key: enrolled, pair: pair} =
+      Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, gateway)
 
-    %{access_key: plain, secret: plain_seed} = contract_key_fixture(scope, node: gateway)
-    %{allowed: {allowed, pair.secret}, plain: {plain, plain_seed}}
+    %{access_key: browser, secret: browser_seed} = contract_key_fixture(scope, node: gateway)
+    pool = Apiary.NodesFixtures.pool_fixture(scope)
+    %{access_key: pool_key, secret: pool_seed} = contract_key_fixture(scope, node: pool)
+    %{access_key: machine_key, secret: machine_seed} = contract_key_fixture(scope)
+
+    %{
+      gateway: {enrolled, pair.secret},
+      browser: {browser, browser_seed},
+      pool: {pool_key, pool_seed},
+      machine: {machine_key, machine_seed}
+    }
   end
 
   defp discovery({key, seed}),
@@ -43,14 +52,17 @@ defmodule ApiaryWeb.Contract.SecretsDiscoveryTest do
 
   @tag needs: :factory
   @tag with_features: [:observability, :security, :secrets, :factory]
-  test "lists the secrets URL for a key allowed stored secrets", ctx do
-    document = Jason.decode!(response(discovery(ctx.allowed), 200))
-    assert document["secrets"] == %{"url" => ApiaryWeb.Endpoint.url() <> "/v1/secrets"}
+  test "lists the secrets URL for each key of a gateway, and for no pool's or machine's", ctx do
+    for key <- [ctx.gateway, ctx.browser] do
+      document = Jason.decode!(response(discovery(key), 200))
+      assert document["secrets"] == %{"url" => ApiaryWeb.Endpoint.url() <> "/v1/secrets"}
 
-    assert document |> Map.keys() |> Enum.sort() ==
-             Enum.sort(~w(version node_id events run secrets apiary_public_key))
+      assert document |> Map.keys() |> Enum.sort() ==
+               Enum.sort(~w(version node_id events run secrets apiary_public_key))
+    end
 
-    refute Map.has_key?(Jason.decode!(response(discovery(ctx.plain), 200)), "secrets")
+    for key <- [ctx.pool, ctx.machine],
+        do: refute(Map.has_key?(Jason.decode!(response(discovery(key), 200)), "secrets"))
   end
 
   test "the document's member order puts secrets after run" do
@@ -72,9 +84,9 @@ defmodule ApiaryWeb.Contract.SecretsDiscoveryTest do
     @describetag with_features: [:observability, :security, :secrets]
 
     test "discovery lists no secrets URL, and a request that verifies is a signed 404", ctx do
-      refute Map.has_key?(Jason.decode!(response(discovery(ctx.allowed), 200)), "secrets")
+      refute Map.has_key?(Jason.decode!(response(discovery(ctx.gateway), 200)), "secrets")
 
-      conn = secrets_post(ctx.allowed)
+      conn = secrets_post(ctx.gateway)
       assert conn.status == 404
       assert signed_answer?(conn)
     end
@@ -100,13 +112,13 @@ defmodule ApiaryWeb.Contract.SecretsDiscoveryTest do
          ctx do
       url = ApiaryWeb.Endpoint.url() <> "/v1/secrets"
 
-      for key <- [ctx.allowed, ctx.plain] do
+      for key <- [ctx.gateway, ctx.pool, ctx.machine] do
         assert Jason.decode!(response(discovery(key), 200))["secrets"] == %{"url" => url}
       end
 
       # A body the schema refuses is told so: the endpoint read it.
       conn =
-        signed_post(build_conn(), elem(ctx.plain, 0).key_id, elem(ctx.plain, 1), "{}",
+        signed_post(build_conn(), elem(ctx.gateway, 0).key_id, elem(ctx.gateway, 1), "{}",
           target: "/v1/secrets",
           content_type: "application/json",
           delivery: nil
@@ -121,9 +133,9 @@ defmodule ApiaryWeb.Contract.SecretsDiscoveryTest do
     @describetag with_features: [:observability, :security]
 
     test "discovery lists no secrets URL, and a request that verifies is a signed 404", ctx do
-      refute Map.has_key?(Jason.decode!(response(discovery(ctx.allowed), 200)), "secrets")
+      refute Map.has_key?(Jason.decode!(response(discovery(ctx.gateway), 200)), "secrets")
 
-      conn = secrets_post(ctx.allowed)
+      conn = secrets_post(ctx.gateway)
       assert conn.status == 404
       assert signed_answer?(conn)
     end

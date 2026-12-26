@@ -11,7 +11,6 @@ defmodule ApiaryWeb.SecretsFeatureTest do
   use Oban.Testing, repo: Apiary.Repo
 
   import Phoenix.LiveViewTest
-  import Apiary.NodesFixtures
   import Apiary.AccessKeysFixtures
 
   alias Apiary.Integrations
@@ -154,8 +153,7 @@ defmodule ApiaryWeb.SecretsFeatureTest do
     {"hosting-checklist.md", "Where integrations come from"},
     {"install.md", "### Integrations"},
     {"install.md", "INTEGRATION_URL_SOURCES"},
-    {"backup.md", "loses every stored secret value"},
-    {"nodes.md", "Stored secrets"}
+    {"backup.md", "loses every stored secret value"}
   ]
 
   describe "off, as a list without it leaves it" do
@@ -244,18 +242,6 @@ defmodule ApiaryWeb.SecretsFeatureTest do
 
       render_async(view)
       refute has_element?(view, "#filter-action-button", "Stored secret changed")
-    end
-
-    test "a key's card has no Stored secrets row", %{conn: conn, scope: scope} do
-      node = node_fixture(scope, name: "build-01")
-      %{access_key: key} = node_key_fixture(scope, node)
-
-      {:ok, view, _html} =
-        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/machines/#{node}/access-key")
-
-      assert has_element?(view, "#key-#{key.key_id}-fingerprint")
-      refute has_element?(view, "#key-#{key.key_id}-stored-secrets")
-      refute render(view) =~ "Stored secrets"
     end
 
     # The cancelled job says so in the log.
@@ -371,14 +357,7 @@ defmodule ApiaryWeb.SecretsFeatureTest do
     end
 
     test "read on where a passage was left out" do
-      nodes = guide("nodes.md", @off)
-
-      assert nodes =~
-               "time, so that a machine can move to a new key before the old one is revoked.\nA key is never rotated"
-
-      assert nodes =~ ~s{its **Fingerprint**;\nwith **Forager file** and **Revoke…**.}
-      assert nodes =~ "There is nothing to fill\n   in.\n2."
-      assert nodes =~ "half. The key\n   is active as soon as it arrives."
+      assert guide("nodes.md", @off) =~ "registers no run.\n\nTo add one:"
     end
   end
 
@@ -444,17 +423,6 @@ defmodule ApiaryWeb.SecretsFeatureTest do
     test "the Audit log's Action filter offers its actions", %{conn: conn, scope: scope} do
       {actions, _view} = audit_actions(conn, scope)
       for action <- @secrets_actions, do: assert(action in actions, action)
-    end
-
-    test "a key's card has its Stored secrets row", %{conn: conn, scope: scope} do
-      node = node_fixture(scope, name: "build-01")
-      %{access_key: key} = node_key_fixture(scope, node)
-
-      {:ok, view, _html} =
-        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/machines/#{node}/access-key")
-
-      assert has_element?(view, "#key-#{key.key_id}-stored-secrets", "Not allowed")
-      assert render(view) =~ "Stored secrets"
     end
   end
 
@@ -551,12 +519,6 @@ defmodule ApiaryWeb.SecretsFeatureTest do
       for {file, words} <- @gated_passages do
         assert guide(file, @on) =~ words, "#{file}: #{words}"
       end
-
-      nodes = guide("nodes.md", @on)
-      assert nodes =~ "its **Fingerprint**;\nits **Stored secrets**;\nwith **Forager file**"
-
-      assert nodes =~
-               "half. The key\n   gets **Stored secrets** **Not allowed**, and\n   is active"
     end
   end
 end

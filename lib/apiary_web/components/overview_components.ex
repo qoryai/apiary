@@ -2343,7 +2343,7 @@ defmodule ApiaryWeb.OverviewComponents do
   # A test run with no run record: why, by its run of the queue's end cause, where the
   # set-up has a fix for that cause.
   def test_failed(%{cause: :no_run, dispatch_run: %{end_cause: cause}} = assigns) do
-    assigns = assign(assigns, :words, no_run_words(cause, assigns.choice, assigns.item))
+    assigns = assign(assigns, :words, no_run_words(cause, assigns.choice))
 
     ~H"""
     {gettext("The test run ended before a machine started it.")}
@@ -2361,48 +2361,37 @@ defmodule ApiaryWeb.OverviewComponents do
   # choice has words only while the choice in effect is the Model step's, the workspace's
   # (level 5) and not locked. The other causes of the claim have no fix on the set-up's
   # steps.
-  defp no_run_words(:inputs_invalid, _choice, _item),
+  defp no_run_words(:inputs_invalid, _choice),
     do:
       gettext(
         "Shorten the line in Say hi to your agent, then press Run the test. The line breaks a rule for the agent's input, such as its size limit."
       )
 
-  # Either way the claim ends a run secrets_not_allowed, a key of the gateway made without
-  # stored secrets or a model key that may not be sealed for it, the instance's gateway
-  # passes: its key allows them, and a key of either chain may be sealed for it.
-  defp no_run_words(:secrets_not_allowed, _choice, item),
-    do:
-      rich_gettext(
-        "Set the run's pool to go through the Qory Gateway in the pool's Settings, or %{contact_support} with work item #%{number}. The gateway for this run is not allowed to receive the secrets the run needs; only the Qory Gateway is.",
-        contact_support: ApiaryWeb.Support.rich(mid_sentence: true),
-        number: item
-      )
-
-  defp no_run_words(cause, {5, %{locked: false}}, _item)
+  defp no_run_words(cause, {5, %{locked: false}})
        when cause in [:runtime_unserved, :key_gone, :provider_gone],
        do: model_step_words(cause)
 
   # A run of a stage whose workflows share one run, whose model choices did not fit the
   # one run at its claim: its line without the values, whatever the choice in effect.
-  defp no_run_words(:model_choice_missing, _choice, _item),
+  defp no_run_words(:model_choice_missing, _choice),
     do:
       gettext(
         "Run the round again. A workflow of the stage had no model, and that workflow's runtime could not use the provider that the run would start on."
       )
 
-  defp no_run_words(:session_key_missing, _choice, _item),
+  defp no_run_words(:session_key_missing, _choice),
     do:
       gettext(
         "Run the round again. A workflow of the stage would run on a provider that has no key in the run, or on a second API of a provider that an earlier workflow uses."
       )
 
-  defp no_run_words(:too_many_providers, _choice, _item),
+  defp no_run_words(:too_many_providers, _choice),
     do:
       gettext(
         "Run the round again. The workflows of the stage used more than 6 model providers, and one run takes keys of at most 6."
       )
 
-  defp no_run_words(_cause, _choice, _item),
+  defp no_run_words(_cause, _choice),
     do: gettext("No run was recorded, so this step cannot show why.")
 
   defp model_step_words(:runtime_unserved),

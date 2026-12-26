@@ -66,7 +66,7 @@ defmodule Apiary.Dispatches.WritableChangesTest do
 
   setup do
     %{scope: scope} = sign_up_fixture()
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
     connection = ticket_connection_fixture(scope)
 
     set!(Node, connection.adapter_id,

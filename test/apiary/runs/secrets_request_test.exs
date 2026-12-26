@@ -79,8 +79,8 @@ defmodule Apiary.Runs.SecretsRequestTest do
   end
 
   # A request that names `sessions` in `session_secrets`, and `credentials` where not nil.
-  defp session_answer(ctx, credentials, sessions) do
-    {key, _seed} = ctx.secrets_key
+  defp session_answer(ctx, credentials, sessions, opts \\ []) do
+    {key, _seed} = Keyword.get(opts, :key, ctx.secrets_key)
     now = SignedRequest.now()
 
     body =
@@ -331,19 +331,51 @@ defmodule Apiary.Runs.SecretsRequestTest do
     end
   end
 
+  describe "a request under a second key of the gateway, enrolled with a code" do
+    test "is answered the run's model key and stored secrets", ctx do
+      %{access_key: %{key_id: id}, pair: pair} =
+        Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, ctx.gateway)
+
+      {:ok, enrolled} = Apiary.AccessKeys.fetch_for_verification(id)
+
+      # The run key lists it, as the claim writes it for a gateway that has two keys.
+      list_key!(ctx.run, enrolled.public_key)
+      ctx = %{ctx | secrets_key: {enrolled, pair.secret}}
+
+      assert {:ok, body} = session_answer(ctx, [ctx.model, "secret-1"], ["SIGNING_KEY"])
+      plaintext = opened(ctx, body)
+      values = Map.new(plaintext["values"], &{&1["credential"], &1["value"]})
+      assert values == %{ctx.model => model_key(), "secret-1" => @npm_token}
+      assert [%{"value" => @signing_value}] = plaintext["session_values"]
+    end
+  end
+
   describe "a request that names a stored secret is refused" do
-    test "secrets_not_allowed for a key not allowed stored secrets", ctx do
-      # A key of the gateway made in a browser, without the flag, on the run's list of
-      # the gateway's keys, as a handover would have written it had the gateway held it.
-      %{access_key: plain} =
-        Apiary.ContractFixtures.contract_key_fixture(ctx.scope, node: ctx.gateway)
+    test "secrets_not_allowed for the key of the run's pool", ctx do
+      pool = {ctx.key, ctx.seed}
 
-      list_key!(ctx.run, plain.public_key)
+      for credentials <- [[ctx.model], ["secret-1"], [ctx.model, "secret-1"]],
+          do: assert(answer(ctx, credentials, key: pool) == {:error, :secrets_not_allowed})
 
-      assert answer(ctx, ["secret-1"], key: {plain, nil}) == {:error, :secrets_not_allowed}
-
-      assert answer(ctx, [ctx.model, "secret-1"], key: {plain, nil}) ==
+      assert session_answer(ctx, nil, ["SIGNING_KEY"], key: pool) ==
                {:error, :secrets_not_allowed}
+
+      assert seals() == []
+    end
+
+    # The run key lists each key, as no claim writes it, so the refusal is the gateway's.
+    test "not_found for a gateway of another workspace or organisation, as is the model key",
+         ctx do
+      for {key, _seed} = other <- other_gateway_keys_fixture(ctx.scope) do
+        list_key!(ctx.run, key.public_key)
+
+        for credentials <- [[ctx.model], ["secret-1"]],
+            do: assert(answer(ctx, credentials, key: other) == {:error, :not_found})
+
+        assert session_answer(ctx, nil, ["SIGNING_KEY"], key: other) == {:error, :not_found}
+      end
+
+      assert seals() == []
     end
 
     test "credential_unavailable for a secret that is gone", ctx do

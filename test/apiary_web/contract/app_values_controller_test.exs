@@ -586,7 +586,7 @@ defmodule ApiaryWeb.Contract.AppValuesControllerTest do
           enrolment_code_id: code_row.id,
           received_at: now
         }
-        |> Apiary.AccessKeys.AccessKey.insert_changeset(%{allow_secrets: false, label: "fixture"})
+        |> Apiary.AccessKeys.AccessKey.changeset(%{label: "fixture"})
         |> Apiary.AccessKeys.AccessKey.put_integrity()
         |> Repo.insert!()
 

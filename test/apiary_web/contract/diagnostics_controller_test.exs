@@ -81,9 +81,8 @@ defmodule ApiaryWeb.Contract.DiagnosticsControllerTest do
   describe "the key" do
     test "is made with a code on the computer: the instance keeps its public half, in the instance's node",
          %{admin: admin, instance: instance} do
-      {:ok, row, code} = AccessKeys.create_diagnostics_code(admin, %{label_hint: "laptop"})
+      {:ok, _row, code} = AccessKeys.create_diagnostics_code(admin, %{label_hint: "laptop"})
       assert "qecd_" <> _ = code
-      refute row.allow_secrets
 
       {conn, pair} = enrol(code <> "." <> SigningKey.fingerprint())
       assert conn.status == 201

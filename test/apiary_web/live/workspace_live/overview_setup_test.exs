@@ -114,7 +114,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewSetupTest do
     pool = instance_pool_fixture()
     _pool_key = installed_key_fixture(pool)
     gateway = instance_gateway_fixture()
-    _gateway_key = installed_key_fixture(gateway, allow_secrets: true)
+    _gateway_key = installed_key_fixture(gateway)
     pool
   end
 

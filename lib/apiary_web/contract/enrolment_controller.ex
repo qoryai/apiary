@@ -235,7 +235,7 @@ defmodule ApiaryWeb.Contract.EnrolmentController do
       access_key_id: key.key_id,
       node_id: node.public_id,
       node_kind: node.kind,
-      stored_secrets: key.allow_secrets,
+      stored_secrets: node.kind == :gateway,
       apiary_public_key: SigningKey.apiary_public_key()
     })
   end

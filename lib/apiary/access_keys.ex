@@ -21,9 +21,8 @@ defmodule Apiary.AccessKeys do
 
   A node holds at most two keys at a time: a key made in a browser or an enrolment is
   refused while it holds two, `{:error, :key_limit}`. A key's label is unique among the node's keys in
-  use. Its stored-secrets flag is fixed when it is made; there is no rotation of a key: to
-  change the flag, or replace a lost key, a new key is added for the same node, and the
-  old one revoked.
+  use. There is no rotation of a key: to replace a lost key, a new key is added for the
+  same node, and the old one revoked.
 
   **The checks.** Every public key received passes the key checks of
   `Apiary.Contract.Ed25519` and is not in the ledger (`Apiary.AccessKeys.PublicKey`),
@@ -387,8 +386,7 @@ defmodule Apiary.AccessKeys do
 
   @doc """
   create_enrolment_code/3 makes an enrolment code for `node` (`access_key.create_code`,
-  owners and admins), with the settings of the key it brings from `attrs`: its
-  stored-secrets flag, `allow_secrets`, off unless set, and a `label_hint`. The code
+  owners and admins), with a `label_hint` for the key it brings from `attrs`. The code
   expires after `code_ttl_minutes/0`.
 
   Returns `{:ok, code_row, code}`, with the code in clear, the prefix of the node's kind
@@ -432,7 +430,6 @@ defmodule Apiary.AccessKeys do
         expires_at: DateTime.add(now, code_ttl_minutes(), :minute)
       }
       |> EnrolmentCode.settings_changeset(attrs)
-      |> without_secrets(node)
       |> EnrolmentCode.put_integrity()
 
     with {:ok, row} <- Repo.insert(changeset),
@@ -446,7 +443,6 @@ defmodule Apiary.AccessKeys do
                %{
                  after: %{
                    code_id: row.id,
-                   allow_secrets: row.allow_secrets,
                    label_hint: row.label_hint,
                    expires_at: row.expires_at
                  }
@@ -519,13 +515,6 @@ defmodule Apiary.AccessKeys do
     do: {:error, :installed}
 
   defp not_installed(%Node{}), do: :ok
-
-  # An adapter's key never has stored secrets, whatever the code was asked for: the code,
-  # and the key it brings, are made with the flag off.
-  defp without_secrets(changeset, %Node{kind: kind}) when kind in [:adapter, :diagnostics],
-    do: Ecto.Changeset.put_change(changeset, :allow_secrets, false)
-
-  defp without_secrets(changeset, %Node{}), do: changeset
 
   @doc """
   cancel_code/2 cancels an outstanding enrolment code (`access_key.cancel_code`, owners
@@ -664,9 +653,9 @@ defmodule Apiary.AccessKeys do
   @doc """
   create_diagnostics_code/2 makes an enrolment code for a diagnostics key, by an instance
   admin who signed in recently (`diagnostics_key.create`), with a
-  `label_hint` from `attrs`, the key's name, and no stored secrets: the diagnostics node,
-  made first when the instance has none, then the code, valid for `code_ttl_minutes/0`,
-  in one transaction that holds the node's row. Records `access_key.create_code`.
+  `label_hint` from `attrs`, the key's name: the diagnostics node, made first when the
+  instance has none, then the code, valid for `code_ttl_minutes/0`, in one transaction
+  that holds the node's row. Records `access_key.create_code`.
 
   Returns `{:ok, code_row, code}`, the code in clear, `qecd_` and 26 characters, this once:
   it is never stored. Otherwise `{:error, changeset}`; `{:error, :not_found}` where the
@@ -818,10 +807,10 @@ defmodule Apiary.AccessKeys do
 
   @doc """
   create_member_code/2 makes an enrolment code for a member key of the person of `scope`,
-  who signed in recently, with a `label_hint` from `attrs`, the key's name, and no stored
-  secrets: their member node, made first when they have none, then the code, valid for
-  `code_ttl_minutes/0`, in one transaction that holds their account `FOR SHARE` and the
-  node's row `FOR UPDATE`. Records `access_key.create_code`.
+  who signed in recently, with a `label_hint` from `attrs`, the key's name: their member
+  node, made first when they have none, then the code, valid for `code_ttl_minutes/0`,
+  in one transaction that holds their account `FOR SHARE` and the node's row `FOR
+  UPDATE`. Records `access_key.create_code`.
 
   Returns `{:ok, code_row, code}`, the code in clear, `qecm_` and 26 characters, this once:
   it is never stored. Otherwise `{:error, changeset}`; `{:error, :not_found}` where the
@@ -841,8 +830,6 @@ defmodule Apiary.AccessKeys do
            {:ok, _user} <- lock_member(user_id),
            {:ok, recorder} <- Adapters.instance_scope(scope),
            {:ok, node} <- lock_member_node(user_id) do
-        # The name alone: a member key never has stored secrets.
-        attrs = Map.take(attrs, [:label_hint, "label_hint"])
         insert_code(scope, recorder, node, attrs, %{node_id: node.public_id})
       end
     end)
@@ -983,9 +970,8 @@ defmodule Apiary.AccessKeys do
   but for who approves it: the code's maker must still be the member node's person, their
   account in use, neither deleted nor suspended, on an instance with the feature `secrets`.
   Their account is read again `FOR SHARE`, then the node's row is locked `FOR UPDATE`,
-  then the code's. A code of any other kind is refused, `:unauthorized`. The key is made
-  without stored secrets, whatever the code says, and a person holds at most
-  `member_key_limit/0` keys. `opts` are `enrol/2`'s.
+  then the code's. A code of any other kind is refused, `:unauthorized`. A person
+  holds at most `member_key_limit/0` keys. `opts` are `enrol/2`'s.
   """
   @spec enrol_member(Enrolment.t(), keyword) ::
           {:ok, AccessKey.t()}
@@ -1194,8 +1180,7 @@ defmodule Apiary.AccessKeys do
     end
   end
 
-  # `enrol_new/6` for a member key: never with stored secrets, and held to
-  # `member_key_limit/0`.
+  # `enrol_new/6` for a member key, held to `member_key_limit/0`.
   defp enrol_new_member(code, node, request, public_key, now, origin) do
     key_id = AccessKey.generate_key_id()
 
@@ -1214,10 +1199,7 @@ defmodule Apiary.AccessKeys do
           received_at: now,
           created_by_id: code.created_by_id
         }
-        |> AccessKey.insert_changeset(%{
-          allow_secrets: false,
-          label: enrolled_label(node, code.label_hint || request.name)
-        })
+        |> AccessKey.changeset(%{label: enrolled_label(node, code.label_hint || request.name)})
         |> AccessKey.put_integrity()
 
       with {:ok, added} <- Repo.insert(changeset),
@@ -1242,7 +1224,6 @@ defmodule Apiary.AccessKeys do
                    label: added.label,
                    key_id: added.key_id,
                    fingerprint: AccessKey.fingerprint(added),
-                   allow_secrets: added.allow_secrets,
                    arrived_by: added.arrived_by
                  },
                  details: %{node_id: node.public_id, code_id: code.id}
@@ -1282,8 +1263,8 @@ defmodule Apiary.AccessKeys do
   #   that commits, its file is deleted. `{:ok, :enrolled}`.
   # - Its newest outstanding code has more than 300 seconds left and the file
   #   is there: kept, nothing written. `{:ok, :kept}`.
-  # - Otherwise a new code, valid for `code_ttl_minutes/0`, naming no maker, without stored
-  #   secrets, is made and written to the file (`Apiary.Adapters.Installed.CodeFile.write/2`),
+  # - Otherwise a new code, valid for `code_ttl_minutes/0`, naming no maker,
+  #   is made and written to the file (`Apiary.Adapters.Installed.CodeFile.write/2`),
   #   as the adapter sends it (`Apiary.Contract.Enrolment.issued_code/2`), before the
   #   transaction commits: a write that fails undoes the code, `{:error, {:code_file,
   #   reason}}`, and the next pass tries again. The codes made before stay valid until they
@@ -1300,8 +1281,7 @@ defmodule Apiary.AccessKeys do
   # `{:error, :forbidden}` for a scope that is not the instance's.
   #
   # The instance's node pool and gateway (`Apiary.Nodes.Installed`) get their codes the
-  # same way, by the instance's `node.install`: the pool's code without stored secrets, the
-  # gateway's with them, since the gateway receives the runs' sealed secrets.
+  # same way, by the instance's `node.install`.
   @spec issue_installed_code(Scope.t(), Node.t()) ::
           {:ok, :enrolled | :kept | :issued}
           | {:error, {:code_file, atom} | Ecto.Changeset.t() | Access.reason()}
@@ -1436,7 +1416,6 @@ defmodule Apiary.AccessKeys do
         node_id: adapter.id,
         created_by_id: nil,
         code_sha256: EnrolmentCode.hash(code),
-        allow_secrets: adapter.kind == :gateway,
         expires_at: DateTime.add(now, code_ttl_minutes(), :minute)
       }
       |> Ecto.Changeset.change()
@@ -1456,7 +1435,6 @@ defmodule Apiary.AccessKeys do
            Audit.record(Repo, scope, :"access_key.create_code", adapter, %{
              after: %{
                code_id: row.id,
-               allow_secrets: row.allow_secrets,
                label_hint: row.label_hint,
                expires_at: row.expires_at
              },
@@ -1504,14 +1482,14 @@ defmodule Apiary.AccessKeys do
   makes one: its label.
   """
   @spec change_new_key(map) :: Ecto.Changeset.t()
-  def change_new_key(attrs \\ %{}), do: AccessKey.insert_changeset(%AccessKey{}, attrs)
+  def change_new_key(attrs \\ %{}), do: AccessKey.changeset(%AccessKey{}, attrs)
 
   @doc """
   add_access_key/3 adds a key made in the reader's browser to `node` by its public key
   (`access_key.add`, owners and admins), active at once, marked `arrived_by: :browser`:
   the Access key tab's Generate a key, which sent the public key alone and kept the
   secret. `attrs`: `public_key`, the raw 32-byte Ed25519 public key in base64url without
-  padding; `label`; and `allow_secrets`, the stored-secrets flag, fixed from then on.
+  padding; and `label`.
 
   The key passes the key checks (`Apiary.Contract.Ed25519`) and is not in the ledger,
   whatever its state there, or the changeset says "this key cannot be used" of it,
@@ -1540,7 +1518,7 @@ defmodule Apiary.AccessKeys do
           received_at: now
         }
 
-        changeset = AccessKey.insert_changeset(key, attrs)
+        changeset = AccessKey.changeset(key, attrs)
 
         with {:ok, public_key} <- received_key(changeset, attr(attrs, :public_key)),
              changeset =
@@ -1556,7 +1534,6 @@ defmodule Apiary.AccessKeys do
                    label: added.label,
                    key_id: added.key_id,
                    fingerprint: AccessKey.fingerprint(added),
-                   allow_secrets: added.allow_secrets,
                    arrived_by: added.arrived_by
                  },
                  details: %{node_id: node.public_id}
@@ -1638,7 +1615,7 @@ defmodule Apiary.AccessKeys do
   **5. The node has room**: a node that holds two keys is `{:error, :key_limit}`.
 
   Every refusal changes nothing: the code stays as it was. Then **the key is made**,
-  active, on the code's node, with the code's stored-secrets flag, its label the code's
+  active, on the code's node, its label the code's
   label hint, else the name the machine sent, with `-2`, `-3` and on after it while the
   node holds a key in use of that label; its public key enters the ledger, current; the
   code is used, by the key's id and public key; and the key itself, as the actor, from
@@ -2033,10 +2010,7 @@ defmodule Apiary.AccessKeys do
 
       changeset =
         key
-        |> AccessKey.insert_changeset(%{
-          allow_secrets: code.allow_secrets and node.kind not in [:adapter, :diagnostics],
-          label: enrolled_label(node, code.label_hint || request.name)
-        })
+        |> AccessKey.changeset(%{label: enrolled_label(node, code.label_hint || request.name)})
         |> AccessKey.put_integrity()
 
       with {:ok, added} <- Repo.insert(changeset),
@@ -2061,7 +2035,6 @@ defmodule Apiary.AccessKeys do
                    label: added.label,
                    key_id: added.key_id,
                    fingerprint: AccessKey.fingerprint(added),
-                   allow_secrets: added.allow_secrets,
                    arrived_by: added.arrived_by
                  },
                  details: %{node_id: node.public_id, code_id: code.id}

@@ -85,16 +85,12 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
   end
 
   describe "the key" do
-    test "is made with a code on the computer, on the person's member node, without stored secrets",
+    test "is made with a code on the computer, on the person's member node",
          %{scope: scope} do
-      {:ok, row, code} =
-        AccessKeys.create_member_code(scope, %{
-          "label_hint" => "laptop",
-          "allow_secrets" => "true"
-        })
+      {:ok, _row, code} =
+        AccessKeys.create_member_code(scope, %{"label_hint" => "laptop"})
 
       assert "qecm_" <> _ = code
-      refute row.allow_secrets
 
       {conn, pair} = enrol(code)
       assert conn.status == 201, conn.resp_body
@@ -109,7 +105,6 @@ defmodule ApiaryWeb.Contract.MemberKeysTest do
       key = Repo.get_by!(AccessKey, key_id: answer["access_key_id"])
       assert key.public_key == pair.public_key
       assert key.created_by_id == scope.user.id
-      refute key.allow_secrets
       assert is_nil(key.organisation_id) and is_nil(key.workspace_id)
 
       node = Repo.get!(Node, key.node_id)

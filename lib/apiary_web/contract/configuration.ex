@@ -24,10 +24,10 @@ defmodule ApiaryWeb.Contract.Configuration do
   to it.
   """
 
-  # With the `factory` and `secrets` features both on: the document of an access key
-  # allowed stored secrets (`allow_secrets`) has `secrets`, `{url}`, the secrets endpoint
-  # (`ApiaryWeb.Contract.SecretsController`), after `run`; a key not allowed them, or
-  # either feature off, gets none. With the
+  # With the `factory` and `secrets` features both on: the document of a gateway's access
+  # key has `secrets`, `{url}`, the secrets endpoint
+  # (`ApiaryWeb.Contract.SecretsController`), after `run`; any other key's has none, nor
+  # has a gateway's with either feature off. With the
   # `registry` feature on, which the documentation leaves out, every key's document
   # has it: a gateway fetches a run's registry credential there, and does not start a run
   # whose run configuration lists credentials without it. A feature the instance turned
@@ -89,13 +89,15 @@ defmodule ApiaryWeb.Contract.Configuration do
   end
 
   # Whether the key's document lists the secrets endpoint: the `registry` feature on; or
-  # `factory` and `secrets` on, and the key allowed stored secrets. For the instance, or
+  # `factory` and `secrets` on, and the key a gateway's. For the instance, or
   # else for a live run of the key that kept them when it was claimed.
-  defp secrets?(%AccessKey{allow_secrets: allowed} = key) do
+  defp secrets?(%AccessKey{node: %Node{kind: kind}} = key) do
+    gateway? = kind == :gateway
+
     Features.on?(:registry) or
-      (allowed == true and Features.on?(:factory) and Features.on?(:secrets)) or
+      (gateway? and Features.on?(:factory) and Features.on?(:secrets)) or
       Sender.kept_by_live_run?(key, ["registry"]) or
-      (allowed == true and Sender.kept_by_live_run?(key, ["factory", "secrets"]))
+      (gateway? and Sender.kept_by_live_run?(key, ["factory", "secrets"]))
   end
 
   @doc """

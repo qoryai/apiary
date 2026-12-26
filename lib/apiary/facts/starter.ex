@@ -25,7 +25,7 @@ defmodule Apiary.Facts.Starter do
   #
   #   * `opened/3`, where an adapter's event opens a record (`Apiary.Facts.report/2`). It
   #     comes last: the queue takes the number of the run from its workspace's counter.
-  #   * `run_ended/1`, where a run of the work item ended (`Apiary.Stages.run_ended/2`):
+  #   * `run_ended/1`, where a run of the work item ended (`Apiary.Stages.run_ended/1`):
   #     the oldest fact still open and not handled starts one. A run that a member
   #     cancelled starts none. Neither does a fact for which a run already started while
   #     it was open, whether or not that run is the one that ended: without this, a run

@@ -153,7 +153,6 @@ defmodule ApiaryWeb.AdapterLive.AccessKeyTest do
 
       assert [%EnrolmentCode{} = row] = Adapters.list_codes(admin, adapter)
       assert row.code_sha256 == EnrolmentCode.hash(code)
-      refute row.allow_secrets
 
       assert has_element?(lv, "h1", "Connect #{adapter.name} with a command")
       assert page_title(lv) =~ "Connect #{adapter.name} with a command · Adapters"
@@ -340,7 +339,6 @@ defmodule ApiaryWeb.AdapterLive.AccessKeyTest do
       assert words(lv, "#key-#{key.key_id}-used") == "Not yet"
       assert words(lv, "#key-#{key.key_id}-fingerprint") == AccessKey.fingerprint(key)
 
-      refute has_element?(lv, "#key-#{key.key_id}-stored-secrets")
       refute has_element?(lv, "#key-#{key.key_id}-forager-file")
       refute html =~ "Forager"
       refute has_element?(lv, "#key-#{key.key_id}-integrity")

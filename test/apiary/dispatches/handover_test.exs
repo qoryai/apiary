@@ -2249,16 +2249,46 @@ defmodule Apiary.Dispatches.HandoverTest do
     end
   end
 
+  describe "the seal of a run's credentials and stored secrets at the claim" do
+    # `Handover.sealable/3` checks the gateway for each on its own, with no model key.
+    test "passes for a gateway of the run's workspace, not for one of another" do
+      run = %DispatchRun{
+        organisation_id: Ecto.UUID.generate(),
+        workspace_id: Ecto.UUID.generate()
+      }
+
+      gateway = %Node{
+        kind: :gateway,
+        organisation_id: run.organisation_id,
+        workspace_id: run.workspace_id
+      }
+
+      other = %{gateway | workspace_id: Ecto.UUID.generate()}
+
+      for {name, value} <- [
+            work: %Apiary.Runs.RunCredential{},
+            harness: [%Apiary.Runs.RunCredential{}],
+            secrets: [%{}]
+          ] do
+        formed = {:ok, %{name => value, settings: %{columns: %{}}}}
+        assert Apiary.Dispatches.Handover.sealable(formed, gateway, run) == formed
+
+        assert Apiary.Dispatches.Handover.sealable(formed, other, run) ==
+                 {:end, :secrets_not_allowed},
+               "#{name}"
+      end
+    end
+  end
+
   describe "the seal of a model key at the claim" do
     @describetag needs: [:factory, :secrets]
 
-    # `Handover.model_sealable/4` checks the seal for the organisation and the workspace of
+    # `Handover.model_sealable/3` checks the seal for the organisation and the workspace of
     # the run of the queue, read under lock at the claim.
     test "is checked for the organisation and the workspace of the run of the queue" do
       organisation_id = Ecto.UUID.generate()
       workspace_id = Ecto.UUID.generate()
       formed = {:ok, %{settings: %{keys: [%{chain: "organisation"}]}}}
-      keys = [%AccessKey{allow_secrets: true}]
       run = %DispatchRun{organisation_id: organisation_id, workspace_id: workspace_id}
 
       gateway = %Node{
@@ -2267,13 +2297,13 @@ defmodule Apiary.Dispatches.HandoverTest do
         workspace_id: workspace_id
       }
 
-      assert Apiary.Dispatches.Handover.model_sealable(formed, gateway, run, keys) == formed
+      assert Apiary.Dispatches.Handover.model_sealable(formed, gateway, run) == formed
 
       for other <- [
             %{run | workspace_id: Ecto.UUID.generate()},
             %{run | organisation_id: Ecto.UUID.generate()}
           ] do
-        assert Apiary.Dispatches.Handover.model_sealable(formed, gateway, other, keys) ==
+        assert Apiary.Dispatches.Handover.model_sealable(formed, gateway, other) ==
                  {:end, :secrets_not_allowed}
       end
     end
@@ -2283,7 +2313,6 @@ defmodule Apiary.Dispatches.HandoverTest do
     test "is checked for the chain of each of the run's keys" do
       organisation_id = Ecto.UUID.generate()
       workspace_id = Ecto.UUID.generate()
-      keys = [%AccessKey{allow_secrets: true}]
       run = %DispatchRun{organisation_id: organisation_id, workspace_id: workspace_id}
 
       gateway = %Node{
@@ -2295,13 +2324,33 @@ defmodule Apiary.Dispatches.HandoverTest do
       one_chain =
         {:ok, %{settings: %{keys: [%{chain: "organisation"}, %{chain: "organisation"}]}}}
 
-      assert Apiary.Dispatches.Handover.model_sealable(one_chain, gateway, run, keys) == one_chain
+      assert Apiary.Dispatches.Handover.model_sealable(one_chain, gateway, run) == one_chain
 
       # The second provider's key is of the operator's chain, which no gateway of the
       # organisation may receive.
       two_chains = {:ok, %{settings: %{keys: [%{chain: "organisation"}, %{chain: "operator"}]}}}
 
-      assert Apiary.Dispatches.Handover.model_sealable(two_chains, gateway, run, keys) ==
+      assert Apiary.Dispatches.Handover.model_sealable(two_chains, gateway, run) ==
+               {:end, :secrets_not_allowed}
+    end
+
+    # A run whose keys are all in cooldown waits for them, so its chain is checked first.
+    test "is checked for a run whose keys are all in cooldown, before it waits" do
+      run = %DispatchRun{
+        organisation_id: Ecto.UUID.generate(),
+        workspace_id: Ecto.UUID.generate()
+      }
+
+      gateway = %Node{kind: :gateway, organisation_id: run.organisation_id}
+
+      cooling = fn chain ->
+        {:ok, %{cooling: ["provider"], settings: %{columns: %{provider_chain: chain}}}}
+      end
+
+      assert Apiary.Dispatches.Handover.model_sealable(cooling.("organisation"), gateway, run) ==
+               cooling.("organisation")
+
+      assert Apiary.Dispatches.Handover.model_sealable(cooling.("operator"), gateway, run) ==
                {:end, :secrets_not_allowed}
     end
 
@@ -2309,14 +2358,13 @@ defmodule Apiary.Dispatches.HandoverTest do
     # skipped. `Apiary.Dispatches.RunSettingsTest` checks the seal through the claim.
     test "raises for a gateway or a run of the queue of another shape" do
       formed = {:ok, %{settings: %{keys: [%{chain: "organisation"}]}}}
-      keys = [%AccessKey{allow_secrets: true}]
       run = %DispatchRun{organisation_id: Ecto.UUID.generate(), workspace_id: nil}
       gateway = %Node{kind: :gateway, organisation_id: run.organisation_id}
 
       for formed <- [formed, {:ok, %{settings: %{columns: %{}}}}],
           {gateway, run} <- [{gateway, %{run_id: "run"}}, {nil, run}] do
         assert_raise FunctionClauseError, fn ->
-          Apiary.Dispatches.Handover.model_sealable(formed, gateway, run, keys)
+          Apiary.Dispatches.Handover.model_sealable(formed, gateway, run)
         end
       end
     end

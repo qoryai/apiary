@@ -156,7 +156,7 @@ defmodule Apiary.ModelChoicesRuntimeTest do
     %{scope: scope, provider: provider, release: release} = ctx
     second = copy(release)
     :ok = Runtimes.put_test_list([release, second])
-    place = handover_place_fixture(scope, allow_secrets: true)
+    place = handover_place_fixture(scope)
 
     {:ok, _choice} =
       Apiary.ModelChoicesFixtures.put_choice(scope, :workspace, %{
@@ -174,7 +174,7 @@ defmodule Apiary.ModelChoicesRuntimeTest do
   end
 
   test "a run whose choices name no provider sends the default runtime", ctx do
-    place = handover_place_fixture(ctx.scope, allow_secrets: true)
+    place = handover_place_fixture(ctx.scope)
 
     assert claim!(ctx.scope, place) == %{"runtime" => ctx.release.name}
   end

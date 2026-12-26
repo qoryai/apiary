@@ -33,7 +33,7 @@ defmodule Apiary.Dispatches.UseUpToClaimTest do
       })
 
     scope
-    |> handover_place_fixture(allow_secrets: true)
+    |> handover_place_fixture()
     |> Map.merge(%{scope: scope, provider: provider})
   end
 

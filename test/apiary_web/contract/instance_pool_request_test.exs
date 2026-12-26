@@ -36,7 +36,7 @@ defmodule ApiaryWeb.Contract.InstancePoolRequestTest do
     gateway = instance_gateway_fixture()
 
     %{access_key: gateway_key, pair: gateway_pair} =
-      installed_key_fixture(gateway, allow_secrets: true)
+      installed_key_fixture(gateway)
 
     pool = instance_pool_fixture()
     %{access_key: key, pair: pair} = installed_key_fixture(pool)

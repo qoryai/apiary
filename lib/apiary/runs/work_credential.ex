@@ -129,27 +129,9 @@ defmodule Apiary.Runs.WorkCredential do
   end
 
   @doc false
-  # sealable_to?/2 is whether a work credential of a run in the workspace `workspace_id`
-  # of the organisation `organisation_id` may be sealed for `gateway`: a gateway of the
-  # run's organisation, or the instance's gateway. A gateway made in a workspace
-  # (`Apiary.Gateways.level/1`) only for a run of that workspace, whoever made it. False
-  # for a run map without both `organisation_id` and `workspace_id`.
-  @spec sealable_to?(Node.t(), %{organisation_id: Ecto.UUID.t(), workspace_id: Ecto.UUID.t()}) ::
-          boolean
-  def sealable_to?(
-        %Node{kind: :gateway} = gateway,
-        %{organisation_id: organisation_id, workspace_id: workspace_id}
-      )
-      when is_binary(organisation_id) do
-    (is_nil(gateway.workspace_id) or gateway.workspace_id == workspace_id) and
-      (Gateways.level(gateway) == :instance or gateway.organisation_id == organisation_id)
-  end
-
-  def sealable_to?(_gateway, _run), do: false
-
-  @doc false
   # entry_sealable_to?/3 is whether the credential of the entry `row` of `run` may be
-  # sealed for `gateway`: `sealable_to?/2`, and for a harness entry whose grant is of
+  # sealed for `gateway`: one that may receive the run's secrets
+  # (`Apiary.Gateways.receives_secrets?/2`), and for a harness entry whose grant is of
   # another organisation than the run's, one that an assignment lets the run use, only
   # for a run on a machine that Qory Apiary provides (`assigned_machine?/2`, with the
   # run's pool): neither a gateway nor a pool that the run's organisation controls ever
@@ -159,10 +141,10 @@ defmodule Apiary.Runs.WorkCredential do
   def entry_sealable_to?(gateway, %Run{} = run, %RunCredential{purpose: :harness} = row) do
     case row.grant_id && Repo.get(Grant, row.grant_id) do
       %Grant{organisation_id: id} when id == run.organisation_id ->
-        sealable_to?(gateway, run)
+        Gateways.receives_secrets?(gateway, run)
 
       %Grant{} ->
-        sealable_to?(gateway, run) and
+        Gateways.receives_secrets?(gateway, run) and
           assigned_machine?(gateway, run.node_id && Repo.get(Node, run.node_id))
 
       nil ->
@@ -170,7 +152,8 @@ defmodule Apiary.Runs.WorkCredential do
     end
   end
 
-  def entry_sealable_to?(gateway, %Run{} = run, %RunCredential{}), do: sealable_to?(gateway, run)
+  def entry_sealable_to?(gateway, %Run{} = run, %RunCredential{}),
+    do: Gateways.receives_secrets?(gateway, run)
 
   @doc false
   # seal_refusal/3 is why the credential of the entry `row` of `run` may not be sealed for
@@ -185,7 +168,7 @@ defmodule Apiary.Runs.WorkCredential do
       entry_sealable_to?(gateway, run, row) ->
         nil
 
-      row.purpose == :harness and sealable_to?(gateway, run) and
+      row.purpose == :harness and Gateways.receives_secrets?(gateway, run) and
           match?(%Grant{}, row.grant_id && Repo.get(Grant, row.grant_id)) ->
         :machine_not_provided
 

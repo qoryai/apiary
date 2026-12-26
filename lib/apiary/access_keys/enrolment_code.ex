@@ -29,10 +29,9 @@ defmodule Apiary.AccessKeys.EnrolmentCode do
   code before them, its prefix with it, is (`hash/1`).
 
   The row keeps the code's SHA-256 only (`hash/1`), never the code: with 130 random bits a
-  fast hash is enough. It carries the settings the key it brings gets, the stored-secrets
-  flag (`allow_secrets`) and a label to start from (`label_hint`), when it expires, and
-  when it was used, by which key id and public key, or cancelled. Its integrity code
-  (`Apiary.Integrity`) covers `integrity_fields/1`.
+  fast hash is enough. It carries a label for the key it brings to start from
+  (`label_hint`), when it expires, and when it was used, by which key id and public key,
+  or cancelled. Its integrity code (`Apiary.Integrity`) covers `integrity_fields/1`.
   """
   use Ecto.Schema
   import Ecto.Changeset
@@ -48,6 +47,8 @@ defmodule Apiary.AccessKeys.EnrolmentCode do
   @foreign_key_type :binary_id
   schema "access_key_enrolment_codes" do
     field :code_sha256, :binary, redact: true
+    # Nothing reads it, as in `Apiary.AccessKeys.AccessKey`: it stays because the integrity
+    # code of every stored code covers it.
     field :allow_secrets, :boolean, default: false
     field :label_hint, :string
     field :expires_at, :utc_datetime_usec
@@ -67,14 +68,14 @@ defmodule Apiary.AccessKeys.EnrolmentCode do
   end
 
   @doc """
-  settings_changeset/2 is the changeset of a new code's settings: the stored-secrets flag,
-  off unless set, and a label hint, empty or a name Forager would send
+  settings_changeset/2 is the changeset of a new code's label hint, empty or a name Forager
+  would send
   (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`).
   """
   @spec settings_changeset(t, map) :: Ecto.Changeset.t()
   def settings_changeset(%__MODULE__{} = code, attrs) do
     code
-    |> cast(attrs, [:allow_secrets, :label_hint])
+    |> cast(attrs, [:label_hint])
     |> validate_format(:label_hint, ~r/\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/)
   end
 

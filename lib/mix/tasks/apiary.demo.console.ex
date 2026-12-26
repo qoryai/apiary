@@ -536,27 +536,26 @@ defmodule Mix.Tasks.Apiary.Demo.Console do
       })
 
     # build-01's first key was replaced: added, then a new one, then the old one revoked.
-    old = add_key!(scope, build_01, "build-01-2026-08", false)
-    add_key!(scope, build_01, "build-01", false)
+    old = add_key!(scope, build_01, "build-01-2026-08")
+    add_key!(scope, build_01, "build-01")
     {:ok, _revoked} = AccessKeys.revoke_access_key(scope, old)
 
-    add_key!(scope, build_02, "build-02", true)
-    add_key!(scope, pool, "spot-runners-a", false)
-    add_key!(scope, pool, "spot-runners-b", false)
+    add_key!(scope, build_02, "build-02")
+    add_key!(scope, pool, "spot-runners-a")
+    add_key!(scope, pool, "spot-runners-b")
 
     Shell.info("Nodes build-01, build-02 and spot-runners, with their keys")
   end
 
   # A key added by its public key, as Generate a key adds one made in a browser
   # (`arrived_by: :browser`): a fresh Ed25519 key pair whose private half is dropped.
-  defp add_key!(scope, node, label, allow_secrets) do
+  defp add_key!(scope, node, label) do
     {public, _private} = :crypto.generate_key(:eddsa, :ed25519)
 
     {:ok, key} =
       AccessKeys.add_access_key(scope, node, %{
         "public_key" => Base.url_encode64(public, padding: false),
-        "label" => label,
-        "allow_secrets" => allow_secrets
+        "label" => label
       })
 
     key

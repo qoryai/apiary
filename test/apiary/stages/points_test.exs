@@ -1,7 +1,7 @@
 defmodule Apiary.Stages.PointsTest do
   # The points Core writes for the causes the stage runner sets (`Apiary.Stages.Points`):
   # one sentence on what is wrong, with the action run_again, and a stopped run's fix in
-  # `fix` where its cause has one (`Apiary.Stages.StopCause.parts/3`).
+  # `fix` where its cause has one (`Apiary.Stages.StopCause.parts/2`).
   use Apiary.DataCase, async: true
 
   import Apiary.OrganisationsFixtures

@@ -1955,11 +1955,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   failed after the session started: <reason>.” or “The test run failed: the run's settings
   did not pass a check on the machine (image_unknown).”, with **See the run**. A test run
   that ended before a machine started it shows the fix where the set-up has one: shorten
-  the line in **Say hi to your agent**, choose the model again on the **Model** step, or
-  have an instance admin install the instance's gateway with `QORY_INSTALLED_GATEWAY`
-  where the run's gateway is not allowed to receive its secrets. Else the step shows “No
-  run was recorded, so this step cannot show why.” For a missing model key, the line is
-  “Add a model key on the Model step. The gateway had no model key for the run.”
+  the line in **Say hi to your agent**, or choose the model again on the **Model** step.
+  Else the step shows “No run was recorded, so this step cannot show why.” For a missing
+  model key, the line is “Add a model key on the Model step. The gateway had no model
+  key for the run.”
 - While a workspace's test run has not passed, every link to the workspace and a sign-in
   open its Overview, which shows “Finish setting up Main”, each step with a check once it
   is done and a link to its page, and **Continue: Model**, to the first step that is not
@@ -2783,15 +2782,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   requests to those hosts and paths. No value is in the run configuration. A run keeps
   the secrets it was claimed with: a later change reaches the next run. A secrets request
   is refused `credential_unavailable` when a secret is gone or its value was written
-  after the claim. A run that receives a stored secret, through a gateway whose access
-  key is without stored secrets, ends `secrets_not_allowed` at the claim; a run whose
-  secrets with hosts take it over 16 credentials ends `variables_invalid`, with "The stage
-  did not start: it has too many secrets with hosts." With the feature `factory`, the
-  Secrets pages say "A run receives these secrets when it starts. A change reaches the
-  next run." A run its gateway refuses at the start with `wall_required`, `internal` or
-  `credential_conflict` says so on its stage and on Explore's tab: that it needs a wall,
-  that its machine could not start it, or which two secrets, or which secret and model key
-  or integration, sign in to the same host.
+  after the claim. A run whose secrets with hosts take it over 16 credentials ends
+  `variables_invalid`, with "The stage did not start: it has too many secrets with
+  hosts." With the feature `factory`, the Secrets pages say "A run receives these
+  secrets when it starts. A change reaches the next run." A run its gateway refuses at
+  the start with `wall_required`, `internal` or `credential_conflict` says so on its
+  stage and on Explore's tab: that it needs a wall, that its machine could not start it,
+  or which two secrets, or which secret and model key or integration, sign in to the
+  same host.
 <!-- /feature -->
 <!-- feature: factory -->
 - A harness may list a module under `exports.modules` as a map of its name and its
@@ -2838,6 +2836,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 
 ### Changed
+
+<!-- feature: factory, secrets -->
+- A gateway you add receives the model keys, repository access and stored secrets of its
+  workspace's runs, or of its organisation's. Gateways you already have need no change.
+<!-- /feature -->
 
 <!-- feature: factory, workflow_model -->
 - A run of a stage with `shared_run: true` whose highest access is `write-no-push`, such
@@ -5031,10 +5034,6 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 - A question that was reopened after a decision and then answered is no longer refused
   as too large.
-<!-- feature: secrets -->
-- A run that stops because its gateway's key does not allow stored secrets now shows
-  who adds an allowed key and where, in place of Contact support.
-<!-- /feature -->
 - A run's notes on missing session events sit inside or after the run's steps, never
   above them. Each Claude Code session's **Run the agent** has the note about the wall
   or the hooks, and each session on another runtime the note about its runtime. A run

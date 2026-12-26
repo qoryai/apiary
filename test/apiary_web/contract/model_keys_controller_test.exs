@@ -590,9 +590,7 @@ defmodule ApiaryWeb.Contract.ModelKeysControllerTest do
 
     test "404 for a key of the run's gateway that its run key does not list", ctx do
       %{access_key: other, pair: pair} =
-        Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, ctx.gateway, %{
-          allow_secrets: true
-        })
+        Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, ctx.gateway)
 
       conn = post_report(ctx, report(ctx, [state(ctx)]), key: {other, pair.secret})
       assert conn.status == 404

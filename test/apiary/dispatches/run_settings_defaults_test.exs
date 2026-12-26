@@ -72,7 +72,7 @@ defmodule Apiary.Dispatches.RunSettingsDefaultsTest do
     test "the workflow's choice, else the workspace's, else the organisation's, else the catalogue's runtime",
          ctx do
       workflow!(ctx)
-      place = handover_place_fixture(ctx.scope, allow_secrets: true)
+      place = handover_place_fixture(ctx.scope)
 
       claimed = claim!(ctx, place)
       assert settings(claimed) == %{"runtime" => @runtime}
@@ -152,12 +152,10 @@ defmodule Apiary.Dispatches.RunSettingsDefaultsTest do
 
   describe "with the feature secrets off" do
     @describetag with_features: Apiary.Features.all()
-    test "the run gets the runtime and model with no key, whatever the gateway's keys", ctx do
+    test "the run gets the runtime and model with no key", ctx do
       workflow!(ctx)
       choose!(ctx, :workspace, "claude-opus-5-5")
       choose!(ctx, {:workspace, @workflow}, "claude-sonnet-5-5")
-      # The gateway's key has no stored-secrets flag: with no key for the run, the claim
-      # does not end it `secrets_not_allowed`.
       place = handover_place_fixture(ctx.scope)
 
       # `factory` needs `secrets`, so no value of QORY_FEATURES gives these features: they
@@ -205,7 +203,7 @@ defmodule Apiary.Dispatches.RunSettingsDefaultsTest do
 
       choose!(ctx, :workspace, "claude-opus-5-5")
       choose!(ctx, {:workspace, "write-acceptance-checks"}, "claude-sonnet-5-5")
-      place = handover_place_fixture(ctx.scope, allow_secrets: true)
+      place = handover_place_fixture(ctx.scope)
       claimed = claim!(ctx, place)
 
       assert %{"model" => "claude-opus-5-5"} = settings(claimed)

@@ -343,7 +343,6 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
                ~r/\A#{Regex.escape(Apiary.AccessKeys.EnrolmentCode.prefix(:node))}[0-9A-Z]{26}\./
 
       # The defaults, no question asked.
-      refute row.allow_secrets
       assert is_nil(row.label_hint)
 
       assert has_element?(view, "#onboarding-command-copy", "Copy command")
@@ -368,7 +367,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
       refute deep.(:sys.get_status(view.pid)) =~ code
 
       # A second click makes no second command.
-      render_hook(view, "get_command", %{"allow_secrets" => "true"})
+      render_hook(view, "get_command", %{})
       assert [_one] = AccessKeys.list_enrolment_codes(scope, node)
       assert text(view, "#onboarding-command") == command
 

@@ -434,13 +434,12 @@ defmodule ApiaryWeb.NodeLive.AccessKeyTest do
       for {event, params} <- [
             {"validate_generate", %{"key" => "x"}},
             {"validate_generate", %{"key" => %{"label" => %{"a" => 1}}}},
-            {"validate_generate", %{"key" => %{"label" => "ci", "allow_secrets" => "true"}}}
+            {"validate_generate", %{"key" => %{"label" => "ci", "other" => "x"}}}
           ] do
         {:ok, lv, _html} = live(conn, tab_path(scope, node, "/generate"))
         render_hook(lv, event, params)
         assert Process.alive?(lv.pid), "#{event} #{inspect(params)}"
         assert has_element?(lv, "#key-generate-form")
-        refute has_element?(lv, "#key-generate-form [name='key[allow_secrets]']")
       end
 
       assert AccessKeys.list_for_node(scope, node) == []
@@ -673,9 +672,8 @@ defmodule ApiaryWeb.NodeLive.AccessKeyTest do
 
       refute has_element?(lv, "#code-issued-done-cancel")
 
-      # The defaults, no question asked: stored secrets not allowed, no label hint.
+      # The defaults, no question asked: no label hint.
       assert row.code_sha256 == EnrolmentCode.hash(hd(String.split(code, ".")))
-      refute row.allow_secrets
       assert is_nil(row.label_hint)
 
       # No address, flash, title or log line holds it, nor the page's state as inspected.
@@ -740,7 +738,7 @@ defmodule ApiaryWeb.NodeLive.AccessKeyTest do
       end
     end
 
-    test "a crafted Get the command asks nothing: stored secrets stay not allowed", %{
+    test "a crafted Get the command sets nothing", %{
       conn: conn,
       scope: scope
     } do
@@ -748,13 +746,12 @@ defmodule ApiaryWeb.NodeLive.AccessKeyTest do
       {:ok, lv, _html} = live(conn, tab_path(scope, node))
 
       render_hook(lv, "create_code", %{
-        "code" => %{"allow_secrets" => "true", "label_hint" => "build-01"},
-        "allow_secrets" => "true"
+        "code" => %{"label_hint" => "build-01"},
+        "label_hint" => "build-01"
       })
 
       assert_patch(lv, tab_path(scope, node, "/new-code"))
       assert [row] = AccessKeys.list_enrolment_codes(scope, node)
-      refute row.allow_secrets
       assert is_nil(row.label_hint)
     end
 
@@ -769,7 +766,6 @@ defmodule ApiaryWeb.NodeLive.AccessKeyTest do
       assert {:ok, %AccessKey{} = key} = AccessKeys.enrol(request)
       assert key.node_id == node.id
       assert is_nil(key.revoked_at)
-      refute key.allow_secrets
 
       # The page heard the key arrive.
       assert words(lv, "#code-issued-connected") ==
@@ -1484,9 +1480,8 @@ defmodule ApiaryWeb.NodeLive.AccessKeyTest do
         |> Enum.uniq()
         |> Enum.sort()
 
-      # The name alone: no stored-secrets question.
+      # The name alone.
       assert names == ["_csrf_token", "key[label]"]
-      refute form =~ "stored secrets"
       refute has_element?(lv, "#key-generate-form textarea")
       refute has_element?(lv, "#key-generate-form [name*=public_key]")
 
@@ -1564,8 +1559,6 @@ defmodule ApiaryWeb.NodeLive.AccessKeyTest do
 
       assert added.arrived_by == :browser
       assert AccessKey.status(added) == :active
-      # No question, and stored secrets not allowed.
-      refute added.allow_secrets
       assert added.created_by_id == scope.user.id
       assert Base.url_encode64(added.public_key, padding: false) == key["public_key"]
       assert [entry] = add_entries(pool)
@@ -1750,9 +1743,6 @@ defmodule ApiaryWeb.NodeLive.AccessKeyTest do
             Map.put(browser_key(), "other", "x"),
             browser_key(%{"label" => "qak_AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"}),
             browser_key(%{"label" => "ci QAK_x"}),
-            # Stored secrets are no choice: the flag is refused, whatever it says.
-            browser_key(%{"allow_secrets" => "true"}),
-            browser_key(%{"allow_secrets" => "false"}),
             browser_key(%{"public_key" => "qak_AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"}),
             browser_key(%{"public_key" => "not-a-key"}),
             browser_key(%{"public_key" => @fixture_public_key}),

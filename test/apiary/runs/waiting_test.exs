@@ -405,7 +405,7 @@ defmodule Apiary.Runs.WaitingTest do
   describe "the instance's pool" do
     setup do
       gateway = instance_gateway_fixture()
-      installed_key_fixture(gateway, allow_secrets: true)
+      installed_key_fixture(gateway)
       pool = instance_pool_fixture(%{instance_limit: 1})
       %{access_key: key} = installed_key_fixture(pool)
       %{key: key, pool: pool}

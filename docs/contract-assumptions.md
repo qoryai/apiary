@@ -1302,20 +1302,22 @@ keys included, is not sent. An unwalled run with session secrets is refused by F
 
 The claim ends the run `variables_invalid` when its secrets with hosts are more than the
 credentials left of the 16 `credentials` takes, `hosts_<count>_<room>`. It ends the run
-`secrets_not_allowed` when one of the gateway's keys that the run key lists was made
-without stored secrets, as for a run with a work entry.
+`secrets_not_allowed` when the gateway may not receive the run's secrets, as for a run with
+a work entry. A gateway made in a workspace receives the secrets of that workspace's runs,
+one made at an organisation those of its workspaces' runs, and the instance's gateway
+those of every run (`Apiary.Gateways.receives_secrets?/2`).
 
 A secrets request that names `secret-N` in `credentials`, or a name in `session_secrets`,
 is answered the value of that row's secret, read in the chain of the run's workspace and
 the row's target, sealed with the other values: a credential's with no `apply` and no
 `expires_at`, a session secret's in `session_values`. It is refused `409`
 `credentials_differ` for session secrets that are not the run's in its order, `409`
-`secrets_not_allowed` for a key not allowed stored secrets, and `409`
+`secrets_not_allowed` for a key that is no gateway's, and `409`
 `credential_unavailable` when the secret is gone, is outside that chain, has a value that
 fails its integrity check, or has a value written after the claim: the request compares
 the fingerprint of the value it reads with the one the claim stored. It is refused
-`credential_unavailable` too for a gateway that may not receive the run's work credential
-(`Apiary.Runs.WorkCredential.sealable_to?/2`). The seal of a stored secret writes no
+`credential_unavailable` too for a gateway that may not receive the run's secrets
+(`Apiary.Gateways.receives_secrets?/2`). The seal of a stored secret writes no
 Activity entry.
 
 **A run that continues a paused run.** The end of a run of a workspace's queue whose exit

@@ -115,7 +115,7 @@ defmodule Apiary.Stages do
   # back and the lost-run check ends it again. A settle that raises rolls back, and
   # the settle sweep settles the run again. A claim, a failed harness walk and a held run
   # whose build failed store the end and leave the stage as it is
-  # (`run_ended_or_later/2`), and the stage sweep acts on the end later (`sweep/3`). Any
+  # (`run_ended_or_later/1`), and the stage sweep acts on the end later (`sweep/3`). Any
   # other workflow reports with artifacts: the open questions of the run's take in, else
   # the verdict `escalate` the run pushed, else stopped when its registered run failed, was
   # lost or was cancelled, else the newest `verdict` the run pushed (`reported_result/2`).
@@ -166,7 +166,7 @@ defmodule Apiary.Stages do
 
   require Logger
 
-  # The ends of a run the stage runner ignores (`run_result/3`).
+  # The ends of a run the stage runner ignores (`run_result/2`).
   @ignored_ends [:closed, :undone, :released, :superseded]
   # The ends one stage sweep reads at most (`sweep/3`).
   @stage_batch 100
@@ -714,7 +714,7 @@ defmodule Apiary.Stages do
         shown_answers(work_item, run, kind, points || [])
 
       {_none, true} ->
-        stopped_points(run, work_item, %{})
+        stopped_points(run, work_item)
 
       {_none, false} when state in ["failed", "cancelled"] ->
         Points.run_stopped(StopCause.no_result(), nil)
@@ -939,21 +939,19 @@ defmodule Apiary.Stages do
     end
   end
 
-  # run_ended/2 acts on the end of the run of the queue `run`, or its id, inside the
+  # run_ended/1 acts on the end of the run of the queue `run`, or its id, inside the
   # caller's transaction, which locked its work item `FOR UPDATE` before the run of the
   # queue (`hold_work_item/1`, or `Apiary.Dispatches.RunEnd.hold/1`, or
-  # `Apiary.Environments.hold_build/4` for the runs a build held), with `context` what a
-  # claim knew (`StopCause.context/0`): when the run is the newest of its work
-  # item's stage, the stage is running, and what the run gave is known. The work items to
-  # tell once the transaction commits (`Apiary.Dispatches.broadcast/1`). A run of a
-  # process other than the taken-in one steps that process's row (`at_row/2`).
+  # `Apiary.Environments.hold_build/4` for the runs a build held): when the run is the
+  # newest of its work item's stage, the stage is running, and what the run gave is
+  # known. The work items to tell once the transaction commits
+  # (`Apiary.Dispatches.broadcast/1`). A run of a process other than the taken-in one
+  # steps that process's row (`at_row/2`).
   @doc false
-  @spec run_ended(DispatchRun.t() | Ecto.UUID.t(), StopCause.context()) ::
-          [Apiary.Dispatches.Settle.told()]
-  def run_ended(run, context \\ %{})
-  def run_ended(%DispatchRun{id: id}, context), do: run_ended(id, context)
+  @spec run_ended(DispatchRun.t() | Ecto.UUID.t()) :: [Apiary.Dispatches.Settle.told()]
+  def run_ended(%DispatchRun{id: id}), do: run_ended(id)
 
-  def run_ended(id, context) when is_binary(id) do
+  def run_ended(id) when is_binary(id) do
     in_transaction!()
 
     with %DispatchRun{state: :ended, step: "workflow", work_item_id: work_item_id} = run
@@ -965,7 +963,7 @@ defmodule Apiary.Stages do
       told =
         case {current_run?(work_item, run), placed(work_item)} do
           {true, _placed} ->
-            step_ended(work_item, run, context) ++ read_comment(work_item_id, run)
+            step_ended(work_item, run) ++ read_comment(work_item_id, run)
 
           {false, {:ok, version, stage}} ->
             read_note(work_item, version, stage, run, [:request_changes, :comment])
@@ -1010,8 +1008,8 @@ defmodule Apiary.Stages do
     end
   end
 
-  defp step_ended(work_item, run, context) do
-    with {:ok, result, run_facts} <- run_result(work_item, run, context),
+  defp step_ended(work_item, run) do
+    with {:ok, result, run_facts} <- run_result(work_item, run),
          :ok <- run_read_comments!(work_item, run, result),
          {:ok, run_id, result, run_facts} <- with_targets(work_item, run, result, run_facts) do
       work_item |> ended({:run, result}, run_id, run_facts) |> told()
@@ -1083,11 +1081,11 @@ defmodule Apiary.Stages do
   # What the run of another target gave: once it ended, or once its entry ended while it
   # goes on (`entry_ended?/1`).
   defp other_result(work_item, %DispatchRun{state: :ended} = run),
-    do: run_result(work_item, run, %{})
+    do: run_result(work_item, run)
 
   defp other_result(work_item, run) do
     if entry_ended?(run),
-      do: read_result(work_item, %{run | explore: explore_run?(run)}, %{}),
+      do: read_result(work_item, %{run | explore: explore_run?(run)}),
       else: :wait
   end
 
@@ -1472,7 +1470,7 @@ defmodule Apiary.Stages do
     Apiary.Stages.QuestionsUnreadable -> nil
   end
 
-  # run_ended_or_later/2 is `run_ended/2` for an end that is stored whatever the stage
+  # run_ended_or_later/1 is `run_ended/1` for an end that is stored whatever the stage
   # does: a claim's, a harness walk's that failed, and a held run's whose build failed.
   # Where the newest questions of the run's work item cannot be read, it writes nothing,
   # logs one warning with the run's id and gives none: the stage sweep acts on the end
@@ -1486,10 +1484,9 @@ defmodule Apiary.Stages do
   # `Apiary.Stages.DeliveryUnreadable` after its approval is written, so that error is not
   # caught here: the caller's transaction rolls back, as for an unreadable verdict.
   @doc false
-  @spec run_ended_or_later(Ecto.UUID.t(), StopCause.context()) ::
-          [Apiary.Dispatches.Settle.told()]
-  def run_ended_or_later(id, context \\ %{}) when is_binary(id) do
-    run_ended(id, context)
+  @spec run_ended_or_later(Ecto.UUID.t()) :: [Apiary.Dispatches.Settle.told()]
+  def run_ended_or_later(id) when is_binary(id) do
+    run_ended(id)
   rescue
     Apiary.Stages.QuestionsUnreadable ->
       Logger.warning("stage end left for later, newest questions unreadable dispatch_run=#{id}")
@@ -2454,7 +2451,7 @@ defmodule Apiary.Stages do
   # `shared_run` true as it answers by the answer order (`list_run?/2`) or writes: the
   # run ran its one entry, so the answer is the end, and the stage's next entry gets a run
   # of today. Nothing steps: the run's
-  # end steps the stage (`run_ended/2`). With the end as the answer, the row has no
+  # end steps the stage (`run_ended/1`). With the end as the answer, the row has no
   # `response`. It keeps the request's number and versions, and neither `state` nor
   # `reason`: how the run ended is read from its exit alone, as for a run with no row.
   # With a question to a person as the answer (`ask!/2`), the row keeps them all, and the
@@ -3277,14 +3274,14 @@ defmodule Apiary.Stages do
 
   # The work item after the result of the entry of `run` steps its stage, for a run of a
   # stage without `shared_run` whose entry ended (`entry_session/1`) and that the stage
-  # still runs: what the run's end does (`run_ended/2`). The work item as it is for any
+  # still runs: what the run's end does (`run_ended/1`). The work item as it is for any
   # other run.
   defp entry_stepped(work_item, run) do
     with %Session{} <- entry_session(run),
          true <- current_run?(work_item, run),
          {:ok, version, stage} <- placed(work_item) do
       run = %{run | explore: explore_run?(run)}
-      {:ok, result, facts} = read_result(work_item, run, %{})
+      {:ok, result, facts} = read_result(work_item, run)
 
       case with_targets(work_item, run, result, facts) do
         {:ok, run_id, result, facts} ->
@@ -4611,15 +4608,14 @@ defmodule Apiary.Stages do
   # the newest of its work item's take in and process row, ended, with its work item
   # exploring and the row's stage running, but a run ended `run_ended` with no outcome stored, which Settle stores
   # first (`Apiary.Dispatches.Settle`), and a run whose end the runner ignores. Such an
-  # end is one that `run_ended_or_later/2` left, or whose act failed after the end was
+  # end is one that `run_ended_or_later/1` left, or whose act failed after the end was
   # stored. Every act of the runner on a run's end moves the stage or queues a newer run,
   # so an end acted on is not read again. At most `limit`, `@stage_batch` by default, by
   # id after `after_id`, or from the first for nil, each in a transaction that locks the
-  # work item, then reads the run with no lock, with the context a claim gives
-  # (`claim_context/1`); one that raises is logged in one line by its id and the
-  # exception's module. `{told, next}`: the work items to tell, and the `after_id` of the
-  # next sweep, the last id read when it read `limit`, nil when it read fewer. With the
-  # workflow model off, none.
+  # work item, then reads the run with no lock; one that raises is logged in one line by
+  # its id and the exception's module. `{told, next}`: the work items to tell, and the
+  # `after_id` of the next sweep, the last id read when it read `limit`, nil when it
+  # read fewer. With the workflow model off, none.
   @doc false
   @spec sweep(DateTime.t(), Ecto.UUID.t() | nil, pos_integer) ::
           {[Apiary.Dispatches.Settle.told()], Ecto.UUID.t() | nil}
@@ -4677,7 +4673,7 @@ defmodule Apiary.Stages do
     {:ok, told} =
       Repo.transact(fn ->
         :ok = hold_work_item(id)
-        {:ok, run_ended(id, claim_context(id))}
+        {:ok, run_ended(id)}
       end)
 
     Apiary.Runs.StuckLog.clear({:stage, id})
@@ -4693,47 +4689,21 @@ defmodule Apiary.Stages do
       []
   end
 
-  # The context a claim gives its ends (`claim_ended/2`), made again for the run of the
-  # queue `id`: the gateway and the keys of the pool of the run's newest dispatch, as
-  # `Apiary.Dispatches.Handover.gateway/1` reads them now, in the shape the claim passes.
-  # A run with no dispatch, or whose pool no longer resolves to a gateway, has none.
-  @doc false
-  @spec claim_context(Ecto.UUID.t()) :: StopCause.context()
-  def claim_context(id) when is_binary(id) do
-    pool =
-      Repo.one(
-        from d in Dispatches.Dispatch,
-          join: n in Apiary.Nodes.Node,
-          on: n.id == d.pool_id,
-          where: d.dispatch_run_id == ^id,
-          order_by: [desc: d.claimed_at],
-          limit: 1,
-          select: n
-      )
-
-    with %Apiary.Nodes.Node{} <- pool,
-         {:ok, gateway, keys} <- Dispatches.Handover.gateway(pool) do
-      %{gateway: gateway, keys: keys}
-    else
-      _none -> %{}
-    end
-  end
-
   # claim_ended/1 acts on the end of each run of the queue in `dispatch_run_ids`, which a
   # claim ended before they started, once the claim committed: each in a transaction that
-  # locks its work item, then reads the run with no lock (`run_ended_or_later/2`). A
+  # locks its work item, then reads the run with no lock (`run_ended_or_later/1`). A
   # failure is logged, and the run's work item stays as it was until the stage sweep acts
   # on the run's end (`sweep/3`). The work items to tell (`Apiary.Dispatches.broadcast/1`).
   @doc false
-  @spec claim_ended([Ecto.UUID.t()], StopCause.context()) :: [Apiary.Dispatches.Settle.told()]
-  def claim_ended(dispatch_run_ids, context \\ %{}) when is_list(dispatch_run_ids),
-    do: Enum.flat_map(dispatch_run_ids, &claim_ended_one(&1, context))
+  @spec claim_ended([Ecto.UUID.t()]) :: [Apiary.Dispatches.Settle.told()]
+  def claim_ended(dispatch_run_ids) when is_list(dispatch_run_ids),
+    do: Enum.flat_map(dispatch_run_ids, &claim_ended_one/1)
 
-  defp claim_ended_one(id, context) do
+  defp claim_ended_one(id) do
     {:ok, told} =
       Repo.transact(fn ->
         :ok = hold_work_item(id)
-        {:ok, run_ended_or_later(id, context)}
+        {:ok, run_ended_or_later(id)}
       end)
 
     told
@@ -10608,7 +10578,7 @@ defmodule Apiary.Stages do
   # which the caller holds, and `stage_state` stays `:done` (`Apiary.WorkItems.Finished`).
   # The close ends the other processes as it ends them: their runs that wait or are
   # claimed end, a run handed over goes on to an end that steps nothing, as the work item
-  # is no longer live (`run_ended/2`), and their questions are resolved. The step tells
+  # is no longer live (`run_ended/1`), and their questions are resolved. The step tells
   # the workspace's queue once it commits (`told/1`). The last stage of a process other
   # than the taken-in one ends that process's row alone (`end_row!/3`).
   defp finish(work_item, version, stage) do
@@ -11408,17 +11378,17 @@ defmodule Apiary.Stages do
   # outcome stored yet (`Apiary.Dispatches.Settle`). A run that ended by its exit has
   # `judges`, whether the workflow it ran last judges (`run_judges?/2`): its newest
   # stage session's for a run of a stage with `shared_run: true`.
-  defp run_result(_work_item, %DispatchRun{end_cause: :run_ended, result_outcome: nil}, _ctx),
+  defp run_result(_work_item, %DispatchRun{end_cause: :run_ended, result_outcome: nil}),
     do: :unsettled
 
-  defp run_result(_work_item, %DispatchRun{end_cause: cause}, _context)
+  defp run_result(_work_item, %DispatchRun{end_cause: cause})
        when cause in @ignored_ends,
        do: :ignored
 
-  defp run_result(work_item, %DispatchRun{} = run, context) do
+  defp run_result(work_item, %DispatchRun{} = run) do
     if Repo.exists?(from s in ended_before_first(), where: s.dispatch_run_id == ^run.id),
       do: :ignored,
-      else: read_result(work_item, %{run | explore: explore_run?(run)}, context)
+      else: read_result(work_item, %{run | explore: explore_run?(run)})
   end
 
   # The rows of the runs whose answer to the request before the first session was the
@@ -11437,10 +11407,10 @@ defmodule Apiary.Stages do
       where: fragment("?->>'next'", e.response) == "end"
   end
 
-  defp read_result(work_item, %DispatchRun{} = run, context) do
+  defp read_result(work_item, %DispatchRun{} = run) do
     case {run, entry_session(run)} do
       {%DispatchRun{explore: true}, _session} ->
-        explore_result(work_item, run, context)
+        explore_result(work_item, run)
 
       {run, %Session{} = session} ->
         {pushed, _seen} = session_verdict(run, nil, newest_verdict_version(run))
@@ -11453,7 +11423,7 @@ defmodule Apiary.Stages do
         {:ok, reported_result(work_item, run), %{judges: run_judges?(run.id, workflow)}}
 
       {run, nil} ->
-        {:ok, {:stopped, stopped_points(run, work_item, context)}, %{}}
+        {:ok, {:stopped, stopped_points(run, work_item)}, %{}}
     end
   end
 
@@ -11597,7 +11567,7 @@ defmodule Apiary.Stages do
   # a run whose take in has a proposal, or that pushed `passed`, leaves the loop
   # (`explore_passed`). Open questions and `escalate` of a run that stopped on a fault in
   # Qory read as its stop (`paused_escalate/3`).
-  defp explore_result(work_item, run, context) do
+  defp explore_result(work_item, run) do
     {open, verdict} = explore_ended(work_item, run)
 
     result =
@@ -11612,7 +11582,7 @@ defmodule Apiary.Stages do
         stopped?(run) ->
           case failed_proposal(run) do
             nil ->
-              {:stopped, stopped_points(run, work_item, context)}
+              {:stopped, stopped_points(run, work_item)}
 
             version ->
               {:stopped, Points.run_stopped(StopCause.failed_after_proposal(version), nil)}
@@ -11636,7 +11606,7 @@ defmodule Apiary.Stages do
 
   # The open questions and the verdict of the end of `run`, a run of Explore. Where
   # Explore's session has an answer (`entry_session/1`), Explore's: its verdict, and the
-  # questions it left open, as `read_result/3` reads an entry's (`entry_questions/2`).
+  # questions it left open, as `read_result/2` reads an entry's (`entry_questions/2`).
   # Else those of the run's end (`ended_verdict!/1`).
   defp explore_ended(work_item, run) do
     case entry_session(run) do
@@ -11706,7 +11676,7 @@ defmodule Apiary.Stages do
   #   * `:ignored`, it ended for a cause the stage runner ignores (`@ignored_ends`): no
   #     verdict of it counts, but a page shows its escalate as did not pass;
   #   * `:before_exit`, it ended for any other cause but its exit: no verdict of it
-  #     counts, as the stage reads it stopped, whatever it pushed (`run_result/3`);
+  #     counts, as the stage reads it stopped, whatever it pushed (`run_result/2`);
   #   * `:stopped`, it ended by its exit and stopped (`ended_stopped?/2`), or it is a
   #     shared run whose newest reported session failed or was cancelled: only its
   #     escalate counts (`counted_verdict/2`). The step on that session's report ends the
@@ -11835,7 +11805,7 @@ defmodule Apiary.Stages do
         {:stopped, pushed_points(run, work_item)}
 
       stopped?(run) ->
-        {:stopped, stopped_points(run, work_item, %{})}
+        {:stopped, stopped_points(run, work_item)}
 
       true ->
         {:verdict, nil, nil}
@@ -11882,17 +11852,17 @@ defmodule Apiary.Stages do
 
   defp paused(result, run, work_item) do
     if StopCause.paused?(run),
-      do: {:stopped, stopped_points(run, work_item, %{})},
+      do: {:stopped, stopped_points(run, work_item)},
       else: result
   end
 
-  # The parts of why `run` stopped (`Apiary.Stages.StopCause.parts/3`); nil for a run that
+  # The parts of why `run` stopped (`Apiary.Stages.StopCause.parts/2`); nil for a run that
   # did not stop, and for one whose cause is that it ended without a result.
   defp stop_parts(run, work_item) do
     no_result = {StopCause.no_result(), nil}
 
     with true <- stopped?(run),
-         parts when parts != no_result <- StopCause.parts(run, work_item, %{}) do
+         parts when parts != no_result <- StopCause.parts(run, work_item) do
       parts
     else
       _no_cause -> nil
@@ -11901,10 +11871,10 @@ defmodule Apiary.Stages do
 
   # counted_verdict/2 is `verdict`, a verdict that a run pushed, where it counts for the
   # stage's next step: `escalate` from any run that ended by its exit and any session, as
-  # Explore reads it (`explore_result/3`); any other verdict only from a run that did not
+  # Explore reads it (`explore_result/2`); any other verdict only from a run that did not
   # stop, as Explore counts a proposal (`Apiary.Explore.Outcome`). A run that ended other
   # than by its exit has no verdict that counts (`reported_verdict/1`), and its stage
-  # reads it stopped (`run_result/3`). `stop` is the run of the queue (`stopped?/1`), or
+  # reads it stopped (`run_result/2`). `stop` is the run of the queue (`stopped?/1`), or
   # the state of a session of a shared run (`session_result/4`), which stopped when it is
   # `failed` or `cancelled`. nil for a verdict that does not count, for none, and for a
   # verdict whose file the store cannot read.
@@ -12191,9 +12161,9 @@ defmodule Apiary.Stages do
   defp unknown_kind(_document), do: nil
 
   # The point of why `run` stopped, with its fix where it has one
-  # (`Apiary.Stages.StopCause.parts/3`, `Apiary.Stages.Points.stopped/1`).
-  defp stopped_points(run, work_item, context),
-    do: run |> StopCause.parts(work_item, context) |> Points.stopped()
+  # (`Apiary.Stages.StopCause.parts/2`, `Apiary.Stages.Points.stopped/1`).
+  defp stopped_points(run, work_item),
+    do: run |> StopCause.parts(work_item) |> Points.stopped()
 
   # The questions of a `questions` version that wait for an answer, as the questions a
   # stage waits on show them: the text of each, one after the other.
@@ -12652,8 +12622,8 @@ defmodule Apiary.Stages do
   # (`Apiary.Stages.Runner`), from what the stage reads now: the round limit, with the
   # failed checks where the work item is past the sequence's end; the failed checks (none
   # where every output exists now, as the failed types are not kept); why the run stopped
-  # (`run_stopped?/2`), with no claim context (`stopped_run_points/2`); else no verdict,
-  # also with no run. A run's `escalate` with no points shows none.
+  # (`run_stopped?/2`, `stopped_run_points/2`); else no verdict, also with no run. A
+  # run's `escalate` with no points shows none.
   defp shown_points(
          %Escalation{points: [_ | _] = points},
          _run,
@@ -12776,16 +12746,15 @@ defmodule Apiary.Stages do
 
   # The point of why `run` stopped, as its end wrote it: for a run of Explore that pushed a
   # proposal before its registered run failed, the proposal's version
-  # (`explore_result/3`); else its stop cause, without the claim's gateway and keys, which
-  # the run does not keep (`stopped_points/3`).
+  # (`explore_result/2`); else its stop cause (`stopped_points/2`).
   defp stopped_run_points(%DispatchRun{explore: true} = run, work_item) do
     case failed_proposal(run) do
-      nil -> stopped_points(run, work_item, %{})
+      nil -> stopped_points(run, work_item)
       version -> Points.run_stopped(StopCause.failed_after_proposal(version), nil)
     end
   end
 
-  defp stopped_run_points(run, work_item), do: stopped_points(run, work_item, %{})
+  defp stopped_run_points(run, work_item), do: stopped_points(run, work_item)
 
   # For a run that stopped because its environment's build failed, the public id of the
   # run whose end ended it, whose page has the build's log (`StopCause.build_run/2`); nil
@@ -14196,7 +14165,7 @@ defmodule Apiary.Stages do
   # The verdict of `run`, a run of a stage without `shared_run`, that counts
   # (`counted_verdict/2`). `entry` is the session that ran its entry where its row has an
   # answer (`entry_session/1`), nil for none: the run's end then reads the entry's
-  # result, however it ended (`read_result/3`).
+  # result, however it ended (`read_result/2`).
   defp handled_verdict(run, strict?, %Session{state: state}) do
     case newest_verdict(run) do
       {:error, :store_unavailable} when strict? -> raise Apiary.Stages.VerdictUnreadable

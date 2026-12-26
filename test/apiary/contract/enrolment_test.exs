@@ -145,18 +145,18 @@ defmodule Apiary.Contract.EnrolmentTest do
              access_key_id: "ak_0000000000000000",
              node_id: "np_0000000000000000",
              node_kind: :pool,
-             stored_secrets: true,
+             stored_secrets: false,
              apiary_public_key: keys
            }) ==
              ~s({"version":1,"access_key_id":"ak_0000000000000000","node_id":"np_0000000000000000",) <>
-               ~s("node_kind":"pool","stored_secrets":true,) <>
+               ~s("node_kind":"pool","stored_secrets":false,) <>
                ~s("apiary_public_key":[{"alg":"ed25519","public_key":"k"}]})
 
     assert Enrolment.answer_body(%{
              access_key_id: "ak_0000000000000000",
              node_id: "ng_0000000000000000",
              node_kind: :gateway,
-             stored_secrets: false,
+             stored_secrets: true,
              apiary_public_key: keys
            }) =~ ~s("node_id":"ng_0000000000000000","node_kind":"gateway",)
 

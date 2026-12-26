@@ -207,14 +207,14 @@ defmodule Apiary.Stages.Points do
     do: [run_again(default(fn -> gettext("The agent stopped before it finished.") end))]
 
   # stopped/1 is the point of a run that stopped, from its stop cause's parts
-  # (`Apiary.Stages.StopCause.parts/3`): a whole line as it is, else `run_stopped/2`.
+  # (`Apiary.Stages.StopCause.parts/2`): a whole line as it is, else `run_stopped/2`.
   @doc false
   @spec stopped({String.t(), String.t() | nil} | {:whole, String.t()}) :: [t]
   def stopped({:whole, line}) when is_binary(line), do: [run_again(line)]
   def stopped({cause, fix}), do: run_stopped(cause, fix)
 
   # run_stopped/2 is the point of a run that stopped, from its stop cause
-  # (`Apiary.Stages.StopCause.parts/3`): the cause, and its fix in `fix` where it has one.
+  # (`Apiary.Stages.StopCause.parts/2`): the cause, and its fix in `fix` where it has one.
   @doc false
   @spec run_stopped(String.t(), String.t() | nil) :: [t]
   def run_stopped(cause, fix) when is_binary(cause) do
