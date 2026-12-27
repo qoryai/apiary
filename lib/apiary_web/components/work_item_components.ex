@@ -6666,6 +6666,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :error, :any, default: nil
   attr :submits, :integer, default: 0
   attr :cancel, :string, required: true
+  attr :explore_path, :string, default: nil
+  attr :question_numbers, :any, default: nil
 
   def review_page(assigns) do
     assigns =
@@ -6676,7 +6678,13 @@ defmodule ApiaryWeb.WorkItemComponents do
 
     ~H"""
     <.page_form id={@id} title={gettext("Reply")}>
-      <.review_card id={"#{@id}-comment"} comment={@comment} expanded />
+      <.review_card
+        id={"#{@id}-comment"}
+        comment={@comment}
+        explore_path={@explore_path}
+        question_numbers={@question_numbers}
+        expanded
+      />
       <form id={"#{@id}-form"} class="q-form" phx-change="page_draft" phx-submit="reply" novalidate>
         <input type="hidden" name="number" value={@number} />
         <input type="hidden" name="comment" value={@comment.id} />

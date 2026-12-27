@@ -4803,6 +4803,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   verification, in its output frames, and a review comment written after it is on the
   proposal before it. Such a version counts for no stage, as the Thread and the Artifacts
   lists showed.
+- On the page **Reply**, "Asked as question 4" opens that question on the Questions tab.
+  Before, the link did nothing.
 - An agent can read all of a work item's questions and review comments after a member's
   answer or comment: Qory Apiary stores both files with line breaks. Before, each file was
   one line, and an agent saw only the start of a long one.

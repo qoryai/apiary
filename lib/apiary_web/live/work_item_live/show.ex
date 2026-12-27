@@ -242,6 +242,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         error={@page_error}
         submits={@page_submits}
         cancel={tab_path(@current_scope, @number, @tab, @flow)}
+        explore_path={tab_path(@current_scope, @number, :questions)}
+        question_numbers={tab_numbers(@questions, @flow)}
       />
       <.work_item_frame :if={!@page} label={gettext("Work item #%{number}", number: @number)}>
         <:header>
