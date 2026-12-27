@@ -6923,67 +6923,75 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       end
     end
 
-    test "Verify's input frame names the version that its title shows and Approve records", %{
-      conn: conn,
-      scope: scope
-    } do
-      :ok = pull_request_process!(scope, Apiary.QoryHarnessFixture.pull_request_schema())
+    for {built, target} <- [
+          {["example-site"], "example-site"},
+          {["example-site", "example-app"], "example-site"},
+          {["example-site", "example-app"], "example-app"}
+        ] do
+      @built Enum.map(built, &"example-org/#{&1}")
+      @target "example-org/#{target}"
 
-      starts_fixture(scope.workspace, [
-        %{
-          "id" => "resolve-conflicts",
-          "workflow" => "build-it",
-          "when" => %{"event" => "change.conflicted"}
-        }
-      ])
+      test "Verify's input frame names the version that its title shows and Approve records, " <>
+             "of #{target} among #{length(built)}",
+           %{conn: conn, scope: scope} do
+        :ok = pull_request_process!(scope, Apiary.QoryHarnessFixture.pull_request_schema())
 
-      target = "example-org/example-site"
+        starts_fixture(scope.workspace, [
+          %{
+            "id" => "resolve-conflicts",
+            "workflow" => "build-it",
+            "when" => %{"event" => "change.conflicted"}
+          }
+        ])
 
-      work_item =
-        pull_request_built!(scope, taken_in_fixture(scope), target, titled_pull_request())
+        work_item =
+          pull_request_built!(scope, taken_in_fixture(scope), @built, titled_pull_request())
 
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-      frame = "#work-item-tab-output-pull-request"
-      assert has_element?(view, "#{frame}-source", ~r/^Version 1 · from Build, attempt 2$/)
-      assert has_element?(view, "#{frame}-changes", "Show math in the note")
+        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+        frame = "#work-item-tab-output-pull-request"
+        assert has_element?(view, "#{frame}-source", ~r/^Version 1 · from Build, attempt 2$/)
+        assert has_element?(view, "#{frame}-changes", "Show math in the note")
 
-      # Resolve conflicts makes a newer version while Verify's gate waits.
-      {:ok, run} =
-        Repo.transact(fn -> Stages.queue_fact_run(work_item, start_id("resolve-conflicts")) end)
+        # Resolve conflicts makes a newer version while Verify's gate waits.
+        {:ok, run} =
+          Repo.transact(fn -> Stages.queue_fact_run(work_item, start_id("resolve-conflicts")) end)
 
-      end_run_of_queue!(run, fn run, _registered ->
-        file = %{
-          filename: "pull-request.json",
-          content_type: "application/json",
-          binary: String.replace(titled_pull_request(), "Show math", "Show merged math")
-        }
+        end_run_of_queue!(run, fn run, _registered ->
+          file = %{
+            filename: "pull-request.json",
+            content_type: "application/json",
+            binary: String.replace(titled_pull_request(), "Show math", "Show merged math")
+          }
 
-        {:ok, _version} =
-          Artifacts.push({:run, run}, reload(work_item), "pull-request", [file],
-            name: Apiary.Artifacts.Delivery.name(target),
-            stage_id: run.stage_id
-          )
+          {:ok, _version} =
+            Artifacts.push({:run, run}, reload(work_item), "pull-request", [file],
+              name: Apiary.Artifacts.Delivery.name(@target),
+              stage_id: run.stage_id
+            )
 
-        passed!(run)
-      end)
+          passed!(run)
+        end)
 
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
 
-      assert has_element?(view, "#{frame}-source", ~r/^Version 2 · from Verify, attempt 3$/)
-      assert has_element?(view, "#{frame}-changes", "Show merged math in the note")
+        assert has_element?(view, "#{frame}-source", ~r/^Version 2 · from Verify, attempt 3$/)
 
-      artifact = Enum.find(Artifacts.list(reload(work_item)), &(&1.type == "pull-request"))
-      [%{public_id: newest, number: 2}, %{number: 1}] = artifact.versions
+        name = Apiary.Artifacts.Delivery.name(@target)
+        artifact = Enum.find(Artifacts.list(reload(work_item)), &(&1.name == name))
+        [%{public_id: newest, number: 2}, %{number: 1}] = artifact.versions
+        change = "#{frame}-change-#{artifact.public_id}"
+        assert has_element?(view, change, "Show merged math in the note")
 
-      {:ok, _work_item} = Stages.approve(scope, reload(work_item), nil, expect_stage: @verify)
+        {:ok, _work_item} = Stages.approve(scope, reload(work_item), nil, expect_stage: @verify)
 
-      assert [[^newest]] =
-               Repo.all(
-                 from d in Stages.GateDecision,
-                   where: d.work_item_id == ^work_item.id,
-                   where: d.kind == :approve and d.stage_id == @verify,
-                   select: d.versions
-               )
+        assert [[^newest]] =
+                 Repo.all(
+                   from d in Stages.GateDecision,
+                     where: d.work_item_id == ^work_item.id,
+                     where: d.kind == :approve and d.stage_id == @verify,
+                     select: d.versions
+                 )
+      end
     end
 
     test "Verify's input frame of two targets' pull requests shows each one's title", %{

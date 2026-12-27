@@ -592,8 +592,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   `record` is the harness record of the version the work item is in
   (`Apiary.Processes.harness_template/1`), nil for none. `recorded` are the versions that
   other processes' runs made and an approval of the stage records
-  (`Apiary.Stages.gate_delivered/3`): an input has the recorded version of its artifact,
-  which may be newer than the one the input names.
+  (`Apiary.Stages.gate_delivered/3`): an input has the newest of those of its type, of any
+  target, in place of the version it names.
   """
   @spec input_frames(map, map, [map], map | nil, [map]) :: [map]
   def input_frames(flow, stage, artifacts, record, recorded \\ []) do
@@ -612,7 +612,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
       shown
       |> Enum.with_index()
       |> Enum.map(fn {input, place} ->
-        made = artifacts |> made(input) |> recorded_version(recorded)
+        made = recorded_version(artifacts, input, recorded) || made(artifacts, input)
 
         %{
           type: input.type,
@@ -649,11 +649,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
 
   defp made(_artifacts, _input), do: nil
 
-  # The version of the artifact of `made` among `recorded`, else `made`.
-  defp recorded_version(nil, _recorded), do: nil
+  # The version of `input`'s type among `recorded` that was made last; nil for none.
+  defp recorded_version(artifacts, %{type: type}, recorded) do
+    ids = for a <- artifacts, a.type == type, v <- a.versions, do: v.public_id
 
-  defp recorded_version(made, recorded) do
-    Enum.find(recorded, made, &(&1.artifact_id == made.artifact_id))
+    recorded
+    |> Enum.filter(&(&1.public_id in ids))
+    |> Enum.max_by(& &1.inserted_at, DateTime, fn -> nil end)
   end
 
   # Where `version` came from: the stage, attempt and run number of the run that made it,

@@ -2814,17 +2814,18 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        member shows its title in place of the target: a link to the address that the
        adapter's reply gave, opening in a new tab, else followed by where its delivery
        stands, as the gate row below says it: "· not delivered yet", or "· not delivered"
-       once a failure is final. Verify's input frame of that type shows one such title for each target's version in
-       place of the rows, the title alone for a version that does not count and was never
-       sent. The version's page then has the title as its title and in its
-       breadcrumb, the link or "Not delivered yet", and the text member as formatted
-       Markdown, with no stored fields, no files, and no type or name in Details. The
-       first line of a row on the tab is "Attempt <n>", the attempt that stored the version,
-       a link to the run's page where the reader may read runs, or "An earlier attempt"
-       where no run wrote the version. On Verify's gate row, a version of a delivered type
-       reads "<type> v<number>" ("pull request v1"), then "· not delivered yet" while Qory
-       Apiary sends it again after a failure (for 24 hours), or "· not delivered" for any
-       other failure. Every other list reads "<type> v<number>" alone.
+       once a failure is final. Verify's input frame of that type shows one such title for
+       each target's version in place of the rows; for a version that does not count and
+       was never sent, the title has no delivery words, and its mark stands under it. The
+       version's page then has the title as its title and in its breadcrumb, the link or
+       "Not delivered yet", and the text member as formatted Markdown, with no stored
+       fields, no files, and no type or name in Details. The first line of a row on the tab
+       is "Attempt <n>", the attempt that stored the version, a link to the run's page
+       where the reader may read runs, or "An earlier attempt" where no run wrote the
+       version. On Verify's gate row, a version of a delivered type reads "<type>
+       v<number>" ("pull request v1"), then "· not delivered yet" while Qory Apiary sends
+       it again after a failure (for 24 hours), or "· not delivered" for any other failure.
+       Every other list reads "<type> v<number>" alone.
 
        On Verify's tab, the verification frame has one film and one list. The film is the
        file that the verification's proofs with a moment (`at`) name. The line under it is

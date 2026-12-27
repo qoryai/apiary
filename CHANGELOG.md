@@ -4713,9 +4713,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   process gets its run at once. Before, it waited until some other run of the work item
   ended.
 - On a stage's tab, the link in an output's frame opens the version that the frame shows.
-  Before, it opened a newer version when a later stage had made one. On Verify's tab, a
-  pull request that changed while the gate waits has the number of its newest version,
-  which Approve takes, beside its title.
+  Before, it opened a newer version when a later stage had made one. On Verify's tab,
+  when a pull request changes while the gate waits, the frame has the number of that new
+  version, which Approve takes. With several pull requests, it is the last one changed.
 - The pull request of a cancelled run that was never sent no longer reads "not delivered
   yet" on Verify's tab. It keeps "cancelled, not counted".
 - A step set to `access: read` in `process.yaml` no longer pushes when it shares a run with
