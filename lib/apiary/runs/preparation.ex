@@ -112,7 +112,8 @@ defmodule Apiary.Runs.Preparation do
 
   # The kinds of step whose failure lies on the pool's machine. A failure of any other step
   # lies in the workspace: its targets, harness, build and set-up, and a kind outside the
-  # contract's list counts as the workspace's.
+  # contract's list counts as the workspace's. A run that ended with one of
+  # `@qory_build_reasons` is the exception: its cause is on Qory's side at every step.
   @pool_kinds ~w(image join wall machine)
 
   # The kinds of the host's steps around the agent sessions: the commit of what a session
@@ -127,9 +128,12 @@ defmodule Apiary.Runs.Preparation do
   # after a failed one.
   @no_stop_kinds ~w(after app)
 
+  # The codes of a failed build whose cause is on Qory's side, for support to fix.
+  @qory_build_reasons ~w(build_platform_failed environment_image_missing)
+
   # The build codes whose fix `build_fix/2` gives in place of the step's.
   @build_fix_reasons ~w(build_config_missing build_config_refused build_commands_failed
-                        build_platform_failed prebuilt_image_too_large environment_image_missing)
+                        prebuilt_image_too_large) ++ @qory_build_reasons
 
   @typedoc "Where the cause of a failure lies, by who can fix it."
   @type fixer :: :support | :workspace_admin
@@ -1273,6 +1277,7 @@ defmodule Apiary.Runs.Preparation do
         do: pool_fixer(scope, machine && machine.pool, run),
         else: workspace_fixer(scope)
 
+    fixer = if run.reason in @qory_build_reasons, do: :support, else: fixer
     step = without_built_image(step, run)
     {what, fix} = step_line(step, who, run.log_pruned_at)
     fix = build_fix(scope, run) || fix

@@ -1811,7 +1811,7 @@ defmodule Apiary.Runs.PreparationTest do
                  "smaller, for example with a smaller base image in " <>
                  ".devcontainer/devcontainer.json, or ask support to accept a larger image."
 
-      assert %{stopped: %{what: what, fix: missing, text: text}} =
+      assert %{stopped: %{fixer: :support, what: what, fix: missing, text: text}} =
                Preparation.read(ctx.scope, %{
                  run
                  | reason: "environment_image_missing",
@@ -1868,22 +1868,22 @@ defmodule Apiary.Runs.PreparationTest do
       run = %{run | target_path: "acme/shop"}
       n = "##{run.number}"
 
-      for {reason, fix} <- [
-            {"build_config_missing",
+      for {reason, fixer, fix} <- [
+            {"build_config_missing", :workspace_admin,
              "acme/shop has no development container configuration. Add one on its default " <>
                "branch, for example .devcontainer/devcontainer.json."},
-            {"build_config_refused",
+            {"build_config_refused", :workspace_admin,
              "The development container configuration of acme/shop asks for something Qory " <>
                "does not build, for example dockerComposeFile. Change it; " <>
                "run #{n}'s log shows what was refused."},
-            {"build_commands_failed",
+            {"build_commands_failed", :workspace_admin,
              "A build command in the development container configuration of acme/shop " <>
                "failed. Fix it; run #{n}'s log shows which command and why."},
-            {"build_platform_failed",
+            {"build_platform_failed", :support,
              "Qory could not prepare the environment for repository acme/shop. Nothing in " <>
                "acme/shop needs to change."}
           ] do
-        assert %{stopped: %{what: what, fix: ^fix, text: text}} =
+        assert %{stopped: %{fixer: ^fixer, what: what, fix: ^fix, text: text}} =
                  Preparation.read(ctx.scope, %{run | reason: reason})
 
         assert what == "Build the environment image failed with exit code 1.", reason
