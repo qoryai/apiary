@@ -29,8 +29,9 @@ defmodule ApiaryWeb.OutputComponents do
   @doc """
   The output frame: the rows (`Apiary.OutputVersions.list/4`), newest first, in a frame of a
   stage's tab, headed with the words of the type. A row has `:path`, the address of its run's
-  page, nil for none, set by the page where the reader may read runs. The first row's
-  commits are open.
+  page, nil for none, set by the page where the reader may read runs. The newest
+  row of each target (`:target`, rows with none as one target) is open, and each other row is
+  a closed line that opens it, with its target where the rows have more than one.
 
   `names` is the integration name for each row's delivery (`Apiary.OutputVersions.names/2`),
   `titles` the first column title of each row's Applied table
@@ -50,7 +51,14 @@ defmodule ApiaryWeb.OutputComponents do
   attr :now, :any, default: nil
 
   def frame(assigns) do
-    assigns = assign(assigns, now: assigns.now || DateTime.utc_now())
+    newest = Enum.uniq_by(assigns.rows, & &1.target)
+
+    assigns =
+      assign(assigns,
+        now: assigns.now || DateTime.utc_now(),
+        rows: Enum.map(assigns.rows, &{&1, &1 not in newest}),
+        targets?: length(newest) > 1
+      )
 
     ~H"""
     <section id={@id} class="q-xp-frame" aria-labelledby={"#{@id}-h"}>
@@ -76,24 +84,38 @@ defmodule ApiaryWeb.OutputComponents do
           <div id={"#{@id}-list"} class="q-artifact-list">
             <ul class="grid gap-2">
               <.version
-                :for={{row, place} <- Enum.with_index(@rows)}
+                :for={{row, fold} <- @rows}
                 id={"#{@id}-#{row.id}"}
                 row={row}
                 names={@names}
                 titles={@titles}
                 stage_names={@stage_names}
                 qory={@qory}
-                open={place == 0}
+                fold={fold}
               >
                 <:head>
-                  <a :if={row.path} href={row.path} class="font-medium text-accent">
+                  <a :if={row.path && !fold} href={row.path} class="font-medium text-accent">
                     {run_words(row)}
                   </a>
-                  <span :if={!row.path} class="font-medium">{run_words(row)}</span>
+                  <span
+                    :if={!row.path || fold}
+                    class={["font-medium", row.path && "opacity-0"]}
+                  >
+                    {run_words(row)}
+                  </span>
+                  <span
+                    :if={fold && @targets? && row.target}
+                    class="min-w-0 text-[12.5px]/5 [overflow-wrap:anywhere]"
+                  >
+                    <.external_text text={row.target} />
+                  </span>
                   <span class="min-w-0 text-[12.5px]/5 text-muted [overflow-wrap:anywhere]">
                     {when_words(row, @stage_names, @now)}
                   </span>
                 </:head>
+                <:over :if={row.path && fold}>
+                  <a href={row.path} class="visible font-medium text-accent">{run_words(row)}</a>
+                </:over>
               </.version>
             </ul>
           </div>
@@ -127,7 +149,6 @@ defmodule ApiaryWeb.OutputComponents do
           titles={@titles}
           stage_names={@stage_names}
           qory={@qory}
-          open
         >
           <:head>
             <span class="font-medium">
@@ -149,14 +170,86 @@ defmodule ApiaryWeb.OutputComponents do
   attr :titles, :map, default: %{}
   attr :stage_names, :map, required: true
   attr :qory, :boolean, default: false
-  attr :open, :boolean, required: true, doc: "whether the commits of the row are open"
+  attr :fold, :boolean, default: false, doc: "whether the first line opens the rest"
   slot :head, required: true
+  slot :over, doc: "the link of a fold's line, drawn where the head has its words"
 
   # One version: its first line, then a row for each member that has a value (a member the
   # version stores as `null` is as one it does not store), the Delivered row, the Applied
   # table where the adapter's reply lists what it applied and, for a version whose run's
   # review did not pass, a sentence that says it was not sent.
+  #
+  # The link of a fold's line is outside the `<summary>`, as a link there would be a control
+  # inside a control: a hidden line laid over the summary has the link, visible, where the
+  # summary keeps the words, transparent, as the line's name for a screen reader.
   defp version(assigns) do
+    ~H"""
+    <li id={@id} class="relative grid gap-0.5 border-b border-base-300 pb-2 last:border-b-0">
+      <%= if @fold do %>
+        <details
+          id={"#{@id}-fold"}
+          class="q-sub-fold"
+          phx-mounted={JS.ignore_attributes(["open"])}
+        >
+          <summary class="flex flex-wrap items-baseline gap-x-2 cursor-pointer">
+            <.icon
+              name="hero-chevron-right-micro"
+              class="q-sub-chev size-3.5 -mr-1 self-center text-muted"
+            />
+            {render_slot(@head)}
+            <.approved :if={@row.approved} />
+          </summary>
+          <div class="grid gap-0.5 mt-0.5">
+            <.facts
+              id={@id}
+              row={@row}
+              names={@names}
+              titles={@titles}
+              stage_names={@stage_names}
+              qory={@qory}
+            />
+          </div>
+        </details>
+        <div
+          :if={@over != []}
+          class="invisible absolute inset-x-0 top-0 flex items-baseline gap-x-2"
+        >
+          <span class="size-3.5 -mr-1 self-center"></span>
+          {render_slot(@over)}
+        </div>
+      <% else %>
+        <div class="flex flex-wrap items-baseline gap-x-2">
+          {render_slot(@head)}
+          <.approved :if={@row.approved} />
+        </div>
+        <.facts
+          id={@id}
+          row={@row}
+          names={@names}
+          titles={@titles}
+          stage_names={@stage_names}
+          qory={@qory}
+        />
+      <% end %>
+    </li>
+    """
+  end
+
+  defp approved(assigns) do
+    ~H"""
+    <.badge color="success" class="q-wi-badge">{gettext("Approved")}</.badge>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :row, :map, required: true
+  attr :names, :map, required: true
+  attr :titles, :map, required: true
+  attr :stage_names, :map, required: true
+  attr :qory, :boolean, required: true
+
+  # What a version has under its first line.
+  defp facts(assigns) do
     assigns =
       assign(assigns,
         delivered: delivered_words(assigns.row, assigns),
@@ -165,44 +258,34 @@ defmodule ApiaryWeb.OutputComponents do
       )
 
     ~H"""
-    <li id={@id} class="grid gap-0.5 border-b border-base-300 pb-2 last:border-b-0">
-      <div class="flex flex-wrap items-baseline gap-x-2">
-        {render_slot(@head)}
-        <.badge :if={@row.approved} color="success" class="q-wi-badge">
-          {gettext("Approved")}
-        </.badge>
-      </div>
-      <dl class="q-prep-facts">
-        <%= for {entry, place} <- Enum.with_index(@members) do %>
-          <dt>{entry.title}</dt>
-          <dd id={"#{@id}-m#{place}"}>
-            <.widget
-              primitive={entry.primitive}
-              value={entry.value}
-              open={@open}
-              id={"#{@id}-m#{place}"}
-            />
-          </dd>
-        <% end %>
-        <dt :if={@delivered}>{gettext("Delivered")}</dt>
-        <dd :if={@delivered} id={"#{@id}-delivered"}>
-          <.delivered delivered={@delivered} />
+    <dl class="q-prep-facts">
+      <%= for {entry, place} <- Enum.with_index(@members) do %>
+        <dt>{entry.title}</dt>
+        <dd id={"#{@id}-m#{place}"}>
+          <.widget
+            primitive={entry.primitive}
+            value={entry.value}
+            id={"#{@id}-m#{place}"}
+          />
         </dd>
-        <dt :if={@applied != []}>{pgettext("plain", "Applied")}</dt>
-        <dd :if={@applied != []} id={"#{@id}-applied"}>
-          <.applied_table entries={@applied} title={@titles[@row.id] || gettext("Item")} />
-        </dd>
-      </dl>
-      <p :if={@row.unsent && @row.run} id={"#{@id}-unsent"} class="text-[12.5px]/5 text-muted">
-        {gettext("Not sent, because the review of this version did not pass.")}
-      </p>
-    </li>
+      <% end %>
+      <dt :if={@delivered}>{gettext("Delivered")}</dt>
+      <dd :if={@delivered} id={"#{@id}-delivered"}>
+        <.delivered delivered={@delivered} />
+      </dd>
+      <dt :if={@applied != []}>{pgettext("plain", "Applied")}</dt>
+      <dd :if={@applied != []} id={"#{@id}-applied"}>
+        <.applied_table entries={@applied} title={@titles[@row.id] || gettext("Item")} />
+      </dd>
+    </dl>
+    <p :if={@row.unsent && @row.run} id={"#{@id}-unsent"} class="text-[12.5px]/5 text-muted">
+      {gettext("Not sent, because the review of this version did not pass.")}
+    </p>
     """
   end
 
   attr :primitive, :any, required: true
   attr :value, :any, required: true
-  attr :open, :boolean, default: false
   attr :id, :string, default: nil
 
   # One member's value by its primitive. A value of the wrong shape, which the reader marks
@@ -217,7 +300,7 @@ defmodule ApiaryWeb.OutputComponents do
 
   defp widget(%{primitive: :commits} = assigns) do
     ~H"""
-    <.commits id={@id} commits={@value} open={@open} />
+    <.commits id={@id} commits={@value} />
     """
   end
 
@@ -386,7 +469,6 @@ defmodule ApiaryWeb.OutputComponents do
 
   attr :id, :string, required: true
   attr :commits, :map, required: true
-  attr :open, :boolean, required: true
 
   # The Commits entry: the count as a fold that opens on the Builds on line, the commits left out
   # and the commits, the last marked as the head.
@@ -395,7 +477,7 @@ defmodule ApiaryWeb.OutputComponents do
     <details
       id={"#{@id}-fold"}
       class="q-sub-fold"
-      open={@open}
+      open
       phx-mounted={JS.ignore_attributes(["open"])}
     >
       <summary class="flex items-center gap-1 cursor-pointer">

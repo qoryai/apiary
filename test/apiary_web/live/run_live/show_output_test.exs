@@ -108,6 +108,21 @@ defmodule ApiaryWeb.RunLive.ShowOutputTest do
     version
   end
 
+  # An earlier attempt of the work item, which stored a pull request with the head `@head`.
+  defp earlier_attempt!(run_ctx) do
+    %{dispatch_run: earlier} =
+      Apiary.WorkItemsFixtures.explore_run_fixture(run_ctx.work_item, state: :handed_over)
+
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^earlier.id),
+        set: [process_version_id: Apiary.Processes.version_for(run_ctx.work_item).id]
+      )
+
+    earlier = Repo.reload!(earlier)
+    store!(%{run_ctx | dispatch_run: earlier}, pull_request())
+    earlier
+  end
+
   # The block of the version `version`.
   defp block(version), do: "#prepare-machine-session-outputs-output-#{version.public_id}-row"
 
@@ -406,14 +421,14 @@ defmodule ApiaryWeb.RunLive.ShowOutputTest do
 
   test "a software workspace reads Commits, Head and the head of the run", ctx do
     run_ctx = handed_over!(ctx, [pull_request_entry()])
-    _one = store!(run_ctx, pull_request())
+    earlier = earlier_attempt!(run_ctx)
     two = store!(run_ctx, %{pull_request() | "base" => reference(@head)})
 
     {:ok, lv, _html} = live(ctx.conn, run_path(ctx.scope, run_ctx.run))
 
     words = block_words(lv, two)
     assert words =~ "Commits"
-    assert words =~ "Builds on: the head of attempt #{run_ctx.dispatch_run.attempt}"
+    assert words =~ "Builds on: the head of attempt #{earlier.attempt}"
     assert words =~ "Head"
     refute words =~ "Latest"
     refute words =~ "Revisions"
@@ -422,6 +437,7 @@ defmodule ApiaryWeb.RunLive.ShowOutputTest do
 
   test "a workspace that is not a software factory reads the engine's words", ctx do
     run_ctx = handed_over!(ctx, [pull_request_entry()])
+    earlier = earlier_attempt!(run_ctx)
     one = store!(run_ctx, pull_request())
     two = store!(run_ctx, %{pull_request() | "base" => reference(@head)})
     scope = with_domain(ctx.scope, "example")
@@ -430,7 +446,7 @@ defmodule ApiaryWeb.RunLive.ShowOutputTest do
 
     words = block_words(lv, two)
     assert words =~ "2 revisions"
-    assert words =~ "Builds on: the head of attempt #{run_ctx.dispatch_run.attempt}"
+    assert words =~ "Builds on: the head of attempt #{earlier.attempt}"
     assert words =~ "Latest"
     refute words =~ "Head commit"
     refute words =~ "where the branch starts"
