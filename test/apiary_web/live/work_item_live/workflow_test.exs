@@ -4275,31 +4275,6 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                decisions(work_item, :request_changes)
     end
 
-    test "a proposal that waits after its work item left Explore: no Send while the stage waits for inputs",
-         %{conn: conn, scope: scope} do
-      default = Processes.default_document("software")
-
-      stages =
-        for stage <- default["stages"] do
-          case stage["id"] do
-            @explore -> %{stage | "gate" => %{"kind" => "none"}}
-            @shape -> Map.put(stage, "inputs", [%{"type" => "spec", "required" => true}])
-            _other -> stage
-          end
-        end
-
-      save!(scope, %{default | "stages" => stages})
-      work_item = explore_gate_fixture(scope)
-
-      assert %WorkItem{stage_id: @shape, stage_state: :waiting_inputs} =
-               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
-
-      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
-      assert has_element?(view, "#work-item-explore-proposal")
-      refute has_element?(view, "#work-item-feedback-send")
-      refute has_element?(view, "[phx-click=feedback_open]")
-    end
-
     test "a reader not shown the workflow model: the Approve strip and band count no work item that left Explore",
          %{conn: conn, scope: scope} do
       member = as(conn, scope, :member)

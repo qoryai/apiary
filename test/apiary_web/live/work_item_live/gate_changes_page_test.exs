@@ -815,7 +815,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     assert has_element?(view, "#work-item-feedback-send", "Send")
   end
 
-  test "with a required output missing at a stage that ran nothing, the card has neither Approve nor Send",
+  test "with a required output missing at a stage that ran nothing, the card has Send alone",
        %{conn: conn, scope: scope, sam: sam, alex: alex} do
     # Verify has no workflow and requires a verify report, which no run writes: it waits at
     # its gate with the output missing.
@@ -830,9 +830,11 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     conn = log_in_user(conn, sam)
     {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-    refute has_element?(view, "#{@list}-action")
+    assert text(view, "#{@list}-action") ==
+             "Check that these 3 changes to the acceptance criteria match your request."
+
     refute has_element?(view, "#{@card}-approve-go")
-    refute has_element?(view, "#work-item-feedback-send")
+    assert has_element?(view, "#work-item-feedback-send", "Send")
     assert_criteria(view, "Changed on your request")
   end
 

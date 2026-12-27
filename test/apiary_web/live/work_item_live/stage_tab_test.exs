@@ -5274,13 +5274,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert attempt(work_item) == before
       assert reload(work_item).stage_state == :waiting_inputs
 
-      # Explore's tab offers Send on the proposal; it starts nothing and shows that the work
-      # item changed, as Approve there is refused.
+      # Explore's tab shows the proposal and offers no Send.
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @explore))
-      send_feedback(view, %{"comment" => "Shorter."})
-      confirm_spend(view)
-      assert render(view) =~ "The work item changed after the page showed it"
-      assert attempt(work_item) == before
+      assert has_element?(view, "#work-item-explore-proposal")
+      refute has_element?(view, "#work-item-feedback-send")
+      refute has_element?(view, "[phx-click=feedback_open]")
     end
 
     test "a reply to a comment on the proposal is kept", %{scope: scope} do
@@ -7325,7 +7323,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     defp track_flow(track, sequence),
       do: {%{track: track && %{id: track, name: track}}, %{sequence: sequence}}
 
-    test "no comment and no Send at a gate whose stage ran nothing",
+    test "a comment on the stage and Send at a gate whose stage ran nothing",
          %{conn: conn, scope: scope} do
       work_item = at_verify_gate!(scope)
 
@@ -7335,7 +7333,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-tab-output-test-features-fold[open]")
       assert has_element?(view, "#work-item-stage-gate-approve-go")
       refute has_element?(view, "#work-item-tab-gate")
-      refute has_element?(view, "#work-item-feedback-send")
+      assert has_element?(view, "#work-item-feedback-stage")
+      assert has_element?(view, "#work-item-feedback-send", "Send")
 
       # No run, no skip to list and no artifact: the runs fold would be empty, so it is hidden.
       refute has_element?(view, "#work-item-record")
@@ -7354,7 +7353,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
     end
 
-    test "no comment and no Send at a gate whose stage ran nothing, over an output that another stage's run wrote",
+    test "a comment on the stage and Send at a gate whose stage ran nothing, over an output that another stage's run wrote",
          %{conn: conn, scope: scope} do
       screens!(scope)
       verify_process!(scope, %{"outputs" => [%{"type" => "test-features", "required" => false}]})
@@ -7386,7 +7385,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-tab-output-test-features-fold")
       assert has_element?(view, "#work-item-stage-gate-approve-go")
       refute has_element?(view, "#work-item-tab-gate")
-      refute has_element?(view, "#work-item-feedback-send")
+      assert has_element?(view, "#work-item-feedback-stage")
+      assert has_element?(view, "#work-item-feedback-send", "Send")
     end
 
     test "the comment on the stage and Send at a gate whose stage ran and has no output frame",
