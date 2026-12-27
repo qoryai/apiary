@@ -179,18 +179,23 @@ defmodule Apiary.Findings do
 
   @doc """
   The open findings that the stage `stage_id` owns in the current take in of `work_item`,
-  on every target, blocking ones first, then by number: `%{number, severity, point, fix}`.
+  on every target, or on the target `target_id` alone, blocking ones first, then by number:
+  `%{number, severity, point, fix}`.
   """
-  @spec open(WorkItem.t(), String.t() | nil) :: [map]
-  def open(%WorkItem{}, nil), do: []
+  @spec open(WorkItem.t(), String.t() | nil, Ecto.UUID.t() | nil) :: [map]
+  def open(work_item, stage_id, target_id \\ nil)
+  def open(%WorkItem{}, nil, _target_id), do: []
   # A work item that is not stored yet, as the prediction of a first take in reads one.
-  def open(%WorkItem{take_in: nil}, _stage_id), do: []
+  def open(%WorkItem{take_in: nil}, _stage_id, _target_id), do: []
 
-  def open(%WorkItem{id: id, take_in: take_in}, stage_id) do
+  def open(%WorkItem{id: id, take_in: take_in}, stage_id, target_id) do
+    on_target = if target_id, do: dynamic([f], f.target_id == ^target_id), else: true
+
     Repo.all(
       from f in Finding,
         where: f.work_item_id == ^id and f.take_in == ^take_in,
         where: f.stage_id == ^stage_id and f.state == "open",
+        where: ^on_target,
         order_by: [desc: f.severity == "blocking", asc: f.number],
         select: %{number: f.number, severity: f.severity, point: f.point, fix: f.fix}
     )
