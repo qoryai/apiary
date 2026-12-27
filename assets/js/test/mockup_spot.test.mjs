@@ -44,11 +44,14 @@ test("with no click it is in the middle of the frame", () => {
 })
 
 const saved = {}
-const names = ["window", "ResizeObserver", "innerWidth", "innerHeight"]
+const names = ["window", "document", "requestAnimationFrame", "ResizeObserver", "innerWidth", "innerHeight"]
 
 beforeEach(() => {
   for (const name of names) saved[name] = globalThis[name]
   globalThis.window = {listeners: {}, addEventListener: (t, f) => (window.listeners[t] = f), removeEventListener: t => delete window.listeners[t]}
+  globalThis.document = {elements: {}, getElementById: id => document.elements[id] || null}
+  document.activeElement = document.body = {}
+  globalThis.requestAnimationFrame = then => then()
   globalThis.ResizeObserver = class {
     observe() {}
     disconnect() {
@@ -63,7 +66,7 @@ afterEach(() => {
   for (const name of names) globalThis[name] = saved[name]
 })
 
-const mount = dataset => {
+const mount = (dataset, {frame = true, field = true, back} = {}) => {
   const styles = {}
   const focused = []
   let cancelled = 0
@@ -71,14 +74,15 @@ const mount = dataset => {
   const text = {focus: options => focused.push(options)}
   const iframe = {getBoundingClientRect: () => FRAME, clientLeft: 1, clientTop: 1}
   const found = {
-    ".q-mockup-field": {offsetWidth: 300, offsetHeight: 150},
+    ".q-mockup-field": field && {offsetWidth: 300, offsetHeight: 150},
+    "[data-back]": back && {dataset: {back}},
     "[data-cancel]": {click: () => cancelled++},
     "textarea, input:not([type=hidden])": text,
   }
   const hook = Object.create(MockupSpot)
   hook.el = {
     dataset,
-    parentElement: {querySelector: () => iframe},
+    parentElement: {querySelector: () => (frame ? iframe : null), getBoundingClientRect: () => FRAME},
     querySelector: selector => found[selector] || null,
     addEventListener: (type, listener) => (listeners[type] = listener),
     style: {setProperty: (name, value) => (styles[name] = value)},
@@ -119,4 +123,33 @@ test("Escape cancels the field and reaches nothing else, another key is the fiel
   assert.equal(cancelled(), 0)
   assert.equal(press("Escape"), 2)
   assert.equal(cancelled(), 1)
+})
+
+test("over an output that is no frame the place is in the output, with no border", () => {
+  const {styles} = mount({x: "400", y: "50"}, {frame: false})
+  assert.equal(styles["--q-spot-x"], "400px")
+  assert.equal(styles["--q-spot-y"], "50px")
+})
+
+test("with the button that opened it, the field is at the button", () => {
+  document.elements.row = {getBoundingClientRect: () => box(900, 300, 20, 20)}
+  const {styles} = mount({by: "row"}, {frame: false})
+  assert.equal(styles["--q-spot-x"], "710px")
+  assert.equal(styles["--q-spot-y"], "210px")
+})
+
+test("the form in the column takes the focus and has no place", () => {
+  const {styles, focused} = mount({}, {field: false})
+  assert.deepEqual(styles, {})
+  assert.equal(focused.length, 1)
+})
+
+test("when the field goes the focus goes back, but not from where the person moved it", () => {
+  let back = 0
+  document.elements.row = {focus: () => back++, getBoundingClientRect: () => FRAME}
+  mount({x: "1", y: "1"}, {back: "row"}).hook.destroyed()
+  assert.equal(back, 1)
+  document.activeElement = {}
+  mount({x: "1", y: "1"}, {back: "row"}).hook.destroyed()
+  assert.equal(back, 1)
 })

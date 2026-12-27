@@ -1,13 +1,17 @@
-// The field of a comment over a mockup's frame, at the click (the slot `spot` of
-// `ApiaryWeb.ArtifactComponents.view/1`). `data-x` and `data-y` are the click's place in the
-// frame's window. The field is under the click, or over it where there is no room under it,
-// and always inside the browser's window; with no `data-x`, for an element opened with the
+// The field of a comment at its place: over a mockup's frame, at the click (the slot `spot` of
+// `ApiaryWeb.ArtifactComponents.view/1`), and over any other output
+// (`ApiaryWeb.WorkItemLive.Feedback.field/1`). `data-x` and `data-y` are the click's place in
+// the frame's window, or in the output's element; `data-by`, the id of the button that opened
+// it, in place of them. The field is under the click, or over it where there is no room under
+// it, and always inside the browser's window; with no `data-x`, for an element opened with the
 // keyboard, it is in the middle of the frame. The hook sets the places as custom properties
 // (`--q-spot-…`), which the page keeps across a patch, and the stylesheet reads them.
 //
 // The focus goes to the field. It also leaves the frame by that: while the clicked link has
 // it, the wheel does not scroll the mockup's inner containers. Escape clicks the field's
-// `[data-cancel]`, and does not leave the mockup's full screen.
+// `[data-cancel]`, and does not leave the mockup's full screen. When the field goes, the focus
+// goes to the element whose id is in its `[data-back]`. The form that changes a comment in the
+// column has the hook too, with no `.q-mockup-field`, so with no place.
 
 const GAP = 14
 const EDGE = 8
@@ -38,7 +42,8 @@ export const MockupSpot = {
     this.onResize = () => this.put()
     window.addEventListener("resize", this.onResize)
     this.size = new ResizeObserver(this.onResize)
-    this.size.observe(this.field)
+    if (this.field) this.size.observe(this.field)
+    this.back = this.el.querySelector("[data-back]")?.dataset.back
     this.onKey = event => {
       if (event.key !== "Escape") return
       event.preventDefault()
@@ -58,15 +63,23 @@ export const MockupSpot = {
   destroyed() {
     window.removeEventListener("resize", this.onResize)
     this.size.disconnect()
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        document.getElementById(this.back)?.focus({preventScroll: true})
+    })
   },
 
   put() {
-    const iframe = this.el.parentElement.querySelector("iframe")
-    const box = iframe.getBoundingClientRect()
+    if (!this.field) return
+    const over = this.el.parentElement.querySelector(":scope > iframe") || this.el.parentElement
+    const box = over.getBoundingClientRect()
     const at = {x: number(this.el.dataset.x), y: number(this.el.dataset.y)}
+    const by = document.getElementById(this.el.dataset.by)?.getBoundingClientRect()
+    if (by) Object.assign(at, {x: (by.left + by.right) / 2 - box.left, y: (by.top + by.bottom) / 2 - box.top})
     // The frame's window starts inside its border.
-    for (const [axis, border] of [["x", iframe.clientLeft], ["y", iframe.clientTop]])
-      if (at[axis] !== null) at[axis] += border
+    else if (over !== this.el.parentElement)
+      for (const [axis, border] of [["x", over.clientLeft], ["y", over.clientTop]])
+        if (at[axis] !== null) at[axis] += border
     const field = {width: this.field.offsetWidth, height: this.field.offsetHeight}
     const {left, top} = place(at, box, field, {width: innerWidth, height: innerHeight})
     const set = (name, value) => this.el.style.setProperty(`--q-spot-${name}`, `${value}px`)
