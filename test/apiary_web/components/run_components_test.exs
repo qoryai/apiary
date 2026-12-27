@@ -174,7 +174,7 @@ defmodule ApiaryWeb.RunComponentsTest do
             {"image_access_denied", "no access to the image"},
             {"image_rate_limited", "too many image pulls"},
             {"image_missing", "image not found"},
-            {"gateway_lost", "end not recorded"},
+            {"gateway_lost", "end unknown"},
             {"batch_refused", "events refused"},
             {"credential_check_unreachable",
              "couldn't check whether the run may go on: no answer"},

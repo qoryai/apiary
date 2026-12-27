@@ -159,7 +159,7 @@ defmodule ApiaryWeb.WorkItemLive.ReaderActionTest do
        ctx do
     {work_item, run} = stopped!(ctx.scope, "run_api_failed", "clone")
     ws = ctx.scope.workspace.name
-    line = "Explore stopped: a call from qory to Qory Apiary failed."
+    line = "Explore stopped, because Qory had a fault."
 
     for {reader, action} <- [
           member:

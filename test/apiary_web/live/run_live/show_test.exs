@@ -5748,7 +5748,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
              "permission to run expired"},
             {%{"state" => "cancelled", "reason" => "run_ended_at_issuer"}, "cancelled",
              "stopped, no outcome given"},
-            {%{"reason" => "gateway_lost"}, "lost", "end not recorded"},
+            {%{"reason" => "gateway_lost"}, "lost", "end unknown"},
             {%{"reason" => "session_lost"}, "lost", "machine stopped responding"},
             {%{"state" => "cancelled", "reason" => "timeout"}, "cancelled", "time limit reached"}
           ] do
@@ -5831,7 +5831,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
              "q-n.q-n-sys .hero-stop-micro"},
             {"cancelled", "run_ended_at_issuer", "stopped, no outcome given",
              "q-n.q-n-sys .hero-stop-micro"},
-            {"failed", "gateway_lost", "end not recorded", "q-n-warn .hero-signal-slash-micro"},
+            {"failed", "gateway_lost", "end unknown", "q-n-warn .hero-signal-slash-micro"},
             {"cancelled", "timeout", "time limit reached", "q-n.q-n-sys .hero-stop-micro"}
           ] do
         run =
@@ -5921,9 +5921,9 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
 
       assert has_element?(lv, "#run-meta #run-state", "Lost")
-      assert has_element?(lv, "#run-reason", "end not recorded")
+      assert has_element?(lv, "#run-reason", "end unknown")
       refute has_element?(lv, "#run-meta", "exit")
-      assert has_element?(lv, "#rail-reason", "end not recorded")
+      assert has_element?(lv, "#rail-reason", "end unknown")
       assert "Exit" in run_terms(lv)
       assert exit_row(lv) == "not recorded"
 
@@ -6109,7 +6109,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
             {%{"state" => "failed", "reason" => "batch_refused", "exit_code" => -1}, "Failed",
              "events refused", "not recorded", nil},
             {%{"state" => "failed", "reason" => "gateway_lost", "exit_code" => -1}, "Lost",
-             "end not recorded", "not recorded", nil},
+             "end unknown", "not recorded", nil},
             # the program's exit, unchanged
             {%{"state" => "succeeded", "exit_code" => 0}, "Completed", nil, "0", nil},
             {%{"state" => "failed", "exit_code" => 1}, "Failed", nil, "1", "exit 1"},

@@ -1211,10 +1211,11 @@ what needs the reader, then what their agents did, and never grows with the data
   "The run's machine stopped responding. If it responds again, the run goes on.", or when
   it ended it after 10 minutes of silence, with the tip "The run's machine sent nothing
   for 10 minutes, so the run was marked lost. Nothing in acme/shop needs to change.";
-  "Lost, never posted its exit" when the check marked it past its backstop or never
-  picked up, with their tips; "Lost, machine stopped responding" when its exit said
+  "Lost, end unknown" when the check marked it past its backstop, with the tip "It passed
+  its time limit, and its end is unknown. It may still be running.", or never picked up,
+  with the tip "It never started, and now it can't."; "Lost, machine stopped responding" when its exit said
   `session_lost`, with the tip "The run's machine stopped responding during the run.
-  Nothing in acme/shop needs to change."; and "Lost, end not recorded" when its exit said
+  Nothing in acme/shop needs to change."; and "Lost, end unknown" when its exit said
   `gateway_lost`, with the tip "The run's end was not recorded; how it went is not
   known." A tip names the run's target only where the run has one. It offers Open, its
   page. A run the
@@ -3060,8 +3061,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   reason, and the others the outcome's
   ([contract-assumptions.md](contract-assumptions.md), How a run ends):
   "time limit reached", "permission to run expired",
-  "stopped, no outcome given", "interrupted", "machine stopped responding", "end not
-  recorded", "events refused", "couldn't check whether the run may go on: no answer",
+  "stopped, no outcome given", "interrupted", "machine stopped responding", "end
+  unknown", "events refused", "couldn't check whether the run may go on: no answer",
   "couldn't check whether the run may go on: unreadable answer", "machine stopped
   responding" too for a run the lost-run check ended for 10 minutes of silence, for a
   paused run "usage limit" (`model_key_limit`) and "key not valid" (`model_key_switch`),
@@ -3194,23 +3195,23 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   round is the next step. A run that qory closes with `next_session_failed`,
   `outputs_invalid` or `run_api_failed` reads "next session failed", "an output does
   not meet its output type" or "lost contact" on its run page. The work item shows, as the whole
-  point, "Build stopped after the session Plan implementation (2): Qory Apiary refused or
-  did not answer the request to start the next session." ("Plan
+  point, "Build stopped after the session Plan implementation (2): the next session did not
+  start." ("Plan
   implementation (2)" is the name of the run's last session on its run page, its Start
   session without "Start session: ", `Apiary.Runs.Sessions.names/1`; a session with no
   workflow, which the run page names by its number, reads "Build stopped after session 2:
-  … to start session 3."; "The stage …" for a run with no stage; a
+  session 3 did not start."; "The stage …" for a run with no stage; a
   run with no session number shows "The stage ended without a result."). It shows, after "The run
-  stopped:" and with no fix, for a run whose first session never started, "Qory Apiary
-  refused or did not answer the request to start the first session.". A run closed with
+  stopped:" and with no fix, for a run whose first session never started, "its first
+  session did not start.". A run closed with
   `outputs_invalid` whose end names the output that failed shows, as the whole point,
   "Build stopped: the output release-notes does not meet its output type."
   ("The stage stopped: …" for a run with no stage). A run whose end names none shows,
   after "The run stopped:", "the output walkthrough does not meet its output type."
   ("one of its outputs (walkthrough, decision-record)" for a stage with
   several outputs, "an output" when none is known). A run closed with
-  `run_api_failed` shows, as the whole point, "Build stopped: a call from qory to Qory
-  Apiary failed." Explore's tab shows the same line under "Explore ended
+  `run_api_failed` shows, as the whole point, "Build stopped, because Qory had a
+  fault." Explore's tab shows the same line under "Explore ended
   without a result.", then the reader's action (below), in place of the general line of a
   run without a result.
   Each other end code qory closes a run with for a cause it knows has words on the run
@@ -3352,7 +3353,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   Explore's tab shows these under "Explore ended without a result.": the cause as a
   sentence, then who acts as on the work item, with "An admin of Main can see the cause on
   the page of run #128." for its admin. For `run_api_failed` it shows the work item's line,
-  "Explore stopped: a call from qory to Qory Apiary failed.", then the
+  "Explore stopped, because Qory had a fault.", then the
   reader's action, where it showed the general line of a run without a result before. Its step card keeps "Attempt 1 ended without a
   result.". A run whose agent did not start reads
   "The agent did not start, because the machine could not pull the image." when its

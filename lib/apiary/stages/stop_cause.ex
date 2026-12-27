@@ -1328,9 +1328,7 @@ defmodule Apiary.Stages.StopCause do
           {:whole,
            stopped_line(
              in_default_locale(fn ->
-               gettext(
-                 "Qory Apiary refused or did not answer the request to start the first session."
-               )
+               gettext("its first session did not start.")
              end)
            )}
         else
@@ -1344,7 +1342,7 @@ defmodule Apiary.Stages.StopCause do
          in_default_locale(fn ->
            capitalised(
              gettext(
-               "%{stage} stopped after session %{n}: Qory Apiary refused or did not answer the request to start session %{next}.",
+               "%{stage} stopped after session %{n}: session %{next} did not start.",
                stage: stage_name(run, work_item),
                n: n,
                next: n + 1
@@ -1357,7 +1355,7 @@ defmodule Apiary.Stages.StopCause do
          in_default_locale(fn ->
            capitalised(
              gettext(
-               "%{stage} stopped after the session %{session}: Qory Apiary refused or did not answer the request to start the next session.",
+               "%{stage} stopped after the session %{session}: the next session did not start.",
                stage: stage_name(run, work_item),
                session: session
              )
@@ -1401,7 +1399,7 @@ defmodule Apiary.Stages.StopCause do
        in_default_locale(fn ->
          capitalised(
            gettext(
-             "%{stage} stopped: a call from qory to Qory Apiary failed.",
+             "%{stage} stopped, because Qory had a fault.",
              stage: stage_name(run, work_item)
            )
          )

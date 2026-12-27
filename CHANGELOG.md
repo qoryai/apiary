@@ -335,8 +335,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   it, `draft_version`, the version of the change request that the session worked on, as
   the request that reported the session's end had it, and `stage`, each where it has one.
 - A run that qory closes with `next_session_failed` before its first session started
-  reads “The run stopped: Qory Apiary refused or did not answer the request to start
-  the first session.”
+  reads “The run stopped: its first session did not start.”
 <!-- /feature -->
 <!-- feature: factory -->
 - A stage of a process can have `hands_over: true`. From the first stage with it on, a
@@ -2989,11 +2988,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   output name. The page counts attempts, not run numbers ("Asked in Build, attempt 2"),
   and a fix for a machine asks the admin of your machines to make it.
 - A run that qory closes with `next_session_failed` after a session reads on its work
-  item "Build stopped after the session Plan implementation (2): Qory Apiary refused or
-  did not answer the request to start the next session.", with the session's name on the
+  item "Build stopped after the session Plan implementation (2): the next session did
+  not start.", with the session's name on the
   run page.
-- A run that qory closes with `run_api_failed` reads on its work item "Build stopped: a
-  call from qory to Qory Apiary failed." Before, it read "The run stopped: its machine
+- A run that qory closes with `run_api_failed` reads on its work item "Build stopped,
+  because Qory had a fault." Before, it read "The run stopped: its machine
   lost its connection during the run."
 - A run that qory closes with `outputs_invalid` reads on its work item "Build stopped:
   the output release-notes does not meet its output type.", with the
@@ -3210,7 +3209,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   fix after a failed step reads “Nothing in acme/shop needs to change.” in place of
   “Contact support with run #128.”
 - The overview's **To review** says “Lost, machine stopped responding” for a run whose
-  machine went silent, with a tip that says what that means for the run.
+  machine went silent, with a tip that says what that means for the run. Any other lost
+  run says “Lost, end unknown”, and its run page “end unknown”.
 <!-- feature: factory -->
 - A run that qory closed with an end code it knows the cause of says the cause on its
   work item and in Explore, in place of “it ended without a result”, and its run page
