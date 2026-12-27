@@ -3025,7 +3025,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   slot :row,
     doc:
-      "an output's body: its artifact rows, for a version with no Markdown, or the verification's or the scenarios' parts; takes its frame (`:type`, `:name`, `:kind`; `ApiaryWeb.WorkItemLive.StageTab.frames/1` and `verify_frames/2`)"
+      "an output's body: its artifact rows, for a version with no Markdown, or the verification's parts; takes its frame (`:type`, `:name`, `:kind`; `ApiaryWeb.WorkItemLive.StageTab.frames/1` and `verify_frames/2`)"
 
   slot :bar,
     doc:
@@ -3657,10 +3657,11 @@ defmodule ApiaryWeb.WorkItemComponents do
         "caption shows last when a person's change made the version " <>
         "(`ApiaryWeb.WorkItemLive.GateChanges.mark/2`), nil for none; `:approval`, the " <>
         "approval it shows, nil for none (`ApiaryWeb.WorkItemLive.StageTab.approved/3`); " <>
-        "`:kind`, `:scenarios` for the Scenarios frame, `:verification` for a verification " <>
+        "`:kind`, `:verification` for a verification " <>
         "the page read as its parts and `:criteria` for acceptance criteria read as their " <>
         "table, whose body is the slot's; `:row` for a frame with its artifact rows and no " <>
-        "text; `:caption`, the words after the icon in place of the version's, nil for those; " <>
+        "text; `:versions?`, true where the body shows several versions, each with its " <>
+        "number, so the frame has none; " <>
         "`:accepted`, the member who accepted the stage's escalation as it is, shown " <>
         "above a text; and for an input frame `:source`, the stage, attempt and run that " <>
         "made the version (`ApiaryWeb.WorkItemLive.StageTab.input_frames/4`)"
@@ -3696,7 +3697,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         sources: sources,
         count: count,
         heading: output_heading(assigns.output),
-        parts?: assigns.output[:kind] in [:verification, :scenarios, :criteria],
+        parts?: assigns.output[:kind] in [:verification, :criteria],
         approval: assigns.output[:approval],
         bar?: assigns.bar != []
       )
@@ -3730,12 +3731,14 @@ defmodule ApiaryWeb.WorkItemComponents do
             <span><.rich text={approval_caption(@output.version, @approval)} /></span>
           </p>
           <p
-            :if={(!@approval || @output[:source]) && !(@bar? && !@output[:source])}
+            :if={
+              (!@approval || @output[:source]) && !(@bar? && !@output[:source]) &&
+                !@output[:versions?]
+            }
             class="q-xp-cap"
           >
             <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
-            <span :if={@output[:caption]}>{@output.caption}</span>
-            <span :if={!@output[:caption] and !@output[:source]} phx-no-format>{gettext("Version %{version}", version: Format.number(@output.version))}</span>
+            <span :if={!@output[:source]} phx-no-format>{gettext("Version %{version}", version: Format.number(@output.version))}</span>
             <span :if={@output[:source]} id={"#{@id}-source"}>{source_words(@output)}</span>
             <span :if={@output[:changed]} phx-no-format> · </span>
             <span :if={@output[:changed]} id={"#{@id}-changed"} class="text-warning">
@@ -3786,10 +3789,8 @@ defmodule ApiaryWeb.WorkItemComponents do
     )
   end
 
-  # A frame's heading: Scenarios for the scenarios' frame, else the type's words, with a
-  # capital first letter.
+  # A frame's heading: the type's words, with a capital first letter.
   @doc false
-  def output_heading(%{kind: :scenarios}), do: gettext("Scenarios")
   def output_heading(%{type: type}), do: output_heading(type)
 
   def output_heading(type) do

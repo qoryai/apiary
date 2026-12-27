@@ -12673,7 +12673,6 @@ msgid "Image: %{alt}"
 msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Image: %{filename}"
 msgstr ""
@@ -18009,13 +18008,17 @@ msgstr ""
 msgid "Pick this stage or an earlier one."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/verify_tab.ex
+#, elixir-autogen, elixir-format
+msgid "Picture"
+msgstr ""
+
 #: lib/apiary_web/components/artifact_components.ex
 #, elixir-autogen, elixir-format
 msgid "Picture %{number} of %{total}"
 msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Picture: %{step}"
 msgstr ""
@@ -20768,7 +20771,6 @@ msgstr ""
 msgid "Scenario %{number}: %{title}"
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/artifact_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Scenarios"
@@ -26313,6 +26315,7 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/views.ex
 #: lib/apiary_web/live/run_live/show.ex
 #: lib/apiary_web/live/target_live/show.ex
+#: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Version %{version}"
 msgstr ""
@@ -26326,13 +26329,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Version %{version} of this target's policy; until now it was served the workspace's."
 msgstr "Version %{version} of this repository's policy; until now it was served the workspace's."
-
-#: lib/apiary_web/live/work_item_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Version %{version} · %{number} scenario"
-msgid_plural "Version %{version} · %{number} scenarios"
-msgstr[0] ""
-msgstr[1] ""
 
 #: lib/apiary_web/live/policy_live/target.ex
 #, elixir-autogen, elixir-format
@@ -26632,7 +26628,7 @@ msgstr ""
 
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
-msgid "Watch this scenario on its page, with the other scenarios beside it"
+msgid "Watch at %{time}"
 msgstr ""
 
 #: lib/apiary_web/live/member_live/index.ex

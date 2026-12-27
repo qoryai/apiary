@@ -1,9 +1,9 @@
 defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   # The tab of a stage with a `verification` output (`ApiaryWeb.WorkItemLive.VerifyTab`):
-  # each acceptance criterion with its state, observed line and proof, the member who
-  # accepted the stage's escalation, and one Scenarios frame with each
-  # scenario's film or pictures in scenario order, of the verified commit, without a
-  # withdrawn name; and what to look at, on the gate card.
+  # for each target the one film and the list of the acceptance criteria, each with its
+  # state and the links to its moments, and the member who accepted the stage's escalation;
+  # the scenarios of the verified commit, in scenario order, without a withdrawn name; and
+  # what to look at, on the gate card.
   #
   # The fake changes the whole node (`ApiaryWeb.WorkflowFake.install/0`), so the module is
   # not async.
@@ -19,7 +19,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Runs.Target
   alias Apiary.Stages.Escalation
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
   alias ApiaryWeb.ArtifactComponents
   alias ApiaryWeb.WorkItemLive.VerifyTab
   alias ApiaryWeb.WorkflowFake
@@ -325,34 +325,36 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert texts(view, "#work-item-tab-output-verification-s .q-xp-cap") == ["Version 1"]
       refute render(view) =~ "deepseek"
 
-      # One item per row of the matrix: the criterion's id in upper case and its text from
-      # the newest acceptance criteria, its state, then its observed line.
+      # One item per row of the matrix, one that is not met first: the criterion's id in
+      # upper case and its text from the newest acceptance criteria, its state, then its
+      # observed line.
       assert ids(view, "#{parts}-matrix > li") == [
-               "#{String.trim_leading(parts, "#")}-matrix-0",
-               "#{String.trim_leading(parts, "#")}-matrix-1"
+               "#{String.trim_leading(parts, "#")}-matrix-ac-3",
+               "#{String.trim_leading(parts, "#")}-matrix-ac-1"
              ]
 
       assert texts(view, "#{parts}-matrix li [id$=-criterion]") == [
-               "AC-1 #{@ac1}",
-               "AC-3 #{@ac3}"
+               "AC-3 #{@ac3}",
+               "AC-1 #{@ac1}"
              ]
 
       assert texts(view, "#{parts}-matrix li [id$=-criterion] > span.font-medium") == [
-               "AC-1",
-               "AC-3"
+               "AC-3",
+               "AC-1"
              ]
 
-      assert texts(view, "#{parts}-matrix .badge") == ["Met", "Not met"]
-      assert has_element?(view, "#{parts}-matrix-0 .badge.bg-success-soft", "Met")
-      assert has_element?(view, "#{parts}-matrix-1 .badge.bg-error-soft", "Not met")
+      assert texts(view, "#{parts}-matrix .badge") == ["Not met", "Met"]
+      assert has_element?(view, "#{parts}-matrix-ac-3 .badge.bg-error-soft", "Not met")
+      assert has_element?(view, "#{parts}-matrix-ac-1 .badge.bg-success-soft", "Met")
 
       assert texts(view, "#{parts}-matrix li [id$=-observed]") == [
-               "Film: demo-video scenario-1 v1, step 2 passed.",
-               "Locked check `tests/voucher.test.ts` failed: 2 of 3 tests passed."
+               "Locked check `tests/voucher.test.ts` failed: 2 of 3 tests passed.",
+               "Film: demo-video scenario-1 v1, step 2 passed."
              ]
 
-      # A row with no proof has no proof line.
+      # A row with no proof has no link, and with no film there is none on top.
       refute has_element?(view, "#{parts}-matrix [id$=-proof]")
+      refute has_element?(view, "#{parts} video")
 
       # The page has no Not verified list.
       refute has_element?(view, "#{parts}-not-verified")
@@ -393,7 +395,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       assert has_element?(
                view,
-               "#work-item-tab-output-verification-parts-matrix-1 .badge",
+               "#work-item-tab-output-verification-parts-matrix-ac-3 .badge",
                "Not met"
              )
 
@@ -434,8 +436,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       view = tab(conn, scope, work_item)
 
       parts = "#work-item-tab-output-verification-parts"
-      assert texts(view, "#{parts}-matrix-0-criterion") == ["AC-9"]
-      assert texts(view, "#{parts}-matrix-0-observed") == ["The test passed."]
+      assert texts(view, "#{parts}-matrix-ac-9-criterion") == ["AC-9"]
+      assert texts(view, "#{parts}-matrix-ac-9-observed") == ["The test passed."]
     end
   end
 
@@ -453,7 +455,34 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   end
 
   defp proof(type, file), do: %{"type" => type, "file" => file}
-  defp proof_of(file), do: %{type: "evidence-pack", file: file}
+
+  # A proof at `at` seconds of the film `demo.mp4`.
+  defp proof_at(at), do: "demo-video" |> proof("demo.mp4") |> Map.put("at", at)
+
+  # A verification with the film `demo.mp4`, which shows AC-1 at two moments, AC-2 at one,
+  # for a person to judge, and AC-3, not met, at the last; and AC-9, which no film shows.
+  defp filmed do
+    row = &%{"criterion" => &1, "state" => &2, "proof" => &3}
+
+    proved([
+      Map.put(row.("ac-1", "met", [proof_at(14), proof_at(125.4)]), "evidence", "Seen twice."),
+      row.("ac-2", "person", [proof_at(72.4)]),
+      %{"criterion" => "ac-9", "state" => "met", "evidence" => "Sent twice; one was stored."},
+      Map.put(row.("ac-3", "not_met", [proof_at(94)]), "evidence", "The page stayed blank.")
+    ])
+  end
+
+  # The one film of a run: the version `demo` with its captions, and an older file beside.
+  defp demo!(run, work_item, name \\ "demo") do
+    push!(run, work_item, "demo-video", name, [
+      {"demo.mp4", @mp4},
+      {"demo.vtt", "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nOpen\n"}
+    ])
+  end
+
+  @parts "work-item-tab-output-verification-parts"
+  @matrix "#{@parts}-matrix"
+  defp proof_of(file, at), do: %{type: "evidence-pack", file: file, at: at}
 
   # The pull request type, which the harness record of the process version delivers, as
   # the Qory harness has it.
@@ -525,7 +554,66 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   end
 
   describe "the proof" do
-    test "a film plays in place and a picture shows whole, each with Full screen; an observed line",
+    test "one film on top, then the list: not met, for a person, met, each with its moments",
+         %{conn: conn, scope: scope} do
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          send(self(), {:film, demo!(run, work_item)})
+          verification!(run, work_item, filmed())
+        end)
+
+      assert_received {:film, film}
+      view = tab(conn, scope, work_item)
+      path = &ArtifactComponents.file_path(scope, work_item.number, film.public_id, &1)
+      file = &Enum.find(film.files, fn file -> file.filename == &1 end)
+      figure = "##{@parts}-film-#{film.public_id}"
+
+      # One film, with its captions, and under it the line of the step, before the list.
+      assert ids(view, "##{@parts}-verified video") == [
+               "#{String.trim_leading(figure, "#")}-video"
+             ]
+
+      assert has_element?(view, ~s|#{figure} video[controls][aria-label="demo.mp4"]|)
+      assert has_element?(view, ~s|#{figure} source[src="#{path.(file.("demo.mp4"))}"]|)
+      assert has_element?(view, ~s|#{figure} track[src="#{path.(file.("demo.vtt"))}"]|)
+      refute has_element?(view, "#{figure} track[default]")
+      assert has_element?(view, "#{figure}-step[phx-update=ignore][aria-live=polite]")
+      assert has_element?(view, "##{@parts}-verified[phx-hook=VerifyFilm] > figure + ul")
+      refute has_element?(view, "##{@parts}-verified[data-open-at]")
+
+      matrix = "##{@parts}-matrix"
+
+      assert texts(view, "#{matrix} [id$=-criterion] > span.font-medium") ==
+               ["AC-3", "AC-2", "AC-1", "AC-9"]
+
+      assert texts(view, "#{matrix} .badge") == ["Not met", "Yours to judge", "Met", "Met"]
+      assert has_element?(view, "#{matrix}-ac-2 .badge.bg-primary-soft")
+
+      # Each moment is a button, the further ones of a row with the time alone, and a name
+      # that says the whole.
+      assert texts(view, "#{matrix} button[data-at]") ==
+               ["Watch at 1:34", "Watch at 1:12", "Watch at 0:14", "2:05"]
+
+      assert has_element?(
+               view,
+               ~s|#{matrix}-ac-1-proof button[data-at="125.4"][aria-label="Watch at 2:05"]|
+             )
+
+      refute has_element?(view, ~s|#{matrix}-ac-1-proof button[data-at="14"][aria-label]|)
+
+      assert has_element?(
+               view,
+               ~s|#{matrix}-ac-3-proof button[data-at="94"][aria-describedby="#{@parts}-matrix-ac-3-criterion"]|
+             )
+
+      # The sentence of a criterion that is not met, and of one with no moment.
+      assert ids(view, "#{matrix} [id$=-observed]") ==
+               ["#{@parts}-matrix-ac-3-observed", "#{@parts}-matrix-ac-9-observed"]
+
+      refute has_element?(view, "#{matrix}-ac-9-proof")
+    end
+
+    test "today's films, pictures and files are links, with no film on top",
          %{conn: conn, scope: scope} do
       document =
         proved([
@@ -536,10 +624,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           },
           %{
             "criterion" => "ac-2",
-            "state" => "person",
+            "state" => "met",
             "proof" => [
+              proof("screenshot", "scenario-2-step-2.png"),
               proof("screenshot", "scenario-2-step-1.png"),
-              proof("screenshot", "scenario-2-step-2.png")
+              proof("evidence-pack", "log.txt")
             ]
           },
           %{
@@ -550,57 +639,68 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           }
         ])
 
+      {:ok, _type} =
+        Artifacts.create_type(scope, scope.workspace, %{
+          "name" => "evidence-pack",
+          "base_view" => "file"
+        })
+
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
           film = scenario!(run, work_item, 1, :film)
           pictures = scenario!(run, work_item, 2, :pictures)
-          send(self(), {:media, film, pictures})
+          pack = push!(run, work_item, "evidence-pack", "main", [{"log.txt", "One stored."}])
+          send(self(), {:media, film, pictures, pack})
           verification!(run, work_item, document)
         end)
 
-      assert_received {:media, film, pictures}
+      assert_received {:media, film, pictures, %{files: [log]} = pack}
       view = tab(conn, scope, work_item)
-      row = "#work-item-tab-output-verification-parts-matrix"
-      path = &ArtifactComponents.file_path(scope, work_item.number, &1.public_id, &2)
+      row = "##{@parts}-matrix"
+      page = &ArtifactComponents.version_path(scope, work_item.number, &1.public_id)
 
-      # AC-1: the film in the player's box, played in place, with Full screen under it.
-      [mp4] = Enum.filter(film.files, &(&1.filename == "scenario-1.mp4"))
-      assert mp4.content_type == "video/mp4"
+      refute has_element?(view, "##{@parts} video")
+      refute has_element?(view, "##{@parts} img")
+
+      assert texts(view, "#{row}-ac-1-proof a") == ["Watch"]
+      assert has_element?(view, ~s|#{row}-ac-1-proof a[href="#{page.(film)}"]|)
+
+      # The pictures of one version have one link, to the first that the row names.
+      assert texts(view, "#{row}-ac-2-proof a") == ["Picture", "log.txt"]
 
       assert has_element?(
                view,
-               ~s|#{row}-0-proof-0.q-player > video[controls] > source[src="#{path.(film, mp4)}"][type="video/mp4"]|
+               ~s|#{row}-ac-2-proof a[href="#{page.(pictures)}#picture-2"]|,
+               "Picture"
              )
 
-      assert has_element?(
-               view,
-               ~s|#{row}-0-proof-0 [phx-hook="ArtifactPlayer"] #{row}-0-proof-0-full-screen[data-full-screen]|,
-               "Full screen"
-             )
-
-      refute has_element?(view, "#{row}-0-observed")
-
-      # AC-2: the person's to judge, with both pictures, each in the player's box at most
-      # the frame's width, and Full screen under each.
-      assert texts(view, "#{row}-1 .badge") == ["Yours to judge"]
-      assert has_element?(view, "#{row}-1 .badge.bg-primary-soft")
-
-      for {name, n} <- [{"scenario-2-step-1.png", 0}, {"scenario-2-step-2.png", 1}] do
-        [file] = Enum.filter(pictures.files, &(&1.filename == name))
-
-        assert has_element?(
-                 view,
-                 ~s|#{row}-1-proof-#{n}.q-player .q-player-stage > img.max-w-full[src="#{path.(pictures, file)}"][alt="Image: #{name}"]|
-               )
-
-        assert has_element?(view, "#{row}-1-proof-#{n} #{row}-1-proof-#{n}-full-screen")
-      end
-
-      refute has_element?(view, "#{row}-1 img.h-56")
+      src = ArtifactComponents.file_path(scope, work_item.number, pack.public_id, log)
+      assert has_element?(view, ~s|#{row}-ac-2-proof a[href="#{src}"][download="log.txt"]|)
 
       # AC-3: its observed line; a proof whose file no version has is left out.
-      assert texts(view, "#{row}-2-observed") == ["An expired voucher leaves the total at 40."]
-      refute has_element?(view, "#{row}-2-proof")
+      assert texts(view, "#{row}-ac-3-observed") == ["An expired voucher leaves the total at 40."]
+      refute has_element?(view, "#{row}-ac-3-proof")
+    end
+
+    test "film/1 is the first film with a moment; moments/2 has one for each second of it" do
+      version = %{public_id: "av_demo"}
+      file = %{filename: "demo.mp4"}
+      film = &%{kind: :film, file: file, version: version, at: &1}
+      whole = %{film.(nil) | version: %{public_id: "av_old"}}
+      other = %{film.(3) | version: %{public_id: "av_other"}}
+
+      assert Verification.film(%{rows: [%{proof: [whole]}, %{proof: []}]}) == nil
+
+      row = %{proof: [film.(72.4), film.(72.9), other, film.(0), whole]}
+      found = Verification.film(%{rows: [%{proof: [whole]}, row]})
+      assert found == %{file: file, version: version}
+      assert Verification.moments(row, found) == [72.4, 0]
+      assert Verification.moments(row, nil) == []
+    end
+
+    test "moment/1 is a time as a player shows it" do
+      for {at, words} <- [{0, "0:00"}, {72.4, "1:12"}, {599.9, "9:59"}, {3723, "1:02:03"}],
+          do: assert(VerifyTab.moment(at) == words)
     end
 
     test "with_proof/4 takes the kind from the content type, not from the artifact type" do
@@ -633,15 +733,16 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         %{type: "verification", name: "main", versions: [verified]}
       ]
 
-      rows = [%{criterion: "ac-1", proof: for(name <- names, do: proof_of(name))}]
+      rows = [%{criterion: "ac-1", proof: for(name <- names, do: proof_of(name, 5.5))}]
 
       assert %{rows: [%{proof: proof}]} = Verification.with_proof(%{rows: rows}, artifacts, 1, 1)
 
-      assert Enum.map(proof, &{&1.file.filename, &1.kind}) == [
-               {"clip.webm", :film},
-               {"page.webp", :picture},
-               {"notes.pdf", :file},
-               {"chart.svg", :file}
+      # Only a film has a moment.
+      assert Enum.map(proof, &{&1.file.filename, &1.kind, &1.at}) == [
+               {"clip.webm", :film, 5.5},
+               {"page.webp", :picture, nil},
+               {"notes.pdf", :file, nil},
+               {"chart.svg", :file, nil}
              ]
 
       # Only the versions of the take in count.
@@ -666,13 +767,12 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         end)
 
       assert_received {:pictures, pictures}
-      [file] = Enum.filter(pictures.files, &(&1.filename == "scenario-2-step-1.png"))
-      src = ArtifactComponents.file_path(scope, work_item.number, pictures.public_id, file)
+      path = ArtifactComponents.version_path(scope, work_item.number, pictures.public_id)
       view = tab(conn, scope, work_item)
 
       assert has_element?(
                view,
-               ~s|#work-item-tab-output-verification-parts-matrix-0-proof-0 img[src="#{src}"]|
+               ~s|#work-item-tab-output-verification-parts-matrix-ac-2-proof a[href="#{path}#picture-1"]|
              )
     end
 
@@ -704,12 +804,25 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert newer.number == 2
 
       view = tab(conn, scope, work_item)
-      row = "#work-item-tab-output-verification-parts-matrix-0-proof-0"
-      [file] = Enum.filter(verified.files, &(&1.filename == "scenario-2-step-1.png"))
-      src = ArtifactComponents.file_path(scope, work_item.number, verified.public_id, file)
+      row = "#work-item-tab-output-verification-parts-matrix-ac-2-proof"
+      path = ArtifactComponents.version_path(scope, work_item.number, verified.public_id)
 
-      assert has_element?(view, ~s|#{row} img[src="#{src}"]|)
-      refute has_element?(view, ~s|#{row} img[src*="#{newer.public_id}"]|)
+      assert has_element?(view, ~s|#{row} a[href="#{path}#picture-1"]|)
+      refute has_element?(view, ~s|#{row} a[href*="#{newer.public_id}"]|)
+    end
+
+    test "a film stored after the verification leaves the film that its moments are of",
+         %{conn: conn, scope: scope} do
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          film = demo!(run, work_item)
+          verification!(run, work_item, filmed())
+          send(self(), {:films, film, demo!(run, work_item)})
+        end)
+
+      assert_received {:films, film, %{number: 2}}
+      view = tab(conn, scope, work_item)
+      assert ids(view, "##{@parts} figure") == ["#{@parts}-film-#{film.public_id}"]
     end
 
     test "the pull request links once, on the gate card, and not under the criteria",
@@ -740,6 +853,196 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute has_element?(view, parts, "Pull request")
     end
   end
+
+  @proposal_ac2 "AC-2 Demo: on a phone, the voucher line wraps to two lines in the payment step."
+
+  # The question of verify-a-ticket about a criterion that cannot be met: its criterion, its
+  # context as two paragraphs, Why and Checked, and the three options the agent writes, the
+  # first with the criterion's new wording (`proposal`).
+  @ac_question %{
+    "question" => "AC-2 can't be met as written",
+    "about" => %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-2"},
+    "context" =>
+      "**Why:** The payment step is 320 px wide on a phone.\n\n**Checked:** The pictures of scenario 2.",
+    "options" => [
+      %{
+        "title" => "Change AC-2",
+        "explanation" => "The criterion takes the wording below.",
+        "proposal" => @proposal_ac2,
+        "recommended" => true
+      },
+      %{"title" => "Make it met another way", "explanation" => "Write in the note how."},
+      %{
+        "title" => "Withdraw AC-2",
+        "explanation" => "AC-2 stays in the criteria, marked withdrawn by you."
+      }
+    ]
+  }
+
+  # A work item at Verify in the repositories `paths`, where each run pushes what `push`,
+  # with the run, the work item and the path, pushes; the runs push one after the other,
+  # and then end. Its targets by path.
+  defp in_repositories!(scope, paths, push) do
+    {:ok, work_item} = WorkItems.take_in(scope, backlog_ticket_fixture(scope).public_id)
+    reload = fn -> Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id)) end
+    {:ok, _work_item} = WorkItems.confirm(scope, end_run!(reload.(), understood_result()), 1)
+
+    targets = Map.new(paths, &{&1, destination_fixture(scope, %{path: &1})})
+    changes = for path <- paths, do: {targets[path], "Take a voucher."}
+    {:ok, _work_item} = WorkItemTarget.set(Repo.get!(WorkItem, work_item.id), changes)
+    {:ok, _work_item} = Stages.approve(scope, reload.(), nil, expect_stage: @shape)
+
+    for path <- paths do
+      Repo.one!(
+        from r in DispatchRun,
+          where: r.work_item_id == ^work_item.id and r.target_id == ^targets[path].id,
+          where: r.stage_id == @verify
+      )
+      |> end_run_of_queue!(fn run, _registered ->
+        push.(run, reload.(), path)
+
+        {:ok, _version} =
+          Stages.Artifacts.push_json({:run, run}, reload.(), "verdict", %{"verdict" => "passed"},
+            stage_id: run.stage_id
+          )
+      end)
+    end
+
+    {reload.(), targets}
+  end
+
+  describe "a work item in several repositories" do
+    test "a film and a list for each, under its name, by name", %{conn: conn, scope: scope} do
+      {work_item, targets} =
+        in_repositories!(scope, ["acme/web", "acme/api"], fn run, work_item, path ->
+          film = demo!(run, work_item)
+          document = if path == "acme/web", do: filmed(), else: proved([api_row()])
+          send(self(), {path, film, verification!(run, work_item, document)})
+        end)
+
+      assert_received {"acme/web", web_film, web}
+      assert_received {"acme/api", api_film, api}
+      view = tab(conn, scope, work_item)
+      part = &"#{@parts}-#{targets[&1].public_id}"
+
+      assert ids(view, "##{@parts} > section") ==
+               ["#{part.("acme/api")}-verified", "#{part.("acme/web")}-verified"]
+
+      # Each with its version, so the frame shows none.
+      assert texts(view, "##{@parts} h3") ==
+               ["acme/api Version #{api.number}", "acme/web Version #{web.number}"]
+
+      assert texts(view, "#work-item-tab-output-verification-s .q-xp-cap") == []
+
+      # Each film is the one that the run of its repository made.
+      for {path, film, rows} <- [{"acme/web", web_film, 4}, {"acme/api", api_film, 1}] do
+        assert ids(view, "##{part.(path)}-verified figure") ==
+                 ["#{part.(path)}-film-#{film.public_id}"]
+
+        assert length(ids(view, "##{part.(path)}-matrix > li")) == rows
+      end
+
+      # The link to a criterion opens the film of its target, a link with no target the first
+      # that shows the criterion, and marks no other row.
+      web_target = "criterion=ac-1&target=#{targets["acme/web"].public_id}"
+
+      for {query, path} <- [{"criterion=ac-1", "acme/api"}, {web_target, "acme/web"}] do
+        {:ok, view, _html} = linked(conn, scope, work_item, query)
+        assert ids(view, "[data-open-at]") == ["#{part.(path)}-verified"]
+        assert ids(view, "li.q-ruled") == ["#{part.(path)}-matrix-ac-1"]
+      end
+
+      # Another target's film is not the link's, whether its target lacks the criterion or
+      # the page has no such target.
+      for {criterion, target} <- [
+            {"ac-3", targets["acme/api"].public_id},
+            {"ac-1", "tg_0000000000000000"}
+          ] do
+        {:ok, view, _html} =
+          linked(conn, scope, work_item, "criterion=#{criterion}&target=#{target}")
+
+        assert has_element?(view, "##{part.("acme/web")}-matrix")
+        refute has_element?(view, "[data-open-at]")
+        refute has_element?(view, "li.q-ruled")
+      end
+    end
+
+    test "a file that only another repository's run stored is not linked",
+         %{conn: conn, scope: scope} do
+      picture = %{
+        "criterion" => "ac-1",
+        "state" => "met",
+        "proof" => [proof("screenshot", "api.png")]
+      }
+
+      {work_item, targets} =
+        in_repositories!(scope, ["acme/api", "acme/web"], fn run, work_item, path ->
+          if path == "acme/api",
+            do: push!(run, work_item, "screenshot", "checks", [{"api.png", @png}])
+
+          verification!(run, work_item, proved([picture]))
+        end)
+
+      view = tab(conn, scope, work_item)
+      row = &"##{@parts}-#{targets[&1].public_id}-matrix-ac-1"
+      assert texts(view, "#{row.("acme/api")}-proof a") == ["Picture"]
+      assert has_element?(view, row.("acme/web"))
+      refute has_element?(view, "#{row.("acme/web")}-proof")
+    end
+
+    test "a question about a criterion is in the row of the repository whose run asked it",
+         %{conn: conn, scope: scope} do
+      {work_item, targets} =
+        in_repositories!(scope, ["acme/web", "acme/api"], fn run, work_item, path ->
+          if path == "acme/web",
+            do: ac_question_run([@ac_question]).(run, work_item),
+            else: verification!(run, work_item, matrix([{"ac-2", "not_met", "Too narrow."}]))
+        end)
+
+      view = tab(conn, scope, work_item)
+      row = &"#{@parts}-#{targets[&1].public_id}-matrix-ac-2"
+      assert has_element?(view, "##{row.("acme/api")}")
+      assert ids(view, "##{@parts} [id$=-answer]") == ["#{row.("acme/web")}-answer"]
+    end
+
+    test "a link counts once, also when a second repository's first result builds the film again",
+         %{conn: conn, scope: scope} do
+      in_repositories!(scope, ["acme/web", "acme/api"], fn run, work_item, path ->
+        if path == "acme/api" do
+          {:ok, view, _html} = linked(conn, scope, work_item, "criterion=ac-1")
+          assert has_element?(view, "##{@parts}-verified[data-open-at]")
+          verification!(run, work_item, matrix([{"ac-1", "met", "Sent once."}]))
+          assert length(ids(view, "##{@parts} > section")) == 2
+          assert length(ids(view, "##{@parts} video")) == 1
+          refute has_element?(view, "[data-open-at], [data-reveal]")
+        else
+          demo!(run, work_item)
+          verification!(run, work_item, filmed())
+        end
+      end)
+    end
+
+    test "with one result so far, that one, with no name", %{conn: conn, scope: scope} do
+      {work_item, targets} =
+        in_repositories!(scope, ["acme/web", "acme/api"], fn run, work_item, path ->
+          if path == "acme/web", do: verification!(run, work_item)
+        end)
+
+      view = tab(conn, scope, work_item)
+      refute has_element?(view, "##{@parts} h3")
+      assert texts(view, "#work-item-tab-output-verification-s .q-xp-cap") == ["Version 1"]
+      assert has_element?(view, "##{@parts}-matrix-ac-1")
+
+      # A link to the other repository does not open this one.
+      for {path, marked} <- [{"acme/web", ["#{@matrix}-ac-1"]}, {"acme/api", []}] do
+        query = "criterion=ac-1&target=#{targets[path].public_id}"
+        {:ok, view, _html} = linked(conn, scope, work_item, query)
+        assert ids(view, "li.q-ruled") == marked
+      end
+    end
+  end
+
+  defp api_row, do: %{"criterion" => "ac-1", "state" => "met", "proof" => [proof_at(5)]}
 
   describe "what to look at before an approval" do
     test "the gate card has one line of the area names as written, on every tab",
@@ -833,31 +1136,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute render(view) =~ "file-1.txt"
     end
   end
-
-  @proposal_ac2 "AC-2 Demo: on a phone, the voucher line wraps to two lines in the payment step."
-
-  # The question of verify-a-ticket about a criterion that cannot be met: its criterion, its
-  # context as two paragraphs, Why and Checked, and the three options the agent writes, the
-  # first with the criterion's new wording (`proposal`).
-  @ac_question %{
-    "question" => "AC-2 can't be met as written",
-    "about" => %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-2"},
-    "context" =>
-      "**Why:** The payment step is 320 px wide on a phone.\n\n**Checked:** The pictures of scenario 2.",
-    "options" => [
-      %{
-        "title" => "Change AC-2",
-        "explanation" => "The criterion takes the wording below.",
-        "proposal" => @proposal_ac2,
-        "recommended" => true
-      },
-      %{"title" => "Make it met another way", "explanation" => "Write in the note how."},
-      %{
-        "title" => "Withdraw AC-2",
-        "explanation" => "AC-2 stays in the criteria, marked withdrawn by you."
-      }
-    ]
-  }
 
   # The run of Verify pushes a matrix with AC-1 Met and AC-2 Not met, and asks `questions`.
   defp ac_question_run(questions) do
@@ -1360,8 +1638,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       matrix = "#work-item-tab-output-verification-parts-matrix"
 
-      assert texts(view, "#{matrix}-1 .badge") == ["Not met"]
-      assert texts(view, "#{matrix}-1-answer") == ["Answer question 1."]
+      assert texts(view, "#{matrix}-ac-2 .badge") == ["Not met"]
+      assert texts(view, "#{matrix}-ac-2-answer") == ["Answer question 1."]
 
       # The link leads to question 1 in the Open questions frame of Verify's tab, the tab
       # of the stage the questions wait at.
@@ -1370,14 +1648,14 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       assert has_element?(
                view,
-               ~s|#{matrix}-1-answer[href="#{path}#work-item-tab-questions-question-1"]|,
+               ~s|#{matrix}-ac-2-answer[href="#{path}#work-item-tab-questions-question-1"]|,
                "Answer question 1."
              )
 
       assert has_element?(view, "#work-item-tab-questions-question-1")
 
       # AC-1 has no open question: its row has no link.
-      refute has_element?(view, "#{matrix}-0 a")
+      refute has_element?(view, "#{matrix}-ac-1 a")
     end
 
     test "a question about AC-2 shows AC-2's text from the newest criteria as a quote", %{
@@ -1409,8 +1687,17 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
     end
   end
 
+  # The scenarios of the stage Verify of `work_item`, as the pages of its films list them:
+  # from the artifacts without a withdrawn name.
+  defp queue(work_item) do
+    artifacts = work_item |> Artifacts.list() |> Enum.reject(&Artifacts.withdrawn?/1)
+    VerifyTab.queue(work_item, artifacts, @verify, work_item.take_in)
+  end
+
+  defp scenario_titles(work_item), do: work_item |> queue() |> Enum.map(& &1.title)
+
   describe "the scenarios" do
-    test "one frame, in scenario order, each film with its steps and each picture with its step",
+    test "have no frame; the demo evidence has a row for each name, in name order",
          %{conn: conn, scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
@@ -1422,58 +1709,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       view = tab(conn, scope, work_item)
 
-      assert has_element?(view, "#work-item-tab-output-demo-video-h", "Scenarios")
-      assert has_element?(view, "#work-item-tab-output-demo-video-s", "Version 1 · 3 scenarios")
-      refute has_element?(view, "#work-item-tab-output-screenshot")
+      for type <- ["demo-video", "screenshot"],
+          do: refute(has_element?(view, "#work-item-tab-output-#{type}"))
 
-      assert texts(view, "#work-item-tab-scenarios h3") == [
-               "Scenario 1: Title of scenario-1",
-               "Scenario 2: Title of scenario-2",
-               "Scenario 10: Title of scenario-10"
-             ]
+      refute has_element?(view, "section.q-xp-frame", "Scenario")
 
-      film = "#work-item-tab-scenarios-scenario-1"
-      assert has_element?(view, "#{film} video source[type=\"video/mp4\"]")
-
-      assert has_element?(
-               view,
-               "#{film} video track[kind=\"captions\"][label=\"scenario-1.vtt\"]"
-             )
-
-      refute has_element?(view, "#{film} figcaption")
-
-      # The captions start off: no track is the default one.
-      refute has_element?(view, "#{film} video track[default]")
-      refute has_element?(view, "#work-item-tab-scenarios video track[default]")
-
-      assert texts(view, "#{film}-steps li") == [
-               "Step 1: Open scenario-1 Expected: Result 1 of Open scenario-1.",
-               "Step 2: Reload scenario-1 Expected: Result 2 of Reload scenario-1."
-             ]
-
-      pictures = "#work-item-tab-scenarios-scenario-2"
-
-      assert texts(view, "#{pictures}-pictures figcaption") == [
-               "Step 1: Open scenario-2 Expected: Result 1 of Open scenario-2.",
-               "Step 2: Reload scenario-2 Expected: Result 2 of Reload scenario-2."
-             ]
-
-      assert [first, second] =
-               view
-               |> render()
-               |> LazyHTML.from_document()
-               |> LazyHTML.query("#{pictures}-pictures img")
-               |> Enum.map(&(&1 |> LazyHTML.attribute("src") |> hd()))
-
-      assert first =~ "scenario-2-step-1.png"
-      assert second =~ "scenario-2-step-2.png"
-
-      # No line says how the pictures were taken or stored.
-      refute has_element?(view, "#work-item-tab-scenarios", "390 px")
-      refute has_element?(view, "#work-item-tab-scenarios", "file")
-      refute has_element?(view, "#work-item-tab-scenarios", "v1")
-
-      # The demo evidence has one row per name, in name order.
       assert texts(view, "#work-item-tab-output-demo-evidence-row li > div") == [
                "demo evidence scenario-1 v1",
                "demo evidence scenario-2 v1",
@@ -1481,60 +1721,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
              ]
     end
 
-    test "a Watch button under each film and under each set of pictures opens its page",
-         %{conn: conn, scope: scope} do
-      work_item =
-        at_verify_gate!(scope, fn run, work_item ->
-          verification!(run, work_item)
-          scenario!(run, work_item, 1, :film)
-          scenario!(run, work_item, 2, :pictures)
-        end)
-
-      view = tab(conn, scope, work_item)
-
-      [film, pictures] =
-        VerifyTab.queue(work_item, Artifacts.list(work_item), @verify, work_item.take_in)
-
-      path = &ArtifactComponents.version_path(scope, work_item.number, &1.version.public_id)
-
-      # A film: under the player; its link carries the time and speed.
-      watch = "#work-item-tab-scenarios-scenario-1-watch"
-
-      assert has_element?(view, ~s(figure video + div #{watch}[href="#{path.(film)}"]), "Watch")
-      assert has_element?(view, "#{watch}[phx-hook=WatchHandoff]")
-      assert has_element?(view, ~s(#{watch}[data-version="#{film.version.public_id}"]))
-      assert has_element?(view, ~s(#{watch}[data-film="0"]))
-      assert has_element?(view, "#{watch} .hero-play-micro")
-
-      assert has_element?(
-               view,
-               ~s(#{watch}[title="Watch this scenario on its page, with the other scenarios beside it"])
-             )
-
-      # Pictures: under the row of pictures; no film to read.
-      watch = "#work-item-tab-scenarios-scenario-2-watch"
-      assert has_element?(view, ~s(#{watch}[href="#{path.(pictures)}"]), "Watch")
-      refute has_element?(view, "#{watch}[phx-hook]")
-      assert has_element?(view, "#work-item-tab-scenarios-scenario-2-pictures + div #{watch}")
-
-      # The film has no Speed row on the tab.
-      refute has_element?(view, "#work-item-tab-scenarios [phx-hook=VideoSpeed]")
-    end
-
-    test "only the scenarios of the verified commit", %{conn: conn, scope: scope} do
-      work_item =
-        at_verify_gate!(scope, fn run, work_item ->
-          verification!(run, work_item)
-          scenario!(run, work_item, 1, :film)
-          scenario!(run, work_item, 2, :film, @older)
-        end)
-
-      view = tab(conn, scope, work_item)
-
-      assert texts(view, "#work-item-tab-scenarios h3") == ["Scenario 1: Title of scenario-1"]
-    end
-
-    test "a withdrawn scenario is not on the tab and not in the approval",
+    test "a withdrawn scenario is in no list and not in the approval",
          %{conn: conn, scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
@@ -1553,11 +1740,14 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       view = tab(conn, scope, work_item)
 
-      assert texts(view, "#work-item-tab-scenarios h3") == ["Scenario 1: Title of scenario-1"]
-      refute has_element?(view, "#work-item-stage-gate-output-demo-video--scenario-2--")
-      assert has_element?(view, "#work-item-stage-gate-output-demo-video--scenario-1--")
+      assert scenario_titles(work_item) == ["Title of scenario-1"]
 
-      view |> form("#work-item-stage-gate-approve") |> render_submit()
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      versions = texts(view, "#work-item-stage-gate-changes-version option")
+      assert "demo video scenario-1 v1" in versions
+      refute Enum.any?(versions, &(&1 =~ "scenario-2"))
+
+      conn |> tab(scope, work_item) |> form("#work-item-stage-gate-approve") |> render_submit()
 
       approvals =
         for %{type: "demo-video", name: name, versions: versions} <-
@@ -1569,8 +1759,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert approvals["scenario-2"] == []
     end
 
-    test "a stage with no demo evidence: each film with its demo script's steps",
-         %{conn: conn, scope: scope} do
+    test "with no demo evidence, each film has its demo script's steps", %{scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
           push!(run, work_item, "demo-video", "scenario-3", [{"scenario-3.mp4", @mp4}])
@@ -1586,16 +1775,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           ])
         end)
 
-      view = tab(conn, scope, work_item)
-
-      assert texts(view, "#work-item-tab-scenarios h3") == ["Scenario 3: Title of scenario-3"]
-
-      assert texts(view, "#work-item-tab-scenarios-demo-video-scenario-3-steps li") == [
-               "Step 1: Open the cart Expected: Result 1 of Open the cart."
-             ]
+      assert [%{number: 3, title: "Title of scenario-3", steps: [step]}] = queue(work_item)
+      assert step == %{title: "Open the cart", expected: "Result 1 of Open the cart."}
     end
 
-    test "the pictures of the locked checks are no scenario, and show in their criterion's row",
+    test "the pictures of the locked checks are no scenario, and link from their criterion's row",
          %{conn: conn, scope: scope} do
       document =
         proved([
@@ -1608,7 +1792,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       checks = &push!(&1, &2, "screenshot", "checks", [{"logo.png", @png}])
 
-      # With no other film or picture, there is no Scenarios frame.
+      # With no other film or picture, there is no scenario.
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
           checks.(run, work_item)
@@ -1616,18 +1800,14 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         end)
 
       view = tab(conn, scope, work_item)
-      picture = "#work-item-tab-output-verification-parts-matrix-0-proof-0 img"
-      assert has_element?(view, ~s|#{picture}[alt="Image: logo.png"]|)
-      refute has_element?(view, "#work-item-tab-scenarios")
-      refute has_element?(view, "#work-item-tab-output-screenshot")
-      refute has_element?(view, "#work-item-tab-output-demo-video")
+      picture = "#work-item-tab-output-verification-parts-matrix-ac-1-proof a"
+      assert texts(view, picture) == ["Picture"]
 
       artifacts = Artifacts.list(work_item)
       assert VerifyTab.documents(artifacts, @verify, work_item.take_in) == []
       assert VerifyTab.queue(work_item, artifacts, @verify, work_item.take_in) == []
 
-      # A second version of the checks' pictures is not the Scenarios frame's version, and a
-      # film with the same name is a scenario.
+      # A film with the name of the checks' pictures is a scenario.
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
           checks.(run, work_item)
@@ -1643,31 +1823,14 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       view = tab(conn, scope, work_item)
       artifacts = Artifacts.list(work_item)
-      queue = VerifyTab.queue(work_item, artifacts, @verify, work_item.take_in)
-      assert Enum.map(queue, & &1.key) == ["screenshot-scenario-1", "demo-video-checks"]
-      assert length(VerifyTab.documents(artifacts, @verify, work_item.take_in)) == 2
 
-      assert texts(view, "#work-item-tab-output-demo-video-s .q-xp-cap") == [
-               "Version 1 · 2 scenarios"
+      assert Enum.map(queue(work_item), & &1.key) == [
+               "screenshot-scenario-1",
+               "demo-video-checks"
              ]
 
-      assert has_element?(view, ~s|#{picture}[alt="Image: logo.png"]|)
-    end
-
-    test "with no scenario of the verified commit, no Scenarios frame", %{
-      conn: conn,
-      scope: scope
-    } do
-      work_item =
-        at_verify_gate!(scope, fn run, work_item ->
-          verification!(run, work_item)
-          scenario!(run, work_item, 1, :film, @older)
-        end)
-
-      view = tab(conn, scope, work_item)
-
-      assert has_element?(view, "#work-item-tab-output-verification")
-      refute has_element?(view, "#work-item-tab-output-demo-video")
+      assert length(VerifyTab.documents(artifacts, @verify, work_item.take_in)) == 2
+      assert texts(view, picture) == ["Picture"]
     end
   end
 
@@ -1701,7 +1864,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   end
 
   describe "queue/4" do
-    test "is the scenarios the tab shows: in scenario order, of the verified commit",
+    test "is the scenarios in scenario order, of the verified commit",
          %{scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
@@ -2144,9 +2307,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                "demo evidence scenario-2 v1 not pushed, not counted"
              ]
 
-      # The Scenarios frame leaves the scenario out.
-      assert conn |> tab(scope, work_item) |> texts("#work-item-tab-scenarios h3") ==
-               ["Scenario 1: Title of scenario-1"]
+      # The scenarios leave it out.
+      assert scenario_titles(work_item) == ["Title of scenario-1"]
     end
 
     test "the only version of its type has no frame and no summary piece",
@@ -2201,7 +2363,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           %{
             "criterion" => "ac-2",
             "state" => "person",
-            "proof" => [%{"type" => "screenshot", "file" => "scenario-2-step-1.png"}]
+            "proof" => [
+              %{"type" => "screenshot", "file" => "scenario-2-step-1.png"},
+              %{"type" => "demo-video", "file" => "demo.mp4", "at" => 72.4},
+              %{"type" => "demo-video", "file" => "demo.mp4", "at" => -1}
+            ]
           }
         ],
         "sensitive_areas" => [%{"area" => "dependencies", "files" => ["package.json"]}],
@@ -2216,7 +2382,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                    criterion: "ac-2",
                    state: :person,
                    evidence: nil,
-                   proof: [%{type: "screenshot", file: "scenario-2-step-1.png"}]
+                   proof: [
+                     %{type: "screenshot", file: "scenario-2-step-1.png", at: nil},
+                     %{type: "demo-video", file: "demo.mp4", at: 72.4},
+                     %{type: "demo-video", file: "demo.mp4", at: nil}
+                   ]
                  }
                ],
                areas: ["dependencies"]
@@ -2251,7 +2421,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       view = tab(conn, scope, work_item)
 
-      for type <- ["verification", "demo-video", "demo-evidence", "walkthrough"] do
+      for type <- ["verification", "demo-evidence", "walkthrough"] do
         assert has_element?(view, "#work-item-tab-output-#{type}-fold[open]")
       end
 
@@ -2321,30 +2491,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       end
     end
 
-    test "a scenario has space above the line under it, and the last one has neither",
-         %{conn: conn, scope: scope} do
-      work_item =
-        at_verify_gate!(scope, fn run, work_item ->
-          verification!(run, work_item)
-          scenario!(run, work_item, 1, :film)
-          scenario!(run, work_item, 2, :pictures)
-        end)
-
-      view = tab(conn, scope, work_item)
-
-      for id <- ["scenario-1", "scenario-2"] do
-        [class] =
-          view
-          |> render()
-          |> LazyHTML.from_document()
-          |> LazyHTML.query("#work-item-tab-scenarios-#{id}")
-          |> LazyHTML.attribute("class")
-
-        assert class =~ "border-b border-base-300 pb-4 last:border-b-0 last:pb-0"
-      end
-    end
-
-    test "the gate card lists the films and pictures together, in scenario order",
+    test "the gate card has no list of outputs; Request changes has the films in scenario order",
          %{conn: conn, scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
@@ -2356,74 +2503,33 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         end)
 
       view = tab(conn, scope, work_item)
+      card = "#work-item-stage-gate"
 
-      assert ids(view, "#work-item-stage-gate-outputs li") ==
-               Enum.map(
-                 ~w(verification demo-video--scenario-1-- screenshot--scenario-2--
-                    demo-video--scenario-10-- demo-evidence--scenario-1--
-                    demo-evidence--scenario-2-- demo-evidence--scenario-10-- walkthrough),
-                 &"work-item-stage-gate-output-#{&1}"
-               )
+      assert has_element?(view, card)
+      refute has_element?(view, "#{card}-outputs")
+      refute has_element?(view, "#{card}-recorded")
+      refute has_element?(view, card, "Outputs")
+      refute has_element?(view, card, "verification v1")
 
-      assert has_element?(
-               view,
-               "#work-item-stage-gate-output-screenshot--scenario-2--",
-               "screenshot scenario-2 v1"
-             )
+      view |> element("#{card}-ask-changes") |> render_click()
+
+      media =
+        for words <- texts(view, "#{card}-changes-version option"),
+            words =~ ~r/^(demo video|screenshot)/,
+            do: words
+
+      assert media == [
+               "demo video scenario-1 v1",
+               "screenshot scenario-2 v1",
+               "demo video scenario-10 v1"
+             ]
     end
   end
 
   describe "the matrix's observed lines" do
-    test "links each scenario of the Scenarios frame; other text stays text, escaped",
+    test "is plain text on the lines it was written with, met or not",
          %{conn: conn, scope: scope} do
-      check =
-        "Check that the voucher line fits in the pictures of scenario 2, because the run could not measure the line."
-
-      text =
-        matrix([
-          {"ac-1", "met", "Demo video: scenario 1"},
-          {"ac-2", "not_met", check},
-          {"ac-3", "met", "Pictures: scenario 7"},
-          {"ac-4", "met", "<script>alert(1)</script> <img src=x onerror=alert(2)>"}
-        ])
-
-      work_item =
-        at_verify_gate!(scope, fn run, work_item ->
-          verification!(run, work_item, text)
-          scenario!(run, work_item, 1, :film)
-          scenario!(run, work_item, 2, :pictures)
-        end)
-
-      view = tab(conn, scope, work_item)
-      matrix = "#work-item-tab-output-verification-parts-matrix"
-
-      assert has_element?(
-               view,
-               ~s|#{matrix}-0-observed a[href="#work-item-tab-scenarios-scenario-1"]|,
-               "Demo video: scenario 1"
-             )
-
-      assert has_element?(
-               view,
-               ~s|#{matrix}-1-observed a[href="#work-item-tab-scenarios-scenario-2"]|,
-               "the pictures of scenario 2"
-             )
-
-      assert texts(view, "#{matrix}-1-observed") == [check]
-      assert has_element?(view, "#work-item-tab-scenarios-scenario-1")
-      assert has_element?(view, "#work-item-tab-scenarios-scenario-2")
-
-      assert has_element?(view, "#{matrix}-2-observed", "Pictures: scenario 7")
-      refute has_element?(view, "#{matrix}-2 a")
-
-      assert has_element?(view, "#{matrix}-3-observed", "<script>alert(1)</script>")
-      refute has_element?(view, "#{matrix} script")
-      refute has_element?(view, "#{matrix} img")
-    end
-
-    test "is shown on the lines it was written with, met or not, with its links",
-         %{conn: conn, scope: scope} do
-      lines = "At most 1.70 % of the pixels differ.\nPictures: scenario 2"
+      lines = "At most 1.70 % of the pixels differ.\n<img src=x onerror=alert(2)>"
 
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
@@ -2432,14 +2538,12 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
             work_item,
             matrix([{"ac-1", "met", lines}, {"ac-2", "not_met", lines}])
           )
-
-          scenario!(run, work_item, 2, :pictures)
         end)
 
       view = tab(conn, scope, work_item)
 
-      for i <- 0..1 do
-        observed = "#work-item-tab-output-verification-parts-matrix-#{i}-observed"
+      for id <- ~w(ac-1 ac-2) do
+        observed = "#work-item-tab-output-verification-parts-matrix-#{id}-observed"
 
         # The text is the line's whole content: the template adds no line of its own.
         assert [line] =
@@ -2451,66 +2555,12 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
         assert LazyHTML.text(line) == lines
         assert has_element?(view, "#{observed}.whitespace-pre-line")
-
-        assert has_element?(
-                 view,
-                 ~s|#{observed} a[href="#work-item-tab-scenarios-scenario-2"]|,
-                 "Pictures: scenario 2"
-               )
+        refute has_element?(view, "#{observed} img")
       end
-    end
-
-    test "evidence_parts/2 links the three phrases whole, and no other text" do
-      anchors = %{1 => "a-1", 2 => "a-2"}
-
-      assert VerifyTab.evidence_parts("Demo video: scenario 1", anchors) ==
-               [{:link, "Demo video: scenario 1", "a-1"}]
-
-      assert VerifyTab.evidence_parts("Pictures: scenario 2", anchors) ==
-               [{:link, "Pictures: scenario 2", "a-2"}]
-
-      assert VerifyTab.evidence_parts(
-               "Check that the voucher line fits in the pictures of scenario 2, because the run could not.",
-               anchors
-             ) ==
-               [
-                 "Check that the voucher line fits in ",
-                 {:link, "the pictures of scenario 2", "a-2"},
-                 ", because the run could not."
-               ]
-
-      # Another number, another wording and a scenario not listed stay text.
-      for text <- [
-            "Film: demo-video scenario-1 v1, scenario-12 too.",
-            "scenario 2 passed",
-            "Demo video: scenario 7",
-            "Pictures: scenario 12"
-          ] do
-        assert VerifyTab.evidence_parts(text, anchors) == [text]
-      end
-
-      assert VerifyTab.evidence_parts("Pictures: scenario 2", %{}) == ["Pictures: scenario 2"]
-    end
-
-    test "evidence_parts/2 matches the phrases case-sensitively and reads the number as an integer" do
-      anchors = %{1 => "a-1", 2 => "a-2"}
-
-      for text <- [
-            "demo video: scenario 1",
-            "The pictures of scenario 2",
-            "pictures: scenario 2"
-          ] do
-        assert VerifyTab.evidence_parts(text, anchors) == [text]
-      end
-
-      assert VerifyTab.evidence_parts("Pictures: scenario 02", anchors) ==
-               [{:link, "Pictures: scenario 02", "a-2"}]
     end
   end
 
   describe "a link to a criterion" do
-    @matrix "work-item-tab-output-verification-parts-matrix"
-
     defp linked(conn, scope, work_item, query, stage \\ @verify) do
       work = ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}"
       live(conn, "#{work}/stages/#{stage}?#{query}")
@@ -2527,15 +2577,53 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                |> LazyHTML.query("[id^=#{@matrix}].q-ruled")
                |> Enum.to_list()
 
-      assert LazyHTML.attribute(row, "id") == ["#{@matrix}-1"]
+      assert LazyHTML.attribute(row, "id") == ["#{@matrix}-ac-3"]
 
-      for _draw <- 1..2 do
+      # Only the first draw scrolls to it.
+      for draw <- 1..2 do
         assert has_element?(view, "#work-item-tab-output-verification-fold[open]")
-        assert has_element?(view, ~s|##{@matrix}[phx-hook="RevealRow"]|)
-        assert ids(view, "##{@matrix} > li.q-ruled[aria-current=true]") == ["#{@matrix}-1"]
-        assert ids(view, "##{@matrix} > li[aria-current]") == ["#{@matrix}-1"]
+        assert has_element?(view, "##{@matrix}[phx-hook=RevealRow]")
+        assert has_element?(view, "##{@matrix}[data-reveal]") == (draw == 1)
+        assert ids(view, "##{@matrix} > li.q-ruled[aria-current=true]") == ["#{@matrix}-ac-3"]
+        assert ids(view, "##{@matrix} > li[aria-current]") == ["#{@matrix}-ac-3"]
         send(view.pid, {:work_items_changed, [work_item.public_id]})
       end
+    end
+
+    test "opens the film at the criterion's first moment", %{conn: conn, scope: scope} do
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          demo!(run, work_item)
+          verification!(run, work_item, filmed())
+        end)
+
+      {:ok, view, _html} = linked(conn, scope, work_item, "criterion=ac-1")
+      assert has_element?(view, ~s|##{@parts}-verified[phx-hook=VerifyFilm][data-open-at="14"]|)
+      assert ids(view, "##{@matrix} > li.q-ruled[aria-current=true]") == ["#{@matrix}-ac-1"]
+      refute has_element?(view, "##{@matrix}[data-reveal]")
+
+      # A criterion that the film does not show leaves the film at its start.
+      {:ok, view, _html} = linked(conn, scope, work_item, "criterion=ac-9")
+      refute has_element?(view, "##{@parts}-verified[data-open-at]")
+      assert has_element?(view, "##{@matrix}[data-reveal]")
+    end
+
+    test "counts once: a later result does not play or scroll, with no film and with one",
+         %{conn: conn, scope: scope} do
+      at_verify_gate!(scope, fn run, work_item ->
+        demo!(run, work_item)
+        verification!(run, work_item, filmed())
+        {:ok, view, _html} = linked(conn, scope, work_item, "criterion=ac-1")
+        assert has_element?(view, "##{@parts}-verified[data-open-at]")
+
+        for {document, film?} <- [{@verification, false}, {filmed(), true}] do
+          verification!(run, work_item, document)
+          assert has_element?(view, "##{@parts} video") == film?
+          assert has_element?(view, "##{@parts}-verified[phx-hook=VerifyFilm]")
+          refute has_element?(view, "[data-open-at], [data-reveal]")
+          assert ids(view, "li.q-ruled") == ["#{@matrix}-ac-1"]
+        end
+      end)
     end
 
     test "opens the folded frame of a type for agents only where it has the criterion",
@@ -2563,7 +2651,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       for query <- ["", "criterion=ac-9", "criterion=", "criterion[]=ac-3", "criterion[a]=ac-3"] do
         {:ok, view, _html} = linked(conn, scope, work_item, query)
-        assert has_element?(view, "##{@matrix}-1", "AC-3")
+        assert has_element?(view, "##{@matrix}-ac-3", "AC-3")
         refute has_element?(view, "##{@matrix} [aria-current]")
         refute has_element?(view, "##{@matrix} .q-ruled")
       end
@@ -2572,7 +2660,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
   describe "the scenarios read" do
     test "a cancelled run's verification does not change the verified commit",
-         %{conn: conn, scope: scope} do
+         %{scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
           verification!(run, work_item)
@@ -2583,13 +2671,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       verification!(run, work_item, %{@verification | "target_version" => @older})
       cancel!(scope, run)
 
-      view = tab(conn, scope, work_item)
-
-      assert texts(view, "#work-item-tab-scenarios h3") == ["Scenario 1: Title of scenario-1"]
+      assert scenario_titles(work_item) == ["Title of scenario-1"]
     end
 
     test "a scenario shows the film its evidence names, not a newer one",
-         %{conn: conn, scope: scope} do
+         %{scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
           verification!(run, work_item)
@@ -2597,16 +2683,10 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           push!(run, work_item, "demo-video", "scenario-1", [{"scenario-1.mp4", @mp4 <> "2"}])
         end)
 
-      view = tab(conn, scope, work_item)
-
-      [%{versions: versions}] = Enum.filter(Artifacts.list(work_item), &(&1.type == "demo-video"))
-      named = Enum.find(versions, &(&1.number == 1))
-      path = ArtifactComponents.version_path(scope, work_item.number, named.public_id)
-
-      assert has_element?(view, ~s(#work-item-tab-scenarios-scenario-1-watch[href="#{path}"]))
+      assert [%{key: "scenario-1", version: %{number: 1}}] = queue(work_item)
     end
 
-    test "two scenarios with one film have one element each", %{conn: conn, scope: scope} do
+    test "two scenarios with one film are two scenarios", %{scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
           verification!(run, work_item)
@@ -2625,12 +2705,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           ])
         end)
 
-      view = tab(conn, scope, work_item)
-
-      assert ids(view, "#work-item-tab-scenarios > div") == [
-               "work-item-tab-scenarios-scenario-1",
-               "work-item-tab-scenarios-scenario-3"
-             ]
+      assert Enum.map(queue(work_item), & &1.key) == ["scenario-1", "scenario-3"]
     end
 
     test "an earlier take in's names and films stay off the tab", %{conn: conn, scope: scope} do
@@ -2653,8 +2728,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       view = tab(conn, scope, work_item)
 
-      assert texts(view, "#work-item-tab-scenarios h3") == ["Scenario 1: Title of scenario-1"]
-      refute has_element?(view, "#work-item-tab-scenarios-scenario-2")
+      assert scenario_titles(work_item) == ["Title of scenario-1"]
 
       assert texts(view, "#work-item-tab-output-demo-evidence-row li > div") == [
                "demo evidence scenario-1 v2"
@@ -2672,12 +2746,16 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       view = tab(conn, scope, work_item)
       assigns = :sys.get_state(view.pid).socket.assigns
 
-      [evidence] =
-        for %{type: "demo-evidence"} = artifact <- assigns.artifacts,
+      [verification] =
+        for %{type: "verification"} = artifact <- assigns.artifacts,
             do: hd(artifact.versions)
 
-      assert %{"title" => "Title of scenario-1"} =
-               assigns.stored_reads[{:json, evidence.public_id}]
+      assert %{"matrix" => [%{"criterion" => "ac-1"} | _rows]} =
+               assigns.stored_reads[{:json, verification.public_id}]
+
+      # The page reads no scenario.
+      for %{type: "demo-evidence", versions: [evidence]} <- assigns.artifacts,
+          do: refute(Map.has_key?(assigns.stored_reads, {:json, evidence.public_id}))
 
       [accepted] = for {:accepted, _, _, _} = key <- Map.keys(assigns.stored_reads), do: key
 
@@ -2689,15 +2767,18 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
             | frame_texts: %{},
               stored_reads:
                 assigns.stored_reads
-                |> Map.update!({:json, evidence.public_id}, &Map.put(&1, "title", "Kept"))
+                |> Map.replace!(
+                  {:json, verification.public_id},
+                  matrix([{"ac-1", "met", "Kept."}])
+                )
                 |> Map.put(accepted, "kept-member")
           }
         end)
       end)
 
-      send(view.pid, {:artifact_pushed, work_item.id, evidence.public_id})
+      send(view.pid, {:artifact_pushed, work_item.id, verification.public_id})
 
-      assert texts(view, "#work-item-tab-scenarios h3") == ["Scenario 1: Kept"]
+      assert texts(view, "##{@matrix} [id$=-observed]") == ["Kept."]
 
       assert has_element?(
                view,

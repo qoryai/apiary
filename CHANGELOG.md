@@ -37,10 +37,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A run of a process that starts on failed checks gets the name and the log of each failed
   check, where the adapter sends them. When another check of the same commit fails, the
   adapter sends the whole list again, and the run reads the new list.
-- Verify lists each acceptance criterion with its state and its proof: a picture or a
-  film, each with **Full screen**, or an observed line. A criterion only a person can
-  judge reads "Yours to judge". Verify's gate card shows "Sensitive areas: <names>" when
-  the change touches any.
+- Verify shows one film and one list: each acceptance criterion with its state, those
+  that are not met first, and **Watch at 1:12**, which plays the film from the moment that
+  shows it. The line under the film names the current step. A criterion only a person can
+  judge reads "Yours to judge", and one that is not met or not in the film has a sentence.
+  A work item in several repositories has a film and a list for each, and one film plays at
+  a time. **Picture** opens the picture that shows a criterion. A result from before this
+  release has the list, with **Watch** or **Picture** to the page of each file.
+- Verify's gate card shows "Sensitive areas: <names>" when the change touches any. It no
+  longer lists the stage's outputs.
 - A change that the destination refused, did not answer or did not permit is sent again
   on each periodic check of its integration, for 24 hours from its first failure. So is a
   change written again because its work item was handed over for review, and a failure
@@ -53,10 +58,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   each acceptance criterion with its result and proof, the sensitive areas, and what to
   look at. It gets the change request again when the outcome changes. Verify's gate card
   shows what to look at under **Look at this before you merge**, before you approve.
-- Each link in a pull request's comment opens Verify at its criterion, where you see the
-  proof.
-- Verify shows a criterion's observed line on the lines it was written with. Pictures of
-  the locked checks show with their criterion, not under Scenarios.
+- Each link in a pull request's comment opens Verify at its criterion and plays the film
+  from its moment, with several repositories the film of the pull request's repository.
+- Verify shows a criterion's observed line on the lines it was written with.
 <!-- /feature -->
 
 <!-- feature: secrets -->
@@ -1028,40 +1032,25 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   a version sent, not delivered or not sent, such as "Not delivered: the destination was
   removed.". Where the adapter's reply lists what it applied, the table Applied follows,
   with the adapter's title for the things (else "Item"), Before and Now.
-- The tab of a stage with a `verification` output, such as Verify, shows the run's
-  verification as a list of the acceptance criteria, each with its state, Met, Not met
-  or “Yours to judge”, another state as the run wrote it, and its proof: a film that
-  plays in place or a picture, each with **Full screen**, or an observed line.
-  When a member accepted the stage's escalation as it is after the run wrote the
-  verification, the frame starts with “Accepted as it is by dana”; the criteria keep the
-  states the run wrote. A verification with no such list shows as its Markdown, after
-  the same line. An observed line links the phrases “Demo video: scenario 1”, “Pictures:
-  scenario 2” and “the pictures of scenario 2” to that scenario of the Scenarios frame.
-- On that tab, one frame “Scenarios” has the films and pictures of the verified commit,
-  in scenario order, in place of one frame per type: each film with its captions, which
-  start off, and, beside it, the scenario's title and each step with its expected result;
-  for a pictures scenario, one picture per step, each with the step's title and expected
-  result. A scenario whose name is withdrawn is left out, and so are the scenarios of an
-  earlier take in.
-- On that tab, a **Watch** button under each film, and under each set of pictures, opens
-  that scenario's page. A film's button opens the page at the time and the speed of the
-  film on the tab, and does not start it.
-- The page of a scenario's film or pictures is a player page. Under the player it shows
-  the scenario's title and each step with its expected result, and the right column
-  starts with the work item's scenarios, “Scenarios 1 of 3”, in the order of the Verify
-  tab. Each scenario has a thumbnail, its title, and “Demo video · 0:10” or “3 pictures”;
-  a click opens that scenario's page, and the scenario you are on is marked. A film has
-  **Cinema**, which puts the player above both columns at the width of the page and stays
-  on from one page to the next, and **Full screen**, which shows the player alone until
-  you press **Esc** or **Leave full screen**. A scenario's pictures show one at a time,
-  with **Previous picture**, “Picture 2 of 3”, **Next picture**, then the step, its
-  expected result and the file name. No film starts by itself, and the next scenario does
-  not start when a film ends. A film or pictures that no scenario has show no queue, and
-  a set of pictures that no scenario has stays a stack of pictures.
-- On that tab, every output frame is open, the other outputs' frames, such as Demo
-  evidence and Walkthrough, show the version and a link to each artifact only, in the words
-  of the gate card, such as “demo evidence scenario-1 v1”. The gate card lists the films
-  and pictures together, in scenario order.
+- When a member accepted a stage's escalation as it is after the run wrote the
+  verification, the verification's frame starts with “Accepted as it is by dana”; the
+  criteria keep the states the run wrote. A verification with no list of the acceptance
+  criteria shows as its Markdown, after the same line.
+- The page of a scenario's film or pictures is a player page. Under the player it shows the
+  scenario's title and each step with its expected result, and the right column starts with
+  the work item's scenarios, “Scenarios 1 of 3”, in scenario order. Each scenario has a
+  thumbnail, its title, and “Demo video · 0:10” or “3 pictures”; a click opens that
+  scenario's page, and the scenario you are on is marked. A film has **Cinema**, which puts
+  the player above both columns at the width of the page and stays on from one page to the
+  next, and **Full screen**, which shows the player alone until you press **Esc** or **Leave
+  full screen**. A scenario's pictures show one at a time, with **Previous picture**,
+  “Picture 2 of 3”, **Next picture**, then the step, its expected result and the file name.
+  No film starts by itself, and the next scenario does not start when a film ends. A film or
+  pictures that no scenario has show no queue, and a set of pictures that no scenario has
+  stays a stack of pictures.
+- On the tab of a stage with a `verification` output, such as Verify, every output frame
+  is open, and the other outputs' frames, such as Demo evidence and Walkthrough, show the
+  version and a link to each artifact only, such as “demo evidence scenario-1 v1”.
 - On that tab, an output frame links the artifact of each name of its type, `main`
   first, and an output with only other names has a frame too.
 - A run's page shows a withdrawal as “Withdrew demo script scenario-2 (version 3)” in

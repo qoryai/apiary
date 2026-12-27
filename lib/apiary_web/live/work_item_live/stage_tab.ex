@@ -495,14 +495,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   # each type of the tab's `artifacts` that has no `main` there: the highest number among
   # the newest version of each of its names that a run of the take in `take_in` wrote
   # (`Apiary.Artifacts.of_take_in/2`) and that counts (`Apiary.Artifacts.newest_counted/1`).
-  # The pictures of the locked checks (`VerifyTab.checks?/1`) are in no Scenarios frame, so
-  # their number is not among them.
   @spec newest(%{String.t() => pos_integer}, [map], integer | nil) ::
           %{String.t() => pos_integer}
   def newest(newest, artifacts, take_in) do
     for artifact <- Artifacts.of_take_in(artifacts, take_in),
         not Map.has_key?(newest, artifact.type),
-        not VerifyTab.checks?(artifact),
         %{number: number} = version <- [Artifacts.newest_counted(artifact)],
         not Map.get(version, :withdrawn, false),
         reduce: newest do
@@ -514,39 +511,23 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   # `verification` output (`verify?/1`), in its order, with the newest version a run of the
   # take in pushed at the stage of each type (`newest`): `%{type:, name:, version:, open:,
   # kind:}`, `name` `main`, every frame open. A type with no such
-  # version has no frame, nor do the review comments. The scenarios' films and pictures
-  # (`ApiaryWeb.WorkItemLive.VerifyTab.media/0`) share one frame of the kind `:scenarios`,
-  # in the place of the first, with the highest of their versions; each output other than
-  # the verification is a frame of the kind `:row`, with its version and its artifact rows,
-  # and no text; the verification's frame is of the kind `:output`.
+  # version has no frame, nor do the review comments, nor the films and pictures
+  # (`ApiaryWeb.WorkItemLive.VerifyTab.media/0`), which the verification's frame shows.
+  # Each output other than the verification is a frame of the kind `:row`, with its version
+  # and its artifact rows, and no text; the verification's frame is of the kind `:output`.
   @spec verify_frames(map, %{String.t() => pos_integer}) :: [map]
   def verify_frames(stage, newest) do
-    types = Enum.filter(stage.outputs, &(Map.has_key?(newest, &1) and &1 != "review-comments"))
-
-    media = Enum.filter(types, &(&1 in VerifyTab.media()))
-
-    types
-    |> Enum.reject(&(&1 in Enum.drop(media, 1)))
-    |> Enum.map(fn type ->
-      frame = %{
+    for type <- stage.outputs,
+        Map.has_key?(newest, type),
+        type not in ["review-comments" | VerifyTab.media()] do
+      %{
         type: type,
         name: "main",
         version: newest[type],
         open: true,
-        kind: :output
+        kind: if(type == "verification", do: :output, else: :row)
       }
-
-      cond do
-        type in media ->
-          %{frame | kind: :scenarios, version: media |> Enum.map(&newest[&1]) |> Enum.max()}
-
-        type != "verification" ->
-          %{frame | kind: :row}
-
-        true ->
-          frame
-      end
-    end)
+    end
   end
 
   # for_people_first/2 is `frames`, output frames or input frames, with those of the types
@@ -567,9 +548,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   @doc """
   with_inputs/3 is `outputs`, the output frames (`frames/1` or `verify_frames/2`), then
   `inputs`, the input frames (`input_frames/4`), folded, but for an input of a type that an
-  output frame already shows: the Scenarios frame shows both the films and the pictures
-  (`ApiaryWeb.WorkItemLive.VerifyTab.media/0`). With no output frame, it is `inputs` as
-  they are.
+  output frame already shows: a verification's shows the films and the pictures
+  (`ApiaryWeb.WorkItemLive.VerifyTab.media/0`). With no output frame, it is `inputs` as they
+  are.
 
   The frames of the types in `agents` (`Apiary.Processes.agent_types/1`) come after the
   other outputs, and after the other inputs, folded and with `agents: true`: the tab draws
@@ -585,12 +566,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   defp shown_with([], inputs), do: inputs
 
   defp shown_with(outputs, inputs) do
-    shown = for output <- outputs, type <- shown_types(output), into: MapSet.new(), do: type
+    types = Enum.map(outputs, & &1.type)
+    shown = if "verification" in types, do: types ++ VerifyTab.media(), else: types
     outputs ++ for(input <- inputs, input.type not in shown, do: %{input | open: false})
   end
-
-  defp shown_types(%{kind: :scenarios}), do: VerifyTab.media()
-  defp shown_types(%{type: type}), do: [type]
 
   @doc """
   input_frames/4 is, for the current stage's tab where the stage started no run

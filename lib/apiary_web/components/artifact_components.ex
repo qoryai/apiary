@@ -39,6 +39,23 @@ defmodule ApiaryWeb.ArtifactComponents do
   def version_path(scope, number, version_id),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{number}/artifacts/#{version_id}"
 
+  @doc false
+  # picture_path/4 is the address of the picture `file` on the page of its version
+  # `version`: that page (`version_path/3`), at the picture (`view/1`). A page that shows a
+  # scenario's pictures one at a time opens at the first.
+  @spec picture_path(
+          Apiary.Accounts.Scope.t(),
+          integer | String.t(),
+          Apiary.Artifacts.Version.t(),
+          ArtifactFile.t()
+        ) :: String.t()
+  def picture_path(scope, number, version, file) do
+    place = Enum.find_index(version.files, &(&1.filename == file.filename)) + 1
+    "#{version_path(scope, number, version.public_id)}##{picture_id(place)}"
+  end
+
+  defp picture_id(place), do: "picture-#{place}"
+
   @doc """
   file_path/4 is the download address of `file`, a file of the version `version_id` of
   work item `number`. Its last segment is the filename, percent-encoded.
@@ -710,7 +727,7 @@ defmodule ApiaryWeb.ArtifactComponents do
               <.icon name="hero-chevron-right-micro" class="size-4 shrink-0" />
             </.button>
           </div>
-          <.sizes id={"#{@id}-sizes"} version={@version.public_id} />
+          <.sizes id={"#{@id}-sizes"} />
         </div>
         <figcaption class="grid gap-0.5 text-[13px]/5">
           <span :if={@step}>{VerifyTab.step_title(@number, @step)}</span>
@@ -726,8 +743,12 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   def view(%{type: %Type{base_view: :image}} = assigns) do
     ~H"""
-    <div id={@id} class="grid gap-6">
-      <figure :for={file <- @version.files} class="grid gap-2">
+    <div id={@id} phx-hook="RevealPicture" class="grid gap-6">
+      <figure
+        :for={{file, place} <- Enum.with_index(@version.files, 1)}
+        id={picture_id(place)}
+        class="grid gap-2"
+      >
         <img
           :if={file.content_type in inline_images()}
           src={@path.(file)}
@@ -780,7 +801,7 @@ defmodule ApiaryWeb.ArtifactComponents do
         </video>
         <div :if={controls?(@player, n)} class="q-player-bar flex flex-wrap items-center gap-2">
           <.speed id={"#{@id}-speed-#{n}"} />
-          <.sizes id={"#{@id}-sizes-#{n}"} version={@version.public_id} film={n} />
+          <.sizes id={"#{@id}-sizes-#{n}"} />
         </div>
         <.speed :if={!controls?(@player, n)} id={"#{@id}-speed-#{n}"} />
         <figcaption class="text-[12.5px] text-muted break-all">{file.filename}</figcaption>
@@ -881,8 +902,6 @@ defmodule ApiaryWeb.ArtifactComponents do
   end
 
   attr :id, :string, required: true
-  attr :version, :string, required: true, doc: "the public id of the version the player shows"
-  attr :film, :integer, default: nil, doc: "the film's place among the version's films, from 0"
 
   # Cinema and Full screen, at the right end of the line under the player. The ArtifactPlayer
   # hook presses Cinema from the browser's storage, changes Full screen to Leave full screen
@@ -894,8 +913,6 @@ defmodule ApiaryWeb.ArtifactComponents do
       id={@id}
       phx-hook="ArtifactPlayer"
       phx-update="ignore"
-      data-version={@version}
-      data-film={@film}
       class="ml-auto flex items-center gap-1.5"
     >
       <.button
@@ -917,11 +934,10 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   attr :id, :string, required: true
 
-  @doc false
-  # full_screen/1 is the Full screen button of a player, inside the element of its
-  # `ArtifactPlayer` hook: the hook shows the `<figure>` around it in the browser's full
-  # screen, and the button reads Leave full screen while it does.
-  def full_screen(assigns) do
+  # The Full screen button of a player, inside the element of its `ArtifactPlayer` hook: the
+  # hook shows the `<figure>` around it in the browser's full screen, and the button reads
+  # Leave full screen while it does.
+  defp full_screen(assigns) do
     ~H"""
     <.button
       id={@id}
@@ -942,11 +958,9 @@ defmodule ApiaryWeb.ArtifactComponents do
     """
   end
 
-  @doc false
-  # size_class/0 is the classes that make a `<.button size="xs">` the small button of the
-  # Speed row and the player's line: the same height, face and pressed state.
-  @spec size_class() :: String.t()
-  def size_class,
+  # The classes that make a `<.button size="xs">` the small button of the Speed row and the
+  # player's line: the same height, face and pressed state.
+  defp size_class,
     do:
       "h-7 min-h-7 gap-1.5 border-base-300 bg-base-100 text-[13px]/none font-normal shadow-none aria-pressed:bg-base-300 px-2"
 

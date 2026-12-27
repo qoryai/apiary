@@ -767,6 +767,19 @@ defmodule Apiary.Targets do
     end
   end
 
+  @doc false
+  # by_ids/2 is the targets of the scope's workspace among `ids`, by id: for the names on a
+  # page the reader may read already, so it asks no access.
+  @spec by_ids(Scope.t(), [Ecto.UUID.t()]) :: %{Ecto.UUID.t() => Target.t()}
+  def by_ids(%Scope{} = scope, ids) when is_list(ids) do
+    from(t in Target,
+      where: t.organisation_id == ^scope.organisation.id,
+      where: t.workspace_id == ^scope.workspace.id and t.id in ^ids
+    )
+    |> Repo.all()
+    |> Map.new(&{&1.id, &1})
+  end
+
   @doc "count_runs/2 is how many runs the target has."
   @spec count_runs(Scope.t(), Target.t()) :: non_neg_integer
   def count_runs(%Scope{} = scope, %Target{} = target),

@@ -1340,12 +1340,20 @@ defmodule Apiary.ArtifactsTest do
       assert {:ok, _version} = push.(Map.put(proved, "sensitive_areas", []))
       assert {:ok, _version} = push.(%{proved | "matrix" => [Map.put(row, "evidence", "Seen.")]})
 
+      # Two moments of one film, a whole number of seconds or not.
+      moments = for at <- [0, 72.4], do: Map.put(film, "at", at)
+      assert {:ok, _version} = push.(%{proved | "matrix" => [%{row | "proof" => moments}]})
+
       for {document, path} <- [
             {%{proved | "matrix" => [Map.delete(row, "proof")]}, "#/matrix/0"},
             {%{proved | "matrix" => [%{row | "proof" => []}]}, "#/matrix/0/proof"},
             {%{proved | "matrix" => [%{row | "proof" => [%{film | "type" => "Demo"}]}]},
              "#/matrix/0/proof/0/type"},
-            {%{proved | "matrix" => [%{row | "proof" => [Map.put(film, "at", 3)]}]},
+            {%{proved | "matrix" => [%{row | "proof" => [Map.put(film, "at", -1)]}]},
+             "#/matrix/0/proof/0/at"},
+            {%{proved | "matrix" => [%{row | "proof" => [Map.put(film, "at", "1:12")]}]},
+             "#/matrix/0/proof/0/at"},
+            {%{proved | "matrix" => [%{row | "proof" => [Map.put(film, "length", 3)]}]},
              "#/matrix/0/proof/0"},
             {Map.put(proved, "sensitive_areas", [%{area | "files" => []}]),
              "#/sensitive_areas/0/files"},

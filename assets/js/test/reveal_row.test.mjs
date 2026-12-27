@@ -1,12 +1,13 @@
 // The scroll to the row a link points at (assets/js/hooks/reveal_row.js): to its top, held
 // while the page's height changes, until the reader's first input, 10 seconds, or the
-// list's end, and not at all with no marked row.
+// list's end, and not at all for a list that comes later; and the same scroll to the picture that the
+// address names.
 // `node --test 'assets/js/test/*.test.mjs'` (no npm).
 
 import {beforeEach, mock, test} from "node:test"
 import assert from "node:assert/strict"
 
-import {RevealRow} from "../hooks/reveal_row.js"
+import {RevealPicture, RevealRow} from "../hooks/reveal_row.js"
 
 let observers
 beforeEach(() => {
@@ -34,7 +35,10 @@ const mount = () => {
   const scrolled = []
   const row = {scrollIntoView: options => scrolled.push(options)}
   const hook = Object.create(RevealRow)
-  hook.el = {querySelector: selector => (selector === "[aria-current]" ? row : null)}
+  hook.el = {
+    dataset: {reveal: "true"},
+    querySelector: selector => (selector === "[aria-current]" ? row : null),
+  }
   hook.mounted()
   return {hook, scrolled}
 }
@@ -70,10 +74,26 @@ test("stops after 10 seconds, and when the list leaves the page", () => {
   assert.equal(gone.scrolled.length, 1)
 })
 
-test("a list with no marked row does nothing", () => {
+test("a list with a marked row that comes after the page opened does nothing", () => {
   const hook = Object.create(RevealRow)
-  hook.el = {querySelector: () => null}
+  hook.el = {dataset: {}, querySelector: () => assert.fail("scrolls")}
   hook.mounted()
+  hook.destroyed()
+  assert.equal(observers.size, 0)
+})
+
+test("the picture that the address names, once the address has it, and none for no name", () => {
+  const scrolled = []
+  const picture = {scrollIntoView: options => scrolled.push(options)}
+  document.getElementById = id => (id === "picture-2" ? picture : null)
+  window.location = {hash: ""}
+  const hook = Object.create(RevealPicture)
+  hook.mounted()
+  assert.equal(scrolled.length, 0)
+
+  window.location.hash = "#picture-2"
+  grow()
+  assert.deepEqual(scrolled, [{block: "start", behavior: "auto"}])
   hook.destroyed()
   assert.equal(observers.size, 0)
 })

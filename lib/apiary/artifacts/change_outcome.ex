@@ -11,7 +11,8 @@ defmodule Apiary.Artifacts.ChangeOutcome do
   #     verification names (`criteria_version`), whatever version is the newest; `state`,
   #     `met` or `not_met`, where a row for a person to judge is `met` once a member's
   #     approval covers the verification; and `proof`, at most one link, to the row on the
-  #     page of the stage that made the verification. Its kind is `film` where a proof file
+  #     page of the stage that made the verification, with the target's public id where the
+  #     work item has several targets. Its kind is `film` where a proof file
   #     of the row (`Apiary.Artifacts.Verification.with_proof/4`) is a film, else `picture`
   #     where one is a picture, else `record` for another file. A row with no file has no
   #     link, `[]`, whatever its evidence line says;
@@ -45,7 +46,7 @@ defmodule Apiary.Artifacts.ChangeOutcome do
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.Target
   alias Apiary.Stages.{GateDecision, Withdrawals}
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
 
   @member :verification
   @members ~w(version url criteria look_at)
@@ -91,8 +92,8 @@ defmodule Apiary.Artifacts.ChangeOutcome do
   def current(%WorkItem{} = work_item, %{adapter_id: adapter_id} = target)
       when is_binary(adapter_id) do
     with [_ | _] = approvals <- approvals(work_item),
-         target_id when is_binary(target_id) <- target_id(work_item, target),
-         artifacts = written_in(Artifacts.list(work_item), work_item.take_in, target_id),
+         %Target{} = target <- target(work_item, target),
+         artifacts = written_in(Artifacts.list(work_item), work_item.take_in, target.id),
          {%Version{} = version, approvals} <- approved(artifacts, approvals),
          %{} = document <- Apiary.Stages.Artifacts.read_json(version),
          %{commit: commit} = verification when is_binary(commit) <-
@@ -102,6 +103,7 @@ defmodule Apiary.Artifacts.ChangeOutcome do
            Verification.with_proof(verification, artifacts, work_item.take_in, version.number),
          [_ | _] = listed <- listed(verification.rows, criteria) do
       page = page(work_item, version)
+      query = target_query(work_item, target)
       judged? = Enum.any?(approvals, &(not &1.automatic))
 
       outcome = %{
@@ -112,7 +114,7 @@ defmodule Apiary.Artifacts.ChangeOutcome do
             %{
               "text" => text,
               "state" => state(row.state, judged?),
-              "proof" => proof(row, page)
+              "proof" => proof(row, page, query)
             }
           end,
         "look_at" => look_at(document)
@@ -142,9 +144,9 @@ defmodule Apiary.Artifacts.ChangeOutcome do
     |> Repo.all()
   end
 
-  # The id of the workspace's row of `target`, which its runs have.
-  defp target_id(%WorkItem{workspace_id: workspace_id}, target),
-    do: Repo.one(from(t in Target.by_key(workspace_id, target), select: t.id), log: false)
+  # The workspace's row of `target`, whose id its runs have.
+  defp target(%WorkItem{workspace_id: workspace_id}, target),
+    do: Repo.one(Target.by_key(workspace_id, target), log: false)
 
   # `artifacts` with only the versions that a run of the take in wrote in the target, so
   # the proof is the target's too: two targets' films have the same names.
@@ -217,14 +219,24 @@ defmodule Apiary.Artifacts.ChangeOutcome do
   defp state(:person, true), do: "met"
   defp state(_state, _judged?), do: "not_met"
 
+  # The page of a work item with several targets has a list for each, with the same
+  # criteria: the address names the target.
+  defp target_query(work_item, target) do
+    case WorkItemTarget.targets(work_item) do
+      [_one, _another | _rest] -> [target: target.public_id]
+      _one -> []
+    end
+  end
+
   # The criterion is in the query, which sign-in keeps; it drops a fragment.
-  defp proof(row, page) do
+  defp proof(row, page, query) do
     case kind(row) do
       nil ->
         []
 
       kind ->
-        [%{"url" => "#{page}?#{URI.encode_query(criterion: row.criterion)}", "kind" => kind}]
+        query = URI.encode_query([criterion: row.criterion] ++ query)
+        [%{"url" => "#{page}?#{query}", "kind" => kind}]
     end
   end
 

@@ -523,6 +523,36 @@ defmodule ApiaryWeb.ArtifactLive.PlayerPageTest do
       assert has_element?(view, "#artifact-view-part video")
     end
 
+    test "nor has the one film of several scenarios", %{conn: conn, scope: scope} do
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          push!(run, work_item, "verification", "main", [{"verification.json", @verification}])
+          push!(run, work_item, "demo-video", "demo", film_files("demo"))
+
+          for n <- 1..2 do
+            evidence = %{
+              "scenario" => "scenario-#{n}",
+              "title" => "Title of scenario-#{n}",
+              "commit" => @commit,
+              "media" => %{"type" => "demo-video", "name" => "demo", "version" => 1},
+              "steps" => [%{"step" => 1, "title" => "Open it", "expected" => "It opens."}],
+              "shows" => [%{"criterion" => "ac-#{n}", "step" => 1}]
+            }
+
+            push!(run, work_item, "demo-evidence", "scenario-#{n}", [
+              {"scenario-#{n}.json", Jason.encode!(evidence)}
+            ])
+          end
+        end)
+
+      assert [first, _second] = queue(work_item)
+      view = page(conn, scope, work_item, first)
+
+      assert has_element?(view, "#artifact-view-part video")
+      refute has_element?(view, "#artifact-queue")
+      refute has_element?(view, "#artifact-scenario")
+    end
+
     test "is not queued once its name is withdrawn", %{conn: conn, scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->

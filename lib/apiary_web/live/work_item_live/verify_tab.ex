@@ -1,10 +1,10 @@
 defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # The parts of the tab of a stage with a `verification` output, as a run's
-  # `verification.json` and its demo scenarios have them: the verification frame (each
-  # acceptance criterion with its state, observed line and proof, and after a member
-  # accepted an escalation, who accepted it) and the Scenarios frame (each
-  # scenario's film, or its pictures, in scenario order, with its title and steps); and the
-  # table of the acceptance criteria, on the tab of the stage that wrote them.
+  # `verification.json` has them: the verification frame, for each target the one film and
+  # the list of the acceptance criteria, each with its state and a link to its moment in the
+  # film, and after a member accepted an escalation, who accepted it; and the table of the
+  # acceptance criteria, on the tab of the stage that wrote them. And the demo scenarios of
+  # such a stage, which the page of a scenario's film or pictures shows.
   #
   # Qory Apiary reads these from the JSON documents as the run wrote them, and parses no
   # Markdown of them: it takes each criterion's words from the newest acceptance criteria,
@@ -20,9 +20,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   alias ApiaryWeb.ArtifactComponents
   alias ApiaryWeb.WorkItemLive.StageComponents
 
-  # The types whose versions are a scenario's film or pictures, in one Scenarios frame.
+  # The types whose versions are a scenario's film or pictures.
   @media ~w(demo-video screenshot)
-  @videos Apiary.Artifacts.Format.video_types()
   @subtitles "text/vtt; charset=utf-8"
   @images Verification.image_types()
 
@@ -107,7 +106,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # queue/4 is the scenarios of the stage `stage_id` of the take in `take_in` (`scenarios/5`)
   # for `work_item`, whose `artifacts` are `Apiary.Artifacts.list/1`: the verified commit
   # is that of the stage's verification, and each JSON document is read from the store. The
-  # tab and the artifact page of a scenario's film or pictures show the same list.
+  # artifact page of a scenario's film or pictures shows the list.
   @spec queue(map, [map], String.t(), integer | nil) :: [map]
   def queue(work_item, artifacts, stage_id, take_in) do
     {queue, _reads} = queue(work_item, artifacts, stage_id, take_in, %{})
@@ -209,11 +208,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         do: {artifact.name, version}
   end
 
-  @doc false
-  # checks?/1 is whether `artifact` is the pictures of the locked checks, `screenshot`
-  # `checks`: proof of a criterion, and never a scenario.
-  @spec checks?(map) :: boolean
-  def checks?(artifact), do: match?(%{type: "screenshot", name: "checks"}, artifact)
+  # Whether `artifact` is the pictures of the locked checks, `screenshot` `checks`: proof of
+  # a criterion, and never a scenario.
+  defp checks?(artifact), do: match?(%{type: "screenshot", name: "checks"}, artifact)
 
   defp media(artifacts, stage_id) do
     for %{type: type} = artifact <- artifacts,
@@ -396,158 +393,336 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   end
 
   attr :id, :string, required: true
-  attr :verification, :map, required: true, doc: "a `Verification.with_proof/4`"
-  attr :criteria, :map, default: nil, doc: "the newest, a `Verification.criteria/1`"
+
+  attr :verifications, :list,
+    required: true,
+    doc:
+      "for each target a `Verification.with_proof/4` with its `version`, the newest " <>
+        "acceptance `criteria` (`Verification.criteria/1`) and its `target`, `%{id:, " <>
+        "name:}`, nil for none"
+
   attr :scope, :any, required: true
   attr :number, :integer, required: true
 
   attr :answers, :map,
     default: %{},
-    doc: "by criterion id, the open question about it, `{number, path}`"
+    doc: "by `{version's public id, criterion's id}`, the open question, `{number, path}`"
 
   attr :accepted, :string, default: nil, doc: "the member who accepted the escalation"
   attr :linked, :string, default: nil, doc: "the id of the criterion that the page's link opens"
+  attr :linked_target, :string, default: nil, doc: "the id of its target, where the link has one"
 
-  attr :anchors, :map,
-    default: %{},
-    doc: "the DOM id of each scenario of the Scenarios frame, by its number"
+  attr :opening, :boolean,
+    default: false,
+    doc: "whether the page now opens that link: its film plays, or its row comes into view"
 
   @doc false
   # verification_body/1 is the verification frame's body: who accepted the escalation, then
-  # each criterion of the matrix, its id in upper case and its text from the newest
-  # acceptance criteria, its state, its observed line and its proof (`proof/1`). A row
-  # whose criterion has an open question links to it ("Answer question 4."). The row of the
-  # criterion `linked` is highlighted, and the `RevealRow` hook scrolls to it.
+  # each target's film and list (`verified/1`), with several under the target's name. The
+  # row of the criterion `linked` is highlighted, in one of them (`linked/3`).
   def verification_body(assigns) do
+    several? = length(assigns.verifications) > 1
+
+    linked = linked(assigns.verifications, assigns.linked, assigns.linked_target)
+
+    assigns =
+      assign(assigns,
+        shown:
+          for verification <- assigns.verifications do
+            %{
+              id: if(several?, do: "#{assigns.id}-#{target_key(verification)}", else: assigns.id),
+              verification: verification,
+              linked: if(verification == linked, do: assigns.linked)
+            }
+          end,
+        several?: several?
+      )
+
     ~H"""
-    <div id={@id} class="grid gap-4">
-      <p :if={@accepted} id={"#{@id}-accepted"} class="text-[12.5px]/5 text-muted">
+    <div id={@id} class="grid gap-8">
+      <p :if={@accepted} id={"#{@id}-accepted"} class="-mb-4 text-[12.5px]/5 text-muted">
         {gettext("Accepted as it is by %{member}", member: @accepted)}
       </p>
-      <ul
-        id={"#{@id}-matrix"}
-        phx-hook="RevealRow"
-        class="grid divide-y divide-base-300 rounded-box border border-line bg-base-100 shadow-xs"
-        aria-label={gettext("Acceptance criteria")}
-      >
-        <li
-          :for={{row, i} <- Enum.with_index(@verification.rows)}
-          id={"#{@id}-matrix-#{i}"}
-          class={[
-            "grid min-w-0 gap-2 px-4 py-3",
-            row.criterion == @linked && "q-ruled first:rounded-t-box last:rounded-b-box"
-          ]}
-          aria-current={row.criterion == @linked && "true"}
-        >
-          <div class="flex items-start justify-between gap-4">
-            <p id={"#{@id}-matrix-#{i}-criterion"} class="min-w-0 text-[14px]/6">
-              <.criterion id={row.criterion} criteria={@criteria} />
-            </p>
-            <div class="grid shrink-0 justify-items-end gap-1">
-              <.state_badge state={row.state} />
-              <.link
-                :if={@answers[row.criterion]}
-                id={"#{@id}-matrix-#{i}-answer"}
-                href={elem(@answers[row.criterion], 1)}
-                class="q-link whitespace-nowrap text-[13px]/5"
-              >
-                {answer_words(elem(@answers[row.criterion], 0))}
-              </.link>
-            </div>
-          </div>
-          <p
-            :if={row.evidence}
-            id={"#{@id}-matrix-#{i}-observed"}
-            class="whitespace-pre-line text-[13px]/5 text-muted"
-            phx-no-format
-          ><.evidence text={row.evidence} anchors={@anchors} /></p>
-          <div
-            :if={row.proof != []}
-            id={"#{@id}-matrix-#{i}-proof"}
-            class="flex min-w-0 flex-wrap items-start gap-3"
-          >
-            <.proof
-              :for={{proof, n} <- Enum.with_index(row.proof)}
-              id={"#{@id}-matrix-#{i}-proof-#{n}"}
-              proof={proof}
-              scope={@scope}
-              number={@number}
-            />
-          </div>
-        </li>
-      </ul>
+      <.verified
+        :for={shown <- @shown}
+        id={shown.id}
+        verification={shown.verification}
+        named={@several?}
+        scope={@scope}
+        number={@number}
+        answers={@answers}
+        linked={shown.linked}
+        opening={@opening}
+      />
     </div>
     """
   end
 
+  @doc false
+  # linked/3 is the one of `verifications` that a link to the criterion `criterion` opens:
+  # that of the target `target`, else, for a link with none, the first with the criterion.
+  # Nil where it does not have the criterion.
+  @spec linked([map], String.t() | nil, String.t() | nil) :: map | nil
+  def linked(verifications, criterion, target) do
+    Enum.find(verifications, fn verification ->
+      (target == nil or match?(%{target: %{id: ^target}}, verification)) and
+        Enum.any?(verification.rows, &(&1.criterion == criterion))
+    end)
+  end
+
+  defp target_key(%{target: %{id: id}}), do: id
+  defp target_key(_verification), do: "none"
+
   attr :id, :string, required: true
-  attr :proof, :map, required: true, doc: "a proof of `Verification.with_proof/4`"
+  attr :verification, :map, required: true
+  attr :named, :boolean, required: true
+  attr :scope, :any, required: true
+  attr :number, :integer, required: true
+  attr :answers, :map, required: true
+  attr :linked, :string, required: true
+  attr :opening, :boolean, required: true
+
+  # A target's result: its film (`Verification.film/1`), where the proof has one, then each
+  # criterion of the matrix, those that are not met first, then those for a person to
+  # judge, then those that are met, each group in the matrix's order: its id in upper case
+  # and its text from the newest acceptance criteria, its state, and a link to each moment
+  # of the film that shows it. Its observed line shows where it has no moment or is not met.
+  # A file that is not in the film has a link to its version's page. A row whose criterion
+  # has an open question links to it ("Answer question 4.").
+  #
+  # The `VerifyFilm` hook plays the film from a moment (`data-at`), and from the first
+  # moment of the criterion `linked` when the page opens the link (`data-open-at`); a linked
+  # row with no moment is scrolled to by the `RevealRow` hook (`data-reveal`). A later
+  # result sets neither, so it does not play or scroll, also where the page builds the film
+  # and the list again. Without a film the `VerifyFilm` hook stays, and clears its highlight.
+  # A row's id has the criterion's, as the highlight that the hook sets is kept by it, and a
+  # new result can change the order.
+  defp verified(assigns) do
+    %{verification: verification, linked: linked, opening: opening} = assigns
+    film = Verification.film(verification)
+
+    rows =
+      for row <- Enum.sort_by(verification.rows, &rank(&1.state)) do
+        moments = Verification.moments(row, film)
+
+        Map.merge(row, %{
+          answer: assigns.answers[{verification.version.public_id, row.criterion}],
+          moments: moments,
+          files:
+            row.proof
+            |> Enum.reject(&Verification.film?(&1, film))
+            |> Enum.uniq_by(
+              &{&1.kind, &1.version.public_id, &1.kind == :file && &1.file.filename}
+            )
+        })
+      end
+
+    open_at =
+      opening && Enum.find_value(rows, &(&1.criterion == linked && List.first(&1.moments)))
+
+    assigns =
+      assign(assigns,
+        film: film,
+        rows: rows,
+        open_at: open_at,
+        reveal: opening && linked && !open_at
+      )
+
+    ~H"""
+    <section
+      id={"#{@id}-verified"}
+      phx-hook="VerifyFilm"
+      data-open-at={@open_at}
+      aria-labelledby={@named && "#{@id}-target"}
+      class="grid min-w-0 gap-4"
+    >
+      <h3 :if={@named} id={"#{@id}-target"} class="flex flex-wrap items-baseline gap-x-2 pt-2">
+        <span :if={@verification.target} class="text-sm font-semibold break-all">
+          {@verification.target.name}
+        </span>
+        <span class="text-[12.5px]/5 font-normal text-muted">
+          {gettext("Version %{version}", version: Format.number(@verification.version.number))}
+        </span>
+      </h3>
+      <.film :if={@film} id={"#{@id}-film"} film={@film} scope={@scope} number={@number} />
+      <ul
+        id={"#{@id}-matrix"}
+        phx-hook="RevealRow"
+        data-reveal={@reveal && "true"}
+        class="q-verify-list divide-y divide-base-300 rounded-box border border-line bg-base-100 shadow-xs"
+        aria-label={gettext("Acceptance criteria")}
+      >
+        <li
+          :for={row <- @rows}
+          id={"#{@id}-matrix-#{row.criterion}"}
+          class={[
+            "min-w-0 px-4 py-3 first:rounded-t-box last:rounded-b-box",
+            row.criterion == @linked && "q-ruled"
+          ]}
+          aria-current={row.criterion == @linked && "true"}
+        >
+          <p id={"#{@id}-matrix-#{row.criterion}-criterion"} class="min-w-0 text-[14px]/6">
+            <.criterion id={row.criterion} criteria={@verification.criteria} />
+          </p>
+          <div class="q-verify-result">
+            <div class="q-verify-state">
+              <.state_badge state={row.state} />
+              <.link
+                :if={row.answer}
+                id={"#{@id}-matrix-#{row.criterion}-answer"}
+                href={elem(row.answer, 1)}
+                class="q-link whitespace-nowrap text-[13px]/5"
+              >
+                {answer_words(elem(row.answer, 0))}
+              </.link>
+            </div>
+            <div
+              :if={row.moments != [] or row.files != []}
+              id={"#{@id}-matrix-#{row.criterion}-proof"}
+              class="q-verify-proof text-[14px]/6"
+            >
+              <button
+                :for={{at, n} <- Enum.with_index(row.moments)}
+                type="button"
+                data-at={at}
+                aria-label={n > 0 && watch_words(at)}
+                aria-describedby={"#{@id}-matrix-#{row.criterion}-criterion"}
+                class="q-link tabular-nums"
+              >
+                {if n == 0, do: watch_words(at), else: moment(at)}
+              </button>
+              <.proof
+                :for={proof <- row.files}
+                proof={proof}
+                describedby={"#{@id}-matrix-#{row.criterion}-criterion"}
+                scope={@scope}
+                number={@number}
+              />
+            </div>
+          </div>
+          <p
+            :if={row.evidence && (row.moments == [] or row.state == :not_met)}
+            id={"#{@id}-matrix-#{row.criterion}-observed"}
+            class="q-verify-observed whitespace-pre-line text-[13px]/5 text-muted"
+            phx-no-format
+          >{row.evidence}</p>
+        </li>
+      </ul>
+    </section>
+    """
+  end
+
+  defp rank(:not_met), do: 0
+  defp rank(:met), do: 2
+  defp rank(_person), do: 1
+
+  attr :id, :string, required: true
+  attr :film, :map, required: true, doc: "`Verification.film/1`"
   attr :scope, :any, required: true
   attr :number, :integer, required: true
 
-  # A row's proof in the player's box of a version's page (`q-player`), with Full screen
-  # under it, which shows the box alone in the browser's full screen: a film, played in
-  # place; or a picture, at most the frame's width and 70% of the window's height, never
-  # wider than the picture. Any other file is a link to it.
+  # The film, and under it the line of its captions at the moment it shows, which the
+  # `VerifyFilm` hook writes: the captions beside the film with its name, else the first.
+  # The ids have the version's, so a newer film takes the place of this one.
+  defp film(assigns) do
+    %{file: file, version: version} = assigns.film
+    captions = Enum.filter(version.files, &(&1.content_type == @subtitles))
+    named = &(Path.rootname(&1.filename) == Path.rootname(file.filename))
+
+    assigns =
+      assign(assigns,
+        id: "#{assigns.id}-#{version.public_id}",
+        captions: Enum.find(captions, List.first(captions), named),
+        path: &ArtifactComponents.file_path(assigns.scope, assigns.number, version.public_id, &1)
+      )
+
+    ~H"""
+    <figure id={@id} class="grid min-w-0 gap-2">
+      <video
+        id={"#{@id}-video"}
+        controls
+        playsinline
+        preload="metadata"
+        class="q-verify-film w-full rounded-field bg-black"
+        aria-label={@film.file.filename}
+      >
+        <source src={@path.(@film.file)} type={@film.file.content_type} />
+        <track
+          :if={@captions}
+          kind="captions"
+          label={@captions.filename}
+          src={@path.(@captions)}
+        />
+      </video>
+      <figcaption
+        :if={@captions}
+        id={"#{@id}-step"}
+        phx-update="ignore"
+        aria-live="polite"
+        class="min-h-5 text-[13px]/5"
+      >
+      </figcaption>
+    </figure>
+    """
+  end
+
+  attr :proof, :map, required: true, doc: "a proof of `Verification.with_proof/4`"
+  attr :describedby, :string, required: true
+  attr :scope, :any, required: true
+  attr :number, :integer, required: true
+
+  # A file that shows a criterion's result and is not in the film: a film, a link to the
+  # page of its version; a picture, a link to it on that page; any other file, a download.
   defp proof(%{proof: %{kind: :film}} = assigns) do
     ~H"""
-    <figure id={@id} class="q-player grid w-full max-w-xl content-start gap-2">
-      <video
-        controls
-        preload="metadata"
-        class="max-h-[60vh] max-w-full rounded-field bg-black"
-        aria-label={@proof.file.filename}
-      >
-        <source src={proof_src(assigns)} type={@proof.file.content_type} />
-      </video>
-      <.full_screen id={@id} />
-    </figure>
+    <.link
+      navigate={ArtifactComponents.version_path(@scope, @number, @proof.version.public_id)}
+      aria-describedby={@describedby}
+      class="q-link"
+    >
+      {gettext("Watch")}
+    </.link>
     """
   end
 
   defp proof(%{proof: %{kind: :picture}} = assigns) do
     ~H"""
-    <figure id={@id} class="q-player grid min-w-0 max-w-full content-start gap-2">
-      <div class="q-player-stage flex justify-center">
-        <img
-          src={proof_src(assigns)}
-          alt={gettext("Image: %{filename}", filename: @proof.file.filename)}
-          class="max-h-[70vh] max-w-full rounded-field border border-base-300 object-contain"
-          loading="lazy"
-        />
-      </div>
-      <.full_screen id={@id} />
-    </figure>
+    <.link
+      navigate={ArtifactComponents.picture_path(@scope, @number, @proof.version, @proof.file)}
+      aria-describedby={@describedby}
+      class="q-link"
+    >
+      {gettext("Picture")}
+    </.link>
     """
   end
 
   defp proof(assigns) do
     ~H"""
-    <a id={@id} href={proof_src(assigns)} download={@proof.file.filename} class="q-link break-all">
+    <a
+      href={ArtifactComponents.file_path(@scope, @number, @proof.version.public_id, @proof.file)}
+      download={@proof.file.filename}
+      aria-describedby={@describedby}
+      class="q-link break-all"
+    >
       {@proof.file.filename}
     </a>
     """
   end
 
-  attr :id, :string, required: true
+  defp watch_words(at), do: gettext("Watch at %{time}", time: moment(at))
 
-  # The line under a proof: Full screen, whose `ArtifactPlayer` hook shows the proof's
-  # `<figure>` in the browser's full screen and keeps what it set against a patch.
-  defp full_screen(assigns) do
-    ~H"""
-    <div
-      id={"#{@id}-player"}
-      phx-hook="ArtifactPlayer"
-      phx-update="ignore"
-      class="q-player-bar flex items-center gap-1.5"
-    >
-      <ArtifactComponents.full_screen id={"#{@id}-full-screen"} />
-    </div>
-    """
+  @doc false
+  # moment/1 is `at`, seconds from the start of a film, as a player shows them: "1:12", and
+  # from one hour "1:02:03".
+  @spec moment(number) :: String.t()
+  def moment(at) do
+    seconds = trunc(at)
+    {hours, minutes} = seconds |> div(60) |> then(&{div(&1, 60), rem(&1, 60)})
+    pad = &String.pad_leading(Integer.to_string(&1), 2, "0")
+    last = pad.(rem(seconds, 60))
+    if hours > 0, do: "#{hours}:#{pad.(minutes)}:#{last}", else: "#{minutes}:#{last}"
   end
-
-  defp proof_src(%{scope: scope, number: number, proof: proof}),
-    do: ArtifactComponents.file_path(scope, number, proof.version.public_id, proof.file)
 
   attr :id, :string, required: true
   attr :criteria, :map, default: nil
@@ -570,66 +745,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         question: gettext("question %{number}", number: ApiaryWeb.Format.number(number))
       )
 
-  attr :text, :string, required: true
-  attr :anchors, :map, required: true
-
-  # An observed line: its text, on the lines it was written with, each reference to a
-  # scenario of the Scenarios frame a link to that scenario.
-  # The parts are joined with no space between them, which a template would add.
-  defp evidence(assigns), do: ~H"{evidence_html(@text, @anchors)}"
-
-  defp evidence_html(text, anchors) do
-    {:safe,
-     for part <- evidence_parts(text, anchors) do
-       case part do
-         {:link, words, anchor} ->
-           [~s|<a href="#|, escape(anchor), ~s|" class="text-accent">|, escape(words), "</a>"]
-
-         words ->
-           escape(words)
-       end
-     end}
-  end
-
-  defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
-
-  @doc false
-  # evidence_parts/2 is the observed line `text` in parts: each reference to a scenario
-  # whose number has a DOM id in `anchors` is `{:link, words, id}`, and the text around
-  # it is a string. A reference is one of the phrases "Demo video: scenario 1", "Pictures:
-  # scenario 2" and "the pictures of scenario 2", linked whole; any other text stays text,
-  # as does a phrase for a scenario not in `anchors`. The phrases are case-sensitive, and
-  # the number is read as an integer, so "scenario 02" is scenario 2.
-  @spec evidence_parts(String.t(), %{integer => String.t()}) ::
-          [String.t() | {:link, String.t(), String.t()}]
-  def evidence_parts(text, anchors) when map_size(anchors) == 0, do: [text]
-
-  def evidence_parts(text, anchors) do
-    reference()
-    |> Regex.split(text, include_captures: true)
-    |> Enum.flat_map(fn part ->
-      with [_whole, number] <- Regex.run(reference(), part),
-           {number, ""} <- Integer.parse(number),
-           %{^number => anchor} <- anchors do
-        [{:link, part, anchor}]
-      else
-        _text -> [part]
-      end
-    end)
-    |> Enum.chunk_by(&is_binary/1)
-    |> Enum.flat_map(fn
-      [text | _more] = texts when is_binary(text) -> [Enum.join(texts)]
-      links -> links
-    end)
-    |> Enum.reject(&(&1 == ""))
-  end
-
-  # The one pattern for the phrases of an observed line that name a scenario; the first
-  # group is the scenario's number.
-  defp reference do
-    ~r/\b(?:Demo video: |Pictures: |the pictures of )scenario ([0-9]+)\b/
-  end
-
   attr :state, :any, required: true
 
   defp state_badge(%{state: :met} = assigns),
@@ -644,125 +759,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   defp state_badge(assigns), do: ~H|<.badge>{@state}</.badge>|
 
   attr :id, :string, required: true
-  attr :scenarios, :list, required: true, doc: "`scenarios/5`"
-  attr :scope, :any, required: true
-  attr :number, :integer, required: true
+  attr :scenario, :map, required: true, doc: "`script_scenario/2`"
 
   @doc false
-  # scenarios_body/1 is the Scenarios frame's body: each scenario in its order, a film
-  # with its captions and, beside it, its title and steps; or its pictures, one per step,
-  # each with the step's title and expected result. Its Watch button opens its version.
-  def scenarios_body(assigns) do
-    ~H"""
-    <div id={@id} class="grid gap-4">
-      <.scenario
-        :for={scenario <- @scenarios}
-        id={"#{@id}-#{scenario.key}"}
-        scenario={scenario}
-        scope={@scope}
-        number={@number}
-      />
-    </div>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :scenario, :map, required: true
-  attr :scope, :any, required: true
-  attr :number, :integer, required: true
-
-  defp scenario(%{scenario: %{kind: :film}} = assigns) do
-    files = assigns.scenario.version.files
-
-    assigns =
-      assign(assigns,
-        videos: Enum.filter(files, &(&1.content_type in @videos)),
-        subtitles: Enum.filter(files, &(&1.content_type == @subtitles))
-      )
-
-    ~H"""
-    <div
-      id={@id}
-      class="grid gap-3 border-b border-base-300 pb-4 last:border-b-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_minmax(10rem,14rem)]"
-    >
-      <div class="grid content-start gap-2">
-        <figure :for={{file, n} <- Enum.with_index(@videos)} class="grid content-start gap-2">
-          <video
-            controls
-            preload="metadata"
-            class="max-h-[70vh] max-w-full rounded-field bg-black"
-            aria-label={file.filename}
-          >
-            <source src={file_src(assigns, file)} type={file.content_type} />
-            <%!-- No track is `default`: the captions start off, on every film of the tab. --%>
-            <track
-              :for={track <- @subtitles}
-              kind="captions"
-              label={track.filename}
-              src={file_src(assigns, track)}
-            />
-          </video>
-          <div class="flex flex-wrap items-center gap-2">
-            <.watch
-              id={if n == 0, do: "#{@id}-watch", else: "#{@id}-watch-#{n}"}
-              scenario={@scenario}
-              scope={@scope}
-              number={@number}
-              film={n}
-            />
-          </div>
-        </figure>
-      </div>
-      <div class="grid content-start gap-2">
-        <.scenario_steps id={@id} scenario={@scenario} />
-      </div>
-    </div>
-    """
-  end
-
-  defp scenario(%{scenario: %{kind: :pictures}} = assigns) do
-    assigns = assign(assigns, :pictures, pictures(assigns.scenario))
-
-    ~H"""
-    <div id={@id} class="grid gap-3 border-b border-base-300 pb-4 last:border-b-0 last:pb-0">
-      <h3 id={"#{@id}-h"} class="q-xp-sec-t">{scenario_title(@scenario)}</h3>
-      <div id={"#{@id}-pictures"} class="flex flex-wrap gap-4">
-        <figure
-          :for={{file, step, i} <- @pictures}
-          id={"#{@id}-picture-#{i}"}
-          class="grid w-36 content-start gap-1"
-        >
-          <img
-            src={file_src(assigns, file)}
-            alt={
-              if step,
-                do: gettext("Picture: %{step}", step: step_title(i, step)),
-                else: gettext("Image: %{filename}", filename: file.filename)
-            }
-            class="max-w-full rounded-field border border-base-300 object-contain object-left"
-            loading="lazy"
-          />
-          <figcaption class="grid gap-0.5 text-[12.5px]/5">
-            <span>{if step, do: step_title(i, step), else: file.filename}</span>
-            <span :if={step && step.expected} class="text-muted">
-              {gettext("Expected: %{result}", result: step.expected)}
-            </span>
-          </figcaption>
-        </figure>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <.watch id={"#{@id}-watch"} scenario={@scenario} scope={@scope} number={@number} />
-      </div>
-    </div>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :scenario, :map, required: true, doc: "`scenarios/5`'s, or `script_scenario/2`'s"
-
-  @doc false
-  # scenario_steps/1 is a scenario's title and its steps, each with its expected result:
-  # beside a film, and on the gate card under a changed demo script.
+  # scenario_steps/1 is a scenario's title and its steps, each with its expected result, on
+  # the gate card under a changed demo script.
   def scenario_steps(assigns) do
     ~H"""
     <h3 id={"#{@id}-h"} class="q-xp-sec-t">{scenario_title(@scenario)}</h3>
@@ -774,37 +775,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         </span>
       </li>
     </ul>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :scenario, :map, required: true
-  attr :scope, :any, required: true
-  attr :number, :integer, required: true
-
-  attr :film, :integer,
-    default: nil,
-    doc:
-      "the film's place among the scenario's films, from 0; its link carries the time and speed"
-
-  # The Watch button of a scenario: opens its version's page, the player page with the other
-  # scenarios beside it. On a film, the `WatchHandoff` hook leaves the film's time and speed
-  # for that page, which does not start it.
-  defp watch(assigns) do
-    ~H"""
-    <.button
-      id={@id}
-      navigate={ArtifactComponents.version_path(@scope, @number, @scenario.version.public_id)}
-      size="xs"
-      title={gettext("Watch this scenario on its page, with the other scenarios beside it")}
-      class={ArtifactComponents.size_class()}
-      phx-hook={@film && "WatchHandoff"}
-      data-version={@film && @scenario.version.public_id}
-      data-film={@film}
-    >
-      <.icon name="hero-play-micro" class="size-4 shrink-0" />
-      <span>{gettext("Watch")}</span>
-    </.button>
     """
   end
 
@@ -845,7 +815,4 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   @spec step_title(pos_integer, %{title: String.t()}) :: String.t()
   def step_title(i, %{title: title}),
     do: gettext("Step %{number}: %{title}", number: i, title: title)
-
-  defp file_src(%{scope: scope, number: number, scenario: %{version: version}}, file),
-    do: ArtifactComponents.file_path(scope, number, version.public_id, file)
 end
