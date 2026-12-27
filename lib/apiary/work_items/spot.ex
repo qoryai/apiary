@@ -9,7 +9,8 @@ defmodule Apiary.WorkItems.Spot do
   #     element of that screen. The page fills `words` for an element with none, such as a
   #     picture: its accessible name, else its kind, such as Image;
   #   * `%{"quote" => sentence}`: a sentence of the output;
-  #   * `%{"criterion" => id}`: an acceptance criterion, `ac-4`.
+  #   * `%{"criterion" => id}`: an acceptance criterion, `ac-4`;
+  #   * `%{"file" => name}`: a file of the output, such as one of its pictures.
   #
   # `cast/1` is the shape and the bounds, `check/2` whether the version has the place, and
   # `on/2` the `on` of the review comment. `words` and `quote` come from the page and are
@@ -72,11 +73,13 @@ defmodule Apiary.WorkItems.Spot do
   def cast(%{"criterion" => id} = spot) when map_size(spot) == 1 and is_binary(id),
     do: {:ok, spot}
 
+  def cast(%{"file" => name} = spot) when map_size(spot) == 1 and is_binary(name), do: {:ok, spot}
+
   def cast(_spot), do: {:error, {:invalid, :spot}}
 
   # check/2 is whether `version`, with its artifact and its files, has the place `spot`: a
-  # screen and its element are in the mockup, and a criterion is a live one of the
-  # acceptance criteria. A sentence is not looked up: the page shows the output's text in
+  # screen and its element are in the mockup, a criterion is a live one of the
+  # acceptance criteria, and a file is one of the version's. A sentence is not looked up: the page shows the output's text in
   # another form than the file has it.
   @doc false
   @spec check(t | nil, Version.t() | nil) ::
@@ -84,6 +87,9 @@ defmodule Apiary.WorkItems.Spot do
   def check(nil, _version), do: :ok
   def check(_spot, nil), do: {:error, {:invalid, :spot}}
   def check(%{"quote" => _sentence}, %Version{}), do: :ok
+
+  def check(%{"file" => name}, %Version{files: files}),
+    do: found(Enum.any?(files, &(&1.filename == name)))
 
   def check(%{"criterion" => id}, %Version{artifact: %{type: "acceptance-criteria"}} = version) do
     with {:ok, document} <- Stored.stored_json(version),

@@ -6039,8 +6039,9 @@ defmodule ApiaryWeb.WorkItemComponents do
   run), an open card shows that, and no card has Reply.
 
   A review comment is `%{id:, on:, words:, text:, by:, version:, state:, reopened:,
-  replies:}`, `words` the place `on` as shown (`ApiaryWeb.WorkItemLive.Feedback.words/3`), `state`
-  `:open` or `:closed`, each reply `%{run:, by:, text:, outcome:, question_number:,
+  replies:}`, `words` the place `on` as shown (`ApiaryWeb.WorkItemLive.Feedback.words/3`),
+  `headed` whether these are the head of its text, `state` `:open` or `:closed`, each reply
+  `%{run:, by:, text:, outcome:, question_number:,
   version:}`: a run's with its number, a member's with `by`, a person.
   """
   attr :id, :string, required: true
@@ -6156,7 +6157,11 @@ defmodule ApiaryWeb.WorkItemComponents do
         </.badge>
         <.icon name="hero-chevron-down-micro" class="q-rc-chev size-3.5" />
       </button>
-      <p :if={@comment[:on] && Feedback.spot?(@comment.on)} class="q-fb-spot" title={@comment.words}>
+      <p
+        :if={@comment[:on] && (@comment[:headed] || Feedback.spot?(@comment.on))}
+        class="q-fb-spot"
+        title={@comment.words}
+      >
         {@comment.words}
       </p>
       <p class="q-rc-text" phx-no-format>{@comment.text}</p>
@@ -6287,6 +6292,10 @@ defmodule ApiaryWeb.WorkItemComponents do
       do: gettext("You, on attempt %{attempt}", attempt: attempt),
       else: gettext("%{name}, on attempt %{attempt}", name: by.name, attempt: attempt)
   end
+
+  # The words are above the text.
+  defp comment_by(%{headed: true} = comment),
+    do: comment |> Map.drop([:headed, :target]) |> comment_by()
 
   # A card on a stage's tab has its target (`:target`), the type's words.
   defp comment_by(%{by: by, version: version, target: target}) do

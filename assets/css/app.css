@@ -14159,6 +14159,57 @@
   .q-fb-stage:has(textarea:placeholder-shown) > button {
     display: none;
   }
+  .q-fb-about {
+    flex: 1;
+    min-width: 0;
+  }
+  /* The menu of what the comment is on, in one frame with the field under it. */
+  .q-fb-about.textarea {
+    display: block;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+  }
+  .q-fb-about.textarea > textarea {
+    display: block;
+    border: 0;
+    outline: none;
+    background: none;
+  }
+  .q-fb-menu {
+    display: block;
+    border-bottom: 1px solid var(--q-border-subtle);
+  }
+  .q-fb-menu-btn {
+    display: flex;
+    anchor-name: --q-fb-menu;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px 5px 10px;
+    border-radius: var(--radius-field) var(--radius-field) 0 0;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    text-align: left;
+    cursor: pointer;
+  }
+  .q-fb-menu-btn:hover,
+  .q-fb-menu-btn[aria-expanded="true"] {
+    background-color: var(--color-base-200);
+  }
+  /* As wide as the field it opens from. */
+  .q-fb-menu > .q-rowmenu-list {
+    position-anchor: --q-fb-menu;
+    width: anchor-size(width);
+  }
+  .q-fb-stage:has(.q-fb-menu) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .q-fb-stage:has(.q-fb-menu) > .q-fb-about {
+    flex-basis: 100%;
+  }
   .q-fb-foot {
     display: grid;
     gap: 8px;

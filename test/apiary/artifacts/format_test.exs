@@ -701,7 +701,13 @@ defmodule Apiary.Artifacts.FormatTest do
               "element" => element
             },
             Map.put(spec, "quote", "One sentence."),
-            %{"artifact" => "acceptance-criteria", "version" => 1, "criterion" => "ac-4"}
+            %{"artifact" => "acceptance-criteria", "version" => 1, "criterion" => "ac-4"},
+            %{
+              "artifact" => "screenshot",
+              "name" => "checks",
+              "version" => 2,
+              "file" => "ac-4.png"
+            }
           ] do
         assert {:ok, _} = review_comments(context, [review_comment(%{"on" => on})])
       end
@@ -714,7 +720,11 @@ defmodule Apiary.Artifacts.FormatTest do
             Map.put(spec, "name", "Demo"),
             Map.merge(spec, %{"quote" => "One sentence.", "criterion" => "ac-4"}),
             Map.merge(spec, %{"quote" => "One sentence.", "screen" => "checkout"}),
-            Map.merge(spec, %{"criterion" => "ac-4", "screen" => "checkout"})
+            Map.merge(spec, %{"criterion" => "ac-4", "screen" => "checkout"}),
+            Map.put(spec, "file", "two\nlines.png"),
+            Map.merge(spec, %{"file" => "ac-4.png", "screen" => "checkout"}),
+            Map.merge(spec, %{"file" => "ac-4.png", "quote" => "One sentence."}),
+            Map.merge(spec, %{"file" => "ac-4.png", "criterion" => "ac-4"})
           ] do
         assert {:error, {:schema, %{path: "#/review_comments/0/on"}}} =
                  review_comments(context, [review_comment(%{"on" => on})])

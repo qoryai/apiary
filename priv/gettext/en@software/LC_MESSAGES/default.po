@@ -5052,6 +5052,7 @@ msgstr ""
 #: lib/apiary_web/live/integration_live/show.ex
 #: lib/apiary_web/live/node_live/show.ex
 #: lib/apiary_web/live/target_live/show.ex
+#: lib/apiary_web/live/work_item_live/feedback.ex
 #, elixir-autogen, elixir-format
 msgid "About"
 msgstr ""
@@ -5132,6 +5133,11 @@ msgstr "About this repository"
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
 msgid "About work sources"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/feedback.ex
+#, elixir-autogen, elixir-format
+msgid "About: %{place}"
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -11367,6 +11373,11 @@ msgstr ""
 #: lib/apiary_web/live/artifact_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Files"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/feedback.ex
+#, elixir-autogen, elixir-format
+msgid "Film"
 msgstr ""
 
 #: lib/apiary_web/components/core_components.ex
@@ -17947,9 +17958,15 @@ msgstr ""
 msgid "Pick this stage or an earlier one."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/feedback.ex
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Picture"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/feedback.ex
+#, elixir-autogen, elixir-format
+msgid "Picture %{number}"
 msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex

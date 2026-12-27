@@ -284,10 +284,10 @@ place:
   (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
   round or return limit, the card's next step is the filled button and the another-round
   button is plain. In the column of comments (below) the form that is open has the filled
-  button, **Add** or **Save**, else **Send** where it has something to send, else
-  **Approve**. While the stage is escalated the column has none, except on a tab without the
-  block where the stage offers only another round, and where the card has no accept button and
-  the block's another-round button is plain.
+  button, **Add** or **Save**, else **Add** of the field with the menu once it has text, else
+  **Send** where it has something to send, else **Approve**. While the stage is escalated the
+  column has none, except on a tab without the block where the stage offers only another round,
+  and where the card has no accept button and the block's another-round button is plain.
   The Thread tab's **Comment** is plain where a stage action on the page is the filled
   button: the card's next step, a button of the column of comments, the block's
   another-round button, or Run Explore again or Confirm on the step card; it is filled where none
@@ -4129,7 +4129,18 @@ that card keeps its form.
   has the same sentence twice, the comment's place is the text around it, such as a cell's
   row. On a criterion, by the button in its row. On a whole output, by the button in its
   frame's header. In a mockup, on the element clicked while **Comment** is on. On the stage,
-  in the column.
+  in the column, and with the menu there on what a verification shows.
+- **The menu in "Comment on Verify"** is over the field, in one frame with it, at a stage
+  with a `verification` output. It says what the comment is on: the stage, "Film", a
+  "Picture · AC-4" for each picture that proves a criterion, and what the process delivers,
+  such as "Pull request", which is no link in the column. What does not exist has no entry,
+  and with the stage alone there is no menu, unless a typed text is on an entry that is
+  gone. A picture has a number where a criterion has several, "Picture 1 · AC-4", or where
+  it proves several, "Picture 1 · AC-1, AC-2". With several targets, the target's name
+  follows: "Film · acme/api". The menu is the same on every tab. The entry stays while the
+  page updates, and is the stage again after **Add** and **Send**. The comment has the
+  entry's name everywhere; a click on it shows the film, or the row of the picture's first
+  criterion.
 - **With the keyboard** each text has one stop, the button **Comment** in its right margin.
   The arrow keys, Home and End move it from sentence to sentence, and Enter opens the field
   (the `FeedbackFrame` hook).
@@ -4148,8 +4159,8 @@ that card keeps its form.
 - **The column** is in the stage's card, at the right of the page
   (`Feedback.column/1`): **Questions** with "1 of 2 answered", each a link to its question;
   **Decisions**, the ones the person changed; **Comments**, each with its place, **Change** and
-  **Delete**; and "Comment on Shape", a comment on no place. A text edited in **Change** stays
-  open while another field opens. A click on a place shows it, on its
+  **Delete**; and "Comment on Shape", the field of a comment on the stage. A text
+  edited in **Change** stays open while another field opens. A click on a place shows it, on its
   stage's tab. The buttons are at the card's foot, and a card taller than the window scrolls
   above them.
 - **Send** says what it sends: "Send 2 answers and 3 comments". It counts the text typed in

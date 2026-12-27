@@ -69,6 +69,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   place. **Send** sends them all together, with what you typed and did not add or save.
   Until then you can change or delete them, they stay after a reload, and only you see
   them.
+- The menu in **Comment on Verify** puts a comment on the film, on one picture or on the
+  pull request.
 - A comment on a locked acceptance criterion has **Let the run change AC-4**. The next run
   can change only the criteria you ticked. The card of a gate whose tab does not show the
   criteria, such as Release's, links them: **Acceptance criteria**.

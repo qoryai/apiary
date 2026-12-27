@@ -15,10 +15,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   use ApiaryWeb, :html
 
-  alias Apiary.Artifacts
+  alias Apiary.{Artifacts, Runs, Targets}
   alias Apiary.Artifacts.Verification
   alias ApiaryWeb.ArtifactComponents
   alias ApiaryWeb.ArtifactLive.Markdown
+  alias ApiaryWeb.TargetComponents
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.Feedback
 
@@ -183,6 +184,40 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         {Verification.verification(reads[{:json, version.public_id}]), reads}
     end
   end
+
+  @doc false
+  # verifications/4 is the parts of each of `versions`, of the verification `main` of
+  # `artifacts` (`verification_parts/3`), with its `version` and its `target`, `%{id:,
+  # name:}`, nil for none, by the target's name; and `reads`. A version with no parts is
+  # left out.
+  @spec verifications([map], [map], Apiary.Accounts.Scope.t(), map) :: {[map], map}
+  def verifications(artifacts, versions, scope, reads) do
+    {read, reads} =
+      Enum.flat_map_reduce(versions, reads, fn version, reads ->
+        case verification_parts(artifacts, version.number, reads) do
+          {%{} = parts, reads} -> {[Map.put(parts, :version, version)], reads}
+          {nil, reads} -> {[], reads}
+        end
+      end)
+
+    targets =
+      Targets.by_ids(
+        scope,
+        for(%{version: %{run: %{target_id: id}}} when id != nil <- read, do: id)
+      )
+
+    shared =
+      Runs.shared_paths(scope, for({_id, %{path: path}} when path != nil <- targets, do: path))
+
+    {read
+     |> Enum.map(&Map.put(&1, :target, target(targets[&1.version.run.target_id], shared)))
+     |> Enum.sort_by(&(&1.target && &1.target.name)), reads}
+  end
+
+  defp target(nil, _shared), do: nil
+
+  defp target(target, shared),
+    do: %{id: target.public_id, name: TargetComponents.target_label(target, shared)}
 
   @doc false
   # stored_json/3 is `reads` with the JSON document of the version whose public id is `id`,
@@ -480,8 +515,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     end)
   end
 
-  defp target_key(%{target: %{id: id}}), do: id
-  defp target_key(_verification), do: "none"
+  @doc false
+  # target_key/1 ends the DOM ids of the result of one of several targets.
+  @spec target_key(map) :: String.t()
+  def target_key(%{target: %{id: id}}), do: id
+  def target_key(_verification), do: "none"
 
   attr :id, :string, required: true
   attr :verification, :map, required: true
