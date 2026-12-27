@@ -603,27 +603,45 @@ defmodule Apiary.Runs.DiagnosticsTest do
     test "keeps a build's step as stored when the run ended with a code of its build",
          %{schema: schema} do
       %{scope: scope} = sign_up_fixture()
-      run = run_fixture(scope, %{public_id: Run.new_public_id()})
 
-      events_fixture(run, [
-        {1, "run.started", started_data()},
-        {2, "run.step_started",
-         %{"step" => 1, "name" => "build environment image", "kind" => "build_join"}},
-        {3, "run.step_exited",
-         %{"step" => 1, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 100}},
-        {4, "run.exited", %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1}}
-      ])
+      for reason <- ~w(prebuild_failed build_platform_failed) do
+        run = ended_at_step!(scope, "build_join", {"succeeded", 0}, reason)
+        document = valid!(schema, Diagnostics.document(run, :instance))
 
-      {:ok, run} = Apiary.Runs.Projector.project(run)
-      document = valid!(schema, Diagnostics.document(run, :instance))
+        assert [
+                 %{
+                   "number" => 1,
+                   "kind" => "build_join",
+                   "state" => "succeeded",
+                   "exit_code" => 0
+                 }
+               ] = document["preparation"]["steps"]
 
-      assert [%{"number" => 1, "kind" => "build_join", "state" => "succeeded", "exit_code" => 0}] =
-               document["preparation"]["steps"]
+        refute Map.has_key?(document["preparation"], "stopped")
 
-      refute Map.has_key?(document["preparation"], "stopped")
+        # The run page marks it failed.
+        assert [%{state: "failed", exit_code: nil}] =
+                 Apiary.Runs.Preparation.read(scope, run).steps
+      end
+    end
 
-      # The run page marks it failed.
-      assert [%{state: "failed", exit_code: nil}] = Apiary.Runs.Preparation.read(scope, run).steps
+    test "names the instance admin for a build that failed on Qory's side, at the build's step or the fetch",
+         %{schema: schema} do
+      %{scope: scope} = sign_up_fixture()
+
+      for {kind, reason, fixer} <- [
+            {"build_join", "build_platform_failed", "instance_admin"},
+            {"fetch", "build_platform_failed", "instance_admin"},
+            {"build_join", "environment_image_missing", "instance_admin"},
+            {"build_join", "build_commands_failed", "workspace_admin"},
+            {"fetch", "target_fetch_failed", "workspace_admin"}
+          ] do
+        run = ended_at_step!(scope, kind, {"failed", 1}, reason)
+        document = valid!(schema, Diagnostics.document(run, :instance))
+
+        assert %{"cause" => "step_failed", "step" => 1, "fixer" => ^fixer} =
+                 document["preparation"]["stopped"]
+      end
     end
 
     test "lists every step in number order, a push step too, and a failed push is no stop",
@@ -734,6 +752,23 @@ defmodule Apiary.Runs.DiagnosticsTest do
 
       assert kept != "" and String.ends_with?(first, kept) and byte_size(kept) < byte_size(first)
     end
+  end
+
+  # A run that ended failed with `reason` after one step of `kind`, which exited with
+  # `state` and `code`.
+  defp ended_at_step!(scope, kind, {state, code}, reason) do
+    run = run_fixture(scope, %{public_id: Run.new_public_id()})
+
+    events_fixture(run, [
+      {1, "run.started", started_data()},
+      {2, "run.step_started", %{"step" => 1, "name" => "step", "kind" => kind}},
+      {3, "run.step_exited",
+       %{"step" => 1, "state" => state, "exit_code" => code, "duration_ms" => 100}},
+      {4, "run.exited", %{"state" => "failed", "reason" => reason, "exit_code" => 1}}
+    ])
+
+    {:ok, run} = Apiary.Runs.Projector.project(run)
+    run
   end
 
   # A run with a succeeded step of each number in `numbers`, and no output.

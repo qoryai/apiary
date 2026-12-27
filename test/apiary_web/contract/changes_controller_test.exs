@@ -82,8 +82,7 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
               {"changes/feed-loopback.json", fresh()},
               {"changes/grants.json", fresh()},
               {"changes/comment.json", fresh()},
-              {"changes/empty.json", fresh()},
-              {"changes/watch.json", fresh()}
+              {"changes/empty.json", fresh()}
             ] ++
               for(
                 path <- fixtures("changes/change-request-*.json"),
@@ -107,10 +106,10 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
 
       # Every refused answer under invalid/ but that one, and but the failure reports,
       # the replies and the bodies of `POST /v1/changes-seen`, which are no answer; and
-      # seven answers that the contract's open schema
-      # accepts, `changes/unknown-kind.json` and the six under closed/, whose entries
+      # six answers that the contract's open schema
+      # accepts, `changes/unknown-kind.json` and the five under closed/, whose entries
       # `append/2` raises on.
-      # 58 of these 77 fixtures have change_request entries: the 53 under invalid/ fail
+      # 58 of these 73 fixtures have change_request entries: the 53 under invalid/ fail
       # the contract's check, and the 5 under closed/ have a member the contract does not
       # define.
       paths =
@@ -126,7 +125,7 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
             ]) or &1 == "invalid/changes-without-revision.json")
         )
 
-      assert length(paths) == 77
+      assert length(paths) == 73
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
 
       for path <- paths, change <- fixture(path)["changes"] do

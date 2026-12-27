@@ -330,7 +330,14 @@ defmodule Apiary.Dispatches.WireTest do
   # - documents.schema.json and next-session-answer.schema.json: session_access, the most
   #   that one session may do on the target, read or write-no-push.
   # - The integration contract's README: the optional setting webhook_url of an adapter.
-  @integrations_ref "823db0b32eb5e35e6e4418f6f1cb973ba9044400"
+  # At b2c60418 (#169), for the integration and diagnostics contracts only:
+  # - changes.schema.json: no kind watch.
+  # - diagnostics.schema.json: the fixer instance_admin also for a build that failed on
+  #   Qory's side; the shape is unchanged.
+  # - description.schema.json and the README: a reference to the collection itself has no
+  #   link, and a pointer to a member that the reader does not read is refused.
+  # - The README: the settings of an adapter that runs as a server.
+  @integrations_ref "b2c60418377795cbcd6d2a225c9e986527c38565"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
