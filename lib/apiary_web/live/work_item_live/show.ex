@@ -910,7 +910,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           !(@output[:mockup] && @viewers[@output.mockup])
       }
       id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-row"}
-      artifacts={row_artifacts(@artifacts, @output, @view, @row)}
+      artifacts={@artifacts |> row_artifacts(@output, @view, @row) |> at_version(@output, @delivered)}
       scope={@scope}
       number={@number}
       label={
@@ -3911,8 +3911,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       if assigns.tab == :explore,
         do: {[], []},
         else:
-          {StageTab.input_frames(assigns.flow, stage, assigns.artifacts, record),
-           assigns.flow.index}
+          {StageTab.input_frames(
+             assigns.flow,
+             stage,
+             assigns.artifacts,
+             record,
+             Stages.gate_delivered(assigns.row, assigns.row.process_version, assigns.artifacts)
+           ), assigns.flow.index}
 
     # A link to a place in a frame, such as an About line's link to a criterion's row,
     # opens the frame of its type (`?open=<type>`), so the row is read and shown.
@@ -4175,6 +4180,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       version ->
         reads = VerifyTab.stored_json(reads, version.public_id, version)
         line = OutputVersions.gate_line(version, type, reads[{:json, version.public_id}])
+        mark = ArtifactComponents.uncounted_mark(version)
 
         change =
           if StageComponents.titled?(line),
@@ -4182,8 +4188,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               id: artifact.public_id,
               title: line.title,
               url: line.url,
-              standing: line.standing,
-              mark: ArtifactComponents.uncounted_mark(version)
+              # A version that does not count and was not sent is never delivered.
+              standing: if(mark && is_nil(version.delivery), do: :none, else: line.standing),
+              mark: mark
             }
 
         {change, reads}
@@ -4476,7 +4483,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # by name (`Apiary.Artifacts.name_order/1`): `main`, and each other name with a version
   # that a run of the take in wrote (`Artifacts.of_take_in/2`), so an earlier take in's
   # names stay off the tab. An output frame counts the versions written at the stage; an
-  # input frame (`StageTab.input_frames/4`, `input: true`) counts those of every stage, as
+  # input frame (`StageTab.input_frames/5`, `input: true`) counts those of every stage, as
   # an earlier stage wrote its input, such as a pull request named after its target.
   defp named(artifacts, frame, view, row) do
     written = if frame[:input], do: artifacts, else: view.artifacts
@@ -4501,6 +4508,21 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       do: named(artifacts, output, view, row),
       else: Enum.filter(artifacts, &(&1.type == output.type and &1.name == output.name))
   end
+
+  # The artifacts of a frame's rows, the one that has the frame's version (`version_id`)
+  # with that version alone, so its row links the version of the caption. An input frame of
+  # a delivered type keeps the newest, which an approval covers; the stage that outputs the
+  # type has its output list instead of rows (`output_lists/2`).
+  defp at_version(artifacts, %{version_id: id, type: type}, delivered) do
+    for artifact <- artifacts do
+      case Enum.filter(artifact.versions, &(&1.public_id == id and type not in delivered)) do
+        [] -> artifact
+        framed -> %{artifact | versions: framed}
+      end
+    end
+  end
+
+  defp at_version(artifacts, _frame, _delivered), do: artifacts
 
   # The words of the artifact rows in a frame: on the tab of a stage with a `verification`
   # output, today's plain form (`VerifyTab.label/2`); elsewhere `ArtifactComponents.title/2`.

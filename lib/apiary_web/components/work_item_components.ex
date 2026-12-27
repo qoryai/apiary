@@ -3671,7 +3671,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         "number, so the frame has none; " <>
         "`:accepted`, the member who accepted the stage's escalation as it is, shown " <>
         "above a text; and for an input frame `:source`, the stage, attempt and run that " <>
-        "made the version (`ApiaryWeb.WorkItemLive.StageTab.input_frames/4`)"
+        "made the version (`ApiaryWeb.WorkItemLive.StageTab.input_frames/5`)"
 
   slot :inner_block, doc: "the output's artifact row, for a version with no Markdown"
 

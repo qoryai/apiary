@@ -828,6 +828,31 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#{viewer}-areas[aria-checked=false]")
     end
 
+    test "a frame links the version that its caption names, not a later stage's newer one", %{
+      conn: conn,
+      scope: scope
+    } do
+      process!(scope, %{}, %{"sequence" => [%{"workflow" => "build-it"}]})
+      work_item = at_shape!(scope)
+
+      picture = fn run, _registered ->
+        png = <<0x89, "PNG", 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, "IHDR">>
+        files = [%{filename: "home.png", binary: png}]
+        by = [stage_id: run.stage_id]
+        {:ok, _version} = Artifacts.push({:run, run}, reload(work_item), "mockup", files, by)
+        push!(run, work_item, "spec", "The spec")
+        passed!(run)
+      end
+
+      at_shape = work_item |> end_run!(picture) |> reload()
+      {:ok, _at_build} = Stages.approve(scope, at_shape, nil, expect_stage: @shape)
+      work_item |> reload() |> end_run!(picture)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      assert has_element?(view, "#work-item-tab-output-mockup", "Version 1")
+      assert has_element?(view, "#work-item-tab-output-mockup-row a", "mockup v1")
+    end
+
     test "a new version of a mockup loads in the frame, in the same figure", %{
       conn: conn,
       scope: scope
@@ -1513,7 +1538,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     test "has no frame" do
       recorded =
         for {type, number} <- [{"spec", 2}, {"review-comments", 1}, {"mockup", 1}],
-            do: %{type: type, name: "main", version: %{number: number, writer: :run}}
+            do: %{
+              type: type,
+              name: "main",
+              version: %{public_id: "av_#{type}", number: number, writer: :run}
+            }
 
       assert [%{type: "mockup", open: true}, %{type: "spec", version: 2, open: true}] =
                ApiaryWeb.WorkItemLive.StageTab.frames(recorded)
@@ -6894,6 +6923,77 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       end
     end
 
+    for {built, target} <- [
+          {["example-site"], "example-site"},
+          {["example-site", "example-app"], "example-site"},
+          {["example-site", "example-app"], "example-app"}
+        ] do
+      @built Enum.map(built, &"example-org/#{&1}")
+      @target "example-org/#{target}"
+
+      test "Verify's input frame names the version that its title shows and Approve records, " <>
+             "of #{target} among #{length(built)}",
+           %{conn: conn, scope: scope} do
+        :ok = pull_request_process!(scope, Apiary.QoryHarnessFixture.pull_request_schema())
+
+        starts_fixture(scope.workspace, [
+          %{
+            "id" => "resolve-conflicts",
+            "workflow" => "build-it",
+            "when" => %{"event" => "change.conflicted"}
+          }
+        ])
+
+        work_item =
+          pull_request_built!(scope, taken_in_fixture(scope), @built, titled_pull_request())
+
+        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+        frame = "#work-item-tab-output-pull-request"
+        assert has_element?(view, "#{frame}-source", ~r/^Version 1 · from Build, attempt 2$/)
+        assert has_element?(view, "#{frame}-changes", "Show math in the note")
+
+        # Resolve conflicts makes a newer version while Verify's gate waits.
+        {:ok, run} =
+          Repo.transact(fn -> Stages.queue_fact_run(work_item, start_id("resolve-conflicts")) end)
+
+        end_run_of_queue!(run, fn run, _registered ->
+          file = %{
+            filename: "pull-request.json",
+            content_type: "application/json",
+            binary: String.replace(titled_pull_request(), "Show math", "Show merged math")
+          }
+
+          {:ok, _version} =
+            Artifacts.push({:run, run}, reload(work_item), "pull-request", [file],
+              name: Apiary.Artifacts.Delivery.name(@target),
+              stage_id: run.stage_id
+            )
+
+          passed!(run)
+        end)
+
+        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+        assert has_element?(view, "#{frame}-source", ~r/^Version 2 · from Verify, attempt 3$/)
+
+        name = Apiary.Artifacts.Delivery.name(@target)
+        artifact = Enum.find(Artifacts.list(reload(work_item)), &(&1.name == name))
+        [%{public_id: newest, number: 2}, %{number: 1}] = artifact.versions
+        change = "#{frame}-change-#{artifact.public_id}"
+        assert has_element?(view, change, "Show merged math in the note")
+
+        {:ok, _work_item} = Stages.approve(scope, reload(work_item), nil, expect_stage: @verify)
+
+        assert [[^newest]] =
+                 Repo.all(
+                   from d in Stages.GateDecision,
+                     where: d.work_item_id == ^work_item.id,
+                     where: d.kind == :approve and d.stage_id == @verify,
+                     select: d.versions
+                 )
+      end
+    end
+
     test "Verify's input frame of two targets' pull requests shows each one's title", %{
       conn: conn,
       scope: scope
@@ -6987,6 +7087,23 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       title = "Show math in the note · not delivered yet"
       assert has_element?(view, change.("example-org/example-site"), ~r/^\s*#{title}\s*$/)
+
+      assert has_element?(
+               view,
+               change.("example-org/example-app"),
+               ~r/^\s*Show math in the note\s+cancelled, not counted\s*$/
+             )
+
+      # Sent before the cancel, with no answer yet, it still says where it stands.
+      Repo.update_all(
+        from(v in Artifacts.Version,
+          join: a in assoc(v, :artifact),
+          where: a.type == "pull-request"
+        ),
+        set: [delivery: :sent, delivery_failed_at: DateTime.utc_now()]
+      )
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
 
       assert has_element?(
                view,
@@ -7550,7 +7667,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       end
     end
 
-    test "input_frames/4 has the source of a run's version, none for a version no run made" do
+    test "input_frames/5 has the source of a run's version, none for a version no run made" do
       alias ApiaryWeb.WorkItemLive.StageTab
 
       flow = %{
