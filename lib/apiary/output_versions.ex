@@ -98,6 +98,11 @@ defmodule Apiary.OutputVersions do
   withdrawal and a version with no schema are left out. `[]` for none. With `only`, a list
   of version public ids, the rows of those versions alone.
 
+  Without `only`, a run that stored several versions of one artifact has one row there, its
+  last version's. An earlier version of the run has a row too where it is approved and the
+  last one is not, or where it has a delivery and the last one has none. A version that no
+  run wrote always has its row.
+
   A row is `%{id:, number:, type:, run:, attempt:, run_id:, workspace_id:, stage_id:, at:,
   approved:, rows:, target:, delivery:, delivery_adapter_id:, system:, unsent:}`: the
   version's public id and number, its type, its run's number, its attempt in the take in
@@ -201,18 +206,18 @@ defmodule Apiary.OutputVersions do
                 unsent: unsent
               }
 
-              {[{version.inserted_at, row} | rows], heads(row) ++ heads, state}
+              {[{version, row} | rows], heads(row) ++ heads, state}
             end
           end)
 
-        {rows, state}
+        {if(is_nil(only), do: last_of_runs(rows), else: rows), state}
       end)
 
     {old, new} = state
     kept = Map.filter(old, fn {{kind, _id}, _value} -> kind == :types end)
 
     rows =
-      for {_at, row} <- Enum.sort_by(rows, &elem(&1, 0), {:desc, DateTime}),
+      for {_version, row} <- Enum.sort_by(rows, &elem(&1, 0).inserted_at, {:desc, DateTime}),
           is_nil(only) or row.id in only,
           do: row
 
@@ -220,6 +225,18 @@ defmodule Apiary.OutputVersions do
   end
 
   def list_cached(_work_item, _type, _artifacts, _only, cache), do: {[], cache}
+
+  # The rows of one artifact, `{version, row}` newest first, with one for each run (`list/4`).
+  defp last_of_runs(rows) do
+    last = rows |> Enum.reverse() |> Map.new(fn {version, row} -> {version.run_id, row} end)
+
+    Enum.filter(rows, fn {%{run_id: run_id}, row} ->
+      last = last[run_id]
+
+      is_nil(run_id) or row.id == last.id or (row.approved and not last.approved) or
+        (not is_nil(row.delivery) and is_nil(last.delivery))
+    end)
+  end
 
   # `{[{id, read}], state}` for the versions of one artifact that are read: those asked for,
   # and the others only when one asked for has a base.

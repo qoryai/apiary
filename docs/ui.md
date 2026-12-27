@@ -2813,10 +2813,12 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
 
        On the work item's page, the same rows are the frame of each delivered type on the
        tab of the stage that outputs it, in place of the frames of the type, headed with
-       the type's words: the versions of every target of the type, newest first. The newest
-       row is open. Each older row is a closed native `<details>` whose line is the first
-       line of the row, with the badge **Approved**; it opens on the rest, its commits open.
-       The link to the run is laid over the line, outside the `<summary>`. A gate
+       the type's words: the versions of every target of the type, newest first. A run
+       that stored several versions for one target has one row there, the last one's
+       (`Apiary.OutputVersions.list/4` has the two exceptions). The newest row is open. Each
+       older row is a closed native `<details>` whose line is the first line of the row, with
+       the badge **Approved**; it opens on the rest, its commits open. The link to the run is
+       laid over the line, outside the `<summary>`. A gate
        card has one line for the newest version of each delivered type, "<Type>: <target>"
        ("Pull request: northwind/storefront"), as text; for a version that Qory Apiary will
        not send it ends "· not sent: <member> has a value that the output type does not

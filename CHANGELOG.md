@@ -2825,6 +2825,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   as the note of the request for changes.
 - An output on a stage's tab, such as **Pull request**, shows its newest attempt in full and
   each older one as a closed line. A click on the line opens the attempt.
+- An attempt that stored several versions of an output is one entry there, with the last
+  version. The run's page has the earlier ones.
 <!-- /feature -->
 <!-- feature: factory -->
 - The branch of a new work item has its number and the first words of its title, such as

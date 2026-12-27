@@ -407,6 +407,34 @@ defmodule ApiaryWeb.WorkItemLive.OutputFrameTest do
     end
   end
 
+  test "a run that stored two versions has one row, with the last one's text and commits",
+       ctx do
+    process!(ctx.scope, true)
+    work_item = at_shape!(ctx.scope)
+    %{dispatch_run: run} = shape_run!(work_item)
+
+    earlier =
+      submission!(
+        run,
+        work_item,
+        pull_request(%{
+          "text" => "The dates show at checkout.",
+          "commits" => [reference(@change)],
+          "head" => reference(@change)
+        })
+      )
+
+    last = submission!(run, work_item)
+
+    {:ok, view, _html} = page(ctx, work_item)
+
+    row = "#{@frame}-#{last.public_id}"
+    refute has_element?(view, "#{@frame}-#{earlier.public_id}")
+    refute has_element?(view, "#{row}-fold")
+    assert has_element?(view, row, "Each delivery option at checkout")
+    assert has_element?(view, "#{row}-m3-fold > summary", "3 commits")
+  end
+
   # The adapter of the run's target declares `links`, and its target of the collection
   # `northwind/storefront` is at `path`.
   defp links!(run, links, path \\ "northwind/storefront") do
