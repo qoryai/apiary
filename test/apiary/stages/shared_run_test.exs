@@ -2855,7 +2855,7 @@ defmodule Apiary.Stages.SharedRunTest do
         %{
           run: hd(Stages.runs(work_item)).verdict,
           sessions: Enum.map(Stages.run_sessions([id])[id], & &1.verdict),
-          served: Stages.counted_verdict_version(work_item).run_id
+          served: hd(Stages.counted_verdict_versions(work_item)).run_id
         }
       end
 

@@ -11,10 +11,11 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   #   comments as Explore's input has them
   #   (`Apiary.Dispatches.Inputs.explore/4`, within its 768 KiB with the oldest comments
   #   left out), then the stage with its name in the run contract (`slug`), its inputs,
-  #   its outputs with each check result, the newest verdict with its points, the stage's
-  #   gaps (why it waits for a workflow, or the failed checks that started its round), the
-  #   work item's notes, then a note for each open event of its change requests
-  #   (`event_notes/2`), and the commits its earlier runs pushed (`pushed_commits`).
+  #   its outputs with each check result, the newest verdict with its points, each
+  #   workflow's newest verdict without its points, the stage's gaps (why it waits for a
+  #   workflow, or the failed checks that started its round), the work item's notes, then a
+  #   note for each open event of its change requests (`event_notes/2`), and the commits its
+  #   earlier runs pushed (`pushed_commits`).
   # - `index/1`: every artifact of the work item with its versions, each version's files,
   #   writer, approvals (by a person, or `automatic`), whether it does
   #   not count (`Apiary.Artifacts.cancelled?/1`), whether it is a withdrawal, and the
@@ -53,9 +54,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # The members of Explore's input that the work item's answer takes, in this order.
   @from_explore ~w(ticket instruction comments comments_omitted)
 
-  @spec work_item(map, Jason.OrderedObject.t() | nil) ::
+  @spec work_item(map, [{map, map | nil}]) ::
           {:ok, Jason.OrderedObject.t()} | {:error, :ticket_gone | :inputs_invalid}
-  def work_item(%{run: run, dispatch_run: dispatch_run, work_item: work_item}, verdict) do
+  def work_item(%{run: run, dispatch_run: dispatch_run, work_item: work_item}, verdicts) do
     explore =
       Inputs.explore(
         work_item,
@@ -107,7 +108,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
             ])},
            {"inputs", Enum.map(Boundary.inputs(work_item, dispatch_run) || [], &input/1)},
            {"outputs", Enum.map(get(status, :outputs) || [], &output/1)},
-           {"verdict", verdict},
+           {"verdict", verdict(List.first(verdicts))},
+           {"verdicts", workflow_verdicts(verdicts)},
            {"gaps", get(status, :gaps)}
          ] ++
            Enum.filter(inputs.values, fn {key, _value} -> key in @from_explore end) ++
@@ -179,27 +181,36 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     ])
   end
 
-  # verdict/2 is the newest verdict as the work item's answer has it: its value, its
+  # verdict/1 is the newest verdict as the work item's answer has it: its value, its
   # points (`{text, action, question?, fix?}`, nil for none) and its version, or nil for
   # none. `workflow` is the workflow whose session pushed the version, `draft_version`
   # the version of the change request that the session worked on, and `stage` the stage
   # of the version; a version without one has no such member.
-  @spec verdict(map | nil, map | nil) :: Jason.OrderedObject.t() | nil
-  def verdict(nil, _content), do: nil
+  defp verdict(nil), do: nil
 
-  def verdict(version, content) do
-    content = if is_map(content), do: content, else: %{}
-
+  defp verdict({version, content}) do
     object(
       [
-        {"verdict", Map.get(content, "verdict")},
-        {"points", points(Map.get(content, "points"))},
+        {"verdict", content["verdict"]},
+        {"points", points(content["points"])},
         {"version", ref(version)}
-      ] ++
-        present("workflow", get(version, :workflow)) ++
-        present("draft_version", get(version, :draft_version)) ++
-        present("stage", get(version, :stage_id))
+      ] ++ verdict_origin(version)
     )
+  end
+
+  # The verdicts that have a workflow, each without its points.
+  defp workflow_verdicts(verdicts) do
+    for {version, content} <- verdicts, get(version, :workflow) do
+      object(
+        [{"verdict", content["verdict"]}, {"version", ref(version)}] ++ verdict_origin(version)
+      )
+    end
+  end
+
+  defp verdict_origin(version) do
+    present("workflow", get(version, :workflow)) ++
+      present("draft_version", get(version, :draft_version)) ++
+      present("stage", get(version, :stage_id))
   end
 
   # A member that the object has only where it has a value.
