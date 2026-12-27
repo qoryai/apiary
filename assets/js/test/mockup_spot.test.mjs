@@ -66,18 +66,18 @@ afterEach(() => {
   for (const name of names) globalThis[name] = saved[name]
 })
 
-const mount = (dataset, {frame = true, field = true, back} = {}) => {
+const mount = (dataset, {frame = true, field = true, late = false, back} = {}) => {
   const styles = {}
   const focused = []
   let cancelled = 0
   const listeners = {}
-  const text = {focus: options => focused.push(options)}
+  const text = {focus: options => focused.push(options), value: "Shorter", setSelectionRange: at => (text.caret = at)}
   const iframe = {getBoundingClientRect: () => FRAME, clientLeft: 1, clientTop: 1}
   const found = {
     ".q-mockup-field": field && {offsetWidth: 300, offsetHeight: 150},
     "[data-back]": back && {dataset: {back}},
     "[data-cancel]": {click: () => cancelled++},
-    "textarea, input:not([type=hidden])": text,
+    "textarea, input:not([type=hidden])": !late && text,
   }
   const hook = Object.create(MockupSpot)
   hook.el = {
@@ -88,7 +88,7 @@ const mount = (dataset, {frame = true, field = true, back} = {}) => {
     style: {setProperty: (name, value) => (styles[name] = value)},
   }
   hook.mounted()
-  return {hook, styles, focused, listeners, cancelled: () => cancelled}
+  return {hook, styles, focused, listeners, found, text, cancelled: () => cancelled}
 }
 
 test("the hook places the field inside the frame's border and moves the focus to it", () => {
@@ -110,6 +110,16 @@ test("the hook places the field inside the frame's border and moves the focus to
   hook.destroyed()
   assert.deepEqual(window.listeners, {})
   assert.equal(ResizeObserver.off, true)
+})
+
+test("text that comes after its form, as a page connects again, takes the focus then, once", () => {
+  const {hook, focused, found, text} = mount({x: "1", y: "1"}, {late: true})
+  assert.deepEqual(focused, [])
+  found["textarea, input:not([type=hidden])"] = text
+  hook.onResize()
+  hook.onResize()
+  assert.equal(focused.length, 1)
+  assert.equal(text.caret, "Shorter".length)
 })
 
 test("Escape cancels the field and reaches nothing else, another key is the field's", () => {

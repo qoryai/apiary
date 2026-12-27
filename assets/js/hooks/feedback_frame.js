@@ -11,8 +11,11 @@
 // `data-version` is the version the text is of, with none where the person cannot comment
 // now; `data-label`, the button's name with `{}` for the sentence; `data-sentences`, the
 // comments as `{marks: [{n, at}], writing}`, `at` and `writing` a sentence's words. The
-// words are how a comment finds its sentence, so of two with the same words the first has
-// the mark. `feedback:show` brings a comment's place into view.
+// words are how a comment finds its sentence, so one whose words the output has twice has
+// those of the text around it: a cell's row, a sentence's paragraph (`told`).
+// shortcut: two such sentences in one row or paragraph, or in two that are equal, still have
+// the same words, and the first has the mark. Replace it when a comment's place counts.
+// `feedback:show` brings a comment's place into view.
 
 const TEXT = ".q-written"
 const BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, dt, dd, th, td, blockquote"
@@ -46,6 +49,16 @@ export const step = (key, at, count) => {
   return null
 }
 
+// The words of each of `texts`, the output's sentences in order: its own where no other
+// sentence has them, else the first of `around(i)`, texts from the smallest, that `whole`,
+// the output's text, has once.
+export const told = (texts, whole, around) => {
+  const count = new Map()
+  for (const text of texts) count.set(text, (count.get(text) || 0) + 1)
+  const once = text => [...text].length <= LONGEST && whole.split(text).length === 2
+  return texts.map((text, i) => (count.get(text) > 1 && around(i).find(once)) || text)
+}
+
 // The text nodes of a block, not of a block in it, by its lines: a <br> ends one.
 const lines = block => {
   const walker = document.createTreeWalker(block, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
@@ -58,6 +71,25 @@ const lines = block => {
       all.at(-1).push(node)
   }
   return all.filter(nodes => nodes.length)
+}
+
+// The words of an element and the blocks in it.
+const said = element =>
+  words(
+    [element, ...element.querySelectorAll(BLOCKS)]
+      .flatMap(lines)
+      .map(nodes => nodes.map(node => node.data).join(""))
+      .join(" "),
+  )
+
+// The words of the blocks and rows around a sentence, from the smallest.
+const around = block => {
+  const all = []
+  for (let at = block; at; at = at.parentElement.closest(`${BLOCKS}, tr, ${TEXT}`)) {
+    if (at.matches(TEXT)) break
+    all.push(said(at))
+  }
+  return all
 }
 
 const ranges = block =>
@@ -73,7 +105,7 @@ const ranges = block =>
       const range = new Range()
       range.setStart(...at(from))
       range.setEnd(...at(to))
-      return {text, range}
+      return {text, range, block}
     })
   })
 
@@ -119,9 +151,10 @@ export const FeedbackFrame = {
   },
 
   all() {
-    return [...this.el.querySelectorAll(TEXT)]
-      .flatMap(text => [...text.querySelectorAll(BLOCKS)])
-      .flatMap(ranges)
+    const texts = [...this.el.querySelectorAll(TEXT)]
+    const found = texts.flatMap(text => [...text.querySelectorAll(BLOCKS)]).flatMap(ranges)
+    const all = told(found.map(({text}) => text), texts.map(said).join("\n"), i => around(found[i].block))
+    return found.map((sentence, i) => ({...sentence, text: all[i]}))
   },
 
   seen() {
@@ -213,18 +246,21 @@ export const FeedbackFrame = {
     if (!button || event.target.closest(`#${CSS.escape(button.id)}`)) return
     if (this.pointed && holds(this.pointed.range, event.clientX, event.clientY)) return
     const hit = this.hit(event)
-    if (hit) this.at = this.seen().findIndex(({text}) => text === hit.text)
+    if (hit) this.at = hit.at
     // The button stays while the pointer crosses the margin to it.
     const {top, bottom} = button.getBoundingClientRect()
     if (hit || event.clientY < top - 4 || event.clientY > bottom + 4) this.point(hit)
   },
 
-  // The sentence under a click or the pointer; none on a link or a control in the text.
+  // The sentence under a click or the pointer, with its number, `at`; none on a link or a
+  // control in the text.
   hit(event) {
     if (!this.el.dataset.version) return null
     if (!event.target.closest(TEXT) || event.target.closest(`a, summary, input, ${SKIP}`)) return null
     const block = event.target.closest(BLOCKS)
-    return (block && ranges(block).find(({range}) => holds(range, event.clientX, event.clientY))) || null
+    const seen = this.seen()
+    const at = seen.findIndex(found => found.block === block && holds(found.range, event.clientX, event.clientY))
+    return at < 0 ? null : {...seen[at], at}
   },
 
   point(sentence) {
@@ -250,7 +286,7 @@ export const FeedbackFrame = {
     if (!getSelection().isCollapsed) return
     const hit = this.hit(event)
     if (!hit) return
-    this.at = Math.max(this.seen().findIndex(({text}) => text === hit.text), 0)
+    this.at = hit.at
     this.open(hit, event.clientX, event.clientY)
   },
 

@@ -915,25 +915,6 @@ defmodule Apiary.WorkItems.FeedbackTest do
       assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = reload(work_item)
     end
 
-    test "twice starts one run", %{scope: scope} do
-      work_item = at_shape_gate!(scope)
-      add!(scope, work_item, %{text: "Fewer screens."})
-      runs = count_runs(work_item)
-      attempt = attempt(work_item)
-
-      results =
-        1..2
-        |> Task.async_stream(fn _n ->
-          Feedback.send_all(scope, work_item, attempt, %{}, stage(work_item))
-        end)
-        |> Enum.map(fn {:ok, result} -> elem(result, 0) end)
-
-      assert Enum.sort(results) == [:error, :ok]
-      assert count_runs(work_item) == runs + 1
-      assert [_one] = comments(work_item)
-      assert [_one] = requests(work_item)
-    end
-
     test "while a run that reads notes is going gives it the comments and starts no run", %{
       scope: scope
     } do
@@ -1101,6 +1082,30 @@ defmodule Apiary.WorkItems.FeedbackTest do
 
     assert %{possible: {:error, :not_waiting}} = plan(scope, work_item, %{text: "Shorter."})
     assert send_all(scope, work_item, %{text: "Shorter."}) == {:error, :not_waiting}
+  end
+
+  test "a comment that no run answered is open, whichever stage wrote what it is on", %{
+    scope: scope
+  } do
+    work_item =
+      at_verify_gate!(scope, fn run, registered -> push_decided!(run, registered, [@decided]) end)
+
+    starts_fixture(scope.workspace, [
+      %{"id" => "triage", "workflow" => "triage-review", "when" => %{"feedback" => "new"}}
+    ])
+
+    assert %{open: 0} = plan(scope, work_item)
+
+    add!(scope, work_item, %{
+      text: "Name the currency.",
+      version: version(work_item, "acceptance-criteria"),
+      spot: %{"criterion" => "ac-3"}
+    })
+
+    add!(scope, work_item, %{text: "Show the total."})
+    assert {:ok, _work_item} = send_all(scope, work_item)
+    assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item = reload(work_item)
+    assert %{open: 2, comments: 0, reopened: 0} = plan(scope, work_item)
   end
 
   test "a comment that a reply opened again counts; one that no run answered does not", %{

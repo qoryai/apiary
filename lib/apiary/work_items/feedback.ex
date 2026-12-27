@@ -85,7 +85,8 @@ defmodule Apiary.WorkItems.Feedback do
 
   @typedoc """
   What Send would send: how many answers to open questions, changed decisions, comments (the
-  text typed counts) and comments opened again; `act`, what it does, which
+  text typed counts) and comments opened again; `open`, how many sent comments of the stage
+  are open, those opened again among them; `act`, what it does, which
   `Apiary.Stages.starts_in/4` takes, with `noted` for whether the run reads feedback; and
   `possible`, `:ok` or the refusal it would get now.
   """
@@ -94,6 +95,7 @@ defmodule Apiary.WorkItems.Feedback do
           decisions: non_neg_integer,
           comments: non_neg_integer,
           reopened: non_neg_integer,
+          open: non_neg_integer,
           act: :request_changes | :next_run,
           noted: boolean,
           possible: :ok | {:error, term}
@@ -345,7 +347,7 @@ defmodule Apiary.WorkItems.Feedback do
 
       {:ok,
        counts
-       |> Map.take([:answers, :decisions, :comments, :reopened])
+       |> Map.take([:answers, :decisions, :comments, :reopened, :open])
        |> Map.merge(%{act: act, noted: counts.comments + counts.reopened > 0, possible: possible})}
     end
   end
@@ -362,13 +364,14 @@ defmodule Apiary.WorkItems.Feedback do
   # stage (`whole?`) and whether one lets a run change its criterion (`ticked?`).
   defp counts(scope, row, answers, typed) do
     with {:ok, counts} <- Moves.answer_counts(row, answers),
-         {:ok, reopened} <- Moves.reopened_comments(row) do
+         {:ok, sent} <- Moves.open_comments(row) do
       drafts = Repo.all(on_stage(scope, row))
 
       {:ok,
-       Map.merge(counts, %{
+       counts
+       |> Map.merge(sent)
+       |> Map.merge(%{
          comments: length(drafts) + length(typed),
-         reopened: length(reopened),
          whole?: typed != [] or Enum.any?(drafts, &is_nil(&1.version_id)),
          ticked?: Enum.any?(drafts, & &1.change_criterion)
        })}

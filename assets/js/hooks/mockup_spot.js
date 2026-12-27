@@ -39,10 +39,13 @@ const number = text => (text ? Number(text) : null)
 export const MockupSpot = {
   mounted() {
     this.field = this.el.querySelector(".q-mockup-field")
-    this.onResize = () => this.put()
+    this.onResize = () => {
+      this.put()
+      this.focus()
+    }
     window.addEventListener("resize", this.onResize)
     this.size = new ResizeObserver(this.onResize)
-    if (this.field) this.size.observe(this.field)
+    this.size.observe(this.field || this.el)
     this.back = this.el.querySelector("[data-back]")?.dataset.back
     this.onKey = event => {
       if (event.key !== "Escape") return
@@ -52,8 +55,7 @@ export const MockupSpot = {
     }
     this.el.addEventListener("keydown", this.onKey)
     this.put()
-    const first = this.el.querySelector("[autofocus]") || this.el.querySelector(FIELDS)
-    first?.focus({preventScroll: true})
+    this.focus()
   },
 
   updated() {
@@ -67,6 +69,16 @@ export const MockupSpot = {
       if (document.activeElement === document.body)
         document.getElementById(this.back)?.focus({preventScroll: true})
     })
+  },
+
+  // Once, after the text the field has. As a page connects again, the field can come after
+  // its form.
+  focus() {
+    const first = this.el.querySelector("[autofocus]") || this.el.querySelector(FIELDS)
+    if (!first || this.focused) return
+    this.focused = true
+    first.focus({preventScroll: true})
+    first.setSelectionRange?.(first.value.length, first.value.length)
   },
 
   put() {

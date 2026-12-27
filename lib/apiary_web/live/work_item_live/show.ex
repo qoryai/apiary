@@ -1377,6 +1377,23 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   def handle_event("feedback_go", %{"id" => id}, socket),
     do: {:noreply, socket |> assign(:going, id) |> go()}
 
+  # The form of a comment that was open as the connection was lost: its output's frame opens
+  # first, as the page has no text of a fold.
+  def handle_event("feedback_recover", params, socket) do
+    at = Feedback.recovered(params)
+    frame = Enum.find(socket.assigns.frames, &frame_at?(&1, at))
+
+    socket =
+      if frame,
+        do:
+          socket
+          |> update(:opened_frames, &MapSet.put(&1, {frame.type, frame[:name] || "main"}))
+          |> viewed(),
+        else: socket
+
+    {:noreply, "feedback_recover" |> Feedback.handle_event(params, socket) |> feedback()}
+  end
+
   def handle_event(event, params, socket) when event in @feedback_events,
     do: {:noreply, event |> Feedback.handle_event(params, socket) |> feedback()}
 
@@ -1735,9 +1752,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     with true <- seen?,
          {:ok, _answers} <- draft_answers(socket),
-         %{possible: :ok, act: act, noted: noted} <- socket.assigns.plan,
+         # Read again: the page's is of the first letter typed (`plan/2`).
+         %{possible: :ok, act: act, noted: noted} = plan <- plan(socket, :read),
          {:ok, line} <- send_line(socket, act, noted) do
-      words = Feedback.send_words(socket.assigns.plan)
+      words = Feedback.send_words(plan)
 
       SpendDialog.ask("send", params,
         title: gettext("%{send}?", send: words),
@@ -3776,29 +3794,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             text: assigns.comment,
             key: assigns.stage_key,
             changing: assigns.changing,
-            changing_filled: assigns.writing == nil,
+            writing: assigns.writing != nil,
             send: %{
               words: Feedback.send_words(socket.assigns.plan),
               disabled: nothing?(socket.assigns.plan) or send_waits?(socket.assigns.plan.possible)
             },
-            unread: socket.assigns.plan.comments + open_comments(assigns)
+            unread: socket.assigns.plan.comments + socket.assigns.plan.open
           }
         )
     )
     |> Feedback.pinned(here)
   end
-
-  # How many comments that were sent are open at the stage whose outputs wait.
-  defp open_comments(%{can: %{send: true}, flow: flow, item: item} = assigns) do
-    stage_id =
-      if status(item) == :confirm, do: flow && flow.explore_id, else: assigns.row.stage_id
-
-    flow
-    |> StageTab.stage_comments(stage_id, assigns.review_comments, assigns.artifacts)
-    |> Enum.count(&(&1.state == :open))
-  end
-
-  defp open_comments(_assigns), do: 0
 
   defp nothing?(plan), do: plan.answers + plan.decisions + plan.comments + plan.reopened == 0
 
@@ -3854,7 +3860,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         Map.merge(plan, Map.take(given, [:answers, :decisions]))
 
       {:error, reason} ->
-        Map.merge(given, %{reopened: 0, act: :next_run, noted: true, possible: {:error, reason}})
+        # The text typed can be the reason, so the open comments stay.
+        open = if plan = socket.assigns[:plan], do: plan.open, else: 0
+        refused = %{act: :next_run, noted: true, possible: {:error, reason}}
+        given |> Map.merge(%{reopened: 0, open: open}) |> Map.merge(refused)
     end
   end
 
@@ -3994,7 +4003,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     filled =
       cond do
-        assigns.writing != nil or assigns.changing != nil -> :field
+        assigns.writing != nil or assigns.changing != %{} -> :field
         confirming?(assigns) or not frame_filled?(assigns.flow, assigns.tab) -> nil
         not column.send.disabled -> :send
         approve? -> :approve
@@ -4047,6 +4056,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp tab_key(flow, stage_id) do
     with %{key: key} <- StageTab.tab(flow, StageTab.key(flow, stage_id)), do: key
   end
+
+  # Whether a comment at the place `at` (`Feedback.recovered/1`) is over the frame: a mockup's
+  # has the version alone.
+  defp frame_at?(frame, %{"frame" => id}) when is_binary(id),
+    do: id == "work-item-tab-output-#{StageComponents.frame_key(frame)}"
+
+  defp frame_at?(%{version_id: id}, %{"version" => id}) when is_binary(id), do: true
+  defp frame_at?(_frame, _at), do: false
 
   # The frame with the places of an output, the verification's for the criteria's.
   defp place_frame(frames, %{type: type, name: name}) do
@@ -4282,21 +4299,26 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     frames =
       for frame <- frames do
         id =
-          Feedback.version_id(
-            assigns.artifacts,
-            frame.type,
-            frame[:name] || "main",
-            frame.version
-          )
+          frame[:version_id] ||
+            Feedback.version_id(
+              assigns.artifacts,
+              frame.type,
+              frame[:name] || "main",
+              frame.version
+            )
 
         Map.put(frame, :version_id, id)
       end
 
     {frames, viewers} = with_viewers(socket, frames)
 
+    # A viewer made again has no pins yet.
+    kept = Map.filter(assigns.pinned, fn {id, _} -> viewers[id] == assigns.mockup_viewers[id] end)
+
     assign(socket,
       frames: frames,
       mockup_viewers: viewers,
+      pinned: kept,
       output_frames: outputs != [],
       findings: unfixed(socket, stage),
       frame_texts: texts,

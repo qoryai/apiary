@@ -5,7 +5,7 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 
-import {sentences, step, words} from "../hooks/feedback_frame.js"
+import {sentences, step, told, words} from "../hooks/feedback_frame.js"
 
 test("a text splits into its sentences, each with its place", () => {
   const text = "The basket keeps its items. It\n  empties after a day!  Why?"
@@ -32,6 +32,24 @@ test("a sentence longer than a comment's place takes is left out", () => {
 
 test("words are compared with single spaces", () => {
   assert.equal(words("  It\n empties \t now "), "It empties now")
+})
+
+test("a sentence that the output has twice has the words of the text around it", () => {
+  const rows = ["Basket Yes", "Coupon Yes", "Coupon Yes"]
+  const texts = ["Basket", "Yes", "Coupon", "Yes", "Coupon", "Yes", "None left."]
+  const around = i => [texts[i], rows[Math.floor(i / 2)]]
+  assert.deepEqual(told(texts, [...rows, "None left."].join(" "), around), [
+    "Basket",
+    "Basket Yes",
+    "Coupon",
+    "Yes",
+    "Coupon",
+    "Yes",
+    "None left.",
+  ])
+  // Text longer than a comment's place takes is not used.
+  const long = "a".repeat(2000)
+  assert.deepEqual(told(["Yes", "Yes"], `Yes ${long} Yes`, () => [`Yes ${long}`]), ["Yes", "Yes"])
 })
 
 test("the arrows, Home and End move between the sentences and stop at the ends", () => {

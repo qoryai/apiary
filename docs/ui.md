@@ -4085,14 +4085,18 @@ comment and send. Nobody can while a stage waits for a person without a gate or 
 that card keeps its form.
 
 - **Where a comment can be.** On a sentence of an output's text: the sentence under the
-  pointer has a tinted ground, and a click or a tap on it opens the field. On a criterion, by
-  the button in its row. On a whole output, by the button in its frame's header. In a mockup,
-  on the element clicked while **Comment** is on. On the stage, in the column.
+  pointer has a tinted ground, and a click or a tap on it opens the field. Where the output
+  has the same sentence twice, the comment's place is the text around it, such as a cell's
+  row. On a criterion, by the button in its row. On a whole output, by the button in its
+  frame's header. In a mockup, on the element clicked while **Comment** is on. On the stage,
+  in the column.
 - **With the keyboard** each text has one stop, the button **Comment** in its right margin.
   The arrow keys, Home and End move it from sentence to sentence, and Enter opens the field
   (the `FeedbackFrame` hook).
 - **The field** opens at its place, takes the focus and has **Cancel** and **Add**. Escape
-  cancels. One is open at a time. The focus goes back to the button that opened it.
+  cancels. One is open at a time. The focus goes back to the button that opened it. The
+  field, and a comment open in **Change**, stay with their text when the page connects again,
+  as after a deploy (`feedback_recover`).
 - **The numbers.** Each comment has a number, in the column and at its place, by the order
   they were written in. A place shows the numbers of the comments on the version it shows. A
   comment on an earlier version stays in the column, with that version.
@@ -4103,16 +4107,17 @@ that card keeps its form.
 - **The column** is in the stage's card, at the right of the page
   (`Feedback.column/1`): **Questions** with "1 of 2 answered", each a link to its question;
   **Decisions**, the ones the person changed; **Comments**, each with its place, **Change** and
-  **Delete**; and "Comment on Shape", a comment on no place. A click on a place shows it, on
-  its stage's tab. The buttons are at the card's foot, and a card taller than the window
-  scrolls above them.
+  **Delete**; and "Comment on Shape", a comment on no place. A text edited in **Change** stays
+  open while another field opens. A click on a place shows it, on its
+  stage's tab. The buttons are at the card's foot, and a card taller than the window scrolls
+  above them.
 - **Send** says what it sends: "Send 2 answers and 3 comments". It counts the text typed in
   "Comment on Shape", and the comments that a reply of a person opened again. It is off with
   nothing to send, and while a run goes on that reads no comments. Why a Send was refused is
   above the buttons. At the gate of a stage that ran no agent, the text of "Comment on
   Review" goes to the next run as the note of the request for changes; a gate `none` has no
-  Send there. While something is unsent, "Approve leaves 3 comments unread." is under
-  Approve.
+  Send there. "Approve leaves 3 comments unread." under Approve counts the unsent
+  comments, and those sent from the gate that are still open.
 - **Unsent comments** are the person's alone. They stay after a reload, in every window of
   theirs. After the stage moves on they stay on its tab, with **Delete** only.
 - **Under 1007px** the card is above the page, as every stage's card, and its foot does not

@@ -385,19 +385,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   defp waiting?(flow, stage, questions),
     do: stage.id == flow.stage.id and Enum.any?(questions, &(&1.state == :open))
 
-  # stage_comments/4 is the review comments of `comments` that the tab of the stage
-  # `stage_id` lists (`view/3`), whatever tab the page shows: all of them with no stage card,
-  # or where the process has no such stage.
-  @spec stage_comments(map | nil, String.t() | nil, [map], [map]) :: [map]
-  def stage_comments(nil, _stage_id, comments, _artifacts), do: comments
-
-  def stage_comments(flow, stage_id, comments, artifacts) do
-    case Enum.find(flow.stages, &(&1.id == stage_id)) do
-      nil -> comments
-      stage -> comments(flow, stage, comments, artifacts(flow, stage, artifacts))
-    end
-  end
-
   # Explore's tab lists the review comments on the proposal; it and a stage's tab those on a
   # version of its outputs made at the stage, among the stage's `artifacts`, each with its
   # target (`:target`), as its card shows it. A review comment on the whole round of a run

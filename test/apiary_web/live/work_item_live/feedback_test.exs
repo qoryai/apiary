@@ -211,6 +211,39 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
     Jason.decode!(json)
   end
 
+  # A click in the mockup, as its frame sends it.
+  defp on_mockup!(view, version, text) do
+    element = %{words: "Your basket", selector: "body>:nth-child(1)"}
+    send(view.pid, {:mockup_spot, version, %{screen: "home", element: element, x: 10, y: 10}})
+    view |> form(@new, %{"text" => text}) |> render_submit()
+  end
+
+  # The places and texts of the forms of `view`, as the browser sends them to the page it
+  # connects to again: what each form has, to the event that the page's form of that id names.
+  defp reconnected!(view, conn, scope, work_item, rest) do
+    page = view |> render() |> LazyHTML.from_document()
+    again = open!(conn, scope, work_item, rest)
+    empty = again |> render() |> LazyHTML.from_document()
+
+    for form <- LazyHTML.query(page, "form[phx-change]"),
+        [id] = LazyHTML.attribute(form, "id"),
+        [kept] <- [Enum.to_list(LazyHTML.query(empty, "form[id='#{id}']"))],
+        LazyHTML.attribute(kept, "phx-change") == LazyHTML.attribute(form, "phx-change"),
+        [event] <- [LazyHTML.attribute(kept, "phx-auto-recover")] do
+      inputs =
+        for input <- LazyHTML.query(form, "input[type=hidden]"), into: %{} do
+          [name] = LazyHTML.attribute(input, "name")
+          [value] = LazyHTML.attribute(input, "value")
+          {name, value}
+        end
+
+      text = form |> LazyHTML.query("textarea") |> LazyHTML.text() |> String.trim()
+      render_hook(again, event, Map.put(inputs, "text", text))
+    end
+
+    again
+  end
+
   defp runs(work_item),
     do: Repo.aggregate(from(d in DispatchRun, where: d.work_item_id == ^work_item.id), :count)
 
@@ -223,7 +256,7 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       assert has_element?(view, "#{@send}[disabled]", "Send")
 
       on_sentence!(view, spec, "It has 16 digits.", "Some have 19.")
-      refute has_element?(view, @new)
+      refute has_element?(view, "#{@new}-text")
 
       view |> element("#work-item-tab-output-spec-comment") |> render_click()
       assert has_element?(view, @new, "Spec")
@@ -258,7 +291,7 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       assert comments(view) == []
 
       view |> element("#{@new}-cancel") |> render_click()
-      refute has_element?(view, @new)
+      refute has_element?(view, "#{@new}-text")
     end
 
     test "on a place in the mockup", %{conn: conn, scope: scope} do
@@ -322,6 +355,79 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       assert has_element?(view, "#{@send}[disabled]", "Send")
     end
 
+    test "keep a text edited in Change when another form opens", %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      spec = version(work_item, "spec")
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, spec, "It has 16 digits.", "Some have 19.")
+      on_sentence!(view, spec, "The checkout takes a gift card.", "Which one?")
+      [first, second] = WorkItems.Feedback.list(scope, work_item)
+      change = &(view |> element("#{@column}-#{&1.public_id}-change") |> render_click())
+      form = &"#{@column}-#{&1.public_id}-form"
+
+      change.(first)
+      view |> element(form.(first)) |> render_change(%{"text" => "Take 19 too."})
+      change.(second)
+      assert has_element?(view, form.(first), "Take 19 too.")
+
+      # The second is as it was, so the form for a new comment closes it.
+      view |> element("#work-item-tab-output-spec-comment") |> render_click()
+      assert has_element?(view, form.(first), "Take 19 too.")
+      refute has_element?(view, "#{form.(second)}-text")
+
+      view |> form(form.(first), %{"text" => "Take 19 too."}) |> render_submit()
+      assert [["1", _place, "Take 19 too."], ["2", _other, "Which one?"]] = comments(view)
+    end
+
+    test "being written stay open at their places over a lost connection",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope, fn run, _work_item -> mockup!(run) end)
+      path = "/stages/#{@shape}"
+      view = open!(conn, scope, work_item, path)
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+      [%{public_id: id}] = WorkItems.Feedback.list(scope, work_item)
+      view |> element("[phx-click=feedback_change]") |> render_click()
+      change = "#{@column}-#{id}-form"
+      view |> element(change) |> render_change(%{"text" => "Take 19 too."})
+      view |> element("#work-item-tab-output-spec-comment") |> render_click()
+      view |> element(@new) |> render_change(%{"text" => "Name the shops."})
+
+      view = reconnected!(view, conn, scope, work_item, path)
+      assert has_element?(view, "#work-item-tab-output-spec #{@new}", "Name the shops.")
+      assert has_element?(view, change, "Take 19 too.")
+      view |> form(@new, %{"text" => "Name the shops."}) |> render_submit()
+      assert [_first, ["2", "Spec", "Name the shops."]] = comments(view)
+
+      # Over a mockup, whose frame still takes the clicks.
+      mockup = version(work_item, "mockup")
+      element = %{words: "Your basket", selector: "body>:nth-child(1)"}
+      send(view.pid, {:mockup_spot, mockup, %{screen: "home", element: element, x: 10, y: 20}})
+      view |> element(@new) |> render_change(%{"text" => "Make it bigger."})
+      view = reconnected!(view, conn, scope, work_item, path)
+      assert has_element?(view, ".q-mockup-spot[data-x='10'][data-y='20'] #{@new}", "Home")
+      assert has_element?(view, @new, "Make it bigger.")
+      assert has_element?(view, "[phx-click=mockup-comment][aria-checked=true]")
+    end
+
+    test "have their pins again on the mockup of a tab that takes comments again",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope, fn run, _work_item -> mockup!(run) end)
+      mockup = version(work_item, "mockup")
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_mockup!(view, mockup, "Make it bigger.")
+      pins = fn -> :sys.get_state(view.pid).socket.assigns.mockup_viewers[mockup].pins end
+      assert %{"home" => [_pin]} = pins.()
+
+      {:ok, _approved} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      render(view)
+      assert %{"home" => [_pin]} = pins.()
+
+      place_row!(work_item.id, stage_state: :at_gate, stage_id: @shape)
+      send(view.pid, {:stage_changed, work_item.id})
+      render(view)
+      assert %{"home" => [_pin]} = pins.()
+    end
+
     test "on an earlier version keep that version, and have no mark on the newest",
          %{conn: conn, scope: scope} do
       work_item = shape_gate!(scope)
@@ -378,7 +484,7 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
         "version" => version(work_item, "spec")
       })
 
-      refute has_element?(view, @new)
+      refute has_element?(view, "#{@new}-text")
 
       approver =
         open!(log_in_user(build_conn(), listed.user), scope, work_item, "/stages/#{@shape}")
@@ -488,6 +594,31 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       assert has_element?(thread, "#work-item-thread .q-fb-spot", "“It has 16 digits.”")
       assert has_element?(thread, "#work-item-thread", "Some have 19.")
       assert has_element?(thread, "#work-item-thread", "Keep the coupon field.")
+    end
+
+    test "asks for a text that the last read of the page could not send",
+         %{conn: conn, scope: scope} do
+      work_item = scope |> taken_in_fixture() |> end_run!(questions_result()) |> reload()
+      before = runs(work_item)
+      view = open!(conn, scope, work_item, "/explore")
+      questions = element(view, "#work-item-explore-questions-open-form")
+
+      for note <- ["", "Both shops."] do
+        render_change(questions, %{"answers" => %{"q1" => %{"option" => "own", "note" => note}}})
+      end
+
+      view |> element(@send) |> render_click()
+      assert has_element?(view, "#spend-dialog-title", "Send 1 answer?")
+      assert runs(work_item) == before
+
+      work_item = shape_gate!(scope)
+      before = runs(work_item)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      type!(view, String.duplicate("a", 5000))
+      type!(view, "Shorter.")
+      view |> element(@send) |> render_click()
+      assert has_element?(view, "#spend-dialog-title", "Send 1 comment?")
+      assert runs(work_item) == before
     end
 
     test "counts a comment that a person's reply opened again", %{conn: conn, scope: scope} do

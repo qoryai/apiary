@@ -11,7 +11,8 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   #     spot:, words:, lock:, text:, change:, error:}`. `frame` is the DOM id of the output it
   #     is over, nil over a mockup; `by`, the button that opened it, else `x` and `y`, the
   #     click; `lock`, the criterion as shown where its comment has the tick, else nil;
-  #   * `changing`, the comment changed in the column: `%{id:, text:, change:, error:}`;
+  #   * `changing`, the comments changed in the column, by id: `%{id:, text:, change:, lock:,
+  #     error:}`;
   #   * `stage_key`, a number that a sent or added comment raises, so that the field "Comment
   #     on <stage>" is a new one, empty;
   #   * `titles`, by a mockup version's public id, its screens' titles by id;
@@ -27,6 +28,10 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   # of an earlier stage's tab at a later gate (`criteria_marks/2`), nil for none; `column`, `column/1`'s; and `kept`, the
   # comments of the tab's stage that the column does not have, as after Approve. `listed/4`
   # makes a stage's drafts the comments it shows, numbered in the order they were written.
+  #
+  # A page that connects again, as after a deploy, begins with no form open. The browser
+  # sends it the forms that were (`feedback_recover`), each through the empty form of its id
+  # (`closed_form/1`), and they open again.
   @moduledoc false
 
   use ApiaryWeb, :html
@@ -42,7 +47,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   alias ApiaryWeb.WorkItemLive.VerifyTab
 
   @events ~w(feedback_open feedback_draft feedback_cancel feedback_add feedback_stage
-             feedback_change feedback_save feedback_delete feedback_go)
+             feedback_change feedback_save feedback_delete feedback_go feedback_recover)
 
   def events, do: @events
 
@@ -55,7 +60,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
       spot_artifacts: [],
       drafts: [],
       writing: nil,
-      changing: nil,
+      changing: %{},
       stage_key: 0,
       titles: %{},
       pinned: %{},
@@ -71,7 +76,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
 
     socket
     |> assign(:drafts, drafts)
-    |> update(:changing, &if(&1 && MapSet.member?(ids, &1.id), do: &1))
+    |> update(:changing, &Map.filter(&1, fn {id, _form} -> MapSet.member?(ids, id) end))
     |> titled(for(%{version: %{}} = draft <- drafts, do: Spot.on(draft.version, draft.spot)))
   end
 
@@ -203,21 +208,8 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   # along, so a click beside the open form loses none.
   def handle_event("feedback_open", %{"version" => version} = params, socket) do
     with {:ok, spot} <- opened(params),
-         true <- takes?(socket.assigns.marks, version, spot),
-         %{} = on <- on(socket, version, spot) do
-      by = text(params["by"])
-
-      write(socket, %{
-        frame: text(params["frame"]),
-        by: by,
-        back: by || "#{params["frame"]}-pick",
-        x: place(params["x"]),
-        y: place(params["y"]),
-        version: version,
-        spot: spot,
-        words: words(on, socket.assigns.spot_artifacts, socket.assigns.titles),
-        lock: lock(socket, spot)
-      })
+         true <- takes?(socket.assigns.marks, version, spot) do
+      write(socket, params, version, spot)
     else
       _other -> socket
     end
@@ -227,8 +219,8 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     draft = %{text: params["text"] || "", change: params["change"] == "true", error: nil}
 
     case {params, socket.assigns} do
-      {%{"draft" => id}, %{changing: %{id: id}}} ->
-        update(socket, :changing, &Map.merge(&1, draft))
+      {%{"draft" => id}, %{changing: changing}} when is_map_key(changing, id) ->
+        assign(socket, :changing, %{changing | id => Map.merge(changing[id], draft)})
 
       {%{"draft" => _gone}, _assigns} ->
         socket
@@ -241,7 +233,29 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     end
   end
 
-  def handle_event("feedback_cancel", %{"id" => _id}, socket), do: assign(socket, :changing, nil)
+  # A form that was open before the page connected again.
+  def handle_event("feedback_recover", %{"draft" => id} = params, socket),
+    do:
+      handle_event(
+        "feedback_draft",
+        params,
+        handle_event("feedback_change", %{"id" => id}, socket)
+      )
+
+  def handle_event("feedback_recover", params, socket) do
+    with %{"version" => version} = at <- recovered(params),
+         {:ok, spot} <- Spot.cast(at["spot"]),
+         socket = commenting(socket, version, spot),
+         true <- takes?(socket.assigns.marks, version, spot) do
+      handle_event("feedback_draft", params, write(socket, at, version, spot))
+    else
+      _other -> socket
+    end
+  end
+
+  def handle_event("feedback_cancel", %{"id" => id}, socket),
+    do: update(socket, :changing, &Map.delete(&1, id))
+
   def handle_event("feedback_cancel", _params, socket), do: assign(socket, :writing, nil)
 
   def handle_event("feedback_add", params, %{assigns: %{writing: %{} = writing}} = socket) do
@@ -289,13 +303,17 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
 
       draft ->
         socket
-        |> assign(:changing, %{
-          id: id,
-          text: draft.text,
-          change: draft.change_criterion,
-          lock: lock(socket, draft.spot, draft.change_criterion),
-          error: nil
-        })
+        |> edited()
+        |> update(
+          :changing,
+          &Map.put_new(&1, id, %{
+            id: id,
+            text: draft.text,
+            change: draft.change_criterion,
+            lock: lock(socket, draft.spot, draft.change_criterion),
+            error: nil
+          })
+        )
         |> update(:writing, &if(&1 && text(&1.text), do: &1))
     end
   end
@@ -305,18 +323,14 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
 
     case Feedback.change(scope(socket), socket.assigns.row, id, given) do
       {:ok, _draft} ->
-        socket |> assign(:changing, nil) |> load()
+        socket |> update(:changing, &Map.delete(&1, id)) |> load()
 
       {:error, :not_found} ->
         load(socket)
 
       {:error, reason} ->
-        update(
-          socket,
-          :changing,
-          &(&1 &&
-              %{&1 | text: given.text, change: given.change_criterion, error: error(reason)})
-        )
+        new = %{text: given.text, change: given.change_criterion, error: error(reason)}
+        update(socket, :changing, &Map.replace_lazy(&1, id, fn form -> Map.merge(form, new) end))
     end
   end
 
@@ -341,33 +355,83 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
           place
       end
 
-    case {socket.assigns.mockup_viewers, on(socket, version, place)} do
-      {%{^version => _viewer}, %{} = on} ->
-        socket = titled(socket, [on])
-
-        write(socket, %{
-          frame: nil,
-          by: nil,
-          back: nil,
-          x: spot.x,
-          y: spot.y,
-          version: version,
-          spot: place,
-          words: words(on, socket.assigns.spot_artifacts, socket.assigns.titles),
-          lock: nil
-        })
-
-      _gone ->
-        socket
-    end
+    if is_map_key(socket.assigns.mockup_viewers, version),
+      do: write(socket, %{"x" => spot.x, "y" => spot.y}, version, place),
+      else: socket
   end
 
   def spot(socket, _version, _spot), do: socket
 
-  defp write(socket, writing) do
-    text = if socket.assigns.writing, do: socket.assigns.writing.text, else: ""
-    new = %{n: System.unique_integer([:positive]), text: text, change: false, error: nil}
-    assign(socket, writing: Map.merge(writing, new), changing: nil)
+  # The form of a comment on `spot` of `version`, at the place `at`: `frame`, `by`, `x` and
+  # `y` (the moduledoc). `place` is what opens it there again (`feedback_recover`).
+  defp write(socket, at, version, spot) do
+    case on(socket, version, spot) do
+      nil ->
+        socket
+
+      on ->
+        socket = titled(socket, [on])
+        at = Map.take(at, ["frame", "by", "x", "y"])
+        by = text(at["by"])
+        frame = text(at["frame"])
+
+        assign(edited(socket), :writing, %{
+          n: System.unique_integer([:positive]),
+          frame: frame,
+          by: by,
+          back: by || (frame && "#{frame}-pick"),
+          x: place(at["x"]),
+          y: place(at["y"]),
+          version: version,
+          spot: spot,
+          place: Jason.encode!(Map.merge(at, %{"version" => version, "spot" => spot})),
+          words: words(on, socket.assigns.spot_artifacts, socket.assigns.titles),
+          lock: lock(socket, spot),
+          text: if(socket.assigns.writing, do: socket.assigns.writing.text, else: ""),
+          change: false,
+          error: nil
+        })
+    end
+  end
+
+  # recovered/1 is the place in the params of `feedback_recover`, none for a comment in the
+  # column.
+  def recovered(params) do
+    with place when is_binary(place) <- params["place"],
+         {:ok, %{} = at} <- Jason.decode(place) do
+      at
+    else
+      _none -> %{}
+    end
+  end
+
+  # The mockup `version` takes clicks again, as it did where the comment is on a place in it.
+  defp commenting(socket, version, %{"screen" => _screen}) do
+    case socket.assigns.mockup_viewers do
+      %{^version => %{commenting: false} = viewer} ->
+        update(
+          socket,
+          :mockup_viewers,
+          &Map.put(&1, version, MockupViewer.comment(socket, viewer))
+        )
+
+      _other ->
+        socket
+    end
+  end
+
+  defp commenting(socket, _version, _spot), do: socket
+
+  # The page with the forms of changed comments that hold another text than the comment.
+  defp edited(socket) do
+    update(
+      socket,
+      :changing,
+      &Map.filter(&1, fn {id, form} ->
+        draft = find(socket, id)
+        {form.text, form.change} != {draft.text, draft.change_criterion}
+      end)
+    )
   end
 
   defp added(socket, draft),
@@ -649,6 +713,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     >
       {render_slot(@inner_block)}
       <input :if={@draft[:id]} type="hidden" name="draft" value={@draft.id} />
+      <input :if={@draft[:place]} type="hidden" name="place" value={@draft.place} />
       <textarea
         id={"#{@id}-text"}
         name="text"
@@ -692,6 +757,22 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     """
   end
 
+  attr :id, :string, required: true
+
+  # closed_form/1 is in the place of a form of a comment that is not open. A page that
+  # connects again renders it, and the browser sends it what the open form of that id had.
+  defp closed_form(assigns) do
+    ~H"""
+    <form
+      id={@id}
+      phx-change={draft_change("feedback_draft")}
+      phx-auto-recover="feedback_recover"
+      hidden
+    >
+    </form>
+    """
+  end
+
   defp let_words(criterion), do: gettext("Let the run change %{criterion}", criterion: criterion)
 
   ## The column
@@ -706,7 +787,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   attr :column, :map,
     default: nil,
     doc:
-      "`%{stage:, seen:, questions:, answered:, decisions:, comments:, on:, text:, key:, changing:, filled:, send:, unread:, error:}`; nil for the buttons alone"
+      "`%{stage:, seen:, questions:, answered:, decisions:, comments:, on:, text:, key:, writing:, changing:, filled:, send:, unread:, error:}`; nil for the buttons alone"
 
   attr :form, :boolean,
     default: false,
@@ -754,7 +835,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
         stage={@column.stage}
         change={@column.on}
         changing={@column.changing}
-        filled={@column.changing_filled}
+        filled={!@column.writing and map_size(@column.changing) == 1}
       />
       <form
         :if={@column || @form}
@@ -818,6 +899,8 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
           )}
         </p>
       </div>
+      <%!-- Last, so of two forms that open again this one has the focus. --%>
+      <.closed_form :if={@column && @column.on && !@column.writing} id="work-item-feedback-new" />
     </div>
     """
   end
@@ -854,7 +937,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     default: false,
     doc: "whether each comment has Change; Delete it always has"
 
-  attr :changing, :map, default: nil
+  attr :changing, :map, default: %{}, doc: "the forms open, by the comment's id"
   attr :filled, :boolean, default: true, doc: "whether Save is the filled button"
 
   # comments/1 is the person's comments not yet sent, each with its number and its place, a
@@ -886,16 +969,20 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
               phx-no-format
             >{comment.words}<span :if={comment.old}> · {gettext("Version %{version}", version: Format.number(comment.old))}</span><.icon :if={comment.lock} name="hero-lock-open-micro" class="q-fb-open size-3.5" /><span :if={comment.lock} class="sr-only">{let_words(comment.lock)}</span></button>
             <span :if={!comment.version} class="q-fb-spot">{@stage}</span>
-            <p :if={!changing?(@changing, comment)} class="q-fb-text" phx-no-format>{comment.text}</p>
+            <p :if={!@changing[comment.id]} class="q-fb-text" phx-no-format>{comment.text}</p>
+            <.closed_form
+              :if={@change and !@changing[comment.id]}
+              id={"#{@id}-#{comment.id}-form"}
+            />
             <div
-              :if={changing?(@changing, comment)}
+              :if={@changing[comment.id]}
               id={"#{@id}-#{comment.id}-changing"}
               phx-hook="MockupSpot"
               phx-mounted={JS.ignore_attributes(["style"])}
             >
               <.comment_form
                 id={"#{@id}-#{comment.id}-form"}
-                draft={@changing}
+                draft={@changing[comment.id]}
                 submit="feedback_save"
                 action={gettext("Save")}
                 filled={@filled}
@@ -903,7 +990,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
               />
             </div>
           </div>
-          <span :if={!changing?(@changing, comment)} class="q-fb-row-acts">
+          <span :if={!@changing[comment.id]} class="q-fb-row-acts">
             <button
               :if={@change}
               id={"#{@id}-#{comment.id}-change"}
@@ -937,9 +1024,6 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     </section>
     """
   end
-
-  defp changing?(%{id: id}, %{id: id}), do: true
-  defp changing?(_none, _comment), do: false
 
   # send_words/1 is Send with what it sends, by the numbers of `t:Feedback.plan/0`: "Send 2
   # answers and 3 comments"; "Send" for nothing.

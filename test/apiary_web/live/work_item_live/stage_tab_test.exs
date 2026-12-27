@@ -6939,6 +6939,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         frame = "#work-item-tab-output-pull-request"
         assert has_element?(view, "#{frame}-source", ~r/^Version 1 · from Build, attempt 2$/)
         assert has_element?(view, "#{frame}-changes", "Show math in the note")
+        assert has_element?(view, "#{frame}-comment[phx-click=feedback_open]")
 
         # Resolve conflicts makes a newer version while Verify's gate waits.
         {:ok, run} =

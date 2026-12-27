@@ -1677,21 +1677,25 @@ defmodule Apiary.WorkItems.Moves do
   def ran?(%WorkItem{stage_id: stage_id} = work_item),
     do: newest_run(work_item, {stage_id, stage_id == Stages.explore_stage_id(work_item)}) != nil
 
-  # reopened_comments/1 is the ids of the review comments that a round at the stage of
-  # `work_item` carries and that a person's reply opened again: open, with a reply of a run.
-  # One that is open as no run has replied to it yet is not among them.
+  # open_comments/1 is how many review comments a round at the stage of `work_item` carries,
+  # `open`, and how many of them a person's reply opened again, `reopened`: those with a
+  # reply of a run.
   @doc false
-  @spec reopened_comments(WorkItem.t()) :: {:ok, [String.t()]} | {:error, :store_unavailable}
-  def reopened_comments(%WorkItem{} = work_item) do
-    with {:ok, [_ | _] = open} <- round_comments(work_item, stage_now(work_item)),
+  @spec open_comments(WorkItem.t()) ::
+          {:ok, %{open: non_neg_integer, reopened: non_neg_integer}}
+          | {:error, :store_unavailable}
+  def open_comments(%WorkItem{} = work_item) do
+    with {:ok, open} <- round_comments(work_item, stage_now(work_item)),
          {:ok, document} <- review_comments(work_item) do
-      {:ok,
-       for(
-         %{"id" => id} = comment <- ReviewComments.entries(document),
-         id in open,
-         Enum.any?(comment["replies"] || [], &match?(%{"by" => %{"run" => _run}}, &1)),
-         do: id
-       )}
+      by_run? = &match?(%{"by" => %{"run" => _run}}, &1)
+
+      reopened =
+        Enum.count(
+          ReviewComments.entries(document),
+          &(&1["id"] in open and Enum.any?(&1["replies"] || [], by_run?))
+        )
+
+      {:ok, %{open: length(open), reopened: reopened}}
     end
   end
 
