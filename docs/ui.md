@@ -4272,8 +4272,8 @@ entry to the stage, or within a minute (`Apiary.Stages.AcceptedSweep`).
 
 While a run of the work item waits for a machine or runs, **Approve** is off, and a line
 above the buttons says which run the gate waits for (`Apiary.Stages.gate_hold/1`), with the
-run's number a link to its page for a reader who may read runs.
-**Send** stays on where that run reads the comments, with the workflow that reads
+run's number a link to its page for a reader who may read runs of this
+workspace. **Send** stays on where that run reads the comments, with the workflow that reads
 them in the line: a process starts on `feedback` there, and the run can start it. Elsewhere
 both are off. Where change requests pass the gate, there is no **Approve** and the line
 does not name it: "You can send comments when Run 12 ends.", or "If you send comments
