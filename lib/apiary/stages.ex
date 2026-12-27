@@ -4216,6 +4216,26 @@ defmodule Apiary.Stages do
 
   def request_session(%DispatchRun{} = run, _number), do: newest_session(run)
 
+  # can_return?/2 is whether a `changes-requested` verdict with no points returns
+  # `work_item` from the entry that `run`, a run of it, is at: the entry has a return key
+  # that counts there (`Runner.return_key/3`), also once the key's limit is reached. The
+  # place and the process version are those of the step on that verdict (`session_stage/2`,
+  # `at_run_place/2`): false for a run that steps no stage, for a run with no place, and
+  # once the work item is in another stage. False in a loop, where only a verdict with a
+  # `go_back` point returns.
+  @doc false
+  @spec can_return?(WorkItem.t(), DispatchRun.t()) :: boolean
+  def can_return?(%WorkItem{} = work_item, %DispatchRun{} = run) do
+    work_item = at_row(work_item, run.work_item_process_id)
+
+    with {:ok, version, stage} <- session_stage(work_item, run),
+         %{loop_entry: nil} = position <- work_item |> at_run_place(run) |> position(stage) do
+      Runner.return_key(stage, position, %{earlier: earlier_names(version, stage)}) != nil
+    else
+      _no_place_or_loop -> false
+    end
+  end
+
   # goes_on_after_passed?/4 is whether the sequence of `stage`, a stage of the process
   # version `version`, goes on to a later entry when the run at `place` ends `passed`
   # (`Runner.goes_on_after_passed?/3`), with the condition facts of `work_item` as they are
@@ -10851,7 +10871,7 @@ defmodule Apiary.Stages do
         missing(outputs(work_item, version, stage, artifacts, conditions, approvals)),
       machine: version.document["machine"],
       test: work_item.test,
-      earlier: Map.new(earlier_stages(version, stage), &{&1["id"], &1["name"]}),
+      earlier: earlier_names(version, stage),
       returns: returns(work_item, version, stage),
       open_blocking: for(%{number: number} <- blocking, do: number),
       open_findings: with_severity(blocking, Findings.texts(blocking)),
@@ -10890,6 +10910,10 @@ defmodule Apiary.Stages do
   # The stages of the version before `stage` in its process, in order.
   defp earlier_stages(version, stage),
     do: version |> process_stages(stage) |> Enum.take_while(&(&1["id"] != stage["id"]))
+
+  # The name of each stage before `stage`, by its id: the runner's `facts.earlier`.
+  defp earlier_names(version, stage),
+    do: Map.new(earlier_stages(version, stage), &{&1["id"], &1["name"]})
 
   # The runs of `stage` in the work item's take in that the workflow entry at the work
   # item's position returned (`returned!/3`), outside a loop or in a loop's body; 0 at an
@@ -13553,8 +13577,7 @@ defmodule Apiary.Stages do
   # `Runner.gate_return/2`): the stage of the first entry with a return key to an earlier
   # stage, which is all that read needs of the facts. nil for none.
   defp gate_return_id(version, stage) do
-    earlier = Map.new(earlier_stages(version, stage), &{&1["id"], &1["name"]})
-    Runner.gate_return(stage, %{earlier: earlier})
+    Runner.gate_return(stage, %{earlier: earlier_names(version, stage)})
   end
 
   # D6: a `reported` check is stored and not checked in this version.

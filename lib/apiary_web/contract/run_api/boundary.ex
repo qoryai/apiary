@@ -73,6 +73,13 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
     end
   end
 
+  # can_return?/2 is whether a `changes-requested` verdict with no points returns the work
+  # item from the run's current workflow entry, or stops it at the limit
+  # (`Apiary.Stages.can_return?/2`).
+  @spec can_return?(WorkItem.t(), DispatchRun.t()) :: boolean
+  def can_return?(%WorkItem{} = work_item, %DispatchRun{} = run),
+    do: Apiary.Stages.can_return?(work_item, run)
+
   ## Artifacts
 
   # name?/1 is whether `name` follows the rule of an artifact's type and name
