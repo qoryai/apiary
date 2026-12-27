@@ -9,7 +9,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
   import Ecto.Query, only: [from: 2]
   import ExUnit.CaptureLog, only: [capture_log: 1, capture_log: 2, with_log: 1]
   import Apiary.ContractFixtures
-  import Apiary.ModelKeysFixtures, only: [stored_keys: 1]
+  import Apiary.ModelKeysFixtures, only: [rename_key!: 4, stored_keys: 1]
   import Apiary.OrganisationsFixtures
   import Apiary.SealedRunsFixtures
 
@@ -515,10 +515,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
 
       {:ok, _provider} = Apiary.Connections.put_default_key(ctx.scope, provider(ctx), "spare")
 
-      {:ok, _provider} =
-        Apiary.Connections.update_provider_key(ctx.scope, provider(ctx), "main", %{
-          "value_id" => "renamed"
-        })
+      :ok = rename_key!(ctx.scope, provider(ctx), "main", "renamed")
 
       conn = post_secrets(ctx, request(ctx))
       assert conn.status == 200

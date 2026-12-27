@@ -2636,15 +2636,16 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      begins or the preparation stops, and
      between two steps it has the word Running and no clock. A step of kind `fetch` is
      Clone the repository (Fetch the target outside the software domain), `compose`
-     Compose the harness, `image` Pull the images, `build` Build the image, `setup` Set up the dev container, `join` Start the agent, `wall`
-     Start the wall, `machine` Start machine (a run no pool claimed has this step here),
+     Compose the harness, `image` Pull the images, `build` Build the image, `setup` Set up the dev container, `join` Start the agent,
+     `machine` Start machine (a run no pool claimed has this step here),
      `build_join` Build the environment image, `commit` Record the changes, `merge`
      Update from the base (Commit the changes and Merge the base in a software workspace),
      `after` Run the checks, the session's After under its Save the outputs, and `app`
      Start the app, the start of the app container between sessions, of which a failed
      one is no failed preparation;
-     a step of kind `host`, such as qory's stop before a session, or of any other kind has
-     qory's name, its first letter in upper case, or "Step"
+     a step of kind `wall`, such as Start the wall or Remove the setup container, of kind
+     `host`, such as qory's stop before a session, or of any other kind has the name that
+     qory or Forager sent, its first letter in upper case, or "Step"
      and its number when only its exit is recorded. A `commit`, a `merge` and a `push`
      are never in Prepare machine (Start session, below).
 

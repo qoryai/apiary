@@ -72,7 +72,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       step(2, "image", "Image registry.example.com/acme/storefront-dev", 46, 36),
       step(3, "compose", "Compose the harness", 82.5, 0.5),
       step(4, "setup", "Setup postCreateCommand: npm ci", 83, 48),
-      step(5, "wall", "Start the wall", 131, 0.5),
+      step(5, "wall", "Start the wall", 131, 0.5, %{sent_name: "start the wall"}),
       step(6, "join", "Join session 1", 132, 1)
     ]
   end
@@ -194,9 +194,8 @@ defmodule ApiaryWeb.PreparationStepsTest do
     assert PreparationComponents.step_label(%{kind: "build"}) == "Build the image"
     assert PreparationComponents.step_label(%{kind: "setup"}) == "Set up the dev container"
     assert PreparationComponents.step_label(%{kind: "join"}) == "Start the agent"
-    assert PreparationComponents.step_label(%{kind: "wall"}) == "Start the wall"
 
-    for kind <- ["push", "check", nil],
+    for kind <- ["wall", "push", "check", nil],
         do: assert(PreparationComponents.step_label(%{kind: kind}) == nil)
 
     check = step(7, "check", "Check the storefront", 90, 1)

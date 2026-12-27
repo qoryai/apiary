@@ -10,7 +10,7 @@ defmodule Apiary.Secrets.LoginSecretTest do
   alias Apiary.{Connections, Secrets}
   alias Apiary.Secrets.Secret
 
-  @moduletag needs: [:factory, :secrets]
+  @moduletag needs: [:factory, :secrets, :organisation_variables]
 
   setup do
     %{scope: scope} = sign_up_fixture()

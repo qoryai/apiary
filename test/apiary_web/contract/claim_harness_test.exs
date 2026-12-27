@@ -279,7 +279,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
              }
     end
 
-    test "leaves out of its subject a title the contract's draft_title refuses", ctx do
+    test "leaves out of its subject a title the contract's change_title refuses", ctx do
       workflow!(ctx)
       title = String.duplicate("a", 300)
       work_item = explore!(ctx, [origin: :file, target_version: @version], %{title: title})
@@ -291,6 +291,24 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
                "id" => work_item.public_id,
                "url" => Apiary.WorkItems.stable_url(work_item)
              }
+    end
+
+    # A tag character is a format character (category Cf), and U+200C has no glyph. A
+    # joiner between letters stays.
+    test "leaves a title out for a tag character, and for join controls alone" do
+      titled = fn title ->
+        subject =
+          ApiaryWeb.Contract.DispatchAnswer.subject(%Apiary.WorkItems.WorkItem{
+            public_id: "wi_00000000t1",
+            title: title
+          })
+
+        List.keyfind(subject.values, "title", 0)
+      end
+
+      assert titled.("Fix the price\u{E0067}") == nil
+      assert titled.("\u200C") == nil
+      assert titled.("Fix\u200Cthe price") == {"title", "Fix\u200Cthe price"}
     end
 
     # A later round, a retry or a return to the first stage is a later attempt of the take

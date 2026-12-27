@@ -5,7 +5,7 @@ defmodule Apiary.Processes.LeftoversTest do
   # of a trial, and, through `Apiary.Processes.LeftoversJob`, once a work item closes or
   # is undone or a run ends.
   # A model provider used only by such a leftover can be deleted. A choice uses no key: a
-  # key of its provider is deleted and renamed as any other, and deletes no leftover.
+  # key of its provider is deleted as any other, and deletes no leftover.
   use Apiary.DataCase, async: true
   use Oban.Testing, repo: Apiary.Repo
 
@@ -416,15 +416,11 @@ defmodule Apiary.Processes.LeftoversTest do
       assert removals(choice_id) == []
     end
 
-    test "of a provider that a kept override chooses is renamed and deleted",
+    test "of a provider that a kept override chooses is deleted",
          %{scope: scope, provider: provider} do
       %{id: choice_id} = on!(scope, provider, @workflow)
 
-      assert {:ok, _provider} =
-               Connections.update_provider_key(scope, provider, "spare", %{"value_id" => "other"})
-
-      provider = Repo.reload!(provider)
-      assert {:ok, _provider} = Connections.delete_provider_key(scope, provider, "other")
+      assert {:ok, _provider} = Connections.delete_provider_key(scope, provider, "spare")
 
       assert %ModelChoice{id: ^choice_id} = choice(scope)
       assert removals(choice_id) == []

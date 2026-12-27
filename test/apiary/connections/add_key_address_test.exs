@@ -60,7 +60,6 @@ defmodule Apiary.Connections.AddKeyAddressTest do
 
     assert {:ok, moved_to, "key-2"} =
              Connections.update_provider_key(scope, every, "key-2", %{
-               "value_id" => "key-2",
                "applies_to" => "selected",
                "workspace_ids" => [scope.workspace.id]
              })

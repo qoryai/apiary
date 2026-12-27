@@ -271,7 +271,6 @@ defmodule Apiary.Dispatches.LoginClaimTest do
 
       {:ok, _provider} =
         Connections.update_provider_key(ctx.scope, provider, "main", %{
-          value_id: "main",
           value: device_login(tokens: login_tokens(tag: "new"))
         })
 
@@ -323,7 +322,6 @@ defmodule Apiary.Dispatches.LoginClaimTest do
 
       {:ok, _provider} =
         Connections.update_provider_key(ctx.scope, provider, "main", %{
-          value_id: "main",
           value: device_login(tokens: login_tokens(tag: "new"))
         })
 
@@ -391,7 +389,6 @@ defmodule Apiary.Dispatches.LoginClaimTest do
 
       {:ok, _provider} =
         Connections.update_provider_key(ctx.scope, provider, "main", %{
-          value_id: "main",
           value: device_login(tokens: login_tokens(tag: "new"))
         })
 
