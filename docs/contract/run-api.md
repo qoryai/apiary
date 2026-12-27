@@ -857,7 +857,10 @@ Checks, in order, after the checks of every request:
    twice is refused at the object's place, such as "at #/questions/0, the object has the
    key state twice", before the schema check. A question in `questions` has 0 to 4
    `options`, and at most one option has `recommended` true: a fifth option is refused
-   as "at #/questions/0/options, value should have at most 4 items, got 5". Each
+   as "at #/questions/0/options, value should have at most 4 items, got 5". A run that
+   ends `passed` with questions open says that its outputs already follow each
+   recommended option that has no `proposal`: a member may then answer with those options
+   and approve the stage at once, with no run in between. Each
    question has an `about`, what it is about: `{"work_item": true}` for the work item
    itself, or one output of the work item, `{"type": …, "name": …}`, with an `item`, 1 to
    32 characters on one line, where the question is about one entry of that output. For
