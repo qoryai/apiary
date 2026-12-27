@@ -102,7 +102,9 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
       user: user.id,
       session: Keyword.get_lazy(opts, :session, fn -> user |> session() |> elem(1) end),
       areas: Keyword.get(opts, :areas, false),
-      window: Keyword.get(opts, :window)
+      window: Keyword.get(opts, :window),
+      commenting: Keyword.get(opts, :commenting, false),
+      pins: Keyword.get(opts, :pins, %{})
     }
 
     ArtifactMockupController.token(ApiaryWeb.Endpoint, data, Keyword.take(opts, [:signed_at]))
@@ -372,6 +374,213 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
 
     :ok = Apiary.Edition.put_test_stub(NoWorkItemRead)
     assert_not_found(get(build_conn(), frame_path(ctx, token, "home.html")))
+  end
+
+  describe "while the person comments" do
+    alias Apiary.Artifacts.SeenScreens
+
+    # The page in `window` that shows the version, as the viewer subscribes it.
+    defp listen(ctx, window \\ nil, user \\ nil) do
+      user = user || ctx.user
+      topic = ArtifactMockupController.spots(user.id, ctx.version.id, window)
+      :ok = Phoenix.PubSub.subscribe(Apiary.PubSub, topic)
+    end
+
+    test "the screen has a link over each element, under the same headers", ctx do
+      token = token(ctx, commenting: true, areas: true)
+      conn = get(build_conn(), frame_path(ctx, token, "home.html"))
+      assert conn.status == 200
+      assert_headers(conn)
+      assert conn.resp_body =~ ~s(<a href="cart.html">Cart</a>)
+      assert conn.resp_body =~ ~s(href="~1~home.html"><img ismap)
+      assert conn.resp_body =~ ~s(href="~0~home.html"><img ismap)
+      # Not the clickable areas, and no script.
+      refute conn.resp_body =~ "q-clickable"
+      refute conn.resp_body =~ "<script"
+    end
+
+    test "a click is 204, tells the person's page of it, and writes nothing", ctx do
+      listen(ctx, "window")
+      token = token(ctx, commenting: true, window: "window")
+
+      {conn, writes} =
+        writes(fn -> get(build_conn(), frame_path(ctx, token, "~1~home.html?12,340")) end)
+
+      assert conn.status == 204
+      assert conn.resp_body == ""
+      assert_headers(conn)
+      assert writes == []
+      assert SeenScreens.seen(ctx.scope, ctx.version) == MapSet.new()
+
+      # The screen itself is marked seen, which is a write.
+      {_conn, writes} = writes(fn -> get(build_conn(), frame_path(ctx, token, "home.html")) end)
+      assert [_seen] = writes
+
+      version_id = ctx.version.public_id
+      assert_received {:mockup_spot, ^version_id, spot}
+
+      assert spot == %{
+               screen: "home",
+               element: %{words: "Cart", selector: "body>:nth-child(1)"},
+               x: 12,
+               y: 340
+             }
+
+      # Beside every element: on the screen.
+      assert get(build_conn(), frame_path(ctx, token, "~0~home.html?0,0")).status == 204
+      assert_received {:mockup_spot, ^version_id, %{element: nil, x: 0, y: 0}}
+
+      # In an element that hides the place of the click.
+      assert get(build_conn(), frame_path(ctx, token, "~1~home.html?-")).status == 204
+
+      assert_received {:mockup_spot, ^version_id, %{element: %{words: "Cart"}, x: nil, y: nil}}
+    end
+
+    test "a click is told to the page in the frame's window of that person alone", ctx do
+      %{user: member} = member_fixture(ctx.scope, :member)
+      listen(ctx, "other")
+      listen(ctx, nil)
+      listen(ctx, "window", member)
+      token = token(ctx, commenting: true, window: "window")
+      assert get(build_conn(), frame_path(ctx, token, "~1~home.html?1,2")).status == 204
+      refute_received {:mockup_spot, _version, _spot}
+    end
+
+    test "a link opened with the keyboard is a 303 to the screen with the element", ctx do
+      listen(ctx)
+      token = token(ctx, commenting: true)
+      conn = get(build_conn(), frame_path(ctx, token, "~1~home.html"))
+      assert conn.status == 303
+      assert_headers(conn)
+      assert [address] = get_resp_header(conn, "location")
+      assert address =~ ~r/\Ahome\.html\?at=1&y=200&n=\d+#q-mk-at\z/
+
+      assert_received {:mockup_spot, _version, %{element: %{words: "Cart"}, x: nil, y: 200}}
+
+      conn = get(build_conn(), frame_path(ctx, token, address))
+      assert conn.status == 200
+      assert_headers(conn)
+      assert conn.resp_body =~ ~s(<a href="cart.html" id="q-mk-at">Cart</a>)
+      assert conn.resp_body =~ "body>:nth-child(1){scroll-margin-top:200px !important}"
+
+      # The screen as a whole has no place to go to.
+      assert get(build_conn(), frame_path(ctx, token, "~0~home.html")).status == 204
+      assert_received {:mockup_spot, _version, %{element: nil, x: nil, y: nil}}
+    end
+
+    test "a click is the frame's 404 for what is not there or not allowed", ctx do
+      listen(ctx)
+      token = token(ctx, commenting: true)
+
+      for page <- [
+            "~2~home.html?1,2",
+            "~1.1~home.html?1,2",
+            "~x~home.html?1,2",
+            "~~home.html?1,2",
+            "~1~gone.html?1,2",
+            "~1~home?1,2",
+            "~1?1,2",
+            "~1~home.html?1",
+            "~1~home.html?-1,2",
+            "~1~home.html?a=b",
+            "~2~home.html",
+            "home.html?to=2&y=1",
+            "home.html?to=x",
+            "home.html?to[]=1",
+            "gone.html?to=1"
+          ] do
+        assert_not_found(get(build_conn(), frame_path(ctx, token, page)))
+      end
+
+      click = "~1~home.html?1,2"
+      # Without commenting there is no click.
+      assert_not_found(get(build_conn(), frame_path(ctx, token(ctx), click)))
+
+      %{user: stranger} = sign_up_fixture()
+      %{user: member} = member_fixture(ctx.scope, :member)
+      {_session_token, other} = session(member)
+
+      for opts <- [
+            [user: stranger],
+            [session: other],
+            [session: nil],
+            [version: ctx.pictures.public_id],
+            [work_item: Ecto.UUID.generate()],
+            [signed_at: System.system_time(:second) - 3601]
+          ] do
+        token = token(ctx, [commenting: true] ++ opts)
+        assert_not_found(get(build_conn(), frame_path(ctx, token, click)))
+      end
+
+      :ok = Apiary.Edition.put_test_stub(NoWorkItemRead)
+      assert_not_found(get(build_conn(), frame_path(ctx, token, click)))
+      refute_received {:mockup_spot, _version, _spot}
+    end
+
+    test "a place that does not exist opens the screen at its top", ctx do
+      token = token(ctx, commenting: true)
+
+      for query <- ["at=9&y=1", "at[]=1", "at=1&y=x", "at=0"] do
+        conn = get(build_conn(), frame_path(ctx, token, "home.html?" <> query))
+        assert conn.status == 200
+        refute conn.resp_body =~ "scroll-margin-top:1"
+      end
+    end
+  end
+
+  test "shows the pins of the screen, with commenting or without", ctx do
+    pins = %{"home" => [{1, "1"}, {3, "0"}], "cart" => [{2, "1"}]}
+
+    for commenting <- [true, false] do
+      token = token(ctx, commenting: commenting, pins: pins)
+      home = get(build_conn(), frame_path(ctx, token, "home.html"))
+      assert_headers(home)
+      assert home.resp_body =~ ">1</i>"
+      assert home.resp_body =~ ">3</i>"
+      refute home.resp_body =~ ">2</i>"
+      assert get(build_conn(), frame_path(ctx, token, "cart.html")).resp_body =~ ">2</i>"
+    end
+
+    # With the clickable areas too.
+    token = token(ctx, areas: true, pins: pins)
+    page = get(build_conn(), frame_path(ctx, token, "home.html")).resp_body
+    assert page =~ "q-clickable"
+    assert page =~ ">1</i>"
+  end
+
+  test "opens an address of an element at it", ctx do
+    conn = get(build_conn(), frame_path(ctx, token(ctx), "home.html?to=1&y=30&n=5"))
+    assert conn.status == 303
+    assert_headers(conn)
+    assert [address] = get_resp_header(conn, "location")
+    assert address =~ ~r/\Ahome\.html\?at=1&y=30&n=\d+#q-mk-at\z/
+  end
+
+  # What `fun` returns, and the statements that change the database it ran.
+  defp writes(fun) do
+    test = self()
+    handler = "writes-#{System.unique_integer()}"
+
+    :telemetry.attach(
+      handler,
+      [:apiary, :repo, :query],
+      fn _event, _measures, %{query: query}, _config ->
+        if query =~ ~r/\A\s*(insert|update|delete|with)/i, do: send(test, {handler, query})
+      end,
+      nil
+    )
+
+    result = fun.()
+    :telemetry.detach(handler)
+    {result, collect(handler, [])}
+  end
+
+  defp collect(handler, queries) do
+    receive do
+      {^handler, query} -> collect(handler, [query | queries])
+    after
+      0 -> Enum.reverse(queries)
+    end
   end
 
   describe "with workflow_model off" do
