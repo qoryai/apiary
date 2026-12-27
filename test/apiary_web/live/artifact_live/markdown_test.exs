@@ -5,6 +5,9 @@ defmodule ApiaryWeb.ArtifactLive.MarkdownTest do
   # Mermaid blocks marked for the hook, and texts past the bounds as written.
   use ExUnit.Case, async: true
 
+  import ApiaryWeb.RichText, only: [plain_text: 1, rich: 1]
+  import Phoenix.LiveViewTest, only: [rendered_to_string: 1]
+
   alias ApiaryWeb.ArtifactLive.Markdown
 
   defp html(text) do
@@ -669,6 +672,102 @@ defmodule ApiaryWeb.ArtifactLive.MarkdownTest do
           nil
         ] do
       refute Markdown.link?(url), inspect(url)
+    end
+  end
+
+  describe "a short text" do
+    test "keeps raw HTML as text, and a glob's stars" do
+      text = "Set <name> in lib/**/*.ex and test/**/*.ex\n\n<script>alert(1)</script>"
+      assert {:html, safe} = Markdown.render(text, nil, %{}, :text)
+
+      assert Phoenix.HTML.safe_to_string(safe) ==
+               "<p>Set &lt;name&gt; in lib/**/*.ex and test/**/*.ex</p>\n" <>
+                 "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>"
+    end
+  end
+
+  describe "inline/1" do
+    defp line(text) do
+      %{text: Markdown.inline(text), part: [], __changed__: nil}
+      |> rich()
+      |> rendered_to_string()
+      |> String.replace(" phx-r", "")
+    end
+
+    defp words(text), do: text |> Markdown.inline() |> plain_text()
+
+    test "bold, emphasis, code and strikethrough" do
+      assert line("A **bold *word***, `a_b` and ~~no~~.") ==
+               ~s(A <b>bold <em>word</em></b>, <code class="q-md-code">a_b</code> and <del>no</del>.)
+    end
+
+    test "a link is its words and an image its alt text" do
+      for url <- ["https://example.com/plan", "javascript:alert(1)"],
+          do: assert(line("See [the *plan*](#{url}).") == "See the <em>plan</em>.")
+
+      assert line("See ![a chart](https://example.com/c.png)") == "See a chart"
+    end
+
+    test "blocks and line breaks are one line" do
+      assert words("# Title\nOne\ntwo  \nthree\n\n- a\n- b\n\n> c\n\n```\nd\ne\n```") ==
+               "Title One two three a b c d e"
+
+      assert words("| a | b |\n|---|---|\n| 1 | 2 |") == "a b 1 2"
+      assert words("3. Use it\n4. Leave it") == "3. Use it 4. Leave it"
+    end
+
+    test "HTML is text" do
+      assert line("Set <name>. <script>alert(1)</script>") ==
+               "Set &lt;name&gt;. &lt;script&gt;alert(1)&lt;/script&gt;"
+
+      assert line("<script>alert(1)</script>") == "&lt;script&gt;alert(1)&lt;/script&gt;"
+      assert line("<img src=x onerror=alert(1)>") == "&lt;img src=x onerror=alert(1)&gt;"
+    end
+
+    test "stars and underscores that are no marks stay" do
+      for text <- [
+            "2 * 3 * 4",
+            "snake_case_name",
+            "**/*.ex",
+            "**/*.ex and lib/**/*.ex",
+            "lib/*.ex, test/*.ex",
+            "src/*, test/*",
+            "*.ex,*.exs",
+            "Add __init__.py",
+            "src/__tests__/foo.test.ts",
+            "__mocks__/, a/__pycache__/ and src/__tests__/__mocks__/b.ts",
+            "Call __init__ of __all_x__ first",
+            "lib/__two-words__/a.ts",
+            "2*3*4",
+            "2**3**4"
+          ] do
+        assert line(text) == text
+        assert {:html, safe} = Markdown.render(text, nil, %{}, :text)
+        assert Phoenix.HTML.safe_to_string(safe) == "<p>#{text}</p>"
+      end
+
+      assert words("**Yes**/**No**, **lib/** and **.gitignore**.") ==
+               "Yes/No, lib/ and .gitignore."
+
+      assert line("__Two words__, __`a`__, (*b*) and `c`*d*`e`.") ==
+               ~s(<b>Two words</b>, <b><code class="q-md-code">a</code></b>, (<em>b</em>\) and ) <>
+                 ~s(<code class="q-md-code">c</code><em>d</em><code class="q-md-code">e</code>.)
+
+      # A whole document stays Markdown.
+      assert {:html, safe} = Markdown.render("Add __init__.py")
+      assert Phoenix.HTML.safe_to_string(safe) == "<p>Add <strong>init</strong>.py</p>"
+    end
+
+    test "what it does not format is as written" do
+      long = String.duplicate("a **b** ", 40_000)
+      assert Markdown.inline(long) == long
+      assert Markdown.inline("***") == "***"
+      assert Markdown.inline("") == ""
+      assert Markdown.inline(nil) == nil
+
+      deep = String.duplicate(">", 200) <> " **a**"
+      assert Markdown.inline(deep) == deep
+      assert words(String.duplicate("word ", 200) <> "`end`") =~ ~r/word end\z/
     end
   end
 end

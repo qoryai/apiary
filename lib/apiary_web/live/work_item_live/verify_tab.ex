@@ -18,6 +18,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   alias Apiary.Artifacts
   alias Apiary.Artifacts.Verification
   alias ApiaryWeb.ArtifactComponents
+  alias ApiaryWeb.ArtifactLive.Markdown
+  alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.StageComponents
 
   # The types whose versions are a scenario's film or pictures.
@@ -342,9 +344,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   def criteria_body(assigns) do
     ~H"""
     <div id={@id} class="grid gap-4">
-      <p :if={@criteria.summary} id={"#{@id}-summary"} class="text-[14px]/6">
-        {@criteria.summary}
-      </p>
+      <div :if={@criteria.summary} id={"#{@id}-summary"} class="text-[14px]/6">
+        <WorkItemComponents.run_text value={@criteria} key={:summary} />
+      </div>
       <div
         class="q-tbl overflow-x-auto rounded-box border border-line bg-base-100 shadow-xs"
         tabindex="0"
@@ -365,14 +367,17 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
                 {shown_id(criterion.id)}
               </td>
               <td class="whitespace-normal">
-                <span :if={!criterion.removed}>{criterion.text}</span>
-                <span :if={criterion.removed} class="text-muted line-through">{criterion.text}</span>
+                <div class={criterion.removed && "text-muted line-through"}>
+                  <WorkItemComponents.run_text value={criterion} key={:text} />
+                </div>
                 <div
                   :if={criterion.removed}
                   class="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]/5 text-muted"
                 >
                   <.badge>{gettext("Removed")}</.badge>
-                  <span>{criterion.removed}</span>
+                  <div class="min-w-0">
+                    <WorkItemComponents.run_text value={criterion} key={:removed} />
+                  </div>
                 </div>
                 <div :if={criterion.check} class="q-to-sm mt-1 text-[12.5px]/5 text-muted">
                   {criterion.check}
@@ -600,12 +605,13 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
               />
             </div>
           </div>
-          <p
+          <div
             :if={row.evidence && (row.moments == [] or row.state == :not_met)}
             id={"#{@id}-matrix-#{row.criterion}-observed"}
-            class="q-verify-observed whitespace-pre-line text-[13px]/5 text-muted"
-            phx-no-format
-          >{row.evidence}</p>
+            class="q-verify-observed min-w-0 text-[13px]/5 text-muted"
+          >
+            <WorkItemComponents.run_text value={row} key={:evidence} />
+          </div>
         </li>
       </ul>
     </section>
@@ -733,7 +739,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     assigns = assign(assigns, :text, Verification.criterion_text(assigns.criteria, assigns.id))
 
     ~H"""
-    <span class="font-medium">{shown_id(@id)}</span>{if @text, do: [" ", @text]}
+    <span class="font-medium">{shown_id(@id)}</span>{if @text, do: " "}<.rich text={
+      Markdown.inline(@text)
+    } />
     """
   end
 
@@ -766,12 +774,12 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   # the gate card under a changed demo script.
   def scenario_steps(assigns) do
     ~H"""
-    <h3 id={"#{@id}-h"} class="q-xp-sec-t">{scenario_title(@scenario)}</h3>
+    <h3 id={"#{@id}-h"} class="q-xp-sec-t"><.rich text={scenario_title(@scenario)} /></h3>
     <ul :if={@scenario.steps != []} id={"#{@id}-steps"} class="grid gap-2 text-[13px]/5">
       <li :for={{step, i} <- Enum.with_index(@scenario.steps, 1)} class="grid gap-0.5">
-        <span>{step_title(i, step)}</span>
+        <span><.rich text={step_title(i, step)} /></span>
         <span :if={step.expected} class="text-[12.5px]/5 text-muted">
-          {gettext("Expected: %{result}", result: step.expected)}
+          <.rich text={rich_gettext("Expected: %{result}", result: Markdown.inline(step.expected))} />
         </span>
       </li>
     </ul>
@@ -801,18 +809,26 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   @doc false
   # scenario_title/1 is a scenario's heading: "Scenario 2: Voucher line on a phone", else
-  # its title as written, else its artifact's name.
-  @spec scenario_title(map) :: String.t()
+  # its title, else its artifact's name, as rich text (`Markdown.inline/1`).
+  @spec scenario_title(map) :: term
   def scenario_title(%{number: number, title: title})
       when is_integer(number) and is_binary(title),
-      do: gettext("Scenario %{number}: %{title}", number: number, title: title)
+      do:
+        rich_gettext("Scenario %{number}: %{title}",
+          number: Integer.to_string(number),
+          title: Markdown.inline(title)
+        )
 
-  def scenario_title(%{title: title}) when is_binary(title), do: title
+  def scenario_title(%{title: title}) when is_binary(title), do: Markdown.inline(title)
   def scenario_title(%{artifact: artifact}), do: artifact.name
 
   @doc false
-  # step_title/2 is step `i` of a scenario in words: "Step 2: Reload the page".
-  @spec step_title(pos_integer, %{title: String.t()}) :: String.t()
+  # step_title/2 is step `i` of a scenario in words, as rich text: "Step 2: Reload the page".
+  @spec step_title(pos_integer, %{title: String.t()}) :: term
   def step_title(i, %{title: title}),
-    do: gettext("Step %{number}: %{title}", number: i, title: title)
+    do:
+      rich_gettext("Step %{number}: %{title}",
+        number: Integer.to_string(i),
+        title: Markdown.inline(title)
+      )
 end

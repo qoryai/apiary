@@ -38,6 +38,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     SettingsComponents
   }
 
+  alias ApiaryWeb.ArtifactLive.Markdown
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.{GateChanges, StageTab, VerifyTab, Workflow}
 
@@ -195,7 +196,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         />
       </div>
       <p :if={started(@page)} id={"#{@id}-started"}>
-        {gettext("Started at %{stage}: %{why}", stage: @page.stage.name, why: started(@page))}
+        <.rich text={
+          rich_gettext("Started at %{stage}: %{why}",
+            stage: @page.stage.name,
+            why: Markdown.inline(started(@page))
+          )
+        } />
       </p>
       <p :if={@page.rounds && !@page.at_explore} id={"#{@id}-round"}>
         {gettext("Review round %{round} of %{rounds}",
@@ -268,7 +274,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <WorkItemComponents.run_link id={"#{@id}-run-link"} run={@run} />
       </div>
       <ul :if={@start.points not in [nil, []]} id={"#{@id}-points"} class="q-wi-points">
-        <li :for={point <- @start.points}>{point["text"] || point[:text]}</li>
+        <li :for={point <- @start.points}>
+          <WorkItemComponents.run_text value={%{text: point["text"] || point[:text]}} key={:text} />
+        </li>
       </ul>
       <.form :if={@start.picks != []} for={@form} id={"#{@id}-form"} phx-submit="start_at" novalidate>
         <.input
@@ -654,7 +662,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         aria-labelledby={"#{@id}-look-at-h"}
         class="flex flex-col gap-2 [overflow-wrap:anywhere]"
       >
-        <li :for={line <- @look_at}>{line}</li>
+        <li :for={line <- @look_at}>
+          <WorkItemComponents.run_text value={%{text: line}} key={:text} />
+        </li>
       </ul>
       <div :if={@page.track && @page.offers == []} id={"#{@id}-track"} class="flex flex-col gap-1">
         <p id={"#{@id}-path"} class="flex items-center gap-2">
@@ -1037,7 +1047,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   # A line of text, escaped; the words "the set-up step Harness" link to that step where
   # the fix is on it, and the number of each run it names, "run #15", to that run's page
-  # where `runs` has it (`run_links/2`).
+  # where `runs` has it (`run_links/2`). A line with those words is this Qory Apiary's
+  # sentence, so its halves are as written.
   defp gap_line(assigns) do
     words = "the set-up step Harness"
 
@@ -1050,9 +1061,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       case parts do
         [before, rest] ->
           [
-            run_links(before, assigns.runs),
+            run_numbers(before, assigns.runs),
             {:link, assigns.path, words},
-            run_links(rest, assigns.runs)
+            run_numbers(rest, assigns.runs)
           ]
 
         [line] ->
@@ -1068,10 +1079,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   # `line` as rich text: in each "run #15" it names, "#15" links to the run's page where
   # `runs` has the path of run 15 (`ApiaryWeb.RunPaths.run_ref/0`). A stored stop cause
-  # names a run so (`Apiary.Stages.StopCause`).
-  defp run_links(line, runs) when map_size(runs) == 0, do: line
+  # names a run so (`Apiary.Stages.StopCause`). With no such run, the line may be one that
+  # an agent wrote, and has its inline marks (`Markdown.inline/1`).
+  defp run_links(line, runs) when map_size(runs) == 0, do: Markdown.inline(line)
+  defp run_links(line, runs), do: run_numbers(line, runs)
 
-  defp run_links(line, runs) do
+  defp run_numbers(line, runs) do
     ApiaryWeb.RunPaths.run_ref()
     |> Regex.split(line, include_captures: true, trim: true)
     |> Enum.map(fn piece ->
@@ -1669,13 +1682,13 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       )
 
     ~H"""
-    {@point.text} {@before}<.link href={@href} class="q-link">{@words}</.link>{@rest}
+    <.rich text={Markdown.inline(@point.text)} /> {@before}<.link href={@href} class="q-link">{@words}</.link>{@rest}
     """
   end
 
   defp point(%{point: %{action: :answer}} = assigns) do
     ~H"""
-    {@point.text} {gettext("Answer the question.")}
+    <.rich text={Markdown.inline(@point.text)} /> {gettext("Answer the question.")}
     """
   end
 
@@ -1700,7 +1713,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         class="flex items-start gap-2 border-b border-base-300 pb-2 last:border-b-0"
       >
         <WorkItemComponents.finding_severity severity={finding.severity} />
-        <span>{finding.text}</span>
+        <div class="min-w-0 flex-1">
+          <WorkItemComponents.run_text value={finding} key={:text} />
+        </div>
       </li>
     </ul>
     <.gap_line
@@ -1737,26 +1752,28 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       )
 
     ~H"""
-    <p id={"#{@id}-text"}>{@point.text}</p>
+    <WorkItemComponents.run_text id={"#{@id}-text"} value={@point} key={:text} />
     <p id={"#{@id}-needs"} class="text-[0.8125rem] opacity-80">
       {@before}<.link href={@href} class="q-link">{@words}</.link>{@rest}
     </p>
-    <p :if={@question} id={"#{@id}-question"} class="text-[0.8125rem] opacity-80">{@question}</p>
+    <div :if={@question} id={"#{@id}-question"} class="text-[0.8125rem] opacity-80">
+      <WorkItemComponents.run_text value={%{text: @question}} key={:text} />
+    </div>
     """
   end
 
   defp review_point(%{point: %{action: :answer}} = assigns) do
     ~H"""
-    <p id={"#{@id}-text"}>{@point.text}</p>
+    <WorkItemComponents.run_text id={"#{@id}-text"} value={@point} key={:text} />
     <p id={"#{@id}-needs"} class="text-[0.8125rem] opacity-80">{gettext("Answer the question.")}</p>
     """
   end
 
   defp review_point(assigns) do
     ~H"""
-    <p id={"#{@id}-text"}>{@point.text}</p>
+    <WorkItemComponents.run_text id={"#{@id}-text"} value={@point} key={:text} />
     <p :if={@point[:fix]} id={"#{@id}-needs"} class="text-[0.8125rem] opacity-80">
-      {gettext("To fix: %{fix}", fix: @point.fix)}
+      <.rich text={rich_gettext("To fix: %{fix}", fix: Markdown.inline(@point.fix))} />
     </p>
     """
   end
@@ -1965,7 +1982,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           form={@form}
           class="checkbox checkbox-sm checkbox-primary mt-0.5"
         />
-        <span>{VerifyTab.shown_id(criterion.id)} · {criterion.text}</span>
+        <span>{VerifyTab.shown_id(criterion.id)} · <.rich text={Markdown.inline(criterion.text)} /></span>
       </label>
     </fieldset>
     """

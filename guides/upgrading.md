@@ -33,8 +33,10 @@ the restart, for example to watch a long migration.
 ## How the old release stops
 
 On a stop, Qory Apiary closes the ports it listens on and finishes the open requests for
-up to 20 seconds in total. Then it finishes the running jobs for up to 15 seconds. A
-request still open after the 20 seconds, or a job still running after the 15, is cut.
+up to 20 seconds in total. It answers the waiting claims of node pools and the waiting
+reads of adapters at once, as when nothing is new. Then it finishes the running jobs for up
+to 15 seconds. A request still open after the 20 seconds, or a job still running after the
+15, is cut.
 
 Give the container or the service a stop grace period of at least 40 seconds:
 

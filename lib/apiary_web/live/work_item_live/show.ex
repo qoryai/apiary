@@ -158,7 +158,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     TargetComponents
   }
 
-  alias ApiaryWeb.ArtifactLive.{Load, MockupViewer}
+  alias ApiaryWeb.ArtifactLive.{Load, Markdown, MockupViewer}
   alias ApiaryWeb.UserAuth
   alias ApiaryWeb.WorkItemLive.ChangeLinks
   alias ApiaryWeb.WorkItemLive.{Comments, Executions, GateChanges, StageComponents, StageTab}
@@ -1336,6 +1336,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   def handle_event("spend_cancel", _params, socket), do: {:noreply, assign(socket, :spend, nil)}
+
+  # A caption of Verify's film for the line under it, which the `VerifyFilm` hook writes:
+  # its words without Markdown marks.
+  def handle_event("film_line", %{"text" => text}, socket) when is_binary(text),
+    do: {:reply, %{text: text |> Markdown.inline() |> plain_text()}, socket}
 
   # The switch Show clickable areas of a mockup's frame on a stage's tab.
   def handle_event("mockup-areas", %{"id" => id}, socket) do
