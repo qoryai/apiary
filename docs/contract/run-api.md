@@ -339,7 +339,6 @@ Returns `200` with the work item snapshot:
           "can_return": false},
   "stage": {"id": "st_...", "name": "Build", "slug": "build", "round": 2, "rounds": 3,
             "state": "running", "criteria_locked": true},
-  "stages": ["st_...", "st_..."],
   "inputs": [
     {"type": "acceptance-criteria", "required": true, "version": {"id": "av_...", "number": 2}}
   ],
@@ -366,7 +365,7 @@ Returns `200` with the work item snapshot:
     {"collection": "R_1001", "write_path": "qory/wi_8kx2mq4vt9a3b7c1",
      "system": "forge", "path": "acme/shop",
      "commit": "0123456789abcdef0123456789abcdef01234567", "run_id": "<run_id>",
-     "stage_id": "st_...", "cancelled": false, "at": "2026-11-17T09:00:00Z"}
+     "cancelled": false, "at": "2026-11-17T09:00:00Z"}
   ]
 }
 ```
@@ -441,7 +440,7 @@ Returns `200` with the work item snapshot:
   "from": "return"}`. A type with no such version has no entry, and an entry is left out
   when an input above it already has that version. The entries last until the gate of the
   stage that the work item returned to passes again (an approval of that stage) or the
-  work item leaves that stage by a move, after the return; a Request changes at its gate
+  work item leaves that stage by a move, after the return; a request for changes at its gate
   and a decision in another stage end nothing. A Move back from an escalation of that
   stage to that stage ends nothing either. Of the returns and Move backs whose entries
   still last, `inputs` lists the newest from each stage (the stage of the returning or
@@ -481,15 +480,16 @@ Returns `200` with the work item snapshot:
   item taken in from a change request have no `ticket`.
 - `notes` contains what people wrote on the work item and the gaps of failed checks,
   oldest first. `kind` is `request_changes`, a request for changes at the gate of the
-  stage `stage_id`, whose `note` is never empty, and which may point at one version in
-  `artifact_version_id`; `move`, a
+  stage `stage_id`, which may point at one version in `artifact_version_id`, and whose
+  `note` is null when the person sent comments with it, each an `answer` note, except that
+  at a stage that ran no agent the comments on the whole stage are the `note`; `move`, a
   move of the work item out of the stage `stage_id`, not one that resolves an escalation
   (a move back or a switch of track), which the escalation's entry stands for;
   `escalation`, an escalation that a person resolved with a note, or that a member
   accepted, with or without a note, which has `resolution` `"accepted"` (no other note has
   `resolution`); `answer`, an answer to a run's questions, a review comment
-  on Explore's proposal or a reply to one, whose `stage_id` is null when the run it was
-  given at has no stage; `take_in`, what the person who took in the work item wrote, for a
+  on an output or on a whole stage, or a reply to one, whose `stage_id` is null when the run
+  it was given at has no stage; `take_in`, what the person who took in the work item wrote, for a
   work item taken in from a change request; `comment`, the comment on that change request
   for which the work item was taken in, or a comment from outside on a change request of
   the work item that a member ran **Run another round** on, or, in a run that reads
@@ -500,7 +500,8 @@ Returns `200` with the work item snapshot:
   checks of the stage `stage_id` that failed and started another round, with one line
   per missing output type in `note`. `by` is the person, for a `comment` its author's name
   in the other system, null for `check`; `note` is the
-  text, null for an accepted escalation with none; `at` is the time it was written, for an
+  text, null for an accepted escalation with none and for a request for changes whose
+  comments are all `answer` notes; `at` is the time it was written, for an
   escalation the time it was resolved, and for a `comment` the time Qory Apiary stored it,
   which stays the same once a member acts on it. `acted_by` is present on every `comment`
   note, and on no other kind: the member who sent the comment to the run, `{"name": ...}`
@@ -517,7 +518,7 @@ Returns `200` with the work item snapshot:
   none when that version is a withdrawal. `criteria` comes only on notes written since
   the stage's newest run that ended with a result, in the work item's current take in,
   and is `[]` on older open notes; it is also `[]` when the person ticked none, on a
-  note with no text, and on a note written where the criteria were not locked at the
+  move or an escalation with no text, and on a note written where the criteria were not locked at the
   stage whose run reads it last: for a move, the stage it moved to; for a request for
   changes or an escalation, the stage it was written at. A run that ended with a result
   is a run of the stage the work item is in whose verdict is `passed` or
@@ -530,15 +531,36 @@ Returns `200` with the work item snapshot:
   run may change every criterion.
   `id` is the note's id: `gd_` and 16 characters for a request for changes or a move, a
   decision at a gate; `es_` and 16 characters for an escalation; `an_` and 16
-  characters for an `answer` to a run's question; `rc_` and 16 characters for the
-  comment that a member gave with **Run another round**, unless it is an escalation's
-  note; null for every other `answer` (a review comment on an output or a reply), and
+  characters for an `answer` to a run's question; `rc_` and 16 characters for a
+  comment that a member gave with **Run another round** or sent with a request for changes,
+  also where the comment resolved an escalation that asked a question; null for every other `answer` (a review comment
+  written before the round that sent it, or a reply), and
   for `take_in`, `comment` and `check`. A run sends it as `decision` in `POST artifacts`, for a version that the
   note asked for. An answer's id and a comment's id stay the same at every read, also
   after the note closes. When a run reopens an answered question and a member answers
   it again, the new answer is a new note with a new id, and its `at` is the time of the
   new answer; the earlier answer keeps its id and its `at`. An unanswered question has
   no note.
+  `comment` and `on` are present on each `answer` that is a review comment or a member's reply
+  to one, also where `id` is null, and on no other note, so not on an answer to a question
+  and not on an `escalation`, whose `note` is never a comment's text: an escalation that
+  comments resolved has no note, and each comment is an `answer` note.
+  `comment` is the comment's id in the work item's newest `review-comments`, the one a run
+  replies to, and `on` is what the comment is on, as that document has it: one version
+  of an output, `artifact` and `version`, with `name`, the artifact's name, where it is not
+  `main`, and with at most one place in it, or the round of a
+  run, `{"run": 12}`, for a comment on the whole stage. The place is `screen`, a screen of a
+  mockup, with or without an `element` of it; `quote`, a sentence of the output; or
+  `criterion`, the id of an acceptance criterion:
+
+  ```json
+  {"id": "rc_...", "kind": "answer", "stage_id": "st_...", "by": {"name": "dana"},
+   "note": "Make this the main button.", "artifact_version_id": null, "at": "...",
+   "comment": "c3",
+   "on": {"artifact": "mockup", "version": 2, "screen": "cart",
+          "element": {"words": "Pay now", "selector": "body > main:nth-child(1) > a:nth-child(2)"}}}
+  ```
+
   `notes` contains only open notes. An accepted escalation stays open for every later
   run of its take in, in any stage, so a run does not raise again what the member
   accepted; a later take in does not get it. Any other note closes once the stage
@@ -607,11 +629,8 @@ Returns `200` with the work item snapshot:
   recorded them, and two posts in the same second keep that order. `collection` and
   `write_path` are the place the commit moved, as the run that reported the commit sent
   them. `run_id` is the id of the run that reported the commit, as in `writer` of an
-  artifact version. `stage_id` is the stage that run ran at, null for a run in no stage: a
-  run keeps its stage after a member moves the work item. It may be a stage that `stages`
-  does not contain, when the run's process version does not have that stage.
-  `cancelled` is true when a member cancelled that run, and false for a run that ended at
-  its time limit, was released or lost its machine. `cancelled` is read
+  artifact version. `cancelled` is true when a member cancelled that run, and false for a
+  run that ended at its time limit, was released or lost its machine. `cancelled` is read
   when the work item is read, so a cancel after the report marks the run's earlier commits
   too. `at` is when Qory Apiary recorded the commit. The list is `[]`, never null, when
   there is none.
@@ -624,9 +643,6 @@ Returns `200` with the work item snapshot:
   counts its runs apart from the others. A work item that moves into a workspace whose
   count is lower raises that count to the work item's highest number, so the workspace's
   numbers jump.
-- `stages` contains the stage ids of the run's process version, in the order of its
-  stages: for a `qory.process/v2` file, the stages of each of its processes, in the order
-  of the file. The list is `[]`, never null, for a run with no process version.
 - `run.workflow` and `run.round` are null for a run that has neither.
 - `stage.rounds` is the round limit of the loop the work item is in, or of the stage's last
   loop after the work item passes it. Otherwise it is null, as in a stage with no loop.

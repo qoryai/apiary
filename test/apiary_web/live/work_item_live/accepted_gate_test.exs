@@ -130,7 +130,9 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
     view
   end
 
-  test "the change request is in the place of Approve, and Request changes stays", ctx do
+  test "the change request is in the place of Approve, and Send stays", ctx do
+    run!(ctx, "conflicts")
+    end_run!(ctx.work_item, nil)
     %{row: row, version: version} = change!(ctx.work_item)
     view = open(ctx)
     line = "#{@card}-change-requests #{@card}-cr-#{row.public_id}"
@@ -140,7 +142,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
     refute has_element?(view, "#{@card}-approve-go")
     refute has_element?(view, "#{@card}-none")
     refute has_element?(view, "#{@card} h3", "Outputs")
-    assert has_element?(view, "#{@card}-ask-changes", "Request changes")
+    assert has_element?(view, "#work-item-feedback-send", "Send")
     refute render(view) =~ "approves next"
     refute render(view) =~ "approve next"
 
@@ -325,7 +327,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
     # saw the gate asking.
     defp changed!(ctx) do
       view = open(ctx)
-      assert has_element?(view, "#{@card}-ask-changes")
+      assert has_element?(view, @card)
       {run, _number} = run!(ctx, "conflicts")
       deliver!(ctx.scope)
 
@@ -383,25 +385,25 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
       |> Enum.join(" ")
     end
 
-    test "the card says when you can request changes, and names no Approve", ctx do
+    test "the card says when you can send comments, and names no Approve", ctx do
       change!(ctx.work_item)
       {_run, number} = run!(ctx, "conflicts")
       view = open(ctx)
 
-      assert hold(view) == "You can request changes when Run #{number} ends."
-      assert has_element?(view, "#{@card}-ask-changes[disabled]")
+      assert hold(view) == "You can send comments when Run #{number} ends."
+      assert has_element?(view, "#work-item-feedback-send[disabled]")
       refute has_element?(view, "#{@card}-approve-go")
     end
 
     test "the card names the workflow that reads your note, and no Approve", ctx do
       change!(ctx.work_item)
-      run!(ctx, "triage")
+      {_run, number} = run!(ctx, "triage")
       view = open(ctx)
 
       assert hold(view) ==
-               "If you request changes now, triage-review reads your note in that run."
+               "If you send comments now, triage-review reads them in Run #{number}."
 
-      refute has_element?(view, "#{@card}-ask-changes[disabled]")
+      assert has_element?(view, "#work-item-feedback-stage textarea")
       refute has_element?(view, "#{@card}-approve-go")
     end
 
@@ -409,7 +411,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
       {_run, number} = run!(ctx, "conflicts")
       view = open(ctx)
 
-      assert hold(view) == "You can approve or request changes when Run #{number} ends."
+      assert hold(view) == "You can approve or send comments when Run #{number} ends."
       assert has_element?(view, "#{@card}-approve-go[disabled]")
     end
 

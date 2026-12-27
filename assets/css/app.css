@@ -13697,6 +13697,9 @@
     min-height: 45px;
     padding-right: 340px;
   }
+  .q-xp-frame-barred:has([phx-click="mockup-comment"]) .q-xp-frame-h {
+    padding-right: 520px;
+  }
   .q-xp-frame-v {
     margin-left: 10px;
     color: var(--q-muted);
@@ -13706,13 +13709,27 @@
   .q-xp-frame-bar {
     position: absolute;
     top: 8px;
-    right: 14px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
   }
   @media (max-width: 639.98px) {
     .q-xp-frame-barred .q-xp-frame-h {
       padding-right: 14px;
     }
     .q-xp-frame-bar {
+      position: static;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--q-border-subtle);
+    }
+  }
+  /* With the switch Comment the controls need a wider frame. */
+  @media (max-width: 1367.98px) {
+    .q-xp-frame-barred:has([phx-click="mockup-comment"]) .q-xp-frame-h {
+      padding-right: 14px;
+    }
+    .q-xp-frame-barred:has([phx-click="mockup-comment"]) .q-xp-frame-bar {
       position: static;
       padding: 8px 14px;
       border-bottom: 1px solid var(--q-border-subtle);
@@ -13728,10 +13745,14 @@
     height: 70vh;
     outline: none;
   }
-  .q-mockup > iframe {
+  .q-mockup-frame {
+    position: relative;
+    min-height: 0;
+  }
+  .q-mockup-frame > iframe {
+    display: block;
     width: 100%;
     height: 100%;
-    min-height: 0;
     border: 1px solid var(--color-base-300);
     border-radius: var(--radius-field);
     background: #fff;
@@ -13858,6 +13879,315 @@
   }
   html:has(.q-mockup[data-full]) {
     overflow: hidden;
+  }
+  /* In full screen, the element with `data-mockup-beside` stays in sight at the right of the
+     frame, alone of its parent's children. */
+  @media (min-width: 1007px) {
+    html:has(.q-mockup[data-full]) :has(> [data-mockup-beside]) {
+      position: fixed;
+      z-index: 71;
+      top: 12px;
+      right: 12px;
+      width: 320px;
+      max-height: calc(100dvh - 24px);
+      margin: 0;
+      padding: 0;
+      overflow-y: auto;
+    }
+    html:has(.q-mockup[data-full]) :has(> [data-mockup-beside]) > :not([data-mockup-beside]) {
+      display: none;
+    }
+    html:has([data-mockup-beside]) .q-mockup[data-full] {
+      padding-right: 344px;
+    }
+  }
+  /* The field of a comment over the frame, and a dot at the click. `mockup_spot.js` sets the
+     places. The frame does not scroll under an open field, so the field stays at its spot. */
+  .q-mockup-frame:has(> .q-mockup-spot) > iframe {
+    pointer-events: none;
+  }
+  .q-mockup-dot,
+  .q-mockup-field {
+    position: absolute;
+    z-index: 30;
+  }
+  .q-mockup-dot {
+    top: calc(var(--q-spot-y, 0px) - 7px);
+    left: calc(var(--q-spot-x, 0px) - 7px);
+    width: 14px;
+    height: 14px;
+    border: 3px solid #fff;
+    border-radius: 50%;
+    background: #d98e12;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+  }
+  .q-mockup-field {
+    top: var(--q-spot-top, 0px);
+    left: var(--q-spot-left, 0px);
+    width: 300px;
+    max-width: calc(100vw - 16px);
+    padding: 10px 12px 12px;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 28%, transparent);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
+  }
+  /* ---- Comments on a stage's outputs (`ApiaryWeb.WorkItemLive.Feedback`) ---- */
+  /* A comment's number, beside its place and in the column; in a mockup's screen the frame
+     draws it. */
+  .q-fb-n {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 4px;
+    border-radius: 10px;
+    background: var(--q-ring);
+    color: #1d1503;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  /* A button with an icon: Comment, Change, Delete. */
+  .q-fb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    color: var(--q-muted);
+    cursor: pointer;
+  }
+  .q-fb-btn:hover {
+    background: var(--color-base-300);
+    color: var(--color-base-content);
+  }
+  /* Over the end of the header, which is the fold's `<summary>`, so a click opens no fold. */
+  .q-fb-frame {
+    position: relative;
+  }
+  .q-fb-head {
+    position: absolute;
+    z-index: 2;
+    top: 8px;
+    right: 12px;
+  }
+  .q-fb-frame:has(> .q-fb-head) .q-xp-frame-h {
+    padding-right: 46px;
+  }
+  .table .q-fb-cell {
+    padding: 4px 8px;
+    text-align: right;
+    white-space: nowrap;
+  }
+  /* The numbers and the button Comment of the sentences (`feedback_frame.js`), in the text's
+     right margin. */
+  .q-fb-marks > * {
+    position: absolute;
+    z-index: 1;
+    right: 15px;
+    margin-top: 1px;
+  }
+  .q-fb-marks > .q-fb-btn {
+    margin-top: -2px;
+    background: var(--color-base-100);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .q-fb-marks > .q-fb-btn.q-fb-on {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .q-fb-frame:has(> .q-fb-marks) .q-xp-prop .q-written {
+    padding-right: 28px;
+  }
+  .q-fb-frame[data-version] .q-written {
+    cursor: text;
+  }
+  ::highlight(q-fb-over) {
+    background-color: color-mix(in oklab, var(--q-ring) 16%, transparent);
+  }
+  ::highlight(q-fb-said) {
+    background-color: color-mix(in oklab, var(--q-ring) 26%, transparent);
+  }
+  /* A comment's form, at its place and in the column. */
+  .q-fb-form {
+    display: grid;
+    gap: 8px;
+  }
+  .q-fb-form textarea,
+  .q-fb-stage textarea {
+    width: 100%;
+    min-height: 0;
+    padding: 6px 10px;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    resize: none;
+    field-sizing: content;
+  }
+  .q-fb-form textarea {
+    max-height: 40dvh;
+  }
+  .q-mockup-field .q-fb-form textarea {
+    min-height: 66px;
+  }
+  .q-fb-acts {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .q-fb-spot {
+    display: block;
+    overflow: hidden;
+    max-width: 100%;
+    color: var(--q-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  button.q-fb-spot {
+    cursor: pointer;
+  }
+  button.q-fb-spot:hover {
+    color: var(--color-accent);
+  }
+  .q-fb-let {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+  .q-fb-open {
+    margin-left: 6px;
+    vertical-align: -2px;
+  }
+  /* The button at the end of a criterion's row in the list of Verify's tab. */
+  @media (min-width: 640px) {
+    .q-verify-list:has(.q-fb-btn) {
+      grid-template-columns: minmax(0, 1fr) auto auto auto;
+    }
+    .q-verify-list .q-fb-btn {
+      grid-area: 1 / 4;
+      margin-top: -1px;
+    }
+  }
+  /* The column: the questions, the changed decisions, the comments, then the buttons. */
+  .q-fb,
+  .q-fb-part {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+  }
+  .q-fb {
+    gap: 14px;
+  }
+  .q-fb-part {
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--q-border-subtle);
+  }
+  .q-fb-kept .q-fb-part {
+    padding-top: 0;
+    border-top: 0;
+  }
+  .q-fb-h {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .q-fb-h > span {
+    color: var(--q-muted);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  .q-fb-qs a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 0;
+  }
+  .q-fb-qs a:hover {
+    color: var(--color-accent);
+  }
+  .q-fb-q-n {
+    flex: none;
+    width: 20px;
+    color: var(--q-faint);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .q-fb-list {
+    display: grid;
+    gap: 10px;
+  }
+  .q-fb-list > li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: start;
+  }
+  .q-fb-text {
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+  .q-fb-row-acts {
+    display: flex;
+    margin: -4px -6px 0 0;
+  }
+  .q-fb-list > li:has(.q-fb-form) > div {
+    grid-column: 2 / -1;
+  }
+  .q-fb-list .q-fb-form {
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .q-fb-stage {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    margin-top: -6px;
+  }
+  .q-fb-stage:has(textarea:placeholder-shown) > button {
+    display: none;
+  }
+  .q-fb-foot {
+    display: grid;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--q-border-subtle);
+  }
+  .q-fb-unread {
+    color: var(--q-muted);
+    font-size: 0.75rem;
+  }
+  /* A card taller than the window scrolls inside, and its buttons stay in sight at its foot. */
+  @media (min-width: 1007px) {
+    .q-wi-step:has(.q-fb) {
+      max-height: calc(100dvh - var(--q-bar) - 3rem - 4px);
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+    html:has(.q-mockup[data-full]) .q-wi-step:has(.q-fb) {
+      max-height: calc(100dvh - 24px);
+    }
+    .q-fb-foot {
+      position: sticky;
+      z-index: 2;
+      bottom: -16px;
+      margin: 0 -16px -16px;
+      padding: 12px 16px 14px;
+      border-radius: 0 0 var(--radius-box) var(--radius-box);
+      background-color: var(--color-base-100);
+    }
   }
   /* A version's page: the text stays in its column, a wide table scrolls in a frame and a long
      word wraps, so neither runs under Details. The Explore tab's `.q-xp-md` has the same frame
@@ -15251,12 +15581,6 @@
     padding-top: 14px;
     border-top: 1px solid var(--q-border-subtle);
   }
-  .q-xp-form-foot > p {
-    flex: 1 1 260px;
-    color: var(--q-muted);
-    font-size: 0.78125rem;
-    line-height: 1.125rem;
-  }
 
   /* The take in's earlier runs, and earlier take ins: folded. The rules reach the folds
      and the run folds inside them, not the folds of a proposal inside those. */
@@ -15516,10 +15840,6 @@
   .q-xp-arts {
     margin-top: 16px;
   }
-  .q-xp-cap.q-xp-gate-cap {
-    padding: 0;
-    border: 0;
-  }
   .q-xp-gate-go {
     margin-top: 0;
     padding-top: 0;
@@ -15621,41 +15941,6 @@
     margin-top: 12px;
   }
 
-  /* The comment on the whole proposal: under the questions, or above the gate's
-     buttons. */
-  .q-xp-comment {
-    display: grid;
-    gap: 8px;
-    margin-top: 20px;
-  }
-  .q-xp-comment > label {
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-  .q-xp-comment textarea {
-    display: block;
-    width: 100%;
-    min-height: 64px;
-    padding: 8px 10px;
-    border: 1px solid var(--q-border-field);
-    border-radius: var(--radius-field);
-    background-color: var(--color-base-100);
-    color: var(--color-base-content);
-    font: inherit;
-    font-size: 0.875rem;
-    line-height: 1.25rem;
-    field-sizing: content;
-    resize: vertical;
-  }
-  .q-xp-comment textarea:focus {
-    outline: 2px solid var(--q-ring);
-    outline-offset: -1px;
-  }
-  .q-xp-reply .q-xp-comment {
-    display: grid;
-    margin-top: 0;
-  }
-
   /* The tracks that Explore's gate offers: a radio, the name, and the description. The
      name's label covers the row; the hint icons sit above it. */
   .q-xp-tracks {
@@ -15690,6 +15975,7 @@
   .q-xp-track input {
     flex: none;
     margin-top: 3px;
+    accent-color: var(--color-primary);
   }
   .q-xp-track-body {
     display: flex;
@@ -15931,6 +16217,13 @@
     border-left: 2px solid var(--color-accent);
     color: var(--color-base-content);
   }
+  .q-wi-qa-c {
+    display: grid;
+    gap: 4px;
+  }
+  .q-wi-qa-c .q-fb-spot {
+    padding-left: 10px;
+  }
   .q-wi-ev-ic > .q-wi-ev-bad {
     color: var(--color-error);
   }
@@ -15955,10 +16248,6 @@
     }
     .q-xp-inner {
       padding: 0 12px 14px;
-    }
-    .q-xp-form-foot > .btn,
-    .q-xp-form-foot > .q-wi-acts {
-      width: 100%;
     }
   }
 

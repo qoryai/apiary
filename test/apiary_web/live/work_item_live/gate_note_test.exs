@@ -1042,21 +1042,18 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
       assert %{} = Apiary.WorkItems.Explore.confirmation(work_item.id, 1)
     end
 
-    test "with a questions file that cannot be read: Request changes on the page writes nothing and shows the store's words",
+    test "with a questions file that cannot be read: Send on the page writes nothing and shows the store's words",
          %{conn: conn, scope: scope, sam: sam} do
       work_item = at_build!(scope, [hd(changes())])
       {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))
       questions_away!(work_item)
+      send_feedback(view, %{"comment" => "Change AC-2."})
 
-      render_hook(view, "stage_request_changes", %{
-        "number" => "#{work_item.number}",
-        "seen" => @build,
-        "note" => "Change AC-2."
-      })
+      confirm_spend(view)
 
       assert has_element?(
                view,
-               "#work-item-stage-notice",
+               "#work-item-feedback-error",
                "Try again in a minute. The artifact store cannot be reached."
              )
 

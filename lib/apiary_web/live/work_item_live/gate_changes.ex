@@ -172,215 +172,92 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   ## The lines
 
   @doc false
-  # action/4 is the line above the changes for a reader who may decide, by the controls
-  # the gate card shows (`controls`, `StageComponents`): with Approve and Request changes,
-  # "Check that these 3 changes to the acceptance criteria match your request, then pick
-  # Approve or Request changes."; with Request changes only, "… match your request. If
-  # they do not, pick Request changes."; nil with any other set of controls, which no
-  # line has words for. `of` is what asked for the changes (`of/1`): "your answer" for an
-  # answer, "your comment" for a comment, "your request" for any other note. `count` is
-  # the number of changes and `whose` who asked for them.
-  @spec action(of, whose, pos_integer, [atom]) :: term
-  def action(of, whose, count, [:approve, :changes]), do: both(of, whose, count)
-  def action(of, whose, count, [:changes]), do: changes_only(of, whose, count)
-  def action(_of, _whose, _count, _controls), do: nil
-
-  defp both(:answer, :you, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches your answer, then pick %{approve} or %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match your answer, then pick %{approve} or %{changes}.",
+  # action/3 is the line above the changes for a reader who may decide: "Check that these 3
+  # changes to the acceptance criteria match your request." `of` is what asked for the changes
+  # (`of/1`): "your answer" for an answer, "your comment" for a comment, "your request" for
+  # any other note. `count` is the number of changes and `whose` who asked for them.
+  @spec action(of, whose, pos_integer) :: term
+  def action(:answer, :you, count) do
+    ngettext(
+      "Check that this change to the acceptance criteria matches your answer.",
+      "Check that these %{number} changes to the acceptance criteria match your answer.",
       count,
-      number: Format.number(count),
-      approve: {:b, gettext("Approve")},
-      changes: {:b, gettext("Request changes")}
+      number: Format.number(count)
     )
   end
 
-  defp both(:answer, {:name, name}, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches %{name}'s answer, then pick %{approve} or %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match %{name}'s answer, then pick %{approve} or %{changes}.",
+  def action(:answer, {:name, name}, count) do
+    ngettext(
+      "Check that this change to the acceptance criteria matches %{name}'s answer.",
+      "Check that these %{number} changes to the acceptance criteria match %{name}'s answer.",
       count,
-      number: Format.number(count),
       name: name,
-      approve: {:b, gettext("Approve")},
-      changes: {:b, gettext("Request changes")}
+      number: Format.number(count)
     )
   end
 
-  defp both(:answer, :member, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches a member's answer, then pick %{approve} or %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match a member's answer, then pick %{approve} or %{changes}.",
+  def action(:answer, :member, count) do
+    ngettext(
+      "Check that this change to the acceptance criteria matches a member's answer.",
+      "Check that these %{number} changes to the acceptance criteria match a member's answer.",
       count,
-      number: Format.number(count),
-      approve: {:b, gettext("Approve")},
-      changes: {:b, gettext("Request changes")}
+      number: Format.number(count)
     )
   end
 
-  defp both(:comment, :you, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches your comment, then pick %{approve} or %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match your comment, then pick %{approve} or %{changes}.",
+  def action(:comment, :you, count) do
+    ngettext(
+      "Check that this change to the acceptance criteria matches your comment.",
+      "Check that these %{number} changes to the acceptance criteria match your comment.",
       count,
-      number: Format.number(count),
-      approve: {:b, gettext("Approve")},
-      changes: {:b, gettext("Request changes")}
+      number: Format.number(count)
     )
   end
 
-  defp both(:comment, {:name, name}, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches %{name}'s comment, then pick %{approve} or %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match %{name}'s comment, then pick %{approve} or %{changes}.",
+  def action(:comment, {:name, name}, count) do
+    ngettext(
+      "Check that this change to the acceptance criteria matches %{name}'s comment.",
+      "Check that these %{number} changes to the acceptance criteria match %{name}'s comment.",
       count,
-      number: Format.number(count),
       name: name,
-      approve: {:b, gettext("Approve")},
-      changes: {:b, gettext("Request changes")}
+      number: Format.number(count)
     )
   end
 
-  defp both(:comment, :member, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches a member's comment, then pick %{approve} or %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match a member's comment, then pick %{approve} or %{changes}.",
+  def action(:comment, :member, count) do
+    ngettext(
+      "Check that this change to the acceptance criteria matches a member's comment.",
+      "Check that these %{number} changes to the acceptance criteria match a member's comment.",
       count,
-      number: Format.number(count),
-      approve: {:b, gettext("Approve")},
-      changes: {:b, gettext("Request changes")}
+      number: Format.number(count)
     )
   end
 
-  defp both(_request, whose, count), do: both(whose, count)
-
-  defp changes_only(:answer, :you, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches your answer. If it does not, pick %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match your answer. If they do not, pick %{changes}.",
+  def action(_request, :you, count) do
+    ngettext(
+      "Check that this change to the acceptance criteria matches your request.",
+      "Check that these %{number} changes to the acceptance criteria match your request.",
       count,
-      number: Format.number(count),
-      changes: {:b, gettext("Request changes")}
+      number: Format.number(count)
     )
   end
 
-  defp changes_only(:answer, {:name, name}, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches %{name}'s answer. If it does not, pick %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match %{name}'s answer. If they do not, pick %{changes}.",
+  def action(_request, {:name, name}, count) do
+    ngettext(
+      "Check that this change to the acceptance criteria matches %{name}'s request.",
+      "Check that these %{number} changes to the acceptance criteria match %{name}'s request.",
       count,
-      number: Format.number(count),
       name: name,
-      changes: {:b, gettext("Request changes")}
+      number: Format.number(count)
     )
   end
 
-  defp changes_only(:answer, :member, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches a member's answer. If it does not, pick %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match a member's answer. If they do not, pick %{changes}.",
+  def action(_request, :member, count) do
+    ngettext(
+      "Check that this change to the acceptance criteria matches a member's request.",
+      "Check that these %{number} changes to the acceptance criteria match a member's request.",
       count,
-      number: Format.number(count),
-      changes: {:b, gettext("Request changes")}
-    )
-  end
-
-  defp changes_only(:comment, :you, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches your comment. If it does not, pick %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match your comment. If they do not, pick %{changes}.",
-      count,
-      number: Format.number(count),
-      changes: {:b, gettext("Request changes")}
-    )
-  end
-
-  defp changes_only(:comment, {:name, name}, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches %{name}'s comment. If it does not, pick %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match %{name}'s comment. If they do not, pick %{changes}.",
-      count,
-      number: Format.number(count),
-      name: name,
-      changes: {:b, gettext("Request changes")}
-    )
-  end
-
-  defp changes_only(:comment, :member, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches a member's comment. If it does not, pick %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match a member's comment. If they do not, pick %{changes}.",
-      count,
-      number: Format.number(count),
-      changes: {:b, gettext("Request changes")}
-    )
-  end
-
-  defp changes_only(_request, whose, count), do: changes_only(whose, count)
-
-  defp both(:you, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches your request, then pick %{approve} or %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match your request, then pick %{approve} or %{changes}.",
-      count,
-      number: Format.number(count),
-      approve: {:b, gettext("Approve")},
-      changes: {:b, gettext("Request changes")}
-    )
-  end
-
-  defp both({:name, name}, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches %{name}'s request, then pick %{approve} or %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match %{name}'s request, then pick %{approve} or %{changes}.",
-      count,
-      number: Format.number(count),
-      name: name,
-      approve: {:b, gettext("Approve")},
-      changes: {:b, gettext("Request changes")}
-    )
-  end
-
-  defp both(:member, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches a member's request, then pick %{approve} or %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match a member's request, then pick %{approve} or %{changes}.",
-      count,
-      number: Format.number(count),
-      approve: {:b, gettext("Approve")},
-      changes: {:b, gettext("Request changes")}
-    )
-  end
-
-  defp changes_only(:you, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches your request. If it does not, pick %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match your request. If they do not, pick %{changes}.",
-      count,
-      number: Format.number(count),
-      changes: {:b, gettext("Request changes")}
-    )
-  end
-
-  defp changes_only({:name, name}, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches %{name}'s request. If it does not, pick %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match %{name}'s request. If they do not, pick %{changes}.",
-      count,
-      number: Format.number(count),
-      name: name,
-      changes: {:b, gettext("Request changes")}
-    )
-  end
-
-  defp changes_only(:member, count) do
-    rich_ngettext(
-      "Check that this change to the acceptance criteria matches a member's request. If it does not, pick %{changes}.",
-      "Check that these %{number} changes to the acceptance criteria match a member's request. If they do not, pick %{changes}.",
-      count,
-      number: Format.number(count),
-      changes: {:b, gettext("Request changes")}
+      number: Format.number(count)
     )
   end
 

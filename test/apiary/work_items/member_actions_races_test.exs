@@ -14,16 +14,17 @@ defmodule Apiary.WorkItems.MemberActionsRacesTest do
 
   import Ecto.Query
   import Apiary.Races
+  import Apiary.StagesFixtures, only: [place_row!: 2, starts_fixture: 2]
   import Apiary.WorkItemsFixtures
 
-  alias Apiary.{Repo, WorkItems}
+  alias Apiary.{Repo, Stages, WorkItems}
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Adapters.Connection
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
   alias Apiary.Artifacts.{Artifact, Version}
-  alias Apiary.WorkItems.{Confirmation, WorkItem, WorkItemEvent}
+  alias Apiary.WorkItems.{Confirmation, Feedback, WorkItem, WorkItemEvent}
   alias Ecto.Adapters.SQL.Sandbox
 
   @moduletag needs: :factory
@@ -117,6 +118,42 @@ defmodule Apiary.WorkItems.MemberActionsRacesTest do
 
     assert questions_versions(ctx) == 2
     assert kinds(ctx) == [:taken_in, :answered]
+    assert runs(ctx) == [{1, :ended}, {2, :waiting}]
+  end
+
+  test "two sends of one comment: the second waits, then finds it sent", ctx do
+    proposed!(ctx)
+    stage = [expect_stage: ctx.work_item.stage_id]
+    {:ok, _draft} = Feedback.add(ctx.scope, ctx.work_item, %{text: "Shorter, please."}, stage)
+
+    assert {{:ok, %WorkItem{}}, {:error, :stale}} =
+             twice(fn -> Feedback.send_all(ctx.scope, ctx.work_item, 1, %{}, stage) end)
+
+    assert Feedback.list(ctx.scope, ctx.work_item) == []
+    assert kinds(ctx) == [:taken_in, :answered]
+    assert runs(ctx) == [{1, :ended}, {2, :waiting}]
+  end
+
+  @tag needs: :workflow_model
+  test "two sends of one comment at a later gate: the second waits, then finds it sent", ctx do
+    %{scope: scope} = ctx
+    shape = "st_p9w5cvh311"
+
+    # Its run leaves the work item at the gate, where the second could send too.
+    starts_fixture(scope.workspace, [
+      %{"id" => "triage", "workflow" => "triage-review", "when" => %{"feedback" => "new"}}
+    ])
+
+    proposed!(ctx)
+    :ok = place_row!(ctx.work_item.id, stage_id: shape, stage_state: :at_gate)
+    work_item = Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id))
+    stage = [expect_stage: shape]
+    {:ok, _draft} = Feedback.add(scope, work_item, %{text: "Fewer screens."}, stage)
+
+    assert {{:ok, %WorkItem{}}, {:error, :nothing_to_send}} =
+             twice(fn -> Feedback.send_all(scope, work_item, 1, %{}, stage) end)
+
+    assert Feedback.list(scope, work_item) == []
     assert runs(ctx) == [{1, :ended}, {2, :waiting}]
   end
 

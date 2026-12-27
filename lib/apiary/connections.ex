@@ -2297,26 +2297,19 @@ defmodule Apiary.Connections do
 
   @doc """
   update_provider_key/4 changes a model provider's key with the value id `value_id`
-  (`provider.write`): `attrs` has its new `value_id`, which renames it
-  (`Apiary.Secrets.rename_value/5`), its `settings`
+  (`provider.write`): `attrs` has its `settings`
   (`Apiary.ModelKeys.Setting.changeset/3`, with the provider's limit windows),
   optionally, its new `value`, and, optionally, its `label`, the key's name
   (`Apiary.Secrets.Value.label_changeset/2`): a blank `label` clears the name, and without
-  `label` the name stays. A rename keeps the settings and the states, which are the
-  value's row's; the new value id must be one no key of the provider's kind in the
-  organisation has, else the error "is already the name of another key" on `value_id`, and
-  it must not be of the form `key-<n>`, which only `add_key/2` sets, else "Choose another
-  name: Qory Apiary gives names like key-3 to new keys." on `value_id`; a rename of the
-  default key moves the default with it. The `value` loses the whitespace at its ends
-  (`String.trim/1`). A `value` that is nil or then empty keeps the value and its states;
-  any other replaces the value and deletes the states, as `set_provider_key/5` does, and
-  the details of the entry then have `value_set: true`. The value, the value id, the label
-  and the settings are written in one transaction, and a save that changes none of them
-  leaves no entry.
+  `label` the name stays. The `value` loses the whitespace at its ends (`String.trim/1`).
+  A `value` that is nil or then empty keeps the value and its states; any other replaces
+  the value and deletes the states, as `set_provider_key/5` does, and the details of the
+  entry then have `value_set: true`. The value, the label and the settings are written in
+  one transaction, and a save that changes none of them leaves no entry.
   `{:ok, provider}`, or `{:error, refusal}`: `:not_found` for a value id the provider's
-  keys do not have, a refusal of the value as `Apiary.Secrets.set_value/5` returns, a
-  refusal of the rename as `Apiary.Secrets.rename_value/5` returns, a value changeset whose
-  error is on `label`, or a changeset of the settings; each leaves the key as it was.
+  keys do not have, a refusal of the value as `Apiary.Secrets.set_value/5` returns, a value
+  changeset whose error is on `label`, or a changeset of the settings; each leaves the key
+  as it was.
 
   With `applies_to`, `all` or `selected`, and with `selected`, `workspace_ids`, as
   `add_key/2` takes them, the key then serves those workspaces, in the same transaction
@@ -2351,14 +2344,10 @@ defmodule Apiary.Connections do
   end
 
   defp update_key(scope, provider, value_id, attrs) do
-    new_value_id = Value.normalise_value_id(attrs["value_id"])
     new_value = blank_to_nil(trim_key(attrs["value"]))
 
     write_keys(scope, provider, fn scope, secret, current ->
       with %Value{} = value <- Enum.find(current.secret.values, &(&1.value_id == value_id)),
-           # Only a rename can be refused for a key in use, with the name the key has now.
-           renaming = new_value_id not in [nil, value_id],
-           before_line = if(renaming, do: Identity.name_for_value_id(current, value_id)),
            changeset =
              ModelKeys.change_setting(
                value,
@@ -2368,38 +2357,21 @@ defmodule Apiary.Connections do
            :ok <- valid(changeset),
            label = Value.label_changeset(value, Map.take(attrs, ["label"])),
            :ok <- valid(label),
-           :ok <- if(renaming, do: name_free(current, new_value_id), else: :ok),
            :ok <-
              if(new_value, do: set_key(scope, secret, current, value_id, new_value), else: :ok),
            :ok <- change_label(current, value_id, label),
-           {:ok, current} <- follow_default(scope, current, value_id, renaming && new_value_id),
-           {:ok, renamed} <-
-             scope
-             |> rename_key(secret, current, value_id, new_value_id)
-             |> with_identity(before_line),
            {:ok, _setting} <- write_setting(changeset) do
-        set = if new_value, do: %{value_set: true}, else: %{}
-        shown = (renamed && new_value_id) || value_id
+        if new_value || changeset.changes != %{} || label.changes != %{} do
+          set = if new_value, do: %{value_set: true}, else: %{}
 
-        details =
-          current
-          |> Identity.details_for_value_id(shown)
-          |> Map.merge(Map.put(set, :value_id, shown))
+          details =
+            current
+            |> Identity.details_for_value_id(value_id)
+            |> Map.merge(Map.put(set, :value_id, value_id))
 
-        cond do
-          renamed ->
-            {:ok,
-             %{
-               before: %{value_id: value_id},
-               after: %{value_id: new_value_id},
-               details: details
-             }}
-
-          new_value || changeset.changes != %{} || label.changes != %{} ->
-            {:ok, %{details: details}}
-
-          true ->
-            {:ok, :unchanged}
+          {:ok, %{details: details}}
+        else
+          {:ok, :unchanged}
         end
       else
         nil -> {:error, :not_found}
@@ -2415,7 +2387,7 @@ defmodule Apiary.Connections do
              Enum.find(current.secret.values, &(&1.value_id == value_id)) ||
                {:error, :not_found},
            # A move of a key of a provider that fails its integrity code: checked on the row
-           # read `FOR UPDATE`, before the update writes a new code for it.
+           # read `FOR UPDATE`, before a new default key writes a new code for it.
            true <-
              (same_reach?(current, reach) or intact?(current)) ||
                {:error, {:integrity, [current.public_id]}},
@@ -2526,10 +2498,9 @@ defmodule Apiary.Connections do
 
   # A key keeps its value id when it moves, but not into `found`, a provider whose keys
   # have that value id, as two providers made before `add_key/2` can have: the key then
-  # gets the next value id of its kind (`next_key_name/2`) first, renamed as
-  # `update_provider_key/4` renames a key, with the default moved to it first, so the
-  # rename is not refused as a use of the old value id. `{:ok, current}`, read again after
-  # a rename.
+  # gets the next value id of its kind (`next_key_name/2`) first, with the default moved to
+  # it before the rename, so the rename is not refused as a use of the old value id.
+  # `{:ok, current}`, read again after a rename.
   defp free_name_in(_scope, current, _key, nil), do: {:ok, current}
 
   defp free_name_in(scope, current, %Value{value_id: value_id}, %Connection{} = found) do
@@ -2538,7 +2509,8 @@ defmodule Apiary.Connections do
       secret = %Secret{id: current.secret_id, organisation_id: current.organisation_id}
 
       with {:ok, followed} <- follow_default(scope, current, value_id, new_value_id),
-           {:ok, _renamed} <- rename_key(scope, secret, followed, value_id, new_value_id),
+           {:ok, _secret} <-
+             Secrets.rename_value(scope, secret, value_id, new_value_id, provider: followed),
            do: {:ok, read_again(current)}
     else
       {:ok, current}
@@ -2579,9 +2551,7 @@ defmodule Apiary.Connections do
     }
   end
 
-  # A new value of the key `value_id`, which deletes its states. `update_provider_key/4`
-  # sets it before a rename, under the value id the key has, and the rename encrypts the
-  # new value again under its new value id.
+  # A new value of the key `value_id`, which deletes its states.
   defp set_key(scope, secret, current, value_id, value) do
     with {:ok, %{"value" => value}, login} <- login_attrs(current, %{"value" => value}),
          {:ok, _secret} <- Secrets.set_value(scope, secret, value_id, value, provider: current),
@@ -2709,48 +2679,6 @@ defmodule Apiary.Connections do
     end)
   end
 
-  # A new name of a key: a valid value id that no key of the provider's kind in the
-  # organisation has, as `add_key/2` numbers the keys across the kind, and not of the form
-  # `key-<n>`, which only `add_key/2` sets, so a rename never takes a number that a later
-  # add would set. The error on `value_id`. It runs under the organisation's integrations
-  # lock (`write/2`, through `lock/1`).
-  defp name_free(%Connection{} = current, new_value_id) do
-    changeset =
-      %Value{}
-      |> change(value_id: new_value_id)
-      |> Value.value_id_changeset(:required)
-
-    value_id = get_field(changeset, :value_id)
-
-    taken =
-      changeset.valid? and
-        Repo.exists?(
-          from c in connections(current.organisation_id),
-            join: v in Value,
-            on: v.secret_id == c.secret_id,
-            where: c.provider_kind == ^current.provider_kind and v.value_id == ^value_id
-        )
-
-    cond do
-      not changeset.valid? ->
-        {:error, changeset}
-
-      key_name?(value_id) ->
-        {:error, key_name_refused(changeset)}
-
-      taken ->
-        {:error,
-         add_error(
-           changeset,
-           :value_id,
-           dgettext_noop("errors", "is already the name of another key")
-         )}
-
-      true ->
-        :ok
-    end
-  end
-
   # Whether `value_id` has the form `key-<n>`, which only `add_key/2` sets, and a key
   # added with no value id gets.
   defp key_name?(value_id) when is_binary(value_id), do: value_id =~ ~r/\Akey-[0-9]+\z/
@@ -2786,8 +2714,7 @@ defmodule Apiary.Connections do
 
   # A rename of the provider's default key moves the default to the new value id first,
   # in the same transaction, so the rename is not refused as a use of the old one.
-  defp follow_default(scope, %Connection{default_value_id: value_id} = current, value_id, new)
-       when is_binary(new) do
+  defp follow_default(scope, %Connection{default_value_id: value_id} = current, value_id, new) do
     current
     |> change(default_value_id: new, updated_by_id: scope.user && scope.user.id)
     |> Coded.seal()
@@ -2841,17 +2768,6 @@ defmodule Apiary.Connections do
   # returns.
   defp with_identity({:error, {:in_use, uses}}, identity), do: {:error, {:in_use, uses, identity}}
   defp with_identity(result, _identity), do: result
-
-  # A rename of the key `value_id` to `new_value_id`: `{:ok, true}` once renamed,
-  # `{:ok, false}` for the same value id.
-  defp rename_key(_scope, _secret, _current, value_id, value_id), do: {:ok, false}
-  defp rename_key(_scope, _secret, _current, _value_id, nil), do: {:ok, false}
-
-  defp rename_key(scope, secret, current, value_id, new_value_id) do
-    with {:ok, _secret} <-
-           Secrets.rename_value(scope, secret, value_id, new_value_id, provider: current),
-         do: {:ok, true}
-  end
 
   # A settings changeset with no change writes nothing: a key without settings keeps no
   # empty row.

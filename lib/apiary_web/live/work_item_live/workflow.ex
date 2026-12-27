@@ -24,7 +24,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # the stage runner has not placed (`Apiary.Stages.status/2` is nil) draws as before the
   # feature.
   #
-  # **Who decides.** A gate's Approve and Request changes, every escalation action and a
+  # **Who decides.** A gate's Approve and Send with comments, every escalation action and a
   # move back take `gate.approve`, which `Apiary.Access` allows only for the stage's
   # listed approvers where the stage lists them. The page hides a button from everyone
   # else, and checks again with the scope read from the database on every event
@@ -271,13 +271,14 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       skips: records.skips,
       # The stages the runner passed over whole in the take in (`Apiary.Stages.stage_skips/1`).
       stage_skips: records.stage_skips,
-      # An accept with no note is not shown; a move with no note still shows as Moved.
+      # An accept with no note, and a request for changes with none, whose comments the
+      # tab lists, are not shown; a move with no note still shows as Moved.
       # Once the last stage is done no run follows, so an accept, which stays in the
       # run's notes for the whole take in, is not listed.
       notes:
         for(
           n <- Stages.notes(row),
-          not silent_accept?(n),
+          not silent?(n),
           not (accept?(n) and last_done?(state, at, all)),
           do: note(n, all)
         ),
@@ -802,11 +803,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     Enum.find(runs, &(is_binary(id) and &1.id == id))
   end
 
-  # An escalation a member accepted with no note: the run reads it, the page lists nothing.
-  defp silent_accept?(%{kind: :escalation, resolution: :accept, note: note}),
-    do: not is_binary(note)
-
-  defp silent_accept?(_note), do: false
+  # An escalation a member accepted with no note, or a request for changes with no text:
+  # the run reads it, the page lists nothing.
+  defp silent?(%{kind: :escalation, resolution: :accept, note: note}), do: not is_binary(note)
+  defp silent?(%{kind: :request_changes, note: note}), do: note in [nil, ""]
+  defp silent?(_note), do: false
 
   defp accept?(note), do: match?(%{kind: :escalation, resolution: :accept}, note)
 
@@ -1512,8 +1513,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # (`Apiary.Access`), which only the stage's listed approvers have where it lists them;
   # `{:error, :forbidden}` or `{:error, :not_approver}` otherwise.
   # `page` is the page as the reader saw it, for the stage and the earlier stages.
-  # `criteria` is the ids of the acceptance criteria that the note of a request for
-  # changes, a move or an escalation changes, as the reader ticked them. `start` in
+  # `criteria` is the ids of the acceptance criteria that the note of a move or an
+  # escalation changes, as the reader ticked them. `start` in
   # `opts` is what the person was shown that an accept starts (type
   # `Apiary.Stages.shown_start`); without it, what the card of `page` said
   # (`shown_start/1`).
@@ -1530,9 +1531,6 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
         {:approve, note, track} ->
           Stages.approve(scope, row, note, [track: track] ++ expect)
-
-        {:request_changes, note, av} ->
-          Stages.request_changes(scope, row, note, av, expect)
 
         {:resolve, :accept, note} ->
           Stages.resolve_escalation(
@@ -1578,16 +1576,12 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   def shown_start(%{escalation: %{shown_start: %{} = shown}}), do: shown
   def shown_start(_page), do: %{version: nil, entry: nil, run: :none}
 
-  # An action the page offered: a move back only to a stage the page lists, a Request
-  # changes only about a version at the gate.
+  # An action the page offered: a move back only to a stage the page lists.
   #
   # At Explore's gate, a member confirms the proposal (`Apiary.WorkItems.confirm/4`),
-  # which approves the gate: the page offers no Approve and no Request changes there.
+  # which approves the gate: the page offers no Approve of the stage there.
   defp checked({:approve, _note}, %{confirm_gate: true}), do: {:error, :confirm_gate}
   defp checked({:approve, _note, _track}, %{confirm_gate: true}), do: {:error, :confirm_gate}
-
-  defp checked({:request_changes, _note, _id}, %{confirm_gate: true}),
-    do: {:error, :confirm_gate}
 
   # Accept as it is only where the card shows it (`accept?/2`).
   defp checked({:resolve, :accept, _note}, %{escalation: %{accept: false}}),
@@ -1604,19 +1598,6 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   # A person's move resolves the escalation as a move back.
   defp checked({:move, id, _note} = action, page), do: back(action, id, page, earlier?(page, id))
-
-  defp checked({:request_changes, _note, nil} = action, _page), do: {:ok, action}
-
-  defp checked({:request_changes, _note, id} = action, page),
-    do:
-      if(
-        Enum.any?(
-          page.outputs,
-          &(&1.version_id == id or Enum.any?(&1.names, fn named -> named.version_id == id end))
-        ),
-        do: {:ok, action},
-        else: {:error, :invalid}
-      )
 
   defp checked(action, _page), do: {:ok, action}
 

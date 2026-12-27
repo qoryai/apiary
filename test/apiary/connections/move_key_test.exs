@@ -56,13 +56,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     do: %{"applies_to" => "selected", "workspace_ids" => Enum.map(workspaces, & &1.id)}
 
   defp move(scope, provider, value_id, reach),
-    do:
-      Connections.update_provider_key(
-        scope,
-        provider,
-        value_id,
-        Map.merge(%{"value_id" => value_id}, reach)
-      )
+    do: Connections.update_provider_key(scope, provider, value_id, reach)
 
   defp mark!(scope, workspace),
     do: workspace |> Apiary.Deletion.mark_changeset(scope) |> Repo.update!()
@@ -401,7 +395,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     assert value_ids(every) == ["key-1", "key-2"]
   end
 
-  test "a rename of the default key and a move in one save, of a provider that fails its integrity code, change nothing",
+  test "the default key of a provider that fails its integrity code does not move, and the code stays wrong",
        ctx do
     {every, "key-1"} = add!(ctx.scope, every())
     {_every, "key-2"} = add!(ctx.scope, every())
@@ -415,12 +409,8 @@ defmodule Apiary.Connections.MoveKeyTest do
 
     providers = Repo.aggregate(Connection, :count)
 
-    assert Connections.update_provider_key(
-             ctx.scope,
-             every,
-             "key-1",
-             Map.merge(%{"value_id" => "spare"}, only([ctx.checkout]))
-           ) == {:error, {:integrity, [every.public_id]}}
+    assert move(ctx.scope, every, "key-1", only([ctx.checkout])) ==
+             {:error, {:integrity, [every.public_id]}}
 
     assert Repo.aggregate(Connection, :count) == providers
     assert value_ids(every) == ["key-1", "key-2"]
@@ -570,42 +560,30 @@ defmodule Apiary.Connections.MoveKeyTest do
     assert value_ids(every) == ["key-1"]
   end
 
-  test "a rename and a move are one save", ctx do
+  test "a new name and a move are one save", ctx do
     {every, "key-1"} = add!(ctx.scope, every())
     {_every, "key-2"} = add!(ctx.scope, every())
+    attrs = Map.put(only([ctx.checkout]), "label", "Night runs")
 
-    assert {:ok, moved_to, "spare"} =
-             Connections.update_provider_key(
-               ctx.scope,
-               every,
-               "key-2",
-               Map.merge(%{"value_id" => "spare"}, only([ctx.checkout]))
-             )
+    assert {:ok, moved_to, "key-2"} =
+             Connections.update_provider_key(ctx.scope, every, "key-2", attrs)
 
-    assert value_ids(moved_to) == ["spare"]
+    assert value!(moved_to, "key-2").label == "Night runs"
+    assert value_ids(moved_to) == ["key-2"]
     assert value_ids(every) == ["key-1"]
   end
 
-  test "a rename to a taken name with other workspaces changes nothing", ctx do
+  test "a refused name with other workspaces changes nothing", ctx do
     {every, "key-1"} = add!(ctx.scope, every())
-
-    {:ok, _every} =
-      Connections.update_provider_key(ctx.scope, every, "key-1", %{"value_id" => "spare"})
-
     {checkout, "key-2"} = add!(ctx.scope, only([ctx.checkout]))
     {_checkout, "key-3"} = add!(ctx.scope, only([ctx.checkout]))
+    attrs = Map.put(every(), "label", String.duplicate("a", 61))
 
-    assert {:error,
-            %Ecto.Changeset{errors: [value_id: {"is already the name of another key", _}]}} =
-             Connections.update_provider_key(
-               ctx.scope,
-               checkout,
-               "key-3",
-               Map.merge(%{"value_id" => "spare"}, every())
-             )
+    assert {:error, %Ecto.Changeset{errors: [label: _too_long]}} =
+             Connections.update_provider_key(ctx.scope, checkout, "key-3", attrs)
 
     assert value_ids(checkout) == ["key-2", "key-3"]
-    assert value_ids(every) == ["spare"]
+    assert value_ids(every) == ["key-1"]
   end
 
   test "a sign-in moves into the provider of those workspaces with its login", ctx do

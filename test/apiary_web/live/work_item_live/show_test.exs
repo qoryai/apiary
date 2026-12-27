@@ -437,18 +437,20 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(view, "#work-item-questions-open-answer-1-options[role=radiogroup]")
       assert has_element?(view, "#work-item-questions-open-answer-1-own[value=own]")
 
-      view
-      |> element("#work-item-questions-open-form")
-      |> render_submit(%{
-        "number" => Integer.to_string(work_item.number),
-        "answers" => %{
-          "q1" => %{"option" => "1", "note" => "", "x" => "y"},
-          "q2" => %{"option" => "1", "note" => "Only for bank refunds."},
-          "q3" => %{"note" => "Every invoice since 1 October."},
-          "x" => %{"note" => "y"}
+      send_feedback(
+        view,
+        %{
+          "number" => Integer.to_string(work_item.number),
+          "answers" => %{
+            "q1" => %{"option" => "1", "note" => "", "x" => "y"},
+            "q2" => %{"option" => "1", "note" => "Only for bank refunds."},
+            "q3" => %{"note" => "Every invoice since 1 October."},
+            "x" => %{"note" => "y"}
+          },
+          "other" => "z"
         },
-        "other" => "z"
-      })
+        "#work-item-questions-open-form"
+      )
 
       confirm_spend(view)
 
@@ -489,10 +491,11 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(view, ~s(#{field}[placeholder="Your option"][aria-label="Your option"]))
       assert has_element?(view, "#{field}-own[checked]")
 
-      render_submit(form, %{
-        "number" => Integer.to_string(work_item.number),
-        "answers" => %{"q1" => %{"option" => "own", "note" => "  "}}
-      })
+      send_feedback(
+        view,
+        %{"answers" => %{"q1" => %{"option" => "own", "note" => "  "}}},
+        "#work-item-questions-open-form"
+      )
 
       assert has_element?(view, "#{field}-error", "Write your option, or pick one above.")
       assert has_element?(view, ~s(#{field}[aria-invalid="true"]))
@@ -500,12 +503,16 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert answered(work_item) == []
       assert runs(work_item) == 1
 
-      render_submit(form, %{
-        "number" => Integer.to_string(work_item.number),
-        "answers" => %{
-          "q1" => %{"option" => "own", "note" => "The currency of the shop's country."}
-        }
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => Integer.to_string(work_item.number),
+          "answers" => %{
+            "q1" => %{"option" => "own", "note" => "The currency of the shop's country."}
+          }
+        },
+        "#work-item-questions-open-form"
+      )
 
       confirm_spend(view)
 
@@ -520,12 +527,14 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       {work_item, _run} = asked(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/questions"))
 
-      view
-      |> element("#work-item-questions-open-form")
-      |> render_submit(%{
-        "number" => Integer.to_string(work_item.number),
-        "answers" => %{"q1" => %{"note" => "The one at checkout."}, "q2" => %{"note" => "  "}}
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => Integer.to_string(work_item.number),
+          "answers" => %{"q1" => %{"note" => "The one at checkout."}, "q2" => %{"note" => "  "}}
+        },
+        "#work-item-questions-open-form"
+      )
 
       confirm_spend(view)
 
@@ -536,7 +545,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(view, "#work-item-step .q-wi-badge", "Queued")
     end
 
-    test "a send with no answer is refused under the form, and nothing is written", %{
+    test "with no answer Send is off, and nothing is written", %{
       conn: conn,
       scope: scope
     } do
@@ -545,71 +554,54 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
       view
       |> element("#work-item-questions-open-form")
-      |> render_submit(%{
-        "number" => Integer.to_string(work_item.number),
+      |> render_change(%{
         "answers" => %{"q1" => %{"note" => " "}, "q2" => %{"note" => "  "}}
       })
 
-      assert has_element?(
-               view,
-               "#work-item-questions-open-error[role=alert]",
-               "Choose an option or write an answer. If nobody knows, say so: Explore reads that too."
-             )
-
+      assert has_element?(view, "#work-item-feedback-send[disabled]", "Send")
       refute has_element?(view, "[aria-invalid]")
       assert state(work_item) == :exploring
       assert answered(work_item) == []
       assert runs(work_item) == 1
     end
 
-    test "an answer that is not text counts as none: the form's error, and nothing is written",
+    test "an answer that is not text counts as none, and nothing is written",
          %{conn: conn, scope: scope} do
       {work_item, _run} = asked(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/questions"))
+      seen = %{"seen" => work_item.stage_id}
 
-      for forged <- [
-            %{"a" => "b"},
-            %{"note" => ["x"]},
-            %{"option" => %{"x" => "1"}},
-            ["x"],
-            1.5,
-            true,
-            7,
-            nil
-          ] do
-        html =
-          render_hook(view, "answer", %{
-            "number" => Integer.to_string(work_item.number),
-            "answers" => %{"q1" => forged, "q2" => %{"note" => "  "}}
-          })
+      forged =
+        for one <- [
+              %{"a" => "b"},
+              %{"note" => ["x"]},
+              %{"option" => %{"x" => "1"}},
+              ["x"],
+              1.5,
+              true,
+              7,
+              nil,
+              # An option out of range, or a word, picks nothing.
+              %{"option" => "0"},
+              %{"option" => "9"},
+              %{"option" => "-1"},
+              %{"option" => "own1"},
+              %{"option" => "The one at checkout"}
+            ],
+            do: %{"q1" => one, "q2" => %{"note" => "  "}}
 
-        assert html =~
-                 "Choose an option or write an answer. If nobody knows, say so: Explore reads that too."
+      for answers <- ["x" | forged] do
+        render_hook(view, "answer_draft", %{"answers" => answers})
+
+        assert has_element?(view, "#work-item-feedback-send[disabled]", "Send"),
+               inspect(answers)
+
+        render_hook(view, "send", seen)
+        refute has_element?(view, "#spend-dialog")
+        assert answered(work_item) == [], inspect(answers)
       end
 
-      # An option out of range, or a word, picks nothing.
-      for option <- ["0", "9", "-1", "own1", "The one at checkout"] do
-        render_hook(view, "answer", %{
-          "number" => Integer.to_string(work_item.number),
-          "answers" => %{"q1" => %{"option" => option}}
-        })
-
-        assert has_element?(
-                 view,
-                 "#work-item-questions-open-error",
-                 "Choose an option or write an answer. If nobody knows, say so: Explore reads that too."
-               ),
-               option
-
-        assert answered(work_item) == [], option
-      end
-
-      render_hook(view, "answer", %{
-        "number" => Integer.to_string(work_item.number),
-        "answers" => "x"
-      })
-
-      assert answered(work_item) == []
+      assert runs(work_item) == 1
       assert state(work_item) == :exploring
     end
 
@@ -626,36 +618,16 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
           %{"id" => "q2", "note" => "Second."}
         ])
 
-      html =
-        render_hook(view, "answer", %{
-          "number" => Integer.to_string(work_item.number),
-          "answers" => %{"q1" => %{"note" => "Late."}, "q2" => %{"note" => "Late."}}
-        })
+      render_hook(view, "answer_draft", %{
+        "answers" => %{"q1" => %{"note" => "Late."}, "q2" => %{"note" => "Late."}}
+      })
 
+      html = render_hook(view, "send", %{"seen" => work_item.stage_id})
       refute html =~ "Late."
-      refute html =~ "Choose an option"
       assert has_element?(view, "#work-item-step .q-wi-badge", "Queued")
       assert answered(work_item) == [{nil, "First."}, {nil, "Second."}]
       assert runs(work_item) == 2
     end
-  end
-
-  # A first run that asks questions and writes no proposal: Explore's tab has no comment
-  # field, so the step card names only the answers.
-  test "the step card of a take in with questions and no proposal names only the answers", %{
-    conn: conn,
-    scope: scope
-  } do
-    work_item = work_item_fixture(scope)
-    explore_run_fixture(work_item, result: questions_result(["Which basket?"]))
-
-    {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-    assert has_element?(
-             view,
-             "#work-item-step-line",
-             "Answer the question, then click Send answers."
-           )
   end
 
   describe "the gate and review comments" do
@@ -664,21 +636,15 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       {work_item, _run} = proposed(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/ticket"))
 
-      assert has_element?(
-               view,
-               "#work-item-step-line",
-               "Approve the proposal, or add a comment and click Ask for a new proposal."
-             )
-
       assert has_element?(view, "#work-item-step-go:not([disabled])", "Approve")
       refute has_element?(view, "#work-item-step-go[aria-describedby]")
       view |> element("#work-item-step-explore", "Read the proposal") |> render_click()
       assert_patch(view, page(scope, work_item.number, "/explore"))
 
       # No review comment open: Run another round disabled, and Approve only on the step card.
-      assert has_element?(view, "#work-item-explore-gate-send[disabled]")
+      assert has_element?(view, "#work-item-feedback-send[disabled]")
       refute has_element?(view, "#work-item-explore-gate-go")
-      refute has_element?(view, "#work-item-step-unread")
+      refute has_element?(view, "#work-item-feedback-unread")
       view |> element("#work-item-step-go", "Approve") |> render_click()
 
       assert has_element?(view, "#work-item-step .q-wi-badge", "Ready")
@@ -715,25 +681,17 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(view, "#{card} .q-rc-text", "Show the order's currency.")
       assert has_element?(view, "#work-item-explore-proposal-review-c1")
 
-      gate = "#work-item-explore-gate"
+      assert has_element?(view, "#work-item-feedback-unread", "Approve leaves 1 comment unread.")
 
-      assert has_element?(
-               view,
-               gate,
-               "Ask for a new proposal runs Explore again. The agent reads your comment and writes the next proposal."
-             )
-
-      assert has_element?(view, "#work-item-step-unread", "Approve leaves 1 comment unread.")
-
-      view |> element(gate) |> render_submit(%{"number" => "#{work_item.number}"})
+      send_feedback(view, %{"comment" => "Name the currency once."})
       confirm_spend(view)
 
       assert runs(work_item) == 2
       assert has_element?(view, "#work-item-step .q-wi-badge", "Queued")
-      refute has_element?(view, gate)
-      refute has_element?(view, "#work-item-explore-proposal-review-add")
+      refute has_element?(view, "#work-item-feedback-send")
+      refute has_element?(view, "[phx-click=feedback_open]")
       refute has_element?(view, "#{card}-reply")
-      assert has_element?(view, "#{card}-reading", "The agent is reading this comment.")
+      assert has_element?(view, "#{card}-reading", "The next Explore run reads this comment.")
       # The queued run has no run row yet, so the words have no link.
       refute has_element?(view, "#{card}-reading a")
 
@@ -755,17 +713,17 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
       assert has_element?(
                view,
-               "#work-item-step-go[aria-describedby=work-item-step-unread]",
+               "#work-item-step-go[aria-describedby=work-item-feedback-unread]",
                "Approve"
              )
 
-      assert has_element?(view, "#work-item-step-unread", "Approve leaves 2 comments unread.")
+      assert has_element?(view, "#work-item-feedback-unread", "Approve leaves 2 comments unread.")
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      assert has_element?(view, "#work-item-step-unread", "Approve leaves 2 comments unread.")
+      assert has_element?(view, "#work-item-feedback-unread", "Approve leaves 2 comments unread.")
       refute has_element?(view, "#work-item-explore-gate-unread")
-      assert has_element?(view, "#work-item-explore-gate-send", "Ask for a new proposal")
+      assert has_element?(view, "#work-item-feedback-send", "Send")
       view |> element("#work-item-step-go", "Approve") |> render_click()
 
       assert has_element?(view, "#work-item-step .q-wi-badge", "Ready")
@@ -791,7 +749,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(view, "#{card}-h[aria-expanded=true]")
       assert has_element?(view, "#{card} .q-rc-out", "Declined in version 1")
       refute has_element?(view, "#{card} .badge")
-      refute has_element?(view, "#work-item-step-unread")
+      refute has_element?(view, "#work-item-feedback-unread")
 
       view |> element("#{card}-reply") |> render_click()
       assert_patch(view, page(scope, work_item.number, "/explore?reply=c1"))
@@ -830,7 +788,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
                "The customer pays in their currency."
              )
 
-      assert has_element?(view, "#work-item-step-unread", "Approve leaves 1 comment unread.")
+      assert has_element?(view, "#work-item-feedback-unread", "Approve leaves 1 comment unread.")
 
       assert runs(work_item) == 1
     end
@@ -1063,37 +1021,31 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert length(String.split(html, "You wrote a comment on the proposal")) == 2
     end
 
-    test "a long or hidden-character comment at the gate is refused under the gate, and the text stays",
+    test "a long or hidden-character comment at the gate is refused above Send, and the text stays",
          %{conn: conn, scope: scope} do
       {work_item, _run} = proposed(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
-      gate = "#work-item-explore-gate"
-      number = "#{work_item.number}"
 
-      long = String.duplicate("a", 2_001)
-      view |> element(gate) |> render_change(%{"number" => number, "comment" => long})
-      view |> element(gate) |> render_submit(%{"number" => number, "comment" => long})
-      confirm_spend(view)
+      long = String.duplicate("a", 4_001)
+      send_feedback(view, %{"comment" => long})
 
       assert has_element?(
                view,
-               "#{gate}-error",
-               "Shorten the comment to 2,000 characters or fewer."
+               "#work-item-feedback-error",
+               "Shorten the comment to 4,000 characters or fewer."
              )
 
-      assert has_element?(view, "#{gate}-comment", long)
+      assert has_element?(view, "#work-item-feedback-stage textarea", long)
 
-      hidden = "Offer \u202Ea refund."
-      view |> element(gate) |> render_change(%{"number" => number, "comment" => hidden})
-      view |> element(gate) |> render_submit(%{"number" => number, "comment" => hidden})
-      confirm_spend(view)
+      send_feedback(view, %{"comment" => "Offer \u202Ea refund."})
 
       assert has_element?(
                view,
-               "#{gate}-error",
+               "#work-item-feedback-error",
                "Remove the invisible or control characters from the comment."
              )
 
+      refute has_element?(view, "#spend-dialog")
       assert runs(work_item) == 1
 
       assert Apiary.Explore.ReviewComments.newest(work_item) == nil
@@ -1283,12 +1235,14 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       refute has_element?(view, "#work-item-step-close")
       assert has_element?(view, "#work-item-questions-open-form")
 
-      view
-      |> element("#work-item-questions-open-form")
-      |> render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{"q3" => %{"note" => "Every invoice since 1 October."}}
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => "#{work_item.number}",
+          "answers" => %{"q3" => %{"note" => "Every invoice since 1 October."}}
+        },
+        "#work-item-questions-open-form"
+      )
 
       confirm_spend(view)
 
@@ -2105,24 +2059,12 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
     } do
       {work_item, _run} = asked(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/questions"))
-      form = element(view, "#work-item-questions-open-form")
-      number = Integer.to_string(work_item.number)
+      draft = %{"answers" => %{"q1" => %{"note" => "The one at checkout."}}}
+      send_feedback(view, draft, "#work-item-questions-open-form")
 
-      render_submit(form, %{
-        "number" => number,
-        "answers" => %{"q1" => %{"note" => " "}, "q2" => %{"note" => "  "}}
-      })
-
-      refute has_element?(view, "#spend-dialog")
-      assert has_element?(view, "#work-item-questions-open-error")
-
-      draft = %{"number" => number, "answers" => %{"q1" => %{"note" => "The one at checkout."}}}
-      render_change(form, draft)
-      render_submit(form, draft)
-
-      assert has_element?(view, "#spend-dialog-title", "Send answers?")
-      assert has_element?(view, "#spend-dialog-go", "Send answers")
-      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-questions-open-go"]|)
+      assert has_element?(view, "#spend-dialog-title", "Send 1 answer?")
+      assert has_element?(view, "#spend-dialog-go", "Send 1 answer")
+      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-feedback-send"]|)
       assert dialog_line(view) == explore_line()
       assert answered(work_item) == []
 
@@ -2130,23 +2072,21 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(view, "#work-item-questions-open-answer-1", "The one at checkout.")
       assert runs(work_item) == 1
 
-      render_submit(form, draft)
+      send_feedback(view)
       view |> form("#spend-dialog-form") |> render_submit()
       assert answered(work_item) == [{nil, "The one at checkout."}]
       assert runs(work_item) == 2
     end
 
-    test "Run another round at the gate", %{conn: conn, scope: scope} do
+    test "Send at the gate", %{conn: conn, scope: scope} do
       {work_item, _run} = proposed(scope)
       {:ok, _} = WorkItems.review_comment(scope, work_item, 1, "Show the order's currency.")
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      view
-      |> element("#work-item-explore-gate")
-      |> render_submit(%{"number" => "#{work_item.number}"})
+      send_feedback(view, %{"comment" => "Name the currency once."})
 
-      assert has_element?(view, "#spend-dialog-title", "Ask for a new proposal?")
-      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-explore-gate-send"]|)
+      assert has_element?(view, "#spend-dialog-title", "Send 1 comment?")
+      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-feedback-send"]|)
       assert dialog_line(view) == explore_line()
       assert runs(work_item) == 1
 

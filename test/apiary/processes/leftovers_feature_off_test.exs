@@ -104,16 +104,12 @@ defmodule Apiary.Processes.LeftoversFeatureOffTest do
     assert %TimeLimit{minutes: 45} = time_limit(scope)
   end
 
-  test "its provider is still in use; a key of the provider is renamed and deleted",
+  test "its provider is still in use; a key of the provider is deleted",
        %{scope: scope, provider: provider} do
     assert [%{level: 4, workflow: @workflow}] = ModelChoices.places_using(provider)
     assert {:error, {:model_in_use, [_place]}} = Connections.delete_provider(scope, provider)
 
-    assert {:ok, _provider} =
-             Connections.update_provider_key(scope, provider, "spare", %{"value_id" => "other"})
-
-    provider = Repo.reload!(provider)
-    assert {:ok, _provider} = Connections.delete_provider_key(scope, provider, "other")
+    assert {:ok, _provider} = Connections.delete_provider_key(scope, provider, "spare")
 
     assert %ModelChoice{connection_id: provider_id} = choice(scope)
     assert provider_id == provider.id

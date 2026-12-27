@@ -46,7 +46,6 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   alias Apiary.Findings
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Lingo.Domain
-  alias Apiary.Processes
   alias ApiaryWeb.Contract.RunApi.Boundary
 
   @wire_version 1
@@ -73,11 +72,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
       status = Boundary.status(work_item, dispatch_run)
       stage = get(status, :stage)
       stage_id = stage_value(stage, :id)
-      # The process document of the run's version, read once for the stages, and the
-      # stage's slug and lock; nil for a run with no process version, in no stage.
-      document =
-        if stage_id || dispatch_run.process_version_id,
-          do: Boundary.process_document(work_item, dispatch_run)
+      # The process document of the run's version, read once for the stage's slug and
+      # lock; nil for a work item in no stage.
+      document = if stage_id, do: Boundary.process_document(work_item, dispatch_run)
 
       {:ok,
        object(
@@ -108,7 +105,6 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
               {"state", text(get(status, :state))},
               {"criteria_locked", Boundary.criteria_locked?(document, stage_id)}
             ])},
-           {"stages", stage_ids(dispatch_run.process_version_id && document)},
            {"inputs", Enum.map(Boundary.inputs(work_item, dispatch_run) || [], &input/1)},
            {"outputs", Enum.map(get(status, :outputs) || [], &output/1)},
            {"verdict", verdict},
@@ -128,10 +124,6 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     end
   end
 
-  # The ids of the process document's stages, in its order (`Processes.stages/1`); `[]`
-  # for no document.
-  defp stage_ids(document), do: for(%{"id" => id} <- Processes.stages(document), do: id)
-
   # The commits the work item's earlier runs reported pushing, in the order of the run's
   # number and then the order the run reported them, each with the collection of the
   # reporting run's target; `[]` for none.
@@ -144,7 +136,6 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
         {"path", entry.path},
         {"commit", entry.commit},
         {"run_id", entry.run_id},
-        {"stage_id", entry.stage_id},
         {"cancelled", entry.cancelled},
         {"at", time(entry.at)}
       ])
@@ -337,7 +328,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # Explore (an answer, a review comment or a reply) and the gaps of failed checks that
   # started a round. `id` is the public id of the first three (`gd_…`, `es_…`), of an
   # answer to a question (`an_…`) and of the comment of Run another round that is not
-  # an escalation's note (`rc_…`), which a run sends as `decision` in a push; null for the
+  # an escalation's note, or of one sent with a round or with a request for changes
+  # (`rc_…`), which a run sends as `decision` in a push; null for the
   # others. A work item taken in from a change request also has what the person who took it
   # in wrote (`take_in`) and the comment it was taken in for (`comment`); a comment from
   # outside on the work item's change requests is a `comment` too. A `comment`'s `by` is
@@ -345,7 +337,10 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # `acted_by`, the member who sent it to the run, null for none. A request for changes, a
   # move and an escalation have `criteria`, the ids of the acceptance criteria the note changes, in the order of the criteria, [] for none
   # and once the ticks are spent (`Apiary.Stages.notes/1`); the other kinds have no
-  # `criteria`.
+  # `criteria`. A review comment and a reply to one have `comment`, the comment's id in the
+  # review comments, and `on`, what the comment is on as the review comments have it; no
+  # other note has them: an escalation that comments resolved has no note, and each comment
+  # is a note of kind `answer`.
   @spec notes([map]) :: [Jason.OrderedObject.t()]
   def notes(notes) do
     context = %{
@@ -367,10 +362,15 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
           [
             {"artifact_version_id", get(note, :artifact_version_id)},
             {"at", time(get(note, :at) || get(note, :inserted_at))}
-          ]
+          ] ++ commented(note)
       )
     end
   end
+
+  defp commented(%{comment_id: id, on: %{} = on}) when is_binary(id),
+    do: [{"comment", id}, {"on", on}]
+
+  defp commented(_note), do: []
 
   @event_kinds ~w(change.conflicted change.out_of_date change.checks_failed)
 

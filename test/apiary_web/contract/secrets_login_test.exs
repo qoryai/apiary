@@ -283,7 +283,6 @@ defmodule ApiaryWeb.Contract.SecretsLoginTest do
 
       {:ok, _provider} =
         Apiary.Connections.update_provider_key(ctx.scope, ctx.provider, "main", %{
-          value_id: "main",
           value: device_login(tokens: login_tokens(expires_in: -60, tag: "old"))
         })
 
@@ -332,7 +331,6 @@ defmodule ApiaryWeb.Contract.SecretsLoginTest do
     defp expired!(ctx) do
       {:ok, _provider} =
         Apiary.Connections.update_provider_key(ctx.scope, ctx.provider, "main", %{
-          value_id: "main",
           value: device_login(tokens: login_tokens(expires_in: -60, tag: "old"))
         })
     end

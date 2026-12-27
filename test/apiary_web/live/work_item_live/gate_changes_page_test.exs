@@ -510,16 +510,14 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     assert_marks(view, mark)
 
     assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match your request, then pick Approve or Request changes."
+             "Check that these 3 changes to the acceptance criteria match your request."
 
-    assert has_element?(view, "#{@list}-action b", "Approve")
-    assert has_element?(view, "#{@list}-action b", "Request changes")
     assert_criteria(view, mark)
 
     # The block shows, in order, the line of what to do, then the first criterion's id with
     # the mark, its earlier text and its new text.
     assert view |> lines(@list) |> Enum.take(4) == [
-             "Check that these 3 changes to the acceptance criteria match your request, then pick Approve or Request changes.",
+             "Check that these 3 changes to the acceptance criteria match your request.",
              "AC-2 · #{mark}",
              "Earlier: A member can cancel up to 24 hours before the booking starts.",
              "New: A member can cancel up to 12 hours before the booking starts."
@@ -528,17 +526,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     # For an approver the line about who may approve stays, and both controls show.
     assert text(view, "#{@card}-approvers") == "Only the members this stage lists can approve."
     assert has_element?(view, "#{@card}-approve-go", "Approve")
-    assert has_element?(view, "#{@card}-ask-changes", "Request changes")
+    assert has_element?(view, "#work-item-feedback-send", "Send")
     refute has_element?(view, "#{@list}-approvers")
-
-    # With the form of Request changes open, the line of what to do goes, as neither
-    # control in it shows; the criteria stay.
-    view |> element("#{@card}-ask-changes") |> render_click()
-    assert has_element?(view, "#{@card}-changes")
-    refute has_element?(view, "#{@card}-approve-go")
-    refute has_element?(view, "#{@card}-ask-changes")
-    refute has_element?(view, "#{@list}-action")
-    assert_criteria(view, mark)
   end
 
   test "a change after a member's answer or comment: the mark and the line of what to do read \"answer\" or \"comment\"",
@@ -552,7 +541,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
       assert_marks(view, "Changed after your #{word}")
 
       assert text(view, "#{@list}-action") ==
-               "Check that these 3 changes to the acceptance criteria match your #{word}, then pick Approve or Request changes."
+               "Check that these 3 changes to the acceptance criteria match your #{word}."
 
       {:ok, view, _html} =
         build_conn()
@@ -562,7 +551,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
       assert_marks(view, "Changed after #{names.sam}'s #{word}")
 
       assert text(view, "#{@list}-action") ==
-               "Check that these 3 changes to the acceptance criteria match #{names.sam}'s #{word}, then pick Approve or Request changes."
+               "Check that these 3 changes to the acceptance criteria match #{names.sam}'s #{word}."
 
       assert_criteria(view, "Changed after #{names.sam}'s #{word}")
     end
@@ -706,12 +695,12 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     assert_marks(view, mark)
 
     assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match #{names.sam}'s request, then pick Approve or Request changes."
+             "Check that these 3 changes to the acceptance criteria match #{names.sam}'s request."
 
     assert_criteria(view, mark)
     assert text(view, "#{@card}-approvers") == "Only the members this stage lists can approve."
     assert has_element?(view, "#{@card}-approve-go", "Approve")
-    assert has_element?(view, "#{@card}-ask-changes", "Request changes")
+    assert has_element?(view, "#work-item-feedback-send", "Send")
   end
 
   test "a member who may not approve: who decides, in place of what to do; no controls",
@@ -731,8 +720,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     assert_criteria(view, mark)
 
     refute has_element?(view, "#{@card}-approve")
-    refute has_element?(view, "#{@card}-ask-changes")
-    refute has_element?(view, "#{@card}-changes")
+    refute has_element?(view, "#work-item-feedback-send")
+    refute has_element?(view, "[phx-click=feedback_open]")
   end
 
   test "a member who may not approve, where change requests pass the gate: not who decides",
@@ -795,7 +784,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     assert_marks(view, mark)
 
     assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match a member's request, then pick Approve or Request changes."
+             "Check that these 3 changes to the acceptance criteria match a member's request."
 
     assert_criteria(view, mark)
   end
@@ -823,11 +812,10 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     refute has_element?(view, "#{@list}-action")
     refute has_element?(view, "#{@list}-list")
     assert has_element?(view, "#{@card}-approve-go", "Approve")
-    assert has_element?(view, "#{@card}-ask-changes", "Request changes")
+    assert has_element?(view, "#work-item-feedback-send", "Send")
   end
 
-  test "with a required output missing, the card shows only Request changes, and the line " <>
-         "contains it alone",
+  test "with a required output missing at a stage that ran nothing, the card has Send alone",
        %{conn: conn, scope: scope, sam: sam, alex: alex} do
     # Verify has no workflow and requires a verify report, which no run writes: it waits at
     # its gate with the output missing.
@@ -843,12 +831,10 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
     assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match your request. If they do not, pick Request changes."
+             "Check that these 3 changes to the acceptance criteria match your request."
 
-    assert has_element?(view, "#{@list}-action b", "Request changes")
-    refute has_element?(view, "#{@list}-action b", "Approve")
     refute has_element?(view, "#{@card}-approve-go")
-    assert has_element?(view, "#{@card}-ask-changes", "Request changes")
+    assert has_element?(view, "#work-item-feedback-send", "Send")
     assert_criteria(view, "Changed on your request")
   end
 
@@ -879,7 +865,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
              ~r/\AVersion 2 · from Build, attempt 4\z/
 
     assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match your request, then pick Approve or Request changes."
+             "Check that these 3 changes to the acceptance criteria match your request."
 
     assert_criteria(view, mark)
     assert has_element?(view, "#{@card}-approve-go", "Approve")
@@ -935,7 +921,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
              "acceptance criteria v3 · #{mark}"
 
     assert lines(view, @list) == [
-             "Check that this change to the acceptance criteria matches your request, then pick Approve or Request changes.",
+             "Check that this change to the acceptance criteria matches your request.",
              "AC-2 · #{mark}",
              "Earlier: A member can cancel up to 12 hours before the booking starts.",
              "New: A member can cancel up to 6 hours before the booking starts.",

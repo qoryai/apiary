@@ -4027,7 +4027,7 @@ defmodule Apiary.StagesTest do
 
       {:ok, _work_item} =
         WorkItems.another_round(scope, work_item, newest_run(work_item).attempt, %{
-          comment: "Keep the library at version 2."
+          comments: on_the_stage("Keep the library at version 2.")
         })
 
       assert %DispatchRun{workflow: "shape-a-ticket"} = newest_run(work_item)
@@ -4328,7 +4328,7 @@ defmodule Apiary.StagesTest do
 
       assert {:ok, _work_item} =
                WorkItems.another_round(scope, work_item, attempt, %{
-                 comment: "Rename the export button."
+                 comments: on_the_stage("Rename the export button.")
                })
 
       assert %DispatchRun{workflow: "triage-review", stage_entry: 0, round: 1} =
@@ -4358,7 +4358,7 @@ defmodule Apiary.StagesTest do
       assert {:ok, _work_item} =
                WorkItems.another_round(scope, work_item, attempt, %{
                  answers: [%{"id" => "q1", "option" => nil, "note" => "PDF."}],
-                 comment: "Name the file by date."
+                 comments: on_the_stage("Name the file by date.")
                })
 
       assert %DispatchRun{workflow: "triage-review", stage_entry: 0, round: 1} =
@@ -4433,7 +4433,9 @@ defmodule Apiary.StagesTest do
       attempt = newest_run(other).attempt
 
       assert {:ok, _work_item} =
-               WorkItems.another_round(scope, other, attempt, %{comment: "Rename the button."})
+               WorkItems.another_round(scope, other, attempt, %{
+                 comments: on_the_stage("Rename the button.")
+               })
 
       assert %WorkItem{stage_state: :waiting_workflow, stage_entry: 0} = reload(other)
       assert newest_run(other).attempt == attempt
@@ -4841,7 +4843,7 @@ defmodule Apiary.StagesTest do
 
       {:ok, _} =
         WorkItems.another_round(scope, work_item, newest_run(work_item).attempt, %{
-          comment: "Rename the export button."
+          comments: on_the_stage("Rename the export button.")
         })
 
       assert [%{id: "rc_" <> _ = id}] = Stages.notes(reload(work_item))
@@ -4890,7 +4892,7 @@ defmodule Apiary.StagesTest do
 
       {:ok, _} =
         WorkItems.another_round(scope, work_item, newest_run(work_item).attempt, %{
-          comment: "Rename the export button."
+          comments: on_the_stage("Rename the export button.")
         })
 
       user_id = scope.user.id
@@ -4922,7 +4924,7 @@ defmodule Apiary.StagesTest do
       {:ok, _} =
         WorkItems.another_round(scope, other, newest_run(other).attempt, %{
           answers: [%{"id" => "q1", "option" => nil, "note" => "PDF."}],
-          comment: "Name the file by date."
+          comments: on_the_stage("Name the file by date.")
         })
 
       assert [
@@ -4949,7 +4951,7 @@ defmodule Apiary.StagesTest do
       {:ok, _} =
         WorkItems.another_round(scope, work_item, newest_run(work_item).attempt, %{
           answers: [%{"id" => "q1", "option" => nil, "note" => "PDF."}],
-          comment: "Name the file by date."
+          comments: on_the_stage("Name the file by date.")
         })
 
       # The round resolves the escalation with no note, so the comment is no escalation's
@@ -4977,7 +4979,7 @@ defmodule Apiary.StagesTest do
 
         # The Explore tab's round is not open there: the escalation's round is.
         assert WorkItems.another_round(scope, work_item, newest_run(work_item).attempt, %{
-                 comment: "Keep the title short."
+                 comments: on_the_stage("Keep the title short.")
                }) == {:error, :not_waiting}
 
         work_item = round!(scope, work_item, "Keep the title short.")
@@ -12665,7 +12667,11 @@ defmodule Apiary.StagesTest do
     defp act_case(:next_run_with_a_comment, scope) do
       feedback_process!(scope)
       work_item = in_build!(scope) |> end_run!(asking("Which export format?", false))
-      round = %{answers: [%{"id" => "q1", "note" => "PDF."}], comment: "Keep the CSV too."}
+
+      round = %{
+        answers: [%{"id" => "q1", "note" => "PDF."}],
+        comments: on_the_stage("Keep the CSV too.")
+      }
 
       {work_item, :next_run, true, [],
        &WorkItems.another_round(scope, &1, newest_run(&1).attempt, round)}

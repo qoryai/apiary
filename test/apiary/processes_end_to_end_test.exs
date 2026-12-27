@@ -622,8 +622,7 @@ defmodule Apiary.ProcessesEndToEndTest do
       assert Enum.filter(named, &(&1["type"] in delivered)) == named
       assert ctx.first_change.run_id == build
 
-      assert [%{"commit" => @draft, "stage_id" => @build, "cancelled" => false}] =
-               pushed_commits(ctx, run)
+      assert [%{"commit" => @draft, "cancelled" => false}] = pushed_commits(ctx, run)
 
       # qory pushes the merge and reports it, then the session starts.
       pushed!(ctx, run, place["ref"], @merged)
@@ -639,8 +638,7 @@ defmodule Apiary.ProcessesEndToEndTest do
       event!(ctx, "change.checks_failed", "open")
       next = claim!(ctx, @walk)
 
-      assert [%{"commit" => @draft}, %{"commit" => @merged, "stage_id" => @verify}] =
-               pushed_commits(ctx, next)
+      assert [%{"commit" => @draft}, %{"commit" => @merged}] = pushed_commits(ctx, next)
     end
 
     test "and a run for failed checks waits until Verify's run ends", %{ctx: ctx} do

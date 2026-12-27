@@ -1468,11 +1468,12 @@ defmodule Apiary.Runs.Preparation do
   `fetch` (Clone the repository in the software domain), Compose the harness for
   `compose`, Pull the images for `image`, Build the image for `build`, Set up the dev
   container for `setup`, Start the agent for `join`, or Start the build for the join of a prebuild from before, whose step has
-  `prebuild: true`, Start the wall for `wall`, Start machine for `machine`, Build the
-  environment image for `build_join`, the build of a run's environment image, Record the
-  changes for `commit`, Update from the base for `merge`, Run the checks for `after`, a
-  session's After, and Start the app for `app`, the start of the app container between
-  sessions; nil for any other kind, whose row has the step's name (`step_name/1`).
+  `prebuild: true`, Start machine for `machine`, Build the environment image for
+  `build_join`, the build of a run's environment image, Record the changes for `commit`,
+  Update from the base for `merge`, Run the checks for `after`, a session's After, and
+  Start the app for `app`, the start of the app container between sessions. Nil for any
+  other kind, whose row has the step's name (`step_name/1`), such as Start the wall or
+  Remove the setup container for a `wall`.
   """
   @spec step_label(map) :: String.t() | nil
   def step_label(%{kind: "fetch"}), do: gettext("Fetch the target")
@@ -1482,7 +1483,6 @@ defmodule Apiary.Runs.Preparation do
   def step_label(%{kind: "setup"}), do: gettext("Set up the dev container")
   def step_label(%{kind: "join", prebuild: true}), do: gettext("Start the build")
   def step_label(%{kind: "join"}), do: gettext("Start the agent")
-  def step_label(%{kind: "wall"}), do: gettext("Start the wall")
   def step_label(%{kind: "machine"}), do: gettext("Start machine")
   def step_label(%{kind: "build_join"}), do: gettext("Build the environment image")
   def step_label(%{kind: "commit"}), do: gettext("Record the changes")

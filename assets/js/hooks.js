@@ -26,7 +26,9 @@ import {Mermaid} from "./hooks/mermaid"
 import {SpendDialog} from "./hooks/spend_dialog"
 import {VideoSpeed} from "./hooks/video_speed"
 import {ArtifactPlayer} from "./hooks/artifact_player"
+import {FeedbackFrame} from "./hooks/feedback_frame"
 import {MockupFullScreen} from "./hooks/mockup_full_screen"
+import {MockupSpot} from "./hooks/mockup_spot"
 import {QueueMedia} from "./hooks/queue_media"
 import {RevealPicture, RevealRow} from "./hooks/reveal_row"
 import {VerifyFilm} from "./hooks/verify_film"
@@ -62,7 +64,9 @@ export const hooks = {
   SpendDialog,
   VideoSpeed,
   ArtifactPlayer,
+  FeedbackFrame,
   MockupFullScreen,
+  MockupSpot,
   QueueMedia,
   RevealPicture,
   RevealRow,

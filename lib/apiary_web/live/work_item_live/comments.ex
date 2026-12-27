@@ -512,7 +512,7 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
 
   defp offer_foot({:ok, nil}, assigns) do
     {gettext(
-       "Nothing runs for this comment until a member clicks Run %{stage} again. That works like Request changes, with this comment as the note.",
+       "Nothing runs for this comment until a member clicks Run %{stage} again.",
        stage: assigns.stage
      ), :on}
   end
@@ -565,7 +565,7 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
 
   defp went_line(:stage, who, assigns) do
     rich_gettext(
-      "%{person} clicked Run %{stage} again. This comment went to the work item like a Request changes note.",
+      "%{person} clicked Run %{stage} again for this comment.",
       person: who,
       stage: assigns.stage
     )

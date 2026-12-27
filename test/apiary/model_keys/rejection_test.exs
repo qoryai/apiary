@@ -63,7 +63,6 @@ defmodule Apiary.ModelKeys.RejectionTest do
   defp new_value!(scope, provider, value_id, new) do
     {:ok, _provider} =
       Connections.update_provider_key(scope, provider, value_id, %{
-        value_id: value_id,
         value: new
       })
   end

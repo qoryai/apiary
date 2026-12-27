@@ -615,8 +615,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       work_item = waiting!(scope)
 
       # The work item waits for answers at Build, which runs no workflow in the default
-      # process, so has no tab.
+      # process, so has no tab. The run that asked is Build's.
       Apiary.StagesFixtures.place_row!(work_item.id, stage_id: @build)
+      work_item |> newest_run() |> Ecto.Changeset.change(stage_id: @build) |> Repo.update!()
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
@@ -790,13 +791,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
             v <- artifact.versions,
             do: v
 
-      assert has_element?(view, "#{viewer}-frame-#{version.public_id}[sandbox]")
+      assert has_element?(view, "#{viewer}-frame-#{version.public_id}-comments[sandbox]")
       assert has_element?(view, "#{viewer}-areas[aria-checked=true]")
       assert has_element?(view, "#{viewer}-seen", "0 of 2 seen")
       # The list of the screens is beside the frame.
       assert has_element?(
                view,
-               "#{viewer}-figure > .q-mockup-side:has(#{viewer}-screens) + iframe#{viewer}-frame-#{version.public_id}"
+               "#{viewer}-figure > .q-mockup-side:has(#{viewer}-screens) + .q-mockup-frame > iframe#{viewer}-frame-#{version.public_id}-comments"
              )
 
       refute has_element?(view, "#work-item-tab-output-mockup-row")
@@ -818,8 +819,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-tab-output-spec-fold > summary p.q-xp-cap", "Version")
 
       view |> element("#{viewer}-areas") |> render_click()
-      assert has_element?(view, "#{viewer}-frame-#{version.public_id}-plain")
-      refute has_element?(view, "#{viewer}-frame-#{version.public_id}")
+      assert has_element?(view, "#{viewer}-figure[data-mode=plain]")
 
       send(view.pid, {:mockup_screen_opened, version.public_id, "cart", nil})
       assert has_element?(view, "#{viewer}-seen", "1 of 2 seen")
@@ -863,7 +863,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         first = mockup!(run, work_item)
         {:ok, view, _html} = live(conn, stage(scope, work_item.number))
         viewer = "#work-item-tab-output-mockup-mockup"
-        frame = &"#{viewer}-figure > iframe#{viewer}-frame-#{&1.public_id}"
+        frame = &"#{viewer}-figure > .q-mockup-frame > iframe#{viewer}-frame-#{&1.public_id}"
 
         send(view.pid, {:mockup_screen_opened, first.public_id, "cart", nil})
         assert has_element?(view, "#{frame.(first)}[src*='/#{first.public_id}/']")
@@ -1209,7 +1209,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       work_item = explored!(scope, &criteria!/2)
 
       {:ok, _round} =
-        WorkItems.another_round(scope, work_item, 1, %{comment: "Cover the refund too."})
+        WorkItems.another_round(scope, work_item, 1, %{
+          comments: on_the_stage("Cover the refund too.")
+        })
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
       assert has_element?(view, "#{@criteria}-s", "Version 1")
@@ -1341,7 +1343,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         end)
 
       {:ok, _round} =
-        WorkItems.another_round(scope, work_item, 1, %{comment: "Cover the refund too."})
+        WorkItems.another_round(scope, work_item, 1, %{
+          comments: on_the_stage("Cover the refund too.")
+        })
 
       work_item |> reload() |> end_run!(questions_result([question]))
 
@@ -1724,13 +1728,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     } do
       work_item = waiting!(scope, ["A question of Shape?"])
 
-      {:ok, view, html} = live(conn, stage(scope, work_item.number, @explore))
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @explore))
 
       assert has_element?(view, "#work-item-tabs-explore[aria-current=page]")
       assert has_element?(view, "#work-item-explore-proposal .badge", "Approved")
-      refute has_element?(view, "#work-item-explore-proposal-review-add")
+      refute has_element?(view, "[phx-click=feedback_open]")
       refute has_element?(view, "#work-item-explore-questions-form")
-      refute html =~ "A question of Shape?"
+      refute has_element?(view, "#work-item-explore", "A question of Shape?")
       assert has_element?(view, "#work-item-record", "1 attempt")
       assert has_element?(view, "#work-item-record", "proposal v1")
       refute has_element?(view, "#work-item-record", "spec")
@@ -3432,10 +3436,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} =
         live(log_in_user(build_conn(), member.user), stage(scope, work_item.number))
 
-      gate = "#work-item-tab-gate"
-      drafted = %{"number" => "#{work_item.number}", "answers" => %{"q2" => %{"option" => "2"}}}
-      view |> element(gate) |> render_change(drafted)
-      view |> element(gate) |> render_submit(drafted)
+      send_feedback(view, %{"answers" => %{"q2" => %{"option" => "2"}}})
       confirm_spend(view)
 
       assert render(view) =~ "Ask an approver of Shape to act on it."
@@ -3636,12 +3637,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       q = "#work-item-questions-open"
 
-      view
-      |> element("#{q}-form")
-      |> render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{"q1" => %{"note" => "The cart."}}
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => "#{work_item.number}",
+          "answers" => %{"q1" => %{"note" => "The cart."}}
+        },
+        "#{q}-form"
+      )
 
       confirm_spend(view)
       assert render(view) =~ "Ask an approver of Shape to act on it."
@@ -3715,63 +3718,53 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, anchor)
     end
 
-    test "the Questions tab waiting for answers: the questions form, the comment and " <>
-           "Run another round",
+    test "the Questions tab waiting for answers: the questions form, the comment and Send",
          %{conn: conn, scope: scope} do
       work_item = waiting!(scope, ["Which basket?"])
-      {:ok, view, html} = live(conn, questions(scope, work_item.number))
+      {:ok, view, _html} = live(conn, questions(scope, work_item.number))
       q = "#work-item-questions-open"
 
       assert has_element?(view, "#{q}-form")
-      assert has_element?(view, "#{q}-go", "Send answers")
-      assert has_element?(view, "#{q}-comment")
+      assert has_element?(view, "#work-item-feedback-send[disabled]", "Send")
+      assert has_element?(view, "#work-item-feedback-stage [placeholder='Comment on Shape']")
 
-      assert has_element?(
-               view,
-               "label[for=work-item-questions-open-comment]",
-               "Comment on Shape's outputs"
-             )
-
-      assert html =~
-               "Send answers runs Shape again. The agent reads your answers and your comment, and writes the next outputs."
-
-      refute html =~ "writes the next proposal"
-
-      view
-      |> element("#{q}-form")
-      |> render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{"q1" => %{"note" => "The cart."}}
-      })
-
-      assert has_element?(view, "#spend-dialog-title", "Send answers?")
-      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-questions-open-go"]|)
+      send_feedback(view, %{"answers" => %{"q1" => %{"note" => "The cart."}}}, "#{q}-form")
+      assert has_element?(view, "#spend-dialog-title", "Send 1 answer?")
+      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-feedback-send"]|)
       confirm_spend(view)
 
       assert %DispatchRun{state: :waiting, stage_id: @shape} = newest_run(work_item)
     end
 
-    test "Shape's tab at its gate: the decisions, the comment and Run another round", %{
+    test "Shape's tab at its gate: the decisions, the comment and Send", %{
       conn: conn,
       scope: scope
     } do
       work_item = decided_at_gate!(scope)
-      {:ok, view, html} = live(conn, stage(scope, work_item.number))
-      gate = "#work-item-tab-gate"
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
       assert has_element?(view, "#work-item-tab-decisions", "Which store keeps the orders?")
       refute has_element?(view, "#work-item-tab-decisions", "Which store keeps the baskets?")
-      assert has_element?(view, "#{gate}-send[disabled]", "Run Shape again")
-      assert has_element?(view, "#{gate}-comment")
-      refute has_element?(view, "#{gate}-go")
-      assert html =~ "Run Shape again: the agent reads your comment and writes the next outputs."
+      assert has_element?(view, "#work-item-feedback-send[disabled]", "Send")
+      assert has_element?(view, "#work-item-feedback-stage textarea")
+      refute has_element?(view, "#work-item-feedback-decisions")
+      refute has_element?(view, "#work-item-tab-gate")
 
-      drafted = %{"number" => "#{work_item.number}", "answers" => %{"q2" => %{"option" => "2"}}}
-      view |> element(gate) |> render_change(drafted)
-      refute has_element?(view, "#{gate}-send[disabled]")
+      # A changed decision is listed with a link to its row, Approve is off, and Send sends it.
+      drafted = %{"answers" => %{"q2" => %{"option" => "2"}}}
+      view |> element("#work-item-feedback-stage") |> render_change(drafted)
 
-      view |> element(gate) |> render_submit(drafted)
-      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-tab-gate-send"]|)
+      assert has_element?(
+               view,
+               "#work-item-feedback-decision-2 a[href='#work-item-tab-decisions-decision-2']",
+               "Which store keeps the orders?"
+             )
+
+      assert has_element?(view, "#work-item-stage-gate-approve-go[disabled]")
+      assert has_element?(view, "#work-item-feedback-send:not([disabled])", "Send 1 decision")
+
+      send_feedback(view)
+      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-feedback-send"]|)
       confirm_spend(view)
 
       assert %DispatchRun{state: :waiting, stage_id: @shape} = newest_run(work_item)
@@ -3785,14 +3778,16 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
       q = "#work-item-questions-open"
 
-      assert has_element?(view, "#{q}-go", "Send answers")
+      assert has_element?(view, "#work-item-feedback-send[disabled]", "Send")
 
-      view
-      |> element("#{q}-form")
-      |> render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{"q3" => %{"note" => "The spring sale."}}
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => "#{work_item.number}",
+          "answers" => %{"q3" => %{"note" => "The spring sale."}}
+        },
+        "#{q}-form"
+      )
 
       confirm_spend(view)
 
@@ -3813,7 +3808,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       %{data: data} =
         work_item.id |> Explore.events() |> Enum.filter(&(&1.kind == :answered)) |> List.last()
 
-      data["review_comment"]
+      hd(data["round_comments"])
     end
 
     # Explore's proposal waits at Confirm.
@@ -3827,7 +3822,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       assert {:ok, _work_item} =
                WorkItems.another_round(scope, work_item, shape_run.attempt, %{
-                 comment: "Check the totals."
+                 comments: on_the_stage("Check the totals.")
                })
 
       id = event_comment(work_item)
@@ -3847,7 +3842,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       explore_run = newest_run(work_item)
 
       assert {:ok, _work_item} =
-               WorkItems.another_round(scope, work_item, 1, %{comment: "Check the totals."})
+               WorkItems.another_round(scope, work_item, 1, %{
+                 comments: on_the_stage("Check the totals.")
+               })
 
       assert %{"on" => on} = comment_entry(work_item, event_comment(work_item))
       assert on == %{"run" => registered_number(explore_run)}
@@ -3862,7 +3859,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
     test "a member's reply to a round comment of the take in is kept", %{scope: scope} do
       work_item = proposed!(scope)
-      {:ok, _work_item} = WorkItems.another_round(scope, work_item, 1, %{comment: "Shorter."})
+
+      {:ok, _work_item} =
+        WorkItems.another_round(scope, work_item, 1, %{comments: on_the_stage("Shorter.")})
+
       work_item = work_item |> reload() |> end_run!(understood_result())
 
       assert {:ok, _work_item} = WorkItems.reply(scope, work_item, 2, "c1", "Shorter still.")
@@ -3873,7 +3873,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       scope: scope
     } do
       work_item = proposed!(scope)
-      {:ok, _work_item} = WorkItems.another_round(scope, work_item, 1, %{comment: "Shorter."})
+
+      {:ok, _work_item} =
+        WorkItems.another_round(scope, work_item, 1, %{comments: on_the_stage("Shorter.")})
+
       work_item = work_item |> reload() |> end_run!(understood_result())
 
       # Run 2 left c1 open: Run another round with nothing new sends it again.
@@ -3900,12 +3903,12 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert round_comments(work_item) == [spec_comment]
     end
 
-    test "Shape's tab at its gate: Approve is the one filled button, Run another round plain",
+    test "Shape's tab at its gate: Approve is the one filled button, until there is something to send",
          %{conn: conn, scope: scope} do
       work_item = at_gate!(scope)
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-tab-gate-send", "Run Shape again")
+      assert has_element?(view, "#work-item-feedback-send[disabled]", "Send")
 
       ids =
         view
@@ -3916,10 +3919,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       assert ids == ["work-item-stage-gate-approve-go"]
 
+      view |> element("#work-item-feedback-stage") |> render_change(%{"comment" => "Shorter."})
+      assert has_element?(view, "#work-item-feedback-send.btn-primary", "Send 1 comment")
+      refute has_element?(view, "#work-item-stage-gate-approve-go.btn-primary")
+
       # Close work item's question: its red button alone is filled.
       view |> element("#work-item-head-close") |> render_click()
       assert has_element?(view, "#work-item-close-go")
-      assert has_element?(view, "#work-item-tab-gate-send", "Run Shape again")
+      assert has_element?(view, "#work-item-feedback-send", "Send 1 comment")
 
       ids =
         view
@@ -3931,29 +3938,16 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert ids == []
     end
 
-    test "Shape's tab: the comment box, its card on Shape's tab only", %{
+    test "Shape's tab: the comment on the stage, its card on Shape's tab only", %{
       conn: conn,
       scope: scope
     } do
       work_item = at_gate!(scope)
       shape_run = newest_run(work_item)
-      {:ok, view, html} = live(conn, stage(scope, work_item.number))
-      gate = "#work-item-tab-gate"
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
-      assert has_element?(
-               view,
-               ~s|label[for="work-item-tab-gate-comment"]|,
-               "Comment on the stage's outputs"
-             )
-
-      refute html =~ "Comment on the whole proposal"
-      assert html =~ "Run Shape again: the agent reads your comment and writes the next outputs."
-      assert has_element?(view, "#{gate}-send[disabled]", "Run Shape again")
-
-      drafted = %{"number" => "#{work_item.number}", "comment" => "Check the totals."}
-      view |> element(gate) |> render_change(drafted)
-      view |> element(gate) |> render_submit(drafted)
-      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-tab-gate-send"]|)
+      send_feedback(view, %{"comment" => "Check the totals."})
+      assert has_element?(view, "#spend-dialog-title", "Send 1 comment?")
       confirm_spend(view)
 
       assert %DispatchRun{state: :waiting, stage_id: @shape} = newest_run(work_item)
@@ -3972,14 +3966,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute has_element?(view, "#work-item-explore-proposal-review-c1")
     end
 
-    test "what members gave has no version field", %{scope: scope} do
+    test "what members gave has the run whose round the comment is on", %{scope: scope} do
       work_item = proposed!(scope)
-      {:ok, _work_item} = WorkItems.another_round(scope, work_item, 1, %{comment: "Shorter."})
 
-      assert [%{kind: :comment, id: "c1", text: "Shorter."} = entry] =
+      {:ok, _work_item} =
+        WorkItems.another_round(scope, work_item, 1, %{comments: on_the_stage("Shorter.")})
+
+      assert [%{kind: :comment, id: "c1", text: "Shorter.", on: %{"run" => 1}}] =
                Apiary.Explore.Given.all(reload(work_item))
-
-      refute Map.has_key?(entry, :on)
     end
   end
 
@@ -4020,22 +4014,23 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "the stage card's link to the questions" do
-    test "goes to the frame Open questions of the waiting stage's tab, from any tab", %{
+  describe "the stage card's links to the questions" do
+    test "each goes to its row: on the tab that has it, else on the waiting stage's tab", %{
       conn: conn,
       scope: scope
     } do
       work_item = waiting!(scope, ["A question of Shape?"])
-      to = stage(scope, work_item.number) <> "#work-item-tab-questions-open"
+      row = "#work-item-tab-questions-question-1"
+      there = stage(scope, work_item.number) <> row
 
-      for address <- [
-            stage(scope, work_item.number, @explore),
-            stage(scope, work_item.number),
-            page(scope, work_item.number, "/questions"),
-            page(scope, work_item.number, "/thread")
+      for {address, to} <- [
+            {stage(scope, work_item.number, @explore), there},
+            {stage(scope, work_item.number), row},
+            {page(scope, work_item.number, "/questions"), "#work-item-questions-question-1"},
+            {page(scope, work_item.number, "/thread"), there}
           ] do
         {:ok, view, _html} = live(conn, address)
-        assert has_element?(view, ~s|#work-item-stage-answers[href="#{to}"]|)
+        assert has_element?(view, ~s|#work-item-feedback-question-1 a[href="#{to}"]|), address
       end
     end
   end
@@ -4047,7 +4042,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       work_item = at_gate!(scope)
 
       {:ok, _work_item} =
-        WorkItems.another_round(scope, work_item, attempt(work_item), %{comment: "Shorter."})
+        WorkItems.another_round(scope, work_item, attempt(work_item), %{
+          comments: on_the_stage("Shorter.")
+        })
 
       work_item |> reload() |> end_run!(fn run, _registered -> passed!(run) end) |> reload()
     end
@@ -4059,7 +4056,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-review-c1-reading", "is reading this comment.")
+      assert has_element?(
+               view,
+               "#work-item-review-c1-reading",
+               "The next Shape run reads this comment."
+             )
     end
 
     test "an open Reply keeps its draft, with the line that the run started first", %{
@@ -5169,7 +5170,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     } do
       # c1 on the round of Explore's first run, c2 on the proposal of its second.
       work_item = proposed!(scope)
-      {:ok, _work_item} = WorkItems.another_round(scope, work_item, 1, %{comment: "Shorter."})
+
+      {:ok, _work_item} =
+        WorkItems.another_round(scope, work_item, 1, %{comments: on_the_stage("Shorter.")})
+
       work_item = work_item |> reload() |> end_run!(understood_result())
       {:ok, _commented} = WorkItems.review_comment(scope, work_item, 2, "On the proposal.")
       {:ok, _confirmed} = WorkItems.confirm(scope, reload(work_item), 2)
@@ -5197,7 +5201,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       ticket = Apiary.WorkItemsFixtures.backlog_ticket_fixture(scope)
       {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
       work_item = work_item |> reload() |> end_run!(understood_result())
-      {:ok, _work_item} = WorkItems.another_round(scope, work_item, 1, %{comment: "Shorter."})
+
+      {:ok, _work_item} =
+        WorkItems.another_round(scope, work_item, 1, %{comments: on_the_stage("Shorter.")})
+
       work_item = work_item |> reload() |> end_run!(understood_result())
 
       {:ok, _closed} = WorkItems.close(scope, reload(work_item))
@@ -5254,7 +5261,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       work_item
     end
 
-    test "Run another round from the proposal starts no round of Shape while Shape waits for its inputs",
+    test "Send from the proposal starts no round of Shape while Shape waits for its inputs",
          %{conn: conn, scope: scope} do
       work_item =
         passed_on!(scope, %{"inputs" => [%{"type" => "mockup", "required" => true}]})
@@ -5263,24 +5270,19 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert %{status: :confirm} = WorkItems.explore(scope, work_item)
       before = attempt(work_item)
 
-      assert WorkItems.another_round(scope, work_item, before, %{comment: "Shorter."}) ==
+      assert WorkItems.another_round(scope, work_item, before, %{
+               comments: on_the_stage("Shorter.")
+             }) ==
                {:error, :not_waiting}
 
       assert attempt(work_item) == before
       assert reload(work_item).stage_state == :waiting_inputs
 
-      # Explore's tab offers Run another round on the proposal; the send starts nothing
-      # and shows that the work item changed, as Approve there is refused.
+      # Explore's tab shows the proposal and offers no Send.
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @explore))
-      gate = "#work-item-explore-gate"
-
-      view
-      |> element(gate)
-      |> render_submit(%{"number" => "#{work_item.number}", "comment" => "Shorter."})
-
-      confirm_spend(view)
-      assert render(view) =~ "The work item changed after the page showed it"
-      assert attempt(work_item) == before
+      assert has_element?(view, "#work-item-explore-proposal")
+      refute has_element?(view, "#work-item-feedback-send")
+      refute has_element?(view, "[phx-click=feedback_open]")
     end
 
     test "a reply to a comment on the proposal is kept", %{scope: scope} do
@@ -5374,7 +5376,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     test "a round comment and the round it starts", %{conn: conn, scope: scope} do
       work_item = at_gate!(scope)
       shape = attempt(work_item)
-      {:ok, _work_item} = WorkItems.another_round(scope, work_item, shape, %{comment: "Shorter."})
+
+      {:ok, _work_item} =
+        WorkItems.another_round(scope, work_item, shape, %{comments: on_the_stage("Shorter.")})
+
       work_item |> reload() |> end_run!(fn run, _registered -> passed!(run) end)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/thread"))
@@ -5531,7 +5536,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     # gate's form, whose form data takes only a track that a radio offers.
     defp pick(view, track) do
       view
-      |> form("#work-item-explore-gate", %{"track" => track})
+      |> form("#work-item-feedback-stage", %{"track" => track})
       |> render_change(%{"_target" => ["track"]})
     end
 
@@ -5552,22 +5557,17 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      # The radios sit in the step card, right above Approve, as fields of the gate's form;
-      # under the proposal, the comment is right above Run another round.
-      assert has_element?(view, "#work-item-step #work-item-step-track + .q-wi-acts")
-      refute has_element?(view, "form#work-item-explore-gate[hidden]")
+      # The radios sit in the step card, right above the column with Approve and Send, as
+      # fields of the column's form.
+      assert has_element?(view, "#work-item-step #work-item-step-track + #work-item-feedback")
+      refute has_element?(view, "form#work-item-feedback-stage[hidden]")
 
       assert has_element?(
                view,
-               "#work-item-step-track input[type=radio][name=track][form=work-item-explore-gate]"
+               "#work-item-step-track input[type=radio][name=track][form=work-item-feedback-stage]"
              )
 
-      refute has_element?(view, "#work-item-explore-gate input[name=track]")
-
-      assert has_element?(
-               view,
-               "#work-item-explore-gate .q-xp-comment + .q-xp-form-foot #work-item-explore-gate-send"
-             )
+      refute has_element?(view, "#work-item-explore-gate")
 
       assert has_element?(
                view,
@@ -5594,11 +5594,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       refute has_element?(view, "#work-item-step-track-standard input[checked]")
 
-      assert has_element?(
-               view,
-               "#work-item-step-line",
-               "Pick a track and approve the proposal, or add a comment and click Ask for a new proposal."
-             )
+      refute has_element?(view, "#work-item-step-line")
 
       # On Explore's tab the tracks are on the page, the proposed one selected: Approve is
       # enabled and records it.
@@ -5626,7 +5622,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(
                view,
                "#work-item-step-line",
-               "Pick a track and approve the proposal, or add a comment and click Ask for a new proposal."
+               "Pick a track and approve the proposal."
              )
 
       # A click that reaches the page anyway opens no dialog and records nothing.
@@ -5821,10 +5817,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      # The gate's form has nothing to show, so it is hidden; the radios still belong to it.
-      assert has_element?(view, "form#work-item-explore-gate[hidden]")
-      refute has_element?(view, "#work-item-explore-gate-send")
-      refute has_element?(view, "#work-item-explore-gate-comment")
+      # The column's form has nothing to show, so it is hidden; the radios still belong to it.
+      assert has_element?(view, "form#work-item-feedback-stage[hidden]")
+      refute has_element?(view, "#work-item-feedback-send")
+      refute has_element?(view, "#work-item-feedback textarea")
 
       pick(view, "standard")
       assert has_element?(view, "#work-item-step-track-standard input[checked]")
@@ -5874,7 +5870,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
       view
-      |> form("#work-item-explore-gate")
+      |> form("#work-item-feedback-stage")
       |> render_change(%{"track" => "bogus", "_target" => ["track"]})
 
       assert has_element?(view, "#work-item-step-track-fast-track input[checked]")
@@ -5944,7 +5940,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
       view
-      |> form("#work-item-explore-gate")
+      |> form("#work-item-feedback-stage")
       |> render_change(%{
         "comment" => "A note",
         "track" => "fast-track",
@@ -5956,7 +5952,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       pick(view, "standard")
 
       view
-      |> form("#work-item-explore-gate")
+      |> form("#work-item-feedback-stage")
       |> render_change(%{"comment" => "A longer note", "_target" => ["comment"]})
 
       assert track_draft(view) == "standard"
@@ -5998,11 +5994,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute has_element?(view, "#work-item-step-track")
       refute has_element?(view, ~s|#work-item-step-go[phx-value-track]|)
 
-      assert has_element?(
-               view,
-               "#work-item-step-line",
-               "Approve the proposal, or add a comment and click Ask for a new proposal."
-             )
+      refute has_element?(view, "#work-item-step-line")
     end
 
     test "only Explore's gate offers tracks: Verify's gate shows the track and no choice", %{
@@ -6951,6 +6943,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         frame = "#work-item-tab-output-pull-request"
         assert has_element?(view, "#{frame}-source", ~r/^Version 1 · from Build, attempt 2$/)
         assert has_element?(view, "#{frame}-changes", "Show math in the note")
+        assert has_element?(view, "#{frame}-comment[phx-click=feedback_open]")
 
         # Resolve conflicts makes a newer version while Verify's gate waits.
         {:ok, run} =
@@ -7210,19 +7203,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
          ], ~r/pull request v1 · not delivered(?! yet)/},
         {[delivery: :failed, delivery_failure: :too_long, delivery_failed_at: now],
          ~r/pull request v1 · not delivered(?! yet)/},
-        # A failure stored before the first failure's time was kept: `delivery_at` is its time.
-        {[
-           delivery: :failed,
-           delivery_failure: :refused,
-           delivery_failed_at: nil,
-           delivery_at: DateTime.add(now, -2 * 3600, :second)
-         ], ~r/pull request v1 · not delivered yet/},
-        {[
-           delivery: :failed,
-           delivery_failure: :refused,
-           delivery_failed_at: nil,
-           delivery_at: DateTime.add(now, -25 * 3600, :second)
-         ], ~r/pull request v1 · not delivered(?! yet)/},
         {[delivery: :delivered, delivery_failure: nil, delivery_failed_at: nil],
          ~r/pull request v1(?! ·)/}
       ]
@@ -7335,7 +7315,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     defp track_flow(track, sequence),
       do: {%{track: track && %{id: track, name: track}}, %{sequence: sequence}}
 
-    test "Run another round and the comment: none at Verify's gate with no entry on the track and no output frame",
+    test "a comment on the stage and Send at a gate whose stage ran nothing",
          %{conn: conn, scope: scope} do
       work_item = at_verify_gate!(scope)
 
@@ -7345,10 +7325,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-tab-output-test-features-fold[open]")
       assert has_element?(view, "#work-item-stage-gate-approve-go")
       refute has_element?(view, "#work-item-tab-gate")
-      refute has_element?(view, "#work-item-tab-gate-send")
-      refute has_element?(view, "#work-item-tab-gate-comment")
-      refute render(view) =~ "Run Verify again"
-      refute render(view) =~ "Comment on the stage&#39;s outputs"
+      assert has_element?(view, "#work-item-feedback-stage")
+      assert has_element?(view, "#work-item-feedback-send", "Send")
 
       # No run, no skip to list and no artifact: the runs fold would be empty, so it is hidden.
       refute has_element?(view, "#work-item-record")
@@ -7367,7 +7345,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
     end
 
-    test "Run another round and the comment: none at a gate with an output frame and no entry on the track",
+    test "a comment on the stage and Send at a gate whose stage ran nothing, over an output that another stage's run wrote",
          %{conn: conn, scope: scope} do
       screens!(scope)
       verify_process!(scope, %{"outputs" => [%{"type" => "test-features", "required" => false}]})
@@ -7399,13 +7377,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-tab-output-test-features-fold")
       assert has_element?(view, "#work-item-stage-gate-approve-go")
       refute has_element?(view, "#work-item-tab-gate")
-      refute has_element?(view, "#work-item-tab-gate-comment")
-      refute has_element?(view, "#work-item-tab-gate-send")
-      refute render(view) =~ "Run Verify again"
-      refute render(view) =~ "Comment on the stage&#39;s outputs"
+      assert has_element?(view, "#work-item-feedback-stage")
+      assert has_element?(view, "#work-item-feedback-send", "Send")
     end
 
-    test "Run another round and the comment: none at a gate with an entry on the track and no output frame",
+    test "the comment on the stage and Send at a gate whose stage ran and has no output frame",
          %{conn: conn, scope: scope} do
       screens!(scope)
 
@@ -7430,181 +7406,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       refute :sys.get_state(view.pid).socket.assigns.output_frames
       assert has_element?(view, "#work-item-stage-gate-approve-go")
-      refute has_element?(view, "#work-item-tab-gate-comment")
-      refute has_element?(view, "#work-item-tab-gate-send")
-      refute render(view) =~ "Run Verify again"
-      refute render(view) =~ "Comment on the stage&#39;s outputs"
-    end
-
-    test "the stage's tab keeps the comment and Run another round at a gate whose stage has an output frame and an entry on the track" do
-      html =
-        render_component(&ApiaryWeb.WorkItemComponents.stage_tab/1,
-          stage: %{name: "Plan", outputs: ["spec"]},
-          work_item: %{number: 1, status: :gate, run: nil},
-          outputs: [%{type: "spec", version: 1, open: true, read: nil}],
-          current: true,
-          round_gate: true,
-          can_send: true
-        )
-
-      assert html =~ ~s(id="work-item-tab-gate-comment")
-      assert html =~ ~s(id="work-item-tab-gate-send")
-    end
-
-    test "has_outputs: false hides the comment and Run another round with no open review comment and no changed decision; runs_on_track: false hides both" do
-      render = fn assigns ->
-        render_component(
-          &ApiaryWeb.WorkItemComponents.stage_tab/1,
-          Keyword.merge(
-            [
-              stage: %{name: "Plan", outputs: ["spec"]},
-              work_item: %{number: 1, status: :gate, run: nil},
-              outputs: [%{type: "spec", version: 1, open: true, read: nil}],
-              current: true,
-              round_gate: true,
-              can_send: true
-            ],
-            assigns
-          )
-        )
-      end
-
-      html = render.(has_outputs: false)
-      refute html =~ ~s(id="work-item-tab-gate-comment")
-      refute html =~ "Comment on the stage"
-      refute html =~ ~s(id="work-item-tab-gate-send")
-      refute html =~ ~r/Run \w+ again/
-      refute html =~ ~s(id="work-item-tab-gate")
-
-      html = render.(runs_on_track: false)
-      refute html =~ ~s(id="work-item-tab-gate-comment")
-      refute html =~ "Comment on the stage"
-      refute html =~ "reads your comment"
-      refute html =~ ~s(id="work-item-tab-gate-send")
-      refute html =~ ~r/Run \w+ again/
-      refute html =~ ~s(id="work-item-tab-gate")
-
-      html = render.(has_outputs: false, runs_on_track: false)
-      refute html =~ ~s(id="work-item-tab-gate")
-    end
-
-    test "has_outputs: false keeps Run another round, without the comment, for an open review comment" do
-      html =
-        render_component(&ApiaryWeb.WorkItemComponents.stage_tab/1,
-          stage: %{name: "Plan", outputs: ["spec"]},
-          work_item: %{number: 1, status: :gate, run: nil},
-          outputs: [%{type: "spec", version: 1, open: true, read: nil}],
-          review_comments: [
-            %{
-              id: 1,
-              state: :open,
-              reopened: false,
-              text: "Name the file.",
-              version: 1,
-              replies: [],
-              by: %{email: "sam@example.com", name: "Sam"}
-            }
-          ],
-          current: true,
-          round_gate: true,
-          can_send: true,
-          has_outputs: false
-        )
-
-      refute html =~ ~s(id="work-item-tab-gate-comment")
-      assert gate_send_disabled(html) == false
-    end
-
-    test "has_outputs: false keeps Run another round for a decision the reader may change, disabled until one changes" do
-      render = fn answers ->
-        render_component(&ApiaryWeb.WorkItemComponents.stage_tab/1,
-          stage: %{name: "Plan", outputs: ["spec"]},
-          work_item: %{number: 1, status: :gate, run: nil},
-          outputs: [%{type: "spec", version: 1, open: true, read: nil}],
-          questions: [
-            %{
-              id: "q1",
-              number: 1,
-              state: :decided,
-              text: "Which store keeps the orders?",
-              note: nil,
-              context: nil,
-              decision: %{option: "Redis", reason: "The other services use Redis.", at: nil},
-              options: [
-                %{title: "Redis", explanation: "The store the other services use."},
-                %{title: "Postgres", explanation: "The database of the storefront."}
-              ]
-            }
-          ],
-          answers: answers,
-          current: true,
-          round_gate: true,
-          can_send: true,
-          can_change: true,
-          has_outputs: false
-        )
-      end
-
-      html = render.(%{})
-      refute html =~ ~s(id="work-item-tab-gate-comment")
-      assert gate_send_disabled(html) == true
-
-      html = render.(%{"q1" => %{"option" => "2"}})
-      refute html =~ ~s(id="work-item-tab-gate-comment")
-      assert gate_send_disabled(html) == false
-    end
-
-    test "has_outputs: false and no right to send: an open review comment gives no Run another round" do
-      html =
-        render_component(&ApiaryWeb.WorkItemComponents.stage_tab/1,
-          stage: %{name: "Plan", outputs: ["spec"]},
-          work_item: %{number: 1, status: :gate, run: nil},
-          outputs: [%{type: "spec", version: 1, open: true, read: nil}],
-          review_comments: [
-            %{
-              id: 1,
-              state: :open,
-              reopened: false,
-              text: "Name the file.",
-              version: 1,
-              replies: [],
-              by: %{email: "sam@example.com", name: "Sam"}
-            }
-          ],
-          current: true,
-          round_gate: true,
-          can_send: false,
-          has_outputs: false
-        )
-
-      refute html =~ ~s(id="work-item-tab-gate-send")
-      refute html =~ ~r/Run \w+ again/
-    end
-
-    # Whether the gate's Run another round has the `disabled` attribute, whatever the order
-    # of its attributes; fails the test where the button is missing.
-    defp gate_send_disabled(html) do
-      button = html |> LazyHTML.from_fragment() |> LazyHTML.query("#work-item-tab-gate-send")
-      assert Enum.count(button) == 1
-      LazyHTML.attribute(button, "disabled") != []
-    end
-
-    test "the gate keeps a refused move's error with both hidden" do
-      html =
-        render_component(&ApiaryWeb.WorkItemComponents.stage_tab/1,
-          stage: %{name: "Plan", outputs: ["spec"]},
-          work_item: %{number: 1, status: :gate, run: nil},
-          current: true,
-          round_gate: true,
-          can_send: true,
-          has_outputs: false,
-          runs_on_track: false,
-          move_error: :stale
-        )
-
-      assert html =~ ~s(id="work-item-tab-gate-error")
-      refute html =~ ~s(id="work-item-tab-gate-send")
-      refute html =~ ~s(id="work-item-tab-gate-comment")
+      assert has_element?(view, "#work-item-feedback-stage [placeholder='Comment on Verify']")
+      assert has_element?(view, "#work-item-feedback-send[disabled]", "Send")
     end
 
     test "runs_on_track?/2 is true for an entry that no condition on the track holds back" do
@@ -7945,7 +7748,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
   end
 
   describe "the order of a stage tab's frames" do
-    test "Build's and Verify's tabs: Open questions after the outputs, decisions and gate" do
+    test "Build's and Verify's tabs: Open questions after the outputs and decisions" do
       decision = %{
         id: "q1",
         number: 1,
@@ -7977,9 +7780,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
             questions={[@decision]}
             waiting={false}
             current
-            round_gate
             can_change
-            can_send
+            round_gate
           >
             <:open_questions>
               <section id="work-item-tab-questions-open"></section>
@@ -7989,8 +7791,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
         at = &(:binary.match(html, ~s|id="#{&1}"|) |> elem(0))
         assert at.("work-item-tab-output-#{type}") < at.("work-item-tab-decisions"), name
-        assert at.("work-item-tab-decisions") < at.("work-item-tab-gate"), name
-        assert at.("work-item-tab-gate") < at.("work-item-tab-questions-open"), name
+        assert at.("work-item-tab-decisions") < at.("work-item-tab-questions-open"), name
       end
     end
   end
@@ -8030,37 +7831,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       |> render_submit()
 
       assert %{workflow: "build-it", stage_entry: 0} = newest_run(work_item)
-    end
-
-    test "where the act with no note starts no run, the dialog shows no line for it", %{
-      conn: conn,
-      scope: scope
-    } do
-      process!(scope, %{
-        "sequence" => [%{"workflow" => "build-it", "when" => %{"feedback" => "new"}}],
-        "outputs" => []
-      })
-
-      # Shape passes build-it over and waits at its gate; Request changes with no note
-      # passes it over again and starts no run.
-      work_item = at_shape!(scope)
-      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
-      assert Stages.starts_in(work_item, :request_changes) == :none
-      assert Stages.starts_in(work_item, :request_changes, true) == {:run, "build-it", "Shape"}
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-
-      view
-      |> form("#work-item-stage-gate-changes", %{"note" => "Use the new format."})
-      |> render_submit()
-
-      assert has_element?(view, "#spend-dialog-line", "Starts Shape on ")
-
-      view |> form("#spend-dialog-form") |> render_change(%{"note" => ""})
-      assert has_element?(view, "#spend-dialog")
-      refute has_element?(view, "#spend-dialog-line")
-      refute render(view) =~ "Starts the next run of"
     end
 
     test "Request changes with no note or a blank one fails with its fix line", %{scope: scope} do
@@ -8324,7 +8094,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       # A point needs an answer: the line has the step that answers it.
       assert line(view, "#work-item-needs-found") ==
                "The review of Shape found 2 problems outside the acceptance criteria. " <>
-                 "Answer question 1, then click Send answers: Shape runs again on both."
+                 "Answer question 1, then click Send: Shape runs again on both."
 
       assert line(view, "#work-item-needs-point-1-needs") == "To fix: " <> @email_fix
       assert line(view, "#work-item-needs-point-2-text") == @voucher

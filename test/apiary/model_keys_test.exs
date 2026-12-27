@@ -851,7 +851,6 @@ defmodule Apiary.ModelKeysTest do
 
       {:ok, _provider} =
         Connections.update_provider_key(ctx.scope, ctx.provider, "spare", %{
-          "value_id" => "spare",
           "value" => "sk-ant-fixture-new-0123456789"
         })
 
@@ -911,10 +910,7 @@ defmodule Apiary.ModelKeysTest do
       run = keys_run(ctx, value)
       :ok = seal(run, value)
 
-      {:ok, _provider} =
-        Connections.update_provider_key(ctx.scope, ctx.provider, "spare", %{
-          "value_id" => "renamed"
-        })
+      :ok = rename_key!(ctx.scope, ctx.provider, "spare", "renamed")
 
       :ok = ModelKeys.record(ModelKeys.run_keys(run), [item([])], DateTime.utc_now())
       assert [%State{status: "allowed"}] = states(value)

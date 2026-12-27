@@ -751,7 +751,11 @@ defmodule Apiary.WorkItems.MemberActionsTest do
       assert written(ctx.work_item) == before
 
       # With a comment, Run another round sends the comment alone.
-      round = %{answers: [%{"id" => "q1", "option" => "Redis"}], comment: "Use one store."}
+      round = %{
+        answers: [%{"id" => "q1", "option" => "Redis"}],
+        comments: on_the_stage("Use one store.")
+      }
+
       assert {:ok, _} = WorkItems.another_round(ctx.scope, ctx.work_item, 1, round)
       assert [%{"state" => "decided"} = question] = questions(ctx.work_item)
       refute Map.has_key?(question, "answer")

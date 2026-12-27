@@ -397,10 +397,6 @@ defmodule Apiary.Kinds.ServicesTest do
                                   batch/policy-applied-with-prefix-endpoint.json
                                   batch/policy-applied-with-prefix-fixed.json
                                   batch/policy-applied-with-prefix-overridden.json
-                                  invalid/event-session-resume-cause-too-long.json
-                                  invalid/event-session-resume-not-restored-no-fix.json
-                                  invalid/event-session-resume-restored-cause.json
-                                  invalid/event-session-resume-state-outside.json
                                   link/link-batch-session-resume-not-asked.json
                                   link/link-batch-session-resume-not-restored.json
                                   link/link-batch-session-resume-restored.json

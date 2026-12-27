@@ -20,7 +20,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   alias ApiaryWeb.ArtifactComponents
   alias ApiaryWeb.ArtifactLive.Markdown
   alias ApiaryWeb.WorkItemComponents
-  alias ApiaryWeb.WorkItemLive.StageComponents
+  alias ApiaryWeb.WorkItemLive.{Feedback, StageComponents}
 
   # The types whose versions are a scenario's film or pictures.
   @media ~w(demo-video screenshot)
@@ -334,6 +334,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   attr :id, :string, required: true
   attr :criteria, :map, required: true, doc: "`Verification.criteria/1`"
+  attr :feedback, :map, default: nil, doc: "`ApiaryWeb.WorkItemLive.Feedback.comment_button/1`"
+  attr :version, :string, default: nil, doc: "the public id of the criteria's version"
+  attr :frame, :string, default: nil, doc: "the DOM id of the output's frame"
 
   @doc false
   # criteria_body/1 is the frame of the acceptance criteria: the summary, then the table of
@@ -359,6 +362,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
               <th scope="col">{gettext("Id")}</th>
               <th scope="col">{gettext("Criterion")}</th>
               <th scope="col" class="q-from-sm">{gettext("Check")}</th>
+              <th :if={@feedback} scope="col" class="w-px">
+                <span class="sr-only">{gettext("Comment")}</span>
+              </th>
             </tr>
           </thead>
           <tbody id={"#{@id}-rows"}>
@@ -388,6 +394,18 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
                 criterion.removed && "text-muted"
               ]}>
                 {criterion.check}
+              </td>
+              <td :if={@feedback} class="q-fb-cell">
+                <Feedback.comment_button
+                  :if={!criterion.removed}
+                  id={"#{@id}-#{criterion.id}-comment"}
+                  kind="criterion"
+                  feedback={@feedback}
+                  version={@version}
+                  frame={@frame}
+                  target={criterion.id}
+                  words={shown_id(criterion.id)}
+                />
               </td>
             </tr>
           </tbody>
@@ -420,6 +438,10 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   attr :opening, :boolean,
     default: false,
     doc: "whether the page now opens that link: its film plays, or its row comes into view"
+
+  attr :feedback, :map, default: nil, doc: "`ApiaryWeb.WorkItemLive.Feedback.comment_button/1`"
+  attr :criteria_version, :string, default: nil, doc: "the public id of the newest criteria"
+  attr :frame, :string, default: nil, doc: "the DOM id of the output's frame"
 
   @doc false
   # verification_body/1 is the verification frame's body: who accepted the escalation, then
@@ -458,6 +480,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         answers={@answers}
         linked={shown.linked}
         opening={@opening}
+        feedback={@feedback}
+        criteria_version={@criteria_version}
+        frame={@frame}
       />
     </div>
     """
@@ -486,6 +511,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   attr :answers, :map, required: true
   attr :linked, :string, required: true
   attr :opening, :boolean, required: true
+  attr :feedback, :map, required: true
+  attr :criteria_version, :string, required: true
+  attr :frame, :string, required: true
 
   # A target's result: its film (`Verification.film/1`), where the proof has one, then each
   # criterion of the matrix, those that are not met first, then those for a person to
@@ -548,6 +576,16 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         <span class="text-[12.5px]/5 font-normal text-muted">
           {gettext("Version %{version}", version: Format.number(@verification.version.number))}
         </span>
+        <Feedback.comment_button
+          :if={@feedback}
+          id={"#{@id}-comment"}
+          kind="output"
+          feedback={@feedback}
+          version={@verification.version.public_id}
+          frame={@frame}
+          words={target_words(@verification)}
+          class="ml-auto self-center"
+        />
       </h3>
       <.film :if={@film} id={"#{@id}-film"} film={@film} scope={@scope} number={@number} />
       <ul
@@ -612,11 +650,29 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
           >
             <WorkItemComponents.run_text value={row} key={:evidence} />
           </div>
+          <Feedback.comment_button
+            :if={@feedback && live?(@verification.criteria, row.criterion)}
+            id={"#{@id}-matrix-#{row.criterion}-comment"}
+            kind="criterion"
+            feedback={@feedback}
+            version={@criteria_version}
+            frame={@frame}
+            target={row.criterion}
+            words={shown_id(row.criterion)}
+          />
         </li>
       </ul>
     </section>
     """
   end
+
+  # Whether the criterion `id` is in `criteria` and not removed, so a comment can be on it.
+  defp live?(%{criteria: criteria}, id), do: Enum.any?(criteria, &(&1.id == id and !&1.removed))
+  defp live?(_criteria, _id), do: false
+
+  # The result of one of several targets, as a comment's button names it.
+  defp target_words(%{target: %{name: name}}), do: name
+  defp target_words(_verification), do: WorkItemComponents.output_heading("verification")
 
   defp rank(:not_met), do: 0
   defp rank(:met), do: 2

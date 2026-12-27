@@ -237,7 +237,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
                "Run #{number} after its current session."
   end
 
-  test "with no feedback process, the act works like Request changes", %{
+  test "with no feedback process, the act starts the stage again", %{
     conn: conn,
     scope: scope,
     work_item: work_item,
@@ -248,19 +248,17 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     view = open(conn, scope, work_item)
 
     assert line(view, "#{box(fact)}-line") ==
-             "Nothing runs for this comment until a member clicks Run Shape again. " <>
-               "That works like Request changes, with this comment as the note."
+             "Nothing runs for this comment until a member clicks Run Shape again."
 
     click(view, fact)
-    # Request changes here queues no run, so the comment keeps none.
+    # The act here queues no run, so the comment keeps none.
     assert %{acted_at: %DateTime{}, acted_dispatch_run_id: nil} = Repo.reload!(fact)
 
     assert line(view, "#{box(fact)}-line") ==
-             "You clicked Run Shape again. This comment went to the work item like a " <>
-               "Request changes note."
+             "You clicked Run Shape again for this comment."
   end
 
-  test "like Request changes: after the work item moves on, the line names the stage of the click",
+  test "with no feedback process: after the work item moves on, the line names the stage of the click",
        %{conn: conn, scope: scope, work_item: work_item, change_request: change_request} do
     starts!(scope, [@conflicts])
     fact = comment!(work_item, change_request)
@@ -277,8 +275,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
       )
 
     assert line(open(conn, scope, work_item), "#{box(fact)}-line") ==
-             "You clicked Run Shape again. This comment went to the work item like a " <>
-               "Request changes note."
+             "You clicked Run Shape again for this comment."
   end
 
   test "while a run that reads no note goes on, the act is off until it ends", %{
@@ -449,8 +446,7 @@ defmodule ApiaryWeb.WorkItemLive.OutsideCommentTest do
     assert later.list_entry_id == start_id("conflicts")
 
     assert line(open(conn, scope, work_item), "#{box(fact)}-line") ==
-             "You clicked Run Shape again. This comment went to the work item like a " <>
-               "Request changes note."
+             "You clicked Run Shape again for this comment."
   end
 
   test "the line names a workflow by the name its stack gives it", %{
