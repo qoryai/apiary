@@ -1432,9 +1432,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # item's other processes that run, by the row's id: the live rows of processes other
   # than the taken-in one whose stage runs, in the order they started, each with its
   # process's name in the workspace's current process version and its state as
-  # `StageComponents.start_status/1` gives it: Running once a run of the row is handed
-  # over, else Queued. A row whose process the version does not name is left out. One
-  # query for any number of rows.
+  # `StageComponents.start_status/1` gives it: Running once a run of the row, or the run of
+  # the start of its process, is handed over, else Queued. A row whose process the version
+  # does not name is left out. One query for any number of rows.
   @spec row_processes(Scope.t(), [String.t()]) :: %{String.t() => [map]}
   def row_processes(_scope, []), do: %{}
 
@@ -1448,6 +1448,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       from p in WorkItemProcess,
         as: :row,
         join: w in WorkItem,
+        as: :work_item,
         on: w.id == p.work_item_id,
         where: w.workspace_id == ^workspace.id and w.public_id in ^ids,
         where: is_nil(w.taken_in_work_item_process_id) or p.id != w.taken_in_work_item_process_id,
@@ -1457,7 +1458,13 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
           {w.public_id, p.process_id,
            exists(
              from r in DispatchRun,
-               where: r.work_item_process_id == parent_as(:row).id and r.state == :handed_over
+               where: r.state == :handed_over,
+               where:
+                 r.work_item_process_id == parent_as(:row).id or
+                   (is_nil(r.work_item_process_id) and
+                      r.list_entry_id == parent_as(:row).process_id and
+                      r.work_item_id == parent_as(:work_item).id and
+                      r.take_in == parent_as(:work_item).take_in)
            )}
 
     for {id, process_id, running} <- Repo.all(query), Map.has_key?(names, process_id) do

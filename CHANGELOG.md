@@ -4707,6 +4707,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   reaches a person once the runs of the other repositories have ended. A run may also send
   `passed` while a blocking finding is open on another repository of the work item; the
   stage's end still checks them all.
+- A work item's header and its row in the Work items list say "Resolve conflicts · Running"
+  while that run works. Before, they said "Queued" until the run ended.
 - A step set to `access: read` in `process.yaml` no longer pushes when it shares a run with
   steps that push. This needs a qory version that supports `session_access`: an older one
   stops the run at that step.
