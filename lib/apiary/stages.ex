@@ -14314,12 +14314,12 @@ defmodule Apiary.Stages do
 
   defp plain_answer?(_note, _spans), do: false
 
-  # The notes that are feedback: Request changes and a move with a note; an answer, a
-  # review comment or a reply (kind `answer`), the comment of Run another round among
-  # them; and the note of an escalation resolved otherwise than by an accept.
-  defp feedback?(%{kind: kind, note: note}) when kind in [:request_changes, :move],
-    do: is_binary(note) and String.trim(note) != ""
-
+  # The notes that are feedback: Request changes, with a note or with comments, and a move
+  # with a note; an answer, a review comment or a reply (kind `answer`), the comment of Run
+  # another round among them; and the note of an escalation resolved otherwise than by an
+  # accept.
+  defp feedback?(%{kind: :move, note: note}), do: is_binary(note) and String.trim(note) != ""
+  defp feedback?(%{kind: :request_changes}), do: true
   defp feedback?(%{kind: :answer}), do: true
   defp feedback?(%{kind: :comment}), do: true
   defp feedback?(%{kind: :escalation, resolution: resolution}), do: resolution != :accept
