@@ -1168,8 +1168,8 @@ defmodule ApiaryWeb.ArtifactComponents do
     <table class="q-artifact-table w-full border-collapse text-[13px]/5">
       <tbody>
         <tr :for={row <- @rows} class="border-b border-base-300 align-top last:border-b-0">
-          <th scope="row" class="w-[1%] whitespace-nowrap py-1.5 pr-4 text-left font-medium">
-            {row.key}
+          <th scope="row" class="w-[1%] py-1.5 pr-4 text-left font-medium">
+            <span class="block w-max max-w-[28ch] break-words">{row.key}</span>
           </th>
           <td class="py-1.5 break-words">
             <%= case row.value do %>
