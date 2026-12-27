@@ -41,7 +41,7 @@ defmodule ApiaryWeb.ProviderLive.Key do
   on_mount {ApiaryWeb.Features, :secrets}
   on_mount {ApiaryWeb.Access, :"connection.read"}
 
-  alias Apiary.{Access, Connections, ModelKeys, Organisations}
+  alias Apiary.{Access, Connections, ModelKeys}
   alias Apiary.ModelKeys.{Identity, Login, Setting}
   alias Apiary.Secrets.Value
   alias ApiaryWeb.IntegrationLive.Common
@@ -76,7 +76,7 @@ defmodule ApiaryWeb.ProviderLive.Key do
          new_key: ModelKeyComponents.new_key(rejection, provider),
          identity: identity,
          title: Identity.display_name(key, identity),
-         workspaces: Organisations.list_workspaces(scope),
+         workspaces: ModelKeyComponents.reached(scope),
          choose_workspaces: Apiary.Edition.scope_setting?(scope),
          limit_windows: ModelKeys.limit_windows(provider),
          sections: SettingsComponents.sections(scope, :organisation),
@@ -415,7 +415,7 @@ defmodule ApiaryWeb.ProviderLive.Key do
             id="key"
             form={@form}
             workspaces={@workspaces}
-            organisation={@current_scope.organisation.name}
+            scope={@current_scope}
           />
           <ModelKeyComponents.settings_fields
             form={@form}

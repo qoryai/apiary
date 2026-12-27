@@ -546,7 +546,9 @@ replaces the navigation it is in.
   place), then Workspaces, where the edition shows it
   (`c:Apiary.Edition.scope_setting?/1`), also with one workspace: "Every workspace in
   Northwind", or "Only these workspaces" with a checkbox per workspace, the current
-  workspace ticked; with none ticked the save shows "Choose at least one workspace."
+  workspace ticked; with none ticked the save shows "Choose at least one workspace." A
+  person who does not reach every workspace has only the checkboxes, of the workspaces they
+  reach (`ApiaryWeb.ModelKeyComponents.workspaces_field/1`).
   Without Workspaces the key serves the current workspace. Then Resets, Pause for and, for
   a provider whose catalogue entry lists limit windows, Use up to
   (`ApiaryWeb.ModelKeyComponents.settings_fields/1`). Resets is a group of Day, Time and
@@ -614,7 +616,8 @@ replaces the navigation it is in.
   Workspaces, then Resets, Pause for and Use up to as on New model provider key.
   Workspaces is the field of New model provider key with the key's workspaces chosen, also
   with one workspace, where the edition shows it; without Workspaces a save keeps the
-  key's workspaces. Save with other workspaces moves the key, with its name, value,
+  key's workspaces. For a key of every workspace, a person who does not reach every
+  workspace reads "Every workspace in Northwind" with no control, and a save keeps it. Save with other workspaces moves the key, with its name, value,
   settings, state and the day it was added, to the provider of those workspaces that New
   model provider key would add it to, or to a new one; where the keys of that provider
   already use the key's value id, the key gets the next free value id, which no page
@@ -634,9 +637,9 @@ replaces the navigation it is in.
   nothing. A setting that the provider's form checks, such as the address, shows its
   refusal under New value, such as "Start the address with https://, such as
   https://models.example.com."; other refusals show above the form. Only these workspaces
-  with none ticked shows "Choose at least one workspace.", and Only these workspaces for a
-  key of every workspace, from a person who does not reach every workspace, shows "Only
-  owners and admins change the integrations of the organisation.". Save goes back to the
+  with none ticked shows "Choose at least one workspace.", and a save that asks for only some
+  workspaces for a key of every workspace, from a person who does not reach every
+  workspace, which the form does not send, shows "Only owners and admins change the integrations of the organisation.". Save goes back to the
   list with "Night runs is saved.", the key's name, else its identity line, read from the
   provider the key moved to. Edit key removes the spaces, tabs and newlines around New
   value before the save; a New value that is empty after that keeps the key's value and

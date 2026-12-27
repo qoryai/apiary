@@ -67,18 +67,23 @@ defmodule ApiaryWeb.ModelKeyComponents do
   @doc """
   Workspaces, as New model provider key and Edit key show it: every workspace of the
   organisation, or only those ticked, a checkbox per workspace under the second choice.
-  While every workspace is chosen, the ticks are kept in hidden fields. The fields are
-  the form's `reach` and `workspace_ids`, and the errors those on `workspaces`; its elements'
-  ids start with `id`.
+  While every workspace is chosen, the ticks are kept in hidden fields. For a person who
+  does not reach every workspace (`Apiary.Access.reaches_every_workspace_in?/1`), it is the
+  checkboxes alone, and for a key of every workspace the words alone, which keep it one.
+  The fields are the form's `reach` and `workspace_ids`, and the errors those on
+  `workspaces`; its elements' ids start with `id`. `workspaces` is those of
+  `reached/1`.
   """
   attr :id, :string, required: true
   attr :form, Phoenix.HTML.Form, required: true
   attr :workspaces, :list, required: true
-  attr :organisation, :string, required: true
+  attr :scope, Scope, required: true
 
   def workspaces_field(assigns) do
     assigns =
       assign(assigns,
+        every?: Apiary.Access.reaches_every_workspace_in?(assigns.scope),
+        organisation: assigns.scope.organisation.name,
         only: assigns.form[:reach].value != "all",
         ticked: List.wrap(assigns.form[:workspace_ids].value),
         errors: Enum.map(assigns.form[:workspaces].errors, &translate_error/1)
@@ -93,7 +98,12 @@ defmodule ApiaryWeb.ModelKeyComponents do
     >
       <legend class="mb-1 text-[13px]/[18px] font-medium">{gettext("Workspaces")}</legend>
       <input type="hidden" name={@form[:workspace_ids].name <> "[]"} value="" />
+      <input :if={!@every?} type="hidden" name={@form[:reach].name} value={@form[:reach].value} />
+      <p :if={!@every? and !@only} id={"#{@id}-reach-every"} class="text-[13.5px]/5">
+        {gettext("Every workspace in %{organisation}", organisation: @organisation)}
+      </p>
       <label
+        :if={@every?}
         for={"#{@id}-reach-all"}
         class="inline-flex w-fit cursor-pointer items-center gap-2 text-[13.5px]/5 max-md:min-h-10"
       >
@@ -108,6 +118,7 @@ defmodule ApiaryWeb.ModelKeyComponents do
         {gettext("Every workspace in %{organisation}", organisation: @organisation)}
       </label>
       <label
+        :if={@every?}
         for={"#{@id}-reach-selected"}
         class="inline-flex w-fit cursor-pointer items-center gap-2 text-[13.5px]/5 max-md:min-h-10"
       >
@@ -121,7 +132,7 @@ defmodule ApiaryWeb.ModelKeyComponents do
         />
         {gettext("Only these workspaces")}
       </label>
-      <div :if={@only} id={"#{@id}-workspace-list"} class="grid gap-1 pl-6">
+      <div :if={@only} id={"#{@id}-workspace-list"} class={["grid gap-1", @every? && "pl-6"]}>
         <label
           :for={workspace <- @workspaces}
           for={"#{@id}-workspace-#{workspace.id}"}
@@ -155,6 +166,16 @@ defmodule ApiaryWeb.ModelKeyComponents do
       </p>
     </fieldset>
     """
+  end
+
+  @doc """
+  reached/1 is the workspaces of the scope's organisation in use that the scope's person
+  reaches (`Apiary.Organisations.workspace_scopes/1`), by name: `workspaces_field/1`'s.
+  """
+  @spec reached(Scope.t()) :: [%Apiary.Organisations.Workspace{}]
+  def reached(%Scope{} = scope) do
+    reached = Apiary.Organisations.workspace_scopes(scope)
+    Enum.filter(Apiary.Organisations.list_workspaces(scope), &is_map_key(reached, &1.id))
   end
 
   @doc """

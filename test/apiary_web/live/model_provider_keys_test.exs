@@ -317,6 +317,44 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       refute has_element?(lv, "#new-provider-workspace-#{storefront.id}[checked]")
     end
 
+    test "an admin who does not reach every workspace ticks the workspaces they reach", ctx do
+      %{scope: scope} = ctx
+      storefront = workspace_fixture(scope.organisation, "Storefront")
+      billing = workspace_fixture(scope.organisation, "Billing")
+
+      :ok = Apiary.Edition.put_test_stub(AdminsReachNamed)
+      Apiary.EditionStubs.MembersReachNamed.put([scope.workspace.id, billing.id])
+      conn = member_conn(scope, :admin)
+
+      {:ok, lv, _html} = live(conn, new_path(scope))
+
+      assert text(lv, "#new-provider-workspaces") ==
+               Enum.join(["Workspaces" | Enum.sort(["Billing", scope.workspace.name])], " ")
+
+      refute has_element?(lv, "#new-provider-workspaces input[type=radio]")
+      refute has_element?(lv, "#new-provider-workspace-#{storefront.id}")
+
+      # With none ticked, the save says so, and the field stays.
+      lv
+      |> form("#new-provider-form",
+        provider: %{provider: "claude-subscription", key: @key, workspace_ids: []}
+      )
+      |> render_submit()
+
+      assert has_element?(lv, "#new-provider-workspaces-error", "Choose at least one workspace.")
+
+      {:ok, _list, _html} =
+        lv
+        |> form("#new-provider-form",
+          provider: %{provider: "claude-subscription", key: @key, workspace_ids: [billing.id]}
+        )
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
+
+      assert {:ok, [provider]} = Connections.list_providers(scope)
+      assert Connections.workspace_ids_of(provider) == [billing.id]
+    end
+
     # A browser sends the workspaces a person has not touched as `_unused_workspace_ids`, a
     # list: the change of provider is read all the same.
     test "a change of provider with Workspaces untouched shows that provider", ctx do
@@ -946,18 +984,76 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       {:ok, lv, _html} = live(member_conn(scope, :admin), edit_path(scope, nw.every, nw.first))
 
+      # The form does not send it: an event of a page from before, or of a script, does.
       lv
       |> element("#key-form")
-      |> render_change(%{"key" => %{"reach" => "selected", "workspace_ids" => [""]}})
-
-      lv
-      |> form("#key-form", key: %{reach: "selected", workspace_ids: [billing.id]})
-      |> render_submit()
+      |> render_submit(%{"key" => %{"reach" => "selected", "workspace_ids" => [billing.id]}})
 
       assert text(lv, "#key-refusal") ==
                "Only owners and admins change the integrations of the organisation."
 
       assert Repo.get!(Value, nw.first).secret_id == nw.every.secret_id
+    end
+
+    test "Workspaces of a key of every workspace is plain text for an admin who does not reach every workspace, and a save keeps it",
+         ctx do
+      %{scope: scope} = ctx
+      nw = northwind(scope)
+
+      :ok = Apiary.Edition.put_test_stub(AdminsReachNamed)
+      Apiary.EditionStubs.MembersReachNamed.put([scope.workspace.id])
+      conn = member_conn(scope, :admin)
+
+      {:ok, lv, _html} = live(conn, edit_path(scope, nw.every, nw.first))
+
+      # Before and after a change of another field.
+      for _time <- 1..2 do
+        assert text(lv, "#key-workspaces") ==
+                 "Workspaces Every workspace in #{scope.organisation.name}"
+
+        refute has_element?(lv, "#key-workspaces input:not([type=hidden])")
+        lv |> form("#key-form", key: %{name: "Night runs"}) |> render_change()
+      end
+
+      {:ok, list, _html} =
+        lv
+        |> form("#key-form", key: %{name: "Night runs", pause_number: "3", pause_unit: "hours"})
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
+
+      assert text(list, "#flash-info") =~ "Night runs is saved."
+      assert text(list, "#key-#{nw.first}-workspaces") == "Every workspace"
+      assert Repo.get!(Value, nw.first).secret_id == nw.every.secret_id
+      assert Repo.get!(Connection, nw.every.id).applies_to == "all"
+      assert Apiary.ModelKeys.setting(nw.first).pause_seconds == 10_800
+    end
+
+    test "an admin who does not reach every workspace ticks the workspaces they reach, and the others stay",
+         ctx do
+      %{scope: scope} = ctx
+      storefront = workspace_fixture(scope.organisation, "Storefront")
+      billing = workspace_fixture(scope.organisation, "Billing")
+      {provider, key} = add!(scope, only([scope.workspace, storefront]))
+
+      :ok = Apiary.Edition.put_test_stub(AdminsReachNamed)
+      Apiary.EditionStubs.MembersReachNamed.put([scope.workspace.id, billing.id])
+      conn = member_conn(scope, :admin)
+
+      {:ok, lv, _html} = live(conn, edit_path(scope, provider, key))
+      refute has_element?(lv, "#key-workspaces input[type=radio]")
+      assert has_element?(lv, "#key-workspace-#{scope.workspace.id}[checked]")
+      refute has_element?(lv, "#key-workspace-#{storefront.id}")
+
+      {:ok, _list, _html} =
+        lv
+        |> form("#key-form", key: %{workspace_ids: [billing.id]})
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
+
+      assert {:ok, [moved]} = Connections.list_providers(scope)
+
+      assert Enum.sort(Connections.workspace_ids_of(moved)) ==
+               Enum.sort([storefront.id, billing.id])
     end
 
     test "a save of other fields with the workspaces untouched moves nothing", ctx do

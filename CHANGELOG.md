@@ -3460,12 +3460,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   **Workspaces** shows also when the organisation has one workspace: “Every workspace in
   Northwind” or “Only these workspaces”, with a checkbox per workspace and the current
   workspace ticked. With none ticked, the save shows “Choose at least one workspace.” A
-  person with access to only some workspaces adds a key for those, and for every
-  workspace only when they have access to all of them. A save returns to the list with
-  “Team subscription is added.”
+  person with access to only some workspaces sees a checkbox for each of those alone. A
+  save returns to the list with “Team subscription is added.”
 - A new key gets the value ID `key-<n>`, the number after the highest among the
   organisation's keys of that provider kind, which no page shows.
-  **Edit key** has **Workspaces** as **New model provider key** has. A save with other
+  **Edit key** has **Workspaces** as **New model provider key** has; a person with access to
+  only some workspaces reads “Every workspace in Northwind” there for a key of every
+  workspace, and cannot change it. A save with other
   workspaces moves the key, with its name, value, settings and state, to a provider of its
   key group that serves them, or to a new one, under the rules of **Remove** for a
   provider's last key. Where the keys of that provider already use the key's value ID,
