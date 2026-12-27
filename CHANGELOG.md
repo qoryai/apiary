@@ -4714,6 +4714,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   ended.
 - On a stage's tab, the link in an output's frame opens the version that the frame shows.
   Before, it opened a newer version when a later stage had made one.
+- The pull request of a cancelled run that was never sent no longer reads "not delivered
+  yet" on Verify's tab. It keeps "cancelled, not counted".
 - A step set to `access: read` in `process.yaml` no longer pushes when it shares a run with
   steps that push. This needs a qory version that supports `session_access`: an older one
   stops the run at that step.

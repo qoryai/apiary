@@ -2222,11 +2222,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # standing_words/1 is where a delivered version's delivery stands
   # (`Apiary.Artifacts.Delivery.standing/2`) in words, for a row or a title that it
   # follows after " · ": "not delivered yet" while it is sent again, "not delivered" for
-  # any other failure, nil for none.
-  @spec standing_words(:trying | :not_delivered | nil) :: String.t() | nil
+  # any other failure, nil for none and for `:none`, a version that is never delivered.
+  @spec standing_words(:trying | :not_delivered | :none | nil) :: String.t() | nil
   def standing_words(:trying), do: gettext("not delivered yet")
   def standing_words(:not_delivered), do: gettext("not delivered")
-  def standing_words(nil), do: nil
+  def standing_words(none) when none in [nil, :none], do: nil
 
   attr :id, :string, required: true
   attr :title, :string, required: true
@@ -2234,7 +2234,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   attr :standing, :atom,
     default: nil,
-    doc: "where its delivery stands (`Apiary.Artifacts.Delivery.standing/2`)"
+    doc:
+      "where its delivery stands (`Apiary.Artifacts.Delivery.standing/2`); `:none` for a version that is never delivered"
 
   @doc false
   # change_title/1 is a delivered version's change by its title (`OutputVersions.change/3`):

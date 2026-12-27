@@ -2815,7 +2815,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        adapter's reply gave, opening in a new tab, else followed by where its delivery
        stands, as the gate row below says it: "· not delivered yet", or "· not delivered"
        once a failure is final. Verify's input frame of that type shows one such title for each target's version in
-       place of the rows. The version's page then has the title as its title and in its
+       place of the rows, the title alone for a version that does not count and was never
+       sent. The version's page then has the title as its title and in its
        breadcrumb, the link or "Not delivered yet", and the text member as formatted
        Markdown, with no stored fields, no files, and no type or name in Details. The
        first line of a row on the tab is "Attempt <n>", the attempt that stored the version,

@@ -4170,6 +4170,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       version ->
         reads = VerifyTab.stored_json(reads, version.public_id, version)
         line = OutputVersions.gate_line(version, type, reads[{:json, version.public_id}])
+        mark = ArtifactComponents.uncounted_mark(version)
 
         change =
           if StageComponents.titled?(line),
@@ -4177,8 +4178,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               id: artifact.public_id,
               title: line.title,
               url: line.url,
-              standing: line.standing,
-              mark: ArtifactComponents.uncounted_mark(version)
+              # A version that does not count and was not sent is never delivered.
+              standing: if(mark && is_nil(version.delivery), do: :none, else: line.standing),
+              mark: mark
             }
 
         {change, reads}

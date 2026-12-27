@@ -7020,6 +7020,23 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(
                view,
                change.("example-org/example-app"),
+               ~r/^\s*Show math in the note\s+cancelled, not counted\s*$/
+             )
+
+      # Sent before the cancel, with no answer yet, it still says where it stands.
+      Repo.update_all(
+        from(v in Artifacts.Version,
+          join: a in assoc(v, :artifact),
+          where: a.type == "pull-request"
+        ),
+        set: [delivery: :sent, delivery_failed_at: DateTime.utc_now()]
+      )
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
+
+      assert has_element?(
+               view,
+               change.("example-org/example-app"),
                ~r/^\s*#{title}\s+cancelled, not counted\s*$/
              )
     end
