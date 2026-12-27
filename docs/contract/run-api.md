@@ -335,7 +335,7 @@ Returns `200` with the work item snapshot:
 {
   "version": 1,
   "work_item": {"id": "wi_...", "number": 12, "url": "https://...", "take_in": {"number": 1}},
-  "run": {"id": "<run_id>", "number": 57, "workflow": "capture-demo", "round": 2,
+  "run": {"id": "<run_id>", "number": 57, "workflow": "record-demos", "round": 2,
           "can_return": false},
   "stage": {"id": "st_...", "name": "Build", "slug": "build", "round": 2, "rounds": 3,
             "state": "running", "criteria_locked": true},
@@ -347,9 +347,15 @@ Returns `200` with the work item snapshot:
   ],
   "verdict": {"verdict": "escalate",
               "points": [{"text": "...", "action": "answer", "question": "q4"}],
-              "version": {"id": "av_...", "number": 1},
-              "workflow": "review-implementation", "draft_version": "...",
+              "version": {"id": "av_...", "number": 5},
+              "workflow": "record-demos", "draft_version": "...",
               "stage": "st_..."},
+  "verdicts": [
+    {"verdict": "escalate", "version": {"id": "av_...", "number": 5},
+     "workflow": "record-demos", "draft_version": "...", "stage": "st_..."},
+    {"verdict": "passed", "version": {"id": "av_...", "number": 4},
+     "workflow": "review-implementation", "draft_version": "...", "stage": "st_..."}
+  ],
   "gaps": "...",
   "ticket": {"external_ref": "...", "url": "...", "title": "...", "body": "...",
              "filed_by": {"name": "Dana", "kind": "person"}, "filed_at": "...", "collection": "..."},
@@ -472,6 +478,11 @@ Returns `200` with the work item snapshot:
   the version of the change request that the session worked on, as the next-session
   request that reported the session's end had it, and `stage` is the id of the stage of
   the verdict's version. A verdict without one of them has no such member.
+- `verdicts` lists, for each workflow, its newest verdict that counts as `verdict` does,
+  the newest first, and is `[]` for none. An entry has the members of `verdict` but
+  `points`. A verdict with no `workflow` is not listed. Where the store cannot read a
+  verdict's file, the entry stays, with null as the value of its `verdict`. The object of
+  the member `verdict` stays too, with null for its `verdict` and `points`.
 - `gaps` is why the stage waits for a workflow, or the failed checks that started its
   round; null otherwise.
 - `ticket`, `instruction`, `comments` and `comments_omitted` are the same as in

@@ -421,6 +421,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
              ]
 
       assert body["verdict"] == nil
+      assert body["verdicts"] == []
       assert body["gaps"] == nil
       assert body["notes"] == []
       refute Map.has_key?(body, "domain")
@@ -1625,6 +1626,94 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       assert %{"verdict" => nil, "points" => nil, "version" => %{"number" => 2}} =
                json_response(read(ctx, "/work-item"), 200)["verdict"]
+    end
+
+    # The verdict `value` that a session of `workflow` stored in a new run at `attempt`.
+    defp workflow_verdict!(ctx, attempt, workflow, value) do
+      run = beside_run!(ctx, attempt)
+      version = verdict_of!(ctx, run.dispatch_run, %{"verdict" => value})
+      draft = String.duplicate("c", 40)
+
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^version.id),
+          set: [workflow: workflow, draft_version: draft, stage_id: "st_build"]
+        )
+
+      Map.put(run, :version, version)
+    end
+
+    # Each entry of `verdicts` as `{workflow, verdict, number}`.
+    defp listed(ctx) do
+      for entry <- json_response(read(ctx, "/work-item"), 200)["verdicts"],
+          do: {entry["workflow"], entry["verdict"], entry["version"]["number"]}
+    end
+
+    test "lists the newest verdict of each workflow, the newest first", ctx do
+      review = workflow_verdict!(ctx, 2, "review-implementation", "passed")
+      demo = workflow_verdict!(ctx, 3, "record-demos", "changes-requested")
+
+      entry = fn value, workflow, version, number ->
+        %{
+          "verdict" => value,
+          "version" => %{"id" => version.public_id, "number" => number},
+          "workflow" => workflow,
+          "draft_version" => String.duplicate("c", 40),
+          "stage" => "st_build"
+        }
+      end
+
+      body = json_response(read(ctx, "/work-item"), 200)
+      newest = entry.("changes-requested", "record-demos", demo.version, 2)
+
+      assert body["verdicts"] == [
+               newest,
+               entry.("passed", "review-implementation", review.version, 1)
+             ]
+
+      assert Map.delete(body["verdict"], "points") == newest
+
+      # A later verdict of the review replaces its older one.
+      workflow_verdict!(ctx, 4, "review-implementation", "changes-requested")
+
+      assert listed(ctx) == [
+               {"review-implementation", "changes-requested", 3},
+               {"record-demos", "changes-requested", 2}
+             ]
+    end
+
+    test "lists a workflow's older verdict where the newer one does not count", ctx do
+      workflow_verdict!(ctx, 2, "review-implementation", "passed")
+      workflow_verdict!(ctx, 3, "record-demos", "passed")
+      older = [{"record-demos", "passed", 2}, {"review-implementation", "passed", 1}]
+
+      cancelled = workflow_verdict!(ctx, 4, "review-implementation", "changes-requested")
+
+      set_run!(cancelled,
+        cancel_requested_at: DateTime.utc_now(),
+        cancel_requested_by_id: ctx.scope.user.id
+      )
+
+      assert listed(ctx) == older
+
+      lost = workflow_verdict!(ctx, 5, "review-implementation", "changes-requested")
+      set_dispatch_run!(lost, state: :ended, end_cause: :lost)
+      assert listed(ctx) == older
+    end
+
+    test "leaves a verdict with no workflow out of verdicts", ctx do
+      workflow_verdict!(ctx, 2, "review-implementation", "passed")
+      workflow_verdict!(ctx, 3, nil, "changes-requested")
+
+      assert served(ctx) == 2
+      assert listed(ctx) == [{"review-implementation", "passed", 1}]
+    end
+
+    test "lists a verdict whose file cannot be read with no value", ctx do
+      workflow_verdict!(ctx, 2, "review-implementation", "passed")
+      newer = workflow_verdict!(ctx, 3, "review-implementation", "changes-requested")
+      unreadable!(newer.version)
+
+      assert listed(ctx) == [{"review-implementation", nil, 2}]
     end
   end
 
