@@ -338,8 +338,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # (`gate_approver_line/6`); nil otherwise.
       gate_approver_line: gate_approver_line(scope, stage, state, gate_kind, can_decide, changes),
       index: for(artifact <- index, not Artifacts.withdrawn?(artifact), do: indexed(artifact)),
-      # The newest version of each delivered type; the work item page fills `lines` from
-      # their documents (`Apiary.OutputVersions.gate_line/3`), which it reads once per version.
+      # The newest version of each delivered type, with its `type`; the work item page fills
+      # `lines` from their documents (`Apiary.OutputVersions.gate_line/3`), which it reads once
+      # per version.
       delivered: delivered(version, index),
       lines: [],
       # On a stage with a `verification` output, what to look at before an approval, which the
@@ -854,7 +855,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   defp delivered(version, index) do
     for %{"name" => type} <- Processes.delivered_entries(Processes.harness_template(version)),
         %{} = newest <- [newest_of(index, type)],
-        do: newest
+        do: Map.put(newest, :type, type)
   end
 
   defp newest_of(index, type) do

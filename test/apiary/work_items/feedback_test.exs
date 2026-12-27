@@ -349,7 +349,7 @@ defmodule Apiary.WorkItems.FeedbackTest do
   end
 
   describe "the place of a comment" do
-    test "is a screen, an element, a sentence or a criterion that the version has", %{
+    test "is a screen, an element, a sentence, a criterion or a file that the version has", %{
       scope: scope
     } do
       work_item = at_shape_gate!(scope)
@@ -370,7 +370,9 @@ defmodule Apiary.WorkItems.FeedbackTest do
             {mockup, %{"screen" => "cart", "element" => %{@pay | "words" => "Image"}},
              %{"screen" => "cart", "element" => %{@pay | "words" => "Image"}}},
             {criteria, %{"quote" => " A gift card\n pays. "}, %{"quote" => "A gift card pays."}},
-            {criteria, %{"criterion" => "ac-3"}, %{"criterion" => "ac-3"}}
+            {criteria, %{"criterion" => "ac-3"}, %{"criterion" => "ac-3"}},
+            {criteria, %{"file" => "acceptance-criteria.json"},
+             %{"file" => "acceptance-criteria.json"}}
           ] do
         draft = add!(scope, work_item, %{text: "Change it.", version: version, spot: spot})
         assert draft.spot == kept
@@ -388,6 +390,8 @@ defmodule Apiary.WorkItems.FeedbackTest do
             {criteria, %{"criterion" => "ac-2"}},
             {criteria, %{"criterion" => "ac-9"}},
             {criteria, %{"screen" => "cart"}},
+            {criteria, %{"file" => "ac-3.png"}},
+            {criteria, %{"file" => "acceptance-criteria.json", "criterion" => "ac-3"}},
             {criteria, %{"quote" => ""}},
             {criteria, %{}},
             {nil, %{"quote" => "A gift card pays."}}
@@ -966,20 +970,28 @@ defmodule Apiary.WorkItems.FeedbackTest do
             {%{changes: [change], new: %{new | version: "av_gone"}},
              {:form, nil, {:invalid, :version}}},
             {%{changes: [change], new: %{new | spot: %{"screen" => "gone"}}},
-             {:form, nil, {:invalid, :spot}}}
+             {:form, nil, {:invalid, :spot}}},
+            {%{text: "And the date.", about: %{version: "av_gone", spot: nil}},
+             {:invalid, :version}}
           ] do
         assert send_all(scope, work_item, given) == {:error, refused}
         assert [%{text: "Name the rule."}] = Feedback.list(scope, work_item)
         assert comments(work_item) == []
       end
 
-      given = %{changes: [change], new: new, text: "And the date."}
+      about = Map.delete(new, :text)
+      given = %{changes: [change], new: new, text: "And the date.", about: about}
       assert %{comments: 3, possible: :ok} = plan(scope, work_item, given)
       assert {:ok, _work_item} = send_all(scope, work_item, given)
       assert Feedback.list(scope, work_item) == []
 
-      assert ["Name the price rule.", "Bigger.", "And the date."] =
-               Enum.map(comments(work_item), & &1["text"])
+      assert [
+               %{"text" => "Name the price rule."},
+               %{"text" => "Bigger.", "on" => on},
+               %{"text" => "And the date.", "on" => on}
+             ] = comments(work_item)
+
+      assert %{"artifact" => "mockup", "screen" => "cart"} = on
     end
 
     test "asks for the stage's approvers", %{scope: scope} do

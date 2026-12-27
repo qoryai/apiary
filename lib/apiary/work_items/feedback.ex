@@ -77,13 +77,14 @@ defmodule Apiary.WorkItems.Feedback do
 
   @typedoc """
   What a page sends beside the comments: `answers`, the answers and the changed decisions by
-  question id, and what is typed and not added: `text`, for the whole stage, nil or blank for
-  none; `new`, a comment on an output, nil for none; and `changes`, comments being changed, by
+  question id, and what is typed and not added: `text`, nil or blank for none, on `about`, an
+  output or a place in it as `t:attrs/0` has them, nil for the whole stage; `new`, a comment on an output, nil for none; and `changes`, comments being changed, by
   their ids (`fd_…`). One with a blank text is left out.
   """
   @type given :: %{
           optional(:answers) => [Moves.answer_by_id()],
           optional(:text) => String.t() | nil,
+          optional(:about) => %{version: String.t(), spot: map | nil} | nil,
           optional(:new) => attrs | nil,
           optional(:changes) => [%{id: String.t(), text: String.t(), change_criterion: boolean}]
         }
@@ -361,12 +362,12 @@ defmodule Apiary.WorkItems.Feedback do
   end
 
   # The comments to send, as rows of which the typed ones are not stored: `drafts`, the
-  # person's on the stage, with their changes, then the new one and the one on the whole stage.
+  # person's on the stage, with their changes, then the new one and the one of `text`.
   defp typed(row, drafts, given) do
     with {:ok, drafts} <- changed(row, drafts, typed_in(given[:changes])),
          {:ok, new} <- new(row, typed_in(given[:new])),
-         {:ok, whole} <- whole(typed_in(%{text: given[:text] || ""})),
-         do: {:ok, drafts ++ new ++ whole}
+         {:ok, last} <- last(row, given[:about], typed_in(%{text: given[:text] || ""})),
+         do: {:ok, drafts ++ new ++ last}
   end
 
   # What `given` has with a text.
@@ -399,10 +400,12 @@ defmodule Apiary.WorkItems.Feedback do
     end
   end
 
-  defp whole([]), do: {:ok, []}
+  defp last(_row, _about, []), do: {:ok, []}
 
-  defp whole([%{text: text}]),
-    do: with({:ok, text} <- text(text), do: {:ok, [%FeedbackDraft{version: nil, text: text}]})
+  defp last(row, about, [text]) do
+    with {:ok, checked} <- checked(row, Map.merge(about || %{}, text)),
+         do: {:ok, [struct!(FeedbackDraft, checked)]}
+  end
 
   # What there is to send: the numbers of `t:plan/0`, and whether a comment is on the whole
   # stage (`whole?`) and whether one lets a run change its criterion (`ticked?`).
