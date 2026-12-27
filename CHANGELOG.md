@@ -4700,6 +4700,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: factory, workflow_model -->
+- A work item in several repositories leaves a stage once the run of each repository has
+  its result. Before, where a stage's steps share one run, as in Build and Verify, the
+  first run to end moved the stage on: a run still in the queue ended as no longer needed,
+  and one at work ended after its current step. A question from one repository's run
+  reaches a person once the runs of the other repositories have ended. A run may also send
+  `passed` while a blocking finding is open on another repository of the work item; the
+  stage's end still checks them all.
 - A step set to `access: read` in `process.yaml` no longer pushes when it shares a run with
   steps that push. This needs a qory version that supports `session_access`: an older one
   stops the run at that step.

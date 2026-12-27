@@ -941,9 +941,10 @@ defmodule Apiary.Dispatches do
   # transaction, in which its work item is locked `FOR UPDATE`
   # (`Apiary.Dispatches.RunEnd`): as `requeue_for_pause/3` writes one, at the run's place
   # in its work item's process, with `waits_for_variables` `names`, the names its agent
-  # does not receive; else `{:error, :not_requeued}`, under the same conditions but the
-  # entry's end, which the verdict ended. A claim takes it once a write of the variables
-  # gives the agent each name (`release_variables/1`).
+  # does not receive; else `{:error, :not_requeued}`, under the same conditions: a run of a
+  # later stage with `shared_run: true`, whose session with that verdict ended its sessions,
+  # steps the stage. A claim takes it once a write of the variables gives the agent each
+  # name (`release_variables/1`).
   @doc false
   @spec requeue_for_variables(DispatchRun.t(), [String.t(), ...]) ::
           {:ok, DispatchRun.t()} | {:error, :not_requeued | Ecto.Changeset.t()}
@@ -954,9 +955,11 @@ defmodule Apiary.Dispatches do
       when is_binary(id) and is_integer(take_in) and is_binary(step) do
     in_transaction!("requeue_for_variables/2")
 
-    case continuable(dispatch_run) do
-      %{} = work_item -> insert_continuation(work_item, dispatch_run, nil, names)
-      nil -> {:error, :not_requeued}
+    with %{} = work_item <- continuable(dispatch_run),
+         false <- Apiary.Stages.entry_ended?(dispatch_run) do
+      insert_continuation(work_item, dispatch_run, nil, names)
+    else
+      _not_continued -> {:error, :not_requeued}
     end
   end
 

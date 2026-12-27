@@ -179,18 +179,23 @@ defmodule Apiary.Findings do
 
   @doc """
   The open findings that the stage `stage_id` owns in the current take in of `work_item`,
-  on every target, blocking ones first, then by number: `%{number, severity, point, fix}`.
+  on every target, or on the target `target_id` alone, blocking ones first, then by number:
+  `%{number, severity, point, fix}`.
   """
-  @spec open(WorkItem.t(), String.t() | nil) :: [map]
-  def open(%WorkItem{}, nil), do: []
+  @spec open(WorkItem.t(), String.t() | nil, Ecto.UUID.t() | nil) :: [map]
+  def open(work_item, stage_id, target_id \\ nil)
+  def open(%WorkItem{}, nil, _target_id), do: []
   # A work item that is not stored yet, as the prediction of a first take in reads one.
-  def open(%WorkItem{take_in: nil}, _stage_id), do: []
+  def open(%WorkItem{take_in: nil}, _stage_id, _target_id), do: []
 
-  def open(%WorkItem{id: id, take_in: take_in}, stage_id) do
+  def open(%WorkItem{id: id, take_in: take_in}, stage_id, target_id) do
+    on_target = if target_id, do: dynamic([f], f.target_id == ^target_id), else: true
+
     Repo.all(
       from f in Finding,
         where: f.work_item_id == ^id and f.take_in == ^take_in,
         where: f.stage_id == ^stage_id and f.state == "open",
+        where: ^on_target,
         order_by: [desc: f.severity == "blocking", asc: f.number],
         select: %{number: f.number, severity: f.severity, point: f.point, fix: f.fix}
     )
@@ -228,10 +233,12 @@ defmodule Apiary.Findings do
   def sentence(text),
     do: if(String.ends_with?(text, [".", "!", "?"]), do: text, else: text <> ".")
 
-  @doc "The numbers of the open blocking findings that the stage `stage_id` owns (`open/2`)."
-  @spec open_blocking(WorkItem.t(), String.t() | nil) :: [pos_integer]
-  def open_blocking(work_item, stage_id),
-    do: for(%{severity: "blocking", number: number} <- open(work_item, stage_id), do: number)
+  @doc "The numbers of the open blocking findings that the stage `stage_id` owns (`open/3`)."
+  @spec open_blocking(WorkItem.t(), String.t() | nil, Ecto.UUID.t() | nil) :: [pos_integer]
+  def open_blocking(work_item, stage_id, target_id \\ nil) do
+    for %{severity: "blocking", number: number} <- open(work_item, stage_id, target_id),
+        do: number
+  end
 
   @doc """
   The count of open blocking findings of each stage that owns a finding in the current
@@ -300,13 +307,14 @@ defmodule Apiary.Findings do
 
   @doc """
   Whether `stage` may pass: `:ok` while it owns no open blocking finding of the work
-  item's current take in, else `{:error, refusal}` with the stage, the ids of up to
+  item's current take in, on every target, or on the target `target_id` alone, else
+  `{:error, refusal}` with the stage, the ids of up to
   #{@max_refused} of those findings and their count. Call it with the work item locked:
   no other write changes the result until the caller's transaction ends.
   """
-  @spec gate(WorkItem.t(), stage) :: :ok | {:error, refusal}
-  def gate(%WorkItem{} = work_item, %{"id" => stage_id} = stage) do
-    case open_blocking(work_item, stage_id) do
+  @spec gate(WorkItem.t(), stage, Ecto.UUID.t() | nil) :: :ok | {:error, refusal}
+  def gate(%WorkItem{} = work_item, %{"id" => stage_id} = stage, target_id \\ nil) do
+    case open_blocking(work_item, stage_id, target_id) do
       [] ->
         :ok
 
