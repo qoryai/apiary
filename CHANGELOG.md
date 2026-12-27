@@ -2797,6 +2797,23 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- A run whose machine could not install its runtime, such as Claude Code, reads "Failed ·
+  runtime could not be installed". Before, it read "Failed · agent did not start". On the
+  Qory Pool, its diagnostics give `instance_admin` as the `fixer`.
+- A run with a step that ran out of disk space reads "Failed · a step ran out of disk
+  space". Before, it read "Failed · agent did not start". The run's page shows that step as
+  failed and names it in the cause.
+- A run's page shows the step that composes the harness by the step's name, such as "Compose
+  the harness and install Claude Code". Before, it said "Compose the harness" for each. A
+  run from before reads "Compose the harness for claude".
+<!-- feature: factory -->
+- The work item of such a run says "The machine could not install the runtime.", and whoever
+  manages the pool reads where to see the cause. Before, it said "The stage ended without a
+  result."
+- The work item of a run with a step that ran out of disk space says "A step ran out of disk
+  space.", and whoever manages the pool reads where to see the cause. Before, it said "The
+  stage ended without a result."
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway you add receives the model keys, repository access and stored secrets of its
   workspace's runs, or of its organisation's. Gateways you already have need no change.

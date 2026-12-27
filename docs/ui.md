@@ -2632,16 +2632,17 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      agent session, or the Build the image of a run of the step `prebuild` from before,
      begins or the preparation stops, and
      between two steps it has the word Running and no clock. A step of kind `fetch` is
-     Clone the repository (Fetch the target outside the software domain), `compose`
-     Compose the harness, `image` Pull the images, `build` Build the image, `setup` Set up the dev container, `join` Start the agent,
+     Clone the repository (Fetch the target outside the software domain), `image` Pull the
+     images, `build` Build the image, `setup` Set up the dev container, `join` Start the agent,
      `machine` Start machine (a run no pool claimed has this step here),
      `build_join` Build the environment image, `commit` Record the changes, `merge`
      Update from the base (Commit the changes and Merge the base in a software workspace),
      `after` Run the checks, the session's After under its Save the outputs, and `app`
      Start the app, the start of the app container between sessions, of which a failed
      one is no failed preparation;
-     a step of kind `wall`, such as Start the wall or Remove the setup container, of kind
-     `host`, such as qory's stop before a session, or of any other kind has the name that
+     a step of kind `compose`, such as Compose the harness and install Claude Code, or
+     Compose the harness where qory installs no runtime, of kind `wall`, such as Start the
+     wall or Remove the setup container, of kind `host`, such as qory's stop before a session, or of any other kind has the name that
      qory or Forager sent, its first letter in upper case, or "Step"
      and its number when only its exit is recorded. A `commit`, a `merge` and a `push`
      are never in Prepare machine (Start session, below).
@@ -2649,7 +2650,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      **Build the environment image** is the build of the run's environment image, which
      Forager writes as one step of kind `build_join` before the run's first agent
      session, at most one in a run; it is no session, so the agent's session is the
-     first Start session. It comes in the order the steps ran, after Compose the harness
+     first Start session. It comes in the order the steps ran, after the `compose` step
      and before Pull the images, and opens to the build's log, as any step's output, then
      the events made while it ran. A run with no such step has no such row. A failed build
      fails Prepare machine with the step's cause line, such as "Build the environment
@@ -3022,7 +3023,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   exit code 1." The fix after the cause line, in the set-up's Test run and in the
   diagnostics, names who acts by the run's pool: on the Qory Pool, "Nothing in acme/shop
   needs to change." (no sentence for a run with no target); on a pool of the workspace,
-  its admin.
+  its admin. The failed `compose` step of a run that ended with `runtime_install_failed`
+  has the same fix.
   A run whose pull ended with one of Forager's image codes (`image_missing`,
   `image_access_denied`, `image_rate_limited`, `image_registry_unreachable`) has that
   line too. Under Start
@@ -3225,13 +3227,15 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   - the pool's machine: `machine_setup_invalid`, "machine not set up for the run", "The
     machine was not set up for this run.", then on the Qory Pool "Nothing in acme/shop
     needs to change.", and on a pool of the workspace the fix "An admin of Main reads the
-    cause on the page of run #128.";
+    cause on the page of run #128."; `runtime_install_failed`, "runtime could not be
+    installed", "The machine could not install the runtime.", then another round;
   - a side the code does not say, then another round: `target_fetch_failed`, "target
     could not be fetched", "The machine could not fetch acme/shop."; `forge_unreachable`,
     "target not reachable", "The machine could not reach acme/shop.";
     `repository_check_failed`, "a step on the target's files failed" ("a git step
     failed"), "A step on the files of acme/shop failed on the machine." ("A git step on
-    acme/shop failed on the machine.");
+    acme/shop failed on the machine."); `step_out_of_disk`, "a step ran out of disk
+    space", "A step ran out of disk space.";
   - the agent's work, then another round: `push_scope_refused`, "files changed outside the
     plan", "The agent changed files that this step may not change, for example a file
     outside its plan, so the run's work was not sent."; `push_key_found`, "work contains
@@ -3264,9 +3268,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   page is shown (`Apiary.Stages.StopCause.end_code_action/4`): on the work item in place
   of the stored fix, on Explore's tab in place of who acts, and on the run page after the
   cause of the failed step and in How it ended. On the work item, the action of
-  `forge_unreachable`, `repository_check_failed` and `run_api_failed` on a pool of the
-  workspace says what to do if the run fails again: it follows the stored fix rather than
-  replacing it, and Run another round stays the filled button. Whoever may change the
+  `forge_unreachable`, `repository_check_failed`, `run_api_failed`,
+  `runtime_install_failed` and `step_out_of_disk` on a pool of the workspace says what to
+  do if the run fails again: it follows the stored fix rather than replacing it, and Run
+  another round stays the filled button. Whoever may change the
   organisation's connections reads the connection lines, whoever may save the
   workspace's harness the harness lines, and whoever may change the workspace's machines
   and pools the lines of its pool. "Explore" is the stage the run ran in,
@@ -3278,12 +3283,13 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   - `target_fetch_failed`: an admin of the organisation, "Check that the connection for
     acme/shop still reaches it."; anyone else, "Ask an admin of
     Acme to check that the connection for acme/shop still reaches it."
-  - `forge_unreachable`, `repository_check_failed` and `run_api_failed` on a pool of the
-    workspace: its admin, "If it fails again, see the cause on the page of run #128.";
+  - `forge_unreachable`, `repository_check_failed`, `run_api_failed`,
+    `runtime_install_failed` and `step_out_of_disk` on a pool of the workspace: its admin,
+    "If it fails again, see the cause on the page of run #128.";
     anyone else, "If it fails again, ask an admin of Main to see the cause on the page of
     run #128.". `machine_setup_invalid` there: "See the cause on the page of run #128.",
     and "Ask an admin of Main to see the cause on the page of run #128.".
-  - These four on the Qory Pool: an instance admin, "See the cause on the page of run
+  - These six on the Qory Pool: an instance admin, "See the cause on the page of run
     #128."; nobody else has an action.
   - `harness_invalid` on the workspace's harness: its admin, "Correct the harness on the
     set-up step Harness." ("Correct the harness on the set-up step Harness or in the

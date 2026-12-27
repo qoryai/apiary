@@ -436,7 +436,11 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
           {3, "run.step_exited",
            %{"step" => 1, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 4000}},
           {4, "run.step_started",
-           %{"step" => 2, "name" => "compose the harness", "kind" => "compose"}},
+           %{
+             "step" => 2,
+             "name" => "compose the harness and install Claude Code",
+             "kind" => "compose"
+           }},
           {5, "run.step_exited",
            %{"step" => 2, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 100}},
           {6, "run.step_started",
@@ -464,7 +468,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
       assert grouped == [
                "Clone the repository",
-               "Compose the harness",
+               "Compose the harness and install Claude Code",
                "Set up the dev container"
              ]
 
