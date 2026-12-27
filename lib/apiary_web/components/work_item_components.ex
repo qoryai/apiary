@@ -6002,6 +6002,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
+  # The start of the DOM id of a row of this frame: a decision's is the same on every tab
+  # (`decision_row/1`).
+  defp row_anchor(%{numbers: numbers, anchor: anchor}, number),
+    do: if(decision?(numbers[number]), do: "work-item-questions", else: anchor)
+
   attr :question, :map, required: true
 
   # "Asked in Verify, attempt 2": the stage and the attempt that asked the question, or reopened it
@@ -6155,7 +6160,7 @@ defmodule ApiaryWeb.WorkItemComponents do
             do:
               {number,
                if(MapSet.member?(assigns.shown, number),
-                 do: [href: "##{assigns.anchor}-question-#{number}"],
+                 do: [href: "##{row_anchor(assigns, number)}-question-#{number}"],
                  else: assigns.elsewhere[number]
                )}
           ),
