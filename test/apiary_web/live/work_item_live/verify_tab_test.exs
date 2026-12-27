@@ -2813,13 +2813,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                "demo evidence scenario-1 v1"
              )
 
-      # The tab's Artifacts list has the same words; the page's other lists and the
-      # artifact page keep the type's id.
+      # The tab's Artifacts list has the same words.
       assert has_element?(view, "#work-item-artifact-list", "demo video scenario-1 v1")
-      refute has_element?(view, "#work-item-artifact-list", "demo-video scenario-1 v1")
-
-      explore = item_page(conn, scope, work_item)
-      refute has_element?(explore, "#work-item-artifact-list", "demo video scenario-1 v1")
     end
 
     test "the tab's Artifacts list links the newest version of each artifact and its run",

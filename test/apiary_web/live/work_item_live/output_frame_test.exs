@@ -381,15 +381,59 @@ defmodule ApiaryWeb.WorkItemLive.OutputFrameTest do
     refute has_element?(view, "#{row} dd", "Yes")
   end
 
-  test "the first row's commits are open and an older row's closed", ctx do
+  test "an older row is a closed line, and the newest becomes one when a run stores another",
+       ctx do
     process!(ctx.scope, true)
     work_item = at_shape!(ctx.scope)
     %{one: one, two: two} = two_runs!(work_item)
 
     {:ok, view, _html} = page(ctx, work_item)
 
-    assert has_element?(view, "#{@frame}-#{two.public_id}-m3-fold[open]")
-    refute has_element?(view, "#{@frame}-#{one.public_id}-m3-fold[open]")
+    first = "#{@frame}-#{one.public_id}"
+    second = "#{@frame}-#{two.public_id}"
+    assert has_element?(view, "#{first} > #{first}-fold:not([open]) #{first}-m3-fold[open]")
+    refute has_element?(view, "#{first}-fold > summary", "northwind/storefront")
+    refute has_element?(view, "#{second}-fold")
+    assert has_element?(view, "#{second}-m3-fold[open]")
+
+    %{dispatch_run: third_run} = shape_run!(work_item)
+    third = submission!(third_run, work_item)
+    render(view)
+
+    refute has_element?(view, "#{@frame}-#{third.public_id}-fold")
+    assert has_element?(view, "#{@frame}-#{third.public_id}-m3-fold[open]")
+
+    for row <- [first, second] do
+      assert has_element?(view, "#{row} > #{row}-fold:not([open]) #{row}-m3-fold[open]")
+    end
+  end
+
+  test "a run that stored two versions has one row, with the last one's text and commits",
+       ctx do
+    process!(ctx.scope, true)
+    work_item = at_shape!(ctx.scope)
+    %{dispatch_run: run} = shape_run!(work_item)
+
+    earlier =
+      submission!(
+        run,
+        work_item,
+        pull_request(%{
+          "text" => "The dates show at checkout.",
+          "commits" => [reference(@change)],
+          "head" => reference(@change)
+        })
+      )
+
+    last = submission!(run, work_item)
+
+    {:ok, view, _html} = page(ctx, work_item)
+
+    row = "#{@frame}-#{last.public_id}"
+    refute has_element?(view, "#{@frame}-#{earlier.public_id}")
+    refute has_element?(view, "#{row}-fold")
+    assert has_element?(view, row, "Each delivery option at checkout")
+    assert has_element?(view, "#{row}-m3-fold > summary", "3 commits")
   end
 
   # The adapter of the run's target declares `links`, and its target of the collection
@@ -604,6 +648,32 @@ defmodule ApiaryWeb.WorkItemLive.OutputFrameTest do
     assert has_element?(view, "#{@frame}-#{two.public_id}-m0", "northwind/warehouse")
     refute has_element?(view, "#{@frame}--t-1f3a9c--")
     refute has_element?(view, "#{@frame}--t-2b7d4e--")
+  end
+
+  test "the newest version of each target is open, and an older one's line has its target",
+       ctx do
+    process!(ctx.scope, true)
+    work_item = at_shape!(ctx.scope)
+    %{dispatch_run: first} = shape_run!(work_item)
+    %{dispatch_run: second} = shape_run!(work_item)
+
+    warehouse =
+      pull_request(%{"target" => reference("northwind/warehouse", "northwind/warehouse")})
+
+    [old_one, old_two, one, two] =
+      for run <- [first, second],
+          {value, name} <- [{pull_request(), "t-1f3a9c"}, {warehouse, "t-2b7d4e"}],
+          do: submission!(run, work_item, value, name)
+
+    {:ok, view, _html} = page(ctx, work_item)
+
+    for version <- [one, two],
+        do: refute(has_element?(view, "#{@frame}-#{version.public_id}-fold"))
+
+    for {version, target} <- [{old_one, "northwind/storefront"}, {old_two, "northwind/warehouse"}] do
+      fold = "#{@frame}-#{version.public_id}-fold"
+      assert has_element?(view, "#{fold}:not([open]) > summary", target)
+    end
   end
 
   test "a row stored at a stage of another process of a v2 file shows that stage's name", ctx do

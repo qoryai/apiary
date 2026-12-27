@@ -227,6 +227,12 @@ defmodule Apiary.OutputVersionsTest do
       Repo.update_all(from(v in Artifacts.Version, where: v.id == ^version.id), set: set)
   end
 
+  # The version as one that no run wrote.
+  defp no_run!(version), do: deliver!(version, run_id: nil)
+
+  defp approve!(ctx, version),
+    do: Repo.insert!(%{decision(ctx) | kind: :approve, versions: [version.public_id]})
+
   defp first_stage(ctx), do: ctx.process_version |> Processes.stages() |> hd() |> Map.fetch!("id")
 
   # A gate decision on the work item at its process version's first stage.
@@ -274,7 +280,7 @@ defmodule Apiary.OutputVersionsTest do
     end
 
     test "51 versions give the newest 50 rows", ctx do
-      for _n <- 1..51, do: store!(ctx, ctx.first)
+      for _n <- 1..51, do: ctx |> store!(ctx.first) |> no_run!()
 
       rows = rows(ctx)
       assert length(rows) == 50
@@ -324,6 +330,83 @@ defmodule Apiary.OutputVersionsTest do
       assert [%{id: over_id, rows: []}, %{id: exact_id, rows: [_title | _more]}] = rows(ctx)
       assert over_id == over.public_id
       assert exact_id == exact.public_id
+    end
+  end
+
+  describe "a run that stored two versions" do
+    # As qory stores them: each has the base the run started at and the commits since.
+    defp two_sessions!(ctx, run) do
+      earlier = store!(ctx, run, Map.put(work(@change, @base), "text", "After one session"))
+
+      last =
+        store!(
+          ctx,
+          run,
+          Map.merge(work(@head, @base), %{
+            "text" => "After two sessions",
+            "commits" => [reference(@change), reference(@head)]
+          })
+        )
+
+      {earlier, last}
+    end
+
+    test "has one row, its last version's, with the commits of both sessions", ctx do
+      {_earlier, last} = two_sessions!(ctx, ctx.first)
+
+      assert [row] = rows(ctx)
+      assert row.id == last.public_id
+      assert Outputs.first_row(row.rows, :text).value == "After two sessions"
+      assert %{count: 2, head: @head, base: %{line: :start}} = commits(row)
+    end
+
+    test "is the attempt that a later run builds on, by its last version's head", ctx do
+      two_sessions!(ctx, ctx.first)
+      later = store!(ctx, ctx.second, work(String.duplicate("8a", 20), @head))
+
+      assert [newest, oldest] = rows(ctx)
+      assert newest.id == later.public_id
+      assert commits(newest).base.line == {:head, ctx.first.attempt}
+      assert oldest.attempt == ctx.first.attempt
+    end
+
+    test "has a row for each of its two artifacts", ctx do
+      one = store!(ctx, ctx.first, pull_request(), "t-1f3a9c")
+      other = store!(ctx, ctx.first, pull_request(), "t-77b0e2")
+
+      assert ctx |> rows() |> Enum.map(& &1.id) == [other.public_id, one.public_id]
+    end
+
+    test "keeps the earlier one where it is approved and the last one is not", ctx do
+      {earlier, last} = two_sessions!(ctx, ctx.first)
+      approve!(ctx, earlier)
+
+      assert [%{approved: false} = newest, %{approved: true} = kept] = rows(ctx)
+      assert {newest.id, kept.id} == {last.public_id, earlier.public_id}
+
+      approve!(ctx, last)
+      assert [%{approved: true, id: id}] = rows(ctx)
+      assert id == last.public_id
+    end
+
+    test "keeps the earlier one where it has a delivery and the last one has none", ctx do
+      {earlier, last} = two_sessions!(ctx, ctx.first)
+      deliver!(earlier, delivery: :sent)
+
+      assert [%{delivery: nil} = newest, %{delivery: delivery} = kept] = rows(ctx)
+      refute is_nil(delivery)
+      assert {newest.id, kept.id} == {last.public_id, earlier.public_id}
+
+      deliver!(last, delivery: :sent)
+      assert [%{id: id}] = rows(ctx)
+      assert id == last.public_id
+    end
+
+    test "has both rows where both are asked for, as on the run's page", ctx do
+      {earlier, last} = two_sessions!(ctx, ctx.first)
+      ids = [last.public_id, earlier.public_id]
+
+      assert ctx |> rows(ids) |> Enum.map(& &1.id) == ids
     end
   end
 
@@ -384,8 +467,30 @@ defmodule Apiary.OutputVersionsTest do
       assert commits(oldest).base.line == :start
     end
 
+    # The first session of the second run changes nothing, so qory stores the branch as it
+    # stands, with the head of the first run. The second session commits on that head.
+    test "is the earlier attempt's head, not that of the run's first version", ctx do
+      store!(ctx, ctx.first, work(@change, @base))
+      store!(ctx, ctx.second, work(@change, @base))
+      store!(ctx, ctx.second, work(@head, @change))
+
+      assert [newest, _oldest] = rows(ctx)
+      assert newest.attempt == ctx.second.attempt
+      assert commits(newest).base.line == {:head, ctx.first.attempt}
+    end
+
+    test "is where the work starts when only the run's first version has the head", ctx do
+      store!(ctx, ctx.first, work(@change, @base))
+      store!(ctx, ctx.first, work(@head, @change))
+
+      assert [row] = rows(ctx)
+      assert commits(row).base.line == :start
+    end
+
     test "is unknown when an earlier version outside the 50 rows may have the commit", ctx do
-      for _n <- 1..51, do: store!(ctx, ctx.first)
+      # A version that no run wrote is read by the workspace's schema.
+      workspace_schema!(ctx, delivered_entry()["json_schema"])
+      for _n <- 1..51, do: ctx |> store!(ctx.first) |> no_run!()
 
       rows = rows(ctx)
       assert length(rows) == 50
@@ -815,8 +920,8 @@ defmodule Apiary.OutputVersionsTest do
 
       # The review of the first run did not pass: one version has no delivery, the other
       # was delivered.
-      failed = store!(ctx, ctx.first)
       delivered = store!(ctx, ctx.first)
+      failed = store!(ctx, ctx.first)
       verdict!(ctx, ctx.first, "changes-requested")
       deliver!(delivered, delivery: :sent)
 

@@ -644,7 +644,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 index={@view.index}
                 scope={@current_scope}
                 number={@number}
-                label={verify_label(@view.stage)}
                 delivered={@delivered_types}
               />
             </:artifacts>
@@ -769,7 +768,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   attr :number, :integer, required: true
   attr :round, :boolean, default: true, doc: "whether a run's writer shows its round"
   attr :index, :list, default: nil, doc: "the approval marks; nil for all of `flow`'s"
-  attr :label, :any, default: nil, doc: "`ArtifactComponents.list/1`'s `label`"
 
   attr :delivered, :list,
     default: [],
@@ -787,7 +785,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         scope={@scope}
         number={@number}
         round={@round}
-        label={output_label(@label, @delivered)}
+        label={output_label(@delivered)}
       />
     </section>
     """
@@ -924,11 +922,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       artifacts={@artifacts |> row_artifacts(@output, @view, @row) |> at_version(@output, @delivered)}
       scope={@scope}
       number={@number}
-      label={
-        output_label(verify_label(@view.stage), @delivered,
-          standing: verify_label(@view.stage) != nil
-        )
-      }
+      label={output_label(@delivered, standing: StageTab.verify?(@view.stage))}
       source={false}
     />
     """
@@ -4908,23 +4902,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp at_version(artifacts, _frame, _delivered), do: artifacts
 
-  # The words of the artifact rows in a frame: on the tab of a stage with a `verification`
-  # output, today's plain form (`VerifyTab.label/2`); elsewhere `ArtifactComponents.title/2`.
-  defp verify_label(%{outputs: outputs}) when is_list(outputs) do
-    if "verification" in outputs, do: &VerifyTab.label/2
-  end
-
-  defp verify_label(_stage), do: nil
-
   # The label of the artifact rows on every tab: a version of a type in `delivered`, the
   # delivered types of the work item's process version, reads the type in words and the
-  # number, "pull request v2", not the name of its target; any other row reads as `label`,
-  # else `ArtifactComponents.title/2`. With `standing: true`, for the row of Verify's gate,
+  # number, "pull request v2", not the name of its target; any other row reads as
+  # `ArtifactComponents.title/2`. With `standing: true`, for the row of Verify's gate,
   # where its delivery stands follows (`delivered_label/2`).
-  defp output_label(label, delivered, opts \\ [])
-  defp output_label(label, [], _opts), do: label
+  defp output_label(delivered, opts \\ [])
+  defp output_label([], _opts), do: nil
 
-  defp output_label(label, delivered, opts) do
+  defp output_label(delivered, opts) do
     fn artifact, version ->
       cond do
         artifact.type in delivered and opts[:standing] ->
@@ -4935,9 +4921,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             type: StageComponents.type_words(artifact.type),
             number: ApiaryWeb.Format.number(version.number)
           )
-
-        label ->
-          label.(artifact, version)
 
         true ->
           ArtifactComponents.title(artifact, version)

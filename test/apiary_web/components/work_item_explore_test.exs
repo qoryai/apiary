@@ -3452,7 +3452,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     end
 
     test "a run whose call to Qory Apiary failed: its line, then the reader's action" do
-      line = "Explore stopped: a call from qory to Qory Apiary failed."
+      line = "Explore stopped, because Qory had a fault."
 
       for action <- [
             "If it fails again, see the cause on the page of run #12.",
