@@ -677,6 +677,21 @@ defmodule Apiary.Integrations.DescriptionTest do
                parse(Map.put(minimal, "domains", ["software"]))
     end
 
+    test "keeps the link templates, without an entry whose host is not its system" do
+      document = contract_description("example-links.json")
+      assert {:ok, %Description{links: links}} = parse(document)
+      assert links == document["links"]
+
+      [code, desk] = links
+      other = %{desk | "template" => "https://evil.example/conversations/{path}"}
+      assert {:ok, %Description{links: [^code]}} = parse(%{document | "links" => [code, other]})
+      assert {:ok, %Description{links: nil}} = parse(%{document | "links" => [other]})
+      assert {:ok, %Description{links: nil}} = parse(Map.delete(document, "links"))
+
+      assert {:ok, %Description{links: ^links}} =
+               parse(Map.put(document, "must_understand", ["/links", "/links/0/template"]))
+    end
+
     test "is read with a top-level member the schema does not define, as without it" do
       assert {:ok, read} = parse(github_description())
 
@@ -692,7 +707,6 @@ defmodule Apiary.Integrations.DescriptionTest do
 
     # The pointers the schema's `must_understand` allows and Qory Apiary does not read.
     @not_read ~w(
-      /links /links/# /links/#/system /links/#/template
       /roles/model_provider/key_lifetime_days /roles/model_provider/apis/#/oauth_refresh/scope
       /roles/source/connect /roles/source/credential_scope /roles/source/description
       /roles/source/disconnect

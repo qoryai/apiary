@@ -37,6 +37,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A run of a process that starts on failed checks gets the name and the log of each failed
   check, where the adapter sends them. When another check of the same commit fails, the
   adapter sends the whole list again, and the run reads the new list.
+- Each commit and other reference of a change, on a stage's tab and a run's page, links to
+  its page where the integration has a link template for its system. The target of the
+  change stays text. An integration's `links` are read at its next start.
 - Verify shows one film and one list: each acceptance criterion with its state, those
   that are not met first, and **Watch at 1:12**, which plays the film from the moment that
   shows it. The line under the film names the current step. A criterion only a person can
@@ -3439,7 +3442,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   they do not define. Of a run credential, Qory Apiary keeps and passes on to the run only
   the members it reads, an apply item's `methods` among them.
 - A description whose top-level `must_understand` lists a member Qory Apiary does not
-  read, such as `/links`, is refused.
+  read, such as `/roles/source/program`, is refused.
 - An API's `auth` in an integration's description may have a member that the contract
   does not define. Qory Apiary reads the description and leaves the member out of the
   run's configuration. A description whose `auth` lists such a member in
@@ -4563,7 +4566,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   A description may have `links`, 1 to 16 entries of a `system` and a `template` (a link
   with placeholders for a path). The schema refuses a template that is not `https`, has a
   port, a query, a fragment, an unknown placeholder or more than 2048 characters. The
-  `document` of a description keeps `links`. No page reads it yet. The contract states
+  `document` of a description keeps `links`. The contract states
   that Qory Apiary writes no `watch` entry; the kind stays defined. The reply to a
   change request is checked against its `applied` list, and a source description against
   its `applied_titles`: a reply or a description whose list breaks the contract is
@@ -5334,6 +5337,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `nodes` (20261231150000): a nullable column `links`, the link templates of an adapter's
+  description, with the check `nodes_links_check`. No row changes: an adapter's next start
+  stores them. A rollback drops the column.
 <!-- feature: factory -->
 - `run_pushed_commits` (20261231130000), `write_places` (20261231130100) and both
   (20261231130200): the checks on `commit` and `pushed_head` allow any text of 1 to 256

@@ -622,6 +622,23 @@ defmodule Apiary.Adapters.SyncTest do
       end
     end
 
+    test "stores the link templates of the description at each start, on an adapter alone",
+         %{scope: scope, adapter: adapter, key_scope: key_scope} do
+      linking = read_description("example-links.json")
+      assert {:ok, _} = Adapters.declare(key_scope, %{declaration() | description: linking})
+      assert reload(adapter).links == linking.links
+
+      # A description with no `links` clears them.
+      assert {:ok, _} = Adapters.declare(key_scope, declaration())
+      assert reload(adapter).links == nil
+
+      assert_raise Postgrex.Error, ~r/nodes_links_check/, fn ->
+        Repo.update_all(from(n in Node, where: n.id == ^pool_fixture(scope).id),
+          set: [links: linking.links]
+        )
+      end
+    end
+
     test "stores only the change nouns of the contract's form, and logs what it drops",
          %{adapter: adapter, key_scope: key_scope} do
       pull = %{"one" => "pull request", "other" => "pull requests"}

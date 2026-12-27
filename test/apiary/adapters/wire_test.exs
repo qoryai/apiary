@@ -1327,8 +1327,6 @@ defmodule Apiary.Adapters.WireTest do
       end
 
       for pointer <- [
-            "/description/links",
-            "/description/links/0/template",
             "/description/roles/model_provider/key_lifetime_days",
             "/description/roles/model_provider/apis/0/oauth_refresh/scope",
             "/description/roles/source/connect",

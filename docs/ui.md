@@ -2768,15 +2768,17 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
        the version has, in the order of the schema's `required` list and then by name,
        labelled with the member's `title` and drawn by its primitive: a title or a plain
        value as text; a text as formatted Markdown; a reference as its address path, else
-       its collection, a link where that is an `https` address; an amount in the currency
+       its collection, a link where that is an `https` address, else a link to its page where
+       the integration of the run's target has a link template for its system, but text where
+       it is the collection itself, as the target of a change is; an amount in the currency
        format of the reader's language ("€0.85") or as the number and its unit; a boolean
        as Yes or No; a list of objects as a table with one headed column for each member, an
        amount column right-aligned. A member named `draft` has no row. The members that qory
        fills after a push (the commits, the head, the base and the commits left out) and the
        steps make one row, the commits: a fold with the count ("140 commits"), the first
        line "Builds on: the head of attempt 4", "40 earlier commits" where some are left
-       out, one line for each commit shown with its step, and the badge **Head** on the
-       head. A commit is text, not a link, because its reference has no address of a page.
+       out, one line for each commit shown with its step, and the badge **Latest** on the
+       head. A commit is a reference, and links to its page in the same way.
 
        Where the version has a delivery, the row **Delivered** follows with its state alone:
        the action of the adapter's reply, "Created" or "Updated" (the change request's link
