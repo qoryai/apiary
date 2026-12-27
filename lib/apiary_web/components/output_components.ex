@@ -29,8 +29,9 @@ defmodule ApiaryWeb.OutputComponents do
   @doc """
   The output frame: the rows (`Apiary.OutputVersions.list/4`), newest first, in a frame of a
   stage's tab, headed with the words of the type. A row has `:path`, the address of its run's
-  page, nil for none, set by the page where the reader may read runs. The first row is
-  open, and each other row is a closed line that opens it.
+  page, nil for none, set by the page where the reader may read runs. The newest
+  row of each target (`:target`, rows with none as one target) is open, and each other row is
+  a closed line that opens it, with its target where the rows have more than one.
 
   `names` is the integration name for each row's delivery (`Apiary.OutputVersions.names/2`),
   `titles` the first column title of each row's Applied table
@@ -50,7 +51,14 @@ defmodule ApiaryWeb.OutputComponents do
   attr :now, :any, default: nil
 
   def frame(assigns) do
-    assigns = assign(assigns, now: assigns.now || DateTime.utc_now())
+    newest = Enum.uniq_by(assigns.rows, & &1.target)
+
+    assigns =
+      assign(assigns,
+        now: assigns.now || DateTime.utc_now(),
+        rows: Enum.map(assigns.rows, &{&1, &1 not in newest}),
+        targets?: length(newest) > 1
+      )
 
     ~H"""
     <section id={@id} class="q-xp-frame" aria-labelledby={"#{@id}-h"}>
@@ -76,30 +84,36 @@ defmodule ApiaryWeb.OutputComponents do
           <div id={"#{@id}-list"} class="q-artifact-list">
             <ul class="grid gap-2">
               <.version
-                :for={{row, place} <- Enum.with_index(@rows)}
+                :for={{row, fold} <- @rows}
                 id={"#{@id}-#{row.id}"}
                 row={row}
                 names={@names}
                 titles={@titles}
                 stage_names={@stage_names}
                 qory={@qory}
-                fold={place > 0}
+                fold={fold}
               >
                 <:head>
-                  <a :if={row.path && place == 0} href={row.path} class="font-medium text-accent">
+                  <a :if={row.path && !fold} href={row.path} class="font-medium text-accent">
                     {run_words(row)}
                   </a>
                   <span
-                    :if={!row.path || place > 0}
+                    :if={!row.path || fold}
                     class={["font-medium", row.path && "opacity-0"]}
                   >
                     {run_words(row)}
+                  </span>
+                  <span
+                    :if={fold && @targets? && row.target}
+                    class="min-w-0 text-[12.5px]/5 [overflow-wrap:anywhere]"
+                  >
+                    <.external_text text={row.target} />
                   </span>
                   <span class="min-w-0 text-[12.5px]/5 text-muted [overflow-wrap:anywhere]">
                     {when_words(row, @stage_names, @now)}
                   </span>
                 </:head>
-                <:over :if={row.path && place > 0}>
+                <:over :if={row.path && fold}>
                   <a href={row.path} class="visible font-medium text-accent">{run_words(row)}</a>
                 </:over>
               </.version>

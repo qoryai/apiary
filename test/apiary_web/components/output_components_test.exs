@@ -589,6 +589,41 @@ defmodule ApiaryWeb.OutputComponentsTest do
       assert count(html, "#f-av_0 .opacity-0") == 0
     end
 
+    test "has a newer one for the same target, and its line has the target where there are two" do
+      html =
+        frame([
+          row([], %{id: "av_4", attempt: 4, target: "northwind/storefront"}),
+          row([], %{id: "av_3", attempt: 3, target: "northwind/warehouse"}),
+          row([], %{id: "av_2", attempt: 2, target: "northwind/<b>warehouse"}),
+          row([], %{id: "av_1", attempt: 1, target: "northwind/warehouse"}),
+          row([], %{id: "av_0", attempt: 1, target: "northwind/storefront"})
+        ])
+
+      for id <- ~w(av_4 av_3 av_2), do: assert(count(html, "#f-#{id}-fold") == 0)
+      assert words(html, "#f-av_3 > div") =~ ~r/^Attempt 3 Build · /
+
+      assert words(html, "#f-av_1-fold:not([open]) > summary") =~
+               ~r/^Attempt 1 northwind\/warehouse Build · /
+
+      assert words(html, "#f-av_0-fold:not([open]) > summary") =~
+               ~r/^Attempt 1 northwind\/storefront Build · /
+    end
+
+    test "is of one target with the other rows that have none" do
+      html =
+        frame([
+          row([], %{id: "av_2", target: nil}),
+          row([], %{id: "av_1", target: "northwind/<b>warehouse"}),
+          row([], %{id: "av_0", target: nil}),
+          row([], %{id: "av_9", attempt: 1, target: "northwind/<b>warehouse"})
+        ])
+
+      assert count(html, "#f-av_2-fold, #f-av_1-fold") == 0
+      assert words(html, "#f-av_0-fold > summary") =~ ~r/^Attempt 3 Build · /
+      # The target is text, never markup.
+      assert words(html, "#f-av_9-fold > summary") =~ "northwind/<b>warehouse"
+    end
+
     test "leaves the newest row with no fold around it" do
       html = frame([row([], %{path: "/northwind/care/runs/2"}), older()])
 
