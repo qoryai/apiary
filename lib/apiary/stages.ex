@@ -1030,7 +1030,8 @@ defmodule Apiary.Stages do
   # the entry of `run`, once each has one, as `{:ok, work_item, run_id, result, facts}`,
   # the work item at the place that the result steps; `:wait` while one has none. The
   # result that steps is the one that stops the stage first (`rank/6`): a stop, questions
-  # or `escalate`, then `changes-requested`, then no verdict, then `passed`, in the order
+  # or `escalate`, then `changes-requested`, then no verdict, then `passed`; of equal ones,
+  # that of the earliest place, where every run that starts again starts, then in the order
   # of the targets. `facts` lists as `:returned_runs` the other runs that did not pass,
   # which return with it (`returned!/6`), so a target whose run gave no verdict runs again
   # too. Any other run steps the stage alone.
@@ -1050,14 +1051,19 @@ defmodule Apiary.Stages do
         :wait
       else
         all =
-          for {r, result, facts} <- [{run, result, facts} | results],
-              do: {r, result, facts, rank(work_item, version, stage, r, result, facts)}
+          for {r, result, facts} <- [{run, result, facts} | results] do
+            at = if shared_stage(r), do: at_run_place(work_item, r), else: work_item
+            {r, at, result, facts, rank(work_item, version, stage, r, result, facts)}
+          end
 
-        {first, result, facts, _rank} =
-          Enum.min_by(all, fn {r, _result, _facts, rank} -> {rank, r.attempt} end)
+        {first, at, result, facts, _rank} =
+          Enum.min_by(all, fn {r, at, _result, _facts, rank} ->
+            {rank, at.stage_entry, at.loop_entry || 0, r.attempt}
+          end)
 
-        returned = for {r, _, _, rank} <- all, r.id != first.id and rank < @passed_rank, do: r.id
-        at = if shared_stage(first), do: at_run_place(work_item, first), else: work_item
+        returned =
+          for {r, _, _, _, rank} <- all, r.id != first.id and rank < @passed_rank, do: r.id
+
         {:ok, at, first.id, result, Map.put(facts, :returned_runs, returned)}
       end
     else
@@ -3135,12 +3141,14 @@ defmodule Apiary.Stages do
     end
   end
 
-  # What a run that a conflict ended was to run next, in a new run (`conflict_run!/4`).
+  # What a run that a conflict ended was to run next, in a new run (`conflict_run!/4`): of
+  # the run's target alone, as the runs of other targets go on.
   defp again!(work_item, run, version, ended, waiting) do
     cond do
       waiting ->
         stage = Processes.run_stage(version, work_item.stage_id)
-        {_work_item, _run} = apply_event(work_item, version, stage, :resume)
+        only = if run.target_id != nil and target_run?(run), do: {:stage, [run.target_id]}
+        {_work_item, _run} = apply_event(work_item, version, stage, :resume, nil, %{asked: only})
 
       is_nil(ended) and process_run?(run) ->
         start = %{"id" => run.list_entry_id, "workflow" => run.workflow}
@@ -8939,6 +8947,11 @@ defmodule Apiary.Stages do
           where: s.work_item_id == ^id and s.take_in == ^take_in,
           order_by: [s.take_in, s.after_attempt, s.inserted_at, s.id]
       )
+      # The runs of several targets each pass over the same entry.
+      |> Enum.uniq_by(
+        &{&1.stage_id, &1.stage_entry, &1.loop_entry, &1.round, &1.workflow, &1.reason,
+         &1.after_attempt}
+      )
 
     approvals =
       from(d in GateDecision,
@@ -9893,16 +9906,19 @@ defmodule Apiary.Stages do
   # `more` is facts of the run that ended, beside the stage's (`facts/3`). `by` is the
   # member who accepted an escalation, for the approval at a gate `none`; nil for none.
   # `:returned_runs` in `more` are the runs of other targets that return with `run_id`
-  # (`with_targets/4`).
+  # (`with_targets/4`), and `:asked` the only targets in which the event queues runs, as
+  # `asked_place/2` returns them.
   defp apply_event(work_item, version, stage, event, run_id \\ nil, more \\ %{}, by \\ nil) do
     {returned, more} = Map.pop(more, :returned_runs, [])
+    {only, more} = Map.pop(more, :asked)
     facts = Map.merge(facts(work_item, version, stage), more)
     delete_first_attempt_skips(work_item, stage, event, facts)
     outcome = step(work_item, stage, event, facts)
 
     asked =
       if event == :answered and not Runner.feedback_entry?(stage, event, facts),
-        do: asked_place(work_item, stage)
+        do: asked_place(work_item, stage),
+        else: only
 
     apply_outcome(
       work_item,
@@ -9983,10 +9999,7 @@ defmodule Apiary.Stages do
         queue!(work_item, version, stage, spec, Map.get(outcome, :asked))
 
       {:skip, spec}, {work_item, run} ->
-        # The run of another target may have passed over the same entry already.
-        if mode != :session or not skipped?(work_item, stage, spec),
-          do: skip!(work_item, version, stage, spec)
-
+        skip!(work_item, version, stage, spec)
         {work_item, run}
 
       {:skip_stage, spec}, {work_item, run} ->
@@ -11086,7 +11099,8 @@ defmodule Apiary.Stages do
   # The runs of the entry of `spec`, one for each target the stage runs in now
   # (`stage_targets/3`) for a stage after Explore of the taken-in row (`per_target?/2`),
   # but for answers to questions, only in the targets whose run of the entry asked
-  # (`asked`, `asked_place/2`); else one, in the target of the row of another process
+  # (`asked`, `asked_place/2`), and after a conflict, only in the target of the run that it
+  # ended (`again!/5`); else one, in the target of the row of another process
   # (`row_target/1`) or in the work item's first target. A work item with no target gets
   # its targets first, for a stage after Explore (`settled!/3`). `{work_item, run}`, the
   # work item with them and the first run queued. A run's `of`: in a loop, the attempt plus
@@ -11309,7 +11323,14 @@ defmodule Apiary.Stages do
   # A workflow entry the runner passed over, after the newest run of the take in in the
   # process row, or after its run `newest`.
   defp skip!(work_item, version, stage, spec, newest \\ nil) do
-    newest = newest || newest_attempt(work_item)
+    newest =
+      newest ||
+        Repo.one(
+          from r in DispatchRun,
+            where: r.work_item_id == ^work_item.id and r.take_in == ^work_item.take_in,
+            where: ^row_runs(work_item),
+            select: max(r.attempt)
+        )
 
     %Skip{
       organisation_id: work_item.organisation_id,
@@ -11332,31 +11353,6 @@ defmodule Apiary.Stages do
       inserted_at: DateTime.utc_now()
     }
     |> Repo.insert!()
-  end
-
-  # The newest attempt of the take in in the process row of `work_item`; nil for none.
-  defp newest_attempt(work_item) do
-    Repo.one(
-      from r in DispatchRun,
-        where: r.work_item_id == ^work_item.id and r.take_in == ^work_item.take_in,
-        where: ^row_runs(work_item),
-        select: max(r.attempt)
-    )
-  end
-
-  # Whether the entry of `spec` was passed over in its round after the newest run already
-  # (`skip!/5`).
-  defp skipped?(work_item, stage, spec) do
-    Repo.exists?(
-      from s in Skip,
-        where: s.work_item_id == ^work_item.id and s.take_in == ^work_item.take_in,
-        where:
-          s.stage_id == ^stage["id"] and s.after_attempt == ^(newest_attempt(work_item) || 0),
-        where: s.stage_entry == ^spec.entry and s.round == ^spec.round,
-        where: s.workflow == ^spec.workflow,
-        where:
-          fragment("? IS NOT DISTINCT FROM ?", s.loop_entry, type(^spec.loop_entry, :integer))
-    )
   end
 
   defp escalate!(work_item, version, stage, position, cause, points, run_id) do
@@ -11855,7 +11851,7 @@ defmodule Apiary.Stages do
   # run of a stage after Explore with `shared_run: true`: the run goes on with its sessions
   # while another target's run waits for answers.
   defp target_questions([_ | _] = open, run) do
-    if shared_stage(run) != nil and target_run?(run) do
+    if run.target_id != nil and shared_stage(run) != nil and target_run?(run) do
       others =
         from(r in Run,
           join: d in DispatchRun,

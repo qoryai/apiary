@@ -154,22 +154,56 @@ defmodule Apiary.Stages.PerTargetSharedRunTest do
   # Session `number` of `run` stores `verdict` and ends: the workflow of the session that
   # comes next, `:end`, or the error.
   defp session!(run, number, verdict, points \\ nil) do
-    document =
-      if points, do: %{"verdict" => verdict, "points" => points}, else: %{"verdict" => verdict}
-
-    {:ok, _version} =
-      Stages.Artifacts.push_json(
-        {:run, run},
-        Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
-        "verdict",
-        document,
-        stage_id: run.stage_id
-      )
+    {:ok, _version} = push_verdict(run, verdict, points)
 
     case Stages.next_session(run, %{session: number, state: "succeeded", reason: nil}) do
       {:session, %{workflow: workflow}} -> workflow
       other -> other
     end
+  end
+
+  defp push_verdict(run, verdict, points \\ nil) do
+    document =
+      if points, do: %{"verdict" => verdict, "points" => points}, else: %{"verdict" => verdict}
+
+    Stages.Artifacts.push_json(
+      {:run, run},
+      Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
+      "verdict",
+      document,
+      stage_id: run.stage_id
+    )
+  end
+
+  # `run` asks `questions` in its session `number`, and ends.
+  defp ask!(run, number, questions) do
+    push_result!(
+      run,
+      Repo.get_by!(Run, dispatch_run_id: run.id),
+      questions_result(questions)
+    )
+
+    assert Stages.next_session(run, %{session: number, state: "succeeded", reason: nil}) == :end
+    end_run_of_queue!(run, nil)
+  end
+
+  # Session `number` of `run` fails, and the run ends.
+  defp fail!(run, number) do
+    assert Stages.next_session(run, %{session: number, state: "failed", reason: nil}) == :end
+    end_run_of_queue!(run, nil)
+  end
+
+  # Both runs of Build are claimed, and the web app's has passed its plan.
+  defp web_ahead!(ctx) do
+    claim!(ctx.scope, ctx.web_run)
+    claim!(ctx.scope, ctx.api_run)
+    assert session!(ctx.web_run, 1, "passed") == "implement-changes"
+  end
+
+  # The runs of Build's sequence after the first two, by target: where each starts.
+  defp again(ctx) do
+    assert [_web, _api | again] = runs(ctx.work_item, @build)
+    for %{list_entry_id: nil} = run <- again, do: {run.target_id, run.workflow}
   end
 
   # Every session of a run of Build passes at once, and the run ends.
@@ -354,6 +388,130 @@ defmodule Apiary.Stages.PerTargetSharedRunTest do
 
     build!(ctx.api_run)
     verify_started!(ctx.work_item, [ctx.web, ctx.api])
+  end
+
+  test "a run passes with another target's finding open, and the stage ends once it is fixed",
+       ctx do
+    web_ahead!(ctx)
+    number = blocking_finding!(ctx.api_run, "The total is wrong")
+
+    assert session!(ctx.web_run, 2, "changes-requested") == "review-changes"
+    assert session!(ctx.web_run, 3, "changes-requested") == "implement-changes"
+    assert session!(ctx.web_run, 4, "changes-requested") == "review-changes"
+    assert session!(ctx.web_run, 5, "passed") == :end
+    end_run_of_queue!(ctx.web_run, nil)
+
+    assert session!(ctx.api_run, 1, "passed") == "implement-changes"
+    assert session!(ctx.api_run, 2, "changes-requested") == "review-changes"
+
+    assert {:error, {:open_blocking_findings, %{count: 1}}} = push_verdict(ctx.api_run, "passed")
+
+    Repo.update_all(from(f in Apiary.Findings.Finding, where: f.number == ^number),
+      set: [state: "fixed"]
+    )
+
+    assert session!(ctx.api_run, 3, "passed") == :end
+    end_run_of_queue!(ctx.api_run, nil)
+    verify_started!(ctx.work_item, [ctx.web, ctx.api])
+  end
+
+  test "a finding open on one target holds the stage once every run passed", ctx do
+    web_ahead!(ctx)
+    assert session!(ctx.api_run, 1, "passed") == "implement-changes"
+    assert session!(ctx.api_run, 2, "changes-requested") == "review-changes"
+    {:ok, _version} = push_verdict(ctx.api_run, "passed")
+    blocking_finding!(ctx.api_run, "The total is wrong")
+    report = %{session: 3, state: "succeeded", reason: nil}
+    assert Stages.next_session(ctx.api_run, report) == :end
+    end_run_of_queue!(ctx.api_run, nil)
+
+    assert session!(ctx.web_run, 2, "changes-requested") == "review-changes"
+    assert session!(ctx.web_run, 3, "passed") == :end
+    work_item = end_run_of_queue!(ctx.web_run, nil)
+
+    assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+    assert runs(ctx.work_item, @verify) == []
+  end
+
+  test "with one target, a finding on the target of another change request refuses passed",
+       ctx do
+    web_ahead!(ctx)
+    blocking_finding!(ctx.api_run, "The total is wrong")
+    assert session!(ctx.web_run, 2, "changes-requested") == "review-changes"
+
+    Repo.delete_all(
+      from t in WorkItemTarget,
+        where: t.work_item_id == ^ctx.work_item.id and t.target_id == ^ctx.api.id
+    )
+
+    assert {:error, {:open_blocking_findings, %{count: 1}}} = push_verdict(ctx.web_run, "passed")
+  end
+
+  for {session, workflow} <- [{0, "plan-the-build"}, {2, "review-changes"}] do
+    test "a conflict in one target's run after session #{session} runs that target alone again",
+         ctx do
+      starts_fixture(ctx.scope.workspace, [
+        %{
+          "id" => "resolve-conflicts",
+          "workflow" => "resolve-conflicts",
+          "when" => %{"event" => "change.conflicted"}
+        }
+      ])
+
+      claim!(ctx.scope, ctx.web_run)
+      claim!(ctx.scope, ctx.api_run)
+
+      if unquote(session) == 2 do
+        assert session!(ctx.web_run, 1, "passed") == "implement-changes"
+        {:ok, _version} = push_verdict(ctx.web_run, "changes-requested")
+      end
+
+      assert Stages.next_session(ctx.web_run, %{
+               session: unquote(session),
+               state: if(unquote(session) == 2, do: "succeeded"),
+               reason: nil,
+               base: "conflicted"
+             }) == :end
+
+      assert again(ctx) == [{ctx.web.id, unquote(workflow)}]
+      build!(ctx.api_run)
+      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(ctx.work_item)
+      assert again(ctx) == [{ctx.web.id, unquote(workflow)}]
+    end
+  end
+
+  test "runs that stopped at different places start again at the earliest", ctx do
+    web_ahead!(ctx)
+    fail!(ctx.web_run, 2)
+    work_item = fail!(ctx.api_run, 1)
+    assert %WorkItem{stage_state: :escalated, stage_entry: 0} = work_item
+
+    {:ok, _work_item} =
+      Stages.resolve_escalation(ctx.scope, work_item, :another_round, nil, expect_stage: @build)
+
+    assert again(ctx) == [{ctx.web.id, "plan-the-build"}, {ctx.api.id, "plan-the-build"}]
+  end
+
+  test "runs that asked at different places start again at the earliest", ctx do
+    web_ahead!(ctx)
+    ask!(ctx.web_run, 2, ["Which font?"])
+    work_item = ask!(ctx.api_run, 1, ["Which format?"])
+    assert %WorkItem{stage_state: :waiting_answers, stage_entry: 0} = work_item
+
+    {:ok, _work_item} =
+      WorkItems.answer(ctx.scope, work_item, ctx.api_run.attempt, %{"1" => "a", "2" => "b"})
+
+    assert again(ctx) == [{ctx.web.id, "plan-the-build"}, {ctx.api.id, "plan-the-build"}]
+  end
+
+  test "a run with no target stops at its question", ctx do
+    Repo.delete_all(from t in WorkItemTarget, where: t.work_item_id == ^ctx.work_item.id)
+    Repo.delete!(ctx.api_run)
+    run = ctx.web_run |> Ecto.Changeset.change(target_id: nil) |> Repo.update!()
+
+    claim!(ctx.scope, run)
+    ask!(run, 1, ["Which font?"])
+    assert %WorkItem{stage_id: @build, stage_state: :waiting_answers} = reload(ctx.work_item)
   end
 
   test "a run that continues a paused run counts for its target", ctx do

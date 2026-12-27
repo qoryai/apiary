@@ -1285,9 +1285,10 @@ The body, at most 64 KiB:
 
 - `verdict`: `passed`, `changes-requested` or `escalate`. `passed` is refused while the stage
   owns an open blocking finding and no later entry of its sequence would run. A finding
-  ([GET findings](#get-findings)) counts on any target of the work item. The `passed` of a
-  run with no known place in the sequence is refused while such a finding is open,
-  whatever entry follows. A review loop that another entry follows still cannot let the
+  ([GET findings](#get-findings)) counts on any target. For a work item with several
+  targets, only a finding on the run's target refuses its `passed`; one on any target still
+  stops the end of the sequence. The `passed` of a run with no known place in the sequence
+  is refused while such a finding is open, whatever entry follows. A review loop that another entry follows still cannot let the
   stage pass with one open, because the end of the sequence stops it.
   A kind that a later verdict format adds is stored too: a lower-case letter, then
   lower-case letters, digits and `-`, at most 64 characters, such as

@@ -267,7 +267,7 @@ defmodule Apiary.Artifacts do
   alias Apiary.Processes.Version, as: ProcessVersion
   alias Apiary.Runs.{Run, Target}
   alias Apiary.Stages.{GateDecision, Withdrawals}
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
 
   require Logger
 
@@ -1751,9 +1751,11 @@ defmodule Apiary.Artifacts do
   defp push_version(_writer, held), do: Processes.version_for(held)
 
   # The verdict `passed` is refused while the stage `stage_id` of `version` owns an open
-  # blocking finding (`Apiary.Findings.gate/2`) and no later entry of its sequence would run
+  # blocking finding (`Apiary.Findings.gate/3`) and no later entry of its sequence would run
   # after the writer's place (`Apiary.Stages.goes_on_after_passed?/4`): a later entry can
-  # repair the finding. The conditions of the later entries are read only then.
+  # repair the finding. The conditions of the later entries are read only then. For a work
+  # item with several targets, only a finding on the target of the writer's run refuses it:
+  # each target's run passes for its target, and the stage's end checks every target.
   defp passed_kept(%{list_session: true}, _version, _held, _stage_id, _document), do: :ok
 
   defp passed_kept(writer, version, held, stage_id, %{"verdict" => "passed"})
@@ -1761,7 +1763,11 @@ defmodule Apiary.Artifacts do
     stage = Processes.stage(version, stage_id)
 
     with {:error, _findings} = refused <-
-           Findings.gate(held, stage || %{"id" => stage_id, "name" => nil}) do
+           Findings.gate(
+             held,
+             stage || %{"id" => stage_id, "name" => nil},
+             passed_target(writer, held)
+           ) do
       if stage && Apiary.Stages.goes_on_after_passed?(held, version, stage, writer.place),
         do: :ok,
         else: refused
@@ -1769,6 +1775,11 @@ defmodule Apiary.Artifacts do
   end
 
   defp passed_kept(_writer, _version, _held, _stage_id, _document), do: :ok
+
+  defp passed_target(%{run: %{target_id: target_id}}, held),
+    do: if(match?([_, _ | _], WorkItemTarget.run_targets(held)), do: target_id)
+
+  defp passed_target(_writer, _held), do: nil
 
   # The gate of the stage `stage_id` of the process version `version` offers the track of
   # the verdict, `%{"track" => %{"id" => id}}`; no stage, or a stage whose gate offers none,
