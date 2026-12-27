@@ -347,7 +347,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # and once the ticks are spent (`Apiary.Stages.notes/1`); the other kinds have no
   # `criteria`. A review comment and a reply to one have `comment`, the comment's id in the
   # review comments, and `on`, what the comment is on as the review comments have it; no
-  # other note has them.
+  # other note has them: an escalation that comments resolved has no note, and each comment
+  # is a note of kind `answer`.
   @spec notes([map]) :: [Jason.OrderedObject.t()]
   def notes(notes) do
     context = %{

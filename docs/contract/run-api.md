@@ -527,7 +527,7 @@ Returns `200` with the work item snapshot:
   decision at a gate; `es_` and 16 characters for an escalation; `an_` and 16
   characters for an `answer` to a run's question; `rc_` and 16 characters for a
   comment that a member gave with **Run another round** or sent with a request for changes,
-  unless it is an escalation's note; null for every other `answer` (a review comment
+  also where the comment resolved an escalation that asked a question; null for every other `answer` (a review comment
   written before the round that sent it, or a reply), and
   for `take_in`, `comment` and `check`. A run sends it as `decision` in `POST artifacts`, for a version that the
   note asked for. An answer's id and a comment's id stay the same at every read, also
@@ -536,7 +536,9 @@ Returns `200` with the work item snapshot:
   new answer; the earlier answer keeps its id and its `at`. An unanswered question has
   no note.
   `comment` and `on` are present on each `answer` that is a review comment or a member's reply
-  to one, also where `id` is null, and on no other note, so not on an answer to a question.
+  to one, also where `id` is null, and on no other note, so not on an answer to a question
+  and not on an `escalation`, whose `note` is never a comment's text: an escalation that
+  comments resolved has no note, and each comment is an `answer` note.
   `comment` is the comment's id in the work item's newest `review-comments`, the one a run
   replies to, and `on` is what the comment is on, as that document has it: one version
   of an output, `artifact` and `version`, with `name`, the artifact's name, where it is not

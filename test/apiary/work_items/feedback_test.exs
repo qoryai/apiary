@@ -13,7 +13,8 @@ defmodule Apiary.WorkItems.FeedbackTest do
   alias Apiary.{Artifacts, Processes, Repo, Stages, WorkItems}
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Explore.{Questions, ReviewComments}
-  alias Apiary.Stages.GateDecision
+  alias Apiary.Runs.Run
+  alias Apiary.Stages.{Escalation, GateDecision}
   alias Apiary.WorkItems.{Explore, Feedback, FeedbackDraft, WorkItem}
   alias ApiaryWeb.Contract.RunApi.{Boundary, Wire}
 
@@ -560,6 +561,115 @@ defmodule Apiary.WorkItems.FeedbackTest do
              List.last(sent(work_item))
 
     assert requests(work_item) == []
+  end
+
+  describe "Send at a stage whose run escalated" do
+    setup %{scope: scope} do
+      work_item = at_shape_gate!(scope)
+      {:ok, _work_item} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      %{work_item: reload(work_item)}
+    end
+
+    test "with a question resolves the escalation and gives the run each comment once", %{
+      scope: scope,
+      work_item: work_item
+    } do
+      work_item =
+        end_run!(work_item, fn run, registered ->
+          push_output!(run, registered, questions_result(["Which size?"]))
+
+          verdict!(run, %{
+            "verdict" => "escalate",
+            "points" => [
+              %{"text" => "No size is chosen.", "action" => "answer", "question" => "q1"}
+            ]
+          })
+        end)
+
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_answers} = work_item
+
+      assert %Escalation{resolved_at: nil} =
+               escalation = Repo.get_by!(Escalation, stage_id: @build)
+
+      %{number: run} = Repo.get_by!(Run, dispatch_run_id: newest_run(work_item).id)
+
+      add!(scope, work_item, %{
+        text: "Make this bigger.",
+        version: version(work_item, "mockup"),
+        spot: %{"screen" => "cart", "element" => @pay}
+      })
+
+      add!(scope, work_item, %{
+        text: "Any amount.",
+        version: version(work_item, "acceptance-criteria"),
+        spot: %{"criterion" => "ac-3"}
+      })
+
+      add!(scope, work_item, %{text: "Fewer words."})
+      runs = count_runs(work_item)
+      assert {:ok, _work_item} = send_all(scope, work_item)
+      assert count_runs(work_item) == runs + 1
+
+      # The escalation keeps no note, so no text of a comment is a note of it.
+      assert %Escalation{resolution: :another_round, note: nil} =
+               Repo.get!(Escalation, escalation.id)
+
+      assert [
+               %{
+                 "id" => "rc_" <> _,
+                 "kind" => "answer",
+                 "note" => "Make this bigger.",
+                 "comment" => "c1",
+                 "on" => %{"artifact" => "mockup", "screen" => "cart", "element" => @pay}
+               },
+               %{
+                 "id" => "rc_" <> _,
+                 "kind" => "answer",
+                 "note" => "Any amount.",
+                 "comment" => "c2",
+                 "on" => %{"artifact" => "acceptance-criteria", "criterion" => "ac-3"}
+               },
+               %{
+                 "id" => "rc_" <> _,
+                 "kind" => "answer",
+                 "note" => "Fewer words.",
+                 "comment" => "c3",
+                 "on" => %{"run" => ^run}
+               }
+             ] = sent(work_item)
+    end
+
+    test "with no question is refused; the escalation's note is on nothing", %{
+      scope: scope,
+      work_item: work_item
+    } do
+      work_item =
+        end_run!(work_item, nil, %{exit_state: "failed", outcome_state: "failed"})
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+
+      add!(scope, work_item, %{
+        text: "Make this bigger.",
+        version: version(work_item, "mockup"),
+        spot: %{"screen" => "cart", "element" => @pay}
+      })
+
+      assert %{possible: {:error, :not_waiting}} = plan(scope, work_item)
+      assert send_all(scope, work_item) == {:error, :not_waiting}
+      assert [%{text: "Make this bigger."}] = Feedback.list(scope, work_item)
+
+      {:ok, _work_item} =
+        Stages.resolve_escalation(scope, work_item, :another_round, "Try again.",
+          expect_stage: @build
+        )
+
+      assert [%{"id" => "es_" <> _, "kind" => "escalation", "note" => "Try again."} = note] =
+               sent(work_item)
+
+      refute is_map_key(note, "comment")
+      refute is_map_key(note, "on")
+      assert comments(work_item) == []
+    end
   end
 
   describe "Send at a later gate" do
