@@ -1,6 +1,7 @@
 # Qory Apiary and its Postgres, from the image a release publishes. Put .env beside this
 # file (from .env.example), then: docker compose up -d
-# To upgrade: set APIARY_VERSION in .env, then: docker compose pull && docker compose up -d
+# To upgrade: replace this file with the new release's and set APIARY_VERSION in .env, then:
+# docker compose pull && docker compose up -d
 name: qory
 
 x-apiary-image: &apiary-image

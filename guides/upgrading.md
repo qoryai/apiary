@@ -62,23 +62,35 @@ jobs end. Docker waits 10 seconds by default.
   `compose.yaml` keeps in the volume `keys`, are the other three things to keep: without
   `APIARY_ENCRYPTION_SECRET` no access key is trusted, and without `APIARY_SIGNING_SECRET`
   every machine has to be pinned again. [Backup and restore](backup.md) has the commands.
-<!-- feature: factory, secrets -->
-- Upgrade every Qory Gateway first, to a gateway built with qoryai/forager#53 or later,
-  then upgrade Qory Apiary to a release with several model keys per run. That release
-  adds `pause_for_s` to each model key in a run configuration, a member that the run
-  configuration schema of an earlier gateway does not define. A run registered before
-  the upgrade keeps its one key and goes on across the deploy; its run configuration
-  gains `pause_for_s`, the key's Pause for when the upgrade runs.
-<!-- /feature -->
+  Qory Apiary 0.1.0 has no artifact store: back up only Postgres and the keys.
+- Check that Postgres is version 15 or later: `SHOW server_version;` prints it. On an
+  earlier version a migration fails and the release does not start. The Postgres of
+  `compose.yaml` is version 18.
 
-## Upgrade the gateway before Qory Apiary
+## The order of an upgrade
 
-Upgrade every Qory Gateway first, wait until the gateway accepts connections, then
-upgrade Qory Apiary. A new release of Qory Apiary can send the gateway a value of the run
-configuration that only the new gateway reads, and an older gateway then fails the run
-with `run_configuration_invalid`. The script `aws/host/bin/update` of qoryai/deploy
-upgrades in this order: the gateway, Qory Apiary, the GitHub adapter, the provisioner,
-and Caddy.
+1. Start no new runs, and wait until none is active: on each workspace's **Runs** page,
+   the view **Alive** shows 0.
+2. Upgrade Qory Apiary. With Docker Compose, keep a copy of `compose.yaml` and `.env`,
+   replace `compose.yaml` with the new release's, and set `APIARY_VERSION` in `.env` to
+   its version. Then:
+
+   ```sh
+   docker compose pull && docker compose up -d
+   curl http://localhost:4100/health
+   ```
+
+   `/health` answers with the new release's `version` and `revision` once it has migrated.
+3. Upgrade every gateway.
+4. Upgrade `qory` on every machine, and the images your runs use.
+
+Start new runs only after step 4: a run that goes through an older gateway or machine can
+fail. Qory Apiary comes before the gateways and machines because a newer gateway or machine
+can send an end code of a run that an older Qory Apiary does not know.
+
+Machines and gateways keep their access keys. After an upgrade from 0.1.0, an unused
+enrolment code that starts with `qec_` no longer works: get a new command on the
+**Access key** tab.
 
 ## How migrations are written
 
@@ -102,8 +114,8 @@ possible:
   reverts every migration from `<version>` on, that version included: give the first
   migration the previous release does not have. The 19 migrations `20260927100100` to
   `20261025170000` are the exception: their versions are older than most other
-  migrations, so a rollback to `20260927100100` reverts 453 of the 467 migrations. Go back
-  from the release that adds them by image only, and leave their tables in place.
+  migrations, so a rollback to `20260927100100` reverts 477 of the 491 migrations. To go
+  back to a release without them, restore the dump taken before the upgrade.
 - **The keys of the organisation and the workspace come first.** Every table carries
   `organisation_id`, and every table that belongs to a workspace carries `workspace_id`
   beside it with the composite foreign key, from its first migration; no migration
@@ -112,9 +124,32 @@ possible:
 ## Rolling back
 
 The previous release runs on the new release's schema (expand, then contract, above), so
-going back one release changes nothing in the database. To go back one release:
+going back one release changes nothing in the database.
 
-1. Set `APIARY_VERSION` in `.env` back to the previous release.
+Qory Apiary 0.1.0 is the exception: the migrations after it rename and drop columns that it
+reads, such as `runs.run_id`. To go back to 0.1.0:
+
+1. Stop Qory Apiary:
+
+   ```sh
+   docker compose stop apiary
+   ```
+
+2. Put back the `compose.yaml` and the `.env` of 0.1.0.
+3. Give the keys back to the user that 0.1.0 runs as:
+
+   ```sh
+   docker compose run --rm --no-deps --user 0:0 --entrypoint chown keys -R nobody /var/lib/apiary/keys
+   ```
+
+4. Restore the dump taken before the upgrade over the data
+   ([Backup and restore](backup.md#restore)), without the command for the artifact store.
+5. If you upgraded gateways and machines already, install qory 0.13.0 on them again, and
+   use the images from before: 0.1.0 refuses the runs of a newer qory.
+
+To go back one release:
+
+1. Put back the `compose.yaml` and the `.env` of the previous release.
 2. `docker compose up -d`. The previous release starts on the newer schema, and runs no
    migration, since none is pending for it.
 
@@ -157,8 +192,8 @@ To go back to such a release:
 4. Set `APIARY_VERSION` in `.env` back to the previous release.
 5. `docker compose up -d`.
 
-Further back than one release, restore the dump taken before the upgrade
-([Backup and restore](backup.md)), then set the version back and start it.
+Further back than one release, put back the `compose.yaml` and the `.env` of that release,
+then restore the dump taken before the upgrade ([Backup and restore](backup.md#restore)).
 
 Every migration has a `down` all the same. To take the schema back too, run the rollback
 command above from the newer release's image, in a one-off container, while
@@ -169,10 +204,6 @@ the previous release does not have, and then set the version back:
 docker compose stop apiary
 docker compose run --rm apiary bin/apiary eval "Apiary.Release.rollback(Apiary.Repo, <version>)"
 ```
-
-Go back from the release that adds the 19 migrations `20260927100100` to
-`20261025170000` by image only, with their tables left in place: a rollback to
-`20260927100100` reverts 453 of the 467 migrations.
 
 A rollback does not bring back rows that [retention](retention.md) pruned in the meantime,
 and nothing but a backup does.
@@ -186,9 +217,9 @@ A migration that fails stops the boot. `docker compose up -d` reports the contai
 `Database migration failed; refusing to boot`. Each attempt runs the failed migration
 again, and it is rolled back each time; the migrations before it stay applied.
 
-The way back is the previous release: set `APIARY_VERSION` in `.env` back to it and
-`docker compose up -d` ([Rolling back](#rolling-back)). Further back than one release,
-restore the dump taken before the upgrade, then set the version back.
+The way back is the previous release: put back its `compose.yaml` and `.env`, then
+`docker compose up -d`. For 0.1.0, or further back than one release, follow
+[Rolling back](#rolling-back).
 
 A boot the key check stops says which key in the same log
 ([Install and configure](install.md), The keys generated at first start): put that key's
@@ -207,17 +238,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): before 1.0 a 
 release may change what an existing installation does, and says so under **Upgrading** in
 its section of the changelog, so upgrade one minor version at a time.
 
-`compose.yaml` runs the image `.env` names in `APIARY_VERSION`, so the upgrade is a new
-value there and a new start: back up, set `APIARY_VERSION` to the new version, then
-
-```sh
-docker compose pull && docker compose up -d
-curl http://localhost:4100/health
-```
-
-`/health` answers with the new release's `version` and `revision` once it has migrated.
-When a release changes `compose.yaml`, its section of the changelog says so under
-**Upgrading**.
+`compose.yaml` runs the image `.env` names in `APIARY_VERSION`. An upgrade replaces
+`compose.yaml` with the new release's and sets the new version in `.env`
+([The order of an upgrade](#the-order-of-an-upgrade)).
 
 ## Projections after an upgrade
 

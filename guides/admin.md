@@ -270,30 +270,4 @@ member of an adopted organisation is added to each of its workspaces, and nobody
 what they reached. Each adopted organisation has one entry of it in its activity, by the
 instance.
 
-To go back, deploy the previous image ([Upgrading](upgrading.md#rolling-back)). The
-tables the upgrade added stay in place. On the previous image, these stop taking effect
-until the next upgrade:
-
-- suspensions of accounts and organisations: a suspended account signs in again, and a
-  suspended organisation is no longer read-only;
-- workspace access: each member reaches every workspace of their organisation again;
-<!-- feature: organisation_policy -->
-- each organisation's policy;
-<!-- /feature -->
-<!-- feature: organisation_variables -->
-- each organisation's secrets and variables;
-<!-- /feature -->
-<!-- feature: managed_organisations -->
-- the operators of workspaces;
-<!-- /feature -->
-- the features an instance admin took away from an organisation or granted to it: every
-  organisation has every feature the instance has;
-- sign-up beyond the first and more than one workspace per organisation: nobody signs up
-  without an invitation, an organisation with a workspace creates no other, and the
-  console offers gateways only at a workspace. Organisations and workspaces that exist
-  stay.
-
-A member added to an adopted organisation, and a workspace created in one, while the
-previous image runs get no workspace access at the next upgrade, because the adoption
-covers only organisations it has not adopted. That member reaches no workspace, and the
-members of that workspace do not reach it, until they are added to it.
+To go back to 0.1.0, follow [Rolling back](upgrading.md#rolling-back).
