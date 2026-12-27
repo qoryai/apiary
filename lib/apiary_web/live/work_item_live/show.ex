@@ -910,7 +910,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           !(@output[:mockup] && @viewers[@output.mockup])
       }
       id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-row"}
-      artifacts={row_artifacts(@artifacts, @output, @view, @row)}
+      artifacts={@artifacts |> row_artifacts(@output, @view, @row) |> at_version(@output, @delivered)}
       scope={@scope}
       number={@number}
       label={
@@ -4496,6 +4496,21 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       do: named(artifacts, output, view, row),
       else: Enum.filter(artifacts, &(&1.type == output.type and &1.name == output.name))
   end
+
+  # The artifacts of a frame's rows, the one that has the frame's version (`version_id`)
+  # with that version alone, so its row links the version of the caption. An input frame of
+  # a delivered type keeps the newest, which an approval covers; the stage that outputs the
+  # type has its output list instead of rows (`output_lists/2`).
+  defp at_version(artifacts, %{version_id: id, type: type}, delivered) do
+    for artifact <- artifacts do
+      case Enum.filter(artifact.versions, &(&1.public_id == id and type not in delivered)) do
+        [] -> artifact
+        framed -> %{artifact | versions: framed}
+      end
+    end
+  end
+
+  defp at_version(artifacts, _frame, _delivered), do: artifacts
 
   # The words of the artifact rows in a frame: on the tab of a stage with a `verification`
   # output, today's plain form (`VerifyTab.label/2`); elsewhere `ArtifactComponents.title/2`.

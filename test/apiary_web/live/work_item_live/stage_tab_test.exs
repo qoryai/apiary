@@ -828,6 +828,31 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#{viewer}-areas[aria-checked=false]")
     end
 
+    test "a frame links the version that its caption names, not a later stage's newer one", %{
+      conn: conn,
+      scope: scope
+    } do
+      process!(scope, %{}, %{"sequence" => [%{"workflow" => "build-it"}]})
+      work_item = at_shape!(scope)
+
+      picture = fn run, _registered ->
+        png = <<0x89, "PNG", 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, "IHDR">>
+        files = [%{filename: "home.png", binary: png}]
+        by = [stage_id: run.stage_id]
+        {:ok, _version} = Artifacts.push({:run, run}, reload(work_item), "mockup", files, by)
+        push!(run, work_item, "spec", "The spec")
+        passed!(run)
+      end
+
+      at_shape = work_item |> end_run!(picture) |> reload()
+      {:ok, _at_build} = Stages.approve(scope, at_shape, nil, expect_stage: @shape)
+      work_item |> reload() |> end_run!(picture)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      assert has_element?(view, "#work-item-tab-output-mockup", "Version 1")
+      assert has_element?(view, "#work-item-tab-output-mockup-row a", "mockup v1")
+    end
+
     test "a new version of a mockup loads in the frame, in the same figure", %{
       conn: conn,
       scope: scope
@@ -1513,7 +1538,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     test "has no frame" do
       recorded =
         for {type, number} <- [{"spec", 2}, {"review-comments", 1}, {"mockup", 1}],
-            do: %{type: type, name: "main", version: %{number: number, writer: :run}}
+            do: %{
+              type: type,
+              name: "main",
+              version: %{public_id: "av_#{type}", number: number, writer: :run}
+            }
 
       assert [%{type: "mockup", open: true}, %{type: "spec", version: 2, open: true}] =
                ApiaryWeb.WorkItemLive.StageTab.frames(recorded)

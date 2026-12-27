@@ -4712,6 +4712,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - When a member's approval or accept ends a process that starts another one, the other
   process gets its run at once. Before, it waited until some other run of the work item
   ended.
+- On a stage's tab, the link in an output's frame opens the version that the frame shows.
+  Before, it opened a newer version when a later stage had made one.
 - A step set to `access: read` in `process.yaml` no longer pushes when it shares a run with
   steps that push. This needs a qory version that supports `session_access`: an older one
   stops the run at that step.

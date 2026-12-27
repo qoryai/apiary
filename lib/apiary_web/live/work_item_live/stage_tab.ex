@@ -452,10 +452,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
 
   # frames/1 is the output frames of the tab of a stage with no `verification` output: one
   # for each version an approval of the stage records (`Apiary.Stages.gate_frames/3`), in
-  # that order but for a mockup's, which come first, as `%{type:, name:, version:, open:,
-  # kind:}`, the first one `open`, and after a mockup's the first other one `open` too.
-  # `version` is the version's number and `kind` `:output`. The review comments, the
-  # document a review comment is written to, have no frame.
+  # that order but for a mockup's, which come first, as `%{type:, name:, version:,
+  # version_id:, open:, kind:}`, the first one `open`, and after a mockup's the first other
+  # one `open` too. `version` is the version's number, `version_id` its public id and `kind`
+  # `:output`. The review comments, the document a review comment is written to, have no
+  # frame.
   @spec frames([map]) :: [map]
   def frames(recorded) do
     {mockups, others} =
@@ -472,6 +473,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
         type: type,
         name: name,
         version: version.number,
+        version_id: version.public_id,
         open: place == 0 or place == first_other,
         kind: :output
       }
@@ -575,8 +577,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   input_frames/4 is, for the current stage's tab where the stage started no run
   (`StageComponents.started_no_run?/1`), the frames of the newest versions of the stage's
   inputs: the person at the gate reads what earlier stages made. `[]` for any other tab.
-  Each is `%{type:, name:, version:, open:, source:, kind:, input:}`, the first `open`, as
-  `frames/1` opens the first of the outputs; `kind` is `:output` and `input` true.
+  Each is `%{type:, name:, version:, version_id:, open:, source:, kind:, input:}`, the
+  first `open`, as `frames/1` opens the first of the outputs; `kind` is `:output` and
+  `input` true.
 
   The version that a run made has `source`, `%{stage:, attempt:, run:}`: the name of the
   stage whose run made it, the run's attempt and its number in the workspace (nil for a run
@@ -612,6 +615,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
           type: input.type,
           name: "main",
           version: input.version,
+          version_id: input.version_id,
           open: place == 0,
           source: source(made, names),
           kind: :output,
