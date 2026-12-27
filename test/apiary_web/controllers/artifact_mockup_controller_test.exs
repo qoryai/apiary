@@ -8,6 +8,7 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
 
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
+  import ExUnit.CaptureLog
 
   alias Apiary.{Accounts, Artifacts}
   alias ApiaryWeb.ArtifactMockupController
@@ -567,6 +568,25 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
 
       assert_not_found(get(build_conn(), frame_path(ctx, token, "~3~home.html?1,2")))
       refute_received {:mockup_spot, _version, _spot}
+    end
+
+    test "a crash of the layer shows the screen without it, and is one line in the log", ctx do
+      # A place that is no text, which no page signs.
+      token = token(ctx, comments: true, pins: %{"home" => [{1, 1}]})
+
+      log =
+        capture_log(fn ->
+          conn = get(build_conn(), frame_path(ctx, token, "home.html"))
+          assert conn.status == 200
+          assert conn.resp_body == @home
+        end)
+
+      assert log =~
+               "the comment layer failed at a screen of the mockup #{ctx.version.public_id}: " <>
+                 "FunctionClauseError"
+
+      refute log =~ "Cart"
+      assert length(String.split(log, "[error]")) == 2
     end
 
     test "a place that does not exist opens the screen at its top", ctx do

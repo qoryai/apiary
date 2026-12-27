@@ -91,6 +91,8 @@ defmodule ApiaryWeb.ArtifactMockupController do
 
   use ApiaryWeb, :controller
 
+  require Logger
+
   alias Apiary.Accounts
   alias Apiary.Accounts.{Scope, User}
   alias Apiary.{Access, Features, Highlight, Organisations}
@@ -223,7 +225,7 @@ defmodule ApiaryWeb.ArtifactMockupController do
          [place, page] <- String.split(address, "~", parts: 2),
          {:ok, at} <- at(conn.query_string),
          {:ok, _work_item, version, screen, bytes} <- read(scope, token, params, page),
-         {:ok, element} <- MockupLayer.element(bytes, place),
+         {:ok, element} <- bytes |> MockupLayer.element(place) |> logged("a click", version),
          at = if(element, do: at, else: at || {nil, nil}) do
       {x, y} = at || {nil, @opened_at}
       spot = %{screen: screen, element: element, x: x, y: y}
@@ -232,7 +234,7 @@ defmodule ApiaryWeb.ArtifactMockupController do
 
       if at,
         do: conn |> headers() |> send_resp(204, ""),
-        else: open_at(conn, bytes, screen, place, y, mode: "comment")
+        else: open_at(conn, version, bytes, screen, place, y, mode: "comment")
     else
       _not_found -> not_found(conn)
     end
@@ -242,8 +244,8 @@ defmodule ApiaryWeb.ArtifactMockupController do
     %{scope: scope, token: token} = conn.assigns.mockup_frame
 
     case read(scope, token, params, page) do
-      {:ok, _work_item, _version, screen, bytes} ->
-        open_at(conn, bytes, screen, place, number(params["y"]) || 0, mode(params))
+      {:ok, _work_item, version, screen, bytes} ->
+        open_at(conn, version, bytes, screen, place, number(params["y"]) || 0, mode(params))
 
       _not_found ->
         not_found(conn)
@@ -261,6 +263,8 @@ defmodule ApiaryWeb.ArtifactMockupController do
     with {:ok, work_item, version, screen, bytes} <- read(scope, token, params, page),
          :ok <- SeenScreens.record(scope, work_item, version, screen, frame) do
       shown = if token.a, do: areas(bytes), else: bytes
+      # With comments, the areas are a mode of the layer.
+      under = if comments?, do: bytes, else: shown
 
       layer = [
         screen: screen,
@@ -273,10 +277,10 @@ defmodule ApiaryWeb.ArtifactMockupController do
       ]
 
       page =
-        case MockupLayer.page(if(comments?, do: bytes, else: shown), layer) do
+        case under |> MockupLayer.page(layer) |> logged("a screen", version) do
           {:ok, page} -> page
-          # Over the layer's limit: the screen without it.
-          :error -> shown
+          # Over the layer's limit, or a crash: the screen without it.
+          _none -> shown
         end
 
       conn |> headers() |> send_resp(200, page)
@@ -284,6 +288,17 @@ defmodule ApiaryWeb.ArtifactMockupController do
       _not_found -> not_found(conn)
     end
   end
+
+  # A crash of the comment layer in the log, with nothing of the mockup but the version's id.
+  defp logged({:error, {:crashed, what}} = crash, work, version) do
+    Logger.error(
+      "the comment layer failed at #{work} of the mockup #{version.public_id}: #{inspect(what)}"
+    )
+
+    crash
+  end
+
+  defp logged(result, _work, _version), do: result
 
   # What a page that takes comments is told of a screen its frame shows
   # (`ApiaryWeb.ArtifactLive.MockupViewer.opened/3`): the address, whose token can be an
@@ -338,15 +353,15 @@ defmodule ApiaryWeb.ArtifactMockupController do
   # To the screen with the element at `place` in view. The address ends in the element's id,
   # which this answer alone can name: a frame's page scrolls to it, inner containers
   # included, with no script. It is relative, so the token is not in it.
-  defp open_at(conn, bytes, screen, place, y, mode) do
-    case MockupLayer.target(bytes, place) do
+  defp open_at(conn, version, bytes, screen, place, y, mode) do
+    case bytes |> MockupLayer.target(place) |> logged("an address", version) do
       {:ok, id} ->
         query = [at: place, y: y, n: System.unique_integer([:positive])] ++ mode
         query = URI.encode_query(query)
         address = "#{screen}.html?#{query}##{URI.encode(id, &URI.char_unreserved?/1)}"
         conn |> headers() |> put_resp_header("location", address) |> send_resp(303, "")
 
-      :error ->
+      _none ->
         not_found(conn)
     end
   end

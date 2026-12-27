@@ -99,6 +99,12 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   @typedoc "What the frame shows with the screen."
   @type mode :: :comment | :areas | :plain
 
+  @typedoc """
+  The work crashed, with the exception's module, or `:exit` or `:throw`: nothing of the page is
+  in it.
+  """
+  @type crash :: {:error, {:crashed, module}}
+
   @typedoc "A comment's pin: its number, and its element's selector, nil for the screen."
   @type pin :: {pos_integer, String.t() | nil}
 
@@ -211,7 +217,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   # characters.
   @doc false
   @spec element(binary, term) ::
-          {:ok, %{words: String.t(), selector: String.t()} | nil} | :error
+          {:ok, %{words: String.t(), selector: String.t()} | nil} | :error | crash
   def element(_bytes, @screen), do: {:ok, nil}
 
   def element(bytes, place) do
@@ -227,7 +233,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   # target/2 is the id that an address shows the element at `place` by, `#<id>`: the
   # element's, or the one `page/2` gives it; `:error` for no element, or over the limit.
   @doc false
-  @spec target(binary, term) :: {:ok, String.t()} | :error
+  @spec target(binary, term) :: {:ok, String.t()} | :error | crash
   def target(bytes, place) do
     within_budget(bytes, fn bytes ->
       with {:ok, path} <- path(place),
@@ -251,27 +257,37 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   #
   # The page as it is where there is nothing to add.
   @doc false
-  @spec page(binary, keyword) :: {:ok, binary} | :error
+  @spec page(binary, keyword) :: {:ok, binary} | :error | crash
   def page(bytes, opts) do
     if opts[:comments] or opts[:pins] != [] or opts[:at] != nil,
       do: within_budget(bytes, &{:ok, layered(&1, opts)}),
       else: {:ok, bytes}
   end
 
-  # What `fun` makes of the page, `:error` over `@budget` or where it fails. The process takes the caller's
-  # locale, which the layer's words are in, and a copy of the page.
+  # What `fun` makes of the page, `:error` over `@budget`, or `t:crash/0`. The process takes
+  # the caller's locale, which the layer's words are in, and a copy of the page.
   defp within_budget(bytes, fun) do
     locale = Gettext.get_locale()
 
     work = fn ->
       Gettext.put_locale(locale)
-      fun.(:binary.copy(bytes))
+      caught(fn -> fun.(:binary.copy(bytes)) end)
     end
 
     case Budget.run(work, @budget) do
       {:ok, result} -> result
       {:error, _passed} -> :error
     end
+  end
+
+  defp caught(fun) do
+    fun.()
+  catch
+    :error, reason ->
+      {:error, {:crashed, Exception.normalize(:error, reason, __STACKTRACE__).__struct__}}
+
+    kind, _reason ->
+      {:error, {:crashed, kind}}
   end
 
   # within/2 is a selector, of no weight, of the page in `mode`, where it was served in
@@ -401,7 +417,19 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
 
   ## The page
 
-  defp tree(bytes), do: bytes |> LazyHTML.from_document() |> LazyHTML.to_tree()
+  defp tree(bytes),
+    do: bytes |> LazyHTML.from_document() |> LazyHTML.to_tree() |> without_comments()
+
+  # An HTML comment shows nothing. `LazyHTML.from_tree/1` takes about 11 µs for each, in
+  # native code that `@budget` cannot stop, and a page can have hundreds of thousands.
+  defp without_comments(nodes) do
+    for node <- nodes, not match?({:comment, _text}, node) do
+      case node do
+        {tag, attributes, children} -> {tag, attributes, without_comments(children)}
+        text -> text
+      end
+    end
+  end
 
   defp body(tree) do
     with {"html", _attributes, html} <- Enum.find(tree, &match?({"html", _, _}, &1)),

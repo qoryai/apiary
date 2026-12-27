@@ -482,7 +482,24 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
 
     test "has the comments before its doctype read once" do
       page = many("<!-- - -->", 90_000) <> screen("<p>a</p>")
-      assert "<!doctype html><!-- - -->" <> _rest = page(page)
+      assert "<!doctype html><html" <> _rest = page(page)
+    end
+
+    # They are the cost, in native code that no limit counts: 11 µs for each one written.
+    test "has no comment written, and the same places" do
+      comments = many("<!>", 30_000)
+
+      body =
+        ~s(#{comments}<main>#{comments}<p>One<!-- a -->two</p>#{comments}</main>) <>
+          "<pre><!-- a -->\n\nx</pre>#{comments}"
+
+      page = page(screen(body))
+      refute page =~ "<!--"
+      assert page =~ ">Onetwo<"
+      assert places(page, "a.q-mk") == ["1.1", "2"]
+
+      assert page |> LazyHTML.from_document() |> LazyHTML.query("pre") |> LazyHTML.text() ==
+               "\n\nx"
     end
 
     test "has the rules matched no deeper than the links go" do
