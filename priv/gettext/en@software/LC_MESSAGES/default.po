@@ -4323,6 +4323,7 @@ msgstr ""
 
 #: lib/apiary/sources/body.ex
 #: lib/apiary_web/components/core_components.ex
+#: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/artifact_live/markdown.ex
 #, elixir-autogen, elixir-format
 msgid "(opens in a new tab)"
