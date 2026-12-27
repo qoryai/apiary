@@ -868,7 +868,10 @@ Checks, in order, after the checks of every request:
    twice is refused at the object's place, such as "at #/questions/0, the object has the
    key state twice", before the schema check. A question in `questions` has 0 to 4
    `options`, and at most one option has `recommended` true: a fifth option is refused
-   as "at #/questions/0/options, value should have at most 4 items, got 5". Each
+   as "at #/questions/0/options, value should have at most 4 items, got 5". A run that
+   ends `passed` with questions open says that its outputs already follow each
+   recommended option that has no `proposal`: a member may then answer with those options
+   and approve the stage at once, with no run in between. Each
    question has an `about`, what it is about: `{"work_item": true}` for the work item
    itself, or one output of the work item, `{"type": …, "name": …}`, with an `item`, 1 to
    32 characters on one line, where the question is about one entry of that output. For
@@ -1463,8 +1466,9 @@ stage does not act on its `escalate` either. A shared run is stepped at each ses
 end, so a session's `escalate` has already escalated the stage, and that escalation keeps
 its points if the run is lost later. A track in such a verdict is not proposed at the
 gate. For
-a run of Explore, only `escalate` changes what happens: the stage escalates with the
-points. Explore treats `passed` and `changes-requested` as no verdict. A run that leaves questions open and
+a run of Explore, `escalate` escalates the stage with the points, and `passed` beside open
+questions lets a member approve the proposal with the options it recommends. Explore treats
+any other `passed`, and `changes-requested`, as no verdict. A run that leaves questions open and
 gives `escalate` waits for answers first: its escalation is kept, and the answers run the
 next round. The version has the workflow of the session that sent the verdict, found by
 the query `session` ([Requests](#requests)). Returns `201` with the

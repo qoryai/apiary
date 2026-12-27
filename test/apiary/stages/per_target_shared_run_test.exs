@@ -310,6 +310,52 @@ defmodule Apiary.Stages.PerTargetSharedRunTest do
     verify_started!(ctx.work_item, [ctx.web, ctx.api])
   end
 
+  # Verify's runs, once Build passed: the API's passes, and the web app's asks a question
+  # with a recommended option in its session `number`, 1 for the demos and 2 for the check.
+  defp asked_at_verify!(ctx, number) do
+    for run <- [claim!(ctx.scope, ctx.web_run), claim!(ctx.scope, ctx.api_run)], do: build!(run)
+    [web, api] = verify_started!(ctx.work_item, [ctx.web, ctx.api])
+    claim!(ctx.scope, web)
+    claim!(ctx.scope, api)
+    assert session!(api, 1, "passed") == "verify-a-ticket"
+    assert session!(api, 2, "passed") == :end
+    end_run_of_queue!(api, nil)
+    if number == 2, do: assert(session!(web, 1, "passed") == "verify-a-ticket")
+
+    ask!(web, number, [
+      %{
+        "question" => "Which browsers?",
+        "options" => [
+          %{"title" => "All", "explanation" => "It fits.", "recommended" => true},
+          %{"title" => "One", "explanation" => "It waits."}
+        ]
+      }
+    ])
+
+    assert %WorkItem{stage_id: @verify, stage_state: :waiting_answers} = reload(ctx.work_item)
+    {reload(ctx.work_item), max(web.attempt, api.attempt)}
+  end
+
+  test "the recommended option of one target's question approves the stage at once", ctx do
+    {work_item, attempt} = asked_at_verify!(ctx, 2)
+    assert Stages.on_answers(work_item) == %{"q1" => "All"}
+    answers = [%{"id" => "q1", "option" => "All", "note" => nil}]
+
+    assert {:ok, %WorkItem{stage_state: :done}} =
+             Stages.approve(ctx.scope, work_item, nil,
+               expect_stage: @verify,
+               answers: answers,
+               attempt: attempt
+             )
+
+    assert length(runs(work_item, @verify)) == 2
+  end
+
+  test "no option approves the stage while a workflow of a target's run is left", ctx do
+    {work_item, _attempt} = asked_at_verify!(ctx, 1)
+    assert Stages.on_answers(work_item) == nil
+  end
+
   test "a run whose question waits for an answer lets the other target's run go on, and the answer runs it alone",
        ctx do
     claim!(ctx.scope, ctx.web_run)

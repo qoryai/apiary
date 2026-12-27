@@ -327,7 +327,7 @@ defmodule Apiary.WorkItems.Moves do
   #     open. An event of before has one comment on the whole round, `"review_comment"`, with
   #     `"round_comment"` true (`Apiary.Explore.Given`).
   #   * Send (`Apiary.WorkItems.Feedback.send_all/5`) runs another round. At the gate of a
-  #     stage after Explore's it is Request changes that starts the run, and `with_changes/5`
+  #     stage after Explore's it is Request changes that starts the run, and `with_changes/6`
   #     writes the answers, the comments, the event and the entry in the trail.
   #   * Run another round works at the stage the work item is in. It reads where that
   #     stage stands (`Apiary.WorkItems.Explore.member_view/2`), and opens where Explore's
@@ -349,7 +349,7 @@ defmodule Apiary.WorkItems.Moves do
   #     comments, in one move: one event, as a review comment's, and the next run queued.
   #     It asks `work_item.answer`, then `work_item.review_comment` once it finds the
   #     proposal waiting.
-  #   * A confirmation (`confirm/3`) works where the latest run's proposal waits, for a
+  #   * A confirmation (`confirm/4`) works where the latest run's proposal waits, for a
   #     member among the approvers of the stage the work item is in, where the stage lists
   #     them (`work_item.confirm`, `Apiary.Access`, else `:not_approver`), and, with the
   #     workflow model on, while the stage is not escalated (else `:not_waiting`). It
@@ -1606,25 +1606,28 @@ defmodule Apiary.WorkItems.Moves do
     end)
   end
 
-  # with_changes/5 writes what goes with Request changes at the gate of a stage after
+  # with_changes/6 writes what goes with Request changes at the gate of a stage after
   # Explore's, `work_item` as `Apiary.Stages.request_changes/5` holds it: the changed
   # decisions `answers`, stored as answers, then the comments `placed` in one version of the
   # review comments, and one event and one entry in the trail for all of them, as a round
   # writes them. It queues no run. With `answers`, `attempt` is the take in's latest run, and
   # it has ended, as for a round; comments alone may be written while a run is going. With
-  # neither it writes nothing.
+  # neither it writes nothing. An approval that saves answers writes them so too
+  # (`Apiary.Stages.approve/4`), at the time `now`.
   @doc false
   @spec with_changes(
           Scope.t(),
           WorkItem.t(),
           pos_integer | nil,
           [answer_by_id],
-          [placed_comment]
+          [placed_comment],
+          DateTime.t()
         ) :: :ok | {:error, step_refusal}
-  def with_changes(%Scope{}, %WorkItem{}, _attempt, [], []), do: :ok
+  def with_changes(scope, work_item, attempt, answers, placed, now \\ DateTime.utc_now())
 
-  def with_changes(%Scope{} = scope, %WorkItem{} = work_item, attempt, answers, placed) do
-    now = DateTime.utc_now()
+  def with_changes(%Scope{}, %WorkItem{}, _attempt, [], [], _now), do: :ok
+
+  def with_changes(%Scope{} = scope, %WorkItem{} = work_item, attempt, answers, placed, now) do
     current = work_item |> Explore.current(now) |> Explore.member_view(work_item)
     stage = {work_item.stage_id, work_item.stage_id == Stages.explore_stage_id(work_item)}
 
@@ -2330,16 +2333,20 @@ defmodule Apiary.WorkItems.Moves do
     end
   end
 
+  # confirm/4 confirms the proposal of the run `attempt`. `answered_at` is the time of the
+  # answers to that run's questions that the caller saved in this transaction, nil for none:
+  # the confirmation is later (`Apiary.Stages.approved_at/2`).
   @doc false
-  @spec confirm(Scope.t(), WorkItem.t(), pos_integer) ::
+  @spec confirm(Scope.t(), WorkItem.t(), pos_integer, DateTime.t() | nil) ::
           {:ok, WorkItem.t()} | {:error, step_refusal | Apiary.Findings.refusal()}
-  def confirm(%Scope{} = scope, %WorkItem{} = work_item, attempt) do
+  def confirm(%Scope{} = scope, %WorkItem{} = work_item, attempt, answered_at \\ nil) do
     result =
       Repo.transact(fn ->
-        now = DateTime.utc_now()
+        now = Stages.approved_at(answered_at, DateTime.utc_now())
+        waits = if answered_at, do: :questions, else: :confirm
 
         with {:ok, held, current} <- hold_step(scope, :"work_item.confirm", work_item, now),
-             :ok <- waiting(current, [:confirm], attempt),
+             :ok <- waiting(current, [waits], attempt),
              :ok <- not_escalated(held),
              :ok <- Apiary.Stages.confirmable(held, attempt),
              :ok <- keep_confirmation(held, scope, current.step, now),

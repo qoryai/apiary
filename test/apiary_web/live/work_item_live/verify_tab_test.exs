@@ -1042,6 +1042,56 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       end
     end
 
+    test "turns Approve off while questions wait, on the stage, the film or a picture",
+         %{conn: conn, scope: scope} do
+      options = for title <- ~w(All One), do: %{"title" => title, "explanation" => "It fits."}
+
+      question = %{
+        "question" => "Which browsers?",
+        "options" => List.update_at(options, 0, &Map.put(&1, "recommended", true))
+      }
+
+      work_item =
+        at_verify_gate!(
+          scope,
+          fn run, work_item ->
+            pictured!(run, work_item)
+            registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+            push_output!(run, registered, questions_result([question]))
+          end,
+          :waiting_answers
+        )
+
+      view = tab(conn, scope, work_item)
+      approve = "#work-item-stage-gate-approve-go"
+
+      view
+      |> element("#work-item-tab-questions-open-form")
+      |> render_change(%{"answers" => %{"q1" => %{"option" => "1", "note" => ""}}})
+
+      for words <- ["Verify", "Film", "Picture · AC-1"] do
+        pick!(view, words)
+        assert has_element?(view, "#{approve}.btn-primary:not([disabled])")
+        refute has_element?(view, "#{@column}-send")
+
+        view |> element(@stage_field) |> render_change(%{"comment" => "Too dark."})
+        assert has_element?(view, "#{approve}[disabled]")
+        assert has_element?(view, "#{@column}-send", "Send 1 answer and 1 comment")
+        assert has_element?(view, "#{@column}-stage-add.btn-primary")
+
+        view |> element(@stage_field) |> render_change(%{"comment" => ""})
+      end
+
+      # Typed and added, it is sent and Approve stays off.
+      comment!(view, "Film", "Slower.")
+      assert has_element?(view, "#{approve}[disabled]")
+      send_feedback(view)
+      confirm_spend(view)
+
+      assert %WorkItem{stage_id: @verify, stage_state: :running} =
+               Stages.at_row(Repo.reload!(work_item))
+    end
+
     test "keeps the output it was picked for when a newer one comes",
          %{conn: conn, scope: scope} do
       work_item = at_verify_gate!(scope, &pictured!/2)

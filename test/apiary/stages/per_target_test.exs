@@ -255,6 +255,50 @@ defmodule Apiary.Stages.PerTargetTest do
     assert web.workflow == "verify-a-ticket"
   end
 
+  # The end of a run that asks one question, with a recommended option, and passes.
+  defp asks_and_passes(run, registered) do
+    question = %{
+      "question" => "Which browsers?",
+      "options" => [
+        %{"title" => "All", "explanation" => "It fits.", "recommended" => true},
+        %{"title" => "One", "explanation" => "It waits."}
+      ]
+    }
+
+    push_output!(run, registered, questions_result([question]))
+    verdict("passed").(run, registered)
+  end
+
+  test "the recommended option of one target's question approves the stage only where every target passed",
+       %{scope: scope, work_item: work_item} do
+    for run <- runs(work_item, @build), do: end_run_of_queue!(run, verdict("passed"))
+    [web, api] = runs(work_item, @verify)
+    end_run_of_queue!(web, &asks_and_passes/2)
+    work_item = end_run_of_queue!(api, verdict("changes-requested", @findings))
+    assert %WorkItem{stage_id: @verify, stage_state: :waiting_answers} = work_item
+    assert Stages.on_answers(work_item) == nil
+
+    {:ok, _work_item} = WorkItems.answer(scope, work_item, api.attempt, %{"1" => "One"})
+    assert [_web, _api, web] = runs(work_item, @verify)
+
+    # The API's changes-requested stands: both build again, then both pass.
+    end_run_of_queue!(web, verdict("passed"))
+    for run <- waiting(work_item, @build), do: end_run_of_queue!(run, verdict("passed"))
+    [_ | _] = again = waiting(work_item, @verify)
+    [web | others] = again
+    for run <- others, do: end_run_of_queue!(run, verdict("passed"))
+    work_item = end_run_of_queue!(web, &asks_and_passes/2)
+    assert %WorkItem{stage_id: @verify, stage_state: :waiting_answers} = work_item
+    assert Stages.on_answers(work_item) == %{"q2" => "All"}
+
+    assert {:ok, %WorkItem{stage_state: :done}} =
+             Stages.approve(scope, work_item, nil,
+               expect_stage: @verify,
+               answers: [%{"id" => "q2", "option" => "All", "note" => nil}],
+               attempt: again |> Enum.map(& &1.attempt) |> Enum.max()
+             )
+  end
+
   test "answers to one target's questions run that target's run again alone", %{
     scope: scope,
     work_item: work_item,

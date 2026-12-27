@@ -236,8 +236,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
   # A work item at Build's gate with acceptance criteria v2, which Build's second run
   # stored after the person of `asker` picked Request changes at Build's gate, with that
   # request as its `decision`. `more` stores more versions in that run, with the run and the
-  # decision.
-  defp changed!(scope, asker \\ nil, more \\ fn _run, _decision -> :ok end) do
+  # decision, after which the stage waits as `waits` says.
+  defp changed!(scope, asker \\ nil, more \\ fn _run, _decision -> :ok end, waits \\ :at_gate) do
     work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
     {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
 
@@ -276,7 +276,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
         passed!(run)
       end)
 
-    assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+    assert %WorkItem{stage_id: @build, stage_state: ^waits} = work_item
     work_item
   end
 
@@ -927,6 +927,93 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
              "New: A member can cancel up to 6 hours before the booking starts.",
              "AC-1, AC-3 and AC-4 are unchanged."
            ]
+  end
+
+  # What `run` leaves besides: a finding that does not block, the record of a change it made
+  # to AC-1's check, and an open question with a recommended option.
+  defp asked!(run, _decision) do
+    number = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id).number
+    asked = %{"run" => number, "at" => "2026-01-05T10:00:00Z"}
+    options = for title <- ~w(One All), do: %{"title" => title, "explanation" => "It fits."}
+
+    decided = %{
+      "id" => "q1",
+      "question" => "Which booking should the check of AC-1 use?",
+      "about" => %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-1"},
+      "options" => options,
+      "state" => "decided",
+      "asked" => asked,
+      "decision" =>
+        Map.merge(asked, %{
+          "option" => "All",
+          "reason" => "The check of AC-1 uses a booking made today.",
+          "changed" => "check"
+        })
+    }
+
+    open = %{
+      "id" => "q2",
+      "question" => "Which browsers?",
+      "about" => %{"work_item" => true},
+      "options" => List.update_at(options, 0, &Map.put(&1, "recommended", true)),
+      "state" => "open",
+      "asked" => asked
+    }
+
+    {:ok, _version} =
+      Artifacts.push(
+        {:run, run},
+        Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
+        "questions",
+        [Apiary.Explore.Questions.file(%{"questions" => [decided, open]})],
+        name: "main",
+        stage_id: run.stage_id
+      )
+
+    blocking_finding!(run, "The total is wrong")
+    Repo.update_all(Apiary.Findings.Finding, set: [severity: "non-blocking"])
+  end
+
+  test "while questions wait, the card has what the gate's card shows above Approve, before and after the picks",
+       %{conn: conn, scope: scope, sam: sam, kim: kim} do
+    work_item = changed!(scope, nil, &asked!/2, :waiting_answers)
+    build = page(scope, work_item.number, "/stages/#{@build}")
+    {:ok, view, _html} = live(log_in_user(conn, sam), build)
+
+    shown = fn ->
+      assert_criteria(view, "Changed on your request")
+
+      assert text(view, "#{@list}-action") ==
+               "Check that these 3 changes to the acceptance criteria match your request."
+
+      assert text(view, "#{@card}-note") =~
+               "What Qory changed The check of AC-1 uses a booking made today."
+
+      assert text(view, "#{@card}-unfixed-list-0-0") == "Not blocking The total is wrong."
+
+      # In the gate's order, above the questions and Approve.
+      ids = ~w(criteria note unfixed approve-go)
+
+      assert view
+             |> render()
+             |> LazyHTML.from_document()
+             |> LazyHTML.query(Enum.map_join(ids, ", ", &"#{@card}-#{&1}"))
+             |> LazyHTML.attribute("id") == Enum.map(ids, &"work-item-stage-gate-#{&1}")
+    end
+
+    assert has_element?(view, "#{@card}-approve-go[disabled]")
+    shown.()
+
+    view
+    |> element("#work-item-tab-questions-open-form")
+    |> render_change(%{"answers" => %{"q2" => %{"option" => "1", "note" => ""}}})
+
+    assert has_element?(view, "#{@card}-approve-go:not([disabled])")
+    shown.()
+
+    # A member who may not approve has none of it.
+    {:ok, view, _html} = live(log_in_user(build_conn(), kim), build)
+    for id <- ~w(criteria note unfixed), do: refute(has_element?(view, "#{@card}-#{id}"))
   end
 
   test "after a person's approval lists the version, no mark and no criteria",

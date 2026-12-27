@@ -69,6 +69,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   place. **Send** sends them all together, with what you typed and did not add or save.
   Until then you can change or delete them, they stay after a reload, and only you see
   them.
+- When a stage is finished but for its questions and you may approve it, pick the recommended
+  option of each question and **Approve** takes the place of **Send**: it saves your answers,
+  approves the stage and starts the next one at once. With another option, a note or a
+  comment, **Send** runs the stage again, as before.
 - The menu in **Comment on Verify** puts a comment on the film, on one picture or on the
   pull request.
 - A comment on a locked acceptance criterion has **Let the run change AC-4**. The next run

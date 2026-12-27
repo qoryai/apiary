@@ -747,6 +747,278 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
     end
   end
 
+  describe "Approve while questions wait" do
+    @approve "#work-item-stage-gate-approve-go"
+    @proposal "#work-item-step-go"
+    @questions "#work-item-tab-questions-open-form"
+
+    # A work item whose run at Shape wrote the spec, asked two questions with a recommended
+    # option each, and passed: Shape waits for answers. Build runs a workflow.
+    defp asked_at_shape!(scope) do
+      document =
+        update_stage(
+          Processes.current(scope.workspace).document,
+          @build,
+          &Map.put(&1, "sequence", [%{"workflow" => "shape-a-ticket"}])
+        )
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+
+      work_item =
+        shape_gate!(scope, fn run, _work_item ->
+          registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+          push_output!(run, registered, two_questions())
+        end)
+
+      assert %WorkItem{stage_id: @shape, stage_state: :waiting_answers} = work_item
+      work_item
+    end
+
+    defp two_questions do
+      questions_result(
+        for {text, recommended} <- [{"Which cards?", "Both"}, {"Which shops?", "All shops"}] do
+          %{
+            "question" => text,
+            "options" => [
+              %{"title" => recommended, "explanation" => "It fits.", "recommended" => true},
+              %{"title" => "Neither", "explanation" => "It waits."}
+            ]
+          }
+        end
+      )
+    end
+
+    # The same at Explore, whose run wrote the proposal and left a finding that does not
+    # block; its gate offers `tracks`.
+    defp asked_at_explore!(scope, tracks \\ []) do
+      if tracks != [] do
+        declared = for id <- tracks, do: %{"id" => id, "name" => String.capitalize(id)}
+
+        document =
+          Processes.current(scope.workspace).document
+          |> Map.put("tracks", declared)
+          |> update_stage(@explore, &put_in(&1, ["gate", "tracks"], tracks))
+
+        {:ok, _version} = Processes.save(scope, scope.workspace, document)
+      end
+
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(fn run, registered ->
+          push_output!(run, registered, understood_result())
+          push_output!(run, registered, two_questions())
+          blocking_finding!(run, "The total is wrong")
+          Repo.update_all(Apiary.Findings.Finding, set: [severity: "non-blocking"])
+
+          {:ok, _version} =
+            Stages.Artifacts.push_json(
+              {:run, run},
+              reload_of(run),
+              "verdict",
+              %{"verdict" => "passed"},
+              stage_id: run.stage_id
+            )
+        end)
+        |> reload()
+
+      assert %WorkItem{stage_id: @explore, stage_state: :waiting_answers} = work_item
+      work_item
+    end
+
+    defp pick!(view, picks) do
+      answers =
+        for {id, option} <- picks, into: %{}, do: {id, %{"option" => option, "note" => ""}}
+
+      view |> element(@questions) |> render_change(%{"answers" => answers})
+    end
+
+    defp approve!(view), do: view |> element("#work-item-stage-gate-approve") |> render_submit()
+
+    test "takes the place of Send once every recommended option is picked, and starts Build",
+         %{conn: conn, scope: scope} do
+      work_item = asked_at_shape!(scope)
+      before = runs(work_item)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      assert has_element?(view, "#{@approve}[disabled]", "Approve")
+      assert has_element?(view, "#{@send}[disabled]", "Send")
+
+      # A click that outruns the button's change does nothing.
+      approve!(view)
+      refute has_element?(view, "#spend-dialog")
+
+      pick!(view, %{"q1" => "1"})
+      assert has_element?(view, "#{@approve}[disabled]")
+      assert has_element?(view, "#{@send}.btn-primary", "Send 1 answer")
+
+      pick!(view, %{"q1" => "1", "q2" => "1"})
+      assert has_element?(view, "#{@approve}.btn-primary:not([disabled])", "Approve")
+      refute has_element?(view, @send)
+
+      approve!(view)
+      assert has_element?(view, "#spend-dialog-title", "Approve this stage?")
+      assert has_element?(view, "#spend-dialog", "Starts Build on")
+      assert runs(work_item) == before
+      confirm_spend(view)
+
+      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+      assert runs(work_item) == before + 1
+      refute has_element?(view, @approve)
+    end
+
+    test "at Explore, approves the proposal and starts Shape", %{conn: conn, scope: scope} do
+      work_item = asked_at_explore!(scope)
+      before = runs(work_item)
+      view = open!(conn, scope, work_item, "/explore")
+      form = "#work-item-explore-questions-open-form"
+      picks = &%{"answers" => %{"q1" => %{"option" => "1"}, "q2" => %{"option" => &1}}}
+
+      assert has_element?(view, "#{@proposal}[disabled]", "Approve")
+      assert has_element?(view, "#{@send}[disabled]", "Send")
+      unfixed = "#work-item-step-unfixed-list-0-0"
+      assert has_element?(view, unfixed, "The total is wrong")
+
+      # Another option: Send, and a click of Approve does nothing.
+      view |> element(form) |> render_change(picks.("2"))
+      assert has_element?(view, "#{@proposal}[disabled]")
+      assert has_element?(view, unfixed)
+      assert has_element?(view, "#{@send}.btn-primary", "Send 2 answers")
+      render_click(view, "confirm", %{"number" => "#{work_item.number}"})
+      refute has_element?(view, "#spend-dialog")
+
+      view |> element(form) |> render_change(picks.("1"))
+      assert has_element?(view, "#{@proposal}.btn-primary:not([disabled])", "Approve")
+      assert has_element?(view, unfixed)
+      refute has_element?(view, @send)
+
+      view |> element(@proposal) |> render_click()
+      assert has_element?(view, "#spend-dialog-title", "Approve the proposal?")
+      assert has_element?(view, "#spend-dialog", "Starts Shape on")
+      confirm_spend(view)
+
+      assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
+      assert runs(work_item) == before + 1
+      refute has_element?(view, @proposal)
+    end
+
+    test "at Explore, takes the track that the reader picks, as with no question", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = asked_at_explore!(scope, ["standard", "small"])
+      view = open!(conn, scope, work_item, "/questions")
+      refute has_element?(view, "#work-item-step-line")
+
+      view
+      |> element("#work-item-questions-open-form")
+      |> render_change(%{"answers" => %{"q1" => %{"option" => "1"}, "q2" => %{"option" => "1"}}})
+
+      # The tracks are on Explore's tab, so Approve waits for a pick there.
+      assert has_element?(view, "#{@proposal}[disabled]")
+      assert has_element?(view, "#work-item-step-line", "Pick a track and approve the proposal.")
+      render_click(view, "confirm", %{"number" => "#{work_item.number}"})
+      refute has_element?(view, "#spend-dialog")
+
+      render_patch(view, page(scope, work_item, "/explore"))
+      assert has_element?(view, "#{@proposal}:not([disabled])")
+
+      view
+      |> element("#work-item-feedback-stage")
+      |> render_change(%{"_target" => ["track"], "track" => "small"})
+
+      view |> element(@proposal) |> render_click()
+      confirm_spend(view)
+
+      assert %WorkItem{stage_id: @shape} = reload(work_item)
+
+      assert [%GateDecision{stage_id: @explore, track: "small"}] =
+               Repo.all(from d in GateDecision, where: d.work_item_id == ^work_item.id)
+    end
+
+    test "is off beside Send with another option, a note or a comment", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = asked_at_shape!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+
+      send_shown = fn words ->
+        assert has_element?(view, "#{@approve}[disabled]")
+        assert has_element?(view, "#{@send}.btn-primary", words)
+        refute has_element?(view, "#{@column}-unread")
+        approve!(view)
+        refute has_element?(view, "#spend-dialog")
+      end
+
+      pick!(view, %{"q1" => "1", "q2" => "2"})
+      send_shown.("Send 2 answers")
+
+      view
+      |> element(@questions)
+      |> render_change(%{
+        "answers" => %{
+          "q1" => %{"option" => "1", "note" => ""},
+          "q2" => %{"option" => "1", "note" => "The new ones too."}
+        }
+      })
+
+      send_shown.("Send 2 answers")
+
+      # A comment typed and not added, then added, then deleted.
+      pick!(view, %{"q1" => "1", "q2" => "1"})
+      type!(view, "Keep the coupon field.")
+      send_shown.("Send 2 answers and 1 comment")
+      view |> element("#work-item-feedback-stage") |> render_submit(%{"comment" => "Go on."})
+      send_shown.("Send 2 answers and 1 comment")
+
+      [%{public_id: id}] = WorkItems.Feedback.list(scope, work_item)
+      render_click(view, "feedback_delete", %{"id" => id})
+      assert has_element?(view, "#{@approve}:not([disabled])")
+      refute has_element?(view, @send)
+    end
+
+    test "a member who may not approve has Send alone, and a round runs", %{scope: scope} do
+      member = member_fixture(scope, :member)
+      shape!(scope, %{"members" => [scope.user.id]})
+      work_item = asked_at_shape!(scope)
+
+      view =
+        open!(log_in_user(build_conn(), member.user), scope, work_item, "/stages/#{@shape}")
+
+      pick!(view, %{"q1" => "1", "q2" => "1"})
+      refute has_element?(view, @approve)
+      assert has_element?(view, "#{@send}.btn-primary", "Send 2 answers")
+      view |> element(@send) |> render_click()
+      confirm_spend(view)
+      assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
+    end
+
+    test "a click after another member answered is refused, and nothing is approved", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = asked_at_shape!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      pick!(view, %{"q1" => "1", "q2" => "1"})
+      approve!(view)
+
+      attempt = newest_run(work_item).attempt
+      {:ok, _} = WorkItems.answer(scope, work_item, attempt, %{"1" => "Neither", "2" => "None"})
+
+      before = runs(work_item)
+      confirm_spend(view)
+
+      assert has_element?(
+               view,
+               "#work-item-stage",
+               "Check the stage and act again. Shape changed before your click."
+             )
+
+      assert runs(work_item) == before
+      assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
+    end
+  end
+
   describe "Send" do
     test "at Shape's gate: every comment in one version, with its place, and one run",
          %{conn: conn, scope: scope} do
