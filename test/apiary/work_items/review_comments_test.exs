@@ -190,6 +190,23 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                )
     end
 
+    test "is stored with line breaks, the same document", %{scope: scope} do
+      work_item = proposed!(scope)
+      assert {:ok, _} = WorkItems.review_comment(scope, work_item, 1, @comment)
+
+      {%{files: [file]}, _document} = ReviewComments.newest(reload(work_item))
+      {:ok, path} = Apiary.Artifacts.open_file(file)
+      text = File.read!(path)
+      stored = Jason.decode!(text)
+      {:ok, at, 0} = DateTime.from_iso8601(hd(stored["review_comments"])["at"])
+      on = %{"artifact" => "proposal", "version" => 1}
+
+      assert {"c1", stored} ==
+               ReviewComments.comment(nil, on, @comment, Inputs.person_name(scope.user.id), at)
+
+      assert text =~ ~s(\n      "id": "c1")
+    end
+
     test "is on the proposal before one that a run a member cancelled wrote", %{scope: scope} do
       work_item = proposed!(scope)
       {:ok, _} = WorkItems.review_comment(scope, work_item, 1, @comment)
