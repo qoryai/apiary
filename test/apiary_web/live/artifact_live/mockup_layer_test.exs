@@ -4,6 +4,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
   # words, and the pins.
   use ExUnit.Case, async: true
 
+  alias Apiary.WorkItems.Spot
   alias ApiaryWeb.ArtifactLive.MockupLayer
 
   defp screen(body, css \\ ""),
@@ -66,6 +67,33 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
         [before] = pushed |> LazyHTML.from_document() |> LazyHTML.query(selector) |> tree()
         [layered] = page |> LazyHTML.from_document() |> LazyHTML.query(selector) |> tree()
         assert layered == before
+      end
+    end
+
+    test "each lead to an element that a comment can keep, words and selector" do
+      body =
+        """
+        text<header class="top"><h1>Book\u00ADings\u200E</h1><svg><title>Logo</title></svg></header>
+        <main class="s"><table><tr><td>A<td>&nbsp;</table><ul><li>D<li>E <b>f</b></ul>
+        <form><label>Name <input></label><textarea></textarea><button><i></i></button></form>
+        <div class="s"><p>#{String.duplicate("long ", 80)}</p><img src="data:,"></div></main>
+        <aside class="d"><div class="s"><p>g</div></aside><nav class="t"><a href="b.html">h</a></nav>
+        """
+
+      css =
+        ".s{overflow:auto}.top{position:sticky}.d{position:fixed}.t{transform:scale(1)}" <>
+          ".s>:last-child{color:red}"
+
+      pushed = screen(body, css)
+      places = pushed |> page() |> places("a.q-mk")
+      assert length(places) == 15
+
+      for place <- places do
+        {:ok, %{words: words, selector: selector}} = MockupLayer.element(pushed, place)
+        spot = %{"screen" => "home", "element" => %{"words" => words, "selector" => selector}}
+        # As it is: nothing left to clean or to cut.
+        assert Spot.cast(spot) == {:ok, spot}
+        assert Spot.in_page?(pushed, selector)
       end
     end
 

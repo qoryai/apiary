@@ -8,7 +8,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   # A place is an element of a screen, by its path from the `<body>`: `2.5.1` is the first
   # element in the fifth element in the second element of the body; `0` is the screen as a
   # whole. `selector/1` is the same path as a CSS selector, `body>:nth-child(2)>…`, the form a
-  # comment keeps (`priv/schemas/artifacts/review-comments.schema.json`), at most
+  # comment keeps (`Apiary.WorkItems.Spot`), at most
   # `@max_selector` characters. It is of the page as the run pushed it: the layer is the last
   # child of an element, so the paths stay.
   #
@@ -79,7 +79,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
 
   use Gettext, backend: ApiaryWeb.Gettext
 
-  alias Apiary.ExternalText
+  alias Apiary.WorkItems.Spot
   alias ApiaryWeb.ArtifactLive.MockupStyles
 
   @typedoc "An element of a screen, or the screen: `2.5.1`, or `0`."
@@ -178,8 +178,8 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   #
   # The words are what the comment's list shows for the element: its text on one line, else
   # its accessible name, else its kind, such as "Image", cut to `@max_words` characters.
-  # Invisible characters are dropped (`Apiary.ExternalText.line/1`): the schema of the
-  # comments refuses them.
+  # They are as the comment keeps them (`Apiary.WorkItems.Spot.line/1`), without invisible
+  # characters.
   @doc false
   @spec element(binary, term) ::
           {:ok, %{words: String.t(), selector: String.t()} | nil} | :error
@@ -719,11 +719,10 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   defp line(nil), do: nil
 
   defp line(text) do
-    line = text |> squeeze() |> ExternalText.line() |> squeeze()
+    # A no-break space is a space to a reader, and an element with that alone is empty.
+    line = text |> String.replace(~r/\p{Zs}/u, " ") |> Spot.line()
     if String.replace(line, ["\u200C", "\u200D"], "") in ["", " "], do: nil, else: line
   end
-
-  defp squeeze(text), do: text |> String.replace(~r/[\s\p{Z}]+/u, " ") |> String.trim()
 
   # The schema counts code points.
   defp cut(words) do
