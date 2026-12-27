@@ -3906,8 +3906,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       if assigns.tab == :explore,
         do: {[], []},
         else:
-          {StageTab.input_frames(assigns.flow, stage, assigns.artifacts, record),
-           assigns.flow.index}
+          {StageTab.input_frames(
+             assigns.flow,
+             stage,
+             assigns.artifacts,
+             record,
+             Stages.gate_delivered(assigns.row, assigns.row.process_version, assigns.artifacts)
+           ), assigns.flow.index}
 
     # A link to a place in a frame, such as an About line's link to a criterion's row,
     # opens the frame of its type (`?open=<type>`), so the row is read and shown.
@@ -4473,7 +4478,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # by name (`Apiary.Artifacts.name_order/1`): `main`, and each other name with a version
   # that a run of the take in wrote (`Artifacts.of_take_in/2`), so an earlier take in's
   # names stay off the tab. An output frame counts the versions written at the stage; an
-  # input frame (`StageTab.input_frames/4`, `input: true`) counts those of every stage, as
+  # input frame (`StageTab.input_frames/5`, `input: true`) counts those of every stage, as
   # an earlier stage wrote its input, such as a pull request named after its target.
   defp named(artifacts, frame, view, row) do
     written = if frame[:input], do: artifacts, else: view.artifacts

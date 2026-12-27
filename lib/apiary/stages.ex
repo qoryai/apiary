@@ -13140,6 +13140,14 @@ defmodule Apiary.Stages do
     Enum.filter(made, &(&1.artifact_id in newest))
   end
 
+  # gate_delivered/3 is the versions of `delivered_versions/4` that an approval of the work
+  # item's stage records (`approve_locked/7`), the newest of each artifact, for the work
+  # item page's input frames (`ApiaryWeb.WorkItemLive.StageTab.input_frames/5`).
+  @doc false
+  @spec gate_delivered(WorkItem.t(), Processes.Version.t(), [map]) :: [map]
+  def gate_delivered(%WorkItem{stage_id: id} = work_item, version, artifacts),
+    do: work_item |> delivered_versions(version, %{"id" => id}, artifacts) |> highest_each()
+
   # Whether `run` steps a process row other than `row`, nil for the taken-in one.
   defp other_row?(%DispatchRun{work_item_process_id: id}, row),
     do: is_binary(id) and id != row
