@@ -1201,10 +1201,35 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp open_page(%{assigns: %{asked_page: {:reply, id}} = assigns} = socket) do
     case acts?(assigns.tab, assigns.flow, assigns.item) &&
            Enum.find(assigns.view.review_comments, &(&1.id == id)) do
-      %{} = comment -> assign(socket, :page, {:reply, comment})
-      _none -> back(socket)
+      %{} = comment ->
+        {path, reads} = criterion_path(comment.on, assigns)
+        page = {:reply, Map.put(comment, :words_path, path)}
+        assign(socket, page: page, stored_reads: reads)
+
+      _none ->
+        back(socket)
     end
   end
+
+  # The address of the row of the criterion that a comment is on, on the tab of the stage
+  # that wrote the newest acceptance criteria, with their frame open: it shows the newest
+  # words of the criterion. Nil for a comment on no criterion of the criteria `main`, and
+  # where that tab does not show it. With `stored_reads`, which has the criteria once read.
+  defp criterion_path(%{"artifact" => "acceptance-criteria", "criterion" => id} = on, assigns)
+       when not is_map_key(on, "name") do
+    %{flow: flow, row: row, current_scope: scope} = assigns
+
+    {criteria, version, reads} =
+      VerifyTab.newest_criteria(assigns.spot_artifacts, assigns.stored_reads)
+
+    path =
+      if flow && Verification.criterion_text(criteria, id),
+        do: criteria_frame(flow, version.stage_id || flow.explore_id, scope, row.number)
+
+    {path && path <> "-parts-#{id}", reads}
+  end
+
+  defp criterion_path(_on, assigns), do: {nil, assigns.stored_reads}
 
   # Back to the tab of the address; `/explore` with no stage card keeps its address.
   defp back(%{assigns: %{tab: tab, flow: flow, number: number}} = socket) do

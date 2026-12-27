@@ -6146,7 +6146,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :tip, :string, default: nil
   attr :expanded, :boolean, default: false, doc: "opened; else folded to its first line"
 
-  # A review comment's card, opened or folded (`review_comments/1`).
+  # A review comment's card, opened or folded (`review_comments/1`). Its place links to
+  # `words_path` where the comment has one, as on the page Reply for a criterion.
   defp review_card(assigns) do
     comment = assigns.comment
     closed = comment.state == :closed
@@ -6187,7 +6188,12 @@ defmodule ApiaryWeb.WorkItemComponents do
         <.icon name="hero-chevron-down-micro" class="q-rc-chev size-3.5" />
       </button>
       <p :if={@comment[:on] && Feedback.spot?(@comment.on)} class="q-fb-spot" title={@comment.words}>
-        {@comment.words}
+        <.link :if={@comment[:words_path]} patch={@comment.words_path} class="text-accent">
+          {@comment.words}
+        </.link>
+        <%= if !@comment[:words_path] do %>
+          {@comment.words}
+        <% end %>
       </p>
       <p class="q-rc-text" phx-no-format>{@comment.text}</p>
       <.review_replies
