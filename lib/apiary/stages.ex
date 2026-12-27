@@ -3816,14 +3816,20 @@ defmodule Apiary.Stages do
   # `outcome` is the result of the run `run_id`, whose end stepped the row, or `:passed`
   # for a person's act, with `run_id` nil, whose run is then the newest of the row. Its
   # chain question asks a person on the taken-in process, as a session's does
-  # (`ask_locked!/3`).
+  # (`ask_locked!/3`). After a person's act no run ends, so the run of the process that
+  # `then` names is queued here (`Apiary.Facts.Starter.row_ended/1`).
   defp process_then!(work_item, outcome, run_id) do
     with true <- side?(work_item) and outcome != nil,
          run = if(run_id, do: Repo.get(DispatchRun, run_id), else: row_run(work_item)),
          %{} = question <- then_after!(work_item, outcome, run, DateTime.utc_now()) do
       ask_locked!(lock!(work_item.id), question, run && run.id)
     else
-      _none -> :ok
+      nil when is_nil(run_id) and work_item.stage_state == :done ->
+        _started = Apiary.Facts.Starter.row_ended(work_item.id)
+        :ok
+
+      _none ->
+        :ok
     end
   end
 

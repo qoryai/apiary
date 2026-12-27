@@ -4709,6 +4709,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   stage's end still checks them all.
 - A work item's header and its row in the Work items list say "Resolve conflicts · Running"
   while that run works. Before, they said "Queued" until the run ended.
+- When a member's approval or accept ends a process that starts another one, the other
+  process gets its run at once. Before, it waited until some other run of the work item
+  ended.
 - A step set to `access: read` in `process.yaml` no longer pushes when it shares a run with
   steps that push. This needs a qory version that supports `session_access`: an older one
   stops the run at that step.
