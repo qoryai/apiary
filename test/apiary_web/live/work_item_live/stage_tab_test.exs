@@ -615,8 +615,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       work_item = waiting!(scope)
 
       # The work item waits for answers at Build, which runs no workflow in the default
-      # process, so has no tab.
+      # process, so has no tab. The run that asked is Build's.
       Apiary.StagesFixtures.place_row!(work_item.id, stage_id: @build)
+      work_item |> newest_run() |> Ecto.Changeset.change(stage_id: @build) |> Repo.update!()
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
