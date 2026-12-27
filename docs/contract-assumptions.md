@@ -1830,7 +1830,9 @@ What the projection reads:
   (`Apiary.Runs.Preparation.step_detail/1`). Like `push` and `copy`, neither is a step of
   the preparation: a failed one fails no preparation (`Apiary.Runs.Preparation`).
 - The exit's `state` is `succeeded`, `failed` or `cancelled`; any other value, or none, is
-  `failed`, as for a run's exit. `exit_code` outside -2147483647 to 2147483647 and a
+  `failed`, as for a run's exit. A `cancelled` exit with the `reason` `out_of_disk` is read
+  as `failed`: Forager stopped the step for disk space, and the run ends for that cause.
+  No other `reason` of a step is read. `exit_code` outside -2147483647 to 2147483647 and a
   negative `duration_ms` are absent.
 - A step is `running` from its start until its exit is folded.
 - The contract writes each number once and one exit after its start. Should a run send
@@ -1934,8 +1936,13 @@ starter gave, carried as given. qory gives `workflow_not_in_harness` when the ha
 composed for a run has no skill or command for the run's workflow: it closes
 the run failed before the runtime starts. Qory Apiary reads the code and shows the
 workflow and where the run's harness came from (`ApiaryWeb.RunComponents.reason_words/1`,
-`Apiary.Harnesses.WorkflowGap`). Events are read as untrusted, so a `state` other than the
-three, or a `reason` that breaks the pattern, is read as absent (`Apiary.Runs.Fold`).
+`Apiary.Harnesses.WorkflowGap`). qory gives `runtime_install_failed` when its `compose`
+step could not install the runtime's program, such as Claude Code: Qory Apiary reads the
+cause of that step as the pool's machine's (`Apiary.Runs.Preparation`). qory gives
+`step_out_of_disk` when Forager stopped a step's container because the machine was almost
+out of disk space, or because the step wrote more than it may. Events are read as
+untrusted, so a `state` other than the three, or a `reason` that breaks the pattern, is
+read as absent (`Apiary.Runs.Fold`).
 
 A run is in one of seven states, in five families (`Apiary.Runs.Run.states/0`,
 `Apiary.Runs.Filters.families/0`):
@@ -2015,7 +2022,7 @@ Forager's codes, and the words Qory Apiary says for each
 | `stopped` | the run was stopped, and its starter gave no outcome | Cancelled | stopped, no outcome given |
 | `interrupted` | a session's run was stopped from where it was started (a Ctrl-C, or a signal to `qory run`) before its program ended by itself, and neither the run's starter, the gateway nor the time limit had ended it first | Cancelled | interrupted |
 | `session_lost` | the gateway heard nothing from the session for three of its heartbeat intervals | Lost | stopped responding |
-| `gateway_lost` | the gateway was lost before the run's exit was recorded; the exit is written when the record is sent again | Lost | end not recorded |
+| `gateway_lost` | the gateway was lost before the run's exit was recorded; the exit is written when the record is sent again | Lost | end unknown |
 | `batch_refused` | the gateway refused a batch of the session's, and ended the run | Failed | events refused |
 | `run_closed` | nothing: the session's record alone holds it, the gateway's `410` to a run already ended there | by its `state` | none |
 | `no_session` | the run was closed with no session started, after its host work failed, such as a fetch or a compose; `exit_code` is `-1` | Failed | no session: the code, its `_` read as a space |

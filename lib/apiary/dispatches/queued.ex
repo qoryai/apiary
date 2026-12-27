@@ -40,7 +40,7 @@ defmodule Apiary.Dispatches.Queued do
   import Ecto.Query, only: [from: 2]
 
   alias Apiary.{PublicId, Repo}
-  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Dispatches.{DispatchRun, Handover}
   alias Apiary.Organisations.Workspace
   alias Apiary.Runs.{Number, Run}
 
@@ -198,6 +198,15 @@ defmodule Apiary.Dispatches.Queued do
 
     :ok
   end
+
+  # not_started/0 is the end causes of a run of the queue that ended before its handover
+  # because of a fault: a claim that could not form it, a failed build of its environment
+  # and a failed harness walk. Each is the reason of a record `ended/2` ended failed, and
+  # `Apiary.Stages.StopCause` has its lines.
+  @doc false
+  @spec not_started() :: [String.t()]
+  def not_started,
+    do: Enum.map([:build_failed, :harness_unresolved | Handover.unformed()], &Atom.to_string/1)
 
   # cancelled/0 is the end causes of a run of the queue whose record ends cancelled.
   @doc false

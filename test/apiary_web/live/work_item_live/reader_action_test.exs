@@ -40,6 +40,14 @@ defmodule ApiaryWeb.WorkItemLive.ReaderActionTest do
   # A work item at Explore whose run ended with `code`, its step `kind` failed: the work
   # item and the registered run.
   defp stopped!(scope, code, kind) do
+    stopped_after!(scope, code, [
+      {1, "run.step_started", %{"step" => 1, "name" => kind, "kind" => kind}},
+      {2, "run.step_exited", %{"step" => 1, "state" => "failed", "exit_code" => 1}}
+    ])
+  end
+
+  # The same, for a run with the step events `events`.
+  defp stopped_after!(scope, code, events) do
     work_item =
       scope
       |> taken_in_fixture()
@@ -53,10 +61,7 @@ defmodule ApiaryWeb.WorkItemLive.ReaderActionTest do
 
     run = Repo.one!(Run |> where(dispatch_run_id: ^newest_run_id(work_item)))
 
-    events_fixture(run, [
-      {1, "run.step_started", %{"step" => 1, "name" => kind, "kind" => kind}},
-      {2, "run.step_exited", %{"step" => 1, "state" => "failed", "exit_code" => 1}}
-    ])
+    events_fixture(run, events)
 
     {:ok, projected} = Projector.project(run)
 
@@ -159,7 +164,7 @@ defmodule ApiaryWeb.WorkItemLive.ReaderActionTest do
        ctx do
     {work_item, run} = stopped!(ctx.scope, "run_api_failed", "clone")
     ws = ctx.scope.workspace.name
-    line = "Explore stopped: a call from qory to Qory Apiary failed."
+    line = "Explore stopped, because Qory had a fault."
 
     for {reader, action} <- [
           member:
@@ -196,6 +201,62 @@ defmodule ApiaryWeb.WorkItemLive.ReaderActionTest do
       seen = pages(conn_of(reader, ctx), ctx.scope, work_item, run)
 
       assert seen.point =~ ~r/ Run Explore again\. #{Regex.escape(action)}\z/, "#{reader}"
+    end
+  end
+
+  test "a runtime that could not be installed: the cause, then each reader's action, after the failed step's cause too",
+       ctx do
+    {work_item, run} = stopped!(ctx.scope, "runtime_install_failed", "compose")
+    ws = ctx.scope.workspace.name
+    cause = "The machine could not install the runtime."
+
+    for {reader, action} <- [
+          member:
+            "If it fails again, ask an admin of #{ws} to see the cause on the page of run ##{run.number}.",
+          owner: "If it fails again, see the cause on the page of run ##{run.number}."
+        ] do
+      seen = pages(conn_of(reader, ctx), ctx.scope, work_item, run)
+
+      assert seen.point == cause <> " " <> action, "#{reader}"
+
+      assert run_page_text(seen.run_page, "[id$='-cause']") ==
+               "Compose failed with exit code 1. " <> action,
+             "#{reader}"
+
+      assert run_page_text(seen.run_page, "#run-why-action") == action, "#{reader}"
+    end
+  end
+
+  # Forager stops the container step, so its exit is `cancelled`; then qory's step that
+  # starts the session fails. The cause line is about the first.
+  test "a step out of disk space: the cause, then each reader's action, after that step's cause too",
+       ctx do
+    {work_item, run} =
+      stopped_after!(ctx.scope, "step_out_of_disk", [
+        {1, "run.step_started",
+         %{"step" => 1, "name" => "step first/check", "kind" => "container"}},
+        {2, "run.step_exited",
+         %{"step" => 1, "state" => "cancelled", "exit_code" => 143, "reason" => "out_of_disk"}},
+        {3, "run.step_started", %{"step" => 2, "name" => "start session 1", "kind" => "host"}},
+        {4, "run.step_exited", %{"step" => 2, "state" => "failed", "exit_code" => 1}}
+      ])
+
+    ws = ctx.scope.workspace.name
+
+    for {reader, action} <- [
+          member:
+            "If it fails again, ask an admin of #{ws} to see the cause on the page of run ##{run.number}.",
+          owner: "If it fails again, see the cause on the page of run ##{run.number}."
+        ] do
+      seen = pages(conn_of(reader, ctx), ctx.scope, work_item, run)
+
+      assert seen.point == "A step ran out of disk space. " <> action, "#{reader}"
+
+      assert run_page_text(seen.run_page, "[id$='-cause']") ==
+               "Step first/check failed with exit code 143. " <> action,
+             "#{reader}"
+
+      assert run_page_text(seen.run_page, "#run-why-action") == action, "#{reader}"
     end
   end
 

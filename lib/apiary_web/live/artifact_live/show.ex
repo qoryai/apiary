@@ -372,7 +372,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
       # The sessions of its run, for the round its writer shows (`ArtifactComponents.writer/2`).
       version = Artifacts.with_sessions(version)
       if connected?(socket), do: Artifacts.subscribe(scope, work_item)
-      type = Load.type(work_item, version.artifact.type)
+      type = Artifacts.version_type(version, Load.type(work_item, version.artifact.type))
       mockup = Load.mockup(type, version)
       change = change(work_item, version)
 

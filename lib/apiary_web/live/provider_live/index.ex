@@ -78,6 +78,7 @@ defmodule ApiaryWeb.ProviderLive.Index do
         sections: SettingsComponents.sections(scope, :organisation),
         writes: writes,
         workspaces: workspaces,
+        reached: if(socket.assigns.live_action == :new, do: ModelKeyComponents.reached(scope)),
         choose_workspaces: Apiary.Edition.scope_setting?(scope),
         needs_workspace: needs_workspace?(scope),
         attempt: 0,
@@ -634,8 +635,8 @@ defmodule ApiaryWeb.ProviderLive.Index do
             :if={@choose_workspaces}
             id="new-provider"
             form={@form}
-            workspaces={@workspaces}
-            organisation={@current_scope.organisation.name}
+            workspaces={@reached}
+            scope={@current_scope}
           />
           <ModelKeyComponents.settings_fields
             form={@form}
