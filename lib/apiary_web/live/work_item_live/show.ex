@@ -1211,25 +1211,47 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # The address of the row of the criterion that a comment is on, on the tab of the stage
-  # that wrote the newest acceptance criteria, with their frame open: it shows the newest
-  # words of the criterion. Nil for a comment on no criterion of the criteria `main`, and
-  # where that tab does not show it. With `stored_reads`, which has the criteria once read.
-  defp criterion_path(%{"artifact" => "acceptance-criteria", "criterion" => id} = on, assigns)
+  # The address of the row of the criterion that a comment is on, with the frame of the
+  # acceptance criteria open: on the tab of the stage that wrote the newest criteria, else
+  # of the last stage whose outputs list them, as a later stage's run may write them too.
+  # Nil for a comment on no criterion of the criteria `main`, and where neither tab shows
+  # it. With `stored_reads`, which has the criteria once read.
+  defp criterion_path(
+         %{"artifact" => "acceptance-criteria", "criterion" => criterion} = on,
+         %{flow: %{} = flow} = assigns
+       )
        when not is_map_key(on, "name") do
-    %{flow: flow, row: row, current_scope: scope} = assigns
-
-    {criteria, version, reads} =
+    {_criteria, version, reads} =
       VerifyTab.newest_criteria(assigns.spot_artifacts, assigns.stored_reads)
 
-    path =
-      if flow && Verification.criterion_text(criteria, id),
-        do: criteria_frame(flow, version.stage_id || flow.explore_id, scope, row.number)
+    lists = flow.stages |> Enum.reverse() |> Enum.find(&("acceptance-criteria" in &1.outputs))
+    stages = [version && (version.stage_id || flow.explore_id), lists && lists.id]
 
-    {path && path <> "-parts-#{id}", reads}
+    for id <- Enum.uniq(stages), is_binary(id), reduce: {nil, reads} do
+      {nil, reads} -> criterion_path(assigns, id, criterion, reads)
+      found -> found
+    end
   end
 
   defp criterion_path(_on, assigns), do: {nil, assigns.stored_reads}
+
+  # `criterion_path/2` on the tab of the stage `id`, whose frame may show an older version
+  # than the newest (`recorded/2`).
+  defp criterion_path(%{flow: flow, row: row} = assigns, id, criterion, reads) do
+    with frame when is_binary(frame) <-
+           criteria_frame(flow, id, assigns.current_scope, row.number),
+         %{version: version} <-
+           Enum.find(
+             recorded(assigns, id),
+             &match?(%{type: "acceptance-criteria", name: "main"}, &1)
+           ) do
+      reads = VerifyTab.stored_json(reads, version.public_id, version)
+      criteria = Verification.criteria(reads[{:json, version.public_id}])
+      {Verification.criterion_text(criteria, criterion) && "#{frame}-parts-#{criterion}", reads}
+    else
+      _none -> {nil, reads}
+    end
+  end
 
   # Back to the tab of the address; `/explore` with no stage card keeps its address.
   defp back(%{assigns: %{tab: tab, flow: flow, number: number}} = socket) do

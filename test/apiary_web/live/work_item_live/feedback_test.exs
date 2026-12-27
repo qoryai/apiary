@@ -674,6 +674,47 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       assert has_element?(view, "#{card} .q-fb-spot", "AC-3")
       refute has_element?(view, "#{card} .q-fb-spot a")
     end
+
+    test "links to the criterion on Shape's tab after Build's run wrote the criteria", %{
+      conn: conn,
+      scope: scope
+    } do
+      shape!(scope, "members", ["acceptance-criteria"])
+      [first, second, third] = criteria_document()["criteria"]
+      work_item = shape_gate!(scope, fn run, _ -> criteria!(run, [first, second, third]) end)
+      shape = "/stages/#{@shape}"
+      criteria = version(work_item, "acceptance-criteria")
+
+      {:ok, _draft} =
+        WorkItems.Feedback.add(
+          scope,
+          work_item,
+          %{text: "Name it.", version: criteria, spot: %{"criterion" => "ac-3"}},
+          expect_stage: @shape
+        )
+
+      view = open!(conn, scope, work_item, shape)
+      send_feedback(view)
+      confirm_spend(view)
+      work_item = round!(work_item)
+
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      newer = %{third | "text" => "The basket shows the price after the gift card."}
+      live_stage_run!(work_item)
+      work_item = round!(work_item, fn run -> criteria!(run, [first, second, newer]) end)
+      assert %WorkItem{stage_id: @build} = work_item
+      {:ok, _at_shape} = Stages.move(scope, work_item, @shape, nil, expect_stage: @build)
+      round!(work_item)
+
+      row = "#work-item-tab-output-acceptance-criteria-parts-ac-3"
+      open = shape <> "?open=acceptance-criteria"
+      view = open!(conn, scope, work_item, open)
+      assert has_element?(view, row)
+
+      view = open!(conn, scope, work_item, shape <> "?reply=c1")
+      place = "#work-item-review-page-comment .q-fb-spot"
+      assert has_element?(view, ~s|#{place} a[href="#{page(scope, work_item, open <> row)}"]|)
+    end
   end
 
   describe "a person who may not comment" do

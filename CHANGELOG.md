@@ -4786,7 +4786,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - On the gate card, the run's number in "You can approve or send comments when Run 12
   ends." links to that run. Before, it was plain text.
 - On the page **Reply** to a comment on a criterion, "AC-4" opens that criterion on the tab
-  of the stage that wrote it, with its newest words. Before, it was plain text.
+  that shows the acceptance criteria. Before, it was plain text.
 - An agent can read all of a work item's questions and review comments after a member's
   answer or comment: Qory Apiary stores both files with line breaks. Before, each file was
   one line, and an agent saw only the start of a long one.
