@@ -103,7 +103,7 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
       session: Keyword.get_lazy(opts, :session, fn -> user |> session() |> elem(1) end),
       areas: Keyword.get(opts, :areas, false),
       window: Keyword.get(opts, :window),
-      commenting: Keyword.get(opts, :commenting, false),
+      comments: Keyword.get(opts, :comments, false),
       pins: Keyword.get(opts, :pins, %{})
     }
 
@@ -376,7 +376,7 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
     assert_not_found(get(build_conn(), frame_path(ctx, token, "home.html")))
   end
 
-  describe "while the person comments" do
+  describe "on a page that takes comments" do
     alias Apiary.Artifacts.SeenScreens
 
     # The page in `window` that shows the version, as the viewer subscribes it.
@@ -387,21 +387,43 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
     end
 
     test "the screen has a link over each element, under the same headers", ctx do
-      token = token(ctx, commenting: true, areas: true)
+      token = token(ctx, comments: true, areas: true)
       conn = get(build_conn(), frame_path(ctx, token, "home.html"))
       assert conn.status == 200
       assert_headers(conn)
       assert conn.resp_body =~ ~s(<a href="cart.html">Cart</a>)
       assert conn.resp_body =~ ~s(href="~1~home.html"><img ismap)
       assert conn.resp_body =~ ~s(href="~0~home.html"><img ismap)
-      # Not the clickable areas, and no script.
-      refute conn.resp_body =~ "q-clickable"
       refute conn.resp_body =~ "<script"
+    end
+
+    test "the screen is in the mode of the token, or the comments' where the address says so",
+         ctx do
+      comment = ":where(:root:not(:has(:is(#q-mk-areas,#q-mk-plain):target))){"
+      areas = ":where(:root:not(:has(:is(#q-mk-comment,#q-mk-plain):target))){"
+      :ok = SeenScreens.subscribe(ctx.scope, ctx.version)
+
+      for {areas?, page, mode, on} <- [
+            {true, "home.html", :areas, areas},
+            {true, "home.html?mode=comment", :comment, comment},
+            {false, "home.html?mode=comment", :comment, comment},
+            {false, "home.html?mode=x", :plain, nil}
+          ] do
+        token = token(ctx, comments: true, areas: areas?, window: "window")
+        path = frame_path(ctx, token, page)
+        body = get(build_conn(), path).resp_body
+        assert for(rule <- [areas, comment], body =~ rule, do: rule) == List.wrap(on)
+
+        # The page is told of the address, to change its fragment.
+        assert_received {:mockup_screen_opened, _version, "home", frame}
+        assert %{window: "window", address: ^path, mode: ^mode, load: load} = frame
+        assert is_integer(load)
+      end
     end
 
     test "a click is 204, tells the person's page of it, and writes nothing", ctx do
       listen(ctx, "window")
-      token = token(ctx, commenting: true, window: "window")
+      token = token(ctx, comments: true, window: "window")
 
       {conn, writes} =
         writes(fn -> get(build_conn(), frame_path(ctx, token, "~1~home.html?12,340")) end)
@@ -441,19 +463,19 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
       listen(ctx, "other")
       listen(ctx, nil)
       listen(ctx, "window", member)
-      token = token(ctx, commenting: true, window: "window")
+      token = token(ctx, comments: true, window: "window")
       assert get(build_conn(), frame_path(ctx, token, "~1~home.html?1,2")).status == 204
       refute_received {:mockup_spot, _version, _spot}
     end
 
     test "a link opened with the keyboard is a 303 to the screen with the element", ctx do
       listen(ctx)
-      token = token(ctx, commenting: true)
+      token = token(ctx, comments: true)
       conn = get(build_conn(), frame_path(ctx, token, "~1~home.html"))
       assert conn.status == 303
       assert_headers(conn)
       assert [address] = get_resp_header(conn, "location")
-      assert address =~ ~r/\Ahome\.html\?at=1&y=200&n=\d+#q-mk-at\z/
+      assert address =~ ~r/\Ahome\.html\?at=1&y=200&n=\d+&mode=comment#q-mk-at\z/
 
       assert_received {:mockup_spot, _version, %{element: %{words: "Cart"}, x: nil, y: 200}}
 
@@ -470,7 +492,7 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
 
     test "a click is the frame's 404 for what is not there or not allowed", ctx do
       listen(ctx)
-      token = token(ctx, commenting: true)
+      token = token(ctx, comments: true)
 
       for page <- [
             "~2~home.html?1,2",
@@ -493,7 +515,7 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
       end
 
       click = "~1~home.html?1,2"
-      # Without commenting there is no click.
+      # On a page that takes no comments there is no click.
       assert_not_found(get(build_conn(), frame_path(ctx, token(ctx), click)))
 
       %{user: stranger} = sign_up_fixture()
@@ -508,7 +530,7 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
             [work_item: Ecto.UUID.generate()],
             [signed_at: System.system_time(:second) - 3601]
           ] do
-        token = token(ctx, [commenting: true] ++ opts)
+        token = token(ctx, [comments: true] ++ opts)
         assert_not_found(get(build_conn(), frame_path(ctx, token, click)))
       end
 
@@ -518,7 +540,7 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
     end
 
     test "a place that does not exist opens the screen at its top", ctx do
-      token = token(ctx, commenting: true)
+      token = token(ctx, comments: true)
 
       for query <- ["at=9&y=1", "at[]=1", "at=1&y=x", "at=0"] do
         conn = get(build_conn(), frame_path(ctx, token, "home.html?" <> query))
@@ -528,11 +550,11 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
     end
   end
 
-  test "shows the pins of the screen, with commenting or without", ctx do
+  test "shows the pins of the screen, on a page that takes comments or none", ctx do
     pins = %{"home" => [{1, "1"}, {3, "0"}], "cart" => [{2, "1"}]}
 
-    for commenting <- [true, false] do
-      token = token(ctx, commenting: commenting, pins: pins)
+    for comments <- [true, false] do
+      token = token(ctx, comments: comments, pins: pins)
       home = get(build_conn(), frame_path(ctx, token, "home.html"))
       assert_headers(home)
       assert home.resp_body =~ ">1</i>"
@@ -554,6 +576,10 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
     assert_headers(conn)
     assert [address] = get_resp_header(conn, "location")
     assert address =~ ~r/\Ahome\.html\?at=1&y=30&n=\d+#q-mk-at\z/
+
+    conn = get(build_conn(), frame_path(ctx, token(ctx), "home.html?to=1&y=30&mode=comment"))
+    assert [address] = get_resp_header(conn, "location")
+    assert address =~ ~r/&mode=comment#q-mk-at\z/
   end
 
   # What `fun` returns, and the statements that change the database it ran.

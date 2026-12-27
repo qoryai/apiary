@@ -25,6 +25,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewerTest do
       areas: true,
       commenting: false,
       pins: %{},
+      shown: nil,
       seen: MapSet.new(),
       current: "home",
       token: nil
@@ -42,12 +43,31 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewerTest do
     assert signed(on).c
 
     assert %{commenting: false, areas: true} = off = MockupViewer.comment(@socket, on)
-    refute signed(off).c
+    # The page takes comments still: its frame has the links from the start.
+    assert signed(off).c
 
     plain = MockupViewer.toggle(@socket, viewer())
     assert %{areas: false} = plain
     on = MockupViewer.comment(@socket, plain)
     assert %{commenting: false, areas: false} = MockupViewer.comment(@socket, on)
+  end
+
+  test "a page that takes no comments has no commenting to turn" do
+    viewer = %{viewer() | commenting: nil}
+    assert MockupViewer.comment(@socket, viewer) == viewer
+    refute signed(MockupViewer.toggle(@socket, viewer)).c
+  end
+
+  test "opened/3 keeps the address of the frame in the page's window" do
+    frame = %{window: "window", address: "/mockup/token/home.html?at=1", mode: :comment, load: 7}
+    shown = Map.delete(frame, :window)
+    assert MockupViewer.opened(viewer(), "home", frame).shown == shown
+
+    for {screen, window} <- [{"home", "another"}, {"nowhere", "window"}] do
+      assert MockupViewer.opened(viewer(), screen, %{frame | window: window}).shown == nil
+    end
+
+    assert "home" in MockupViewer.opened(viewer(), "home", %{frame | window: "another"}).seen
   end
 
   test "toggle/2 while the person comments shows the areas and turns commenting off" do
@@ -91,6 +111,10 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewerTest do
 
     assert urls == Enum.uniq(urls)
 
+    socket = MockupViewer.open(@socket, %{viewer() | commenting: true}, path, "home", at)
+    assert [["mockup:open", %{url: url}]] = pushed(socket)
+    assert url =~ ~r"\?to=2\.1&y=328&n=\d+&mode=comment\z"
+
     for at <- [nil, {nil, 40}, {"p", 40}] do
       socket = MockupViewer.open(@socket, viewer(), path, "home", at)
       assert [["mockup:open", %{url: url}]] = pushed(socket)
@@ -125,6 +149,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewerTest do
         screen_path={&"/#{&1}.html"}
         areas={@viewer.areas}
         commenting={@viewer[:commenting]}
+        frame_shown={@viewer[:shown]}
       >
         <:spot :for={spot <- @spots} id={spot.id} x={spot.x} y={spot.y}>
           <textarea id="text"></textarea>
@@ -144,19 +169,35 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewerTest do
         assert count(view, "##{id}[aria-checked='false'][phx-click='mockup-comment']") == 1
       end
 
-      assert count(view, "iframe#m-frame-av_1[sandbox='']") == 1
+      assert count(view, "iframe#m-frame-av_1-comments[sandbox='']") == 1
 
       # None on a page that takes no comments.
-      view = view(Map.delete(viewer(), :commenting))
-      assert count(view, "#m-comment, #m-full-comment") == 0
+      view = view(%{viewer() | commenting: nil})
+      assert count(view, "#m-comment, #m-full-comment, [data-mode]") == 0
+      assert count(view, "iframe#m-frame-av_1[sandbox='']") == 1
     end
 
-    test "shows the clickable areas off while Comment is on, in a frame of another id" do
+    test "shows the clickable areas off while Comment is on, in the same frame" do
       view = view(%{viewer() | commenting: true})
       assert count(view, "#m-comment[aria-checked='true']") == 1
       assert count(view, "#m-areas[aria-checked='false']") == 1
       assert count(view, "#m-full-areas[aria-checked='false']") == 1
-      assert count(view, "iframe#m-frame-av_1-comment[sandbox='']") == 1
+      # The frame of the same id does not load again; one that is new starts in the mode.
+      assert count(view, "iframe#m-frame-av_1-comments[src='/home.html?mode=comment']") == 1
+      assert count(view, "li a[href='/home.html?mode=comment']") == 1
+    end
+
+    test "tells the hook the mode, and the address and the mode of the screen in the frame" do
+      assert count(view(viewer()), "figure[data-mode='areas']:not([data-shown])") == 1
+      assert count(view(%{viewer() | areas: false}), "figure[data-mode='plain']") == 1
+
+      shown = %{address: "/mockup/token/home.html?at=1", mode: :areas, load: 7}
+      view = view(%{viewer() | commenting: true, shown: shown})
+
+      assert count(
+               view,
+               "figure[data-mode='comment'][data-shown='#{shown.address}'][data-shown-mode='areas'][data-shown-load='7']"
+             ) == 1
     end
 
     test "has the comment's field over the frame, with a dot where there is a click" do

@@ -1,16 +1,16 @@
 defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   # MockupLayer is what the frame's route (`ApiaryWeb.ArtifactMockupController`) adds to a
-  # mockup's screen for comments: numbered pins, and, while the person comments, a link over
-  # each element, so that a click on an element is a request to Qory Apiary. The frame runs
-  # no script and keeps its policy and its opaque origin; the version's file stays as the
-  # run pushed it.
+  # mockup's screen for comments: numbered pins, and, on a page that takes comments, a link
+  # over each element, so that a click on an element is a request to Qory Apiary. The frame
+  # runs no script and keeps its policy and its opaque origin; the version's file stays as
+  # the run pushed it.
   #
   # A place is an element of a screen, by its path from the `<body>`: `2.5.1` is the first
   # element in the fifth element in the second element of the body; `0` is the screen as a
   # whole. `selector/1` is the same path as a CSS selector, `body>:nth-child(2)>…`, the form a
   # comment keeps (`priv/schemas/artifacts/review-comments.schema.json`), at most
-  # `@max_selector` characters. It is of the page as the run pushed it: the links are the last
-  # children of an element, so the paths stay.
+  # `@max_selector` characters. It is of the page as the run pushed it: the layer is the last
+  # child of an element, so the paths stay.
   #
   # ## The click
   #
@@ -24,7 +24,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   # The form is the one that works in Chromium, WebKit and Firefox:
   #
   #   * The picture has no `opacity: 0`: WebKit then loses `x` and `y`. It is clear anyway.
-  #   * The links of the elements in a scroll container are its last children, and their
+  #   * The links of the elements in a scroll container are at its end, and their
   #     pictures absolute: the wheel follows the containing blocks. The picture is fixed while
   #     the link is pressed or has the focus, so `x` and `y` are the place in the window;
   #     Chromium and WebKit need `:active`, Firefox `:focus`.
@@ -50,6 +50,24 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   # wheel does not work in it: so it is for one inside a link, which cannot contain another,
   # and for a part of a table.
   #
+  # ## The modes
+  #
+  # A page that takes comments shows the screen in one of three modes: `:comment`, with the
+  # links; `:areas`, with the clickable areas; or `:plain`. All are in the page from the
+  # start, and the fragment of its address picks one, `#q-mk-comment`, `#q-mk-areas` or
+  # `#q-mk-plain`; with another fragment, or none, the page has the mode it was served in.
+  # A change of the fragment alone loads nothing and scrolls nothing, since the elements with
+  # these ids are fixed, so the person keeps their place. In a mode without the links they are
+  # `display: none`, and none of their rules for the screen holds.
+  #
+  # ## The screen's rules
+  #
+  # Everything the layer adds to an element is in one `<q-mk>`, its last child, with no box.
+  # A rule of the screen for the last child would then find that one, so `:last-child`,
+  # `:only-child` and `:nth-last-child()` in its `<style>` leave `<q-mk>` out of the count,
+  # with the same weight. The other rules by position find what they did: no element of the
+  # screen has that name, and none comes after it.
+  #
   # ## Safety
   #
   # The screen's content is untrusted. The page is parsed and written again by LazyHTML,
@@ -67,12 +85,16 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   @typedoc "An element of a screen, or the screen: `2.5.1`, or `0`."
   @type place :: String.t()
 
+  @typedoc "What the frame shows with the screen."
+  @type mode :: :comment | :areas | :plain
+
   @typedoc "A comment's pin: its number, and its element's selector, nil for the screen."
   @type pin :: {pos_integer, String.t() | nil}
 
   @max_selector 1000
   @max_words 200
   @screen "0"
+  @modes [:comment, :areas, :plain]
 
   # Elements that are one thing to a reader, whatever is in them.
   @leaves ~w(img picture svg input textarea button progress meter)
@@ -88,6 +110,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   @clear "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 
   @pin_css """
+  q-mk:not(#q#q#q){display:contents !important}
   .q-mk-pin:not(#q#q#q){all:initial;position:fixed;position-visibility:anchors-visible;\
   top:calc(anchor(top) - 14px);left:calc(anchor(right) - 9px);z-index:2147483646;\
   box-sizing:border-box;width:22px;height:22px;border:2px solid #fff;border-radius:50%;\
@@ -96,7 +119,14 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   .q-mk-pin.q-mk-screen:not(#q#q#q){top:8px;left:auto;right:8px}
   """
 
+  @mode_css """
+  .q-mk-mode:not(#q#q#q){all:initial;position:fixed;top:0;left:0}
+  q-mk>a:not(#q#q#q){display:none !important}
+  """
+
+  # The rules of the mode `:comment`.
   @link_css """
+  q-mk>a:not(#q#q#q#q){display:block !important}
   body,body :not(#q#q){pointer-events:none !important}
   :where(.q-mk,.q-mk-all,.q-mk-gap,.q-mk>img,.q-mk-all>img,.q-mk-gap>img):not(#q#q#q)\
   {all:initial;cursor:crosshair;pointer-events:auto !important}
@@ -178,7 +208,9 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   # page/2 is the screen's page `bytes` with the layer:
   #
   #   * `:screen`, the screen's id;
-  #   * `:commenting`, whether the elements have links;
+  #   * `:comments`, whether the elements have links;
+  #   * `:mode`, the mode the page has while its address names none, with `:comments`;
+  #   * `:areas`, the `<style>` of the clickable areas, with `:comments`;
   #   * `:pins`, `[{number, place}]`: one whose element the page does not show is left out;
   #   * `:at`, the place the page opens at (`target/2`), or nil, and `:y`, how far from
   #     the top of the window.
@@ -187,10 +219,21 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   @doc false
   @spec page(binary, keyword) :: binary
   def page(bytes, opts) do
-    if opts[:commenting] or opts[:pins] != [] or opts[:at] != nil,
+    if opts[:comments] or opts[:pins] != [] or opts[:at] != nil,
       do: layered(bytes, opts),
       else: bytes
   end
+
+  # within/2 is a selector, of no weight, of the page in `mode`, where it was served in
+  # `served`.
+  @doc false
+  @spec within(mode, mode) :: String.t()
+  def within(mode, mode) do
+    others = for other <- @modes, other != mode, do: "#q-mk-#{other}"
+    ":where(:root:not(:has(:is(#{Enum.join(others, ",")}):target)))"
+  end
+
+  def within(mode, _served), do: ":where(:root:has(#q-mk-#{mode}:target))"
 
   defp layered(bytes, opts) do
     tree = tree(bytes)
@@ -203,7 +246,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
       marked(body, %{
         styles: MockupStyles.read(body, sheets(tree)),
         page: opts[:screen] <> ".html",
-        commenting?: opts[:commenting] == true,
+        comments?: opts[:comments] == true,
         pins: pins,
         over?: false,
         in_link?: false,
@@ -214,12 +257,63 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
 
     IO.iodata_to_binary([
       doctype(bytes),
-      html(put_body(tree, body)),
-      ["<style>", @pin_css, if(opts[:commenting], do: @link_css, else: [])],
-      [anchors(found.names), found.rules, at_rule || [], "</style>"],
-      html(added ++ screen_pins)
+      tree |> put_body(body) |> counted() |> html(),
+      ["<q-mk><style>", @pin_css, anchors(found.names), at_rule || [], "</style>"],
+      if(opts[:comments], do: modes(opts[:mode], found.rules, opts[:areas]), else: []),
+      html(added ++ screen_pins),
+      "</q-mk>"
     ])
   end
+
+  # The elements the fragment of the address names, and what each mode shows.
+  defp modes(served, rules, areas) do
+    [
+      for(mode <- @modes, do: ~s(<b class="q-mk-mode" id="q-mk-#{mode}"></b>)),
+      ["<style>", @mode_css, within(:comment, served), "{", @link_css, rules, "}</style>"],
+      areas
+    ]
+  end
+
+  # In a comment or a string, which stay as they are, or a pseudo-class that counts from the
+  # end.
+  @from_end ~r"""
+  /\*.*?\*/|"[^"\\\n]*+(?:\\.[^"\\\n]*+)*+"|'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'|
+  :(?:last|only)-child(?![\w-])|:nth-last-child\([^()]*\)
+  """isx
+
+  # The page with the layer's elements out of the count of the screen's rules.
+  defp counted(nodes) do
+    Enum.map(nodes, fn
+      {"style", attributes, children} ->
+        {"style", attributes, Enum.map(children, &if(is_binary(&1), do: count(&1), else: &1))}
+
+      {tag, attributes, children} ->
+        {tag, attributes, counted(children)}
+
+      node ->
+        node
+    end)
+  end
+
+  defp count(css) do
+    Regex.replace(@from_end, css, fn found ->
+      case String.downcase(found) do
+        ":last-child" -> from_end("1")
+        ":only-child" -> from_end("1") <> ":where(:first-child)"
+        ":nth-last-child(" <> _rest -> nth_from_end(found)
+        _comment_or_string -> found
+      end
+    end)
+  end
+
+  # One that names what it counts, `2 of .row`, leaves the layer out already.
+  defp nth_from_end(found) do
+    if found =~ ~r/\sof\s/i,
+      do: found,
+      else: found |> binary_part(16, byte_size(found) - 17) |> from_end()
+  end
+
+  defp from_end(which), do: ":nth-last-child(#{which} of :not(:where(q-mk)))"
 
   # The rules that name the anchors: one rule for all the names of an element, since a
   # second would replace the first.
@@ -367,7 +461,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   # what is found in it.
   defp marked({"body", attributes, children}, context) do
     {children, found} = walk(children, [], context)
-    all = if context.commenting?, do: [link(@screen, "q-mk-all", nil, context)], else: []
+    all = if context.comments?, do: [link(@screen, "q-mk-all", nil, context)], else: []
     added = all ++ Enum.reverse(found.outside ++ found.near) ++ found.pins
     {{"body", attributes, children}, added, found}
   end
@@ -430,16 +524,16 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
     {children, found} =
       if tag in @leaves, do: {children, @nothing}, else: walk(children, path, inner)
 
-    listed? = context.commenting? and listed?(element)
+    listed? = context.comments? and listed?(element)
 
     {children, found} =
       cond do
-        container? and context.commenting? ->
+        container? and context.comments? ->
           behind = if listed?, do: place, else: @screen
           contained(children, found, place, behind, moved?, inner)
 
         moved? ->
-          {children ++ found.pins, %{found | pins: []}}
+          {in_layer(children, found.pins), %{found | pins: []}}
 
         listed? ->
           {children, with_link(found, place, over?, context)}
@@ -509,7 +603,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
     # No weight, so that a position the screen sets for the container wins.
     rule = [":where(", selector(place), "){position:relative}"]
 
-    {children ++ Enum.map(links, &in_container/1) ++ pins,
+    {in_layer(children, Enum.map(links, &in_container/1) ++ pins),
      %{
        found
        | near: [],
@@ -518,6 +612,9 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
          container?: true
      }}
   end
+
+  defp in_layer(children, []), do: children
+  defp in_layer(children, added), do: children ++ [{"q-mk", [], added}]
 
   defp in_container({"a", [{"class", class} | attributes], picture}),
     do: {"a", [{"class", class <> " q-mk-in"} | attributes], picture}

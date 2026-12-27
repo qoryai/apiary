@@ -21,11 +21,20 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewer do
   #
   # ## Comments
   #
-  # A page that takes comments on the mockup shows the switch Comment
-  # (`ApiaryWeb.ArtifactComponents.mockup_controls/1`), off when the page opens. `comment/2`
-  # turns it. While it is on, `commenting`, the frame has the comment layer
-  # (`ApiaryWeb.ArtifactLive.MockupLayer`) in place of the clickable areas, and a click in it
-  # sends the page `t:ApiaryWeb.ArtifactMockupController.spot/0`:
+  # On such a page neither switch loads the frame again, so the person keeps their place in
+  # the screen: the page changes the fragment of the frame's address alone
+  # (`assets/js/hooks/mockup_full_screen.js`). `shown` is that address, the mode the screen
+  # was served in and the number of the load, as the frame's route tells them, nil before the
+  # first.
+  #
+  # ## The spots and the pins
+  #
+  # A page that takes comments on the mockup makes the viewer with `comments: true`, and shows
+  # the switch Comment (`ApiaryWeb.ArtifactComponents.mockup_controls/1`), off when the page
+  # opens: `commenting` is false, and nil on a page that takes none. `comment/2` turns it.
+  # While it is on, the frame has the comment layer (`ApiaryWeb.ArtifactLive.MockupLayer`) in
+  # place of the clickable areas, and a click in it sends the page
+  # `t:ApiaryWeb.ArtifactMockupController.spot/0`:
   #
   #     {:mockup_spot, version_public_id,
   #      %{screen: id, element: %{words: words, selector: selector}, x: x, y: y}}
@@ -63,9 +72,9 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewer do
   @opened_at 200
 
   @doc false
-  @spec new(Phoenix.LiveView.Socket.t(), Scope.t(), map, map, Version.t(), map) ::
+  @spec new(Phoenix.LiveView.Socket.t(), Scope.t(), map, map, Version.t(), map, keyword) ::
           map
-  def new(socket, %Scope{} = scope, session, work_item, %Version{} = version, index) do
+  def new(socket, %Scope{} = scope, session, work_item, %Version{} = version, index, opts \\ []) do
     if connected?(socket) do
       SeenScreens.subscribe(scope, version)
       spots = ArtifactMockupController.spots(scope.user.id, version.id, session.window)
@@ -81,8 +90,9 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewer do
       session: session.id,
       window: session.window,
       areas: true,
-      commenting: false,
+      commenting: if(opts[:comments], do: false),
       pins: %{},
+      shown: nil,
       seen: SeenScreens.seen(scope, version),
       current: index.start,
       token: nil
@@ -98,9 +108,11 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewer do
 
   def toggle(socket, viewer), do: sign(socket, %{viewer | areas: not viewer.areas})
 
-  # comment/2 is `viewer` with commenting turned. `areas` stays, and shows again after.
+  # comment/2 is `viewer` with commenting turned, unchanged on a page that takes no comments.
+  # `areas` stays, and shows again after.
   @doc false
   @spec comment(Phoenix.LiveView.Socket.t(), map) :: map
+  def comment(_socket, %{commenting: nil} = viewer), do: viewer
   def comment(socket, viewer), do: sign(socket, %{viewer | commenting: not viewer.commenting})
 
   # pins/3 is `viewer` with `pins`, by screen the comments' pins, in place of those it had.
@@ -141,6 +153,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewer do
   def open(socket, viewer, path, screen, at \\ nil) do
     # A number that differs each time: a browser does not load the address it shows again.
     query = [n: System.unique_integer([:positive])]
+    query = if viewer.commenting, do: query ++ [mode: "comment"], else: query
 
     query =
       with {selector, y} when is_binary(selector) <- at,
@@ -156,9 +169,29 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewer do
 
   # opened/3 is `viewer` with `screen`, a screen of its version that the frame in the
   # browser window `window` opened, seen, and current where that is the viewer's window; a
-  # screen it does not list changes nothing.
+  # screen it does not list changes nothing. From the frame of a page that takes comments,
+  # `window` is a map with the window, and what `shown` keeps.
   @doc false
-  @spec opened(map, String.t(), String.t() | nil) :: map
+  @spec opened(
+          map,
+          String.t(),
+          %{
+            window: String.t() | nil,
+            address: String.t(),
+            mode: MockupLayer.mode(),
+            load: pos_integer
+          }
+          | String.t()
+          | nil
+        ) :: map
+  def opened(viewer, screen, %{window: window} = frame) do
+    viewer = opened(viewer, screen, window)
+
+    if window == viewer.window and listed?(viewer, screen),
+      do: %{viewer | shown: Map.delete(frame, :window)},
+      else: viewer
+  end
+
   def opened(viewer, screen, window) do
     if listed?(viewer, screen) do
       viewer = %{viewer | seen: MapSet.put(viewer.seen, screen)}
@@ -214,7 +247,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupViewer do
           user: viewer.user,
           session: viewer.session,
           areas: viewer.areas,
-          commenting: viewer.commenting,
+          comments: viewer.commenting != nil,
           pins: viewer.pins,
           window: viewer.window
         },

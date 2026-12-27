@@ -11,7 +11,7 @@ defmodule ApiaryWeb.ArtifactMockupController do
   # page when it shows the viewer; its data are the version, the work item, the person,
   # the id of the person's session, whether the viewer shows the clickable areas, the
   # browser window the frame is in (`ApiaryWeb.ArtifactLive.MockupViewer`), whether the
-  # person comments, and the pins of each screen.
+  # page takes comments, and the pins of each screen.
   # `:page` is a screen's `<id>.html`, the address a page's relative link resolves to.
   #
   # Every request is checked again: the token verifies, at most `@max_age` seconds old;
@@ -42,8 +42,11 @@ defmodule ApiaryWeb.ArtifactMockupController do
   # registered properties, since an animation cannot change an `!important` box-shadow. The
   # frame runs no script, so a style is the one way to draw it.
   #
-  # With pins on the screen, or while the person comments, the page has the comment layer
-  # (`ApiaryWeb.ArtifactLive.MockupLayer`). While the person comments:
+  # With pins on the screen, or where the page takes comments, the screen has the comment
+  # layer (`ApiaryWeb.ArtifactLive.MockupLayer`). A page that takes comments turns its
+  # switches with no request, by the fragment of the frame's address. The mode a screen is
+  # served in is that of the token, or `:comment` with `?mode=comment`. The page is told of
+  # each screen with its address, so that it can change the fragment alone. And there:
   #
   #   * `~<place>~<id>.html?<x>,<y>` is a click on the element at that place of the screen,
   #     at `x` and `y` in the frame's window. The answer is `204`, so the frame stays as it
@@ -55,12 +58,13 @@ defmodule ApiaryWeb.ArtifactMockupController do
   #     the message with `x` and `y` nil.
   #
   # None of these is a visit of the screen, and none writes to the database. An address with an
-  # element the screen does not have, or a token of a person who does not comment, is the
+  # element the screen does not have, or a token of a page that takes no comments, is the
   # `404`.
   #
   # `<id>.html?to=<place>&y=<y>&n=<n>` is a `303` to the screen with the element at that
   # place `y` below the top of the window: the address `ApiaryWeb.ArtifactLive.MockupViewer`
-  # opens the frame at. `n` differs each time, so that the browser loads the page again.
+  # opens the frame at. `n` differs each time, so that the browser loads the page again. A
+  # `mode` stays.
   #
   # The token is a bearer of the person's read of one version for an hour, so the log
   # keeps it out: the request log writes the path with `:token` in its place
@@ -102,17 +106,20 @@ defmodule ApiaryWeb.ArtifactMockupController do
           "0 0 0 1px #fff,0 0 0 3px #1a1a1a," <>
           "0 0 0 var(--q-wave) var(--q-wave-ink)"
 
-  @areas "<style>:root{--q-clickable:#{Highlight.light()}}" <>
-           "@media (prefers-color-scheme: dark){:root{--q-clickable:#{Highlight.dark()}}}" <>
-           ~s|@property --q-wave{syntax:"<length>";inherits:false;initial-value:3px}| <>
-           ~s|@property --q-wave-ink{syntax:"<color>";inherits:false;initial-value:transparent}| <>
-           "@keyframes q-clickable{0%{--q-wave:3px;--q-wave-ink:var(--q-clickable)}" <>
-           "80%,100%{--q-wave:15px;--q-wave-ink:transparent}}" <>
-           ":where(a[href]){border-radius:4px}" <>
-           "#{@clickable}{box-shadow:#{@ring} !important;" <>
-           "animation:q-clickable 2s ease-out infinite !important}" <>
-           "@media (prefers-reduced-motion: reduce){#{@clickable}{animation:none !important;" <>
-           "--q-wave:7px;--q-wave-ink:var(--q-clickable)}}</style>"
+  @areas_names "<style>:root{--q-clickable:#{Highlight.light()}}" <>
+                 "@media (prefers-color-scheme: dark){:root{--q-clickable:#{Highlight.dark()}}}" <>
+                 ~s|@property --q-wave{syntax:"<length>";inherits:false;initial-value:3px}| <>
+                 ~s|@property --q-wave-ink{syntax:"<color>";inherits:false;initial-value:transparent}| <>
+                 "@keyframes q-clickable{0%{--q-wave:3px;--q-wave-ink:var(--q-clickable)}" <>
+                 "80%,100%{--q-wave:15px;--q-wave-ink:transparent}}"
+
+  @areas_rules ":where(a[href]){border-radius:4px}" <>
+                 "#{@clickable}{box-shadow:#{@ring} !important;" <>
+                 "animation:q-clickable 2s ease-out infinite !important}" <>
+                 "@media (prefers-reduced-motion: reduce){#{@clickable}{animation:none !important;" <>
+                 "--q-wave:7px;--q-wave-ink:var(--q-clickable)}}"
+
+  @areas @areas_names <> @areas_rules <> "</style>"
 
   # Where an element opened with the keyboard is put, from the top of the window.
   @opened_at 200
@@ -145,7 +152,7 @@ defmodule ApiaryWeb.ArtifactMockupController do
   # the work item `work_item`, for the person `user` in the session `session` (the id
   # of its record, `Apiary.Accounts.session_token_id/1`), with the clickable areas shown
   # where `areas` is true (false where it is left out), in the browser window `window`
-  # (nil where it is left out), with the links of the comment layer where `commenting` is
+  # (nil where it is left out), with the links of the comment layer where `comments` is
   # true, and with `pins`, `%{screen => [{number, place}]}`
   # (`t:ApiaryWeb.ArtifactLive.MockupLayer.place/0`), signed with the endpoint's secret:
   # `context` is a `Plug.Conn`, a socket or the endpoint.
@@ -158,7 +165,7 @@ defmodule ApiaryWeb.ArtifactMockupController do
             required(:user) => Ecto.UUID.t(),
             required(:session) => Ecto.UUID.t() | nil,
             optional(:areas) => boolean,
-            optional(:commenting) => boolean,
+            optional(:comments) => boolean,
             optional(:pins) => %{String.t() => [{pos_integer, MockupLayer.place()}]},
             optional(:window) => String.t() | nil
           },
@@ -166,7 +173,7 @@ defmodule ApiaryWeb.ArtifactMockupController do
         ) :: String.t()
   def token(context, %{version: v, work_item: w, user: u, session: s} = data, opts \\ []) do
     a = Map.get(data, :areas, false) == true
-    c = Map.get(data, :commenting, false) == true
+    c = Map.get(data, :comments, false) == true
     p = Map.get(data, :pins, %{})
     data = %{v: v, w: w, u: u, s: s, a: a, b: Map.get(data, :window), c: c, p: p}
     Phoenix.Token.sign(context, @salt, data, opts)
@@ -193,6 +200,12 @@ defmodule ApiaryWeb.ArtifactMockupController do
   @spec areas(binary) :: binary
   def areas(bytes) when is_binary(bytes), do: bytes <> @areas
 
+  # The style of the clickable areas for a page in its mode `:areas` alone, served in `mode`.
+  defp areas_in(mode) do
+    within = MockupLayer.within(:areas, mode)
+    IO.iodata_to_binary([@areas_names, within, "{", @areas_rules, "}</style>"])
+  end
+
   # spots/3 is the PubSub topic of the clicks in the frame of one version that the page in the
   # browser window `window` of the person `user_id` shows, by the version's internal id.
   @doc false
@@ -215,7 +228,7 @@ defmodule ApiaryWeb.ArtifactMockupController do
 
       if at,
         do: conn |> headers() |> send_resp(204, ""),
-        else: open_at(conn, bytes, screen, place, y)
+        else: open_at(conn, bytes, screen, place, y, mode: "comment")
     else
       _not_found -> not_found(conn)
     end
@@ -226,7 +239,7 @@ defmodule ApiaryWeb.ArtifactMockupController do
 
     case read(scope, token, params, page) do
       {:ok, _work_item, _version, screen, bytes} ->
-        open_at(conn, bytes, screen, place, number(params["y"]) || 0)
+        open_at(conn, bytes, screen, place, number(params["y"]) || 0, mode(params))
 
       _not_found ->
         not_found(conn)
@@ -236,15 +249,21 @@ defmodule ApiaryWeb.ArtifactMockupController do
   def show(conn, %{"page" => page} = params) do
     %{scope: scope, token: token} = conn.assigns.mockup_frame
 
+    comments? = token[:c] == true
+    mode = if token.a, do: :areas, else: :plain
+    mode = if comments? and mode(params) != [], do: :comment, else: mode
+    frame = if comments?, do: frame(conn, token[:b], mode), else: token[:b]
+
     with {:ok, work_item, version, screen, bytes} <- read(scope, token, params, page),
-         :ok <- SeenScreens.record(scope, work_item, version, screen, token[:b]) do
-      commenting? = token[:c] == true
-      bytes = if token.a and not commenting?, do: areas(bytes), else: bytes
+         :ok <- SeenScreens.record(scope, work_item, version, screen, frame) do
+      bytes = if token.a and not comments?, do: areas(bytes), else: bytes
 
       page =
         MockupLayer.page(bytes,
           screen: screen,
-          commenting: commenting?,
+          comments: comments?,
+          mode: mode,
+          areas: if(comments?, do: areas_in(mode), else: ""),
           pins: Map.get(token[:p] || %{}, screen, []),
           at: params["at"],
           y: number(params["y"])
@@ -255,6 +274,19 @@ defmodule ApiaryWeb.ArtifactMockupController do
       _not_found -> not_found(conn)
     end
   end
+
+  # What a page that takes comments is told of a screen its frame shows
+  # (`ApiaryWeb.ArtifactLive.MockupViewer.opened/3`): the address, whose token can be an
+  # earlier one than the page's, the mode, and a number of this load, since a screen can load
+  # again at its address.
+  defp frame(conn, window, mode) do
+    query = if conn.query_string == "", do: "", else: "?" <> conn.query_string
+    load = System.unique_integer([:positive])
+    %{window: window, address: conn.request_path <> query, mode: mode, load: load}
+  end
+
+  defp mode(%{"mode" => "comment"}), do: [mode: "comment"]
+  defp mode(_params), do: []
 
   # The screen of the address `page` in the token's version, for a person who may read the
   # work item.
@@ -296,10 +328,11 @@ defmodule ApiaryWeb.ArtifactMockupController do
   # To the screen with the element at `place` in view. The address ends in the element's id,
   # which this answer alone can name: a frame's page scrolls to it, inner containers
   # included, with no script. It is relative, so the token is not in it.
-  defp open_at(conn, bytes, screen, place, y) do
+  defp open_at(conn, bytes, screen, place, y, mode) do
     case MockupLayer.target(bytes, place) do
       {:ok, id} ->
-        query = URI.encode_query(at: place, y: y, n: System.unique_integer([:positive]))
+        query = [at: place, y: y, n: System.unique_integer([:positive])] ++ mode
+        query = URI.encode_query(query)
         address = "#{screen}.html?#{query}##{URI.encode(id, &URI.char_unreserved?/1)}"
         conn |> headers() |> put_resp_header("location", address) |> send_resp(303, "")
 

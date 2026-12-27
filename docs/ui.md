@@ -3682,7 +3682,7 @@ right end
   replaces the element's animation and box-shadow, and a link with no rounded corners gets
   small ones. The frame runs no script, so the ring is a style that the screen's route adds
   (`ApiaryWeb.ArtifactMockupController`). Turning the switch loads the frame again at the
-  screen it showed.
+  screen it showed, on a page without **Comment**.
 - **Screens**, a sidebar at the left of the frame, as high as the frame and always shown:
   the line "5 screens · 1 of 5 seen", then the numbered screens, which scroll in the
   sidebar when they are many. The sidebar is narrower from 1024px to 1280px; under 1024px
@@ -3698,8 +3698,9 @@ right end
   beside every element, and opens no screen. The element under the pointer has a tinted
   ground and a ring. **Show clickable areas** is off meanwhile, and turning it on turns
   Comment off. The wheel scrolls the screen, and a part of it that scrolls, as before. With
-  the keyboard, Tab goes from element to element and Enter clicks. Turning the switch loads
-  the frame again (`ApiaryWeb.ArtifactLive.MockupLayer`).
+  the keyboard, Tab goes from element to element and Enter clicks. On such a page neither
+  switch loads the frame again: the screen stays where the person scrolled it
+  (`ApiaryWeb.ArtifactLive.MockupLayer`).
 - **The field of a comment** opens over the frame under the click, above it where there is
   no room, and always inside the window; a dot marks the click. The frame takes no click
   while the field is open. Escape cancels it, and does not leave Full screen. The page

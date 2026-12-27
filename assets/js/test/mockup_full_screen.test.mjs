@@ -42,17 +42,24 @@ const element = (selector, extra = {}) => {
 
 const FRAME = "view-frame"
 
-const mount = ({current = null, name = FRAME} = {}) => {
+// A frame at an address, which keeps the addresses the page gives it.
+const place = src => {
+  const went = []
+  return {src, went, contentWindow: {location: {replace: url => went.push(String(url))}}}
+}
+
+const mount = ({current = null, name = FRAME, mode} = {}) => {
   const attributes = new Map()
   const full = element(BUTTON)
   const leave = element("[data-leave]")
   const link = element("a")
-  const frame = element("iframe", {tagName: "IFRAME", name})
+  const frame = element("iframe", {tagName: "IFRAME", name, ...place("/m/t/home.html")})
   const inside = [leave, link, frame]
   const box = {
+    ...target(),
     id: ID,
     current,
-    dataset: {version: "av_1"},
+    dataset: {version: "av_1", ...(mode && {mode})},
     focus: () => (document.activeElement = box),
     contains: el => el === box || inside.includes(el),
     querySelector: selector =>
@@ -66,11 +73,15 @@ const mount = ({current = null, name = FRAME} = {}) => {
   const hook = Object.create(MockupFullScreen)
   hook.el = box
   const sent = []
-  hook.pushEvent = (name, payload) => sent.push([name, payload])
+  const replies = []
+  hook.pushEvent = (name, payload, reply) => {
+    if (reply) replies.push(reply)
+    else sent.push([name, payload])
+  }
   const events = {}
   hook.handleEvent = (name, handler) => (events[name] = handler)
   hook.mounted()
-  return {sent, hook, box, attributes, full, leave, link, frame, events}
+  return {sent, replies, hook, box, attributes, full, leave, link, frame, events}
 }
 
 const key = name => {
@@ -258,4 +269,98 @@ test("a figure taken off the page leaves no listener", () => {
   const {hook} = mount()
   hook.destroyed()
   assert.deepEqual([document.listeners, window.listeners], [{}, {}])
+})
+
+const HOST = "https://qory.test"
+
+test("on a page that takes comments a switch changes the fragment of the frame's address", () => {
+  globalThis.location = {href: `${HOST}/work/1`}
+  const {hook, box, frame, replies} = mount({mode: "areas"})
+  box.dataset.mode = "comment"
+  hook.updated()
+  hook.updated()
+  assert.deepEqual(frame.went, [`${HOST}/m/t/home.html#q-mk-comment`])
+
+  // The person follows a link in the frame: the server knows where it leads, and the switch
+  // that is on holds there too.
+  box.fire("load", {target: frame})
+  box.dataset.mode = "plain"
+  hook.updated()
+  assert.equal(frame.went.length, 1)
+  box.dataset.shown = "/m/t/cart.html?at=1"
+  box.dataset.shownMode = "areas"
+  box.dataset.shownLoad = "1"
+  replies[0]()
+  assert.equal(frame.went[1], `${HOST}/m/t/cart.html?at=1#q-mk-plain`)
+
+  // An event with no load, as after a click: the frame has the mode it was given.
+  box.fire("load", {target: frame})
+  box.dataset.mode = "areas"
+  replies[1]()
+  assert.equal(frame.went[2], `${HOST}/m/t/cart.html?at=1#q-mk-areas`)
+
+  // Served in the mode: nothing to change.
+  box.fire("load", {target: frame})
+  Object.assign(box.dataset, {mode: "plain", shownMode: "plain", shownLoad: "2"})
+  replies[2]()
+  assert.equal(frame.went.length, 3)
+  hook.destroyed()
+})
+
+test("the answer for a load before the last one is not used", () => {
+  globalThis.location = {href: `${HOST}/work/1`}
+  const {hook, box, frame, replies} = mount({mode: "comment"})
+  box.fire("load", {target: frame})
+  box.fire("load", {target: frame})
+  Object.assign(box.dataset, {shown: "/m/t/home.html", shownMode: "areas", shownLoad: "1"})
+  replies[0]()
+  assert.deepEqual(frame.went, [])
+  replies[1]()
+  assert.deepEqual(frame.went, [`${HOST}/m/t/home.html#q-mk-comment`])
+  hook.destroyed()
+})
+
+test("the address holds over a lost connection, and is asked for after a load in it", () => {
+  globalThis.location = {href: `${HOST}/work/1`}
+  const {hook, box, frame, replies} = mount({mode: "comment"})
+  box.fire("load", {target: frame})
+  Object.assign(box.dataset, {shown: "/m/t/cart.html", shownMode: "comment", shownLoad: "1"})
+  replies[0]()
+
+  // The page starts again, with Comment off and no address.
+  for (const name of ["shown", "shownMode", "shownLoad"]) delete box.dataset[name]
+  box.dataset.mode = "areas"
+  hook.disconnected()
+  hook.updated()
+  hook.reconnected()
+  assert.deepEqual(frame.went, [`${HOST}/m/t/cart.html#q-mk-areas`])
+  assert.equal(replies.length, 1)
+
+  hook.disconnected()
+  box.fire("load", {target: frame})
+  hook.reconnected()
+  assert.equal(replies.length, 3)
+  hook.destroyed()
+})
+
+test("a frame of another version starts at its address, in the mode it is served in", () => {
+  globalThis.location = {href: `${HOST}/work/1`}
+  const {hook, box} = mount({mode: "comment"})
+  const next = place("/m/t2/home.html?mode=comment")
+  const query = box.querySelector
+  box.querySelector = selector => (selector === "iframe" ? next : query(selector))
+  hook.updated()
+  assert.deepEqual(next.went, [])
+  box.dataset.mode = "areas"
+  hook.updated()
+  assert.deepEqual(next.went, [`${HOST}/m/t2/home.html?mode=comment#q-mk-areas`])
+  hook.destroyed()
+})
+
+test("on a page that takes no comments a load and a switch send the frame nothing", () => {
+  const {hook, box, frame, replies} = mount()
+  box.fire("load", {target: frame})
+  hook.updated()
+  assert.deepEqual([frame.went, replies], [[], []])
+  hook.destroyed()
 })

@@ -12,7 +12,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
         "<style>#{css}</style></head><body>#{body}</body></html>"
 
   defp page(bytes, opts \\ []) do
-    [screen: "home", commenting: true, pins: [], at: nil]
+    [screen: "home", comments: true, mode: :comment, areas: "", pins: [], at: nil]
     |> Keyword.merge(opts)
     |> then(&MockupLayer.page(bytes, &1))
   end
@@ -87,9 +87,9 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
       body = ~s(<h1>T</h1><div class="s"><p>a</p><p>b</p></div><p>c</p>)
       page = body |> screen(".s{overflow:auto}") |> page()
 
-      assert places(page, "body > a.q-mk") == ["1", "3"]
-      assert places(page, ".s > a.q-mk.q-mk-in") == ["2.1", "2.2"]
-      assert places(page, ".s > a.q-mk-gap.q-mk-in") == ["0"]
+      assert places(page, "body > q-mk > a.q-mk") == ["1", "3"]
+      assert places(page, ".s > q-mk > a.q-mk.q-mk-in") == ["2.1", "2.2"]
+      assert places(page, ".s > q-mk > a.q-mk-gap.q-mk-in") == ["0"]
       assert page =~ ":where(body>:nth-child(2)){position:relative}"
       # The last element of the container has both names in one rule.
       assert page =~
@@ -100,8 +100,8 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
       body = ~s(<div class="s"><p>a</p><div class="s">t<p>b</p></div></div>)
       page = body |> screen(".s{overflow:auto}") |> page()
 
-      assert places(page, "body > .s > a") == ["0", "1.1"]
-      assert places(page, "body > .s > .s > a") == ["1.2", "1.2.1"]
+      assert places(page, "body > .s > q-mk > a") == ["0", "1.1"]
+      assert places(page, "body > .s > .s > q-mk > a") == ["1.2", "1.2.1"]
     end
 
     test "of a sticky or fixed element are outside the container and over the others" do
@@ -112,9 +112,9 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
       css = ".s{overflow:auto}header{position:sticky}nav,aside{position:fixed}"
       page = body |> screen(css) |> page()
 
-      assert places(page, "body > a.q-mk-over") == ["1.1.1", "2", "3.2"]
-      assert places(page, "body > .s > a.q-mk") == ["1.2"]
-      assert places(page, "aside > .s > a.q-mk") == ["3.1.1"]
+      assert places(page, "body > q-mk > a.q-mk-over") == ["1.1.1", "2", "3.2"]
+      assert places(page, "body > .s > q-mk > a.q-mk") == ["1.2"]
+      assert places(page, "aside > .s > q-mk > a.q-mk") == ["3.1.1"]
       # A fixed element with a container in it is over the other links.
       assert page =~ "body>:nth-child(3){z-index:2147483646 !important}"
       refute page =~ "body>:nth-child(2){z-index"
@@ -127,21 +127,21 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
       css = ".t{transform:scale(1)}header{position:sticky}.s{overflow:auto}"
       page = body |> screen(css) |> page(pins: [{1, "2.1"}, {2, "1"}])
 
-      assert places(page, "body > a.q-mk") == ["1"]
-      assert places(page, ".t > a.q-mk") == ["2.1"]
-      assert places(page, ".s > a.q-mk") == ["2.2.1"]
+      assert places(page, "body > q-mk > a.q-mk") == ["1"]
+      assert places(page, ".t > q-mk > a.q-mk") == ["2.1"]
+      assert places(page, ".s > q-mk > a.q-mk") == ["2.2.1"]
 
       document = LazyHTML.from_document(page)
       links = LazyHTML.query(document, ".t a")
       assert Enum.all?(LazyHTML.attribute(links, "href"), &String.ends_with?(&1, "?-"))
       assert Enum.empty?(LazyHTML.query(document, ".t a img"))
-      assert document |> LazyHTML.query(".t > .q-mk-pin") |> LazyHTML.text() == "1"
-      assert document |> LazyHTML.query("body > .q-mk-pin") |> LazyHTML.text() == "2"
+      assert document |> LazyHTML.query(".t > q-mk > .q-mk-pin") |> LazyHTML.text() == "1"
+      assert document |> LazyHTML.query("body > q-mk > .q-mk-pin") |> LazyHTML.text() == "2"
 
       # So are the pins without the links.
-      page = body |> screen(css) |> page(commenting: false, pins: [{1, "2.2.1"}])
+      page = body |> screen(css) |> page(comments: false, pins: [{1, "2.2.1"}])
       document = LazyHTML.from_document(page)
-      assert document |> LazyHTML.query(".t > .q-mk-pin") |> LazyHTML.text() == "1"
+      assert document |> LazyHTML.query(".t > q-mk > .q-mk-pin") |> LazyHTML.text() == "1"
     end
 
     test "an absolute element with a container in it is over the others" do
@@ -161,7 +161,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
           ] do
         page = body |> screen(css) |> page()
         assert places(page, ".s a") == []
-        assert [_place] = places(page, "body > a.q-mk")
+        assert [_place] = places(page, "body > q-mk > a.q-mk")
       end
     end
   end
@@ -169,7 +169,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
   describe "the page" do
     test "is as pushed with nothing to add" do
       pushed = screen("<p>a")
-      assert page(pushed, commenting: false) == pushed
+      assert page(pushed, comments: false) == pushed
     end
 
     test "keeps its doctype, its texts and its attributes, escaped" do
@@ -216,17 +216,17 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
       pushed = screen(~s(<p>a</p><p id="mine">b</p>))
 
       assert MockupLayer.target(pushed, "1") == {:ok, "q-mk-at"}
-      page = page(pushed, commenting: false, at: "1", y: 40)
+      page = page(pushed, comments: false, at: "1", y: 40)
       assert page =~ ~s(<p id="q-mk-at">a</p>)
       assert page =~ "body>:nth-child(1){scroll-margin-top:40px !important}"
 
       assert MockupLayer.target(pushed, "2") == {:ok, "mine"}
-      page = page(pushed, commenting: false, at: "2", y: 40)
+      page = page(pushed, comments: false, at: "2", y: 40)
       assert page =~ ~s(<p id="mine">b</p>)
       refute page =~ "q-mk-at"
 
       assert MockupLayer.target(pushed, "3") == :error
-      refute page(pushed, commenting: false, at: "3") =~ "scroll-margin-top"
+      refute page(pushed, comments: false, at: "3") =~ "scroll-margin-top"
     end
   end
 
@@ -234,7 +234,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
     pushed = screen("<p>a</p><p>b</p>")
 
     page =
-      page(pushed, commenting: false, pins: [{1, "2"}, {2, "0"}, {4, "2"}, {5, "9"}, {6, "x"}])
+      page(pushed, comments: false, pins: [{1, "2"}, {2, "0"}, {4, "2"}, {5, "9"}, {6, "x"}])
 
     pins = page |> LazyHTML.from_document() |> LazyHTML.query(".q-mk-pin")
     assert Enum.map(pins, &LazyHTML.text/1) == ["1", "4", "2"]
@@ -246,7 +246,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
            ]
 
     assert page =~ "body>:nth-child(2){anchor-name:--q-mk-2 !important}"
-    # Without commenting the screen keeps its pointer and its links.
+    # On a page that takes no comments there are no links.
     refute page =~ "ismap"
     refute page =~ "body :not"
   end
@@ -341,4 +341,75 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
   end
 
   defp tree(lazy_html), do: LazyHTML.to_tree(lazy_html)
+
+  describe "the modes" do
+    test "are all in the page, and the fragment of its address picks one" do
+      pushed = screen(~s(<div class="s"><p>a</p></div>), ".s{overflow:auto}")
+      plain = page(pushed, mode: :plain, areas: "<style>AREAS</style>")
+      document = LazyHTML.from_document(plain)
+
+      assert document |> LazyHTML.query("body > q-mk > b.q-mk-mode") |> LazyHTML.attribute("id") ==
+               ["q-mk-comment", "q-mk-areas", "q-mk-plain"]
+
+      assert plain =~ "AREAS"
+
+      # The links and every rule for the screen itself hold in one mode alone.
+      on = MockupLayer.within(:comment, :plain) <> "{"
+      assert on == ":where(:root:has(#q-mk-comment:target)){"
+      assert [always, comment] = String.split(plain, on)
+      assert always =~ "q-mk>a:not(#q#q#q){display:none !important}"
+      refute always =~ "pointer-events:none !important"
+      refute always =~ "position:relative"
+      assert comment =~ "body,body :not(#q#q){pointer-events:none !important}"
+      assert comment =~ ":where(body>:nth-child(1)){position:relative}"
+
+      # Served in the mode, it is on until the fragment names another.
+      comment = page(pushed)
+      assert comment =~ ":where(:root:not(:has(:is(#q-mk-areas,#q-mk-plain):target))){"
+    end
+
+    test "are not in a page that takes no comments" do
+      page = page(screen("<p>a</p>"), comments: false, pins: [{1, "1"}])
+      refute page =~ "q-mk-mode"
+      refute page =~ "ismap"
+    end
+  end
+
+  describe "the screen's rules by the last child" do
+    # The CSS of the screen in the page with the layer.
+    defp css(css) do
+      [style | _layer] =
+        "<p>a</p>"
+        |> screen(css)
+        |> page()
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("style")
+        |> Enum.to_list()
+
+      LazyHTML.text(style)
+    end
+
+    test "count without the layer" do
+      left = "of :not(:where(q-mk)))"
+
+      assert css(".s>p:last-child{a:b}") == ".s>p:nth-last-child(1 #{left}{a:b}"
+      assert css("p:not(:LAST-CHILD) i{a:b}") == "p:not(:nth-last-child(1 #{left}) i{a:b}"
+      assert css("p:nth-last-child(2n + 1){a:b}") == "p:nth-last-child(2n + 1 #{left}{a:b}"
+
+      assert css("p:only-child{a:b}") ==
+               "p:nth-last-child(1 #{left}:where(:first-child){a:b}"
+    end
+
+    test "are as they were in a string and a comment, and where they do not count from the end" do
+      for css <- [
+            ~s(p::after{content:":last-child"}),
+            ~s(p::after{content:'\\':last-child'}),
+            "/* :last-child */p{a:b}",
+            "p:first-child,p:last-of-type,p:nth-child(2){a:b}",
+            "p:nth-last-child(2 of .row){a:b}"
+          ] do
+        assert css(css) == css
+      end
+    end
+  end
 end

@@ -483,10 +483,13 @@ defmodule ApiaryWeb.ArtifactComponents do
       Its controls, Show clickable areas and Full screen, are `mockup_controls/1`, in
       the header of the page or frame the view sits in. `mockup` is the screens (`ApiaryWeb.ArtifactLive.Load.mockup/2`),
       `screen_path` a function from a screen's id to its address (`mockup_path/5`), whose
-      token shows the clickable areas where `areas` is true, and the comment layer in their
-      place where `commenting` is (`ApiaryWeb.ArtifactLive.MockupViewer`). The frame's id
-      differs with the version and the two, so another version loads in the frame, and
-      turning a switch loads the frame again, at `current`. Full screen
+      token shows the clickable areas where `areas` is true. The frame's id differs with the
+      version and `areas`, so another version loads in the frame, and turning the switch
+      loads the frame again, at `current`. On a page that takes comments, where `commenting`
+      is not nil, the frame has the comment layer in place of the areas while it is true, its
+      id stays, and turning a switch loads nothing: the `MockupFullScreen` hook changes the
+      fragment of the frame's address, which it knows from `frame_shown`
+      (`ApiaryWeb.ArtifactLive.MockupViewer`). Full screen
       (the `MockupFullScreen` hook, `assets/js/hooks/mockup_full_screen.js`) lays the
       `<figure>` over the whole page, in the browser's window: the list stays beside the
       frame, under Leave full screen and the switches. An element of the page with
@@ -534,6 +537,10 @@ defmodule ApiaryWeb.ArtifactComponents do
   attr :commenting, :boolean,
     default: nil,
     doc: "whether the person comments on the mockup; nil for no switch Comment"
+
+  attr :frame_shown, :map,
+    default: nil,
+    doc: "the address, the mode and the load of the screen in the frame (`MockupViewer`)"
 
   attr :player, :map, default: nil
 
@@ -615,6 +622,8 @@ defmodule ApiaryWeb.ArtifactComponents do
     assigns =
       assign(assigns,
         frame: "#{assigns.id}-frame-#{assigns.version.public_id}#{frame_kind(assigns)}",
+        mode: if(assigns.commenting != nil, do: mode(assigns)),
+        query: if(assigns.commenting, do: "?mode=comment"),
         current: assigns.current || start,
         screens_line:
           ngettext("%{count} screen", "%{count} screens", total,
@@ -636,6 +645,10 @@ defmodule ApiaryWeb.ArtifactComponents do
         tabindex="-1"
         phx-hook="MockupFullScreen"
         data-version={@version.public_id}
+        data-mode={@mode}
+        data-shown={@mode && @frame_shown && @frame_shown.address}
+        data-shown-mode={@mode && @frame_shown && @frame_shown.mode}
+        data-shown-load={@mode && @frame_shown && @frame_shown.load}
         phx-mounted={JS.ignore_attributes(["data-full", "role", "aria-modal"])}
       >
         <div class="q-mockup-side">
@@ -674,7 +687,7 @@ defmodule ApiaryWeb.ArtifactComponents do
                 aria-current={screen.id == @current && "true"}
               >
                 <span class="min-w-0">
-                  <a href={@screen_path.(screen.id)} target={@frame} class="break-words">
+                  <a href={"#{@screen_path.(screen.id)}#{@query}"} target={@frame} class="break-words">
                     {screen.title}
                   </a>
                   <span :if={screen.id == @mockup.start} class="text-[12.5px] text-muted">
@@ -694,7 +707,7 @@ defmodule ApiaryWeb.ArtifactComponents do
             id={@frame}
             name={@frame}
             sandbox
-            src={@screen_path.(@current)}
+            src={"#{@screen_path.(@current)}#{@query}"}
             title={gettext("Mockup screen")}
             phx-update="ignore"
           ></iframe>
@@ -951,10 +964,15 @@ defmodule ApiaryWeb.ArtifactComponents do
     """
   end
 
-  # The frame's page differs with the two switches, and so does its id, so that it loads again.
-  defp frame_kind(%{commenting: true}), do: "-comment"
+  # The frame's page differs with the clickable areas, and so does its id, so that it loads
+  # again; not where the page takes comments, whose frame has every mode.
+  defp frame_kind(%{commenting: commenting}) when commenting != nil, do: "-comments"
   defp frame_kind(%{areas: true}), do: ""
   defp frame_kind(_plain), do: "-plain"
+
+  defp mode(%{commenting: true}), do: :comment
+  defp mode(%{areas: true}), do: :areas
+  defp mode(_plain), do: :plain
 
   # Only the first film of a version has Cinema and Full screen, so the page has one of each.
   defp controls?(player, n), do: player != nil and n == 0
