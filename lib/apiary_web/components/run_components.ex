@@ -50,7 +50,7 @@ defmodule ApiaryWeb.RunComponents do
   alias ApiaryWeb.VariablesWords
 
   alias Apiary.Runs
-  alias Apiary.Dispatches.Dispatch
+  alias Apiary.Dispatches.{Dispatch, Queued}
   alias Apiary.Harnesses.WorkflowGap
   alias Apiary.Runs.Cancel
   alias Apiary.Runs.Run
@@ -230,6 +230,10 @@ defmodule ApiaryWeb.RunComponents do
   and, for a run lost with its run code never redeemed, "The machine did not start the run
   within 15 minutes of the request."
 
+  A run of the queue that ended before its handover because of a fault
+  (`Apiary.Dispatches.Queued.not_started/0`), such as a harness that could not be read,
+  reads "The run did not start."; the run page has the cause under "How it ended".
+
   A run that failed as its agent ended it with the verdict `escalate`, and that has no
   reason, reads "Add NAME to <target>'s variables." where that verdict asks for variables
   (`escalate_variables`), else the first point of that verdict as the agent wrote it, where
@@ -249,14 +253,15 @@ defmodule ApiaryWeb.RunComponents do
   def reason_words(%{refused: code}), do: refusal_words(code)
   def reason_words(run), do: given_words(run)
 
-  # Why a run a node pool's claim registered never started (`Apiary.Runs.Run.start_failure`),
-  # as its cause line. A release reads with the starter's reason, through the secret
+  # Why a run never started, as its cause line, for a run a node pool's claim registered
+  # (`Apiary.Runs.Run.start_failure`). A release reads with the starter's reason, through the secret
   # filter (`Apiary.SecretLogFilter.filter_text/1`), shown as a text an external system
   # sent (`Apiary.ExternalText.line/1`) and its one closing full stop
   # left out for the sentence's, from the run's dispatch when it is loaded and still has it; without it, the run reads as refused, "did not
   # start: machine_not_made". A run lost through a gateway that never attached it, whose
   # run code was never redeemed, did not start within the code's 15 minutes
-  # (`Apiary.Runs.RunCode.ttl_seconds/0`). Nil for any other run.
+  # (`Apiary.Runs.RunCode.ttl_seconds/0`). A run that ended before its handover because of
+  # a fault says only that it did not start. Nil for any other run.
   defp start_words(%Run{start_failure: "machine_not_made", dispatch: %Dispatch{} = dispatch})
        when is_binary(dispatch.release_reason),
        do:
@@ -280,7 +285,10 @@ defmodule ApiaryWeb.RunComponents do
        when not is_nil(run.run_code_expires_at) and is_nil(run.run_code_public_key),
        do: gettext("The machine did not start the run within 15 minutes of the request.")
 
-  defp start_words(%Run{}), do: nil
+  defp start_words(%Run{reason: reason} = run) do
+    if Run.refused?(run) and reason in Queued.not_started(),
+      do: gettext("The run did not start.")
+  end
 
   defp refusal_words(code) do
     case refusal_code(code) do

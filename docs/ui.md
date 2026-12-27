@@ -2344,7 +2344,11 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   run lost or cancelled before its image arrived shows that line only when the header has
   no other line on how the run ended: no starter's outcome in place of the state, no end
   reason beside it, such as "machine stopped responding", and, for a lost run, no line
-  from a failed step, item or push. A step's line wraps whole and has no "Jump to it".
+  from a failed step, item or push. A run of the queue that ended before its handover
+  because of a fault shows the cause and the fix of its work item's page
+  (`Apiary.Runs.Preparation.not_started/2`), such as "The stage did not start, because the
+  chosen model provider has no key." and who adds one, to a reader who may read the work
+  item. A step's line wraps whole and has no "Jump to it".
   While a run that continues a paused run (`dispatch_runs.continues_id`) waits on a limit
   or a sign-in, the header shows when it starts, whole, with no "Why it waits" label
   (`#run-waits`): "Starts at 14:00", or another sentence of item 4 of the Queue run step
@@ -3383,7 +3387,11 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   when the starter released its dispatch, "The pool did not start a machine within 10
   minutes." when the dispatch's lease lapsed, "The machine stopped before it started the
   run." when the machine's log came first, and, for a run lost with its run code never
-  redeemed, "The machine did not start the run within 15 minutes of the request."
+  redeemed, "The machine did not start the run within 15 minutes of the request." A run of
+  the queue that ended before its handover because of a fault, such as a harness that could
+  not be read (`harness_unresolved`) or a failed build of its environment
+  (`build_failed`), reads "The run did not start." there
+  (`Apiary.Dispatches.Queued.not_started/0`).
 - **The rail's State and Exit.** State is the state's dot and word, with "Registered only"
   under Pending for a run that registered, or "Ping only" for a run that only pinged,
   stored before the registration replaced the ping, and the end reason's words under it. Exit, on a session's run whose exit was

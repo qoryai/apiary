@@ -2799,7 +2799,8 @@ defmodule ApiaryWeb.RunLive.Show do
   # (`Preparation.stop_line/1`), or with the image it reported and did not save
   # (`PreparationComponents.built_line/1`); else with the item the candidates find; else
   # with its failed push or copy (`Preparation.push_line/1`); else, for a prebuild from
-  # before lost before its image arrived, that (`unsaved_ending/2`). A paused run ends
+  # before lost before its image arrived, that (`unsaved_ending/2`); else, for a run that
+  # did not start, why (`unstarted_ending/2`). A paused run ends
   # with the run that continues it, where one does (`ApiaryWeb.PauseWords.continues/2`);
   # its header has its state and why it ended. A run that ended in another state ends with
   # the image it did not save, as one that completed whose report failed its check, or a
@@ -2819,7 +2820,8 @@ defmodule ApiaryWeb.RunLive.Show do
           ) ||
             Ending.of_items(scope, run, index, preparation) ||
             step_ending(Preparation.push_line(preparation)) ||
-            unsaved_ending(run, preparation)
+            unsaved_ending(run, preparation) ||
+            unstarted_ending(scope, run)
 
         assign(socket, ending: with_action(ending, preparation[:action]))
 
@@ -2859,6 +2861,13 @@ defmodule ApiaryWeb.RunLive.Show do
   defp unsaved_ending(run, preparation) do
     if is_nil(RunComponents.outcome_sentence(run)) and is_nil(RunComponents.reason_words(run)),
       do: step_ending(PreparationComponents.unsaved_line(preparation))
+  end
+
+  # A run that ended before its handover ends with the cause and the fix of its work item's
+  # page (`Preparation.not_started/2`).
+  defp unstarted_ending(scope, run) do
+    with {cause, fix} <- Preparation.not_started(scope, run),
+         do: with_action(step_ending(cause), fix)
   end
 
   defp step_ending(nil), do: nil

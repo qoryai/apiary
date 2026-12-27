@@ -67,6 +67,16 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
     )
   end
 
+  # The run of the queue `queued` ended with `cause` before its handover, and its record.
+  defp end_before_start!(%DispatchRun{id: id}, cause) do
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^id),
+        set: [state: :ended, end_cause: cause, result_outcome: :error]
+      )
+
+    assert [_run_id] = Dispatches.Queued.ended([id], Dispatches.now())
+  end
+
   # The text the page shows, without its ids and links, where a row id may begin with digits.
   defp page_text(view), do: view |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
 
@@ -425,6 +435,69 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
 
       view = open(conn, workspace_path(scope, "/runs/#{run.number}"))
       assert text(view, "#run-node-run-id") == "n/a"
+    end
+
+    test "a run whose harness could not be read did not start, with the cause and the fix of its work item's page",
+         %{conn: conn, scope: scope} do
+      {work_item, queued} = queue!(scope)
+      run = record(queued)
+      view = open(conn, workspace_path(scope, "/runs/#{run.number}"))
+
+      Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^queued.id),
+        set: [
+          state: :failed,
+          origin: nil,
+          failure: "scp_form",
+          failed_source: "git@git.example.com:acme/harness"
+        ]
+      )
+
+      end_before_start!(queued, :harness_unresolved)
+      Dispatches.broadcast([scope.workspace.id])
+
+      cause =
+        "Qory Apiary could not read the harness git@git.example.com:acme/harness (its address isn't https)."
+
+      fix =
+        "Owners and admins of #{scope.workspace.name} write it as an https address on the set-up step Harness."
+
+      # The page that was open follows, and one opened now shows the same.
+      assert eventually(fn -> has_element?(view, "#run-why") end)
+
+      for view <- [view, open(conn, workspace_path(scope, "/runs/#{run.number}"))] do
+        assert text(view, "#run-state") == "Failed"
+        assert text(view, "#run-reason") == "The run did not start."
+        assert text(view, "#rail-reason") == "The run did not start."
+        assert text(view, "#run-why") == "How it ended#{cause} #{fix}"
+        refute page_text(view) =~ ~r/harness.unresolved/
+      end
+
+      dispatch_run = Repo.get!(DispatchRun, queued.id)
+      assert Apiary.Stages.StopCause.parts(dispatch_run, work_item) == {cause, fix}
+
+      # A scope of another workspace reads nothing of it.
+      other = %{
+        scope
+        | workspace: Apiary.OrganisationsFixtures.workspace_fixture(scope.organisation)
+      }
+
+      assert Apiary.Runs.Preparation.not_started(other, record(queued)) == nil
+
+      # The Runs list's preview.
+      list = open(conn, workspace_path(scope, "/runs"))
+      refute page_text(list) =~ ~r/harness.unresolved/
+    end
+
+    test "a run that ended at its claim for another fault has its cause too",
+         %{conn: conn, scope: scope} do
+      {_work_item, queued} = queue!(scope)
+      end_before_start!(queued, :key_gone)
+
+      view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
+      assert text(view, "#run-reason") == "The run did not start."
+
+      assert text(view, "#run-why") =~
+               "How it endedThe stage did not start, because the chosen model provider has no key. Owners and admins of"
     end
 
     test "shows that a second run waits behind the first, and updates when the first is claimed",

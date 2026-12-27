@@ -496,6 +496,18 @@ defmodule ApiaryWeb.RunComponentsTest do
                nil
     end
 
+    test "a run that ended before its handover because of a fault did not start, with no code" do
+      for reason <- Apiary.Dispatches.Queued.not_started() do
+        run = %Apiary.Runs.Run{state: "failed", reason: reason}
+        assert RunComponents.reason_words(run) == "The run did not start.", reason
+        refute render_component(&RunComponents.end_reason/1, run: run) =~ "font-mono"
+      end
+
+      # A refusal's code reads as before.
+      assert RunComponents.reason_words(%Apiary.Runs.Run{state: "failed", reason: "machine_busy"}) ==
+               "did not start: machine_busy"
+    end
+
     test "a release reason with a secret in it reads filtered, in the words and the end reason" do
       secret = "qak_AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"
 

@@ -4677,6 +4677,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: factory -->
+- The page of a run that could not start, such as when its harness could not be read, reads
+  “The run did not start.” and shows the cause and the fix that its work item shows.
+  Before, it showed a code, such as “did not start: harness_unresolved”.
+<!-- /feature -->
 <!-- feature: factory, workflow_model -->
 - A work item's title with a tag character, such as U+E0067, or with only U+200C and
   U+200D, is left out of a run's documents. Before, the documents had such a title, which
