@@ -517,6 +517,86 @@ defmodule ApiaryWeb.OutputComponentsTest do
     assert html =~ ~s(href="/northwind/care/runs/2")
   end
 
+  describe "an older row of the frame" do
+    defp frame(rows) do
+      assigns = %{rows: rows}
+
+      ~H"""
+      <OutputComponents.frame
+        id="f"
+        type="pull-request"
+        rows={@rows}
+        stage_names={%{"st_1" => "Build"}}
+        now={~U[2026-11-21 04:33:51Z]}
+      />
+      """
+      |> rendered_to_string()
+      |> LazyHTML.from_fragment()
+    end
+
+    defp words(html, selector),
+      do: html |> LazyHTML.query(selector) |> text_of()
+
+    defp text_of(html),
+      do: html |> LazyHTML.text() |> String.replace(~r/\s+/, " ") |> String.trim()
+
+    defp count(html, selector), do: html |> LazyHTML.query(selector) |> Enum.count()
+
+    defp older(overrides \\ %{}) do
+      commits = %{
+        count: 1,
+        earlier: 0,
+        head: @commit,
+        base: nil,
+        entries: [%{commit: @commit, step: nil, head: true}]
+      }
+
+      row(
+        [entry("Title", :title, "Parcel not delivered"), entry("Commits", :commits, commits)],
+        Map.merge(%{id: "av_0", attempt: 2, path: "/northwind/care/runs/1"}, overrides)
+      )
+    end
+
+    test "is a closed line with its words, and opens on all of the row" do
+      html = frame([row([], %{path: "/northwind/care/runs/2"}), older(%{approved: true})])
+
+      assert count(html, "#f-av_0 > details#f-av_0-fold.q-sub-fold:not([open])") == 1
+      assert words(html, "#f-av_0-fold > summary") =~ ~r/^Attempt 2 Build · .+ Approved$/
+      assert count(html, "#f-av_0-fold > summary > .q-sub-chev") == 1
+      assert words(html, "#f-av_0-fold > :not(summary)") =~ "Title Parcel not delivered"
+      assert count(html, "#f-av_0-fold #f-av_0-m1-fold[open]") == 1
+
+      [mounted] = html |> LazyHTML.query("#f-av_0-fold") |> LazyHTML.attribute("phx-mounted")
+      assert mounted =~ "ignore_attrs"
+      assert mounted =~ "open"
+    end
+
+    test "has the link to its run beside the summary, not inside it" do
+      html = frame([row([]), older()])
+
+      assert words(html, ~s(#f-av_0 > details + div > a[href="/northwind/care/runs/1"])) ==
+               "Attempt 2"
+
+      assert count(html, "#f-av_0 summary a") == 0
+      assert count(html, "#f-av_0 a[href='/northwind/care/runs/1']") == 1
+    end
+
+    test "has its words and no link where the reader may not read runs" do
+      html = frame([row([]), older(%{path: nil})])
+
+      assert words(html, "#f-av_0-fold > summary") =~ "Attempt 2"
+      assert count(html, "#f-av_0 a[href^='/northwind']") == 0
+      assert count(html, "#f-av_0 .opacity-0") == 0
+    end
+
+    test "leaves the newest row with no fold around it" do
+      html = frame([row([], %{path: "/northwind/care/runs/2"}), older()])
+
+      assert count(html, "#f-av_1-fold") == 0
+      assert words(html, ~s(#f-av_1 a[href="/northwind/care/runs/2"])) == "Attempt 3"
+    end
+  end
+
   test "a row whose version no run wrote an attempt for is an earlier attempt" do
     html = failed_html(row([], %{attempt: nil, run: nil}))
     assert text(html) =~ "An earlier attempt"

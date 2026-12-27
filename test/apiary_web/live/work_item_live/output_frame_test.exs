@@ -381,15 +381,30 @@ defmodule ApiaryWeb.WorkItemLive.OutputFrameTest do
     refute has_element?(view, "#{row} dd", "Yes")
   end
 
-  test "the first row's commits are open and an older row's closed", ctx do
+  test "an older row is a closed line, and the newest becomes one when a run stores another",
+       ctx do
     process!(ctx.scope, true)
     work_item = at_shape!(ctx.scope)
     %{one: one, two: two} = two_runs!(work_item)
 
     {:ok, view, _html} = page(ctx, work_item)
 
-    assert has_element?(view, "#{@frame}-#{two.public_id}-m3-fold[open]")
-    refute has_element?(view, "#{@frame}-#{one.public_id}-m3-fold[open]")
+    first = "#{@frame}-#{one.public_id}"
+    second = "#{@frame}-#{two.public_id}"
+    assert has_element?(view, "#{first} > #{first}-fold:not([open]) #{first}-m3-fold[open]")
+    refute has_element?(view, "#{second}-fold")
+    assert has_element?(view, "#{second}-m3-fold[open]")
+
+    %{dispatch_run: third_run} = shape_run!(work_item)
+    third = submission!(third_run, work_item)
+    render(view)
+
+    refute has_element?(view, "#{@frame}-#{third.public_id}-fold")
+    assert has_element?(view, "#{@frame}-#{third.public_id}-m3-fold[open]")
+
+    for row <- [first, second] do
+      assert has_element?(view, "#{row} > #{row}-fold:not([open]) #{row}-m3-fold[open]")
+    end
   end
 
   # The adapter of the run's target declares `links`, and its target of the collection
