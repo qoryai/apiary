@@ -236,6 +236,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         error={@page_error}
         submits={@page_submits}
         cancel={tab_path(@current_scope, @number, @tab, @flow)}
+        explore_path={tab_path(@current_scope, @number, :questions)}
+        question_numbers={tab_numbers(@questions, @flow)}
       />
       <.work_item_frame :if={!@page} label={gettext("Work item #%{number}", number: @number)}>
         <:header>
@@ -322,6 +324,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             note_draft={@note_draft}
             change_noun={@source.change_noun}
             workspace={@current_scope.workspace}
+            run_path={&run_page(@current_scope, &1)}
           />
           <StageComponents.start_card
             :if={@start}
@@ -542,6 +545,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               <.tab_questions
                 id="work-item-explore-questions"
                 number={@number}
+                questions_path={tab_path(@current_scope, @number, :questions)}
                 questions={@questions}
                 flow={@flow}
                 tab={@tab}
@@ -625,6 +629,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               <.tab_questions
                 id="work-item-tab-questions"
                 number={@number}
+                questions_path={tab_path(@current_scope, @number, :questions)}
                 questions={@questions}
                 flow={@flow}
                 tab={@tab}
@@ -1189,8 +1194,55 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp open_page(%{assigns: %{asked_page: {:reply, id}} = assigns} = socket) do
     case acts?(assigns.tab, assigns.flow, assigns.item) &&
            Enum.find(assigns.view.review_comments, &(&1.id == id)) do
-      %{} = comment -> assign(socket, :page, {:reply, comment})
-      _none -> back(socket)
+      %{} = comment ->
+        {path, reads} = criterion_path(comment.on, assigns)
+        page = {:reply, Map.put(comment, :words_path, path)}
+        assign(socket, page: page, stored_reads: reads)
+
+      _none ->
+        back(socket)
+    end
+  end
+
+  # The address of the row of the criterion that a comment is on, with the frame of the
+  # acceptance criteria open: on the tab of the stage that wrote the newest criteria, else
+  # of the last stage whose outputs list them, as a later stage's run may write them too.
+  # Nil for a comment on no criterion of the criteria `main`, and where neither tab shows
+  # it. With `stored_reads`, which has the criteria once read.
+  defp criterion_path(
+         %{"artifact" => "acceptance-criteria", "criterion" => criterion} = on,
+         %{flow: %{} = flow} = assigns
+       )
+       when not is_map_key(on, "name") do
+    {_criteria, version, reads} =
+      VerifyTab.newest_criteria(assigns.spot_artifacts, assigns.stored_reads)
+
+    lists = flow.stages |> Enum.reverse() |> Enum.find(&("acceptance-criteria" in &1.outputs))
+    stages = [version && (version.stage_id || flow.explore_id), lists && lists.id]
+
+    for id <- Enum.uniq(stages), is_binary(id), reduce: {nil, reads} do
+      {nil, reads} -> criterion_path(assigns, id, criterion, reads)
+      found -> found
+    end
+  end
+
+  defp criterion_path(_on, assigns), do: {nil, assigns.stored_reads}
+
+  # `criterion_path/2` on the tab of the stage `id`, whose frame may show an older version
+  # than the newest (`recorded/2`).
+  defp criterion_path(%{flow: flow, row: row} = assigns, id, criterion, reads) do
+    with frame when is_binary(frame) <-
+           criteria_frame(flow, id, assigns.current_scope, row.number),
+         %{version: version} <-
+           Enum.find(
+             recorded(assigns, id),
+             &match?(%{type: "acceptance-criteria", name: "main"}, &1)
+           ) do
+      reads = VerifyTab.stored_json(reads, version.public_id, version)
+      criteria = Verification.criteria(reads[{:json, version.public_id}])
+      {Verification.criterion_text(criteria, criterion) && "#{frame}-parts-#{criterion}", reads}
+    else
+      _none -> {nil, reads}
     end
   end
 
@@ -5852,6 +5904,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether the reader may answer the open questions now: the work item waits for answers.
   attr :id, :string, required: true
   attr :number, :integer, required: true
+  attr :questions_path, :string, required: true
   attr :questions, :list, required: true
   attr :flow, :map, default: nil
   attr :tab, :any, required: true
@@ -5870,6 +5923,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     <.open_questions
       id={@id}
       number={@number}
+      questions_path={@questions_path}
       questions={@questions}
       stages={question_stages(@flow)}
       fallback={question_fallback(@flow)}

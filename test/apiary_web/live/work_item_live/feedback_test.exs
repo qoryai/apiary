@@ -69,8 +69,8 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
   end
 
   # The default process, whose Shape runs a workflow and writes the spec and a mockup, with
-  # `approvers` at its gate.
-  defp shape!(scope, approvers) do
+  # `approvers` at its gate, and what `also` lists too.
+  defp shape!(scope, approvers, also \\ []) do
     document = Processes.default_document("software")
 
     stages =
@@ -78,10 +78,8 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
         %{"id" => @shape} = stage ->
           Map.merge(stage, %{
             "sequence" => [%{"workflow" => "shape-a-ticket"}],
-            "outputs" => [
-              %{"type" => "spec", "required" => false},
-              %{"type" => "mockup", "required" => false}
-            ],
+            "outputs" =>
+              for(type <- ["spec", "mockup" | also], do: %{"type" => type, "required" => false}),
             "gate" => %{"kind" => "person", "approvers" => approvers}
           })
 
@@ -600,6 +598,122 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       [%{public_id: id}] = WorkItems.Feedback.list(scope, work_item)
       render_click(view, "feedback_delete", %{"id" => id})
       refute render(view) =~ "Some have 19."
+    end
+  end
+
+  describe "Reply to a comment on a criterion" do
+    defp criteria!(run, criteria) do
+      document = criteria_document(%{"criteria" => criteria})
+
+      {:ok, _version} =
+        Stages.Artifacts.push_json({:run, run}, reload_of(run), "acceptance-criteria", document,
+          stage_id: run.stage_id
+        )
+    end
+
+    test "links to the criterion on Shape's tab, while that tab has it", %{
+      conn: conn,
+      scope: scope
+    } do
+      shape!(scope, "members", ["acceptance-criteria"])
+      [first, second, third] = criteria_document()["criteria"]
+      work_item = shape_gate!(scope, fn run, _ -> criteria!(run, [first, second, third]) end)
+      shape = "/stages/#{@shape}"
+      criteria = version(work_item, "acceptance-criteria")
+      view = open!(conn, scope, work_item, shape <> "?open=acceptance-criteria")
+
+      # c1 is on the criterion AC-3, c2 on the whole output.
+      for {kind, text} <- [{"criterion", "Name the price rule."}, {"output", "Fewer of them."}] do
+        view
+        |> element(
+          "[phx-click=feedback_open][phx-value-kind=#{kind}][phx-value-version=#{criteria}]" <>
+            if(kind == "criterion", do: "[phx-value-target=ac-3]", else: "")
+        )
+        |> render_click()
+
+        view |> form(@new, %{"text" => text}) |> render_submit()
+      end
+
+      send_feedback(view)
+      confirm_spend(view)
+
+      # The next run changes the words of AC-3, and leaves both comments open.
+      newer = "The basket shows the price after the gift card."
+      changed = [first, second, %{third | "text" => newer}]
+      round!(work_item, fn run -> criteria!(run, changed) end)
+
+      card = "#work-item-review-page-comment"
+      row = "#work-item-tab-output-acceptance-criteria-parts-ac-3"
+      path = page(scope, work_item, shape <> "?open=acceptance-criteria" <> row)
+      link = ~s|#{card} .q-fb-spot a.text-accent[target=_blank][rel=noopener][href="#{path}"]|
+
+      view = open!(conn, scope, work_item, shape <> "?reply=c1")
+      assert has_element?(view, "#{card} .q-rc-by", "You, on acceptance criteria version 1")
+      assert has_element?(view, link, "AC-3")
+      assert has_element?(view, "#{link} .sr-only", "(opens in a new tab)")
+
+      # The tab shows the newest words of the criterion.
+      view = open!(conn, scope, work_item, shape <> "?open=acceptance-criteria")
+      assert has_element?(view, row, newer)
+
+      # The list of the comments has the place as text.
+      assert has_element?(view, "#work-item-review-c1 .q-fb-spot", "AC-3")
+      refute has_element?(view, "#work-item-review-c1 .q-fb-spot a")
+
+      # A comment on the whole output has no line for its place.
+      view = open!(conn, scope, work_item, shape <> "?reply=c2")
+      assert has_element?(view, "#{card} .q-rc-by", "You, on acceptance criteria version 1")
+      refute has_element?(view, "#{card} .q-fb-spot")
+
+      # A version without the criterion leaves its row out of the tab.
+      view = open!(conn, scope, work_item, shape)
+      send_feedback(view, %{"comment" => "Leave the price out."})
+      confirm_spend(view)
+      round!(work_item, fn run -> criteria!(run, [first, second]) end)
+      view = open!(conn, scope, work_item, shape <> "?reply=c1")
+      assert has_element?(view, "#{card} .q-fb-spot", "AC-3")
+      refute has_element?(view, "#{card} .q-fb-spot a")
+    end
+
+    test "links to the criterion on Shape's tab after Build's run wrote the criteria", %{
+      conn: conn,
+      scope: scope
+    } do
+      shape!(scope, "members", ["acceptance-criteria"])
+      [first, second, third] = criteria_document()["criteria"]
+      work_item = shape_gate!(scope, fn run, _ -> criteria!(run, [first, second, third]) end)
+      shape = "/stages/#{@shape}"
+      criteria = version(work_item, "acceptance-criteria")
+
+      {:ok, _draft} =
+        WorkItems.Feedback.add(
+          scope,
+          work_item,
+          %{text: "Name it.", version: criteria, spot: %{"criterion" => "ac-3"}},
+          expect_stage: @shape
+        )
+
+      view = open!(conn, scope, work_item, shape)
+      send_feedback(view)
+      confirm_spend(view)
+      work_item = round!(work_item)
+
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      newer = %{third | "text" => "The basket shows the price after the gift card."}
+      live_stage_run!(work_item)
+      work_item = round!(work_item, fn run -> criteria!(run, [first, second, newer]) end)
+      assert %WorkItem{stage_id: @build} = work_item
+      {:ok, _at_shape} = Stages.move(scope, work_item, @shape, nil, expect_stage: @build)
+      round!(work_item)
+
+      row = "#work-item-tab-output-acceptance-criteria-parts-ac-3"
+      open = shape <> "?open=acceptance-criteria"
+      view = open!(conn, scope, work_item, open)
+      assert has_element?(view, row)
+
+      view = open!(conn, scope, work_item, shape <> "?reply=c1")
+      place = "#work-item-review-page-comment .q-fb-spot"
+      assert has_element?(view, ~s|#{place} a[href="#{page(scope, work_item, open <> row)}"]|)
     end
   end
 

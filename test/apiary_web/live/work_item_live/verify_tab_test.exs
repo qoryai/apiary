@@ -16,7 +16,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
   alias Apiary.{Artifacts, Findings, Processes, Repo, Stages, WorkItems}
   alias Apiary.Artifacts.Verification
-  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Dispatches.{DispatchRun, Queued}
   alias Apiary.Runs.Target
   alias Apiary.Stages.Escalation
   alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
@@ -236,7 +236,15 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       queued_at: DateTime.utc_now()
     })
     |> Ecto.Changeset.put_change(:stage_id, @verify)
-    |> Repo.insert!()
+    |> queued!()
+  end
+
+  # The run of the queue, with its record, as the queue writes both.
+  defp queued!(changeset) do
+    {:ok, run} =
+      Repo.transaction(fn -> changeset |> Repo.insert!() |> tap(&Queued.insert!/1) end)
+
+    run
   end
 
   # The run, cancelled by a member.
@@ -2576,7 +2584,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           of: max(newest.of, newest.attempt + 1),
           queued_at: DateTime.utc_now()
         })
-        |> Repo.insert!()
+        |> queued!()
 
       {:ok, %{number: 2}} =
         Stages.Artifacts.push(
