@@ -70,7 +70,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   place. **Send** sends them all together. Until then you can change or delete them, they
   stay after a reload, and only you see them.
 - A comment on a locked acceptance criterion has **Let the run change AC-4**. The next run
-  can change only the criteria you ticked.
+  can change only the criteria you ticked. The card of a gate whose tab does not show the
+  criteria, such as Release's, links them: **Acceptance criteria**.
 - A run reads in `run.can_return` whether `changes-requested` from its current workflow
   returns the work item to a stage or, once the limit is reached, stops it for a person.
 <!-- /feature -->
@@ -277,13 +278,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   stays at its gate. The database migration adds a column to the runs of the queue.
 - The gate of a stage waits for a run of the work item. While one waits for a machine or
   runs, **Approve** is off, and the gate says when it is on again: “You can approve when
-  Run 69 ends. If you request changes now, Analyze feedback reads your note in that run.”
-  Where that run cannot read a note, **Request changes** is off too. A move forward is
+  Run 69 ends. If you send comments now, Analyze feedback reads them in that run.”
+  Where that run cannot read comments, **Send** is off too. A move forward is
   refused; a move back and **Close work item** work as before. With no run going on, and a
-  process that starts on `feedback` whose start holds, **Request changes** starts a run of
+  process that starts on `feedback` whose start holds, **Send** with comments starts a run of
   that process and the work item stays at its gate, where it started the stage again or
   returned the work item before. A run that still waits for a machine ends when its work
-  item leaves the run's stage. A note that no session read when the run ended starts such
+  item leaves the run's stage. Comments that no session read when the run ended start such
   a run. **Approve** also covers the changes that processes that start besides at take in
   made in the stage, and the gate lists those made since the reader last saw it asking,
   under “Changed since you last looked”, with a link to each new version; a reader who
@@ -296,7 +297,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A member's **Run another round** on a comment from outside, an adapter's
   `change.review_commented` event on a change request of the work item, makes the comment
   a note of kind `comment` for the next run, with its author's name in the other system.
-  The note goes where a **Request changes** note goes: to the run that goes on, at its
+  The note goes where comments sent at a gate go: to the run that goes on, at its
   next session; to a run of the process that starts on `feedback`; or, at a gate with no
   such process, to the stage. With an open escalation, the act is that escalation's **Run
   another round**. A second act on the comment, and an act while the stage waits for
@@ -328,9 +329,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   request, a run for an event waits, and its page says “Waiting for checks to pass on the
   base of acme/shop.” In a run that goes on, the processes that start on an event get no
   session. When the event clears, each work item with an open event and no run going on
-  starts a run for it. **Request changes** starts the run that waits, to read the note;
+  starts a run for it. **Send** at a gate starts the run that waits, to read the comments;
   its documents have `base_held` true. Such a run holds no gate: **Approve**, a move
-  forward, and **Request changes** where no process reads the note, end it.
+  forward, and **Send** where no process reads the comments, end it.
 - The newest verdict in `GET work-item` has `workflow`, the workflow whose session pushed
   it, `draft_version`, the version of the change request that the session worked on, as
   the request that reported the session's end had it, and `stage`, each where it has one.
@@ -1174,15 +1175,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   "**New:** Removed. Reason: …" and no check line; a criterion whose check alone changed
   shows "**Text:**" and the two check lines. "AC-1 is unchanged." (or "AC-1 and AC-5 are
   unchanged.") follows the list. Above the list, a reader who may approve sees "Check that
-  these 3 changes to the acceptance criteria match your request, then pick **Approve** or
-  **Request changes**." ("Check that this change to the acceptance criteria matches your
-  request, …" for one), or, where the card shows only **Request changes**, "Check that
-  these 3 changes to the acceptance criteria match your request. If they do not, pick
-  **Request changes**." The line contains only controls that the card shows, and does not
-  show while the form of Request changes is open. A reader who may not approve sees who
-  decides, such as "An approver of Build decides: sam and alex.", in place of that line and
-  of "Only the members this stage lists can approve." A changed version of any other type
-  shows the mark only.
+  these 3 changes to the acceptance criteria match your request." ("Check that this change
+  to the acceptance criteria matches your request." for one). A reader who may not approve
+  sees who decides, such as "An approver of Build decides: sam and alex.", in place of that
+  line and of "Only the members this stage lists can approve." A changed version of any
+  other type shows the mark only.
 - The mark of a change reads "Changed after sam's answer" or "Changed after sam's comment"
   for a version made after a member's answer or **Run another round** comment, and the
   line above the changed criteria shows the instruction to check that they match "your
@@ -2864,7 +2861,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The card at the right lists the open questions, with "1 of 2 answered". A click on a
   question shows it.
 - The Thread shows everything you sent together as one entry: each comment with its place
-  and the replies to it.
+  and the replies to it. At a stage that ran no agent, a comment on the whole stage shows
+  as the note of the request for changes.
 <!-- /feature -->
 <!-- feature: factory -->
 - The branch of a new work item has its number and the first words of its title, such as

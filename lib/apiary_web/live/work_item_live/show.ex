@@ -365,6 +365,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             <Feedback.comments
               id="work-item-feedback-kept-list"
               comments={@kept}
+              heading={gettext("Comments not sent")}
               stage={kept_stage(@tab, @flow)}
             />
           </section>
@@ -2975,7 +2976,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     line =
       if ticked,
-        do: gettext("Take the tick off %{criterion}, then send again.", criterion: ticked.lock),
+        do:
+          gettext(
+            "Take the tick off the comment on %{criterion}, then send again. This run cannot change a criterion.",
+            criterion: ticked.lock
+          ),
         else: send_error(:stale)
 
     socket |> assign(:move_error, line) |> feedback()
@@ -3546,6 +3551,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       {live_criteria, reads} = live_criteria(flow, artifacts, reads)
       note_criteria = note_criteria(flow, live_criteria, socket.assigns.stage_pick)
       {gate_note, reads} = gate_note(row, flow, questions, artifacts, scope, reads)
+
+      flow =
+        flow &&
+          Map.put(
+            flow,
+            :criteria_path,
+            criteria_path(flow, note_criteria, artifacts, reads, scope, row)
+          )
+
       can = can(scope, row, explore.status, flow)
       change_requests = ChangeRequests.for_details(row)
       group = Group.group_of(row)
@@ -3584,6 +3598,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         item:
           page.work_item
           |> with_confirmers(confirmers)
+          |> Map.update!(:run, &with_reader(&1, flow))
           |> Map.put(
             :taken_in_comment,
             explore.status == :queued and WorkItems.taken_in_comment?(scope, row)
@@ -3799,12 +3814,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               words: Feedback.send_words(socket.assigns.plan),
               disabled: nothing?(socket.assigns.plan) or send_waits?(socket.assigns.plan.possible)
             },
-            unread: socket.assigns.plan.comments + socket.assigns.plan.open
+            unread: left_unread(socket.assigns)
           }
         )
     )
     |> Feedback.pinned(here)
   end
+
+  # How many comments Approve leaves unread, for the line under it: none while the gate
+  # waits for a run that reads them (`Apiary.Stages.gate_hold/1`).
+  defp left_unread(%{flow: %{hold: %{workflow: workflow}}}) when is_binary(workflow), do: 0
+  defp left_unread(%{plan: plan}), do: plan.comments + plan.open
 
   defp nothing?(plan), do: plan.answers + plan.decisions + plan.comments + plan.reopened == 0
 
@@ -4096,7 +4116,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             Feedback.show(socket, id, nil, sentence)
 
           %{"criterion" => criterion} ->
-            Feedback.show(socket, id, "#{id}-parts-#{criterion}")
+            # A verification has the criteria's rows in its matrix.
+            row = if frame.type == "verification", do: "matrix-#{criterion}", else: criterion
+            Feedback.show(socket, id, "#{id}-parts-#{row}")
 
           _spot ->
             Feedback.show(socket, id)
@@ -5103,24 +5125,49 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp about_path(type, %{stage_id: stage_id} = version, item, ctx)
        when is_binary(item) and is_binary(stage_id) do
-    key = ctx.flow && StageTab.key(ctx.flow, stage_id)
-
-    case key && StageTab.tab(ctx.flow, key) do
-      # A tab with a verification shows its other outputs as rows, with no table.
-      %{types: types} when is_list(types) ->
-        if "acceptance-criteria" in types and "verification" not in types,
-          do:
-            tab_path(ctx.scope, ctx.number, key, ctx.flow) <>
-              "?open=acceptance-criteria#work-item-tab-output-acceptance-criteria-parts-#{item}",
-          else: about_path(type, version, nil, ctx)
-
-      _none ->
-        about_path(type, version, nil, ctx)
+    case criteria_frame(ctx.flow, stage_id, ctx.scope, ctx.number) do
+      nil -> about_path(type, version, nil, ctx)
+      path -> path <> "-parts-#{item}"
     end
   end
 
   defp about_path(_type, version, _item, ctx),
     do: ArtifactComponents.version_path(ctx.scope, ctx.number, version.public_id)
+
+  # The address of the acceptance criteria's frame, open, on the tab of the stage `stage_id`
+  # that wrote them, where that tab shows them as a table; nil elsewhere.
+  defp criteria_frame(flow, stage_id, scope, number) do
+    key = flow && StageTab.key(flow, stage_id)
+
+    with %{types: types} when is_list(types) <- key && StageTab.tab(flow, key),
+         # A tab with a verification shows its other outputs as rows, with no table.
+         true <- "acceptance-criteria" in types and "verification" not in types do
+      tab_path(scope, number, key, flow) <>
+        "?open=acceptance-criteria#work-item-tab-output-acceptance-criteria"
+    else
+      _none -> nil
+    end
+  end
+
+  # The address of the locked acceptance criteria (`criteria`, `note_criteria/3`) for the
+  # card of a gate whose tab does not show their rows; nil elsewhere.
+  defp criteria_path(flow, [_ | _], artifacts, reads, scope, row) do
+    read = if StageComponents.started_no_run?(flow), do: flow.inputs, else: []
+
+    rows? =
+      Enum.any?(
+        flow.outputs ++ read,
+        &(&1.type in ["verification", "acceptance-criteria"] and
+            (&1.version != nil or Map.get(&1, :names, []) != []))
+      )
+
+    with true <- later_gate?(flow) and not rows?,
+         {_criteria, %{stage_id: id}, _reads} <- VerifyTab.newest_criteria(artifacts, reads),
+         do: criteria_frame(flow, id || flow.explore_id, scope, row.number),
+         else: (_none -> nil)
+  end
+
+  defp criteria_path(_flow, _criteria, _artifacts, _reads, _scope, _row), do: nil
 
   # A test work item's parts call its line "the line", where they call a ticket "the
   # ticket".
@@ -5784,6 +5831,20 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp reading(item, tab, flow) do
     if running?(item) and run_of_tab?(item.run, list_tab(tab, flow), flow), do: item.run
   end
+
+  # The latest run with the name of the process it runs alone (`process`), nil for a run of
+  # its stage, and the name of what reads the stage's comments in it (`reader`), false for
+  # nothing: at a gate, what the hold names (`Apiary.Stages.gate_hold/1`).
+  defp with_reader(%{process: workflow} = run, %{} = flow) when is_binary(workflow) do
+    process = Stages.workflow_name(flow.workflow_names, workflow)
+    reader = if flow.hold, do: flow.hold.workflow || false, else: process
+    Map.merge(run, %{process: process, reader: reader})
+  end
+
+  defp with_reader(run, flow) when is_map(run),
+    do: Map.put(run, :reader, stage_name(flow, run[:stage_id]))
+
+  defp with_reader(run, _flow), do: run
 
   defp run_of_tab?(run, _tab, nil), do: !run[:other_stage]
 

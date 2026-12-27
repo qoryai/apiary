@@ -4080,8 +4080,9 @@ label after the question, the stage of the run that asked it or reopened it last
 While a stage's questions wait, and at every gate, Explore's included, a person comments on
 the outputs where they are, and one button sends everything
 (`ApiaryWeb.WorkItemLive.Feedback`, `Apiary.WorkItems.Feedback`). It is the same on
-Explore's tab, on each stage's tab and on the Questions tab. Only who may approve the gate can
-comment and send. Nobody can while a stage waits for a person without a gate or a question:
+Explore's tab, on each stage's tab and on the Questions tab. At a gate, only who may approve
+it can comment and send comments; any member can answer the questions, change the decisions
+and send those. Nobody can while a stage waits for a person without a gate or a question:
 that card keeps its form.
 
 - **Where a comment can be.** On a sentence of an output's text: the sentence under the
@@ -4103,7 +4104,8 @@ that card keeps its form.
 - **Let the run change AC-4** is a tick in the field of a comment on a criterion, where the
   criteria are locked and the next run reads it. It is off at first. A ticked comment has an
   open lock in the column. Where the gate's stage does not show the criteria, their rows on
-  the tab of the stage that wrote them take the comment, with the tick, for that gate.
+  the tab of the stage that wrote them take the comment, with the tick, for that gate, and
+  the gate's card links that list: **Acceptance criteria**.
 - **The column** is in the stage's card, at the right of the page
   (`Feedback.column/1`): **Questions** with "1 of 2 answered", each a link to its question;
   **Decisions**, the ones the person changed; **Comments**, each with its place, **Change** and
@@ -4117,13 +4119,17 @@ that card keeps its form.
   above the buttons. At the gate of a stage that ran no agent, the text of "Comment on
   Review" goes to the next run as the note of the request for changes; a gate `none` has no
   Send there. "Approve leaves 3 comments unread." under Approve counts the unsent
-  comments, and those sent from the gate that are still open.
+  comments, and those sent from the gate that are still open. The line is not there while
+  the gate waits for a run that reads the comments.
 - **Unsent comments** are the person's alone. They stay after a reload, in every window of
-  theirs. After the stage moves on they stay on its tab, with **Delete** only.
+  theirs. After the stage moves on they stay on its tab, under **Comments not sent**, with
+  **Delete** only.
 - **Under 1007px** the card is above the page, as every stage's card, and its foot does not
   stay in sight. The field opens at its place there too.
 
-In the Thread one Send is one entry, with each comment, its place and the replies to it.
+In the Thread one Send is one entry, with each comment, its place and the replies to it. The
+text of "Comment on Review" at a stage that ran no agent is the note of the request for
+changes there.
 
 ## Notes to a stage's next run
 
@@ -4267,7 +4273,7 @@ above the buttons says which run the gate waits for (`Apiary.Stages.gate_hold/1`
 them in the line: a process starts on `feedback` there, and the run can start it. Elsewhere
 both are off. Where change requests pass the gate, there is no **Approve** and the line
 does not name it: "You can send comments when Run 12 ends.", or "If you send comments
-now, Analyze feedback reads them in that run." The line is there only for a reader
+now, Analyze feedback reads them in Run 12." The line is there only for a reader
 who may decide. The server refuses the acts too, and a move forward. Confirm, Move back
 and Close work item do not wait. A run that waits for checks to pass on its base holds no
 gate: **Approve**, a move forward, and

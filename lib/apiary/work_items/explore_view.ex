@@ -106,7 +106,9 @@ defmodule Apiary.WorkItems.ExploreView do
   # (`Apiary.Explore.Questions`, `Apiary.Explore.Given`), each with its answer given at
   # the run; and `answered_by_id` and `answered_at` once a member answered at it;
   # `sent`, true for a run that a send of the review comments at the run before it
-  # started, with `sent_by_id`, the member who sent them, nil for any other run. A
+  # started, with `sent_by_id`, the member who sent them, and `sent_count`, how many, nil
+  # for any other run; `process`, the workflow of the process that starts besides at take
+  # in whose sessions the run runs alone, nil for a run of the stage. A
   # confirmed run's proposal is the version in its confirmation. A run that ended before
   # Explore's runs pushed artifacts shows the proposal in its result, and no questions.
   # `wrote` is the version of the proposal the run pushed, nil for none, with
@@ -668,7 +670,7 @@ defmodule Apiary.WorkItems.ExploreView do
   # What the pages read besides the runs: what members gave (`Apiary.Explore.Given`), the
   # position of the reply each move of a reply wrote, by the move's event, the runs a send
   # of the review comments was made at, by take in and attempt, each with the member who
-  # sent them (`sent`, from the `"review_comments"` key of the event), the newest
+  # sent them and how many (`sent`, from the `"review_comments"` key of the event), the newest
   # questions and review comments, the runs by their registered run's number, the steps of
   # the current take in and their registered runs' numbers (`current_runs`), and
   # `waiting`, the latest run of the current take in where its questions wait, else nil.
@@ -691,9 +693,9 @@ defmodule Apiary.WorkItems.ExploreView do
         ),
       sent:
         for(
-          %{kind: :answered, data: %{"review_comments" => _ids} = data} = event <- events,
+          %{kind: :answered, data: %{"review_comments" => ids} = data} = event <- events,
           into: %{},
-          do: {{data["take_in"], data["attempt"]}, event.actor_id}
+          do: {{data["take_in"], data["attempt"]}, {event.actor_id, length(ids)}}
         ),
       pushed: pushed,
       counted: counted,
@@ -867,6 +869,7 @@ defmodule Apiary.WorkItems.ExploreView do
       end
 
     ended_at = Explore.ended_at(step)
+    {sent_by_id, sent_count} = ctx.sent[{step.take_in, step.attempt - 1}] || {nil, nil}
 
     view = %{
       id: step.run && step.run.public_id,
@@ -951,8 +954,10 @@ defmodule Apiary.WorkItems.ExploreView do
       questions: [],
       answered_by_id: nil,
       answered_at: nil,
-      sent: Map.has_key?(ctx.sent, {step.take_in, step.attempt - 1}),
-      sent_by_id: Map.get(ctx.sent, {step.take_in, step.attempt - 1}),
+      sent: sent_count != nil,
+      sent_by_id: sent_by_id,
+      sent_count: sent_count,
+      process: step.dispatch_run.list_entry_id && step.dispatch_run.workflow,
       wrote: wrote,
       wrote_proposal: wrote_proposal,
       asked: asked(step, ctx)

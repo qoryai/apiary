@@ -271,13 +271,14 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       skips: records.skips,
       # The stages the runner passed over whole in the take in (`Apiary.Stages.stage_skips/1`).
       stage_skips: records.stage_skips,
-      # An accept with no note is not shown; a move with no note still shows as Moved.
+      # An accept with no note, and a request for changes with none, whose comments the
+      # tab lists, are not shown; a move with no note still shows as Moved.
       # Once the last stage is done no run follows, so an accept, which stays in the
       # run's notes for the whole take in, is not listed.
       notes:
         for(
           n <- Stages.notes(row),
-          not silent_accept?(n),
+          not silent?(n),
           not (accept?(n) and last_done?(state, at, all)),
           do: note(n, all)
         ),
@@ -802,11 +803,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     Enum.find(runs, &(is_binary(id) and &1.id == id))
   end
 
-  # An escalation a member accepted with no note: the run reads it, the page lists nothing.
-  defp silent_accept?(%{kind: :escalation, resolution: :accept, note: note}),
-    do: not is_binary(note)
-
-  defp silent_accept?(_note), do: false
+  # An escalation a member accepted with no note, or a request for changes with no text:
+  # the run reads it, the page lists nothing.
+  defp silent?(%{kind: :escalation, resolution: :accept, note: note}), do: not is_binary(note)
+  defp silent?(%{kind: :request_changes, note: note}), do: note in [nil, ""]
+  defp silent?(_note), do: false
 
   defp accept?(note), do: match?(%{kind: :escalation, resolution: :accept}, note)
 

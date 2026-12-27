@@ -769,6 +769,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           </div>
         </li>
       </ul>
+      <p :if={@page[:criteria_path]} id={"#{@id}-criteria-link"}>
+        <.link patch={@page.criteria_path} class="text-accent">{gettext("Acceptance criteria")}</.link>
+      </p>
       <GateChanges.changes
         :if={@criteria}
         id={"#{@id}-criteria"}
@@ -861,9 +864,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   defp hold_line(%{run: run, workflow: nil}, false),
     do: gettext("You can send comments when Run %{run} ends.", run: run)
 
-  defp hold_line(%{workflow: workflow}, false),
+  defp hold_line(%{run: run, workflow: workflow}, false),
     do:
-      gettext("If you send comments now, %{workflow} reads them in that run.", workflow: workflow)
+      gettext("If you send comments now, %{workflow} reads them in Run %{run}.",
+        run: run,
+        workflow: workflow
+      )
 
   defp hold_line(%{run: run, workflow: nil}, _by_person?),
     do: gettext("You can approve or send comments when Run %{run} ends.", run: run)

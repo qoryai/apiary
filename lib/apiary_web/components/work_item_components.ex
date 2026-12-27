@@ -3312,7 +3312,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :item, :string, required: true
 
   # A stage's run, queued or running: what it does next, with whose answers or review
-  # comments. A send of the review comments comes first, as on Explore's tab.
+  # comments. A send of the review comments comes first, as on Explore's tab. A run of a
+  # process alone (`process`) has that process's name.
   defp stage_wait(assigns) do
     assigns = assign(assigns, stage_wait_words(assigns))
 
@@ -3330,18 +3331,21 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   defp stage_wait_words(%{stage: %{name: stage, outputs: types}, run: run, item: item} = assigns) do
-    queued? = run[:state] in [nil, :pending]
+    queued? = queued?(run)
     whose = answers_of(Enum.map(assigns.groups, & &1.answered_by))
 
     {heading, line} =
       cond do
-        run[:sent] == true -> stage_sent_words(stage, you?(run[:sent_by]), item, queued?)
+        run[:sent] == true -> stage_sent_words(stage, run, item, queued?)
+        run[:process] != nil -> stage_first_words(run.process, [], item, queued?)
         whose != :none -> stage_answers_words(stage, whose == :you, item, queued?)
         true -> stage_first_words(stage, types, item, queued?)
       end
 
     %{heading: heading, line: line}
   end
+
+  defp queued?(run), do: run[:state] in [nil, :pending]
 
   # A stage with no outputs writes nothing the line can list.
   defp stage_first_words(stage, [], item, true) do
@@ -3379,38 +3383,119 @@ defmodule ApiaryWeb.WorkItemComponents do
      )}
   end
 
-  defp stage_sent_words(stage, true, item, true) do
-    {gettext("%{stage} is queued again, with your comments.", stage: stage),
-     rich_gettext(
-       "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and your comments.",
-       stage: stage,
-       item: item
+  defp stage_sent_words(stage, run, item, true) do
+    {sent_heading(stage, run, true),
+     if(you?(run[:sent_by]),
+       do:
+         rich_ngettext(
+           "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and your comment.",
+           "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and your comments.",
+           run[:sent_count] || 0,
+           stage: run[:process] || stage,
+           item: item
+         ),
+       else:
+         rich_ngettext(
+           "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and the comment.",
+           "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and the comments.",
+           run[:sent_count] || 0,
+           stage: run[:process] || stage,
+           item: item
+         )
      )}
   end
 
-  defp stage_sent_words(stage, false, item, true) do
-    {gettext("%{stage} is queued again, with the comments.", stage: stage),
-     rich_gettext(
-       "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and the comments.",
-       stage: stage,
-       item: item
+  defp stage_sent_words(stage, run, item, false) do
+    {sent_heading(stage, run, false),
+     if(you?(run[:sent_by]),
+       do:
+         rich_ngettext(
+           "The agent reads the %{item}, the newest outputs and your comment, then writes the next versions.",
+           "The agent reads the %{item}, the newest outputs and your comments, then writes the next versions.",
+           run[:sent_count] || 0,
+           item: item
+         ),
+       else:
+         rich_ngettext(
+           "The agent reads the %{item}, the newest outputs and the comment, then writes the next versions.",
+           "The agent reads the %{item}, the newest outputs and the comments, then writes the next versions.",
+           run[:sent_count] || 0,
+           item: item
+         )
      )}
   end
 
-  defp stage_sent_words(stage, true, item, false) do
-    {gettext("%{stage} is running again, with your comments.", stage: stage),
-     rich_gettext(
-       "The agent reads the %{item}, the newest outputs and your comments, then writes the next versions.",
-       item: item
-     )}
-  end
+  # The heading of a run that a send of the comments started, queued or running, on a
+  # stage's tab and on Explore's: a run of a process alone (`process`) is not the stage's
+  # again.
+  defp sent_heading(stage, run, queued?) do
+    count = run[:sent_count] || 0
 
-  defp stage_sent_words(stage, false, item, false) do
-    {gettext("%{stage} is running again, with the comments.", stage: stage),
-     rich_gettext(
-       "The agent reads the %{item}, the newest outputs and the comments, then writes the next versions.",
-       item: item
-     )}
+    case {run[:process], queued?, you?(run[:sent_by])} do
+      {nil, true, true} ->
+        ngettext(
+          "%{stage} is queued again, with your comment.",
+          "%{stage} is queued again, with your comments.",
+          count,
+          stage: stage
+        )
+
+      {nil, true, false} ->
+        ngettext(
+          "%{stage} is queued again, with the comment.",
+          "%{stage} is queued again, with the comments.",
+          count,
+          stage: stage
+        )
+
+      {nil, false, true} ->
+        ngettext(
+          "%{stage} is running again, with your comment.",
+          "%{stage} is running again, with your comments.",
+          count,
+          stage: stage
+        )
+
+      {nil, false, false} ->
+        ngettext(
+          "%{stage} is running again, with the comment.",
+          "%{stage} is running again, with the comments.",
+          count,
+          stage: stage
+        )
+
+      {process, true, true} ->
+        ngettext(
+          "%{process} is queued, with your comment.",
+          "%{process} is queued, with your comments.",
+          count,
+          process: process
+        )
+
+      {process, true, false} ->
+        ngettext(
+          "%{process} is queued, with the comment.",
+          "%{process} is queued, with the comments.",
+          count,
+          process: process
+        )
+
+      {process, false, true} ->
+        ngettext(
+          "%{process} is running, with your comment.",
+          "%{process} is running, with your comments.",
+          count,
+          process: process
+        )
+
+      {process, false, false} ->
+        ngettext(
+          "%{process} is running, with the comment.",
+          "%{process} is running, with the comments.",
+          count,
+          process: process
+        )
+    end
   end
 
   defp stage_answers_words(stage, true, item, true) do
@@ -4009,7 +4094,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     {heading, line} =
       if assigns.run[:sent] == true and not assigns.test,
         do:
-          {sent_heading(assigns.status, assigns.run),
+          {sent_heading(gettext("Explore"), assigns.run, assigns.status == :queued),
            sent_line(assigns.status, assigns.run, assigns.item)},
         else: {heading, line}
 
@@ -4026,35 +4111,30 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  defp sent_heading(:queued, run) do
-    if you?(run[:sent_by]),
-      do: gettext("Explore is queued again, with your comments."),
-      else: gettext("Explore is queued again, with the comments.")
+  defp sent_line(:queued, run, item) do
+    rich_ngettext(
+      "%{stage} starts when a machine is free. The agent reads the %{item}, the newest proposal and the comment.",
+      "%{stage} starts when a machine is free. The agent reads the %{item}, the newest proposal and the comments.",
+      run[:sent_count] || 0,
+      stage: run[:process] || gettext("Explore"),
+      item: item
+    )
   end
-
-  defp sent_heading(:running, run) do
-    if you?(run[:sent_by]),
-      do: gettext("Explore is running again, with your comments."),
-      else: gettext("Explore is running again, with the comments.")
-  end
-
-  defp sent_line(:queued, _run, item),
-    do:
-      rich_gettext(
-        "Explore starts when a machine is free. The agent reads the %{item}, the newest proposal and the comments.",
-        item: item
-      )
 
   defp sent_line(:running, run, item) do
     if you?(run[:sent_by]),
       do:
-        rich_gettext(
+        rich_ngettext(
+          "The agent reads the %{item}, the newest proposal and your comment, then writes the next proposal and questions.",
           "The agent reads the %{item}, the newest proposal and your comments, then writes the next proposal and questions.",
+          run[:sent_count] || 0,
           item: item
         ),
       else:
-        rich_gettext(
+        rich_ngettext(
+          "The agent reads the %{item}, the newest proposal and the comment, then writes the next proposal and questions.",
           "The agent reads the %{item}, the newest proposal and the comments, then writes the next proposal and questions.",
+          run[:sent_count] || 0,
           item: item
         )
   end
@@ -5107,7 +5187,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp stale_words,
     do:
       gettext(
-        "Check the questions and your answers, then click Send. The questions changed after the page showed them, so no answer was sent."
+        "Check the questions and your answers, then click Send. The questions changed after the page showed them, so nothing was sent."
       )
 
   @doc false
@@ -5956,8 +6036,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   question on the Questions tab (`explore_path`, its address; nil links to the question
   on this page). A closed card is muted, with a tick, and folded shows its outcome under
   its first line; a click on the header of a card folds or opens it, in the browser.
-  While a run reads the open review comments (`reading`, that run), an open card
-  shows that, and no card has Reply.
+  While a run is queued or running that reads the open review comments (`reading`, that
+  run), an open card shows that, and no card has Reply.
 
   A review comment is `%{id:, on:, words:, text:, by:, version:, state:, reopened:,
   replies:}`, `words` the place `on` as shown (`ApiaryWeb.WorkItemLive.Feedback.words/3`), `state`
@@ -5971,7 +6051,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc: "a function of a review comment's id: Reply's page; nil or false for no Reply"
 
-  attr :reading, :any, default: nil, doc: "the run that reads them now, or nil"
+  attr :reading, :any,
+    default: nil,
+    doc:
+      "the run that reads them now or once it starts, or nil; `reader` names what reads them " <>
+        "in it, Explore by default, false for nothing"
 
   attr :explore_path, :string,
     default: nil,
@@ -6085,8 +6169,17 @@ defmodule ApiaryWeb.WorkItemComponents do
         question_numbers={@question_numbers}
         tip={@tip}
       />
-      <p :if={@reading && !@closed} id={"#{@id}-reading"} class="q-rc-m">
-        {gettext("The agent is reading this comment.")}
+      <p
+        :if={@reading && @reading[:reader] != false && !@closed}
+        id={"#{@id}-reading"}
+        class="q-rc-m"
+      >
+        {if queued?(@reading),
+          do:
+            gettext("The next %{stage} run reads this comment.",
+              stage: @reading[:reader] || gettext("Explore")
+            ),
+          else: gettext("The agent is reading this comment.")}
       </p>
       <p :if={@reply_path} class="q-rc-acts">
         <.link id={"#{@id}-reply"} patch={@reply_path} class="text-accent">

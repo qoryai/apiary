@@ -242,7 +242,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                "#work-item-review-c1-reading",
-               "The agent is reading this comment."
+               "The next Explore run reads this comment."
              )
 
       refute has_element?(view, "#work-item-review-c1-reply")
@@ -300,13 +300,13 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                "#work-item-review-c2-reading",
-               "The agent is reading this comment."
+               "The next Explore run reads this comment."
              )
 
       assert has_element?(
                view,
                "#work-item-review-c1-reading",
-               "The agent is reading this comment."
+               "The next Explore run reads this comment."
              )
 
       # The Thread has one line for the move, with the answer and the comment under it.
@@ -389,7 +389,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                "#work-item-review-c1-reading",
-               "The agent is reading this comment."
+               "The next Explore run reads this comment."
              )
     end
 
@@ -492,7 +492,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                "#work-item-feedback-error",
-               "Check the questions and your answers, then click Send. The questions changed after the page showed them, so no answer was sent."
+               "Check the questions and your answers, then click Send. The questions changed after the page showed them, so nothing was sent."
              )
 
       # The questions read again: the first is withdrawn, the second open with the draft.
@@ -1767,7 +1767,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                wait,
-               ~r/Explore starts when a machine is free\. The agent reads the \w+, the newest proposal and the comments\./
+               ~r/Explore starts when a machine is free\. The agent reads the \w+, the newest proposal and the comment\./
              )
 
       # Attempt 2 runs.
@@ -1782,7 +1782,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                wait,
-               ~r/The agent reads the \w+, the newest proposal and your comments, then writes the next proposal and questions\./
+               ~r/The agent reads the \w+, the newest proposal and your comment, then writes the next proposal and questions\./
              )
 
       {:ok, view, _html} =
@@ -1791,7 +1791,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(
                view,
                wait,
-               ~r/The agent reads the \w+, the newest proposal and the comments, then writes the next proposal and questions\./
+               ~r/The agent reads the \w+, the newest proposal and the comment, then writes the next proposal and questions\./
              )
     end
 

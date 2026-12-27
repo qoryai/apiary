@@ -1484,7 +1484,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       confirm_spend(view)
 
       assert line(view, "#work-item-feedback-error") ==
-               "Check the questions and your answers, then click Send. The questions changed after the page showed them, so no answer was sent."
+               "Check the questions and your answers, then click Send. The questions changed after the page showed them, so nothing was sent."
 
       # The questions read again: q1 is withdrawn, q2 open with its draft.
       refute has_element?(view, "#{@open}-answer-1")
@@ -1519,7 +1519,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       confirm_spend(view)
 
       assert line(view, "#work-item-feedback-error") ==
-               "Check the questions and your answers, then click Send. The questions changed after the page showed them, so no answer was sent."
+               "Check the questions and your answers, then click Send. The questions changed after the page showed them, so nothing was sent."
     end
   end
 

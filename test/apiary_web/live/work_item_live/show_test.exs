@@ -691,7 +691,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       refute has_element?(view, "#work-item-feedback-send")
       refute has_element?(view, "[phx-click=feedback_open]")
       refute has_element?(view, "#{card}-reply")
-      assert has_element?(view, "#{card}-reading", "The agent is reading this comment.")
+      assert has_element?(view, "#{card}-reading", "The next Explore run reads this comment.")
       # The queued run has no run row yet, so the words have no link.
       refute has_element?(view, "#{card}-reading a")
 

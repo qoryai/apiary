@@ -3142,6 +3142,34 @@ msgstr ""
 msgid "%{process} added."
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{process} is queued, with the comment."
+msgid_plural "%{process} is queued, with the comments."
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{process} is queued, with your comment."
+msgid_plural "%{process} is queued, with your comments."
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{process} is running, with the comment."
+msgid_plural "%{process} is running, with the comments."
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{process} is running, with your comment."
+msgid_plural "%{process} is running, with your comments."
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "%{process} removed."
@@ -3430,8 +3458,10 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} is queued again, with the comments."
-msgstr ""
+msgid "%{stage} is queued again, with the comment."
+msgid_plural "%{stage} is queued again, with the comments."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -3440,8 +3470,10 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} is queued again, with your comments."
-msgstr ""
+msgid "%{stage} is queued again, with your comment."
+msgid_plural "%{stage} is queued again, with your comments."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -3455,8 +3487,10 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} is running again, with the comments."
-msgstr ""
+msgid "%{stage} is running again, with the comment."
+msgid_plural "%{stage} is running again, with the comments."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -3465,8 +3499,10 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} is running again, with your comments."
-msgstr ""
+msgid "%{stage} is running again, with your comment."
+msgid_plural "%{stage} is running again, with your comments."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -3556,8 +3592,10 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and the comments."
-msgstr ""
+msgid "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and the comment."
+msgid_plural "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and the comments."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -3571,8 +3609,17 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and your comments."
-msgstr ""
+msgid "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and your comment."
+msgid_plural "%{stage} starts when a machine is free. The agent reads the %{item}, the newest outputs and your comments."
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} starts when a machine is free. The agent reads the %{item}, the newest proposal and the comment."
+msgid_plural "%{stage} starts when a machine is free. The agent reads the %{item}, the newest proposal and the comments."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
@@ -5106,6 +5153,7 @@ msgstr ""
 msgid "Accept invitation"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Acceptance criteria"
@@ -8150,9 +8198,14 @@ msgstr ""
 msgid "Check the page, then send again. The work item changed after the page showed it, so nothing was sent."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/feedback.ex
+#, elixir-autogen, elixir-format
+msgid "Check the page, then try again. The work item changed, so your comment was not saved."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Check the questions and your answers, then click Send. The questions changed after the page showed them, so no answer was sent."
+msgid "Check the questions and your answers, then click Send. The questions changed after the page showed them, so nothing was sent."
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
@@ -8700,6 +8753,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/feedback.ex
 #, elixir-autogen, elixir-format
 msgid "Comments"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Comments not sent"
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
@@ -10937,17 +10995,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Explore is queued again, with the comments."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
 msgid "Explore is queued again, with your answers."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is queued again, with your comments."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -10972,17 +11020,7 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Explore is running again, with the comments."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
 msgid "Explore is running again, with your answers."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore is running again, with your comments."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -11053,11 +11091,6 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Explore started in attempt %{attempt}"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Explore starts when a machine is free. The agent reads the %{item}, the newest proposal and the comments."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -12557,7 +12590,7 @@ msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
-msgid "If you send comments now, %{workflow} reads them in that run."
+msgid "If you send comments now, %{workflow} reads them in Run %{run}."
 msgstr ""
 
 #: lib/apiary/sources/body.ex
@@ -22363,7 +22396,7 @@ msgstr ""
 
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
-msgid "Take the tick off %{criterion}, then send again."
+msgid "Take the tick off the comment on %{criterion}, then send again. This run cannot change a criterion."
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -22979,8 +23012,10 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "The agent reads the %{item}, the newest outputs and the comments, then writes the next versions."
-msgstr ""
+msgid "The agent reads the %{item}, the newest outputs and the comment, then writes the next versions."
+msgid_plural "The agent reads the %{item}, the newest outputs and the comments, then writes the next versions."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -22994,13 +23029,17 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "The agent reads the %{item}, the newest outputs and your comments, then writes the next versions."
-msgstr ""
+msgid "The agent reads the %{item}, the newest outputs and your comment, then writes the next versions."
+msgid_plural "The agent reads the %{item}, the newest outputs and your comments, then writes the next versions."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "The agent reads the %{item}, the newest proposal and the comments, then writes the next proposal and questions."
-msgstr ""
+msgid "The agent reads the %{item}, the newest proposal and the comment, then writes the next proposal and questions."
+msgid_plural "The agent reads the %{item}, the newest proposal and the comments, then writes the next proposal and questions."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -23014,8 +23053,10 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "The agent reads the %{item}, the newest proposal and your comments, then writes the next proposal and questions."
-msgstr ""
+msgid "The agent reads the %{item}, the newest proposal and your comment, then writes the next proposal and questions."
+msgid_plural "The agent reads the %{item}, the newest proposal and your comments, then writes the next proposal and questions."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -23811,6 +23852,7 @@ msgstr ""
 msgid "The name this instance shows on its pages and in its email, and where “Contact support” leads."
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/work_item_live/comments.ex
 #, elixir-autogen, elixir-format
 msgid "The next %{stage} run reads this comment."
@@ -25548,6 +25590,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Try again, and %{contact_support} if it fails again. The check of the harness stopped with an error in Qory Apiary."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/feedback.ex
+#, elixir-autogen, elixir-format
+msgid "Try again. Qory Apiary could not save your comment."
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex

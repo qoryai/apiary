@@ -1339,13 +1339,16 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {lee, "Explore is queued again, with the comments.",
              "Explore is running again, with the comments."}
           ] do
-        run = %{attempt: 3, of: 3, sent: true, sent_by: sent_by}
-        html = tab(invoice_item(%{status: :queued, run: run}), earlier_runs: earlier)
-        assert text(html, heading) == queued
-
-        run = Map.merge(running_run(3), %{sent: true, sent_by: sent_by})
-        html = tab(invoice_item(%{status: :running, run: run}), earlier_runs: earlier)
-        assert text(html, heading) == running
+        for {count, one} <- [{1, true}, {2, false}],
+            {status, place, words} <- [
+              {:queued, %{attempt: 3, of: 3}, queued},
+              {:running, running_run(3), running}
+            ] do
+          run = Map.merge(place, %{sent: true, sent_by: sent_by, sent_count: count})
+          html = tab(invoice_item(%{status: status, run: run}), earlier_runs: earlier)
+          words = if one, do: String.replace(words, "comments.", "comment."), else: words
+          assert text(html, heading) == words
+        end
       end
 
       # A run that answers started keeps the heading of the answers.
@@ -1410,6 +1413,16 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       assert text(html, "#work-item-explore-proposal-review-rc1-reading") ==
                "The agent is reading this comment."
+
+      # A run in which nothing reads the comments.
+      html =
+        tab(put_in(w.run[:reader], false),
+          proposal: proposal_v(2),
+          review_comments: [comment("rc1")]
+        )
+
+      assert count(html, "#work-item-explore-proposal-review-rc1") == 1
+      assert count(html, "#work-item-explore-proposal-review-rc1-reading") == 0
 
       # On the Questions tab, the open questions are text, with their options, while a run
       # runs: no form, no caption.

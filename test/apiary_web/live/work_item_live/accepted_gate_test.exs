@@ -397,11 +397,11 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
 
     test "the card names the workflow that reads your note, and no Approve", ctx do
       change!(ctx.work_item)
-      run!(ctx, "triage")
+      {_run, number} = run!(ctx, "triage")
       view = open(ctx)
 
       assert hold(view) ==
-               "If you send comments now, triage-review reads them in that run."
+               "If you send comments now, triage-review reads them in Run #{number}."
 
       assert has_element?(view, "#work-item-feedback-stage textarea")
       refute has_element?(view, "#{@card}-approve-go")

@@ -30,6 +30,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   @shape "st_p9w5cvh311"
   @build "st_6ns22c4pav"
   @verify "st_m1mqbeywdg"
+  @release "st_k9kpv17xmy"
 
   @workflows ~w(shape-a-ticket plan-the-build verify-a-ticket)
 
@@ -356,19 +357,23 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
 
       end_run(work_item, fn run, _registered ->
-        json!(run, "verification", %{
-          "target_version" => String.duplicate("a", 40),
-          "criteria_version" => 1,
-          "matrix" => [
-            %{"criterion" => "ac-1", "state" => "met", "evidence" => "The film shows it."},
-            %{"criterion" => "ac-3", "state" => "not_met", "evidence" => "No price is shown."}
-          ],
-          "failed_scenarios" => [],
-          "model_families" => ["claude", "deepseek"]
-        })
-
-        json!(run, "verdict", %{"verdict" => "passed"})
+        verify!(run)
       end)
+    end
+
+    defp verify!(run) do
+      json!(run, "verification", %{
+        "target_version" => String.duplicate("a", 40),
+        "criteria_version" => 1,
+        "matrix" => [
+          %{"criterion" => "ac-1", "state" => "met", "evidence" => "The film shows it."},
+          %{"criterion" => "ac-3", "state" => "not_met", "evidence" => "No price is shown."}
+        ],
+        "failed_scenarios" => [],
+        "model_families" => ["claude", "deepseek"]
+      })
+
+      json!(run, "verdict", %{"verdict" => "passed"})
     end
 
     test "has the tick, off at first, and Send lets the run change the ticked criteria alone",
@@ -397,6 +402,45 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert %GateDecision{criteria: ["ac-3"]} = decision(work_item, :request_changes)
     end
 
+    test "with the tick, while questions wait: Send asks to take it off", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_shape!(scope, %{"verdict" => "passed"})
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      work_item = end_run!(work_item, &ask/2)
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_answers} = work_item
+
+      criteria =
+        Enum.find_value(Apiary.Artifacts.list(work_item), fn
+          %{type: "acceptance-criteria", versions: [version | _older]} -> version.public_id
+          _other -> nil
+        end)
+
+      {:ok, _draft} =
+        Apiary.WorkItems.Feedback.add(
+          scope,
+          work_item,
+          %{
+            text: "Name the price rule.",
+            version: criteria,
+            spot: %{"criterion" => "ac-3"},
+            change_criterion: true
+          },
+          expect_stage: @build
+        )
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@build}")
+      send_feedback(view)
+      confirm_spend(view)
+
+      assert has_element?(
+               view,
+               "#work-item-feedback-error",
+               "Take the tick off the comment on AC-3, then send again. This run cannot change a criterion."
+             )
+    end
+
     test "loses the tick on Change", %{conn: conn, scope: scope} do
       work_item = verified!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@build}")
@@ -419,6 +463,95 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   end
 
   describe "a gate whose tab does not show the locked criteria" do
+    @criteria_link "#work-item-stage-gate-criteria-link a"
+
+    test "links them: Release's card opens the list on Shape's tab", %{conn: conn, scope: scope} do
+      work_item = at_gate!(scope)
+      {:ok, _at_release} = Stages.enter(work_item, @release, :test)
+      assert %WorkItem{stage_id: @release, stage_state: :at_gate} = reload(work_item)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      frame = "work-item-tab-output-acceptance-criteria"
+      refute has_element?(view, "##{frame}-parts-ac-3")
+
+      shape = page(scope, work_item.number) <> "/stages/#{@shape}?open=acceptance-criteria"
+      link = "#{@criteria_link}[href='#{shape}##{frame}']"
+      view |> element(link, ~r/^\s*Acceptance criteria\s*$/) |> render_click()
+      assert_patch(view, shape)
+      assert has_element?(view, "##{frame} details[open], details##{frame}[open]")
+      assert has_element?(view, "##{frame}-parts-ac-3")
+    end
+
+    test "is neither Shape's, whose run writes them, nor Verify's, whose tab has their rows",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{}, %{
+        "inputs" => [],
+        "outputs" => [%{"type" => "verification", "required" => false}]
+      })
+
+      work_item = at_shape!(scope, %{"verdict" => "passed"})
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-stage-gate")
+      refute has_element?(view, @criteria_link)
+
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+
+      work_item =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      # Build's tab has no row of them.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, @criteria_link)
+
+      {:ok, _at_verify} = Stages.approve(scope, work_item, nil, expect_stage: @build)
+      work_item = end_run(work_item, fn run, _registered -> verify!(run) end)
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-stage-gate")
+      refute has_element?(view, @criteria_link)
+    end
+
+    # A click on the place "AC-3" in the column of the gate, of a comment written on the tab
+    # of the stage `written`: the DOM id that the page brings into view, which it has.
+    defp shown_place!(conn, scope, work_item, written) do
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{written}")
+      comment!(view, "ac-3", "Name the price rule.", false)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      view |> element("#work-item-feedback-comments .q-fb-spot", "AC-3") |> render_click()
+      assert_push_event(view, "feedback:show", %{target: target})
+      assert has_element?(view, "[id='#{target}']")
+      target
+    end
+
+    test "a comment's place is its row, on Verify's own tab too", %{conn: conn, scope: scope} do
+      process!(scope, %{}, %{
+        "inputs" => [],
+        "outputs" => [%{"type" => "verification", "required" => false}]
+      })
+
+      criteria = "work-item-tab-output-acceptance-criteria-parts-ac-3"
+
+      at_build = at_gate!(scope)
+      assert shown_place!(conn, scope, at_build, @shape) == criteria
+
+      at_release = at_gate!(scope)
+      {:ok, _at_release} = Stages.enter(at_release, @release, :test)
+      assert shown_place!(conn, scope, at_release, @shape) == criteria
+
+      at_verify = at_gate!(scope)
+      {:ok, _at_verify} = Stages.approve(scope, at_verify, nil, expect_stage: @build)
+      end_run(at_verify, fn run, _registered -> verify!(run) end)
+
+      assert shown_place!(conn, scope, at_verify, @verify) ==
+               "work-item-tab-output-verification-parts-matrix-ac-3"
+
+      # Shape's gate: the criteria are not locked, and its tab has the comment button.
+      at_shape = at_shape!(scope, %{"verdict" => "passed"})
+      assert shown_place!(conn, scope, at_shape, @shape) == criteria
+    end
+
     test "takes the comment on the criteria's tab, in the column and the Send of the gate",
          %{conn: conn, scope: scope} do
       work_item = at_gate!(scope)

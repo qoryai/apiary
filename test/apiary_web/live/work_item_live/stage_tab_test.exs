@@ -4056,7 +4056,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-review-c1-reading", "is reading this comment.")
+      assert has_element?(
+               view,
+               "#work-item-review-c1-reading",
+               "The next Shape run reads this comment."
+             )
     end
 
     test "an open Reply keeps its draft, with the line that the run started first", %{

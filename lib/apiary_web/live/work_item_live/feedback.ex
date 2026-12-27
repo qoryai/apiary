@@ -491,9 +491,18 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   def error(:not_approver), do: WorkItemComponents.comment_error(:not_approver, :comment)
 
   # The stage, its criteria or the output changed after the page showed it.
-  def error({:invalid, _place}), do: WorkItemComponents.send_error(:stale)
-  def error(:stage_changed), do: WorkItemComponents.send_error(:stale)
-  def error(reason), do: WorkItemComponents.send_error(reason)
+  def error({:invalid, _place}), do: error(:stage_changed)
+
+  def error(:stage_changed),
+    do:
+      gettext(
+        "Check the page, then try again. The work item changed, so your comment was not saved."
+      )
+
+  def error(reason) when reason in [:forbidden, :not_found, :not_live],
+    do: WorkItemComponents.send_error(reason)
+
+  def error(_reason), do: gettext("Try again. Qory Apiary could not save your comment.")
 
   ## The mockup
 
@@ -933,6 +942,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   attr :id, :string, required: true
   attr :comments, :list, required: true
   attr :stage, :string, required: true
+  attr :heading, :any, default: nil, doc: "the heading, Comments by default"
 
   attr :change, :boolean,
     default: false,
@@ -952,7 +962,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
         tabindex="-1"
         phx-hook="FocusOn"
       >
-        {gettext("Comments")}
+        {@heading || gettext("Comments")}
         <span :if={@comments != []} id={"#{@id}-count"}>{Format.number(length(@comments))}</span>
       </h3>
       <ol :if={@comments != []} class="q-fb-list">

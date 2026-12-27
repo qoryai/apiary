@@ -8126,7 +8126,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                "#work-item-review-c1-reading",
-               "The agent is reading this comment."
+               "The next Explore run reads this comment."
              )
     end
 

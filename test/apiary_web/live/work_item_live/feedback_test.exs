@@ -17,11 +17,13 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
   alias Apiary.Stages.GateDecision
   alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.WorkflowFake
+  alias ApiaryWeb.WorkItemLive.Feedback
 
   @moduletag needs: [:factory, :workflow_model]
 
   @explore "st_r79kph11eg"
   @shape "st_p9w5cvh311"
+  @build "st_6ns22c4pav"
 
   @column "#work-item-feedback"
   @send "#work-item-feedback-send"
@@ -379,6 +381,34 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       assert [["1", _place, "Take 19 too."], ["2", _other, "Which one?"]] = comments(view)
     end
 
+    test "that a changed stage or work item refuses say so, by Add and by Save",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+      view |> element("[phx-click=feedback_change]") |> render_click()
+
+      changed =
+        "Check the page, then try again. The work item changed, so your comment was not saved."
+
+      # The gate passes, and the page has not read it yet.
+      Repo.update_all(
+        from(p in WorkItems.WorkItemProcess, where: p.work_item_id == ^work_item.id),
+        set: [stage_id: @build]
+      )
+
+      view
+      |> form("form[phx-submit=feedback_save]", %{"text" => "Take 19 too."})
+      |> render_submit()
+
+      assert has_element?(view, "form[phx-submit=feedback_save]", changed)
+
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Take 20 too.")
+      assert has_element?(view, "#{@new}-error", changed)
+
+      assert Feedback.error(:closed) == "Try again. Qory Apiary could not save your comment."
+    end
+
     test "being written stay open at their places over a lost connection",
          %{conn: conn, scope: scope} do
       work_item = shape_gate!(scope, fn run, _work_item -> mockup!(run) end)
@@ -452,6 +482,8 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
 
       view = open!(conn, scope, work_item, "/stages/#{@shape}")
       assert render(view) =~ "Some have 19."
+
+      assert line(view, "#work-item-feedback-kept-list-comments-h") == "Comments not sent 1"
       # Send is Build's, whose gate waits, and has nothing to send.
       assert has_element?(view, "#{@send}[disabled]", "Send")
       refute has_element?(view, "[phx-click=feedback_open]")
@@ -528,6 +560,128 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
                for(c <- Apiary.Explore.ReviewComments.entries(document), do: {c["text"], c["on"]})
 
       refute Map.has_key?(on, "quote")
+    end
+
+    # What the page shows after a Send of `texts` at Shape's gate, while the run waits, then
+    # while it runs, each for the member who sent them, then for another: the heading and the
+    # line of the run, and the line on the first comment.
+    defp sent!(conn, scope, texts) do
+      work_item = shape_gate!(scope)
+      before = runs(work_item)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+
+      for text <- texts,
+          do: on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", text)
+
+      send_feedback(view)
+      confirm_spend(view)
+      assert runs(work_item) == before + 1
+
+      %{user: member} = member_fixture(scope, :member)
+      conns = [conn, log_in_user(build_conn(), member)]
+      queued = Enum.map(conns, &run_lines(&1, scope, work_item))
+
+      live_stage_run!(work_item)
+      queued ++ Enum.map(conns, &run_lines(&1, scope, work_item))
+    end
+
+    defp run_lines(conn, scope, work_item) do
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+
+      # A request for changes with no text is no note, and the run reads the comments.
+      refute has_element?(view, "#work-item-notes")
+      refute has_element?(view, "#{@column}-unread")
+
+      {line(view, "#work-item-tab-wait-h"), line(view, "#work-item-tab-wait p:last-child"),
+       line(view, "#work-item-review-c1-reading")}
+    end
+
+    defp line(view, selector) do
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query(selector)
+      |> LazyHTML.text()
+      |> String.split()
+      |> Enum.join(" ")
+    end
+
+    for {texts, words} <- [
+          {["Some have 19."], "comment"},
+          {["Some have 19.", "Name the shops."], "comments"}
+        ],
+        {process, name, queued, running} <- [
+          {false, "Shape", "Shape is queued again", "Shape is running again"},
+          {true, "Analyze feedback", "Analyze feedback is queued", "Analyze feedback is running"}
+        ] do
+      test "the page names #{name}, queued and running, with the #{words}",
+           %{conn: conn, scope: scope} do
+        if unquote(process), do: feedback_process!(scope)
+
+        assert sent!(conn, scope, unquote(texts)) ==
+                 for(
+                   whose <- ["your", "the"],
+                   do:
+                     {"#{unquote(queued)}, with #{whose} #{unquote(words)}.",
+                      "#{unquote(name)} starts when a machine is free. The agent reads the ticket, " <>
+                        "the newest outputs and #{whose} #{unquote(words)}.",
+                      "The next #{unquote(name)} run reads this comment."}
+                 ) ++
+                   for(
+                     whose <- ["your", "the"],
+                     do:
+                       {"#{unquote(running)}, with #{whose} #{unquote(words)}.",
+                        "The agent reads the ticket, the newest outputs and #{whose} " <>
+                          "#{unquote(words)}, then writes the next versions.",
+                        "The agent is reading this comment."}
+                   )
+      end
+    end
+
+    test "the page names a process that runs without comments", %{conn: conn, scope: scope} do
+      feedback_process!(scope)
+      work_item = shape_gate!(scope)
+
+      {:ok, _run} =
+        Repo.transact(fn -> Stages.queue_fact_run(work_item, start_id("triage")) end)
+
+      assert {"Analyze feedback is queued.",
+              "Analyze feedback starts when a machine is free. The agent reads the ticket and the stage's inputs.",
+              ""} = run_lines(conn, scope, work_item)
+    end
+
+    # Analyze feedback, a process that starts on the comments of a gate.
+    defp feedback_process!(scope) do
+      starts_fixture(scope.workspace, [
+        %{"id" => "triage", "workflow" => "triage-review", "when" => %{"feedback" => "new"}}
+      ])
+
+      :ok =
+        Processes.record_declared(scope.workspace, %{
+          "shape-a-ticket" => %{access: :read},
+          "triage-review" => %{access: :read, name: "Analyze feedback"}
+        })
+    end
+
+    test "Approve says how many comments it leaves unread again once their run is cancelled",
+         %{conn: conn, scope: scope} do
+      feedback_process!(scope)
+      work_item = shape_gate!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+      assert has_element?(view, "#{@column}-unread", "Approve leaves 1 comment unread.")
+      send_feedback(view)
+      confirm_spend(view)
+
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      refute has_element?(view, "#{@column}-unread")
+
+      Repo.update!(
+        Ecto.Changeset.change(newest_run(work_item), state: :ended, end_cause: :released)
+      )
+
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      assert has_element?(view, "#{@column}-unread", "Approve leaves 1 comment unread.")
     end
 
     test "at Explore's gate: the comments on the proposal and the next run", %{
