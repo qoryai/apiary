@@ -349,7 +349,7 @@ defmodule Apiary.WorkItems.Moves do
   #     comments, in one move: one event, as a review comment's, and the next run queued.
   #     It asks `work_item.answer`, then `work_item.review_comment` once it finds the
   #     proposal waiting.
-  #   * A confirmation (`confirm/3`) works where the latest run's proposal waits, for a
+  #   * A confirmation (`confirm/4`) works where the latest run's proposal waits, for a
   #     member among the approvers of the stage the work item is in, where the stage lists
   #     them (`work_item.confirm`, `Apiary.Access`, else `:not_approver`), and, with the
   #     workflow model on, while the stage is not escalated (else `:not_waiting`). It
@@ -2333,16 +2333,20 @@ defmodule Apiary.WorkItems.Moves do
     end
   end
 
+  # confirm/4 confirms the proposal of the run `attempt`. `answered_at` is the time of the
+  # answers to that run's questions that the caller saved in this transaction, nil for none:
+  # the confirmation is later (`Apiary.Stages.approved_at/2`).
   @doc false
-  @spec confirm(Scope.t(), WorkItem.t(), pos_integer) ::
+  @spec confirm(Scope.t(), WorkItem.t(), pos_integer, DateTime.t() | nil) ::
           {:ok, WorkItem.t()} | {:error, step_refusal | Apiary.Findings.refusal()}
-  def confirm(%Scope{} = scope, %WorkItem{} = work_item, attempt) do
+  def confirm(%Scope{} = scope, %WorkItem{} = work_item, attempt, answered_at \\ nil) do
     result =
       Repo.transact(fn ->
-        now = DateTime.utc_now()
+        now = Stages.approved_at(answered_at, DateTime.utc_now())
+        waits = if answered_at, do: :questions, else: :confirm
 
         with {:ok, held, current} <- hold_step(scope, :"work_item.confirm", work_item, now),
-             :ok <- waiting(current, [:confirm], attempt),
+             :ok <- waiting(current, [waits], attempt),
              :ok <- not_escalated(held),
              :ok <- Apiary.Stages.confirmable(held, attempt),
              :ok <- keep_confirmation(held, scope, current.step, now),

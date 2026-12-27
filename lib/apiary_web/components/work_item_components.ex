@@ -717,7 +717,9 @@ defmodule ApiaryWeb.WorkItemComponents do
     * Explore, running: what Explore reads, with whose answers from a second run (`:run`,
       `%{attempt:, answers_by:}`).
     * Explore, questions (`:questions`): with `can_act`, the column with the questions
-      (`column`); without, that a member answers next.
+      (`column`); without, that a member answers next. Where answers may approve the
+      proposal at once (`on_answers`), Approve too, off beside Send; once the reader gave
+      them, the card is that of Confirm, with Approve in place of Send.
     * Explore, no result (`:no_result`, `:lost`, `:time_limit`, `:cancelled`): what
       happened to the run; with `can_act`, Run Explore again (`"explore_again"`), which
       starts the next run of the take in.
@@ -819,6 +821,12 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "at Confirm, whether the gate offers tracks, the reader picked none, and the page shows another tab than Explore's, which has the tracks: Approve is disabled"
 
+  attr :on_answers, :atom,
+    default: nil,
+    values: [nil, :off, :on],
+    doc:
+      "while questions wait, whether the answers the reader gave approve the proposal at once, `:on`, or others would, `:off`; nil where none do"
+
   attr :error, :string,
     default: nil,
     doc: "at Confirm, why the last Approve was not made, as rich text; nil for none"
@@ -900,6 +908,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         needs_path={@needs_path}
         changed={@changed}
         pick_first={@pick_first}
+        on_answers={@on_answers}
         error={@error}
         column={@column}
         plain={@plain}
@@ -1001,6 +1010,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :needs_path, :string, default: "#work-item-needs"
   attr :changed, :boolean, default: false
   attr :pick_first, :boolean, default: false
+  attr :on_answers, :atom, default: nil
   attr :error, :string, default: nil
   attr :column, :map, default: nil
   attr :plain, :boolean, default: false
@@ -1126,6 +1136,9 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
+  defp step_body(%{status: :questions, can_act: true, on_answers: :on} = assigns),
+    do: assigns |> assign(:status, :confirm) |> step_body()
+
   defp step_body(%{status: :questions} = assigns) do
     assigns =
       assign(
@@ -1141,7 +1154,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     ~H"""
     <p :if={!@can_act} id={"#{@id}-waits"} class="q-wi-reader">{@waits}</p>
     <.waits_line :if={@points > 0} count={@points} path={@needs_path} />
-    <Feedback.column :if={@column} number={@number} column={@column} />
+    <Feedback.column :if={@column} number={@number} column={@column}>
+      <:approve :if={@can_act and @on_answers == :off}>
+        <.approve_proposal id={"#{@id}-go"} number={@number} disabled />
+      </:approve>
+    </Feedback.column>
     """
   end
 
@@ -1295,23 +1312,19 @@ defmodule ApiaryWeb.WorkItemComponents do
         </p>
       </:error>
       <:approve :if={@can_act}>
-        <.button
+        <.approve_proposal
           id={"#{@id}-go"}
-          type="button"
-          variant={if approve_filled?(@column, @plain), do: "primary", else: "default"}
-          phx-click="confirm"
-          phx-value-number={@number}
+          number={@number}
+          filled={approve_filled?(@column, @plain)}
           disabled={@changed or @pick_first}
-          aria-describedby={
+          describedby={
             cond do
               @changed -> "work-item-feedback-decisions-h"
               @pick_first -> "#{@id}-line"
               true -> unread_id(@column)
             end
           }
-        >
-          <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
-        </.button>
+        />
       </:approve>
     </Feedback.column>
     """
@@ -1344,6 +1357,28 @@ defmodule ApiaryWeb.WorkItemComponents do
 
     ~H"""
     <p><.rich text={@line} /></p>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :number, :integer, required: true
+  attr :filled, :boolean, default: false
+  attr :disabled, :boolean, required: true
+  attr :describedby, :string, default: nil
+
+  defp approve_proposal(assigns) do
+    ~H"""
+    <.button
+      id={@id}
+      type="button"
+      variant={if @filled, do: "primary", else: "default"}
+      phx-click="confirm"
+      phx-value-number={@number}
+      disabled={@disabled}
+      aria-describedby={@describedby}
+    >
+      <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
+    </.button>
     """
   end
 

@@ -4131,7 +4131,8 @@ that card keeps its form.
   nothing else, it takes the place of **Send**: one click, with the dialog of an approval,
   saves the answers, approves the stage and starts the next one, with no new round. With
   another option, a note, a comment or a changed decision, **Send** shows and **Approve** is
-  off. In the first stage of a process the answers always run another round.
+  off. At Explore it approves the proposal, and the card is then the one at Confirm, with the
+  tracks that the gate offers.
 - **Unsent comments** are the person's alone. They stay after a reload, in every window of
   theirs. After the stage moves on they stay on its tab, under **Comments not sent**, with
   **Delete** only.

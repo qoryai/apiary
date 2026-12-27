@@ -347,12 +347,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             now={@now}
             stage_name={if one_card?(@flow, @item), do: @flow.stage.name}
             no_pool={@no_pool}
-            picks_track={track_offer(@flow, @track) != nil}
-            track_offer={if @tab == :explore, do: track_offer(@flow, @track)}
+            picks_track={track_offer(assigns) != nil}
+            track_offer={if @tab == :explore, do: track_offer(assigns)}
             points={waiting_points(@flow)}
             needs_path={needs_path(@flow, @tab, @current_scope, @number)}
             changed={changed_decisions(assigns) != []}
-            pick_first={pick_first?(@flow, @track, @tab)}
+            pick_first={pick_first?(assigns)}
+            on_answers={@flow && @flow.on_answers && if(approve_off?(assigns), do: :off, else: :on)}
             error={@confirm_error}
             column={@column}
             unfixed={if one_card?(@flow, @item), do: @flow.unfixed, else: []}
@@ -516,7 +517,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             foot={@view.foot}
             verdicts={(@flow && @flow.runs) || []}
             no_pool={@no_pool}
-            track_offer={track_offer(@flow, @track)}
+            track_offer={track_offer(assigns)}
             cancel={@cancel}
             outputs={@frames}
             output_lists={@output_lists}
@@ -1775,8 +1776,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp spend("confirm", params, socket) do
     if not approve_waits?(socket.assigns) do
-      ask_if_run("confirm", params, socket, :confirm,
-        read: [track: picked_track(socket), attempt: run_attempt(socket)],
+      answers = approve_answers(socket.assigns)
+
+      ask_if_run("confirm", params, socket, if(answers == [], do: :confirm, else: :approve),
+        read: Keyword.merge([track: picked_track(socket), attempt: run_attempt(socket)], answers),
         title: gettext("Approve the proposal?"),
         action: gettext("Approve"),
         return_to: approve_button(socket.assigns)
@@ -2397,9 +2400,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp act(_event, _params, socket), do: {:noreply, socket}
 
-  defp confirm(socket, track) do
+  # While Explore waits for answers, the approval of its gate saves them and confirms.
+  defp confirm(%{assigns: %{row: row, flow: flow}} = socket, track) do
     with_attempt(socket, fn attempt ->
-      case WorkItems.confirm(scope(socket), socket.assigns.row, attempt, track: track) do
+      answers = approve_answers(socket.assigns)
+
+      confirmed =
+        if answers == [],
+          do: WorkItems.confirm(scope(socket), row, attempt, track: track),
+          else: Workflow.decide(scope(socket), row, flow, {:approve, nil, track}, [], answers)
+
+      case confirmed do
         {:error, {:open_blocking_findings, refusal}} = refused ->
           {:noreply, socket} = done(socket, refused)
           {:noreply, assign(socket, :confirm_error, open_findings(refusal))}
@@ -2409,25 +2420,25 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           {:noreply, socket} = done(socket, refused)
           {:noreply, assign(socket, :confirm_error, refused(reason, socket.assigns.flow))}
 
+        {:ok, _work_item} = result when answers != [] ->
+          done(assign(socket, answers: %{}, form_error: nil), result)
+
         result ->
           done(socket, result)
       end
     end)
   end
 
-  # Whether Approve is disabled: while a changed decision is a draft, and on another tab
-  # than Explore's while the gate offers tracks and the reader picked none.
-  defp approve_waits?(assigns) do
-    changed_decisions(assigns) != [] or
-      pick_first?(assigns.flow, assigns.track, assigns.tab)
-  end
+  # Whether Approve of the proposal is disabled: while it is off (`approve_off?/1`), and on
+  # another tab than Explore's while the gate offers tracks and the reader picked none.
+  defp approve_waits?(assigns), do: approve_off?(assigns) or pick_first?(assigns)
 
   # The decisions the reader changed and has not sent.
   defp changed_decisions(%{can: can, questions: questions, answers: answers}) do
     if can.change, do: Enum.filter(questions, &decision_changed?(&1, answers[&1.id])), else: []
   end
 
-  # Whether Approve at the foot of the stage card is off: for a changed decision, and while
+  # Whether Approve at the foot of the stage's card is off: for a changed decision, and while
   # the stage waits for answers (`on_answers` of the flow), until the reader gave those that
   # approve it and nothing else that Send would send.
   defp approve_off?(%{flow: %{on_answers: %{} = answers}, plan: %{} = plan} = assigns) do
@@ -2438,6 +2449,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       plan.decisions + plan.comments + plan.reopened > 0
   end
 
+  defp approve_off?(%{flow: %{on_answers: %{}}}), do: true
   defp approve_off?(assigns), do: changed_decisions(assigns) != []
 
   # What Approve saves first, while the stage waits for answers: the answers of the page's
@@ -2458,8 +2470,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # Whether Approve waits for a pick: the gate offers tracks, the reader picked none, and the
   # page shows another tab than Explore's, which has the tracks.
-  defp pick_first?(flow, track, tab),
-    do: tab != :explore and match?(%{picked: nil}, track_offer(flow, track))
+  defp pick_first?(%{tab: tab} = assigns),
+    do: tab != :explore and match?(%{picked: nil}, track_offer(assigns))
 
   # The workflow model's actions. Each form sends the stage the reader saw (`seen`); the
   # page reads the work item again and acts only while it is still in that stage, asked
@@ -3122,7 +3134,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # The track Approve records: the draft where the gate offers it, nil else, for the
   # default of `Apiary.Stages.approve/4`.
   defp picked_track(socket) do
-    case track_offer(socket.assigns.flow, socket.assigns.track) do
+    case track_offer(socket.assigns) do
       %{picked: picked} -> picked
       nil -> nil
     end
@@ -3131,8 +3143,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # The track picker of Explore's gate: the tracks the gate offers, the one selected and the
   # one Explore proposed, `%{tracks:, skipped:, selected:, proposed:, reason:, stage:}`, with
   # the tracks left out because they skip a stage the work item went through (`skipped`);
-  # nil where the gate offers none or the work item is not at Confirm.
-  defp track_offer(%{confirm_gate: true, offers: [_ | _] = offers} = flow, draft) do
+  # nil where the gate offers none, or the work item is not at Confirm and its answers do not
+  # approve the proposal (`approve_off?/1`).
+  defp track_offer(%{flow: %{explore: true, offers: [_ | _] = offers} = flow} = assigns) do
+    draft = assigns.track
+
+    if flow.confirm_gate or (flow.on_answers != nil and not approve_off?(assigns)),
+      do: track_offer(flow, offers, draft)
+  end
+
+  defp track_offer(_assigns), do: nil
+
+  defp track_offer(flow, offers, draft) do
     %{
       tracks: offers,
       skipped: flow.skipped_offers,
@@ -3144,8 +3166,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       stage: flow.stage.name
     }
   end
-
-  defp track_offer(_flow, _draft), do: nil
 
   # A reply written: back to its tab. Otherwise the draft stays in the field, with
   # why under it: a text that fails the check (`:reply_blank` for an empty one), a reader
@@ -4086,7 +4106,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     approve? =
       if step_card?(assigns.flow, assigns.item),
-        do: status(assigns.item) == :confirm and assigns.can.act and not approve_waits?(assigns),
+        do:
+          (status(assigns.item) == :confirm or match?(%{on_answers: %{}}, assigns.flow)) and
+            assigns.can.act and not approve_waits?(assigns),
         else: :approve in StageComponents.gate_controls(assigns.flow, nil) and not off?
 
     filled =

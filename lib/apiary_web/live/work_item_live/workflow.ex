@@ -186,16 +186,25 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     records = Stages.skip_records(row)
     gate_kind = get(get(status, :gate) || %{}, :kind)
 
+    at_explore = stage.id == explore_id
+    can_decide = Access.can?(scope, :"gate.approve", row)
+
+    on_answers =
+      if state == :waiting_answers and can_decide and Access.can?(scope, :"work_item.answer", row),
+        do: Stages.on_answers(row)
+
+    # Explore's proposal waits, or would with the questions answered.
+    proposal? = at_explore and (opts[:proposal] == true or on_answers != nil)
+
     track_offers =
-      if state == :at_gate,
+      if state == :at_gate or proposal?,
         do: Stages.track_offers(row, version),
         else: %{offered: [], skipped: []}
 
     offers = track_offers.offered
-    at_explore = stage.id == explore_id
 
     proposal =
-      if offers != [] and at_explore and opts[:proposal] == true,
+      if offers != [] and proposal?,
         do: Stages.proposed_track_with_reason(row, artifacts)
 
     queued = state == :running and match?([%{shows: :queued} | _], runs)
@@ -220,7 +229,6 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         true -> Enum.take(all, at || 0)
       end
 
-    can_decide = Access.can?(scope, :"gate.approve", row)
     changes = changes(scope, row, artifacts)
     accept_needs = List.wrap(get(card, :accept_needs))
 
@@ -310,12 +318,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       approvable: get(get(status, :gate) || %{}, :approvable?) == true,
       # While the stage waits for answers, those with which this reader may approve it at
       # once (`Apiary.Stages.on_answers/1`), the option's title by question id; else nil.
-      on_answers:
-        if(
-          state == :waiting_answers and can_decide and
-            Access.can?(scope, :"work_item.answer", row),
-          do: Stages.on_answers(row)
-        ),
+      on_answers: on_answers,
       # Who passes the gate, `:person` but where its change requests do
       # (`Apiary.Stages.AcceptedGate.read/3`), and those that count there, by place.
       passes: get(get(status, :gate) || %{}, :passes) || :person,

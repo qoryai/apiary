@@ -5668,7 +5668,8 @@ defmodule Apiary.Stages do
   # takes the stage to its gate, with no new round, in the same transaction. They must be the
   # answers that let the gate be approved (`on_answers/1`), as the questions are under the
   # work item's lock, else `{:error, :stage_changed}`. The member needs `work_item.answer`
-  # too.
+  # too. At Explore it also confirms the proposal of the run that asked
+  # (`confirm_explore/5`).
   @doc false
   @spec approve(Scope.t(), WorkItem.t(), String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -5683,7 +5684,8 @@ defmodule Apiary.Stages do
                  with_answers(scope, work_item, version, stage, opts),
                {:ok, track} <- approve_checks(work_item, version, stage, opts),
                :ok <- draft_held(work_item),
-               {:ok, confirmed?} <- confirm_explore(scope, work_item, version, stage) do
+               {:ok, confirmed?} <-
+                 confirm_explore(scope, work_item, version, stage, answered_at) do
             work_item = relock!(work_item)
             # A confirmation already wrote the act's entry in the audit trail.
             audit? = not confirmed?
@@ -5766,16 +5768,14 @@ defmodule Apiary.Stages do
   # (`options`, as `on_answers/1` has them), and what steps the stage there.
   defp answered_end(work_item, version, stage) do
     with %WorkItem{state: :exploring, stage_state: :waiting_answers} <- work_item,
-         # Explore's approval also confirms its proposal, so its answers run another round.
-         false <- stage["id"] == explore_stage_in(version),
          nil <- open_escalation(work_item),
          %DispatchRun{} = run <- stage_run(work_item, stage),
          [_ | _] = open <- open_questions(work_item, %{run | target_id: nil}),
          options = Map.new(open, &{&1["id"], recommended(&1)}),
          false <- nil in Map.values(options),
          {:ok, result, facts} <- run_result(work_item, run, true),
-         {:ok, at, run_id, {:verdict, :passed, _points} = result, facts} <-
-           with_targets(work_item, run, result, facts, true),
+         {:ok, at, run_id, result, facts} <- with_targets(work_item, run, result, facts, true),
+         true <- passed?(result, facts),
          read = Map.merge(facts(at, version, stage), Map.delete(facts, :returned_runs)),
          %{state: :at_gate} <- step(at, stage, {:run, result}, read) do
       at = %{at | stage_state: :at_gate}
@@ -5791,6 +5791,11 @@ defmodule Apiary.Stages do
     ] ->
       {:error, :store_unavailable}
   end
+
+  # Whether a run ended `passed`: a run of Explore says so in its facts (`explore_result/3`).
+  defp passed?({:verdict, :passed, _points}, _facts), do: true
+  defp passed?({:verdict, nil, _points}, facts), do: facts[:explore_passed] == true
+  defp passed?(_result, _facts), do: false
 
   # The title of the option that `question` recommends; nil for none, and for one with a
   # `proposal`, which changes an output.
@@ -6298,17 +6303,21 @@ defmodule Apiary.Stages do
 
   # Today's confirmation, where Explore's proposal waits for it at the gate of Explore's
   # stage in `version` (`explore_stage_in/1`): the gate approves what a member confirms, so
-  # the two are one act. The gate of any other stage confirms nothing.
-  defp confirm_explore(scope, work_item, version, stage) do
+  # the two are one act. The gate of any other stage confirms nothing. With `answered_at`,
+  # the time of the answers that the approval saved, the proposal is that of the run that
+  # asked.
+  defp confirm_explore(scope, work_item, version, stage, answered_at) do
     if stage["id"] == explore_stage_in(version),
-      do: confirm_today(scope, work_item),
+      do: confirm_today(scope, work_item, answered_at),
       else: {:ok, false}
   end
 
-  defp confirm_today(scope, work_item) do
+  defp confirm_today(scope, work_item, answered_at) do
+    waits = if answered_at, do: :questions, else: :confirm
+
     case Explore.current(work_item, DateTime.utc_now()) do
-      %{status: :confirm, step: %{attempt: attempt}} ->
-        case Moves.confirm(scope, work_item, attempt) do
+      %{status: ^waits, step: %{attempt: attempt}} ->
+        case Moves.confirm(scope, work_item, attempt, answered_at) do
           {:ok, _work_item} -> {:ok, true}
           {:error, _refusal} = refused -> refused
         end
@@ -11820,8 +11829,7 @@ defmodule Apiary.Stages do
   # outcome stored yet (`Apiary.Dispatches.Settle`). A run that ended by its exit has
   # `judges`, whether the workflow it ran last judges (`run_judges?/2`): its newest
   # stage session's for a run of a stage with `shared_run: true`. With `answered?`, the
-  # result of a run of a stage after Explore's is read as with no question open
-  # (`answered_end/3`).
+  # result is read as with no question open (`answered_end/3`).
   defp run_result(work_item, run, answered? \\ false)
 
   defp run_result(
@@ -11860,7 +11868,7 @@ defmodule Apiary.Stages do
   defp read_result(work_item, %DispatchRun{} = run, answered? \\ false) do
     case {run, entry_session(run)} do
       {%DispatchRun{explore: true}, _session} ->
-        explore_result(work_item, run)
+        explore_result(work_item, run, answered?)
 
       {run, %Session{} = session} ->
         {pushed, _seen} =
@@ -12043,9 +12051,10 @@ defmodule Apiary.Stages do
   # `passed` or `changes-requested`, so that a run with neither stops its stage. In a loop,
   # a run whose take in has a proposal, or that pushed `passed`, leaves the loop
   # (`explore_passed`). Open questions and `escalate` of a run that stopped on a fault in
-  # Qory read as its stop (`paused_escalate/3`).
-  defp explore_result(work_item, run) do
+  # Qory read as its stop (`paused_escalate/3`). With `answered?`, as `run_result/3` has it.
+  defp explore_result(work_item, run, answered?) do
     {open, verdict} = explore_ended(work_item, run)
+    open = if answered?, do: [], else: open
 
     result =
       cond do
@@ -12377,7 +12386,7 @@ defmodule Apiary.Stages do
 
   # counted_verdict/2 is `verdict`, a verdict that a run pushed, where it counts for the
   # stage's next step: `escalate` from any run that ended by its exit and any session, as
-  # Explore reads it (`explore_result/2`); any other verdict only from a run that did not
+  # Explore reads it (`explore_result/3`); any other verdict only from a run that did not
   # stop, as Explore counts a proposal (`Apiary.Explore.Outcome`). A run that ended other
   # than by its exit has no verdict that counts (`reported_verdict/1`), and its stage
   # reads it stopped (`run_result/2`). `stop` is the run of the queue (`stopped?/1`), or
@@ -13252,7 +13261,7 @@ defmodule Apiary.Stages do
 
   # The point of why `run` stopped, as its end wrote it: for a run of Explore that pushed a
   # proposal before its registered run failed, the proposal's version
-  # (`explore_result/2`); else its stop cause (`stopped_points/2`).
+  # (`explore_result/3`); else its stop cause (`stopped_points/2`).
   defp stopped_run_points(%DispatchRun{explore: true} = run, work_item) do
     case failed_proposal(run) do
       nil -> stopped_points(run, work_item)

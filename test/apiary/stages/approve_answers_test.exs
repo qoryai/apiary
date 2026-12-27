@@ -12,7 +12,7 @@ defmodule Apiary.Stages.ApproveAnswersTest do
   alias Apiary.Audit.Entry
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Stages.{Escalation, GateDecision}
-  alias Apiary.WorkItems.{WorkItem, WorkItemEvent}
+  alias Apiary.WorkItems.{Confirmation, WorkItem, WorkItemEvent}
 
   @moduletag needs: [:factory, :workflow_model]
 
@@ -336,21 +336,112 @@ defmodule Apiary.Stages.ApproveAnswersTest do
 
       assert_not_offered(scope, work_item)
     end
+  end
 
-    # The one condition for Explore. Without it in `Apiary.Stages`, this test goes too.
-    test "in the first stage of the process", %{scope: scope} do
-      {:ok, _version} =
-        Processes.save(scope, scope.workspace, %{
-          "schema" => "qory.process/v1",
-          "machine" => "default",
-          "stages" => [
-            stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}]),
-            stage(@build, "Build", [%{"workflow" => "implement-changes"}])
-          ]
+  describe "an approval of Explore's proposal with its answers" do
+    # Explore writes the proposal, asks two questions and passes; then Build.
+    defp explored!(scope, result \\ nil, gate \\ %{}) do
+      explore =
+        stage(@explore, "Explore", [%{"workflow" => "shape-a-ticket"}], %{
+          "outputs" => [%{"type" => "proposal", "required" => true}],
+          "gate" => Map.merge(%{"kind" => "person", "approvers" => "members"}, gate)
         })
 
-      work_item = scope |> taken_in_fixture() |> end_run!(asking(two_questions())) |> reload()
-      assert_not_offered(scope, work_item)
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => [
+          %{"id" => "standard", "name" => "Standard"},
+          %{"id" => "fast-track", "name" => "Fast"}
+        ],
+        "stages" => [explore, stage(@build, "Build", [%{"workflow" => "implement-changes"}])]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+      take_in!(scope, result || proposing())
+    end
+
+    defp take_in!(scope, result),
+      do: scope |> taken_in_fixture() |> end_run!(result) |> reload()
+
+    defp proposing(verdict \\ "passed") do
+      fn run, registered ->
+        push_output!(run, registered, understood_result())
+        asking(two_questions(), verdict).(run, registered)
+      end
+    end
+
+    defp confirm(scope, work_item, opts \\ []),
+      do: approve(scope, work_item, recommended(), [expect_stage: @explore] ++ opts)
+
+    defp confirmations(%WorkItem{id: id}),
+      do: Repo.all(from c in Confirmation, where: c.work_item_id == ^id)
+
+    test "saves them, confirms the proposal and starts the next stage", %{scope: scope} do
+      work_item = explored!(scope)
+      assert %WorkItem{stage_id: @explore, stage_state: :waiting_answers} = work_item
+      assert Stages.on_answers(work_item) == %{"q1" => "Both", "q2" => "All shops"}
+
+      assert Stages.starts_in(work_item, :approve, false, answers: recommended()) ==
+               {:run, "implement-changes", "Build"}
+
+      assert {:ok, approved} = confirm(scope, work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :running} = approved
+      assert ["shape-a-ticket", "implement-changes"] = Enum.map(runs(work_item), & &1.workflow)
+
+      assert [%Confirmation{attempt: 1, result: %{"proposal_version" => 1}} = confirmation] =
+               confirmations(work_item)
+
+      assert [%GateDecision{kind: :approve} = decision] =
+               Repo.all(from d in GateDecision, where: d.work_item_id == ^work_item.id)
+
+      answered = Repo.get_by!(WorkItemEvent, work_item_id: work_item.id, kind: :answered)
+      assert DateTime.after?(confirmation.confirmed_at, answered.at)
+      assert DateTime.after?(decision.inserted_at, answered.at)
+      assert Stages.run_notes(approved) == []
+      assert Apiary.WorkItems.explore(scope, approved).status == :shape
+    end
+
+    test "records the track the member picked", %{scope: scope} do
+      work_item = explored!(scope, nil, %{"tracks" => ["standard", "fast-track"]})
+      assert {:ok, _approved} = confirm(scope, work_item, track: "fast-track")
+
+      assert [%GateDecision{track: "fast-track"}] =
+               Repo.all(from d in GateDecision, where: d.work_item_id == ^work_item.id)
+    end
+
+    test "writes nothing where it is refused", %{scope: scope} do
+      gate = %{"tracks" => ["standard"], "approvers" => %{"members" => [scope.user.id]}}
+      work_item = explored!(scope, nil, gate)
+      %{scope: member} = member_fixture(scope)
+
+      assert confirm(member, work_item) == {:error, :not_approver}
+
+      assert confirm(scope, work_item, track: "small") ==
+               {:error, {:track_not_offered, "small"}}
+
+      assert approve(scope, work_item, answers(%{"q1" => "Both"}), expect_stage: @explore) ==
+               {:error, :stage_changed}
+
+      assert_nothing_written(work_item)
+      assert confirmations(work_item) == []
+      assert reload(work_item).stage_state == :waiting_answers
+    end
+
+    test "is not offered where the run did not pass, or wrote no proposal", %{scope: scope} do
+      explored!(scope)
+
+      for result <- [
+            proposing(nil),
+            proposing("changes-requested"),
+            proposing("escalate"),
+            asking(two_questions())
+          ] do
+        work_item = take_in!(scope, result)
+        assert Stages.on_answers(work_item) == nil
+        assert {:error, _refused} = confirm(scope, work_item)
+        assert confirmations(work_item) == []
+      end
     end
   end
 

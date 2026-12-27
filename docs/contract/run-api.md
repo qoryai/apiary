@@ -1447,8 +1447,9 @@ stage does not act on its `escalate` either. A shared run is stepped at each ses
 end, so a session's `escalate` has already escalated the stage, and that escalation keeps
 its points if the run is lost later. A track in such a verdict is not proposed at the
 gate. For
-a run of Explore, only `escalate` changes what happens: the stage escalates with the
-points. Explore treats `passed` and `changes-requested` as no verdict. A run that leaves questions open and
+a run of Explore, `escalate` escalates the stage with the points, and `passed` beside open
+questions lets a member approve the proposal with the options it recommends. Explore treats
+any other `passed`, and `changes-requested`, as no verdict. A run that leaves questions open and
 gives `escalate` waits for answers first: its escalation is kept, and the answers run the
 next round. The version has the workflow of the session that sent the verdict, found by
 the query `session` ([Requests](#requests)). Returns `201` with the
