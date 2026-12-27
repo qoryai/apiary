@@ -3,6 +3,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupStylesTest do
   # (`ApiaryWeb.ArtifactLive.MockupStyles`).
   use ExUnit.Case, async: true
 
+  alias Apiary.Kinds.Budget
   alias ApiaryWeb.ArtifactLive.MockupStyles
 
   # The ids of the elements of each kind.
@@ -12,7 +13,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupStylesTest do
       |> LazyHTML.from_document()
       |> LazyHTML.to_tree()
 
-    for {kind, paths} <- MockupStyles.read(body, [css]), Enum.any?(paths), into: %{} do
+    for {kind, paths} <- MockupStyles.read(body, [css], 71), Enum.any?(paths), into: %{} do
       {kind, paths |> Enum.map(&id(body, Enum.reverse(&1))) |> Enum.sort()}
     end
   end
@@ -85,12 +86,35 @@ defmodule ApiaryWeb.ArtifactLive.MockupStylesTest do
     assert read("{overflow:auto}", @page) == %{}
   end
 
-  # `LazyHTML.query/2` takes minutes for this selector on this page.
-  test "takes no long time for a deep page and many steps and rules" do
-    deep = String.duplicate("<div>", 400) <> ~s(<b id="x">x</b>)
-    css = String.duplicate("p div div div div b{overflow:auto}", 5_000)
-    {time, found} = :timer.tc(fn -> read(css, deep) end)
-    assert found == %{}
-    assert time < 10_000_000
+  test "reads what is on both sides of a font or a picture in the CSS" do
+    font = "@font-face{src:url(data:font/woff2;base64,QUJD+/==)}"
+
+    assert read("p{overflow:auto}#{font}#a{overflow:auto}", @page) == %{
+             scroll: ["a", "p", "q", "r"]
+           }
+  end
+
+  # The work as `Apiary.Kinds.Budget` counts it, which stops one that grows with a power of
+  # the page. `LazyHTML.query/2` takes minutes for the first of these.
+  test "takes work in proportion to the page and the rules" do
+    many = &String.duplicate/2
+    nested = many.("<div>", 400) <> ~s(<b id="x">x</b>)
+    flat = many.(~s(<p class="a">x</p>), 5_000)
+    around = Enum.map_join(1..5, ",", fn _selector -> many.("div ", 12) end)
+    font = many.("QUJD", 200_000)
+
+    for {css, html, reductions, mib} <- [
+          {many.("p div div div div b{overflow:auto}", 5_000), nested, 10_000_000, 64},
+          {"#{around}{#{many.("&{overflow:auto}", 100)}}", nested, 10_000_000, 64},
+          {many.(".a", 50_000) <> "{overflow:auto}", flat, 10_000_000, 64},
+          {many.("a,", 20_000) <> "a{" <> many.("@media{overflow:auto}", 20_000) <> "}", "x",
+           20_000_000, 64},
+          {many.("@media{a{overflow:auto}", 20_000), "x", 20_000_000, 64},
+          {"@font-face{src:url(data:font/woff2;base64,#{font})}", "x", 1_000_000, 8}
+        ] do
+      budget = [reductions: reductions, heap_words: mib * 131_072, ms: 30_000]
+
+      assert {:ok, _found} = Budget.run(fn -> read(css, html) end, budget)
+    end
   end
 end

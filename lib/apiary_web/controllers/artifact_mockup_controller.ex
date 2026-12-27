@@ -61,6 +61,10 @@ defmodule ApiaryWeb.ArtifactMockupController do
   # element the screen does not have, or a token of a page that takes no comments, is the
   # `404`.
   #
+  # The layer's work has a limit. A screen over it is served without the layer, and a click
+  # over it is the `404`. The layer relies on the check of a push for the links of the page,
+  # which this route does not check again.
+  #
   # `<id>.html?to=<place>&y=<y>&n=<n>` is a `303` to the screen with the element at that
   # place `y` below the top of the window: the address `ApiaryWeb.ArtifactLive.MockupViewer`
   # opens the frame at. `n` differs each time, so that the browser loads the page again. A
@@ -256,18 +260,24 @@ defmodule ApiaryWeb.ArtifactMockupController do
 
     with {:ok, work_item, version, screen, bytes} <- read(scope, token, params, page),
          :ok <- SeenScreens.record(scope, work_item, version, screen, frame) do
-      bytes = if token.a and not comments?, do: areas(bytes), else: bytes
+      shown = if token.a, do: areas(bytes), else: bytes
+
+      layer = [
+        screen: screen,
+        comments: comments?,
+        mode: mode,
+        areas: if(comments?, do: areas_in(mode), else: ""),
+        pins: Map.get(token[:p] || %{}, screen, []),
+        at: params["at"],
+        y: number(params["y"])
+      ]
 
       page =
-        MockupLayer.page(bytes,
-          screen: screen,
-          comments: comments?,
-          mode: mode,
-          areas: if(comments?, do: areas_in(mode), else: ""),
-          pins: Map.get(token[:p] || %{}, screen, []),
-          at: params["at"],
-          y: number(params["y"])
-        )
+        case MockupLayer.page(if(comments?, do: bytes, else: shown), layer) do
+          {:ok, page} -> page
+          # Over the layer's limit: the screen without it.
+          :error -> shown
+        end
 
       conn |> headers() |> send_resp(200, page)
     else

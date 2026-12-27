@@ -45,7 +45,7 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
            ]
          })
 
-  defp pages(run, work_item, name \\ "main") do
+  defp pages(run, work_item, name \\ "main", home \\ @home) do
     {:ok, version} =
       Artifacts.push(
         {:run, run},
@@ -53,7 +53,7 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
         "mockup",
         [
           %{filename: "screens.json", binary: @index},
-          %{filename: "home.html", binary: @home},
+          %{filename: "home.html", binary: home},
           %{filename: "cart.html", binary: @cart}
         ],
         name: name
@@ -536,6 +536,36 @@ defmodule ApiaryWeb.ArtifactMockupControllerTest do
 
       :ok = Apiary.Edition.put_test_stub(NoWorkItemRead)
       assert_not_found(get(build_conn(), frame_path(ctx, token, click)))
+      refute_received {:mockup_spot, _version, _spot}
+    end
+
+    test "a screen over the layer's limit is as the run pushed it, and has no click", ctx do
+      deep = String.duplicate("<div>", 69) <> String.duplicate("</div>", 69)
+      around = Enum.map_join(1..5, ",", fn _selector -> String.duplicate("div ", 12) end)
+      css = "#{around}{#{String.duplicate("&{overflow:auto}", 100)}}"
+      text = ~s(<p id="a">#{String.duplicate("\u00AD", 400_000)}</p>)
+      named = ~s(<i aria-labelledby="#{String.duplicate("a ", 10)}"></i>)
+
+      home =
+        ~s(<!doctype html><html><head><meta charset="utf-8"><title>Home</title>) <>
+          "<style>#{css}</style></head><body>" <>
+          ~s(<a href="cart.html">Cart</a>#{text}#{named}) <>
+          String.duplicate(deep, 140) <> "</body></html>"
+
+      ctx = %{ctx | version: pages(ctx.run, ctx.work_item, "heavy", home)}
+      listen(ctx)
+
+      token = token(ctx, comments: true)
+      conn = get(build_conn(), frame_path(ctx, token, "home.html"))
+      assert conn.status == 200
+      assert conn.resp_body == home
+      assert_headers(conn)
+
+      token = token(ctx, comments: true, areas: true)
+      conn = get(build_conn(), frame_path(ctx, token, "home.html?at=1&y=1"))
+      assert conn.resp_body == ArtifactMockupController.areas(home)
+
+      assert_not_found(get(build_conn(), frame_path(ctx, token, "~3~home.html?1,2")))
       refute_received {:mockup_spot, _version, _spot}
     end
 

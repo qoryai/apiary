@@ -8,10 +8,10 @@ defmodule ApiaryWeb.ArtifactLive.MockupStyles do
   #   * `:moved`, with a `transform`, a `filter` or another property that makes a fixed
   #     element inside it move with it.
   #
-  # `read/1` takes a `<body>` and the texts of the page's `<style>` elements, and is a map
-  # from each kind to the set of its elements, each by its path: the place of the element
-  # among its parent's elements, from 1, and the places of the elements around it, the
-  # innermost first, up to the body's child.
+  # `read/3` takes a `<body>`, the texts of the page's `<style>` elements and how deep the
+  # layer goes, and is a map from each kind to the set of its elements, each by its path: the
+  # place of the element among its parent's elements, from 1, and the places of the elements
+  # around it, the innermost first, up to the body's child.
   #
   # The rules are read as a reader needs them, not as a browser applies them: a rule
   # inside `@media` counts, and no rule wins over another, so a kind can have an element too
@@ -19,8 +19,11 @@ defmodule ApiaryWeb.ArtifactLive.MockupStyles do
   # so are a rule nested deeper than in one other rule and what is over the bounds below. The
   # page's elements are matched here and not with
   # `LazyHTML.query/2`, whose time grows with a power of the page's depth for a selector
-  # with several descendant steps.
+  # with several descendant steps. Here the work is at most the bounds below times the page's
+  # elements.
   @moduledoc false
+
+  import Bitwise
 
   alias Apiary.Artifacts.Mockup
 
@@ -29,10 +32,13 @@ defmodule ApiaryWeb.ArtifactLive.MockupStyles do
   @type kind :: :scroll | :sticky | :fixed | :absolute | :moved
 
   # The bounds of what is matched, more than a page needs, so that a page of nothing but
-  # rules takes no long time: the selectors with one of the kinds, the steps of one, and the
-  # selectors of a rule with another one nested in it.
+  # rules takes no long time: the selectors with one of the kinds, and again those around
+  # them; the steps of one and the tests of a step; the bytes of a name or a value in a test;
+  # and the selectors of a rule with another one nested in it.
   @max_selectors 100
   @max_steps 12
+  @max_tests 12
+  @max_name 200
   @max_around 5
 
   @kinds [:scroll, :sticky, :fixed, :absolute, :moved]
@@ -41,52 +47,69 @@ defmodule ApiaryWeb.ArtifactLive.MockupStyles do
   @moving ~w(transform translate rotate scale perspective filter)
 
   @doc false
-  @spec read({String.t(), list, list}, [String.t()]) :: %{kind => MapSet.t(path)}
-  def read({"body", _attributes, _children} = body, sheets) do
-    elements = body |> elements([]) |> Enum.reverse()
+  @spec read({String.t(), list, list}, [String.t()], pos_integer) :: %{kind => MapSet.t(path)}
+  def read({"body", _attributes, _children} = body, sheets, depth) do
+    body = element(body, [], {1, 1}, depth)
 
     styled =
-      for %{attributes: %{"style" => style}} = element <- elements,
-          kind <- style |> Mockup.css_tokens() |> declarations(),
-          do: {kind, element.path}
+      for {path, style} <- styles(body, []),
+          kind <- style |> tokens() |> declarations(),
+          do: {kind, path}
 
-    ruled =
+    {ruled, _outer} =
       sheets
-      |> Enum.flat_map(&rules(Mockup.css_tokens(&1)))
+      |> Stream.flat_map(&rules(tokens(&1)))
+      |> Stream.flat_map(fn {selectors, kinds} -> Stream.map(selectors, &{&1, kinds}) end)
       |> Enum.take(@max_selectors)
-      |> Enum.flat_map(fn {selector, kinds} ->
-        for path <- matching(selector, elements), kind <- kinds, do: {kind, path}
+      |> Enum.flat_map_reduce(%{}, fn {selector, kinds}, outer ->
+        {selector, outer} = with_outer(selector, body, outer)
+        {for(path <- matching(selector, body), kind <- kinds, do: {kind, path}), outer}
       end)
 
     found = Enum.group_by(styled ++ ruled, &elem(&1, 0), &elem(&1, 1))
     Map.new(@kinds, &{&1, MapSet.new(Map.get(found, &1, []))})
   end
 
-  # Every element, the body first, each before the elements inside it; in reverse.
-  defp elements({tag, attributes, children}, path, place \\ {1, 1}, acc \\ []) do
+  # An element with the elements inside it, down to `depth` around them, as the tests read it.
+  defp element({tag, attributes, children}, path, place, depth) do
     attributes = Map.new(attributes)
-
-    element = %{
-      path: path,
-      tag: tag,
-      attributes: attributes,
-      classes: String.split(attributes["class"] || ""),
-      place: place
-    }
-
+    children = if depth > 0, do: children, else: []
     inner = Enum.filter(children, &match?({name, _, _} when is_binary(name), &1))
     count = length(inner)
 
-    inner
-    |> Enum.with_index(1)
-    |> Enum.reduce([element | acc], fn {child, at}, acc ->
-      elements(child, [at | path], {at, count}, acc)
-    end)
+    %{
+      path: path,
+      tag: String.downcase(tag),
+      attributes: attributes,
+      classes: MapSet.new(String.split(attributes["class"] || "")),
+      place: place,
+      inner:
+        for(
+          {child, at} <- Enum.with_index(inner, 1),
+          do: element(child, [at | path], {at, count}, depth - 1)
+        )
+    }
+  end
+
+  # The `style` attributes, each with its element's path.
+  defp styles(element, found) do
+    found =
+      case element.attributes do
+        %{"style" => style} -> [{element.path, style} | found]
+        _none -> found
+      end
+
+    Enum.reduce(element.inner, found, &styles/2)
   end
 
   ## The rules
 
-  # The selectors of a sheet's tokens whose rule has one of the kinds, `{selector, kinds}`.
+  # The tokens of a CSS text without its base64: a font or a picture in the CSS says nothing
+  # here and takes many times its size in memory as a token.
+  defp tokens(css),
+    do: ~r"base64,[\w+/=-]++" |> Regex.replace(css, "") |> Mockup.css_tokens()
+
+  # The rules of a sheet's tokens that have one of the kinds, `{selectors, kinds}`.
   defp rules([]), do: []
 
   defp rules(tokens) do
@@ -100,14 +123,14 @@ defmodule ApiaryWeb.ArtifactLive.MockupStyles do
     kinds
   end
 
-  # The rest of a block, up to its `}`: the rules in it, the kinds its declarations have and
-  # what follows. `rule` is the rule the block is of, nil outside a rule: its selectors, with
-  # `:rule`, or `:nested` for one in another rule.
+  # The rest of a block, up to its `}`: the rules in it before those in `found`, the kinds
+  # its declarations have and what follows. `rule` is the rule the block is of, nil outside a
+  # rule: its selectors, with `:rule`, or `:nested` for one in another rule.
   defp block(tokens, rule, found, kinds) do
     case until(tokens, [], 0) do
       {text, :lbrace, rest} ->
-        {inner, rest} = inner(text, rest, rule)
-        block(rest, rule, inner ++ found, kinds)
+        {found, rest} = inner(text, rest, rule, found)
+        block(rest, rule, found, kinds)
 
       {text, :semicolon, rest} ->
         block(rest, rule, found, kinds(rule, text) ++ kinds)
@@ -134,18 +157,23 @@ defmodule ApiaryWeb.ArtifactLive.MockupStyles do
   defp depth(token, depth) when token in [:rparen, :rbracket], do: max(depth - 1, 0)
   defp depth(_token, depth), do: depth
 
-  # The rules of a block that starts after `text`, and what follows the block.
-  defp inner(text, rest, rule) do
+  # The rules of a block that starts after `text`, before those in `found`, and what follows
+  # the block. The rules found go through every block, so none is copied for each one around it.
+  defp inner(text, rest, rule, found) do
     case Enum.drop_while(text, &(&1 == :ws)) do
       [{:at, name} | _condition] ->
-        {inner, kinds, rest} = block(rest, rule, [], [])
-        group? = String.downcase(name) in @groups
-        {if(group?, do: with_kinds(rule, kinds) ++ inner, else: []), rest}
+        if String.downcase(name) in @groups do
+          {found, kinds, rest} = block(rest, rule, found, [])
+          {with_kinds(rule, kinds, found), rest}
+        else
+          {_found, _kinds, rest} = block(rest, rule, [], [])
+          {found, rest}
+        end
 
       text ->
         rule = rule(text, rule)
-        {inner, kinds, rest} = block(rest, rule, [], [])
-        {with_kinds(rule, kinds) ++ inner, rest}
+        {found, kinds, rest} = block(rest, rule, found, [])
+        {with_kinds(rule, kinds, found), rest}
     end
   end
 
@@ -153,9 +181,10 @@ defmodule ApiaryWeb.ArtifactLive.MockupStyles do
   defp rule(text, {:rule, around}), do: {:nested, selectors(text, Enum.take(around, @max_around))}
   defp rule(_text, _deeper), do: {:nested, []}
 
-  defp with_kinds(_rule, []), do: []
-  defp with_kinds(nil, _kinds), do: []
-  defp with_kinds({_level, selectors}, kinds), do: Enum.map(selectors, &{&1, kinds})
+  defp with_kinds(_rule, [], found), do: found
+  defp with_kinds(nil, _kinds, found), do: found
+  defp with_kinds({_level, []}, _kinds, found), do: found
+  defp with_kinds({_level, selectors}, kinds, found), do: [{selectors, kinds} | found]
 
   defp kinds(nil, _text), do: []
 
@@ -210,12 +239,22 @@ defmodule ApiaryWeb.ArtifactLive.MockupStyles do
       text = if around != nil and ands == 0, do: [{:delim, "&"}, :ws | text], else: text
 
       with true <- ands <= 1,
-           {:ok, steps} when length(steps) <= @max_steps <- selector(text, around) do
+           {:ok, steps} when length(steps) <= @max_steps <- selector(text, around),
+           true <- Enum.all?(steps, fn {_combinator, tests} -> bounded?(tests) end) do
         [steps]
       else
         _other -> []
       end
     end)
+  end
+
+  defp bounded?(tests) do
+    Enum.count_until(tests, @max_tests + 1) <= @max_tests and
+      Enum.all?(tests, fn
+        {kind, name} when kind in [:tag, :class, :has] -> byte_size(name) <= @max_name
+        {:is, name, value} -> max(byte_size(name), byte_size(value)) <= @max_name
+        _test -> true
+      end)
   end
 
   defp split_commas(text) do
@@ -302,69 +341,87 @@ defmodule ApiaryWeb.ArtifactLive.MockupStyles do
 
   ## The elements a rule matches
 
-  # The paths of the elements that the selector `steps` matches, in one pass: for each element, the steps that end at it, from those that end at its parent,
-  # at an element around it and at one before it.
-  defp matching(steps, elements) do
-    steps =
-      steps
-      |> Enum.map(fn {combinator, tests} -> {combinator, around(tests, elements)} end)
-      |> Enum.with_index()
+  # The selector with the elements of the ones around it in place of `{:around, selectors}`.
+  # `outer` has those already matched, since many rules can be nested in one.
+  defp with_outer(steps, body, outer) do
+    Enum.map_reduce(steps, outer, fn {combinator, tests}, outer ->
+      {tests, outer} =
+        Enum.map_reduce(tests, outer, fn
+          {:around, selectors}, outer ->
+            {found, outer} = Enum.map_reduce(selectors, outer, &outer(&1, body, &2))
+            {{:in, found}, outer}
 
-    last = length(steps) - 1
+          test, outer ->
+            {test, outer}
+        end)
 
-    {_ends, found} =
-      Enum.reduce(elements, {%{}, []}, fn element, {ends, found} ->
-        near = near(element.path, ends)
-
-        here =
-          for {{combinator, tests}, at} <- steps,
-              combinator == :any or (at - 1) in Map.fetch!(near, combinator),
-              Enum.all?(tests, &test(&1, element)),
-              do: at
-
-        state = %{
-          here: here,
-          inside: Enum.uniq(here ++ near.inside),
-          before: Enum.uniq(here ++ near.after)
-        }
-
-        found = if last in here and element.path != [], do: [element.path | found], else: found
-        {Map.put(ends, element.path, state), found}
-      end)
-
-    found
-  end
-
-  @nothing %{here: [], inside: [], before: []}
-
-  # The steps that end at the element's parent, at one around it, at the element before it,
-  # and at one before it.
-  defp near([], _ends), do: %{child: [], inside: [], next: [], after: []}
-
-  defp near([at | parent], ends) do
-    parent_ends = Map.fetch!(ends, parent)
-    before = Map.get(ends, [at - 1 | parent], @nothing)
-
-    %{
-      child: parent_ends.here,
-      inside: parent_ends.inside,
-      next: before.here,
-      after: before.before
-    }
-  end
-
-  defp around(tests, elements) do
-    Enum.map(tests, fn
-      {:around, selectors} -> {:in, MapSet.new(Enum.flat_map(selectors, &matching(&1, elements)))}
-      test -> test
+      {{combinator, tests}, outer}
     end)
   end
 
-  defp test({:tag, name}, element), do: String.downcase(element.tag) == name
-  defp test({:class, name}, element), do: name in element.classes
+  defp outer(selector, body, outer) do
+    case outer do
+      %{^selector => found} ->
+        {found, outer}
+
+      _new when map_size(outer) < @max_selectors ->
+        found = MapSet.new(matching(selector, body))
+        {found, Map.put(outer, selector, found)}
+
+      _full ->
+        {MapSet.new(), outer}
+    end
+  end
+
+  # The steps that end at an element, that end at it or at one around it, and that end at it
+  # or at one before it, each a bit of a number.
+  @nothing %{here: 0, inside: 0, after: 0}
+
+  # The paths of the elements that the selector `steps` matches, in one pass: for each
+  # element, the steps that end at it, from those that end at its parent, at an element around
+  # it and at one before it.
+  defp matching(steps, body) do
+    steps =
+      for {{combinator, tests}, at} <- Enum.with_index(steps), do: {1 <<< at, combinator, tests}
+
+    last = 1 <<< (length(steps) - 1)
+    {_ends, found} = matching(body, @nothing, @nothing, {steps, last}, [])
+    found
+  end
+
+  defp matching(element, parent, before, {steps, last} = selector, found) do
+    here =
+      Enum.reduce(steps, 0, fn {step, combinator, tests}, here ->
+        if follows?(combinator, step >>> 1, parent, before) and
+             Enum.all?(tests, &test(&1, element)),
+           do: here ||| step,
+           else: here
+      end)
+
+    ends = %{here: here, inside: here ||| parent.inside, after: here ||| before.after}
+
+    found =
+      if (here &&& last) != 0 and element.path != [], do: [element.path | found], else: found
+
+    {_last, found} =
+      Enum.reduce(element.inner, {@nothing, found}, fn child, {before, found} ->
+        matching(child, ends, before, selector, found)
+      end)
+
+    {ends, found}
+  end
+
+  defp follows?(:any, _step, _parent, _before), do: true
+  defp follows?(:child, step, parent, _before), do: (parent.here &&& step) != 0
+  defp follows?(:inside, step, parent, _before), do: (parent.inside &&& step) != 0
+  defp follows?(:next, step, _parent, before), do: (before.here &&& step) != 0
+  defp follows?(:after, step, _parent, before), do: (before.after &&& step) != 0
+
+  defp test({:tag, name}, element), do: element.tag == name
+  defp test({:class, name}, element), do: MapSet.member?(element.classes, name)
   defp test({:has, name}, element), do: Map.has_key?(element.attributes, name)
   defp test({:is, name, value}, element), do: element.attributes[name] == value
-  defp test({:in, paths}, element), do: MapSet.member?(paths, element.path)
+  defp test({:in, found}, element), do: Enum.any?(found, &MapSet.member?(&1, element.path))
   defp test(:first, %{place: {at, _count}}), do: at == 1
   defp test(:last, %{place: {at, count}}), do: at == count
 end
