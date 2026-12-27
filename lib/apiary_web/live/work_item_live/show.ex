@@ -325,6 +325,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             note_draft={@note_draft}
             change_noun={@source.change_noun}
             workspace={@current_scope.workspace}
+            run_path={&run_page(@current_scope, &1)}
           />
           <StageComponents.start_card
             :if={@start}

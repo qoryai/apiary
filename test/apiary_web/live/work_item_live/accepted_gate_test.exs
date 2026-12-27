@@ -385,12 +385,17 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
       |> Enum.join(" ")
     end
 
+    defp run_link(%{scope: %{organisation: organisation, workspace: workspace}}, number),
+      do:
+        ~s|#{@card}-hold a.text-accent[href="#{~p"/#{organisation}/#{workspace}/runs/#{number}"}"]|
+
     test "the card says when you can send comments, and names no Approve", ctx do
       change!(ctx.work_item)
       {_run, number} = run!(ctx, "conflicts")
       view = open(ctx)
 
       assert hold(view) == "You can send comments when Run #{number} ends."
+      assert has_element?(view, run_link(ctx, number), "#{number}")
       assert has_element?(view, "#work-item-feedback-send[disabled]")
       refute has_element?(view, "#{@card}-approve-go")
     end
@@ -403,6 +408,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptedGateTest do
       assert hold(view) ==
                "If you send comments now, triage-review reads them in Run #{number}."
 
+      assert has_element?(view, run_link(ctx, number), "#{number}")
       assert has_element?(view, "#work-item-feedback-stage textarea")
       refute has_element?(view, "#{@card}-approve-go")
     end

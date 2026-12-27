@@ -5946,17 +5946,24 @@ defmodule Apiary.Stages do
     do: Repo.one(from r in Run, where: r.dispatch_run_id == ^id, select: max(r.number))
 
   # gate_hold/1 is what holds the gate that the work item waits at: the number of the run
-  # that holds it (`run`, `approve_run/1`), and the workflow that reads a note of
-  # Request changes in that run (`workflow`, `note_reader/4`), nil where Request changes is
-  # held too. Nil for a gate that nothing holds, and for a work item at no gate.
+  # that holds it (`run`, `approve_run/1`), its workspace (`workspace_id`), and the workflow
+  # that reads a note of Request changes in that run (`workflow`, `note_reader/4`), nil
+  # where Request changes is held too. Nil for a gate that nothing holds, and for a work
+  # item at no gate.
   @doc false
-  @spec gate_hold(WorkItem.t()) :: %{run: pos_integer, workflow: String.t() | nil} | nil
+  @spec gate_hold(WorkItem.t()) ::
+          %{run: pos_integer, workspace_id: Ecto.UUID.t(), workflow: String.t() | nil} | nil
   def gate_hold(%WorkItem{} = work_item) do
     with %DispatchRun{} = run <- approve_run(work_item),
          {:ok, version, stage} <- placed(work_item),
          :ok <- at_gate(work_item, stage) do
       entry = note_reader(work_item, version, stage, run)
-      %{run: run_number(run), workflow: entry && entry["workflow"]}
+
+      %{
+        run: run_number(run),
+        workspace_id: run.workspace_id,
+        workflow: entry && entry["workflow"]
+      }
     else
       _none -> nil
     end
