@@ -13735,11 +13735,21 @@
     gap: 12px;
   }
   @media (max-width: 639.98px) {
-    .q-xp-frame-barred .q-xp-frame-h,
-    .q-xp-frame-barred:has([phx-click="mockup-comment"]) .q-xp-frame-h {
+    .q-xp-frame-barred .q-xp-frame-h {
       padding-right: 14px;
     }
     .q-xp-frame-bar {
+      position: static;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--q-border-subtle);
+    }
+  }
+  /* With the switch Comment the controls need a wider frame. */
+  @media (max-width: 1367.98px) {
+    .q-xp-frame-barred:has([phx-click="mockup-comment"]) .q-xp-frame-h {
+      padding-right: 14px;
+    }
+    .q-xp-frame-barred:has([phx-click="mockup-comment"]) .q-xp-frame-bar {
       position: static;
       padding: 8px 14px;
       border-bottom: 1px solid var(--q-border-subtle);
