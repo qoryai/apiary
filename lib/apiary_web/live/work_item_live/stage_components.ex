@@ -893,7 +893,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # The number of the run that holds the gate, a link to its page where it is a run of the
   # page's workspace that the reader may read.
   defp hold_run(%{run: number, workspace_id: id}, workspace, run_path) do
-    path = run_path && workspace && workspace.id == id && run_path.(number)
+    path = number && run_path && workspace && workspace.id == id && run_path.(number)
     if path, do: {:link, path, to_string(number), "text-accent"}, else: number
   end
 
