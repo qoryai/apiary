@@ -1888,7 +1888,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # Approve while it is off (`stage_act/3`) opens none.
   defp stage_spend("stage_approve", params, socket) do
-    if changed_decisions(socket.assigns) == [], do: approve_spend(params, socket)
+    if approve_off?(socket.assigns), do: nil, else: approve_spend(params, socket)
   end
 
   # The title, the button and the line come from one step of the stage runner at the
@@ -2018,7 +2018,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp approve_spend(params, socket) do
     ask_if_run("stage_approve", params, socket, :approve,
-      read: [track: text(params["track"])],
+      read: [track: text(params["track"])] ++ approve_answers(socket.assigns),
       title: gettext("Approve this stage?"),
       action: gettext("Approve"),
       return_to: "work-item-stage-gate-approve-go"
@@ -2427,6 +2427,35 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     if can.change, do: Enum.filter(questions, &decision_changed?(&1, answers[&1.id])), else: []
   end
 
+  # Whether Approve at the foot of the stage card is off: for a changed decision, and while
+  # the stage waits for answers (`on_answers` of the flow), until the reader gave those that
+  # approve it and nothing else that Send would send.
+  defp approve_off?(%{flow: %{on_answers: %{} = answers}, plan: %{} = plan} = assigns) do
+    given = for a <- approve_answers(assigns)[:answers], into: %{}, do: {a["id"], a}
+    wanted = Map.new(answers, fn {id, option} -> {id, answer(id, option, nil)} end)
+
+    given != wanted or plan.possible != :ok or
+      plan.decisions + plan.comments + plan.reopened > 0
+  end
+
+  defp approve_off?(assigns), do: changed_decisions(assigns) != []
+
+  # What Approve saves first, while the stage waits for answers: the answers of the page's
+  # draft, none where one has an error, and the run they answer.
+  defp approve_answers(%{flow: %{on_answers: %{}}} = assigns) do
+    socket = %{assigns: assigns}
+
+    answers =
+      case draft_answers(socket) do
+        {:ok, answers} -> answers
+        {:error, _errors} -> []
+      end
+
+    [answers: answers, attempt: run_attempt(socket)]
+  end
+
+  defp approve_answers(_assigns), do: []
+
   # Whether Approve waits for a pick: the gate offers tracks, the reader picked none, and the
   # page shows another tab than Explore's, which has the tracks.
   defp pick_first?(flow, track, tab),
@@ -2436,13 +2465,16 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # page reads the work item again and acts only while it is still in that stage, asked
   # again on the server (`ApiaryWeb.WorkItemLive.Workflow.decide/4`) with the page as it
   # is now.
-  # A click of Approve while a changed decision waits for Send does nothing: the button is
-  # off.
+  # A click of Approve while it is off (`approve_off?/1`) does nothing. The answers are those
+  # of the page the reader saw, not of the page read again.
   defp stage_act("stage_approve", params, socket) do
-    if changed_decisions(socket.assigns) == [],
-      do:
-        fresh(socket, params, &decided(&1, &2, {:approve, note(params), text(params["track"])})),
-      else: {:noreply, socket}
+    if approve_off?(socket.assigns) do
+      {:noreply, socket}
+    else
+      act = {:approve, note(params), text(params["track"])}
+      answers = approve_answers(socket.assigns)
+      fresh(socket, params, &decided(&1, &2, act, [], answers))
+    end
   end
 
   defp stage_act("stage_resolve", %{"move_back" => stage} = params, socket)
@@ -2595,12 +2627,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # `criteria` is the ids of the acceptance criteria the reader ticked under the note.
-  # `opts` goes to `Workflow.decide/6`.
+  # `opts` goes to `Workflow.decide/6`; `answers` in it, once saved, leave the draft.
   defp decided(socket, seen, action, criteria \\ [], opts \\ []) do
     %{row: row, flow: flow} = socket.assigns
 
     case Workflow.decide(scope(socket), row, flow, action, criteria, opts) do
       {:ok, _result} ->
+        socket =
+          if opts[:answers], do: assign(socket, answers: %{}, form_error: nil), else: socket
+
         {:noreply, load(socket)}
 
       {:error, reason} when reason in [:stage_changed, :not_at_gate, :not_escalated] ->
@@ -3280,10 +3315,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         case {picked(given["option"], options), note} do
           _any when wording_error != nil -> {:error, id, {:wording, wording_error}}
           {:own, nil} -> {:error, id, :note_required}
-          {:own, note} -> {:ok, %{"id" => id, "option" => nil, "note" => note}}
+          {:own, note} -> {:ok, answer(id, nil, note)}
           {nil, nil} -> :none
-          {nil, note} -> {:ok, %{"id" => id, "option" => nil, "note" => note}}
-          {title, note} -> {:ok, %{"id" => id, "option" => title, "note" => note}}
+          {nil, note} -> {:ok, answer(id, nil, note)}
+          {title, note} -> {:ok, answer(id, title, note)}
         end
       end
 
@@ -3292,6 +3327,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       errors -> {:error, errors}
     end
   end
+
+  defp answer(id, option, note), do: %{"id" => id, "option" => option, "note" => note}
 
   defp decided?(question), do: question[:state] == :decided and question[:decision] != nil
 
@@ -4032,27 +4069,37 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The column with what the whole page decides: its filled button (`:field` for the form of
-  # a comment, which is open, `:send`, `:approve` or nil), and why the last Send was not made.
+  # a comment, which is open, `:send`, `:approve` or nil), whether Approve is off
+  # (`approve_off?/1`), and why the last Send was not made. While the stage waits for answers,
+  # Approve that is on takes the place of Send, and one that is off leaves no comment unread.
   defp shown_column(%{column: nil}), do: nil
 
   defp shown_column(%{column: column} = assigns) do
+    off? = approve_off?(assigns)
+
+    column =
+      case {assigns.flow, off?} do
+        {%{on_answers: %{}}, false} -> %{column | send: nil}
+        {%{on_answers: %{}}, true} -> %{column | unread: 0}
+        _at_gate -> column
+      end
+
     approve? =
       if step_card?(assigns.flow, assigns.item),
         do: status(assigns.item) == :confirm and assigns.can.act and not approve_waits?(assigns),
-        else:
-          :approve in StageComponents.gate_controls(assigns.flow, nil) and column.decisions == []
+        else: :approve in StageComponents.gate_controls(assigns.flow, nil) and not off?
 
     filled =
       cond do
         assigns.writing != nil or assigns.changing != %{} -> :field
         confirming?(assigns) or not frame_filled?(assigns.flow, assigns.tab) -> nil
-        not column.send.disabled -> :send
+        column.send && not column.send.disabled -> :send
         approve? -> :approve
         true -> nil
       end
 
     column
-    |> Map.put(:filled, filled)
+    |> Map.merge(%{filled: filled, approve_off: off?})
     |> Map.put(:error, assigns.move_error || answer_error(assigns.form_error))
   end
 

@@ -782,7 +782,9 @@ from the gate has the entry `another_round`.
 Every person the role allows may take them with the workflow model off, on a work item
 the runner did not place, and at a stage that lists no approvers; an answer to the
 questions (`work_item.answer`) stays every member's, except while the stage's escalation
-is open: then only an approver answers its questions. Asked of a workspace, as a page asks
+is open: then only an approver answers its questions. An approval that saves the answers of
+a stage that waits for them (`Apiary.Stages.approve/4`) takes both `gate.approve` and
+`work_item.answer`. Asked of a workspace, as a page asks
 whether to show the gates at all, the role alone answers; asked of any other subject,
 they are `{:error, :not_approver}`. To answer, Qory Apiary reads the work item's process
 version, unless the work item has it loaded. An edition that answers the action

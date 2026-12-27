@@ -285,9 +285,9 @@ place:
   round or return limit, the card's next step is the filled button and the another-round
   button is plain. In the column of comments (below) the form that is open has the filled
   button, **Add** or **Save**, else **Send** where it has something to send, else
-  **Approve**. While the stage is escalated the column has none, except on a tab without the
-  block where the stage offers only another round, and where the card has no accept button and
-  the block's another-round button is plain.
+  **Approve** where it is on. While the stage is escalated the column has none, except on a
+  tab without the block where the stage offers only another round, and where the card has no
+  accept button and the block's another-round button is plain.
   The Thread tab's **Comment** is plain where a stage action on the page is the filled
   button: the card's next step, a button of the column of comments, the block's
   another-round button, or Run Explore again or Confirm on the step card; it is filled where none
@@ -4124,6 +4124,14 @@ that card keeps its form.
   Send there. "Approve leaves 3 comments unread." under Approve counts the unsent
   comments, and those sent from the gate that are still open. The line is not there while
   the gate waits for a run that reads the comments.
+- **Approve while questions wait.** Where the stage's run ended `passed`, recommends an
+  option without a `proposal` for every open question, and the stage could be approved with
+  no question open (`Apiary.Stages.on_answers/1`), a member who may approve has **Approve**
+  too, off beside **Send**. Once they pick the recommended option of every question and write
+  nothing else, it takes the place of **Send**: one click, with the dialog of an approval,
+  saves the answers, approves the stage and starts the next one, with no new round. With
+  another option, a note, a comment or a changed decision, **Send** shows and **Approve** is
+  off. In the first stage of a process the answers always run another round.
 - **Unsent comments** are the person's alone. They stay after a reload, in every window of
   theirs. After the stage moves on they stay on its tab, under **Comments not sent**, with
   **Delete** only.

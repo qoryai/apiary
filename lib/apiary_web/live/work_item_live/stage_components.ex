@@ -238,6 +238,15 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         column={@column}
       >
         <:error><.notice_line id={@id} notice={@notice} /></:error>
+        <:approve :if={:approve in gate_controls(@page, @column)}>
+          <.approve
+            id={"#{@id}-gate"}
+            page={@page}
+            number={@number}
+            column={@column}
+            plain={@plain}
+          />
+        </:approve>
       </Feedback.column>
     </section>
     """
@@ -830,31 +839,49 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       >
         <:error><.notice_line id={@notice_id} notice={@notice} /></:error>
         <:approve :if={:approve in @controls}>
-          <form novalidate id={"#{@id}-approve"} phx-submit="stage_approve">
-            <input type="hidden" name="number" value={@number} />
-            <input type="hidden" name="seen" value={@page.stage.id} />
-            <input type="hidden" name="note" value="" />
-            <.button
-              id={"#{@id}-approve-go"}
-              type="submit"
-              variant={
-                if WorkItemComponents.approve_filled?(@column, @plain),
-                  do: "primary",
-                  else: "default"
-              }
-              disabled={@hold != nil or (@column != nil and @column.decisions != [])}
-              aria-describedby={
-                if @column && @column.decisions != [],
-                  do: "work-item-feedback-decisions-h",
-                  else: WorkItemComponents.unread_id(@column)
-              }
-            >
-              <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
-            </.button>
-          </form>
+          <.approve id={@id} page={@page} number={@number} column={@column} plain={@plain} />
         </:approve>
       </Feedback.column>
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :page, :map, required: true
+  attr :number, :integer, required: true
+  attr :column, :map, required: true
+  attr :plain, :boolean, required: true
+
+  # Approve, at the gate, and while the stage waits for answers with which it may be approved
+  # at once (`page.on_answers`): off there until the reader gave them and wrote nothing else
+  # (`approve_off` of the column).
+  defp approve(assigns) do
+    ~H"""
+    <form novalidate id={"#{@id}-approve"} phx-submit="stage_approve">
+      <input type="hidden" name="number" value={@number} />
+      <input type="hidden" name="seen" value={@page.stage.id} />
+      <input type="hidden" name="note" value="" />
+      <.button
+        id={"#{@id}-approve-go"}
+        type="submit"
+        variant={
+          if WorkItemComponents.approve_filled?(@column, @plain),
+            do: "primary",
+            else: "default"
+        }
+        disabled={
+          @page[:hold] != nil or
+            (@column != nil and (@column.decisions != [] or @column.approve_off))
+        }
+        aria-describedby={
+          if @column && @column.decisions != [],
+            do: "work-item-feedback-decisions-h",
+            else: WorkItemComponents.unread_id(@column)
+        }
+      >
+        <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
+      </.button>
+    </form>
     """
   end
 
@@ -935,8 +962,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     )
   end
 
-  # The controls the gate card has at its foot: `:approve` where the gate may pass
-  # (`page.approvable`) and `:send` where the reader can comment (`column`); none for a
+  # The controls the stage card has at its foot: `:approve` where the gate may pass
+  # (`page.approvable`), or answers may pass it (`page.on_answers`), and `:send` where the reader can comment (`column`); none for a
   # reader who may not decide, and at Explore's Confirm gate.
   @doc false
   @spec gate_controls(map, map | nil) :: [atom]
@@ -945,7 +972,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       do:
         for(
           {control, true} <- [
-            approve: page.approvable,
+            approve: page.approvable or page[:on_answers] != nil,
             send: page.gate_kind != "none" and column != nil and column.on
           ],
           do: control

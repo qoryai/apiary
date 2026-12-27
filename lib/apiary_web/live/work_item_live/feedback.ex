@@ -873,7 +873,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   attr :column, :map,
     default: nil,
     doc:
-      "`%{stage:, seen:, questions:, answered:, decisions:, comments:, on:, text:, key:, writing:, changing:, filled:, send:, unread:, error:}`; nil for the buttons alone"
+      "`%{stage:, seen:, questions:, answered:, decisions:, comments:, on:, text:, key:, writing:, changing:, filled:, send:, approve_off:, unread:, error:}`, `send` nil where Approve takes its place; nil for the buttons alone"
 
   attr :form, :boolean,
     default: false,

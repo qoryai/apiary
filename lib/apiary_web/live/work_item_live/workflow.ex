@@ -308,6 +308,14 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       gate_approvers: get(get(status, :gate) || %{}, :approvers) || :members,
       gate_kind: gate_kind,
       approvable: get(get(status, :gate) || %{}, :approvable?) == true,
+      # While the stage waits for answers, those with which this reader may approve it at
+      # once (`Apiary.Stages.on_answers/1`), the option's title by question id; else nil.
+      on_answers:
+        if(
+          state == :waiting_answers and can_decide and
+            Access.can?(scope, :"work_item.answer", row),
+          do: Stages.on_answers(row)
+        ),
       # Who passes the gate, `:person` but where its change requests do
       # (`Apiary.Stages.AcceptedGate.read/3`), and those that count there, by place.
       passes: get(get(status, :gate) || %{}, :passes) || :person,
@@ -1517,7 +1525,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # escalation changes, as the reader ticked them. `start` in
   # `opts` is what the person was shown that an accept starts (type
   # `Apiary.Stages.shown_start`); without it, what the card of `page` said
-  # (`shown_start/1`).
+  # (`shown_start/1`). `answers` and `attempt` in `opts` are what an approval saves first
+  # (`Apiary.Stages.approve/4`).
   @spec decide(Scope.t(), struct, map, tuple, [String.t()], keyword) ::
           {:ok, term} | {:error, term}
   def decide(scope, row, page, action, criteria \\ [], opts \\ []) do
@@ -1530,7 +1539,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
           Stages.approve(scope, row, note, expect)
 
         {:approve, note, track} ->
-          Stages.approve(scope, row, note, [track: track] ++ expect)
+          read = [track: track] ++ Keyword.take(opts, [:answers, :attempt])
+          Stages.approve(scope, row, note, read ++ expect)
 
         {:resolve, :accept, note} ->
           Stages.resolve_escalation(
