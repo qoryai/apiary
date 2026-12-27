@@ -32,8 +32,7 @@ defmodule Apiary.Explore.Given do
   #     other review comment and reply. An answer keeps its id when the questions get a newer version and when its
   #     note closes. A new answer to a question that a run reopened is a new entry, of
   #     another move, with a new id; the earlier answer keeps its id and its time;
-  #   * `on`: what a review comment is on, as the document has it; nil for an answer and a
-  #     reply;
+  #   * `on`: what a review comment is on, as the document has it; nil for an answer;
   #   * `stage_id`: the stage that the move names; nil for a move that names none, whose
   #     stage is that of the run it was made at.
   #

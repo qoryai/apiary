@@ -482,7 +482,8 @@ Returns `200` with the work item snapshot:
 - `notes` contains what people wrote on the work item and the gaps of failed checks,
   oldest first. `kind` is `request_changes`, a request for changes at the gate of the
   stage `stage_id`, which may point at one version in `artifact_version_id`, and whose
-  `note` is null when the person sent comments with it, each an `answer` note; `move`, a
+  `note` is null when the person sent comments with it, each an `answer` note, except that
+  at a stage that ran no agent the comments on the whole stage are the `note`; `move`, a
   move of the work item out of the stage `stage_id`, not one that resolves an escalation
   (a move back or a switch of track), which the escalation's entry stands for;
   `escalation`, an escalation that a person resolved with a note, or that a member
@@ -500,8 +501,8 @@ Returns `200` with the work item snapshot:
   checks of the stage `stage_id` that failed and started another round, with one line
   per missing output type in `note`. `by` is the person, for a `comment` its author's name
   in the other system, null for `check`; `note` is the
-  text, null for an accepted escalation with none and for a request for changes sent with
-  comments; `at` is the time it was written, for an
+  text, null for an accepted escalation with none and for a request for changes whose
+  comments are all `answer` notes; `at` is the time it was written, for an
   escalation the time it was resolved, and for a `comment` the time Qory Apiary stored it,
   which stays the same once a member acts on it. `acted_by` is present on every `comment`
   note, and on no other kind: the member who sent the comment to the run, `{"name": ...}`
