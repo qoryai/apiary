@@ -435,7 +435,7 @@ Returns `200` with the work item snapshot:
   "from": "return"}`. A type with no such version has no entry, and an entry is left out
   when an input above it already has that version. The entries last until the gate of the
   stage that the work item returned to passes again (an approval of that stage) or the
-  work item leaves that stage by a move, after the return; a Request changes at its gate
+  work item leaves that stage by a move, after the return; a request for changes at its gate
   and a decision in another stage end nothing. A Move back from an escalation of that
   stage to that stage ends nothing either. Of the returns and Move backs whose entries
   still last, `inputs` lists the newest from each stage (the stage of the returning or

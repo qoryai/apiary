@@ -238,9 +238,8 @@ place:
   starts, with the stage the run is in first, then the pool by the name the pages show
   ("Starts Explore on the Qory Pool."): for Approve the stage it enters, or a later one
   where that stage passes on; for Accept as
-  it is the same stage, or the next one where the stage passes on; for Send answers, Ask
-  for a new proposal, Run Build again, Request changes and Check the harness again the
-  same stage, unless Request changes returns the work
+  it is the same stage, or the next one where the stage passes on; for Send, Run Build again
+  and Check the harness again the same stage, unless a Send at a gate returns the work
   item to an earlier stage, or starts the process that starts on `feedback` ("Runs Analyze
   feedback."); for Move back the stage it goes to, or a later one where that stage passes
   on; for Switch the stage after the gate that recorded the track, or a later one where
@@ -255,7 +254,7 @@ place:
   where Enter does not submit: Enter in a single-line input confirms the spend. Focus
   stays in the dialog; Cancel, Escape and a click outside close it, change nothing and
   keep what was typed on the page, and focus goes back to the button that opened it. An
-  act that starts a run only in some states (Approve, Request changes, Accept as it is,
+  act that starts a run only in some states (Approve, Send at a gate, Accept as it is,
   Move back, Switch, Check the harness again) opens the dialog only where it starts one,
   and acts at once otherwise. Where an accept of an escalation starts a run of the stage, or
   an entry whose workflow the stage then waits for, the card's button reads "Go on to" and
@@ -284,17 +283,15 @@ place:
   card's accept button, **Go on to** the entry or **Accept as it is**, is plain, as Move back is
   (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
   round or return limit, the card's next step is the filled button and the another-round
-  button is plain. **Send answers** under Open questions is plain while the stage is
-  escalated. It is filled on Explore's Questions tab when the stage offers only another
-  round, because that tab has no block. It is filled too where the card has no accept
-  button and the block's another-round button is plain, and in every other state.
+  button is plain. In the column of comments (below) the form that is open has the filled
+  button, **Add** or **Save**, else **Send** where it has something to send, else
+  **Approve**. While the stage is escalated the column has none, except on a tab without the
+  block where the stage offers only another round, and where the card has no accept button and
+  the block's another-round button is plain.
   The Thread tab's **Comment** is plain where a stage action on the page is the filled
-  button: the card's next step, its Approve or its Request changes form, the block's
+  button: the card's next step, a button of the column of comments, the block's
   another-round button, or Run Explore again or Confirm on the step card; it is filled where none
-  is. The gate's **Ask for a new proposal** under the proposal, or **Run Build again**
-  under the stage's outputs, and its
-  **Approve** under a proposal that waits after its work item left Explore, follow the same
-  rule, as beside the card's **Approve** at a stage's gate. Where the block is on the page,
+  is. Where the block is on the page,
   the card has no "Waits for you" line: the block lists the points. The block has the
   points, the note and the button, and no output of the stage: the stage's tab shows those.
   An open finding in a point has no finding id. The note under the points has no hint.
@@ -310,7 +307,7 @@ place:
   `approve-with-conditions`, reads as `escalate`, and its block reads differently
   (`ApiaryWeb.WorkItemLive.StageComponents.review?/1`): the first line is "The review of
   Verify found 2 problems outside the acceptance criteria.", followed by "Answer question
-  1, then click Send answers: Verify runs again on both." where a point needs an answer,
+  1, then click Send: Verify runs again on both." where a point needs an answer,
   each point its text and under it "To fix: …" or "Needs your answer: question 1" with the
   question, and the last line, small, "The review sent the result
   `approve-with-conditions`, which this Qory Apiary does not know, so Verify waits for
@@ -3308,7 +3305,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   stopped reporting while its machine still responded, or exited with
   `run_documents_invalid`. A run that pushed escalate or left open questions and then
   stopped with `harness_invalid` there stops its stage as `run_stopped`, so it pauses, and
-  its points and its questions, which stay open, wait for the next run: no Send answers
+  its points and its questions, which stay open, wait for the next run: no Send
   shows for them while it pauses, at Explore too. These read Paused on the stage's card,
   in the page's head and in the Work items list; their runs keep their words elsewhere.
   `harness_invalid` on the workspace's harness, a failed check or a run with no verdict on
@@ -3704,7 +3701,8 @@ right end
 - **The field of a comment** opens over the frame under the click, above it where there is
   no room, and always inside the window; a dot marks the click. The frame takes no click
   while the field is open. Escape cancels it, and does not leave Full screen. The page
-  gives the field as the slot `:spot` (the `MockupSpot` hook).
+  gives the field as the slot `:spot` (the `MockupSpot` hook), and on a work item's page it is
+  the field of every comment (below).
 - **Pins**: a comment's number, in a circle at the top right corner of its element, or of
   the screen for a comment on the whole of it; two on one element are side by side. They
   show with Comment on and off. After a comment is added, the frame opens its screen at
@@ -3767,11 +3765,11 @@ Workspace settings › Workflows does.
   that round. A run counts for the place in the sequence it ran at; a run from before
   runs kept their place, or one that ran under another process version, such as before an
   update of the process, counts for the first entry of its workflow.
-- **The newest pass.** Request changes, feedback and another round start a stage again.
+- **The newest pass.** A Send at a gate, feedback and another round start a stage again.
   The new pass is the newest run of a stage that runs its workflows as one run, else the
   runs from the one whose place and round come before those of the run before it. It
   starts at the earliest of its first run's place and the places the runner passed over
-  in it, so a pass that feedback or Request changes start begins at the first entry. From
+  in it, so a pass that feedback or a Send start begins at the first entry. From
   the place where the new pass starts, inside a loop and outside one, a workflow reads
   Not started until the new pass reaches it; an entry before that place, which the
   new pass does not run again, keeps its state. The old pass's runs stay in each list.
@@ -4046,9 +4044,52 @@ in the order asked, with no groups: each row shows the name of its stage as a sh
 label after the question, the stage of the run that asked it or reopened it last
 ("Explore" with no stage card).
 
+## Comments on a stage's outputs
+
+While a stage's questions wait, and at every gate, Explore's included, a person comments on
+the outputs where they are, and one button sends everything
+(`ApiaryWeb.WorkItemLive.Feedback`, `Apiary.WorkItems.Feedback`). It is the same on
+Explore's tab, on each stage's tab and on the Questions tab. Only who may approve the gate can
+comment and send. Nobody can while a stage waits for a person without a gate or a question:
+that card keeps its form.
+
+- **Where a comment can be.** On a sentence of an output's text: the sentence under the
+  pointer has a tinted ground, and a click or a tap on it opens the field. On a criterion, by
+  the button in its row. On a whole output, by the button in its frame's header. In a mockup,
+  on the element clicked while **Comment** is on. On the stage, in the column.
+- **With the keyboard** each text has one stop, the button **Comment** in its right margin.
+  The arrow keys, Home and End move it from sentence to sentence, and Enter opens the field
+  (the `FeedbackFrame` hook).
+- **The field** opens at its place, takes the focus and has **Cancel** and **Add**. Escape
+  cancels. One is open at a time. The focus goes back to the button that opened it.
+- **The numbers.** Each comment has a number, in the column and at its place, by the order
+  they were written in. A place shows the numbers of the comments on the version it shows. A
+  comment on an earlier version stays in the column, with that version.
+- **Let the run change AC-4** is a tick in the field of a comment on a criterion, where the
+  criteria are locked and the next run reads it. It is off at first. A ticked comment has an
+  open lock in the column.
+- **The column** is in the stage's card, at the right of the page
+  (`Feedback.column/1`): **Questions** with "1 of 2 answered", each a link to its question;
+  **Decisions**, the ones the person changed; **Comments**, each with its place, **Change** and
+  **Delete**; and "Comment on Shape", a comment on no place. A click on a place shows it, on
+  its stage's tab. The buttons are at the card's foot, and a card taller than the window
+  scrolls above them.
+- **Send** says what it sends: "Send 2 answers and 3 comments". It counts the text typed in
+  "Comment on Shape", and the comments that a reply of a person opened again. It is off with
+  nothing to send, and while a run goes on that reads no comments. Why a Send was refused is
+  above the buttons. While something is unsent, "Approve leaves 3 comments unread." is under
+  Approve.
+- **Unsent comments** are the person's alone. They stay after a reload, in every window of
+  theirs. After the stage moves on they stay on its tab, with **Delete** only.
+- **Under 1007px** the card is above the page, as every stage's card, and its foot does not
+  stay in sight. The field opens at its place there too.
+
+In the Thread one Send is one entry, with each comment, its place and the replies to it.
+
 ## Notes to a stage's next run
 
-A note that goes to a stage's next run is written in **Request changes** at the gate, in
+At a gate or while questions wait, a person's comments go to the stage's next run (above). A
+note that goes to a stage's next run is written in
 **Move back** at the gate or while a stage waits for inputs, and under the points of "Your decision on
 Build" while a stage waits for a person, but for a paused stage, which has no note (a
 run that stopped on a fault in Qory, above). Under **Note**, each of these forms has the
@@ -4059,8 +4100,8 @@ of the process version, whose outputs list `acceptance-criteria`
 the software factory that is Build and every stage after it: at Explore and Shape neither
 the forms nor the spend dialog show the group. The stage is the one whose run reads the
 note last: for Move back at the gate or while a stage waits for inputs, the stage picked in
-its list, so the group shows again when the list changes, with the note and the ticks kept; for Request
-changes, the current stage; for an escalation's note, also with its Move back, the
+its list, so the group shows again when the list changes, with the note and the ticks kept; for an
+escalation's note, also with its Move back, the
 escalated stage. That note stays open until the escalated stage is approved, or, for an
 escalation a member accepted, until the take in ends, so runs of
 the stage it moves back to and of each stage after it may read it first, and the escalated
@@ -4078,7 +4119,7 @@ locked stage in the process's order, even where the work item's track passes ove
 stage. Each spend dialog with the group reads the stage its act's run starts in as the act
 steps it (`Apiary.Stages.starts_in/4`, or `Apiary.Stages.accept_starts/1` for Accept as it
 is), so a stage a return or a move enters that passes on counts as the later stage the run
-starts in. The form of Request changes reads its hint as its dialog does, with a note. The
+starts in. The
 escalation's card has one note for all its acts, and its hint follows the stage that Move
 back stands for: the return's stage, else the nearest earlier stage
 (`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`, which the line under Move back
@@ -4169,8 +4210,8 @@ only the newest counts. A linked one does not count.
   why a version was not sent. A state changes with no
   reload. "This stage has no outputs." is not there beside them.
 - **Approve** is not there, and the server refuses one that an old page sends as
-  `stage_changed`. No line of the card names Approve or who may approve. **Request
-  changes** stays.
+  `stage_changed`. No line of the card names Approve or who may approve. The comments and
+  **Send** stay.
 - **Approve stays** where no change request counts, and where no event can report any of
   the ones left as accepted: its integration is gone, is no longer connected or does not
   declare `change.accepted`, or its sending failed for good.
@@ -4183,17 +4224,17 @@ entry to the stage, or within a minute (`Apiary.Stages.AcceptedSweep`).
 
 While a run of the work item waits for a machine or runs, **Approve** is off, and a line
 above the buttons says which run the gate waits for (`Apiary.Stages.gate_hold/1`).
-**Request changes** stays on where that run reads the note, with the workflow that reads
-it in the line: a process starts on `feedback` there, and the run can start it. Elsewhere
+**Send** stays on where that run reads the comments, with the workflow that reads
+them in the line: a process starts on `feedback` there, and the run can start it. Elsewhere
 both are off. Where change requests pass the gate, there is no **Approve** and the line
-does not name it: "You can request changes when Run 12 ends.", or "If you request changes
-now, Analyze feedback reads your note in that run." The line is there only for a reader
+does not name it: "You can send comments when Run 12 ends.", or "If you send comments
+now, Analyze feedback reads them in that run." The line is there only for a reader
 who may decide. The server refuses the acts too, and a move forward. Confirm, Move back
 and Close work item do not wait. A run that waits for checks to pass on its base holds no
 gate: **Approve**, a move forward, and
-**Request changes** where no process reads the note, end it.
+**Send** where no process reads the comments, end it.
 
-With no run going on, **Request changes** starts a run of the process that starts on
+With no run going on, **Send** at a gate starts a run of the process that starts on
 `feedback`, where one does and its start holds. The work item stays at its gate, and the dialog reads "Runs Analyze feedback." Elsewhere it
 starts the stage again, or returns the work item, as the stage says.
 
@@ -4211,8 +4252,8 @@ the line "The next Build run reads this comment." It names the stage with a work
 that has `{feedback: new}`, the work item's stage first, else the process that starts on
 `feedback` (`Apiary.Stages.feedback_reader/1`). Where neither reads the comment, the line
 says what the act does (`Apiary.Stages.comment_offer/1`): "Nothing runs for this comment
-until a member clicks Run Build again. That works like Request changes, with this comment
-as the note." The comment that the work item was taken in with has that line too, or,
+until a member clicks Run Build again." The comment that the work item was taken in with has
+that line too, or,
 where a process reads the act's note, "Nothing runs for this comment until a member clicks
 Run Build again. Then Analyze feedback reads the comment." In **Run Build again**, Build
 is the stage the work item is in. While the stage waits for answers, a question of a run
@@ -4238,8 +4279,8 @@ button above again.
 Once a member ran another round, every reader sees where the comment went
 (`Apiary.Facts.Comments.went/2`): "You clicked Run Build again. Analyze feedback reads
 this comment in Run 70.", with "after its current session" where a run went on at the act,
-or "This comment went to the work item like a Request changes note." where the act worked
-like Request changes. The comment keeps the run it went to. Each line names the stage of
+or "You clicked Run Build again for this comment." where the act started the stage again
+or returned the work item. The comment keeps the run it went to. Each line names the stage of
 the click, also after the work item moves on: the stage of that run, else the stage of the
 act's audit entry `another_round` (`Apiary.Facts.Comments.went_stage/2`). The lines name
 a workflow by the name its stack gives it, else by its id.
@@ -4277,7 +4318,7 @@ question opens, the form that the stage card has while a stage waits for inputs:
 to**, a list of the earlier stages, nearest first, **Note**, **Move back** and **Cancel**. The
 list has every earlier stage of the process, also one that the work item's track skips: a move
 to it runs it. Where the move starts a run, the spend dialog opens first. Move back… closes
-the form of Request changes and Close's question, and each of them closes Move back's form.
+Close's question, and Close's question closes Move back's form.
 The form closes too when the work item leaves the gate. The gate's card stays as it is.
 
 The gate that the work item leaves gets no approval, and the approvals of the stage it moves to
@@ -4364,6 +4405,8 @@ the Activity page's.
   (`qory:shortcuts` in `localStorage`), written on `<html>` as `data-shortcuts="off"`
   before the first paint, which every hook asks through `singleKeys()`
   (`assets/js/hooks/shortcuts.js`). A shortcut with ⌘ or Ctrl, such as ⌘K, asks nothing.
+  In an output's text the arrow keys move the button **Comment** from sentence to sentence
+  while it has the focus: one stop for Tab, whatever the length of the text.
 - **Names.** An icon-only button has an `aria-label`. A row action names its object
   ("Revoke build-01") while its visible text stays short. A field has a visible label, and
   its error is tied to it with `aria-invalid` and `aria-describedby`. Each `<nav>` of the

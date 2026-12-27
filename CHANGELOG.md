@@ -61,6 +61,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Each link in a pull request's comment opens Verify at its criterion and plays the film
   from its moment, with several repositories the film of the pull request's repository.
 - Verify shows a criterion's observed line on the lines it was written with.
+- You comment on a stage's outputs where you read them: click a sentence, a criterion's
+  comment button, the comment button of an output, or, with **Comment** on, a place in a
+  mockup. The card at the right lists your comments by number, and a click on one shows its
+  place. **Send** sends them all together. Until then you can change or delete them, they
+  stay after a reload, and only you see them.
+- A comment on a locked acceptance criterion has **Let the run change AC-4**. The next run
+  can change only the criteria you ticked.
 <!-- /feature -->
 
 <!-- feature: secrets -->
@@ -2845,6 +2852,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   state, in the place of **Approve**. **Approve** stays where no change request counts, and
   where nothing can report the ones left as accepted. The process editor says "Gate: change
   requests merged, or a member approves" for such a stage.
+- One button, **Send**, sends your answers, the decisions you changed and your comments, at
+  every stage: "Send 2 answers and 3 comments". It takes the place of **Send answers**,
+  **Ask for a new proposal**, **Run Build again** and **Request changes** at a gate and
+  under a stage's questions. An escalation keeps its form.
+- The card at the right lists the open questions, with "1 of 2 answered". A click on a
+  question shows it.
+- The Thread shows everything you sent together as one entry: each comment with its place
+  and the replies to it.
 <!-- /feature -->
 <!-- feature: factory -->
 - The branch of a new work item has its number and the first words of its title, such as
