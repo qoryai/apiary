@@ -2855,6 +2855,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   can read those words. The branch keeps its name when the title changes. When another
   work item of the organisation has the name, `-2` or the next free number follows it. A
   work item taken in before this release keeps its branch.
+- On a stop, Qory Apiary answers the waiting claims of node pools and the waiting reads of
+  adapters at once, so an update can take up to 20 seconds less. Before, the stop waited
+  for them.
 <!-- /feature -->
 
 <!-- feature: factory, secrets -->

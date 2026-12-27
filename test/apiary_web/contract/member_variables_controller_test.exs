@@ -128,7 +128,7 @@ defmodule ApiaryWeb.Contract.MemberVariablesControllerTest do
     Repo.all(
       from e in Entry,
         where: e.subject_id == ^subject_id,
-        order_by: e.inserted_at,
+        order_by: [e.inserted_at, e.id],
         select: {e.action, e.actor_kind, e.actor_id, e.details}
     )
   end
