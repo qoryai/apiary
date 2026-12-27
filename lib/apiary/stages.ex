@@ -9464,8 +9464,8 @@ defmodule Apiary.Stages do
   # (`:check`, with no person). What members gave Explore (`Apiary.Explore.Given`) are
   # notes of kind `:answer`: an answer, a review comment or a reply, the last two with
   # `comment` true. The page labels a comment by it; the run API does not send it. A
-  # comment with an id also has `comment_id`, its id in the review comments, and `on`, what
-  # it is on. A request for changes, a move, an escalation, an answer to a question, the
+  # comment and a reply also have `comment_id`, the comment's id in the review comments, and
+  # `on`, what the comment is on. A request for changes, a move, an escalation, an answer to a question, the
   # comment of Run another round and a comment sent with a round or with Request changes
   # have `id`, their public id (`gd_…`, `es_…`, `an_…`, `rc_…`); a run
   # sends it as `decision` in a push (`Apiary.Stages.Notes`). Every other review comment,
@@ -9804,8 +9804,9 @@ defmodule Apiary.Stages do
     end
   end
 
-  # For a comment with an id, its id among the review comments and what it is on.
-  defp comment_place(%{kind: :comment, note_id: "rc_" <> _rest, id: id, on: on}),
+  # For a review comment, or a reply to one, the comment's id among the review comments and
+  # what the comment is on.
+  defp comment_place(%{kind: kind, id: id, on: on}) when kind in [:comment, :reply],
     do: %{comment_id: id, on: on}
 
   defp comment_place(_entry), do: %{}

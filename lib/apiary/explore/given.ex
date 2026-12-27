@@ -233,7 +233,7 @@ defmodule Apiary.Explore.Given do
       [
         Map.merge(base(event, kind, id), %{
           text: text,
-          on: if(kind == :comment, do: comment["on"]),
+          on: comment["on"],
           note_id: round_note_id(event, kind, id)
         })
       ]

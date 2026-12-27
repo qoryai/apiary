@@ -917,7 +917,20 @@ defmodule Apiary.WorkItems.FeedbackTest do
     assert count_runs(work_item) == runs + 1
   end
 
-  test "a comment on an earlier stage's output takes a reply where it was sent", %{scope: scope} do
+  test "a comment written before its round has no id and tells the run what it is on", %{
+    scope: scope
+  } do
+    work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+    {:ok, _work_item} = WorkItems.review_comment(scope, work_item, 1, "Name the rule.")
+    {:ok, _work_item} = WorkItems.send_review_comments(scope, reload(work_item), 1)
+
+    assert [%{"id" => nil, "kind" => "answer", "comment" => "c1", "on" => on}] =
+             for(%{"note" => "Name the rule."} = note <- sent(work_item), do: note)
+
+    assert %{"artifact" => "proposal", "version" => 1} = on
+  end
+
+  test "a reply to a closed comment tells the run which comment it is", %{scope: scope} do
     work_item = at_verify_gate!(scope)
 
     add!(scope, work_item, %{
@@ -943,5 +956,21 @@ defmodule Apiary.WorkItems.FeedbackTest do
     {:ok, _work_item} = WorkItems.reply(scope, work_item, attempt(work_item), "c1", "Not yet.")
     assert %{reopened: 1, possible: :ok} = plan(scope, work_item)
     assert {:ok, _work_item} = send_all(scope, work_item)
+
+    on = %{"artifact" => "acceptance-criteria", "version" => 1, "criterion" => "ac-3"}
+
+    assert [
+             %{"id" => "rc_" <> _rest, "note" => "Any amount, please.", "on" => ^on},
+             %{"id" => nil, "kind" => "answer", "note" => "Not yet.", "on" => ^on}
+           ] = for(%{"comment" => "c1"} = note <- sent(work_item), do: note)
+
+    # The next run's reply closes the comment again.
+    end_run!(reload(work_item), fn run, registered ->
+      reply_as_run!(run, registered)
+      verdict!(run)
+    end)
+
+    assert [%{"id" => "c1", "state" => "closed", "replies" => [_run, _person, _again]}] =
+             comments(work_item)
   end
 end

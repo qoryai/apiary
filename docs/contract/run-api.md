@@ -535,9 +535,10 @@ Returns `200` with the work item snapshot:
   it again, the new answer is a new note with a new id, and its `at` is the time of the
   new answer; the earlier answer keeps its id and its `at`. An unanswered question has
   no note.
-  `comment` and `on` are present on each note whose `id` starts with `rc_`, and on no other
-  note. `comment` is the comment's id in the work item's newest `review-comments`, the one a
-  run replies to, and `on` is what the comment is on, as that document has it: one version
+  `comment` and `on` are present on each `answer` that is a review comment or a member's reply
+  to one, also where `id` is null, and on no other note, so not on an answer to a question.
+  `comment` is the comment's id in the work item's newest `review-comments`, the one a run
+  replies to, and `on` is what the comment is on, as that document has it: one version
   of an output, `artifact` and `version`, with `name`, the artifact's name, where it is not
   `main`, and with at most one place in it, or the round of a
   run, `{"run": 12}`, for a comment on the whole stage. The place is `screen`, a screen of a

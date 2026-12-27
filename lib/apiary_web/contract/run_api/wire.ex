@@ -345,8 +345,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # `acted_by`, the member who sent it to the run, null for none. A request for changes, a
   # move and an escalation have `criteria`, the ids of the acceptance criteria the note changes, in the order of the criteria, [] for none
   # and once the ticks are spent (`Apiary.Stages.notes/1`); the other kinds have no
-  # `criteria`. A comment with an id has `comment`, its id in the review comments, and
-  # `on`, what it is on as the review comments have it; no other note has them.
+  # `criteria`. A review comment and a reply to one have `comment`, the comment's id in the
+  # review comments, and `on`, what the comment is on as the review comments have it; no
+  # other note has them.
   @spec notes([map]) :: [Jason.OrderedObject.t()]
   def notes(notes) do
     context = %{
