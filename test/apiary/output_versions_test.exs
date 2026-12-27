@@ -467,6 +467,26 @@ defmodule Apiary.OutputVersionsTest do
       assert commits(oldest).base.line == :start
     end
 
+    # The first session of the second run changes nothing, so qory stores the branch as it
+    # stands, with the head of the first run. The second session commits on that head.
+    test "is the earlier attempt's head, not that of the run's first version", ctx do
+      store!(ctx, ctx.first, work(@change, @base))
+      store!(ctx, ctx.second, work(@change, @base))
+      store!(ctx, ctx.second, work(@head, @change))
+
+      assert [newest, _oldest] = rows(ctx)
+      assert newest.attempt == ctx.second.attempt
+      assert commits(newest).base.line == {:head, ctx.first.attempt}
+    end
+
+    test "is where the work starts when only the run's first version has the head", ctx do
+      store!(ctx, ctx.first, work(@change, @base))
+      store!(ctx, ctx.first, work(@head, @change))
+
+      assert [row] = rows(ctx)
+      assert commits(row).base.line == :start
+    end
+
     test "is unknown when an earlier version outside the 50 rows may have the commit", ctx do
       # A version that no run wrote is read by the workspace's schema.
       workspace_schema!(ctx, delivered_entry()["json_schema"])
