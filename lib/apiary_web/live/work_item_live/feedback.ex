@@ -767,6 +767,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
       id={@id}
       phx-change={draft_change("feedback_draft")}
       phx-auto-recover="feedback_recover"
+      novalidate
       hidden
     >
     </form>
