@@ -1488,7 +1488,9 @@ defmodule Apiary.Stages.StopCauseTest do
     end
 
     test "a cause on the machine of a pool of the workspace: its admin sees the cause on the run's page" do
-      for code <- ~w(forge_unreachable repository_check_failed run_api_failed) do
+      for code <-
+            ~w(forge_unreachable repository_check_failed run_api_failed runtime_install_failed
+               step_out_of_disk) do
         ask = "If it fails again, ask an admin of Main to see the cause on the page of run #12."
         sees = "If it fails again, see the cause on the page of run #12."
 
@@ -1514,7 +1516,8 @@ defmodule Apiary.Stages.StopCauseTest do
 
     test "a cause on the machine of the shared pool: only an instance admin has an action" do
       for code <-
-            ~w(machine_setup_invalid forge_unreachable repository_check_failed run_api_failed) do
+            ~w(machine_setup_invalid forge_unreachable repository_check_failed run_api_failed
+               runtime_install_failed step_out_of_disk) do
         assert actions(code, :instance) == %{
                  member: nil,
                  workspace_admin: nil,

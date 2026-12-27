@@ -65,8 +65,9 @@ defmodule Apiary.Runs.Fold do
   this pass and against what is stored (`Apiary.Runs.Projector`). A `kind` outside
   `Apiary.Runs.Step.kinds/0` is absent. An exit's `state` other than `succeeded`, `failed`
   and `cancelled`, or none, is `failed`, the rule of a run's exit without a state
-  (`exit_state/2`). A step event whose `step` is not such an integer is folded into
-  nothing. A log chunk keeps its event's `step`, read the same way.
+  (`exit_state/2`), and so is `cancelled` with the reason `out_of_disk`. A step
+  event whose `step` is not such an integer is folded into nothing. A log chunk keeps its
+  event's `step`, read the same way.
 
   A write the run sent to a place in another system (`Apiary.Runs.TargetWrite`) is folded
   from each `run.target_write` into `target_writes`, one entry per event in sequence
@@ -736,6 +737,9 @@ defmodule Apiary.Runs.Fold do
   defp request_id(_id), do: nil
 
   # An exit that says no state of the three ended badly, as a run's does (`exit_state/2`).
+  # So did a step that Forager stopped for disk space: the run ends for that cause.
+  defp step_state(%{"state" => "cancelled", "reason" => "out_of_disk"}), do: "failed"
+
   defp step_state(data) do
     case string(data, "state") do
       state when state in @step_states -> state
