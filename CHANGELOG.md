@@ -824,8 +824,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   “questions v5”; the list of **Artifacts** lists the questions artifact. “Answer
   question 4.” in the wait block and “Asked as question 2” go to the Questions tab.
   “Follows question 1” goes to that question on the same tab, so in a stage tab's frame
-  **Open questions** to the question on that tab. “Follows question 1” and “Asked as
-  question 2” are links only where the tab shows that question, else plain text.
+  **Open questions** to the question on that tab, or to the Questions tab where that frame
+  does not show it. “Follows question 1” and “Asked as question 2” are links only where the
+  tab shows that question, else plain text.
 - An option of a question about an acceptance criterion (its `criterion`, such as `ac-4`)
   may have a `proposal`, the new wording of the criterion that the agent proposes, 1 to
   2,000 characters. The questions format, as qory's harness contract v1 has it since qory
@@ -4805,6 +4806,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   lists showed.
 - On the page **Reply**, "Asked as question 4" opens that question on the Questions tab.
   Before, the link did nothing.
+- On a stage's tab, "Follows question 2" opens an answered question 2 on the Questions
+  tab. Before, it was plain text.
 - An agent can read all of a work item's questions and review comments after a member's
   answer or comment: Qory Apiary stores both files with line breaks. Before, each file was
   one line, and an agent saw only the start of a long one.

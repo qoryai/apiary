@@ -545,6 +545,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               <.tab_questions
                 id="work-item-explore-questions"
                 number={@number}
+                questions_path={tab_path(@current_scope, @number, :questions)}
                 questions={@questions}
                 flow={@flow}
                 tab={@tab}
@@ -636,6 +637,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               <.tab_questions
                 id="work-item-tab-questions"
                 number={@number}
+                questions_path={tab_path(@current_scope, @number, :questions)}
                 questions={@questions}
                 flow={@flow}
                 tab={@tab}
@@ -5446,6 +5448,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether the reader may answer the open questions now: the work item waits for answers.
   attr :id, :string, required: true
   attr :number, :integer, required: true
+  attr :questions_path, :string, required: true
   attr :questions, :list, required: true
   attr :flow, :map, default: nil
   attr :tab, :any, required: true
@@ -5469,6 +5472,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     <.open_questions
       id={@id}
       number={@number}
+      questions_path={@questions_path}
       questions={@questions}
       stages={question_stages(@flow)}
       fallback={question_fallback(@flow)}

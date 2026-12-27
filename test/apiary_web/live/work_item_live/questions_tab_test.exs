@@ -1746,6 +1746,66 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       refute has_element?(view, "#{follows} a", "Follows question")
     end
 
+    test "on a stage's tab, Follows question opens an answered question on the Questions tab",
+         %{conn: conn, scope: scope} do
+      work_item = answer_all!(scope, decided_then_asked!(scope))
+      document = question_document(work_item)
+
+      follow = fn run, id, text, follows ->
+        %{
+          "id" => id,
+          "question" => text,
+          "options" => [],
+          "state" => "open",
+          "about" => %{"work_item" => true},
+          "asked" => %{"run" => run.number, "at" => "2026-11-04T10:00:00Z"},
+          "follows" => follows
+        }
+      end
+
+      # q1 is Explore's decision, which the Questions tab does not draw here.
+      end_run!(work_item, fn run, registered ->
+        added = [
+          follow.(registered, "q3", "Which shelf?", ["q1", "q2"]),
+          follow.(registered, "q4", "Which aisle?", ["q3"])
+        ]
+
+        {:ok, _version} =
+          Artifacts.push(
+            {:run, run},
+            reload(work_item),
+            "questions",
+            [Apiary.Explore.Questions.file(%{"questions" => document["questions"] ++ added})],
+            name: "main",
+            stage_id: run.stage_id
+          )
+      end)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      row = "#work-item-tab-questions-question"
+      path = questions(scope, work_item.number)
+      target = "#work-item-questions-question-2"
+
+      link = ~s|#{row}-3 a.text-accent[href="#{path}#{target}"]|
+      assert has_element?(view, link, "Follows question 2")
+      assert has_element?(view, "#{row}-3", "Follows question 1")
+      refute has_element?(view, "#{row}-3 a", "Follows question 1")
+      assert has_element?(view, ~s|#{row}-4 a[href="#{row}-3"]|, "Follows question 3")
+
+      # The link keeps the answers typed in the frame.
+      draft = %{
+        "number" => "#{work_item.number}",
+        "answers" => %{"q3" => %{"note" => "The top one."}}
+      }
+
+      view |> element("#work-item-tab-questions-open-form") |> render_change(draft)
+      view |> element(link) |> render_click()
+
+      assert has_element?(view, "#work-item-questions-answered #{target}", "Which basket?")
+      assert has_element?(view, ~s|#work-item-questions-question-3 a[href="#{target}"]|)
+      assert has_element?(view, "#{@form} textarea", "The top one.")
+    end
+
     test "a reader on the tab lands on the work item's address once no question is left", %{
       conn: conn,
       scope: scope

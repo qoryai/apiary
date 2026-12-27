@@ -5162,6 +5162,10 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :updates, :atom, default: :outputs, values: [:proposal, :outputs]
   attr :filled, :boolean, default: true
 
+  attr :questions_path, :string,
+    default: nil,
+    doc: "the Questions tab, for Follows question on a question that this frame does not show"
+
   def open_questions(assigns) do
     {questions, decisions, open} =
       open_set(
@@ -5177,7 +5181,8 @@ defmodule ApiaryWeb.WorkItemComponents do
         open: open,
         decisions: decisions,
         all: questions,
-        shown: MapSet.new(decisions ++ open, & &1.number)
+        shown: MapSet.new(decisions ++ open, & &1.number),
+        elsewhere: tab_links(assigns)
       )
 
     ~H"""
@@ -5202,9 +5207,20 @@ defmodule ApiaryWeb.WorkItemComponents do
       change={@change}
       updates={@updates}
       shown={@shown}
+      elsewhere={@elsewhere}
       filled={@filled}
     />
     """
+  end
+
+  # The link to each question that the Questions tab draws, by its number: a patch, as a
+  # full page load would drop the answers typed in the frame.
+  defp tab_links(%{questions_path: nil}), do: %{}
+
+  defp tab_links(%{questions_path: path} = assigns) do
+    assigns.questions
+    |> tab_numbers(assigns.stages, assigns.fallback, assigns.stage_id)
+    |> Map.new(&{&1, [patch: "#{path}#work-item-questions-question-#{&1}"]})
   end
 
   # The questions of an Open questions frame: every question with its group
@@ -5280,6 +5296,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :updates, :atom, default: :outputs, values: [:proposal, :outputs]
   attr :filled, :boolean, default: true
   attr :shown, :any, default: nil, doc: "the numbers of the questions the tab draws"
+  attr :elsewhere, :map, default: %{}, doc: "the links to questions of the Questions tab"
 
   # The open questions, with the form for a reader who may answer them (`form`), where a
   # reader who may change the decisions (`change`) changes them too; as text otherwise.
@@ -5366,6 +5383,7 @@ defmodule ApiaryWeb.WorkItemComponents do
                     question={question}
                     numbers={@numbers}
                     shown={@shown}
+                    elsewhere={@elsewhere}
                     value={@answers[question.id]}
                     error={@errors[question.id]}
                     now={@now}
@@ -5419,6 +5437,7 @@ defmodule ApiaryWeb.WorkItemComponents do
                   question={question}
                   numbers={@numbers}
                   shown={@shown}
+                  elsewhere={@elsewhere}
                   read={true}
                   now={@now}
                 />
@@ -6082,6 +6101,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :question, :map, required: true
   attr :numbers, :map, required: true, doc: "the questions by their number"
   attr :shown, :any, required: true, doc: "the numbers of the questions on the page"
+  attr :elsewhere, :map, default: %{}, doc: "the links to questions of the Questions tab"
   attr :read, :boolean, default: false, doc: "as text, while a run runs"
   attr :value, :any, default: nil, doc: "the draft: `%{\"option\" => choice, \"note\" => text}`"
   attr :error, :any, default: nil
@@ -6132,7 +6152,12 @@ defmodule ApiaryWeb.WorkItemComponents do
           for(
             number <- question.follows,
             Map.has_key?(assigns.numbers, number),
-            do: {number, MapSet.member?(assigns.shown, number)}
+            do:
+              {number,
+               if(MapSet.member?(assigns.shown, number),
+                 do: [href: "##{assigns.anchor}-question-#{number}"],
+                 else: assigns.elsewhere[number]
+               )}
           ),
         answer_units: @answer_units
       )
@@ -6141,12 +6166,12 @@ defmodule ApiaryWeb.WorkItemComponents do
     <li id={"#{@anchor}-question-#{@n}"} style={"counter-set: q-xp-q #{@n - 1}"}>
       <span class="q-xp-n" aria-hidden="true"></span>
       <div>
-        <p :for={{number, linked} <- @follows} class="q-xp-cm-m">
+        <p :for={{number, link} <- @follows} class="q-xp-cm-m">
           <span class="q-xp-it">
-            <.link :if={linked} href={"##{@anchor}-question-#{number}"} class="text-accent">
+            <.link :if={link} class="text-accent" {link}>
               {gettext("Follows question %{number}", number: Format.number(number))}
             </.link>
-            <span :if={!linked}>
+            <span :if={!link}>
               {gettext("Follows question %{number}", number: Format.number(number))}
             </span>
           </span>
