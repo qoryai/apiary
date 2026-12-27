@@ -474,13 +474,15 @@ defmodule Apiary.WorkItems.Explore do
   @spec proposal_version(Ecto.UUID.t(), pos_integer, pos_integer) :: pos_integer | nil
   def proposal_version(id, take_in, attempt), do: version(id, take_in, attempt, "proposal")
 
+  @typedoc "A version of an output: the artifact's type and name, and the version's number."
+  @type output :: {String.t(), String.t(), pos_integer}
+
   # version/4 is the version of the type `type` the run `attempt` of take in `take_in` of
   # the work item `id` stands at, the version a review comment on that type is on: the
   # number of the newest version of its artifact named `main` a run of the take in up to
   # it pushed, a run whose versions count for nothing left out
   # (`Apiary.Runs.Run.versions_not_counted?/1`);
-  # nil for none. A review comment's `on` has a type and a number and no artifact name, so
-  # `main` is the only artifact of a type it can be on.
+  # nil for none.
   @doc false
   @spec version(Ecto.UUID.t(), pos_integer, pos_integer, String.t()) :: pos_integer | nil
   def version(id, take_in, attempt, type), do: Repo.one(version_query(id, take_in, attempt, type))
@@ -500,20 +502,20 @@ defmodule Apiary.WorkItems.Explore do
       select: v.number
   end
 
-  # versions/2 is the type and number of each version of an artifact named `main` that the
+  # versions/2 is the type, the artifact's name and the number of each version that the
   # runs of take in `take_in` of the work item `id` pushed, the versions a review comment
-  # of that take in is on. Versions restart per artifact, so a number alone is not enough.
+  # of that take in is on (`Apiary.Explore.ReviewComments.output/1`). Versions restart per
+  # artifact, so a number alone is not enough.
   # A withdrawal, and every version of an artifact whose newest version is a withdrawal
   # (`Apiary.Artifacts.withdrawn?/1`), is left out.
   @doc false
-  @spec versions(Ecto.UUID.t(), pos_integer) :: MapSet.t({String.t(), pos_integer})
+  @spec versions(Ecto.UUID.t(), pos_integer) :: MapSet.t(output)
   def versions(id, take_in), do: id |> versions_query(take_in) |> Repo.all() |> MapSet.new()
 
   # versions/3 is `versions/2` limited to the versions that runs at the stage
   # `{stage_id, explore?}` pushed (`at_stage/2`).
   @doc false
-  @spec versions(Ecto.UUID.t(), pos_integer, {String.t() | nil, boolean}) ::
-          MapSet.t({String.t(), pos_integer})
+  @spec versions(Ecto.UUID.t(), pos_integer, {String.t() | nil, boolean}) :: MapSet.t(output)
   def versions(id, take_in, stage),
     do: id |> stage_query(take_in, stage) |> Repo.all() |> MapSet.new()
 
@@ -521,7 +523,7 @@ defmodule Apiary.WorkItems.Explore do
   # for no stage (`Apiary.Runs.Run.versions_not_counted?/1`).
   @doc false
   @spec counted_versions(Ecto.UUID.t(), pos_integer, {String.t() | nil, boolean}) ::
-          MapSet.t({String.t(), pos_integer})
+          MapSet.t(output)
   def counted_versions(id, take_in, stage) do
     id
     |> stage_query(take_in, stage)
@@ -558,11 +560,11 @@ defmodule Apiary.WorkItems.Explore do
       join: d in DispatchRun,
       as: :dispatch,
       on: d.id == v.run_id,
-      where: a.work_item_id == ^id and a.name == "main",
+      where: a.work_item_id == ^id,
       where: d.work_item_id == ^id and d.take_in == ^take_in,
       where: not v.withdrawn,
       where: ^Apiary.Artifacts.not_withdrawn_name(),
-      select: {a.type, v.number}
+      select: {a.type, a.name, v.number}
   end
 
   # proposal/2 is version `number` of the work item `id`'s proposal named `main`, as a page

@@ -105,6 +105,7 @@ defmodule Apiary.Deletion.Tables do
     {"runs", :workspace},
     {"artifact_files", :workspace},
     {"seen_mockup_screens", :workspace},
+    {"feedback_drafts", :workspace},
     {"artifact_versions", :workspace},
     {"artifacts", :workspace},
     {"dispatch_machine_logs", :workspace},

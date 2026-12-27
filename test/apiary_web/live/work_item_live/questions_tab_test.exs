@@ -4,6 +4,15 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest.NoSendRight do
   def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
 end
 
+defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest.NoFeedbackRight do
+  # A reader who may neither answer nor send review comments.
+  def check(_scope, action, _subject)
+      when action in [:"work_item.answer", :"work_item.review_comment"],
+      do: {:error, :forbidden}
+
+  def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
+end
+
 defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest.NoAnswerRight do
   # A reader without `work_item.answer`: the questions are text.
   def check(_scope, :"work_item.answer", _subject), do: {:error, :forbidden}
@@ -31,7 +40,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.WorkflowFake
-  alias ApiaryWeb.WorkItemLive.QuestionsTabTest.{NoAnswerRight, NoSendRight}
+  alias ApiaryWeb.WorkItemLive.QuestionsTabTest.{NoAnswerRight, NoFeedbackRight, NoSendRight}
 
   @moduletag needs: [:factory, :workflow_model]
 
@@ -711,11 +720,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       assert has_element?(view, "#work-item-tab-questions-question-1", "Which basket?")
       assert has_element?(view, "#work-item-tab-questions-question-2", "Which sale?")
 
-      assert has_element?(
-               view,
-               "#work-item-tab-questions-open-go",
-               "Send answers"
-             )
+      assert has_element?(view, "#work-item-feedback-send[disabled]", "Send")
 
       refute has_element?(view, "#work-item-tab-questions-line")
 
@@ -805,19 +810,21 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
       before = attempt(work_item)
 
-      view
-      |> element("#work-item-tab-questions-open-form")
-      |> render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{"q1" => %{"note" => "The cart."}}
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => "#{work_item.number}",
+          "answers" => %{"q1" => %{"note" => "The cart."}}
+        },
+        "#work-item-tab-questions-open-form"
+      )
 
-      assert has_element?(view, "#spend-dialog-title", "Send answers?")
-      assert has_element?(view, "#spend-dialog-go", "Send answers")
+      assert has_element?(view, "#spend-dialog-title", "Send 1 answer?")
+      assert has_element?(view, "#spend-dialog-go", "Send 1 answer")
 
       assert has_element?(
                view,
-               ~s|#spend-dialog[data-return="work-item-tab-questions-open-go"]|
+               ~s|#spend-dialog[data-return="work-item-feedback-send"]|
              )
 
       confirm_spend(view)
@@ -833,8 +840,10 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       refute has_element?(view, "#work-item-tab-questions-open-form")
     end
 
-    test "Answer the questions opens the stage's tab at the frame", %{conn: conn, scope: scope} do
+    test "a reader who may neither answer nor comment: Answer the questions opens the stage's tab at the frame",
+         %{conn: conn, scope: scope} do
       work_item = waiting!(scope)
+      :ok = Apiary.Edition.put_test_stub(NoFeedbackRight)
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/ticket"))
 
       assert has_element?(
@@ -910,11 +919,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       assert has_element?(view, "#work-item-explore-questions-open-form")
       assert has_element?(view, "#work-item-explore-questions-question-1", "Which basket?")
 
-      assert has_element?(
-               view,
-               "#work-item-explore-questions-open-go",
-               "Send answers"
-             )
+      assert has_element?(view, "#work-item-feedback-send[disabled]", "Send")
 
       refute has_element?(view, "#work-item-explore-questions-line")
     end
@@ -1121,26 +1126,6 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       refute has_element?(view, "#work-item-stage-gate", "questions v")
     end
 
-    test "the About list of Request changes has no questions vN", %{conn: conn, scope: scope} do
-      process!(scope, [
-        %{"type" => "spec", "required" => true},
-        %{"type" => "questions", "required" => false}
-      ])
-
-      work_item = answered_at_gate!(scope)
-
-      # The questions have a version, so the list could name them.
-      assert %{version: %{number: _number}} =
-               Enum.find(Stages.status(work_item).outputs, &(&1.type == "questions"))
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
-
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-
-      assert has_element?(view, "#work-item-stage-gate-changes-version option", "spec v")
-      refute has_element?(view, "#work-item-stage-gate-changes-version option", "questions")
-    end
-
     test "the Artifacts list still lists questions vN", %{conn: conn, scope: scope} do
       work_item = waiting!(scope)
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
@@ -1291,110 +1276,76 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
     end
   end
 
-  # The eight variants of the form's caption, by whether the form has the comment, whether a
-  # decision of the run is open to change, and what the next run updates.
-  @captions [
-    {true, true, :outputs,
-     "Send answers runs Shape again. The agent reads your answers, your changed decisions and your comment, and writes the next outputs."},
-    {true, false, :outputs,
-     "Send answers runs Shape again. The agent reads your answers and your comment, and writes the next outputs."},
-    {false, true, :outputs,
-     "Send answers runs Shape again. The agent reads your answers and your changed decisions, and writes the next outputs."},
-    {false, false, :outputs,
-     "Send answers runs Shape again. The agent reads your answers and writes the next outputs."},
-    {true, true, :proposal,
-     "Send answers runs Explore again. The agent reads your answers, your changed decisions and your comment, and writes the next proposal."},
-    {true, false, :proposal,
-     "Send answers runs Explore again. The agent reads your answers and your comment, and writes the next proposal."},
-    {false, true, :proposal,
-     "Send answers runs Explore again. The agent reads your answers and your changed decisions, and writes the next proposal."},
-    {false, false, :proposal,
-     "Send answers runs Explore again. The agent reads your answers and writes the next proposal."}
-  ]
-
-  describe "the form's texts name the stage" do
-    for {commenting, change, updates, caption} <- @captions do
-      test "the caption with commenting #{commenting}, changed decisions #{change}, #{updates}",
-           %{conn: conn, scope: scope} do
-        view = form_view(conn, scope, unquote(commenting), unquote(change), unquote(updates))
-
-        assert line(view, "#{@open}-cap") == unquote(caption)
-      end
-    end
-
-    test "the comment label and the button at a stage after Explore", %{conn: conn, scope: scope} do
+  describe "the column of the stage's card, on the Questions tab" do
+    test "each open question links to its row, and Send counts what is answered", %{
+      conn: conn,
+      scope: scope
+    } do
       work_item = waiting!(scope)
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      assert line(view, "#{@form} .q-xp-comment label") == "Comment on Shape's outputs"
-      assert has_element?(view, "#{@open}-go[disabled]", "Send answers")
-      refute has_element?(view, "#{@open}-go", "Run Shape again")
+      assert line(view, "#work-item-feedback-questions-h") == "Questions 0 of 2 answered"
+
+      assert has_element?(
+               view,
+               "#work-item-feedback-question-2 a[href='#work-item-questions-question-2']",
+               "Which sale?"
+             )
+
+      assert has_element?(view, "#work-item-feedback-send[disabled]", "Send")
+
+      view |> element(@form) |> render_change(%{"answers" => %{"q2" => %{"note" => "Spring."}}})
+      assert line(view, "#work-item-feedback-answered") == "1 of 2 answered"
+      assert has_element?(view, "#work-item-feedback-question-2 .hero-check-micro")
+      assert has_element?(view, "#work-item-feedback-send:not([disabled])", "Send 1 answer")
     end
 
-    test "the comment label and the button at Explore, over a proposal", %{
+    test "from another tab a question opens on the tab of its stage", %{conn: conn, scope: scope} do
+      work_item = waiting!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/ticket"))
+      to = "#{stage(scope, work_item.number)}#work-item-tab-questions-question-1"
+      assert has_element?(view, ~s|#work-item-feedback-question-1 a[href="#{to}"]|)
+    end
+
+    test "Decisions is there once one is changed", %{conn: conn, scope: scope} do
+      work_item = waiting_with_decision!(scope)
+      {:ok, view, _html} = live(conn, questions(scope, work_item.number))
+      refute has_element?(view, "#work-item-feedback-decisions")
+
+      decided =
+        Enum.find(question_document(work_item)["questions"], &(&1["state"] == "decided"))["id"]
+
+      view
+      |> element(@form)
+      |> render_change(%{"answers" => %{decided => %{"option" => "2", "note" => ""}}})
+
+      assert line(view, "#work-item-feedback-decisions-h") == "Decisions"
+      assert has_element?(view, "#work-item-feedback-send", "Send 1 decision")
+    end
+
+    test "Comment on names the stage", %{conn: conn, scope: scope} do
+      work_item = waiting!(scope)
+      {:ok, view, _html} = live(conn, questions(scope, work_item.number))
+      assert has_element?(view, "#work-item-feedback-stage [placeholder='Comment on Shape']")
+
+      explored = scope |> taken_in_fixture() |> end_run!(questions_result(["Which basket?"]))
+      {:ok, view, _html} = live(conn, questions(scope, explored.number))
+      assert has_element?(view, "#work-item-feedback-stage [placeholder='Comment on Explore']")
+    end
+
+    test "a reader who may answer and may not comment has the questions and Send alone", %{
       conn: conn,
       scope: scope
     } do
-      work_item = asked_after_proposal!(scope)
+      work_item = waiting!(scope)
+      :ok = Apiary.Edition.put_test_stub(NoSendRight)
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      assert line(view, "#{@form} .q-xp-comment label") == "Comment on the whole proposal"
-      assert has_element?(view, "#{@open}-go[disabled]", "Send answers")
+      assert has_element?(view, "#work-item-feedback-questions")
+      assert has_element?(view, "#work-item-feedback-send", "Send")
+      refute has_element?(view, "#work-item-feedback-comments")
+      refute has_element?(view, "#work-item-feedback textarea")
     end
-
-    test "the button at Explore with a stage card, over no proposal", %{conn: conn, scope: scope} do
-      work_item = scope |> taken_in_fixture() |> end_run!(questions_result(["Which basket?"]))
-      {:ok, view, _html} = live(conn, questions(scope, work_item.number))
-
-      assert has_element?(view, "#{@open}-go", "Send answers")
-      refute has_element?(view, "#{@form} .q-xp-comment")
-    end
-
-    test "the button and the caption name the stage after a move back to Explore", %{
-      conn: conn,
-      scope: scope
-    } do
-      work_item = answered_at_gate!(scope)
-      {:ok, _moved} = Stages.move(scope, work_item, @explore, nil, expect_stage: @shape)
-
-      work_item =
-        work_item |> reload() |> end_run!(questions_result(["Which store?"])) |> reload()
-
-      {:ok, view, _html} = live(conn, questions(scope, work_item.number))
-
-      assert has_element?(view, "#{@open}-go", "Send answers")
-
-      assert line(view, "#{@open}-cap") =~
-               "Send answers runs Explore again."
-    end
-  end
-
-  # The Questions tab of a work item that waits for answers, as a view, with the form's
-  # comment (`commenting`), a decision of the run that a reader may change (`change`), and
-  # a next run that updates Shape's `:outputs` or Explore's `:proposal`.
-  defp form_view(conn, scope, commenting, change, updates) do
-    work_item =
-      case {updates, change} do
-        {:outputs, false} ->
-          waiting!(scope, ["Which basket?"])
-
-        {:outputs, true} ->
-          waiting_with_decision!(scope)
-
-        {:proposal, change} ->
-          opts =
-            if change, do: [decisions: [decision("Which store keeps the baskets?")]], else: []
-
-          asked_after_proposal!(scope, opts)
-      end
-
-    if not commenting, do: :ok = Apiary.Edition.put_test_stub(NoSendRight)
-
-    {:ok, view, _html} = live(conn, questions(scope, work_item.number))
-    assert has_element?(view, @form)
-    assert has_element?(view, "#{@open}-decisions") == change
-    assert has_element?(view, "#{@form} .q-xp-comment") == commenting
-    view
   end
 
   describe "answering from the Questions tab" do
@@ -1403,16 +1354,18 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
       before = attempt(work_item)
 
-      view
-      |> element(@form)
-      |> render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{"q1" => %{"note" => "The cart."}}
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => "#{work_item.number}",
+          "answers" => %{"q1" => %{"note" => "The cart."}}
+        },
+        @form
+      )
 
-      assert has_element?(view, "#spend-dialog-title", "Send answers?")
-      assert has_element?(view, "#spend-dialog-go", "Send answers")
-      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-questions-open-go"]|)
+      assert has_element?(view, "#spend-dialog-title", "Send 1 answer?")
+      assert has_element?(view, "#spend-dialog-go", "Send 1 answer")
+      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-feedback-send"]|)
       assert attempt(work_item) == before
 
       confirm_spend(view)
@@ -1437,13 +1390,13 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       }
 
       view |> element(@form) |> render_change(drafted)
-      view |> element(@form) |> render_submit(drafted)
-      assert has_element?(view, "#spend-dialog-title", "Send answers?")
+      send_feedback(view, drafted, @form)
+      assert has_element?(view, "#spend-dialog-title", "Send 1 answer and 1 comment?")
 
       view |> element("#spend-dialog-cancel") |> render_click()
       refute has_element?(view, "#spend-dialog")
       assert attempt(work_item) == before
-      assert has_element?(view, "#{@open}-comment", "Name the field.")
+      assert has_element?(view, "#work-item-feedback-stage textarea", "Name the field.")
       assert has_element?(view, "#{@open}-answer-1", "The cart.")
     end
 
@@ -1456,16 +1409,18 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      view
-      |> element(@form)
-      |> render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{"q2" => %{"note" => "Yes."}}
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => "#{work_item.number}",
+          "answers" => %{"q2" => %{"note" => "Yes."}}
+        },
+        @form
+      )
 
-      assert has_element?(view, "#spend-dialog-title", "Send answers?")
-      assert has_element?(view, "#spend-dialog-go", "Send answers")
-      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-questions-open-go"]|)
+      assert has_element?(view, "#spend-dialog-title", "Send 1 answer?")
+      assert has_element?(view, "#spend-dialog-go", "Send 1 answer")
+      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-feedback-send"]|)
 
       confirm_spend(view)
 
@@ -1486,14 +1441,16 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      view
-      |> element(@form)
-      |> render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{"q3" => %{"note" => "The spring sale."}}
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => "#{work_item.number}",
+          "answers" => %{"q3" => %{"note" => "The spring sale."}}
+        },
+        @form
+      )
 
-      assert has_element?(view, "#spend-dialog-title", "Send answers?")
+      assert has_element?(view, "#spend-dialog-title", "Send 1 answer?")
       confirm_spend(view)
 
       assert %DispatchRun{state: :waiting, stage_id: @explore} = newest_run(work_item)
@@ -1512,20 +1469,22 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       render(view)
       :sys.replace_state(view.pid, &put_in(&1.socket.assigns.questions, shown))
 
-      view
-      |> element(@form)
-      |> render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{
-          "q1" => %{"option" => nil, "note" => "The cart."},
-          "q2" => %{"note" => "The spring sale."}
-        }
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => "#{work_item.number}",
+          "answers" => %{
+            "q1" => %{"option" => nil, "note" => "The cart."},
+            "q2" => %{"note" => "The spring sale."}
+          }
+        },
+        @form
+      )
 
       confirm_spend(view)
 
-      assert line(view, "#{@open}-error") ==
-               "Check the questions and your answers, then click Send answers. The questions changed after the page showed them, so no answer was sent."
+      assert line(view, "#work-item-feedback-error") ==
+               "Check the questions and your answers, then click Send. The questions changed after the page showed them, so nothing was sent."
 
       # The questions read again: q1 is withdrawn, q2 open with its draft.
       refute has_element?(view, "#{@open}-answer-1")
@@ -1545,20 +1504,22 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       render(view)
       :sys.replace_state(view.pid, &put_in(&1.socket.assigns.questions, shown))
 
-      view
-      |> element(@form)
-      |> render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{
-          "q1" => %{"option" => nil, "note" => "The order's."},
-          "q2" => %{"note" => "Yes."}
-        }
-      })
+      send_feedback(
+        view,
+        %{
+          "number" => "#{work_item.number}",
+          "answers" => %{
+            "q1" => %{"option" => nil, "note" => "The order's."},
+            "q2" => %{"note" => "Yes."}
+          }
+        },
+        @form
+      )
 
       confirm_spend(view)
 
-      assert line(view, "#{@open}-error") ==
-               "Check the questions and your answers, then click Send answers. The questions changed after the page showed them, so no answer was sent."
+      assert line(view, "#work-item-feedback-error") ==
+               "Check the questions and your answers, then click Send. The questions changed after the page showed them, so nothing was sent."
     end
   end
 
@@ -1580,8 +1541,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       assert asked(view, 1) =~ "Asked in Shape, attempt "
 
       refute has_element?(view, @form)
-      refute has_element?(view, "#{@open}-go")
-      refute has_element?(view, "#{@open}-cap")
+      refute has_element?(view, "#work-item-feedback-send", "answer")
       refute has_element?(view, "#{@open} textarea")
       refute has_element?(view, "#{@open} input[type=radio]")
     end

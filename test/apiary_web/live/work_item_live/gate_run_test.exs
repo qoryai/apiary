@@ -30,7 +30,6 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
     "when" => %{"event" => "change.checks_failed"}
   }
   @approve "#work-item-stage-gate-approve-go"
-  @changes "#work-item-stage-gate-ask-changes"
   @hold "#work-item-stage-gate-hold"
   @since "#work-item-stage-gate-since"
 
@@ -79,7 +78,7 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
   end
 
   describe "while a run goes on" do
-    test "Approve is off, and Request changes gives the run the note", %{
+    test "Approve is off, and Send gives the run the comments", %{
       conn: conn,
       scope: scope,
       work_item: work_item
@@ -89,27 +88,21 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       view = open(conn, scope, work_item)
 
       assert line(view, @hold) ==
-               "You can approve when Run #{number} ends. If you request changes now, " <>
-                 "triage-review reads your note in that run."
+               "You can approve when Run #{number} ends. If you send comments now, " <>
+                 "triage-review reads them in that run."
 
       assert has_element?(view, "#{@approve}[disabled]")
-      refute has_element?(view, "#{@changes}[disabled]")
+      assert has_element?(view, "#work-item-feedback-stage textarea")
 
       # A click sent all the same is refused.
       render_hook(view, "stage_approve", %{"seen" => work_item.stage_id, "note" => ""})
       assert %WorkItem{stage_id: stage_id, stage_state: :at_gate} = reload(work_item)
       assert stage_id == work_item.stage_id
 
-      # The note starts no run, so no dialog opens.
-      view |> element(@changes) |> render_click()
-      refute has_element?(view, "#work-item-stage-gate-changes-go[disabled]")
-
-      view
-      |> form("#work-item-stage-gate-changes", %{"note" => "Round the total up."})
-      |> render_submit()
-
+      # The comment starts no run, so no dialog opens.
+      send_feedback(view, %{"comment" => "Round the total up."})
       refute has_element?(view, "#spend-dialog")
-      assert [%{note: "Round the total up."}] = requests(work_item)
+      assert [_one] = requests(work_item)
       assert has_element?(view, @hold)
 
       # The run's end turns Approve on again, on the page as it is open.
@@ -119,7 +112,7 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       refute has_element?(view, "#{@approve}[disabled]")
     end
 
-    test "both are off where the run reads no note", %{
+    test "both are off where the run reads no comments", %{
       conn: conn,
       scope: scope,
       work_item: work_item
@@ -129,17 +122,17 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       view = open(conn, scope, work_item)
 
       assert line(view, @hold) ==
-               "You can approve or request changes when Run #{number} ends."
+               "You can approve or send comments when Run #{number} ends."
 
       assert has_element?(view, "#{@approve}[disabled]")
-      assert has_element?(view, "#{@changes}[disabled]")
 
-      render_hook(view, "stage_request_changes", %{
-        "seen" => work_item.stage_id,
-        "note" => "Round the total up.",
-        "version" => ""
-      })
+      # What a person wrote before waits: Send is off, and no output has a comment button.
+      view
+      |> element("#work-item-feedback-stage")
+      |> render_change(%{"comment" => "Round the total up."})
 
+      assert has_element?(view, "#work-item-feedback-send[disabled]", "Send 1 comment")
+      render_click(view, "send", %{"seen" => work_item.stage_id})
       assert requests(work_item) == []
     end
 
@@ -159,26 +152,23 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       view = open(conn, scope, work_item)
 
       assert line(view, @hold) ==
-               "You can approve when Run #{number} ends. If you request changes now, " <>
-                 "Analyze feedback reads your note in that run."
+               "You can approve when Run #{number} ends. If you send comments now, " <>
+                 "Analyze feedback reads them in that run."
     end
   end
 
-  test "Request changes with no run going on says that it runs the process", %{
+  test "Send with no run going on says that it runs the process", %{
     conn: conn,
     scope: scope,
     work_item: work_item
   } do
     starts!(scope, [@triage])
+    {_run, _number} = run!(work_item, start_id("triage"))
+    end_run!(reload(work_item), nil)
     view = open(conn, scope, work_item)
     refute has_element?(view, @hold)
-    view |> element(@changes) |> render_click()
-
-    view
-    |> form("#work-item-stage-gate-changes", %{"note" => "Round the total up."})
-    |> render_submit()
-
-    assert line(view, "#spend-dialog-title") == "Request changes?"
+    send_feedback(view, %{"comment" => "Round the total up."})
+    assert line(view, "#spend-dialog-title") == "Send 1 comment?"
     assert line(view, "#spend-dialog-line") == "Runs triage-review."
     view |> form("#spend-dialog-form") |> render_submit()
     assert [_one] = requests(work_item)

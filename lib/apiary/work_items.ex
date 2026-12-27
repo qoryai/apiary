@@ -29,14 +29,17 @@ defmodule Apiary.WorkItems do
   # `send_review_comments(scope, work_item, attempt)` queues the next run where the
   # questions or the proposal wait and a review comment is open: no page calls these
   # two, and tests call them to set up a work item;
-  # `another_round(scope, work_item, attempt, round)` does what Run another round on
-  # Explore's tab sends, in one move: the answers, a comment on the whole proposal and
-  # the open review comments go to one next run;
+  # `another_round(scope, work_item, attempt, round)` sends, in one move, the answers, the
+  # comments and the open review comments to one next run
+  # (`Apiary.WorkItems.Feedback.send_all/5`);
   # `confirm(scope, work_item, attempt)` confirms the latest run's proposal, which makes
   # the work item ready for Shape;
   # `explore_again(scope, work_item, attempt)` queues the take in's next run after a run
   # that gave no result, was lost or was cancelled. `attempt` is the latest run's, as the
   # page read it. `Apiary.WorkItems.Moves` says how and what each refuses.
+  #
+  # The comments that a person writes one at a time on a stage's outputs, and the one Send of
+  # them with the answers and the changed decisions, are `Apiary.WorkItems.Feedback`'s.
   #
   # ## People's comments on the Thread
   #
@@ -266,7 +269,7 @@ defmodule Apiary.WorkItems do
 
   @doc false
   # another_round/5 queues the next run of `work_item`'s take in with the answers and the
-  # comment of `round`, and the open review comments, where the questions or the proposal
+  # comments of `round`, and the open review comments, where the questions or the proposal
   # of its latest run, `attempt`, wait (`Apiary.WorkItems.Moves`); with `expect_stage:`,
   # of the row at that stage, as for `answer/5`.
   @spec another_round(Scope.t(), WorkItem.t(), pos_integer, Moves.round(), Apiary.Stages.expect()) ::

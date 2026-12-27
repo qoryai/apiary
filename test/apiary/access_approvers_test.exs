@@ -319,7 +319,7 @@ defmodule Apiary.AccessApproversTest do
 
       round = %{
         answers: [%{"id" => "q1", "option" => nil, "note" => "The spring sale."}],
-        comment: "Also check the basket page."
+        comments: on_the_stage("Also check the basket page.")
       }
 
       assert WorkItems.another_round(member, work_item, 1, round) == {:error, :not_approver}

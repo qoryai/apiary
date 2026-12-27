@@ -63,6 +63,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Each link in a pull request's comment opens Verify at its criterion and plays the film
   from its moment, with several repositories the film of the pull request's repository.
 - Verify shows a criterion's observed line on the lines it was written with.
+- You comment on a stage's outputs where you read them: click a sentence, a criterion's
+  comment button, the comment button of an output, or, with **Comment** on, a place in a
+  mockup. The card at the right lists your comments by number, and a click on one shows its
+  place. **Send** sends them all together, with what you typed and did not add or save.
+  Until then you can change or delete them, they stay after a reload, and only you see
+  them.
+- A comment on a locked acceptance criterion has **Let the run change AC-4**. The next run
+  can change only the criteria you ticked. The card of a gate whose tab does not show the
+  criteria, such as Release's, links them: **Acceptance criteria**.
 - A run reads in `run.can_return` whether `changes-requested` from its current workflow
   returns the work item to a stage or, once the limit is reached, stops it for a person.
 <!-- /feature -->
@@ -268,13 +277,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   stays at its gate. The database migration adds a column to the runs of the queue.
 - The gate of a stage waits for a run of the work item. While one waits for a machine or
   runs, **Approve** is off, and the gate says when it is on again: “You can approve when
-  Run 69 ends. If you request changes now, Analyze feedback reads your note in that run.”
-  Where that run cannot read a note, **Request changes** is off too. A move forward is
+  Run 69 ends. If you send comments now, Analyze feedback reads them in that run.”
+  Where that run cannot read comments, **Send** is off too. A move forward is
   refused; a move back and **Close work item** work as before. With no run going on, and a
-  process that starts on `feedback` whose start holds, **Request changes** starts a run of
+  process that starts on `feedback` whose start holds, **Send** with comments starts a run of
   that process and the work item stays at its gate, where it started the stage again or
   returned the work item before. A run that still waits for a machine ends when its work
-  item leaves the run's stage. A note that no session read when the run ended starts such
+  item leaves the run's stage. Comments that no session read when the run ended start such
   a run. **Approve** also covers the changes that processes that start besides at take in
   made in the stage, and the gate lists those made since the reader last saw it asking,
   under “Changed since you last looked”, with a link to each new version; a reader who
@@ -287,7 +296,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A member's **Run another round** on a comment from outside, an adapter's
   `change.review_commented` event on a change request of the work item, makes the comment
   a note of kind `comment` for the next run, with its author's name in the other system.
-  The note goes where a **Request changes** note goes: to the run that goes on, at its
+  The note goes where comments sent at a gate go: to the run that goes on, at its
   next session; to a run of the process that starts on `feedback`; or, at a gate with no
   such process, to the stage. With an open escalation, the act is that escalation's **Run
   another round**. A second act on the comment, and an act while the stage waits for
@@ -295,8 +304,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A comment from outside on a work item's change request shows in the work item's Thread,
   and counts beside the Thread's tab, with **Open on GitHub**, the integration's name. A
   member who may decide at the stage gets **Run another round** under it, with a line that
-  says which stage or process reads the comment, or that the act works like **Request
-  changes**. The button is off while the stage waits for answers, or while a run that
+  says which stage or process reads the comment, or that nothing runs for the comment
+  until then. The button is off while the stage waits for answers, or while a run that
   reads no note goes on, and the line says when it turns on. Once a member acted, the line
   says who did and which run reads the comment.
 - The next run that reads feedback also reads each open comment on the work item's change
@@ -319,9 +328,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   request, a run for an event waits, and its page says “Waiting for checks to pass on the
   base of acme/shop.” In a run that goes on, the processes that start on an event get no
   session. When the event clears, each work item with an open event and no run going on
-  starts a run for it. **Request changes** starts the run that waits, to read the note;
+  starts a run for it. **Send** at a gate starts the run that waits, to read the comments;
   its documents have `base_held` true. Such a run holds no gate: **Approve**, a move
-  forward, and **Request changes** where no process reads the note, end it.
+  forward, and **Send** where no process reads the comments, end it.
 - The newest verdict in `GET work-item` has `workflow`, the workflow whose session pushed
   it, `draft_version`, the version of the change request that the session worked on, as
   the request that reported the session's end had it, and `stage`, each where it has one.
@@ -537,9 +546,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The work item page has an **Executions** tab, after the stage tabs. It shows the stages
   of the work item's process as on Workspace settings › Workflows, with only the work
   item's track. Each workflow shows its state: Done, Running, Queued, Paused, Waits for
-  a person, Did not pass or Not started. After Request changes, feedback or another
-  round, a stage shows its newest pass, and the stages after the current one, also after
-  a move back, read Not started. A loop shows its round, such as “Round 2
+  a person, Did not pass or Not started. After comments sent at its gate, feedback or
+  another round, a stage shows its newest pass, and the stages after the current one,
+  also after a move back, read Not started. A loop shows its round, such as “Round 2
   of 3”. The current stage has “Now”, and the workflow that runs or waits has a ring; a
   finished or closed work item has no “Now” and keeps its last states. A workflow whose
   condition is not met yet is hidden until it is, and one the runner passed over, such as
@@ -799,31 +808,28 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   writes an answer there, or in the same frame on the tab of the stage that waits. The
   frame **Answered questions** follows, its questions in the order asked, each with the
   name of its stage as a muted label, “Explore” where there is no stage card. A
-  withdrawn question has the badge “Withdrawn”. The form shows the stage that waits. The caption reads “Run another
-  round of Verify starts Verify's next run. That run reads your answers and your comment,
-  and updates Verify's outputs.”, the field “Comment on Verify's outputs”, the button
-  **Run another round of Verify**, and its confirmation dialog “Run another round of
-  Verify?”. At Explore the caption ends “updates Explore's proposal.” and the field is
-  “Comment on the whole proposal”. While a question is open, the decisions of the stage
-  that waits, which a member may change, are in the frame **Open questions**.
+  withdrawn question has the badge “Withdrawn”. The card at the right shows the stage
+  that waits, with **Send** and its confirmation dialog, such as “Send 2 answers?”. While
+  a question is open, the decisions of the stage that waits, which a member may change,
+  are in the frame **Open questions**.
 - The tab of the stage that waits for answers, and Explore's tab at Explore, have the
   frame **Open questions** of the Questions tab below the stage's outputs, its decisions
   and its gate, with the same form. Both forms show one draft: an answer picked or
-  written on one tab shows on the other until the page loads again, and **Run another
-  round of Verify** sends it from either tab. The tab of another stage shows that stage's
+  written on one tab shows on the other until the page loads again, and **Send** sends it
+  from either tab. The tab of another stage shows that stage's
   open questions as text. A work item that needs answers opens on the tab of the stage
   that waits, and the stage card's “Answer the questions” and the step card's link go to
   that tab's frame **Open questions**. The tab of a stage lists the output **Questions**
   again, in the process's output order. Where agents of a stage asked questions and none
   is open, its tab shows one line: “The agents of this stage asked 3 questions. See them
   on the Questions tab.”, or “The agents of this stage asked 1 question. See it on the
-  Questions tab.”, which counts only the questions of that stage. The runs fold, the gate
-  card's list of outputs and the **About** list of **Request changes** do not list
-  “questions v5”; the list of **Artifacts** lists the questions artifact. “Answer
-  question 4.” in the wait block and “Asked as question 2” go to the Questions tab.
-  “Follows question 1” goes to that question on the same tab, so in a stage tab's frame
-  **Open questions** to the question on that tab. “Follows question 1” and “Asked as
-  question 2” are links only where the tab shows that question, else plain text.
+  Questions tab.”, which counts only the questions of that stage. The runs fold and the
+  gate card's list of outputs do not list “questions v5”; the list of **Artifacts** lists
+  the questions artifact. “Answer question 4.” in the wait block and “Asked as question
+  2” go to the Questions tab. “Follows question 1” goes to that question on the same tab,
+  so in a stage tab's frame **Open questions** to the question on that tab. “Follows
+  question 1” and “Asked as question 2” are links only where the tab shows that question,
+  else plain text.
 - An option of a question about an acceptance criterion (its `criterion`, such as `ac-4`)
   may have a `proposal`, the new wording of the criterion that the agent proposes, 1 to
   2,000 characters. The questions format, as qory's harness contract v1 has it since qory
@@ -853,46 +859,43 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   for the record of such an entry.
 - A condition in `when` or `unless` on a workflow entry, in a loop's body too, can be
   `{feedback: new}`. It is met while a member's feedback on the work item is open and no
-  run handled it. Feedback is the note of Request changes, the note of a move, an
-  answer, a review comment or a reply, the comment of Run another round, and the note of
-  an escalation that a member resolved by any choice but Accept as it is. A move with no
-  note is no feedback, and neither is a run's return of the work item to the stage or a
-  **Move back** on an escalation with no note. A run of the
-  stage handles the feedback that is older than its start when it runs an entry with
+  run handled it. Feedback is a comment or a reply, an answer or a changed decision, the
+  note of a move, and the note of an escalation that a member resolved by any choice but
+  Accept as it is. A move with no note is no feedback, and neither is a run's return of
+  the work item to the stage or a **Move back** on an escalation with no note. A run of
+  the stage handles the feedback that is older than its start when it runs an entry with
   `{feedback: new}` and ends with a verdict `passed` or `changes-requested`; in a stage
   with `shared_run: true`, the session of that entry handles it. An answer given while
   no escalation is open is handled by any run of the stage, or session, that starts
   after it and ends with such a verdict. A member's accept of an escalation of the stage
-  handles the feedback older than the accept, in the same take in, so Run another round
+  handles the feedback older than the accept, in the same take in, so another round
   after it starts no triage. A run that stops, escalates or ends with no verdict handles
   nothing. Saving a process fails with any value but `new`, and with
   `{feedback: new}` on a stage, a loop, an input or an output, where the error is "Move
   `feedback: new` to a workflow entry: only an entry starts a run."
 - In a stage with an entry that has `{feedback: new}`, feedback starts the stage again
-  at its first entry, round 1: Run another round while feedback other than an answer
-  given while no escalation is open is unhandled, a comment with Run another round, a
-  member's answer to the question of an open escalation, Request changes, and a move
-  into the stage with a note. An answer given while no escalation is open starts nothing
-  again: it stays unhandled until a run of the stage handles it. The stage starts as
-  Request changes starts it, with no check that its workflows are listed first: if the
+  at its first entry, round 1: another round while feedback other than an answer given
+  while no escalation is open is unhandled, a comment, a member's answer to the question
+  of an open escalation, and a move into the stage with a note. An answer given while no
+  escalation is open starts nothing again: it stays unhandled until a run of the stage
+  handles it. The stage starts with no check that its workflows are listed first: if the
   harness does not list the first workflow, the member's feedback is kept and the stage
-  waits for the workflow. Run another round with no such feedback runs as before: the
+  waits for the workflow. Another round with no such feedback runs as before: the
   workflow of a run that stopped, in a loop as the loop's next round; after another
   escalation in a loop, the loop's next round from its first workflow; at the end of the
   sequence, its last loop again, or with no loop its start. Each reads the condition of
-  the entry it starts again, as before. Request changes at the gate of a stage whose
-  entry has a `return` key returns the work item to that key's stage, and its note stays
+  the entry it starts again, as before. A comment sent at the gate of a stage whose entry
+  has a `return` key returns the work item to that key's stage, and stays
   open feedback for the stage the work item returns to. A stage with no such entry runs
   as before. These rules hold in a stage with `shared_run: true` too, where
   `changes-requested` in a loop starts the loop's next round as the run's next session.
-  The confirmation of Request changes, a move, a switch, Run another round and answers
+  The confirmation of **Send**, a move, a switch and another round
   shows the workflow that starts: with a note or a comment, the first workflow of the
   stage that the act starts; the line changes as the member types the note in the
-  confirmation. Entering a stage again keeps the records of entries passed over for a
-  condition, for `{feedback: new}` too.
-- Request changes needs a note in every stage: with no note, or a note of only spaces,
-  it fails with "Add a note that says what to change." and changes nothing. The page
-  asked for the note before too.
+  confirmation. Entering a stage again keeps the records of entries
+  passed over for a condition, for `{feedback: new}` too.
+- A comment of only spaces is not sent, at any stage. **Send** is off while there is
+  nothing to send.
 - When a loop's last round ends with open blocking findings, the round-limit point reads
   "The agent used 3 of 3 review rounds, and 2 blocking findings are still open." and
   lists each of those findings with its fix, marked **Blocking**. With 1 finding: "The
@@ -1165,17 +1168,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   "**New:** Removed. Reason: …" and no check line; a criterion whose check alone changed
   shows "**Text:**" and the two check lines. "AC-1 is unchanged." (or "AC-1 and AC-5 are
   unchanged.") follows the list. Above the list, a reader who may approve sees "Check that
-  these 3 changes to the acceptance criteria match your request, then pick **Approve** or
-  **Request changes**." ("Check that this change to the acceptance criteria matches your
-  request, …" for one), or, where the card shows only **Request changes**, "Check that
-  these 3 changes to the acceptance criteria match your request. If they do not, pick
-  **Request changes**." The line contains only controls that the card shows, and does not
-  show while the form of Request changes is open. A reader who may not approve sees who
-  decides, such as "An approver of Build decides: sam and alex.", in place of that line and
-  of "Only the members this stage lists can approve." A changed version of any other type
-  shows the mark only.
+  these 3 changes to the acceptance criteria match your request." ("Check that this change
+  to the acceptance criteria matches your request." for one). A reader who may not approve
+  sees who decides, such as "An approver of Build decides: sam and alex.", in place of that
+  line and of "Only the members this stage lists can approve." A changed version of any
+  other type shows the mark only.
 - The mark of a change reads "Changed after sam's answer" or "Changed after sam's comment"
-  for a version made after a member's answer or **Run another round** comment, and the
+  for a version made after a member's answer or comment, and the
   line above the changed criteria shows the instruction to check that they match "your
   answer" or "your comment". When the member's account is gone, the mark reads "Changed
   after a member's answer" or "…comment".
@@ -1187,9 +1186,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   first. The member keeps it or picks another, and
   Approve records the track that is selected on the page when the member confirms, never a
   value an earlier click carried. A pick ends when the gate's stage or the take in changes,
-  and after Approve or Run another round. Typing a comment is no pick. The line on the step
-  card reads "Pick a track and approve the proposal, or add a comment and run another
-  round." A gate that offers no track is as before.
+  and after **Approve** or **Send**. Typing a comment is no pick. The line on the step
+  card reads "Pick a track and approve the proposal." A gate that offers no track is as
+  before.
 - The stage track under the work item's title marks a stage that a track passed over whole
   with "not run", in place of its number. The card's line "Read the inputs below, then
   approve." (the build report line in a software workspace) is small and muted.
@@ -1207,14 +1206,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   as before.
 - A gate card that every member may decide has no line about who approves; for a stage that
   lists its approvers it reads "Only the members this stage lists can approve."
-- On the current stage's tab, at the gate of any stage after Explore, **Run another round**
-  shows only where the stage has a workflow entry that runs on the work item's track (an
-  entry whose condition on the track, "Runs on <track> only", is not met does not run); a
-  work item on no track keeps **Run another round**. **Comment on the stage's outputs**,
-  which that button sends, shows only with it and where the tab has an output frame. Where
-  the tab has no output frame, **Run another round** shows only while a review comment is
-  open or the gate has a decision a reader may change; a refused move's error shows in any
-  case. The runs fold shows where the stage has a run, a skipped entry that the table does
+- On the current stage's tab, a refused move's error always shows. The runs fold shows
+  where the stage has a run, a skipped entry that the table does
   not list, or an artifact. The table of entries stays.
 - A table in the text of a frame of a stage's tab, a run's report among them, spans the
   width of its frame. A table with columns too wide for the frame scrolls sideways in the
@@ -1233,9 +1226,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   refused when a loop's body has the key. Each workflow after the first attempt that passed
   gets a record of being passed over, with the reason `first_attempt_passed` and the name of
   the first attempt's entry, else its workflow (`stage_skips.reason` and `cause_entry`).
-  The records go when the stage is entered again, and when Request changes runs its sequence
-  again. Another round after a failed check runs only the last loop, so it deletes the
-  records of the entries in that loop and keeps the others.
+  The records go when the stage is entered again, and when comments sent at its gate run
+  its sequence again. Another round after a failed check runs only the last loop, so it
+  deletes the records of the entries in that loop and keeps the others.
 - An output takes `when` and `unless` with `{track: <id>}` or `{input: <type>}`, as an
   input does, and the stage runner evaluates it the way it does any other condition. An
   output whose condition holds it back is not required: its Exists check does not fail the
@@ -1463,17 +1456,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   stage: an earlier stage, or the entry's stage, which the list names "Build, from its
   first step" and which a Move back enters again at its first entry. A return goes ahead
   whatever a member approved or accepted.
-  **Request changes** at the gate of the entry's stage also returns the work item to that
-  stage's first entry, where it is an earlier stage, and is not counted. The stage editor
-  shows the return under every workflow outside a loop, in every stage: **On changes
-  requested, return to** offers **Do not return**, each earlier stage by name, and
-  **This stage, from the start**, the only stage to return to in the first stage. With **Do not return** the fold
-  shows only the select (`On changes requested: do not return`); picking a stage sets
-  **Returns at most** to 2. The editor shows an error for a number outside 1 to 10 and,
-  for a later or a removed stage, "Pick this stage or an earlier one." The
-  card on the canvas of a workflow with a return has the line `Returns to <stage>, at most
-  <n> times`, or `Returns to this stage, from the start, at most <n> times`, under its
-  name.
+  Comments sent at the gate of the entry's stage also return the work item to that
+  stage's first entry, where it is an earlier stage, and are not counted. The stage
+  editor shows the return under every workflow outside a loop, in every stage: **On
+  changes requested, return to** offers **Do not return**, each earlier stage by name,
+  and **This stage, from the start**, the only stage to return to in the first stage.
+  With **Do not return** the fold shows only the select (`On changes requested: do not
+  return`); picking a stage sets **Returns at most** to 2. The editor shows an error for
+  a number outside 1 to 10 and, for a later or a removed stage, "Pick this stage or an
+  earlier one." The card on the canvas of a workflow with a return has the line `Returns
+  to <stage>, at most <n> times`, or `Returns to this stage, from the start, at most <n>
+  times`, under its name.
 - A workflow entry in a loop may have the `return` key too, with `stage` the entry's
   stage and `limit` as outside a loop. A point of a `changes-requested` verdict may have
   the action `go_back`, with `text` and an optional `fix`; the verdict schema refuses it
@@ -1497,7 +1490,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `verification` that the returning or escalated run made, with `"from": "return"` and
   `"required": false`; a type with no version has no entry. The entries stay until the
   entered stage's gate passes again (an approval of that stage) or the work item leaves
-  that stage by a move, after the return; a Request changes at its gate and a decision in
+  that stage by a move, after the return; comments sent at its gate and a decision in
   another stage end nothing. A later return or Move back lists its newer versions. No approval lists
   these versions, an entry is left out when an input above it already has that version,
   and the findings are not a person's note: `notes` is the same as before.
@@ -2095,13 +2088,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   of the stage's outputs that has a version, the first one open, then the runs and
   artifacts of that stage's runs. Where agents of the stage asked questions, a line says
   so and links to the **Questions** tab.
-- At the gate on the current stage's tab after Explore, **Run another round** works as on
-  the **Explore** tab. It sends the decisions of the stage's runs that you changed, one
-  comment on the whole round, from the field **Comment on the stage's outputs**, and the
-  open comments of that stage. The stage's next run reads them and updates the outputs.
-  Where the stage waits for answers, **Run another round of Verify** on the **Questions**
-  tab sends the answers and the comment instead. The comments of another stage stay on
-  that stage's tab.
+- At the gate on the current stage's tab after Explore, **Send** works as on the
+  **Explore** tab. It sends the decisions of the stage's runs that you changed and your
+  comments on that stage. The stage's next run reads them and updates the outputs. Where
+  the stage waits for answers, **Send** sends the answers with them. The comments of
+  another stage stay on that stage's tab.
 - On a work item's **Explore** tab, step card and **Details**, a text about one run
   links to that run's page, and the link ends with the run's number in the workspace: a
   line with no attempt number, such as “Explore is running again, with your comments
@@ -2130,32 +2121,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   under **Details**. A proposal's **Sources** on that view are a closed fold under the
   text, as on the tab.
 - The frames of the **Questions** tab list the questions that a run of this take in wrote
-  or reopened. For a member who may answer, the frame **Open questions** starts with the
-  line “Run another round of Verify starts Verify's next run. That run reads your answers
-  and your comment, and updates Verify's outputs.” (at Explore, “…and updates Explore's
-  proposal.”), or the same line without “and your comment” where the tab has no comment
-  field. Answered questions are in the frame **Answered questions**, each folded to one
-  line. Each open question shows the options the run wrote as cards, up to 4, then the
-  card “Give your own option”, and one field with the placeholder “Add details
+  or reopened. Answered questions are in the frame **Answered questions**, each folded to
+  one line. Each open question shows the options the run wrote as cards, up to 4, then
+  the card “Give your own option”, and one field with the placeholder “Add details
   (optional)”, or “Your option” while **Give your own option** is picked. That field is
   then required: “Write your option, or pick one above.” A question with no options shows
   the field alone, with the placeholder “Give your own option”. The option a run
   recommends has the mark “Recommended by the agent” on its card, and on a closed answer
   that chose it. A reopened question shows its earlier answer under “Earlier answer”, a
   question that follows another links to it with “Follows question 1”, and a withdrawn
-  one has the badge “Withdrawn”. Under the last question, a member who may write
-  comments, where a proposal exists, has the field **Comment on Verify's outputs**
-  (**Comment on the whole proposal** at Explore). **Run another round of Verify** sends
-  every answer given, the comment and the open comments to one run, at any count of runs.
-  It is enabled once an answer, a comment or an open comment the member may send is
-  there. A question with no option and no text stays open. With every answer blank, a
-  member who may send comments (with the workflow model, only the stage's approvers,
-  where the stage lists them) sends the open comments of this take in instead. With none
-  open, or for any other member, the form shows “Choose an option or write an answer. If
-  nobody knows, say so: Explore reads that too.” Questions that changed after the page
-  showed them get no answer, and the form shows “Check the questions and your answers,
-  then click Run another round of Verify again. The questions changed after the page
-  showed them, so no answer was sent.” While a run runs, and to a person who may not
+  one has the badge “Withdrawn”. **Send**, in the card at the right, sends every answer
+  given and the member's comments to one run, at any count of runs. It is on once there
+  is something to send. A question with no option and no text stays open. Questions that
+  changed after the page showed them get no answer, and the page shows “Check the
+  questions and your answers, then click Send. The questions changed after the page
+  showed them, so nothing was sent.” While a run runs, and to a person who may not
   answer, the open questions show as text.
 - Each card under **Comments** shows who wrote it and on which version (“You, on version
   1”), or, for a comment on the whole round, on which attempt (“You, on the round of
@@ -2164,50 +2144,45 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   click on that line opens or folds it. A run's reply closes a comment with its outcome,
   “Changed in version 2”, “Answered in version 2”, “Declined in version 2” or “Asked as
   question 4”, and the card turns muted, with a tick. A member's reply opens it again. A
-  reply takes up to 2,000 characters and starts no run; so does the comment on the whole
-  round, which goes with **Run another round**. While a run reads an open comment, its
-  card shows “Attempt 3 (Run 14) reads this comment.” From 1007 px the cards are in the
-  right column beside the tabs, and the column stays in view while the page scrolls;
-  below 1007 px they are at the top of the Proposal frame. A stage's tab lists the
-  comments of that stage, and the **Ticket** tab and the **Thread** those of the current
-  stage. Owners, admins and members write comments and replies; with the `workflow_model`
-  feature, only the stage's approvers, where the stage lists them. Any other member has
-  no comment field and no **Reply**, and the address of the Reply page goes back to the
-  tab. A member who stopped being an approver after the Reply page opened sees “Ask one
-  of this stage's approvers to write comments on the proposal. Only approvers of the
-  stage can write them.” under the field when they send, with the text kept. A text that
-  breaks a rule shows the fix under the field: “Write your reply.”, “Shorten the comment
-  to 2,000 characters or fewer.”, “Shorten the reply to 2,000 characters or fewer.”,
-  “Remove the invisible or control characters from the comment.” or “Remove the invisible
-  or control characters from the reply.”
+  reply takes up to 2,000 characters and starts no run. While a run reads an open
+  comment, its card shows “Attempt 3 (Run 14) reads this comment.” From 1007 px the cards
+  are in the right column beside the tabs, and the column stays in view while the page
+  scrolls; below 1007 px they are at the top of the Proposal frame. A stage's tab lists
+  the comments of that stage, and the **Ticket** tab and the **Thread** those of the
+  current stage. Owners, admins and members write comments and replies; with the
+  `workflow_model` feature, only the stage's approvers, where the stage lists them. Any
+  other member has no comment field and no **Reply**, and the address of the Reply page
+  goes back to the tab. A member who stopped being an approver after the Reply page
+  opened sees “Ask one of this stage's approvers to write comments. Only
+  approvers of the stage can write them.” under the field when they send, with the text
+  kept. A text that breaks a rule shows the fix under the field: “Write your reply.”,
+  “Shorten the comment to 4,000 characters or fewer.”, “Shorten the reply to 2,000
+  characters or fewer.”, “Remove the invisible or control characters from the comment.”
+  or “Remove the invisible or control characters from the reply.”
 - At the gate, **Approve** on the step card approves the proposal, for a member who may
-  approve. Under the proposal, a member who may write comments sees “Run another round
-  starts the next run. That run reads your comment and updates the proposal.”, the field
-  **Comment on the whole proposal** and **Run another round**, which sends the comment
-  and every open comment of this take in to one run. While comments are open, the step
-  card shows “Approve leaves 2 comments unread.” under **Approve**. **Run another
-  round** is enabled once a comment is written or a comment is
-  open. With the workflow model, where the stage lists approvers, a member who is not one
-  of them sees neither button and neither line. Where the stage
-  lists approvers, the header reads “You approve next” for a member who may approve; any
-  other member reads “Dana approves next”, “Dana or Sam approves next” or “One of 3
-  approvers approves next”, and the step card “Dana approves the proposal or runs
-  another round.”, “Dana or Sam approves the proposal or runs another round.” or “One of
-  the stage's 3 approvers approves the proposal or runs another round.” A listed member
-  who may not approve does not see their name there. Beside other approvers, the step
-  card adds “You are listed as an approver, but you may not approve in this workspace.”
-  When that member is the only listed approver, the header shows “No listed approver may
-  approve” and the step card shows “You are the only listed approver, but you may not
-  approve in this workspace.” The Work items list shows the same words on the row, and
-  its **Waiting on you** view, its Approve band's count and the sidebar's count go to
-  the members who may approve, not to an owner who is not listed. Elsewhere the header
-  shows the owner as before, “You approve next” or “Dana approves next”. A member who
-  stopped being an approver after the page showed the gate, and clicks **Run another
-  round**, sees “Ask an approver of Explore to act on it.” under the gate, and no run
-  starts. With the workflow model, where the stage lists approvers, only they approve a
-  gate. Every member answers the questions. The access action `work_item.review_comment`
-  covers the comment on the whole proposal, a reply and a send of the open comments.
-- When **Run another round** or a reply sends nothing, the answers, the comment or the
+  approve. Beside it, a member who may write comments has the field **Comment on
+  Explore** and **Send**, which sends the comments to one run. While comments are unread,
+  the step card shows “Approve leaves 2 comments unread.” With the workflow model, where
+  the stage lists approvers, a member who is not one of them sees none of these. Where
+  the stage lists approvers, the header reads “You approve next” for
+  a member who may approve; any other member reads “Dana approves next”, “Dana or Sam
+  approves next” or “One of 3 approvers approves next”, and the step card “Dana approves
+  the proposal or asks for a new proposal.”, “Dana or Sam approves the proposal or asks
+  for a new proposal.” or “One of the stage's 3 approvers approves the proposal or asks
+  for a new proposal.” A listed member who may not approve does not see their name there.
+  Beside other approvers, the step card adds “You are listed as an approver, but you may
+  not approve in this workspace.” When that member is the only listed approver, the
+  header shows “No listed approver may approve” and the step card shows “You are the only
+  listed approver, but you may not approve in this workspace.” The Work items list shows
+  the same words on the row, and its **Waiting on you** view, its Approve band's count
+  and the sidebar's count go to the members who may approve, not to an owner who is not
+  listed. Elsewhere the header shows the owner as before, “You approve next” or “Dana
+  approves next”. A member who stopped being an approver after the page showed the gate,
+  and clicks **Send**, sees “Ask an approver of Explore to act on it.” under
+  the gate, and no run starts. With the workflow model, where the stage lists approvers,
+  only they approve a gate. Every member answers the questions. The access action
+  `work_item.review_comment` covers a comment, a reply and a send of the comments.
+- When **Send** or a reply sends nothing, the answers, the comment or the
   text stay, and the form shows the fix under it: “Send it again when attempt 3 ends.
   Attempt 3 (Run 14) started first, so nothing was sent.” when another run started
   first, and the Reply page stays open; “Copy your text if you need it. You can no
@@ -2219,22 +2194,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the page. Your access or the work item changed, so nothing was sent.”; “Send again.
   Qory Apiary could not save it.” for any other error. At the run limit, no line shows.
   **Approve** shows no line when it fails.
-- A comment on the whole proposal shows in the work item's Thread as “Dana wrote a
-  comment on the proposal”, or “You wrote a comment on the proposal”, with its text, and
-  answers sent with a comment as “You answered 1 question and wrote a comment”, and a
-  reply as “Dana replied to a comment”; in Activity as “Wrote a comment on a work item's
-  proposal”, “Answered 2 questions and wrote a comment on a work item”, “Replied to a
-  comment on a work item's proposal” and “Sent 2 comments on a work item's proposal”;
-  and in the Runs list, on the run it started, as “Attempt 2 of 3, after a comment from
-  Dana”. The Thread also shows Explore's runs: “Explore started in attempt 1”, “Explore
-  started again, with the answers, in attempt 2”, “Explore started again, with the
-  comments, in attempt 3” after **Run another round** sends a comment or open comments
-  without answers, “Explore wrote 2 questions, after 30 s”, “Explore wrote a proposal,
-  after 30 s”, with who approves next, as in the header (“… You approve next”), only on
-  the proposal that waits at **Approve**, and “Explore wrote replies to 2 comments,
-  after 30 s”, with the icon of a run that ended well, for a run that wrote only
-  replies. A run that wrote nothing shows “Attempt 2 ended without a result”.
-- While a run that **Run another round** started without answers is queued, the tab
+- Comments show in the work item's Thread as “Dana wrote 2 comments”, or “You wrote a
+  comment”, with their texts, and answers sent with a comment as “You answered 1 question
+  and wrote a comment”, and a reply as “Dana replied to a comment”; in Activity as “Sent
+  2 comments on a work item”, “Answered 2 questions and wrote a comment on a work item”
+  and “Replied to a comment on a work item's proposal”; and in the Runs list, on the run
+  it started, as “Attempt 2 of 3, after a comment from Dana”. The Thread also shows
+  Explore's runs: “Explore started in attempt 1”, “Explore started again, with the
+  answers, in attempt 2”, “Explore started again, with the comments, in attempt 3” after
+  **Send** sends comments without answers, “Explore wrote 2 questions, after 30 s”,
+  “Explore wrote a proposal, after 30 s”, with who approves next, as in the header (“…
+  You approve next”), only on the proposal that waits at **Approve**, and “Explore wrote
+  replies to 2 comments, after 30 s”, with the icon of a run that ended well, for a run
+  that wrote only replies. A run that wrote nothing shows “Attempt 2 ended without a
+  result”.
+- While a run that **Send** started without answers is queued, the tab
   shows “Explore is queued again, with your comments (Run 14).” to the member who sent
   them, else “…with the comments (Run 14).”, over “Attempt 3 starts when the workspace's
   pool takes it. It reads the ticket, the newest proposal and the comments.” While it
@@ -2248,27 +2222,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   work item whose Explore outcome was stored before this release shows that outcome as
   it was stored.
 - A work item's permanent address, `/work-items/<id>`, opens the work item.
-- Explore's tab has one field, **Comment on the whole proposal**, and one button, **Run
-  another round**. The button sends the comment and the open comments to one run; a
-  member answers the questions on the **Questions** tab. A proposal's Background shows its first paragraph, **Read more** shows the
-  rest, and **Read less** closes it again. The field replaces the **Add review comment**
-  page; its address, `…/explore?review=new`, opens the **Explore** tab.
+- A proposal's Background shows its first paragraph, **Read more** shows the
+  rest, and **Read less** closes it again. The **Add review comment** page is gone; its
+  address, `…/explore?review=new`, opens the **Explore** tab.
 - Explore's tab shows the questions a run chose an option for without a member, as
   **Decisions**: one line each, with the question, the option the run chose and its
   reason. Opened, a decision shows the full reason, “Run 2 chose it 25 minutes ago” and
   the options, with “Chosen by the agent” on the run's option. A member who may answer
-  picks another option or writes one, and **Run another round** (on the **Questions** tab,
-  **Run another round of Verify**) sends the change as that member's answer; until then
-  the change shows only to that member, and **Approve** is disabled with “Run another
-  round to apply your change.” A sent change shows **Changed**, the member's option, who
-  changed it and when, and under “Changed from”, the run's option and reason. A note sent
-  with the run's option shows under the options, with who added it and when, and the
-  decision shows no **Changed**. While a question is open, the decisions of the stage that
-  waits sit in the frame **Open questions** of the **Questions** tab, among the open
-  questions in the order asked; otherwise they are in a **Decisions** frame of the
-  stage's tab or Explore's tab, above the comment field. A question's number is its place in the order the
-  questions were asked, the same in every frame, and each frame shows its questions in
-  that order; **Follows question** and **Asked as question** use those numbers.
+  picks another option or writes one, and **Send** sends the change as that member's
+  answer; until then the change shows only to that member, and **Approve** is disabled. A
+  sent change shows **Changed**, the member's option, who changed it and when, and under
+  “Changed from”, the run's option and reason. A note sent with the run's option shows
+  under the options, with who added it and when, and the decision shows no **Changed**.
+  While a question is open, the decisions of the stage that waits sit in the frame **Open
+  questions** of the **Questions** tab, among the open questions in the order asked;
+  otherwise they are in a **Decisions** frame of the stage's tab or Explore's tab. A
+  question's number is its place in the order the questions were asked, the same in every
+  frame, and each frame shows its questions in that order; **Follows question** and
+  **Asked as question** use those numbers.
 <!-- /feature -->
 - The Policy page's **Rules** tab lists **Allowed for every run**: the hosts Qory Apiary
   allows for every run of the workspace, by group, such as **Harness sources**,
@@ -2843,6 +2814,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   state, in the place of **Approve**. **Approve** stays where no change request counts, and
   where nothing can report the ones left as accepted. The process editor says "Gate: change
   requests merged, or a member approves" for such a stage.
+- One button, **Send**, sends your answers, the decisions you changed and your comments, at
+  every stage: "Send 2 answers and 3 comments". It takes the place of **Send answers**,
+  **Ask for a new proposal**, **Run Build again** and **Request changes** at a gate and
+  under a stage's questions. An escalation keeps its form.
+- The card at the right lists the open questions, with "1 of 2 answered". A click on a
+  question shows it.
+- The Thread shows everything you sent together as one entry: each comment with its place
+  and the replies to it. At a stage that ran no agent, a comment on the whole stage shows
+  as the note of the request for changes.
 <!-- /feature -->
 <!-- feature: factory -->
 - The branch of a new work item has its number and the first words of its title, such as
@@ -3001,15 +2981,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 
 - The work item page, the Backlog and Take in speak of the stage, not the run: "The stage
-  did not start, because …", "Explore failed", "Build wrote no acceptance criteria." Each
-  button names its action: **Send answers** on the questions form, **Ask for a new
-  proposal** at Explore's gate, **Run Build again** at a later stage's gate, and on an
-  escalation the workflow it starts again, such as **Write acceptance checks again**, in a
-  dialog titled "Write acceptance checks again?". A stop cause is the whole point, with
-  no "The run stopped:" before it, except `next_session_failed` before the first session,
-  and `outputs_invalid` unless the run's end has exactly one output name. The page counts
-  attempts, not run numbers ("Asked in Build, attempt 2"), and a fix for a machine asks
-  the admin of your machines to make it.
+  did not start, because …", "Explore failed", "Build wrote no acceptance criteria." The
+  button of an escalation names the workflow it starts again, such as **Write acceptance
+  checks again**, in a dialog titled "Write acceptance checks again?". A stop cause is
+  the whole point, with no "The run stopped:" before it, except `next_session_failed`
+  before the first session, and `outputs_invalid` unless the run's end has exactly one
+  output name. The page counts attempts, not run numbers ("Asked in Build, attempt 2"),
+  and a fix for a machine asks the admin of your machines to make it.
 - A run that qory closes with `next_session_failed` after a session reads on its work
   item "Build stopped after the session Plan implementation (2): Qory Apiary refused or
   did not answer the request to start the next session.", with the session's name on the
@@ -3133,7 +3111,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the page lists no accept.
 - While the newest `questions` of a work item cannot be read, `GET work-item` and
   `GET artifacts` answer `503` `unavailable`, a gate with no approval does not pass, and
-  **Approve** and **Request changes** write nothing and show "Try again in a minute. The
+  **Approve** and **Send** write nothing and show "Try again in a minute. The
   artifact store cannot be reached.", and a run's end at any stage is stepped again later.
   Before, a version that a run's change record links read as not linked, so
   a run could get the version before the change as its input or as `approved_version`.
@@ -3184,15 +3162,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - When a stage offers only another round, after the run's verdict, a stopped run or a
   failed check, **Run another round** under “What Qory needs from you” is the filled
   button of the page, and the card's next step, such as **Start implement-changes**, is
-  plain. Open questions' **Run another round of Explore** is plain while the stage is
-  escalated, but on Explore's Questions tab, which has no block, and where the card has no
-  next step and the block's button is plain. The points no longer end with “Run another
-  round.”, a failed check's point no longer opens with it, the card no longer repeats
-  “Waits for you: 2 points” beside the block, and the note has no hint. The Thread tab's
-  **Comment**, and the gate's **Run another round** or **Approve** under the proposal or a
-  stage's outputs, are plain where a stage action on the page is the filled button. While
-  Close work item's, Delete comment's or Cancel run's red confirmation is open, its button
-  is the only filled one, and opening one closes the others.
+  plain. **Send** is plain while the stage is escalated and one of those is filled. The
+  points no longer end with “Run another round.”, a failed check's point no longer opens
+  with it, the card no longer repeats “Waits for you: 2 points” beside the block, and the
+  note has no hint. The Thread tab's **Comment**, and the gate's **Send** or **Approve**,
+  are plain where a stage action on the page is the filled button. While Close work
+  item's, Delete comment's or Cancel run's red confirmation is open, its button is the
+  only filled one, and opening one closes the others.
 - A run that stopped because Qory's harness could not be used on the machine pauses its
   stage: the work item page shows “Paused: a problem in Qory, not in this work item.” and
   Run another round, with no note and no criteria, and the stage and the Work items list
@@ -3209,8 +3185,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The dialog before an act that starts a run names the stage the run is in first: “Starts
   Build on the Qory Pool.” For Approve and Confirm that is the stage they enter, or a later
   one where that stage passes on; for Accept as it is, the same stage, or the next one
-  where the stage passes on; for Run another round, Request changes and Check again, the
-  same stage, unless Request changes returns the work item to an earlier stage, then the
+  where the stage passes on; for Send, another round and Check again, the same stage,
+  unless Send returns the work item to an earlier stage, then the
   stage it returns to, or a later one where that stage passes on; for Move back, the stage
   it goes to, or a later one where that stage passes on; for Switch, the stage after the
   gate that recorded the track, or a later one where that stage passes on. Before, it read
@@ -3357,10 +3333,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   still shows them, and the card still shows `Skipped on ...` under the stage's name.
 <!-- /feature -->
 - At Explore's gate, **Approve** is on the step card, under the card's line, on every tab
-  of the work item, as the stage card has it at the stages after Explore. The comment and
-  **Run another round** stay under the proposal. Where Explore's gate offers tracks, the
-  tracks are on the **Explore** tab, where **Approve** records the selected track. On
-  another tab, **Approve** is disabled until you pick a track on the **Explore** tab.
+  of the work item, as the stage card has it at the stages after Explore. Where Explore's
+  gate offers tracks, the tracks are on the **Explore** tab, where **Approve** records
+  the selected track. On another tab, **Approve** is disabled until you pick a track on
+  the **Explore** tab.
 - The save of a harness document checks it against the run contract's documents schema
   at integrations `9582f93c`. A workflow of a stack that the document defines may have
   `judges`, `review_group`, `before_session` and `docker`, as in
@@ -3639,25 +3615,25 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   and works, only while every required output of the stage has a version. An accept before
   the last entry starts the next entry, as before. While a required output is missing, the
   gate of every stage shows no **Approve** and takes no approval. For a stage with a
-  workflow, a sent approval then reads "Pick Request changes to write the acceptance
-  criteria. Approve needs the acceptance criteria.", or, where Request changes returns the
-  work item to an earlier stage, "Pick Request changes to send the work item back to
-  Build. Approve needs the verification." The gate's line and the line of a queued or
-  running stage put "the" before each output type: "Shape needs the acceptance criteria",
-  "then writes the spec and the mockup". Before, a member could accept a stage whose run
-  stored no acceptance criteria, and only the gate of a stage with no workflow checked its
-  outputs. The point of a missing output reads "The run stored no acceptance criteria.",
-  with the output type's words; before, it read "No acceptance-criteria was stored in this
-  stage. Run another round." Where the page shows no **Accept as it is**, the round
-  limit's fix reads "Read the open finding, then pick Run another round." The return
-  limit's point is the count of returns alone, whatever buttons the page shows. An
-  optional output never stops either action. A member who may not decide the escalation
-  sees, before the return limit's count and in place of the round limit's fix, "An
-  approver of Verify decides: ann and ben.", with the names of the stage's listed
-  approvers who are workspace members; "A member who may approve Verify decides." where
-  the stage lists no approvers; and "Nobody may approve Verify. Ask an admin to list its
-  approvers in Workspace settings › Workflows." where it lists no workspace member. For
-  that member, the point of a missing output is followed by that sentence.
+  workflow, a sent approval then reads "Write a comment and click Send. Approve needs the
+  acceptance criteria.", or, where a comment returns the work item to an earlier stage,
+  "Write a comment and click Send to go back to Build. Approve needs the verification."
+  The gate's line and the line of a queued or running stage put "the" before each output
+  type: "Shape needs the acceptance criteria", "then writes the spec and the mockup".
+  Before, a member could accept a stage whose run stored no acceptance criteria, and only
+  the gate of a stage with no workflow checked its outputs. The point of a missing output
+  reads "The run stored no acceptance criteria.", with the output type's words; before,
+  it read "No acceptance-criteria was stored in this stage. Run another round." Where the
+  page shows no **Accept as it is**, the round limit's fix reads "Read the open finding,
+  then pick Run another round." The return limit's point is the count of returns alone,
+  whatever buttons the page shows. An optional output never stops either action. A member
+  who may not decide the escalation sees, before the return limit's count and in place of
+  the round limit's fix, "An approver of Verify decides: ann and ben.", with the names of
+  the stage's listed approvers who are workspace members; "A member who may approve
+  Verify decides." where the stage lists no approvers; and "Nobody may approve Verify.
+  Ask an admin to list its approvers in Workspace settings › Workflows." where it lists
+  no workspace member. For that member, the point of a missing output is followed by that
+  sentence.
 - Where an accept of an escalation starts a run of the stage, or an entry whose workflow
   the stage then waits for, the escalation card's button reads Go on to and the name of
   that entry, in place of **Accept as it is**: "Go on to %{workflow}", such as **Go on to
@@ -3771,7 +3747,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   findings a person accepted follow a line such as "Accepted as it is in Build by dana,
   18 Nov 2026, 10:42." Approve at a person's gate with an open blocking
   finding, which a run of another process can raise while the stage waits there, reads
-  "Click Request changes. 1 blocking finding is open."
+  "Write a comment and click Send. 1 blocking finding is open."
 <!-- /feature -->
 - A run's cost, the **Cost** on the run page that every spend total reads, is the sum, over
   the run's sessions, of the `cost_usd` of each session's last result line. It was the sum of
@@ -3920,7 +3896,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - An approval at a stage's gate covers the newest version of each name of each output
   type, such as one demo video per scenario, in place of only the newest version of each
   type. The gate card lists one row per name, such as “demo video scenario-2 v1”, in the
-  order of the names, and **Request changes** offers each of them.
+  order of the names.
 - A version that a run a member cancelled wrote no longer counts as an artifact's newest
   version: the work item's artifact list shows the newest version that counts, and the
   approval marks show no “v2 is newer” or “Changed after approval” for it. In the run
@@ -4174,10 +4150,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - An action that starts a run opens a confirmation dialog over the page first: the
   action's name as a question, what starts, the action's note where it has one, and
   Cancel. Run Explore again and the stage card's Run another round open it on every
-  click. Explore's **Run another round** opens it where it sends an answer, a comment or
-  open comments; Run the test opens it for a line that is not blank while no test run is
-  running. Approve, Request changes, Accept as it is, Move back and Check again open it
-  only where they start a run: a stage with no workflow starts none.
+  click. **Send** opens it where it starts a run; Run the test opens it for a line that
+  is not blank while no test run is running. Approve, Accept as it is,
+  Move back and Check again open it only where they start a run: a stage with no workflow
+  starts none.
 <!-- feature: factory -->
 - Take in, Take in again and Take in here open a wide dialog before anything starts:
   the ticket's text and comments on the left, and an optional comment on the right,
@@ -4414,11 +4390,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the work item. The upgrade closes every declined work item (Migrations). Activity
   still describes an earlier decline as “Declined a work item”, and its filter no longer
   offers “Work item declined”.
-- At Approve, the step card shows “Approve the proposal, or add a comment and run
-  another round.”, **Approve**, and **Read the proposal**, which opens the **Explore**
-  tab, where the comment and **Run another round** are. A reader who may not act reads
-  “You approve next” or “Dana approves next”. A person changes a proposal with a
-  comment: **Change**, the edit page with **Confirm changes**, **Show Qory's words**, the caption “Qory shows it as plain text”
+- At Approve, the step card shows **Approve** and **Read the proposal**, which opens the
+  **Explore** tab. A reader who may not act reads “You approve next” or “Dana approves
+  next”. A person changes a proposal with a comment: **Change**, the edit page with
+  **Confirm changes**, **Show Qory's words**, the caption “Qory shows it as plain text”
   and the proposal's sections (Complexity, Understanding, In scope, Out of scope,
   Approach, Not chosen, Facts and sources) are removed. The edit page's address,
   `/<organisation>/<workspace>/work/<number>/explore/edit`, returns 404. A proposal
@@ -4742,7 +4717,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - In a software workspace, four messages about a stage that did not start say "repository"
   where they said "target".
 - Answers and a review comment's reply sent right after a long text is typed are saved.
-  Before, **Send answers** or **Reply** could end in "Reconnecting." and save nothing.
+  Before, sending them could end in "Reconnecting." and save nothing.
 - **Save** on Workflows and on a workspace type's page works at the first click after
   typing. Before, that click did nothing.
 - **Save** with a number out of its range shows the error and saves nothing. Before, it
@@ -4777,7 +4752,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   proposal, else its ticket's. Before, the stage's run ended at once, and running it again
   did not help. A run that ends for its input now has a line in the server's log with the
   input and the rule it breaks.
-- Run another round at Explore sends the open review comments on every output type
+- **Send** at Explore sends the comments on every output type
   Explore's stage lists, such as the acceptance criteria, not only those on the proposal.
 - A run with access `write` merges no red base, whatever started it: a person's note, a
   member's start or a process's `then` too, not only an event. While a `change.base_failed`
@@ -4911,8 +4886,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   call's input; the whole text is in `message`, as before.
 <!-- feature: workflow_model -->
 - The dialog of Approve and Confirm, and of Accept as it is where the stage passes on,
-  names the workflow that the next stage starts. Before, a note given at the stage, such as the
-  comment of Run another round, counted in the dialog as new feedback for the next stage,
+  names the workflow that the next stage starts. Before, a note given at the stage, such
+  as a comment, counted in the dialog as new feedback for the next stage,
   so the dialog named the workflow of an entry with `feedback: new`, such as
   triage-review. The run that started was the right one: the approval closes the stage's
   notes.
@@ -4988,7 +4963,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   loop at round 1.
 <!-- /feature -->
 <!-- feature: factory, workflow_model -->
-- On a work item's page, each Note field and each list of Request changes, Move back and an
+- On a work item's page, each Note field and each list of Move back and an
   escalation has the border and fill of the other fields, where it had none.
 - An exported `process.yaml` lists the standard artifact types every workspace has
   (`proposal`, `questions`, `review-comments` and `verdict`), so qory accepts a file whose
@@ -5198,21 +5173,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Security
 
 <!-- feature: workflow_model -->
-- A person ticks the acceptance criteria that the note of Request changes, Move back or an
-  escalation changes, and the run API sends their ids in `criteria` on those notes, until
-  a run of the stage ends with a result and within the take in, so that a harness lets the
-  next run change only those criteria. Up to this change, such a note let the run change
-  every criterion. The boxes show only at a stage after the last stage whose outputs list
-  `acceptance-criteria`, such as Build in the software factory. At an earlier stage, such
-  as Explore or Shape, the note and its spend dialog show none. Move back while a stage
-  waits for inputs shows them for the stage picked in its list, and a note to a stage
-  where they are hidden keeps no ticks. Where the act's run starts in an earlier stage
-  whose criteria are not locked, such as Shape, that run can change any criterion; the
-  ticks limit the runs from the first stage after it where they are locked, and the hint
-  under the boxes names that stage: “From Build on, runs can change only the criteria you
-  tick.” On an escalation's card the hint follows the stage that Move back's list shows.
-  Accept as it is that passes a gate `none` closes the note with its approval, so its
-  dialog shows no boxes and the escalation keeps no ticks.
+- A person ticks the acceptance criteria that a comment, or the note of Move back or an
+  escalation, lets a run change, and the run API sends their ids in `criteria` on those
+  notes, until a run of the stage ends with a result and within the take in, so that a
+  harness lets the next run change only those criteria. Up to this change, such a note
+  let the run change every criterion. The boxes show only at a stage after the last stage
+  whose outputs list `acceptance-criteria`, such as Build in the software factory. At an
+  earlier stage, such as Explore or Shape, the note and its spend dialog show none. Move
+  back while a stage waits for inputs shows them for the stage picked in its list, and a
+  note to a stage where they are hidden keeps no ticks. Where the act's run starts in an
+  earlier stage whose criteria are not locked, such as Shape, that run can change any
+  criterion; the ticks limit the runs from the first stage after it where they are
+  locked, and the hint under the boxes names that stage: “From Build on, runs can change
+  only the criteria you tick.” On an escalation's card the hint follows the stage that
+  Move back's list shows. Accept as it is that passes a gate `none` closes the note with
+  its approval, so its dialog shows no boxes and the escalation keeps no ticks.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway made in a workspace receives a run's work credential, or a model key of
@@ -5225,13 +5200,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   password, which a save would have stored as the key.
 <!-- feature: workflow_model -->
 - Where a stage lists approvers, only an approver settles the stage's escalation, or runs
-  a stage after Explore again from its gate, with **Run another round**. The escalation
+  a stage after Explore again from its gate, with **Send**. The escalation
   records the approver who settled it, with a `gate.approve` entry in Activity. Anyone
   else sees “Ask an approver of <stage> to act on it.” and no run starts. Before, any
   member who could answer did both by sending answers, and the escalation recorded no
   one. While a stage's escalation is open, only an approver answers its questions; at
   any other time, every member answers them.
-- Run another round on Explore's proposal starts no round of a later stage that waits for
+- A comment on Explore's proposal starts no round of a later stage that waits for
   its inputs or its workflow.
 - A run cannot withdraw an artifact name when an approval at a gate covers any version of
   it, a member's approval or the automatic approval of a gate `none`. Before, only a
@@ -5362,6 +5337,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory -->
+- `feedback_drafts` (20261231160000): a new table, the comments a person wrote on a
+  stage's outputs and has not sent. A rollback drops it with those comments.
+<!-- /feature -->
 - `nodes` (20261231150000): a nullable column `links`, the link templates of an adapter's
   description, with the check `nodes_links_check`. No row changes: an adapter's next start
   stores them. A rollback drops the column.

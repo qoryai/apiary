@@ -16,7 +16,7 @@ defmodule Apiary.Stages.SharedRunTest do
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Runs.{Run, Target}
   alias Apiary.Stages.{Escalation, GateDecision, Session, Withdrawals}
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{Explore, Feedback, WorkItem}
 
   @moduletag needs: [:factory, :workflow_model]
 
@@ -4706,6 +4706,39 @@ defmodule Apiary.Stages.SharedRunTest do
       :ok = verdict!(ctx.run, "passed")
       assert report(ctx.run, 2) == :end
       at!(ctx, :at_gate, 1)
+    end
+
+    test "comments sent during a feedback run start one at its end, unless a session read them",
+         %{
+           scope: scope
+         } do
+      sent = fn ->
+        ctx = scope |> at_gate!([@triage, @conflicts]) |> then(&asked!(scope, &1))
+        work_item = reload(ctx.work_item)
+        stage = [expect_stage: @build]
+        {:ok, _draft} = Feedback.add(scope, work_item, %{text: "Round the total up."}, stage)
+        attempt = Explore.current(work_item, DateTime.utc_now()).step.attempt
+        assert {:ok, _sent} = Feedback.send_all(scope, work_item, attempt, %{}, stage)
+        assert newest_run(ctx.work_item).id == ctx.run.id
+        ctx
+      end
+
+      ctx = sent.()
+      exited!(ctx.run, Repo.reload!(ctx.registered), %{exit_state: "failed"})
+      second = newest_run(ctx.work_item)
+      assert second.id != ctx.run.id
+      registered = claim_listing!(scope, second)
+      assert {:session, %{workflow: "triage-review"}} = before_first(second)
+      exited!(second, Repo.reload!(registered), %{exit_state: "failed"})
+      assert newest_run(ctx.work_item).id == second.id
+
+      ctx = sent.()
+      :ok = verdict!(ctx.run, "passed")
+      assert {:session, %{session: 2, workflow: "triage-review"}} = report(ctx.run, 1)
+      :ok = verdict!(ctx.run, "passed")
+      assert report(ctx.run, 2) == :end
+      exited!(ctx.run, Repo.reload!(ctx.registered))
+      assert newest_run(ctx.work_item).id == ctx.run.id
     end
 
     test "a run for an open fact starts at the stage, for the fact's process", %{scope: scope} do
@@ -9655,12 +9688,11 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert map_size(given) == map_size(answers)
 
-      view
-      |> Phoenix.LiveViewTest.element("#work-item-questions-open-form")
-      |> Phoenix.LiveViewTest.render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => given
-      })
+      ApiaryWeb.ConnCase.send_feedback(
+        view,
+        %{"answers" => given},
+        "#work-item-questions-open-form"
+      )
 
       ApiaryWeb.ConnCase.confirm_spend(view)
     end

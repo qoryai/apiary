@@ -1,5 +1,6 @@
 defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
-  # The group "Criteria this note changes" under the note of Request changes, of Move back
+  # The tick "Let the run change AC-n" on a comment at a gate, and the group "Criteria this
+  # note changes" under the note of Move back
   # while a stage waits for inputs, and of an escalation: one box per live criterion of the
   # work item's newest acceptance criteria, none without criteria. The spend dialog shows
   # the boxes again, ticked as on the page, and the act keeps the dialog's ticks
@@ -29,6 +30,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   @shape "st_p9w5cvh311"
   @build "st_6ns22c4pav"
   @verify "st_m1mqbeywdg"
+  @release "st_k9kpv17xmy"
 
   @workflows ~w(shape-a-ticket plan-the-build verify-a-ticket)
 
@@ -340,136 +342,317 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
         from d in GateDecision, where: d.work_item_id == ^work_item.id and d.kind == ^kind
       )
 
-  describe "Request changes" do
-    test "shows one box per live criterion, and keeps the ticks the dialog confirms",
-         %{conn: conn, scope: scope} do
-      work_item = at_gate!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+  # A comment on the criterion `id` written on the page, the tick as `change`.
+  defp comment!(view, id, text, change) do
+    view |> element("[phx-click=feedback_open][phx-value-target='#{id}']") |> render_click()
+    draft = if change, do: %{"text" => text, "change" => "true"}, else: %{"text" => text}
+    view |> form("#work-item-feedback-new", draft) |> render_submit()
+  end
 
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      assert_group(view, "work-item-stage-gate-changes-criteria")
+  describe "a comment on a locked criterion" do
+    # At Build's gate, whose run wrote the verification: its rows are the locked criteria.
+    defp verified!(scope) do
+      process!(scope, %{"outputs" => [%{"type" => "verification", "required" => false}]})
+      work_item = at_shape!(scope, %{"verdict" => "passed"})
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
 
-      view
-      |> form("#work-item-stage-gate-changes", %{
-        "note" => "Name the price rule.",
-        "criteria" => ["ac-3", "ac-1"]
-      })
-      |> render_submit()
-
-      confirm!(view, ["ac-1", "ac-3"])
-
-      assert %GateDecision{note: "Name the price rule.", criteria: ["ac-1", "ac-3"]} =
-               decision(work_item, :request_changes)
+      end_run(work_item, fn run, _registered ->
+        verify!(run)
+      end)
     end
 
-    test "keeps the dialog's ticks where they differ from the form's",
-         %{conn: conn, scope: scope} do
-      work_item = at_gate!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-
-      view
-      |> form("#work-item-stage-gate-changes", %{
-        "note" => "Name the price rule.",
-        "criteria" => ["ac-1"]
+    defp verify!(run) do
+      json!(run, "verification", %{
+        "target_version" => String.duplicate("a", 40),
+        "criteria_version" => 1,
+        "matrix" => [
+          %{"criterion" => "ac-1", "state" => "met", "evidence" => "The film shows it."},
+          %{"criterion" => "ac-3", "state" => "not_met", "evidence" => "No price is shown."}
+        ],
+        "failed_scenarios" => [],
+        "model_families" => ["claude", "deepseek"]
       })
-      |> render_submit()
 
-      confirm!(view, ["ac-1"], ["ac-3"])
+      json!(run, "verdict", %{"verdict" => "passed"})
+    end
+
+    test "has the tick, off at first, and Send lets the run change the ticked criteria alone",
+         %{conn: conn, scope: scope} do
+      work_item = verified!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@build}")
+
+      view |> element("[phx-click=feedback_open][phx-value-target='ac-3']") |> render_click()
+      tick = "#work-item-feedback-new-change"
+      assert has_element?(view, "label.q-fb-let", "Let the run change AC-3")
+      assert has_element?(view, tick)
+      refute has_element?(view, "#{tick}[checked]")
+
+      comment!(view, "ac-3", "Name the price rule.", true)
+      comment!(view, "ac-1", "Which card?", false)
+
+      comments = "#work-item-feedback-comments"
+      assert has_element?(view, "#{comments} .hero-lock-open-micro")
+      assert has_element?(view, "#work-item-feedback-send", "Send 2 comments")
+
+      send_feedback(view)
+      refute has_element?(view, "#spend-dialog-note")
+      refute has_element?(view, "#spend-dialog-criteria")
+      confirm_spend(view)
+
       assert %GateDecision{criteria: ["ac-3"]} = decision(work_item, :request_changes)
     end
 
-    test "the boxes ticked in the dialog stay ticked while the note changes, and Confirm keeps them",
-         %{conn: conn, scope: scope} do
-      work_item = at_gate!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+    test "counts a tick set in a form that is open", %{conn: conn, scope: scope} do
+      work_item = verified!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@build}")
+      comment!(view, "ac-1", "Which card?", true)
 
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      view |> element("[phx-click='feedback_change']") |> render_click()
+
+      render_hook(view, "feedback_draft", %{"draft" => draft_id(view), "text" => "Which card?"})
+
+      view |> element("[phx-click=feedback_open][phx-value-target='ac-3']") |> render_click()
 
       view
-      |> form("#work-item-stage-gate-changes", %{
-        "note" => "Name the price rule.",
-        "criteria" => ["ac-1"]
+      |> element("#work-item-feedback-new")
+      |> render_change(%{"text" => "Name the price rule.", "change" => "true"})
+
+      send_feedback(view)
+      confirm_spend(view)
+      assert %GateDecision{criteria: ["ac-3"]} = decision(work_item, :request_changes)
+    end
+
+    test "with the tick, while questions wait: Send asks to take it off", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_shape!(scope, %{"verdict" => "passed"})
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      work_item = end_run!(work_item, &ask/2)
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_answers} = work_item
+
+      criteria =
+        Enum.find_value(Apiary.Artifacts.list(work_item), fn
+          %{type: "acceptance-criteria", versions: [version | _older]} -> version.public_id
+          _other -> nil
+        end)
+
+      {:ok, _draft} =
+        Apiary.WorkItems.Feedback.add(
+          scope,
+          work_item,
+          %{
+            text: "Name the price rule.",
+            version: criteria,
+            spot: %{"criterion" => "ac-3"},
+            change_criterion: true
+          },
+          expect_stage: @build
+        )
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@build}")
+      send_feedback(view)
+      confirm_spend(view)
+
+      assert has_element?(
+               view,
+               "#work-item-feedback-error",
+               "Take the tick off the comment on AC-3, then send again. This run cannot change a criterion."
+             )
+    end
+
+    test "loses the tick on Change", %{conn: conn, scope: scope} do
+      work_item = verified!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@build}")
+      comment!(view, "ac-1", "Name the price rule.", true)
+
+      view |> element("[phx-click='feedback_change']") |> render_click()
+      assert has_element?(view, "form[phx-submit='feedback_save'] input[name=change][checked]")
+
+      # A browser sends nothing for a box that is not ticked.
+      render_hook(view, "feedback_save", %{
+        "draft" => draft_id(view),
+        "text" => "Name the price rule."
       })
-      |> render_submit()
 
-      assert boxes(view, "spend-dialog-criteria") == {@labels, ["ac-1"]}
+      refute has_element?(view, "#work-item-feedback-comments .hero-lock-open-micro")
+      send_feedback(view)
+      confirm_spend(view)
+      assert %GateDecision{criteria: []} = decision(work_item, :request_changes)
+    end
+  end
 
-      view
-      |> element("#spend-dialog-form")
-      |> render_change(%{"note" => "Name the price rule and the coupon.", "criteria" => ["ac-3"]})
+  describe "a gate whose tab does not show the locked criteria" do
+    @criteria_link "#work-item-stage-gate-criteria-link a"
 
-      assert boxes(view, "spend-dialog-criteria") == {@labels, ["ac-3"]}
+    test "links them: Release's card opens the list on Shape's tab", %{conn: conn, scope: scope} do
+      work_item = at_gate!(scope)
+      {:ok, _at_release} = Stages.enter(work_item, @release, :test)
+      assert %WorkItem{stage_id: @release, stage_state: :at_gate} = reload(work_item)
 
-      view |> form("#spend-dialog-form") |> render_submit()
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      frame = "work-item-tab-output-acceptance-criteria"
+      refute has_element?(view, "##{frame}-parts-ac-3")
 
-      assert %GateDecision{note: "Name the price rule and the coupon.", criteria: ["ac-3"]} =
-               decision(work_item, :request_changes)
+      shape = page(scope, work_item.number) <> "/stages/#{@shape}?open=acceptance-criteria"
+      link = "#{@criteria_link}[href='#{shape}##{frame}']"
+      view |> element(link, ~r/^\s*Acceptance criteria\s*$/) |> render_click()
+      assert_patch(view, shape)
+      assert has_element?(view, "##{frame} details[open], details##{frame}[open]")
+      assert has_element?(view, "##{frame}-parts-ac-3")
     end
 
-    test "refuses ticks that are not the live criteria, shows the notice and stores nothing",
+    test "is neither Shape's, whose run writes them, nor Verify's, whose tab has their rows",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{}, %{
+        "inputs" => [],
+        "outputs" => [%{"type" => "verification", "required" => false}]
+      })
+
+      work_item = at_shape!(scope, %{"verdict" => "passed"})
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-stage-gate")
+      refute has_element?(view, @criteria_link)
+
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+
+      work_item =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      # Build's tab has no row of them.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, @criteria_link)
+
+      {:ok, _at_verify} = Stages.approve(scope, work_item, nil, expect_stage: @build)
+      work_item = end_run(work_item, fn run, _registered -> verify!(run) end)
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-stage-gate")
+      refute has_element?(view, @criteria_link)
+    end
+
+    # A click on the place "AC-3" in the column of the gate, of a comment written on the tab
+    # of the stage `written`: the DOM id that the page brings into view, which it has.
+    defp shown_place!(conn, scope, work_item, written) do
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{written}")
+      comment!(view, "ac-3", "Name the price rule.", false)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      view |> element("#work-item-feedback-comments .q-fb-spot", "AC-3") |> render_click()
+      assert_push_event(view, "feedback:show", %{target: target})
+      assert has_element?(view, "[id='#{target}']")
+      target
+    end
+
+    test "a comment's place is its row, on Verify's own tab too", %{conn: conn, scope: scope} do
+      process!(scope, %{}, %{
+        "inputs" => [],
+        "outputs" => [%{"type" => "verification", "required" => false}]
+      })
+
+      criteria = "work-item-tab-output-acceptance-criteria-parts-ac-3"
+
+      at_build = at_gate!(scope)
+      assert shown_place!(conn, scope, at_build, @shape) == criteria
+
+      at_release = at_gate!(scope)
+      {:ok, _at_release} = Stages.enter(at_release, @release, :test)
+      assert shown_place!(conn, scope, at_release, @shape) == criteria
+
+      at_verify = at_gate!(scope)
+      {:ok, _at_verify} = Stages.approve(scope, at_verify, nil, expect_stage: @build)
+      end_run(at_verify, fn run, _registered -> verify!(run) end)
+
+      assert shown_place!(conn, scope, at_verify, @verify) ==
+               "work-item-tab-output-verification-parts-matrix-ac-3"
+
+      # Shape's gate: the criteria are not locked, and its tab has the comment button.
+      at_shape = at_shape!(scope, %{"verdict" => "passed"})
+      assert shown_place!(conn, scope, at_shape, @shape) == criteria
+    end
+
+    test "takes the comment on the criteria's tab, in the column and the Send of the gate",
          %{conn: conn, scope: scope} do
       work_item = at_gate!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      build = page(scope, work_item.number) <> "/stages/#{@build}"
+      shape = page(scope, work_item.number) <> "/stages/#{@shape}"
 
-      for criteria <- [["ac-1", "ac-1"], ["ac-9"], "ac-1", %{"0" => "ac-1"}] do
-        # The form stays open after a refusal.
-        unless has_element?(view, "#work-item-stage-gate-changes"),
-          do: view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      {:ok, view, _html} = live(conn, build)
+      refute has_element?(view, "[phx-click=feedback_open][phx-value-kind=criterion]")
 
-        view
-        |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
-        |> render_submit()
+      # Shape's outputs take comments at their rows alone.
+      {:ok, view, _html} = live(conn, shape)
+      assert has_element?(view, "[phx-click=feedback_open][phx-value-target='ac-3']")
+      refute has_element?(view, "[phx-click=feedback_open][phx-value-kind=output]")
 
-        view
-        |> element("#spend-dialog-form")
-        |> render_submit(%{"note" => "Name the price rule.", "criteria" => criteria})
+      comment!(view, "ac-3", "Name the price rule.", true)
+      comment!(view, "ac-1", "Which card?", false)
+      assert has_element?(view, "[phx-value-target='ac-3'] .q-fb-n", "1")
+      assert has_element?(view, "[phx-value-target='ac-1'] .q-fb-n", "2")
+      refute has_element?(view, "#work-item-feedback-kept")
 
-        assert render(view) =~ "Reload the page and act again", inspect(criteria)
+      # From Build's tab, the comment's place is its row on Shape's.
+      {:ok, view, _html} = live(conn, build)
+      assert has_element?(view, "#work-item-feedback-comments .hero-lock-open-micro")
+      view |> element("#work-item-feedback-comments .q-fb-spot", "AC-1") |> render_click()
+      assert_patch(view, shape)
 
-        assert Repo.all(
-                 from d in GateDecision,
-                   where: d.work_item_id == ^work_item.id and d.kind == :request_changes
-               ) == []
+      assert_push_event(view, "feedback:show", %{target: target})
+      assert target == "work-item-tab-output-acceptance-criteria-parts-ac-1"
+      assert has_element?(view, "##{target}")
 
-        assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
-      end
+      assert has_element?(view, "#work-item-feedback-send", "Send 2 comments")
+      runs = length(runs(work_item))
+      send_feedback(view)
+      confirm_spend(view)
+
+      assert %GateDecision{stage_id: @build, criteria: ["ac-3"]} =
+               decision(work_item, :request_changes)
+
+      assert [%{stage_id: @build, workflow: "plan-the-build", state: :waiting} | earlier] =
+               runs(work_item)
+
+      assert length(earlier) == runs
+
+      # The run going, the criteria take no comment.
+      refute has_element?(view, "[phx-click=feedback_open]")
     end
 
-    test "with no box ticked keeps an empty list", %{conn: conn, scope: scope} do
+    test "takes none from a member whom the gate does not list",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "gate" => %{"kind" => "person", "approvers" => %{"members" => [scope.user.id]}}
+      })
+
       work_item = at_gate!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      %{user: other} = Apiary.OrganisationsFixtures.member_fixture(scope, :member)
 
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      {:ok, view, _html} =
+        live(
+          log_in_user(build_conn(), other),
+          page(scope, work_item.number) <> "/stages/#{@shape}"
+        )
 
-      view
-      |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
-      |> render_submit()
-
-      confirm!(view, [])
-      assert %GateDecision{criteria: []} = decision(work_item, :request_changes)
+      refute has_element?(view, "[phx-click=feedback_open]")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@shape}")
+      assert has_element?(view, "[phx-click=feedback_open]")
     end
+  end
 
-    test "without acceptance criteria shows no group", %{conn: conn, scope: scope} do
-      work_item = at_gate!(scope, nil)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+  # The work item's runs of the queue, the newest first.
+  defp runs(work_item) do
+    Repo.all(
+      from r in Apiary.Dispatches.DispatchRun,
+        where: r.work_item_id == ^work_item.id,
+        order_by: [desc: r.attempt]
+    )
+  end
 
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      assert has_element?(view, "#work-item-stage-gate-changes")
-      refute has_element?(view, "#work-item-stage-gate-changes-criteria")
-      refute render(view) =~ @legend
-
-      view
-      |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
-      |> render_submit()
-
-      assert has_element?(view, "#spend-dialog")
-      refute has_element?(view, "#spend-dialog-criteria")
-      view |> form("#spend-dialog-form") |> render_submit()
-
-      assert %GateDecision{criteria: []} = decision(work_item, :request_changes)
-    end
+  # The id of the page's one comment that is not sent.
+  defp draft_id(view) do
+    [%{public_id: id}] = :sys.get_state(view.pid).socket.assigns.drafts
+    id
   end
 
   describe "Move back while a stage waits for inputs" do
@@ -704,7 +887,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
                Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
     end
 
-    # Cancel is shared by Request changes' form, a comment's delete and Close work item…:
+    # Cancel is shared by a comment's delete and Close work item…:
     # it leaves the card's hint as it is.
     test "Cancel of Close work item… leaves the card's hint", %{conn: conn, scope: scope} do
       work_item = escalated!(scope)
@@ -901,20 +1084,6 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(view, "button#work-item-stage-escalation-move.btn.btn-sm")
     end
 
-    test "Request changes' list and note, and the note's error", %{conn: conn, scope: scope} do
-      work_item = at_gate!(scope, nil)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      assert has_element?(view, "select#work-item-stage-gate-changes-version.select.select-sm")
-      id = "work-item-stage-gate-changes-note"
-      assert has_element?(view, "textarea##{id}.textarea.textarea-sm")
-      refute has_element?(view, "##{id}.input-error")
-
-      view |> form("#work-item-stage-gate-changes", %{"note" => ""}) |> render_submit()
-      assert has_element?(view, "textarea##{id}.textarea.textarea-sm.input-error")
-    end
-
     test "Move back's list and note", %{conn: conn, scope: scope} do
       work_item = waiting_inputs!(scope, nil)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -925,28 +1094,20 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   end
 
   describe "where the criteria are not locked" do
-    test "at Shape's gate, Request changes and the spend dialog show no group, and the note keeps none",
+    test "at Shape's gate, a comment on a criterion has no tick, and Send keeps none",
          %{conn: conn, scope: scope} do
       work_item = at_shape!(scope, %{"verdict" => "passed"})
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@shape}")
 
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      assert has_element?(view, "#work-item-stage-gate-changes-note")
-      refute has_element?(view, "#work-item-stage-gate-changes-criteria")
-      refute render(view) =~ @legend
+      view |> element("[phx-click=feedback_open][phx-value-target='ac-1']") |> render_click()
+      assert has_element?(view, "#work-item-feedback-new")
+      refute has_element?(view, "#work-item-feedback-new-change")
 
-      view
-      |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
-      |> render_submit()
-
-      assert has_element?(view, "#spend-dialog-note")
-      refute has_element?(view, "#spend-dialog-criteria")
-      refute render(view) =~ @legend
-      view |> form("#spend-dialog-form") |> render_submit()
-
-      assert %GateDecision{note: "Name the price rule.", criteria: []} =
-               decision(work_item, :request_changes)
+      view |> form("#work-item-feedback-new", %{"text" => "Name the price."}) |> render_submit()
+      send_feedback(view)
+      confirm_spend(view)
+      assert %GateDecision{criteria: []} = decision(work_item, :request_changes)
     end
 
     test "at an escalation of Explore, the note and the spend dialog show no group, and the note keeps none",
@@ -1022,98 +1183,6 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       work_item = at_gate!(scope)
       {:ok, _at_verify} = Stages.approve(scope, work_item, nil, expect_stage: @build)
       end_run(work_item, fn run, _registered -> json!(run, "verdict", verdict) end)
-    end
-
-    test "Request changes that returns the work item to Shape names Build",
-         %{conn: conn, scope: scope} do
-      process!(scope, %{
-        "sequence" => [%{"workflow" => "plan-the-build", "return" => %{"stage" => @shape}}]
-      })
-
-      work_item = at_gate!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      assert hint(view, "work-item-stage-gate-changes-criteria") == @from_build
-
-      view
-      |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
-      |> render_submit()
-
-      assert hint(view, "spend-dialog-criteria") == @from_build
-      confirm!(view, [], ["ac-1"])
-      assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
-    end
-
-    test "in a v2 file, Request changes that returns the work item to Shape names Build",
-         %{conn: conn, scope: scope} do
-      process!(scope, %{
-        "sequence" => [%{"workflow" => "plan-the-build", "return" => %{"stage" => @shape}}]
-      })
-
-      work_item = at_gate!(scope)
-      fix_process_fixture(scope.workspace)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      assert hint(view, "work-item-stage-gate-changes-criteria") == @from_build
-    end
-
-    test "the form keeps the hint when the page reads the work item again and opens again",
-         %{conn: conn, scope: scope} do
-      process!(scope, %{
-        "sequence" => [%{"workflow" => "plan-the-build", "return" => %{"stage" => @shape}}]
-      })
-
-      work_item = at_gate!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      id = "work-item-stage-gate-changes-criteria"
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      assert hint(view, id) == @from_build
-      send(view.pid, {:stage_changed, work_item.id})
-      assert hint(view, id) == @from_build
-      view |> element("#work-item-stage-gate-changes-cancel") |> render_click()
-      refute has_element?(view, "##{id}")
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      assert hint(view, id) == @from_build
-    end
-
-    test "the form keeps the hint when it opens again for a blank note",
-         %{conn: conn, scope: scope} do
-      process!(scope, %{
-        "sequence" => [%{"workflow" => "plan-the-build", "return" => %{"stage" => @shape}}]
-      })
-
-      work_item = at_gate!(scope)
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-      # A blank note sent from a form the page has not opened since it loaded, as from
-      # a page that loaded again: the act opens the form with the error.
-      render_submit(view, "stage_request_changes", %{
-        "number" => work_item.number,
-        "seen" => @build,
-        "note" => " "
-      })
-
-      assert has_element?(view, "#work-item-stage-gate-changes-note-error")
-      assert hint(view, "work-item-stage-gate-changes-criteria") == @from_build
-    end
-
-    # Build's criteria are locked, as Verify's are.
-    test "Request changes that returns the work item to Build keeps the hint",
-         %{conn: conn, scope: scope} do
-      process!(scope, %{}, @verify_returns)
-      work_item = at_verify!(scope, %{"verdict" => "passed"})
-      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      assert hint(view, "work-item-stage-gate-changes-criteria") == @hint
-
-      view
-      |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
-      |> render_submit()
-
-      assert hint(view, "spend-dialog-criteria") == @hint
-      confirm!(view, [], ["ac-1"])
-      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
     end
 
     # The card has one note for each of its acts, and its hint follows the stage Move
@@ -1332,29 +1401,6 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert hint(view, "spend-dialog-criteria") == @hint
       confirm!(view, [], ["ac-1"])
       assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
-    end
-
-    # Build's return goes to Shape, which Fast track passes over: the return enters it as
-    # no person's move, so the run starts in Build again.
-    test "Request changes whose return passes Shape over keeps the hint",
-         %{conn: conn, scope: scope} do
-      build = %{
-        "sequence" => [%{"workflow" => "plan-the-build", "return" => %{"stage" => @shape}}]
-      }
-
-      work_item = on_fast_track!(scope, %{"verdict" => "passed"}, %{}, %{}, build)
-      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      assert hint(view, "work-item-stage-gate-changes-criteria") == @hint
-
-      view
-      |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
-      |> render_submit()
-
-      assert hint(view, "spend-dialog-criteria") == @hint
-      confirm!(view, [], ["ac-1"])
-      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
     end
 
     test "Move back while a stage waits for inputs keeps the hint in its dialog",
@@ -2611,15 +2657,15 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     # Whether the stage's card shows the questions as what the stage waits for.
     defp waits_for_answers?(conn, scope, work_item) do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      has_element?(view, "#work-item-stage-answers")
+      has_element?(view, "#work-item-feedback-questions")
     end
 
-    # Whether Send answers shows on the Explore tab and on the Questions tab; both or neither.
+    # Whether Send shows on the Explore tab and on the Questions tab; both or neither.
     defp answer_form?(conn, scope, work_item) do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      explore = has_element?(view, "#work-item-explore-questions-open-go")
+      explore = has_element?(view, "#work-item-feedback-send")
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/questions")
-      assert has_element?(view, "#work-item-questions-open-go") == explore
+      assert has_element?(view, "#work-item-feedback-send") == explore
       explore
     end
 

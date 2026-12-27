@@ -260,7 +260,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
         Enum.map(all_runs, & &1[:sent_by_id]) ++
         Enum.flat_map(take_ins, &[&1.taken_in_by_id, &1.ended_by_id]) ++
         given_ids(explore) ++
-        Enum.flat_map(thread, &[&1[:actor_id], &1[:owner_id]]) ++
+        Enum.flat_map(thread, &[&1[:actor_id], &1[:owner_id] | comment_ids(&1[:comments] || [])]) ++
         ApiaryWeb.WorkItemLive.Comments.people_ids(thread) ++
         [scope.user && scope.user.id]
 
@@ -313,12 +313,13 @@ defmodule ApiaryWeb.WorkItemLive.View do
           answer != nil,
           do: answer.by_id
 
-    comments =
-      for comment <- explore[:review_comments] || [],
-          id <- [comment.by_id | Enum.map(comment.replies, & &1.by_id)],
-          do: id
+    answers ++ comment_ids(explore[:review_comments] || [])
+  end
 
-    answers ++ comments
+  defp comment_ids(comments) do
+    for comment <- comments,
+        id <- [comment.by_id | Enum.map(comment.replies, & &1.by_id)],
+        do: id
   end
 
   defp work_item(row, explore, names, latest, ctx) do
@@ -579,9 +580,8 @@ defmodule ApiaryWeb.WorkItemLive.View do
     do: %{
       run: run_ref(entry.run, ctx),
       questions: rendered_questions(entry.questions, ctx),
-      comment: entry[:comment],
-      artifact: entry[:artifact],
-      reply: entry[:reply] == true
+      reply: entry.reply,
+      comments: Enum.map(entry.comments, &review_comment(&1, ctx))
     }
 
   defp event_fields(%{kind: :confirmed} = entry, _row, _names, _ctx),

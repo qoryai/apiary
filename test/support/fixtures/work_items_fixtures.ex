@@ -780,6 +780,12 @@ defmodule Apiary.WorkItemsFixtures do
   end
 
   @doc """
+  The `comments` of `Apiary.WorkItems.another_round/4` with one comment, `text`, on the
+  whole stage, as `Apiary.WorkItems.Feedback.send_all/5` gives it.
+  """
+  def on_the_stage(text), do: fn _held -> {:ok, [%{on: nil, text: text}]} end
+
+  @doc """
   Pushes, as the run `run` of the run of the queue `dispatch_run`, the newest review
   comments of its work item with the run's reply added to each open review comment, which
   it closes: the reply's `outcome` (`"changed"` unless given), and for `"asked"` the id of

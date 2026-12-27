@@ -275,6 +275,7 @@ defmodule Apiary.DeletionTest do
       held = counts(workspace_id: workspace.id)
       assert Enum.count(held, fn {_table, n} -> n > 0 end) >= 10, inspect(held)
       assert held["work_item_comments"] == 2
+      assert held["feedback_drafts"] == 1
       assert held["session_records"] >= 1
       assert held["session_key_windows"] == 1
       kept_here = counts(workspace_id: scope.workspace.id)
@@ -880,6 +881,13 @@ defmodule Apiary.DeletionTest do
     {:ok, _} = Apiary.WorkItems.comment(scope, proposed, "Seen on staging")
     {:ok, gone} = Apiary.WorkItems.comment(scope, proposed, "Wrong work item, sorry")
     {:ok, _} = Apiary.WorkItems.delete_comment(scope, gone.public_id)
+
+    proposed = Apiary.Stages.at_row(Repo.get!(Apiary.WorkItems.WorkItem, proposed.id))
+
+    {:ok, _} =
+      Apiary.WorkItems.Feedback.add(scope, proposed, %{text: "Not sent yet"},
+        expect_stage: proposed.stage_id
+      )
 
     :ok = Apiary.Organisations.remember_workspace(scope)
   end

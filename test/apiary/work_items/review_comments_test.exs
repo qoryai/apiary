@@ -1092,7 +1092,7 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
 
       round = %{
         answers: [%{"id" => "q1", "option" => nil, "note" => "The full price."}],
-        comment: "Also check the basket page."
+        comments: on_the_stage("Also check the basket page.")
       }
 
       assert {:ok, %WorkItem{}} = WorkItems.another_round(scope, work_item, 2, round)
@@ -1107,8 +1107,8 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                "count" => 1,
                "questions" => ["q1"],
                "questions_version" => 2,
-               "review_comment" => "c3",
-               "round_comment" => true
+               "round_comments" => ["c3"],
+               "stage_id" => work_item.stage_id
              }
 
       # The comment is a review comment, open beside the others, and the question not
@@ -1145,7 +1145,7 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
       assert {:ok, %WorkItem{}} =
                WorkItems.another_round(scope, work_item, 2, %{
                  answers: [],
-                 comment: "Also check the basket page."
+                 comments: on_the_stage("Also check the basket page.")
                })
 
       assert runs(work_item) == [{1, 3, :ended}, {2, 3, :ended}, {3, 3, :waiting}]
@@ -1155,10 +1155,9 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                  "take_in" => 1,
                  "attempt" => 2,
                  "count" => 2,
-                 "comment" => true,
-                 "review_comment" => "c2",
                  "review_comments" => ["c1", "c2"],
-                 "round_comment" => true
+                 "round_comments" => ["c2"],
+                 "stage_id" => work_item.stage_id
                }
              ]
 
@@ -1176,11 +1175,8 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
     } do
       work_item = proposed!(scope)
 
-      assert WorkItems.another_round(scope, work_item, 1, %{answers: [], comment: nil}) ==
+      assert WorkItems.another_round(scope, work_item, 1, %{answers: []}) ==
                {:error, :not_waiting}
-
-      assert WorkItems.another_round(scope, work_item, 1, %{comment: " \r\n "}) ==
-               {:error, {:invalid, %{comment: :blank}}}
 
       answers = [%{"id" => "q1", "option" => nil, "note" => "Yes."}]
 
@@ -1189,7 +1185,9 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
 
       assert runs(work_item) == [{1, 3, :ended}]
 
-      assert {:ok, _} = WorkItems.another_round(scope, work_item, 1, %{comment: @comment})
+      assert {:ok, _} =
+               WorkItems.another_round(scope, work_item, 1, %{comments: on_the_stage(@comment)})
+
       assert runs(work_item) == [{1, 3, :ended}, {2, 3, :waiting}]
 
       assert answered_events(work_item) == [
@@ -1197,10 +1195,9 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                  "take_in" => 1,
                  "attempt" => 1,
                  "count" => 1,
-                 "comment" => true,
-                 "review_comment" => "c1",
                  "review_comments" => ["c1"],
-                 "round_comment" => true
+                 "round_comments" => ["c1"],
+                 "stage_id" => work_item.stage_id
                }
              ]
 

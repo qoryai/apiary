@@ -25,20 +25,24 @@ defmodule Apiary.Explore.Given do
   #     move's event;
   #   * `note_id`: the public id of the entry as a note that a run's push may send as
   #     `decision` (`Apiary.Stages.Notes`): for an answer, `an_…`, and for the comment of
-  #     Run another round, `rc_…`, also where the round resolves an open escalation whose
-  #     note stays empty, each made from the move's event and the question's or the review
-  #     comment's id (`Apiary.PublicId.derive/2`); nil for every other review comment and
-  #     reply. An answer keeps its id when the questions get a newer version and when its
+  #     Run another round and each comment sent with a round or with Request changes
+  #     (`Apiary.WorkItems.Feedback`), `rc_…`, also where the round resolves an open
+  #     escalation whose note stays empty, each made from the move's event and the
+  #     question's or the review comment's id (`Apiary.PublicId.derive/2`); nil for every
+  #     other review comment and reply. An answer keeps its id when the questions get a newer version and when its
   #     note closes. A new answer to a question that a run reopened is a new entry, of
-  #     another move, with a new id; the earlier answer keeps its id and its time.
+  #     another move, with a new id; the earlier answer keeps its id and its time;
+  #   * `on`: what a review comment is on, as the document has it; nil for an answer;
+  #   * `stage_id`: the stage that the move names; nil for a move that names none, whose
+  #     stage is that of the run it was made at.
   #
   # The moves that answered a question pair with its answers by order: the first move,
   # oldest first, gave the first of the question's `history`, oldest first, and the
   # question's `answer` is the last (a run that reopens a question moves its answer to
   # the end of its `history`). A move with no answer at its place gives no entry. An
   # entry whose text no newest version has is left out. A send of the open review comments
-  # alone gives nothing to read; Run another round with a comment on the whole proposal
-  # (`Apiary.WorkItems.another_round/4`) gives the comment, after the move's answers.
+  # alone gives nothing to read; a round with comments
+  # (`Apiary.WorkItems.another_round/4`) gives each of them, after the move's answers.
   #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
@@ -68,7 +72,9 @@ defmodule Apiary.Explore.Given do
           by_id: Ecto.UUID.t() | nil,
           at: DateTime.t(),
           event_id: Ecto.UUID.t(),
-          note_id: String.t() | nil
+          note_id: String.t() | nil,
+          on: map | nil,
+          stage_id: String.t() | nil
         }
 
   # all/1 is what members gave Explore on `work_item`, oldest first (the moduledoc).
@@ -206,11 +212,30 @@ defmodule Apiary.Explore.Given do
 
   defp history(question), do: question["history"] || []
 
-  # The review comment or the reply of a move, where its event has one.
+  # The review comment or the reply of a move, where its event has one, or the comments of
+  # a move that wrote several (`"round_comments"`), in the order they were written.
+  defp comment(%{data: %{"round_comments" => ids}} = event, comments) when is_list(ids) do
+    entries = Map.new(ReviewComments.entries(comments), &{&1["id"], &1})
+
+    for id <- ids, %{"text" => text} = comment <- [entries[id]] do
+      Map.merge(base(event, :comment, id), %{
+        text: text,
+        on: comment["on"],
+        note_id: PublicId.derive("rc", event.id <> ":" <> id)
+      })
+    end
+  end
+
   defp comment(%{data: %{"review_comment" => id} = data} = event, comments) when is_binary(id) do
     with %{} = comment <- Enum.find(ReviewComments.entries(comments), &(&1["id"] == id)),
          {kind, text} when is_binary(text) <- comment_text(comment, data["reply"]) do
-      [Map.merge(base(event, kind, id), %{text: text, note_id: round_note_id(event, kind, id)})]
+      [
+        Map.merge(base(event, kind, id), %{
+          text: text,
+          on: comment["on"],
+          note_id: round_note_id(event, kind, id)
+        })
+      ]
     else
       _none -> []
     end
@@ -218,8 +243,8 @@ defmodule Apiary.Explore.Given do
 
   defp comment(_event, _comments), do: []
 
-  # The id of the comment of Run another round, which its event marks with
-  # `"round_comment"` true (`Apiary.WorkItems.Moves`); nil for any other review comment,
+  # The id of the one comment that a round had before a round took several, which its event
+  # marks with `"round_comment"` true; nil for any other review comment,
   # for a reply, and for a comment of an event written before the mark.
   defp round_note_id(%{data: %{"round_comment" => true}} = event, :comment, id),
     do: PublicId.derive("rc", event.id <> ":" <> id)
@@ -257,6 +282,8 @@ defmodule Apiary.Explore.Given do
       by_id: event.actor_id,
       at: event.at,
       event_id: event.id,
-      note_id: nil
+      note_id: nil,
+      on: nil,
+      stage_id: event.data["stage_id"]
     }
 end

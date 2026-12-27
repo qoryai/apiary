@@ -57,11 +57,12 @@ defmodule Apiary.WorkItems.ExploreView do
   #     numbers of the questions it follows, among these questions; and
   #     `questions_version`, the number of that version, nil for none;
   #   * `review_comments`: the review comments of the current take in, oldest first, each
-  #     `%{id:, artifact:, text:, by_id:, at:, version:, run:, attempt:, stage_id:,
-  #     state:, reopened:, replies:}`: `artifact` the type it is on and `version` that
-  #     type's version, both nil for a review comment on the whole round of a run, whose
-  #     `run` is that run's number, `attempt` its attempt and `stage_id` the stage it ran
-  #     at (all three nil for an output's),
+  #     `%{id:, on:, artifact:, name:, text:, by_id:, at:, version:, run:, attempt:, stage_id:,
+  #     state:, reopened:, replies:}`: `on` what it is on, as its document has it
+  #     (`Apiary.WorkItems.Spot.on/2`), `artifact` the type it is on, `name` that artifact's
+  #     name and `version` its version, all nil for a review comment on the whole round of
+  #     a run, whose `run` is that run's number, `attempt` its attempt and `stage_id` the
+  #     stage it ran at (all three nil for an output's),
   #     `state` `:open` or `:closed`, `reopened` true for an open one a run replied to,
   #     and each reply `%{run:, by_id:, text:, at:, outcome:, question:,
   #     question_number:, version:}`: a run's with its number, its `outcome`
@@ -105,7 +106,9 @@ defmodule Apiary.WorkItems.ExploreView do
   # (`Apiary.Explore.Questions`, `Apiary.Explore.Given`), each with its answer given at
   # the run; and `answered_by_id` and `answered_at` once a member answered at it;
   # `sent`, true for a run that a send of the review comments at the run before it
-  # started, with `sent_by_id`, the member who sent them, nil for any other run. A
+  # started, with `sent_by_id`, the member who sent them, and `sent_count`, how many, nil
+  # for any other run; `process`, the workflow of the process that starts besides at take
+  # in whose sessions the run runs alone, nil for a run of the stage. A
   # confirmed run's proposal is the version in its confirmation. A run that ended before
   # Explore's runs pushed artifacts shows the proposal in its result, and no questions.
   # `wrote` is the version of the proposal the run pushed, nil for none, with
@@ -181,6 +184,9 @@ defmodule Apiary.WorkItems.ExploreView do
   alias Apiary.Stages.{StopCause, Withdrawals}
   alias Apiary.WorkItems.{Explore, Proposal, State, WorkItem}
 
+  # The type and name of the artifact that is the proposal.
+  @proposal {"proposal", "main"}
+
   @ends [:closed, :undone]
 
   # explore/3 is where Explore stands for `work_item` at `now` (the moduledoc), for
@@ -253,7 +259,7 @@ defmodule Apiary.WorkItems.ExploreView do
   @spec newest_outputs(WorkItem.t(), String.t(), [String.t()]) :: %{String.t() => pos_integer}
   def newest_outputs(%WorkItem{id: id, take_in: take_in}, stage_id, types)
       when is_binary(stage_id) and is_list(types) do
-    for {type, number} <- Explore.counted_versions(id, take_in, {stage_id, false}),
+    for {type, "main", number} <- Explore.counted_versions(id, take_in, {stage_id, false}),
         type in types,
         reduce: %{} do
       newest -> Map.update(newest, type, number, &max(&1, number))
@@ -562,20 +568,22 @@ defmodule Apiary.WorkItems.ExploreView do
     numbers = shown_numbers(ctx)
 
     for %{"on" => on} = comment <- ReviewComments.entries(ctx.review_comments),
-        {type, version, run} <- [on_parts(on)],
+        {type, name, version, run} <- [on_parts(on)],
         %{take_in: ^take_in} = given <- [Map.get(written, comment["id"])] do
       shown =
         (comment["replies"] || [])
         |> Enum.with_index(1)
         |> Enum.map(fn {reply, position} ->
-          reply_view(reply, {type, comment["id"], position}, replies, ctx)
+          reply_view(reply, {{type, name}, comment["id"], position}, replies, ctx)
         end)
 
       open? = comment["state"] != "closed"
 
       %{
         id: comment["id"],
+        on: on,
         artifact: type,
+        name: name,
         text: comment["text"],
         by_id: given.by_id,
         at: given.at,
@@ -606,17 +614,21 @@ defmodule Apiary.WorkItems.ExploreView do
     end
   end
 
-  # What a review comment is on: `{type, version, nil}` for one output, `{nil, nil, run}`
-  # for the round of the run `run`.
-  defp on_parts(%{"artifact" => type, "version" => version}), do: {type, version, nil}
-  defp on_parts(%{"run" => run}), do: {nil, nil, run}
+  # What a review comment is on: `{type, name, version, nil}` for one output, with its
+  # artifact's name, `{nil, nil, nil, run}` for the round of the run `run`.
+  defp on_parts(%{"run" => run}), do: {nil, nil, nil, run}
+
+  defp on_parts(on) do
+    {type, name, version} = ReviewComments.output(on)
+    {type, name, version, nil}
+  end
 
   # A reply to a review comment: a run's, with its outcome and the version of the
-  # comment's type that run stood at; a member's, with who wrote it and the version of
-  # that type the take in's latest run stood at then, by the move that wrote that reply
-  # of that review comment (`at`, the type, the review comment's id and the reply's
+  # comment's output that run stood at; a member's, with who wrote it and the version of
+  # that output the take in's latest run stood at then, by the move that wrote that reply
+  # of that review comment (`at`, the output, the review comment's id and the reply's
   # position from 1), with its text and time.
-  defp reply_view(%{"by" => %{"run" => number}} = reply, {type, _id, _position}, _replies, ctx) do
+  defp reply_view(%{"by" => %{"run" => number}} = reply, {output, _id, _position}, _replies, ctx) do
     %{
       run: number,
       by_id: nil,
@@ -624,11 +636,11 @@ defmodule Apiary.WorkItems.ExploreView do
       at: time(reply["at"]),
       outcome: outcome(reply["outcome"]),
       question: reply["question"],
-      version: (step = Map.get(ctx.by_number, number)) && version(step, ctx, type)
+      version: (step = Map.get(ctx.by_number, number)) && version(step, ctx, output)
     }
   end
 
-  defp reply_view(reply, {type, id, position}, replies, ctx) do
+  defp reply_view(reply, {output, id, position}, replies, ctx) do
     move =
       Enum.find(
         replies,
@@ -645,7 +657,7 @@ defmodule Apiary.WorkItems.ExploreView do
       at: (move && move.at) || time(reply["at"]),
       outcome: nil,
       question: nil,
-      version: step && version(step, ctx, type)
+      version: step && version(step, ctx, output)
     }
   end
 
@@ -658,7 +670,7 @@ defmodule Apiary.WorkItems.ExploreView do
   # What the pages read besides the runs: what members gave (`Apiary.Explore.Given`), the
   # position of the reply each move of a reply wrote, by the move's event, the runs a send
   # of the review comments was made at, by take in and attempt, each with the member who
-  # sent them (`sent`, from the `"review_comments"` key of the event), the newest
+  # sent them and how many (`sent`, from the `"review_comments"` key of the event), the newest
   # questions and review comments, the runs by their registered run's number, the steps of
   # the current take in and their registered runs' numbers (`current_runs`), and
   # `waiting`, the latest run of the current take in where its questions wait, else nil.
@@ -681,9 +693,9 @@ defmodule Apiary.WorkItems.ExploreView do
         ),
       sent:
         for(
-          %{kind: :answered, data: %{"review_comments" => _ids} = data} = event <- events,
+          %{kind: :answered, data: %{"review_comments" => ids} = data} = event <- events,
           into: %{},
-          do: {{data["take_in"], data["attempt"]}, event.actor_id}
+          do: {{data["take_in"], data["attempt"]}, {event.actor_id, length(ids)}}
         ),
       pushed: pushed,
       counted: counted,
@@ -857,6 +869,7 @@ defmodule Apiary.WorkItems.ExploreView do
       end
 
     ended_at = Explore.ended_at(step)
+    {sent_by_id, sent_count} = ctx.sent[{step.take_in, step.attempt - 1}] || {nil, nil}
 
     view = %{
       id: step.run && step.run.public_id,
@@ -941,8 +954,10 @@ defmodule Apiary.WorkItems.ExploreView do
       questions: [],
       answered_by_id: nil,
       answered_at: nil,
-      sent: Map.has_key?(ctx.sent, {step.take_in, step.attempt - 1}),
-      sent_by_id: Map.get(ctx.sent, {step.take_in, step.attempt - 1}),
+      sent: sent_count != nil,
+      sent_by_id: sent_by_id,
+      sent_count: sent_count,
+      process: step.dispatch_run.list_entry_id && step.dispatch_run.workflow,
       wrote: wrote,
       wrote_proposal: wrote_proposal,
       asked: asked(step, ctx)
@@ -1060,27 +1075,28 @@ defmodule Apiary.WorkItems.ExploreView do
 
   defp confirmed_result(_step, _confirmation), do: nil
 
-  # The version of `type` the run `step` stands at; nil for none.
-  defp version(step, ctx, type \\ "proposal"),
-    do: version_at(step.take_in, step.attempt, ctx, type)
+  # The version of `output`, the type and name of an artifact, the run `step` stands at; nil
+  # for none.
+  defp version(step, ctx, output \\ @proposal),
+    do: version_at(step.take_in, step.attempt, ctx, output)
 
-  # The version of `type` the run `attempt` of take in `take_in` stands at, as
+  # The version of `output` the run `attempt` of take in `take_in` stands at, as
   # `Apiary.WorkItems.Explore.version/4` reads it: the newest version a run of the take in
   # up to it pushed, a version that does not count left out, from `ctx.counted`
   # (`pushed/1`);
   # nil for none.
-  defp version_at(take_in, attempt, ctx, type \\ "proposal"),
-    do: newest_at(ctx.counted, take_in, attempt, type)
+  defp version_at(take_in, attempt, ctx, output \\ @proposal),
+    do: newest_at(ctx.counted, take_in, attempt, output)
 
-  defp newest_at(pushed, take_in, attempt, type) do
+  defp newest_at(pushed, take_in, attempt, output) do
     pushed
-    |> Enum.filter(fn {{y, t, a}, _number} -> y == type and t == take_in and a <= attempt end)
+    |> Enum.filter(fn {{o, t, a}, _number} -> o == output and t == take_in and a <= attempt end)
     |> Enum.map(fn {_run, number} -> number end)
     |> Enum.max(fn -> nil end)
   end
 
-  # The newest version of each artifact named `main` each run of the work item `id` pushed,
-  # by `{type, take_in, attempt}`; the same without the runs whose versions count for
+  # The newest version of each artifact each run of the work item `id` pushed, by
+  # `{{type, name}, take_in, attempt}`; the same without the runs whose versions count for
   # nothing (`Apiary.Runs.Run.versions_not_counted?/1`); and
   # whether each proposal version has Markdown, read in one query for the page.
   defp pushed(id) do
@@ -1093,10 +1109,10 @@ defmodule Apiary.WorkItems.ExploreView do
           join: d in DispatchRun,
           as: :dispatch_run,
           on: d.id == v.run_id,
-          where: a.work_item_id == ^id and a.name == "main",
+          where: a.work_item_id == ^id,
           where: d.work_item_id == ^id,
           select:
-            {a.type, d.take_in, d.attempt, v.number,
+            {{a.type, a.name}, d.take_in, d.attempt, v.number,
              exists(
                from f in ArtifactFile,
                  where:
@@ -1106,14 +1122,15 @@ defmodule Apiary.WorkItems.ExploreView do
       )
 
     newest = fn rows ->
-      Enum.reduce(rows, %{}, fn {type, take_in, attempt, number, _markdown, _cancelled}, newest ->
-        Map.update(newest, {type, take_in, attempt}, number, &max(&1, number))
+      Enum.reduce(rows, %{}, fn {output, take_in, attempt, number, _markdown, _cancelled},
+                                newest ->
+        Map.update(newest, {output, take_in, attempt}, number, &max(&1, number))
       end)
     end
 
     {newest.(rows), newest.(Enum.reject(rows, &elem(&1, 5))),
      for(
-       {"proposal", _take_in, _attempt, n, markdown, _cancelled} <- rows,
+       {@proposal, _take_in, _attempt, n, markdown, _cancelled} <- rows,
        into: %{},
        do: {n, markdown}
      )}
@@ -1144,9 +1161,9 @@ defmodule Apiary.WorkItems.ExploreView do
   defp wrote(%{run: nil}, _ctx), do: nil
 
   defp wrote(%{attempt: attempt, take_in: take_in}, ctx) do
-    before = attempt > 1 && newest_at(ctx.pushed, take_in, attempt - 1, "proposal")
+    before = attempt > 1 && newest_at(ctx.pushed, take_in, attempt - 1, @proposal)
 
-    case newest_at(ctx.pushed, take_in, attempt, "proposal") do
+    case newest_at(ctx.pushed, take_in, attempt, @proposal) do
       version when is_integer(version) and version != before -> version
       _same -> nil
     end
@@ -1470,6 +1487,15 @@ defmodule Apiary.WorkItems.ExploreView do
       |> context(steps, events, waiting)
       |> Map.put(:explore_id, Apiary.Stages.explore_stage_id(work_item))
 
+    ctx =
+      Map.put(
+        ctx,
+        :comments,
+        Map.new(Enum.group_by(steps, & &1.take_in), fn {take_in, steps} ->
+          {take_in, review_comments(%{ctx | current: steps}, take_in)}
+        end)
+      )
+
     owners = owners(work_item, events)
 
     (event_entries(work_item, events, by_run, ctx, owners) ++
@@ -1510,12 +1536,13 @@ defmodule Apiary.WorkItems.ExploreView do
   # A send of the review comments queues a run and gives nothing to read: no entry. A
   # send that wrote a comment on the proposal too (Run another round) has its entry.
   defp event_entry(:answered, %{data: %{"review_comments" => _ids} = data}, _by_run, _ctx)
-       when not is_map_key(data, "review_comment"),
+       when not is_map_key(data, "review_comment") and not is_map_key(data, "round_comments"),
        do: nil
 
   defp event_entry(:answered, event, by_run, ctx) do
-    key = {event.data["take_in"], event.data["attempt"]}
+    key = {take_in, _attempt} = {event.data["take_in"], event.data["attempt"]}
     given = Enum.filter(ctx.given, &(&1.event_id == event.id))
+    reply? = is_integer(event.data["reply"])
 
     %{
       kind: :answered,
@@ -1531,9 +1558,16 @@ defmodule Apiary.WorkItems.ExploreView do
             custom: answer.custom
           }
         end,
-      comment: Enum.find_value(given, &if(&1.kind != :answer, do: &1.text)),
-      artifact: commented_type(event, ctx),
-      reply: is_integer(event.data["reply"])
+      reply: if(reply?, do: Enum.find_value(given, &if(&1.kind == :reply, do: &1.text))),
+      comments:
+        if(Enum.any?(given, &(&1.kind == :comment)),
+          do:
+            Enum.filter(
+              Map.get(ctx.comments, take_in, []),
+              &Enum.any?(given, fn one -> one.kind == :comment and one.id == &1.id end)
+            ),
+          else: []
+        )
     }
   end
 
@@ -1572,15 +1606,6 @@ defmodule Apiary.WorkItems.ExploreView do
     do: %{kind: :undone, at: event.at, actor_id: event.actor_id}
 
   defp event_entry(_kind, _event, _by_run, _ctx), do: nil
-
-  # The type the review comment of an `:answered` event is on; nil for an event with none.
-  defp commented_type(%{data: %{"review_comment" => id}}, ctx) do
-    ctx.review_comments
-    |> ReviewComments.entries()
-    |> Enum.find_value(&(&1["id"] == id && get_in(&1, ["on", "artifact"])))
-  end
-
-  defp commented_type(_event, _ctx), do: nil
 
   defp run_entries(step, by_run, ctx, owners) do
     run = run_ref(step, {step.take_in, step.attempt})
@@ -1673,13 +1698,14 @@ defmodule Apiary.WorkItems.ExploreView do
 
   defp later_entry(entry, _step, _ctx), do: [entry]
 
-  # Whether the run `step` pushed a version of an output: of a type other than the
-  # proposal, the questions, the verdict and the review comments.
+  # Whether the run `step` pushed a version of an output named `main`: of a type other than
+  # the proposal, the questions, the verdict and the review comments.
   defp outputs?(step, ctx) do
     others = ["proposal", "questions", "verdict", ReviewComments.type_name()]
 
-    Enum.any?(ctx.pushed, fn {{type, take_in, attempt}, _number} ->
-      take_in == step.take_in and attempt == step.attempt and type not in others
+    Enum.any?(ctx.pushed, fn {{{type, name}, take_in, attempt}, _number} ->
+      name == "main" and take_in == step.take_in and attempt == step.attempt and
+        type not in others
     end)
   end
 

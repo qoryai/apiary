@@ -52,50 +52,41 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # again when a machine enrols a key on a pool that serves the workspace's runs, or on the
   # gateway such a pool's choice leads to (`listen_to_pools/1`).
   #
-  # **What a reader does.** Undo, Close, Run Explore again, Send answers, Ask for a new
-  # proposal, Run <stage> again, Confirm,
+  # **What a reader does.** Undo, Close, Run Explore again, Send, Confirm,
   # and a reply to a review comment on its form page (`?reply=<id>`), each
   # sent with the work item the page last read and the attempt of its latest run, so an
   # action from a page that read an earlier state fails (`Apiary.WorkItems.Moves`). A
   # member answers the questions in the frame Open questions of the current stage's tab,
   # or of the Questions tab: both forms read and write the page's one draft (`answers`,
-  # `comment`, `drafts/2`), so an answer picked on one tab shows on the other until the
-  # page loads again. Send answers, from either questions form, and Ask for a new proposal
-  # or Run <stage> again, from the gate of the current stage's tab, send
-  # the answers given, one comment on the whole round and the open review comments of
-  # that stage in one move, which starts one run (`Apiary.WorkItems.another_round/4`);
-  # the open review comments and the comment go only from a reader who may send review
-  # comments (`work_item.review_comment`). With
-  # nothing to send it shows under the form that no answer was given. Undo, Close, Run
+  # `drafts/2`), so an answer picked on one tab shows on the other until the page loads again.
+  # The person's comments on the outputs (`ApiaryWeb.WorkItemLive.Feedback`) are kept by
+  # `Apiary.WorkItems.Feedback`, so they survive a reload. Send, in the column of the stage's
+  # card in the rail, sends the answers given, the changed decisions and the comments in one
+  # move (`Apiary.WorkItems.Feedback.send_all/5`), which at a gate does what Request changes
+  # does and elsewhere starts one run; the page shows what it sends, and whether it can, by
+  # `Apiary.WorkItems.Feedback.plan/5` (`feedback/1`). Undo, Close, Run
   # Explore again and Confirm show no words when they fail: the page reads the work item
   # again and draws where it stands now. A Confirm that an open blocking finding stops shows
-  # the finding's line under the gate. A click of Send answers, Ask for a new proposal
-  # or Run <stage> again, or a reply, that
-  # writes nothing shows why under its form, with the drafts kept
+  # the finding's line above Approve. A click of Send, or a reply, that writes nothing shows
+  # why, Send above its button and a reply under its form, with the drafts kept
   # (`ApiaryWeb.WorkItemComponents.send_error/1`): the artifact store out of
   # reach, a run of the page's attempt that started first, a work item that changed after
-  # the page showed it, which the page reads again (the questions form shows that its
-  # questions changed), the reader's access or the work item changed, or any other error.
+  # the page showed it, which the page reads again, the reader's access or the work item
+  # changed, or any other error. Where the card then has no buttons, the line is a flash.
   # At the run limit the page reads the work item again and shows no line. A form whose
   # fields are wrong shows why under its fields, as does the form page of a reader who is
   # not an approver of the stage. A form page stays open with its draft while a run that
-  # started after it opened runs, with that run's line under the field. A reader who may
-  # not approve, send or change a decision sees no gate. Where the page has a stage card,
-  # Send answers, Ask for a new proposal and Run <stage> again show the stage runner's
-  # line, under the gate or the form, only where
-  # the page counted the reader as an approver and the send's `Apiary.Access` check does
-  # not: the approver list or the reader's role changed after the page read the work
-  # item. With no stage card, no line shows. The questions form's draft is kept as the
-  # reader writes (`"answer_draft"`): each question's option and note, and the comment,
-  # as the form or the gate has them; so is a form page's text (`"page_draft"`). An event
-  # with another number than the page's does nothing.
+  # started after it opened runs, with that run's line under the field. The questions
+  # form's draft is kept as the reader writes (`"answer_draft"`): each question's option and
+  # note, and the text of "Comment on <stage>"; so is a form page's text (`"page_draft"`). An
+  # event with another number than the page's does nothing.
   #
   # **A spend is confirmed first.** A click that starts a run opens the spend's dialog
   # (`ApiaryWeb.SpendDialog`, `spend/3`) and does nothing else; its Confirm acts, checked
   # again as a click is. Run Explore again and the stage card's Run <stage> again open
-  # it on every click; Explore's Send answers and Ask for a new proposal open it where
-  # they send an answer, a comment or the open review comments. Confirm, Approve,
-  # Request changes, Accept as it is, Move back and Check the harness again open it only where the stage runner finds
+  # it on every click; Send opens it where it sends something that a run reads. Confirm,
+  # Approve, Send at a gate, Accept as it is, Move back and Check the harness again open it
+  # only where the stage runner finds
   # that they start a run (`Apiary.Stages.starts_in/4`), and act at once otherwise.
   #
   # **Change requests** are in Details, where a member links one by its address and removes
@@ -123,7 +114,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Explore has the Runs list there too while a later stage's run is in no tab's fold.
   # The page reads them again on `{:stage_changed, id}` and `{:artifact_pushed, …, …}` on the
   # work item's topics (`ApiaryWeb.WorkItemLive.Workflow.subscribe/2`), and does
-  # Approve, Request changes, the escalation actions and Move back through
+  # Approve, the escalation actions and Move back through
   # `Apiary.Stages`, each refused without words as the other actions are. The head's
   # status follows the stage and its state, as Explore's words do at Explore; a work item
   # that ended keeps its words and the stage track, and has no stage card. Without the
@@ -161,11 +152,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   alias ApiaryWeb.ArtifactLive.{Load, Markdown, MockupViewer}
   alias ApiaryWeb.UserAuth
   alias ApiaryWeb.WorkItemLive.ChangeLinks
-  alias ApiaryWeb.WorkItemLive.{Comments, Executions, GateChanges, StageComponents, StageTab}
+  alias ApiaryWeb.WorkItemLive.{Comments, Executions, Feedback, GateChanges, StageComponents}
+  alias ApiaryWeb.WorkItemLive.StageTab
   alias ApiaryWeb.WorkItemLive.VerifyTab
   alias ApiaryWeb.WorkItemLive.{View, Workflow}
 
   @comment_events Comments.events() -- ["cancel_question"]
+  @feedback_events Feedback.events()
   @link_events ChangeLinks.events()
   # As on the run's page (`ApiaryWeb.RunLive.Show`).
   @quiet_tick_ms 5_000
@@ -182,7 +175,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     {:at_gate, :confirm}
   ]
 
-  @actions ~w(undo ask_move_back ask_close close explore_again answer_draft answer confirm reply page_draft open_fold open_frame comment_round named_round side_start)
+  @actions ~w(undo ask_move_back ask_close close explore_again answer_draft send confirm reply page_draft open_fold open_frame comment_round named_round side_start)
   # The statuses where no run runs, so the page shows Reply and its form page
   # (`can_review?/3`).
   # The statuses of a run that gave no result: Run Explore again follows.
@@ -202,7 +195,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     :confirm
   ]
 
-  @stage_events ~w(stage_approve stage_ask_changes stage_request_changes stage_resolve stage_move stage_check)
+  @stage_events ~w(stage_approve stage_resolve stage_move stage_check)
   # The key of the click's params under which the spend dialog of an accept keeps what it
   # shows that the accept starts (`stage_spend/3`): an atom, which no click sends.
   @dialog_start :dialog_start
@@ -213,6 +206,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :column, shown_column(assigns))
+
     ~H"""
     <Layouts.app
       flash={@flash}
@@ -319,13 +314,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             recorded={@gate_recorded}
             note={@gate_note}
             answers_path={answers_path(@current_scope, @number, @flow)}
-            asking={@stage_asking}
-            error={@stage_error}
+            column={if !step_card?(@flow, @item), do: @column}
             check={@stage_check}
             notice={@stage_notice}
             needs_path={needs_path(@flow, @tab, @current_scope, @number)}
             note_criteria={@note_criteria}
-            note_locked_from={@note_locked_from}
             pick={@stage_pick}
             note_draft={@note_draft}
             change_noun={@source.change_noun}
@@ -350,27 +343,32 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             can_close={@can.close}
             previous={@previous}
             explore_path={if @tab != :explore, do: tab_path(@current_scope, @number, :explore, @flow)}
-            questions_path={if @tab != :explore, do: answers_path(@current_scope, @number, @flow)}
             item_noun={@source.item_noun}
             now={@now}
             stage_name={if one_card?(@flow, @item), do: @flow.stage.name}
             no_pool={@no_pool}
-            commenting={@can.send and @proposal != nil}
             picks_track={track_offer(@flow, @track) != nil}
             track_offer={if @tab == :explore, do: track_offer(@flow, @track)}
-            track_form="work-item-explore-gate"
             points={waiting_points(@flow)}
             needs_path={needs_path(@flow, @tab, @current_scope, @number)}
-            changed={changed_decision?(@can, @questions, @answers)}
+            changed={changed_decisions(assigns) != []}
             pick_first={pick_first?(@flow, @track, @tab)}
-            open={unread(@can, @flow, @review_comments)}
             error={@confirm_error}
+            column={@column}
             unfixed={if one_card?(@flow, @item), do: @flow.unfixed, else: []}
           >
             <:badge :if={one_card?(@flow, @item)}>
               <StageComponents.stage_badge page={@flow} quiet={@item[:run][:liveness] == :quiet} />
             </:badge>
           </.step_card>
+          <section :if={@kept != []} id="work-item-feedback-kept" class="q-wi-step q-fb-kept">
+            <Feedback.comments
+              id="work-item-feedback-kept-list"
+              comments={@kept}
+              heading={gettext("Comments not sent")}
+              stage={kept_stage(@tab, @flow)}
+            />
+          </section>
           <.work_item_details
             work_item={@item}
             ticket={@source.ticket}
@@ -499,19 +497,20 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             can_act={@can.act and acts?(@tab, @flow, @item)}
             approve={!step_card?(@flow, @item)}
             filled={not tab_filled?(assigns) and not confirming?(assigns)}
-            can_send={@can.send and acts?(@tab, @flow, @item)}
-            can_change={@can.change and acts?(@tab, @flow, @item)}
+            can_change={@can.change and @column != nil and acts?(@tab, @flow, @item)}
             reply_path={
               acts?(@tab, @flow, @item) && @can_review &&
                 (&reply_path(@current_scope, @number, :explore, @flow, &1))
             }
             backlog_off={@backlog_off}
             answers={@answers}
-            comment={@comment}
             errors={@errors}
-            form_error={@form_error}
             submits={@submits}
-            move_error={acts?(@tab, @flow, @item) && @move_error}
+            move_error={@confirm_error}
+            feedback={@marks}
+            proposal_id={
+              @proposal && Feedback.version_id(@spot_artifacts, "proposal", "main", @proposal.version)
+            }
             item_noun={@source.item_noun}
             now={@now}
             foot={@view.foot}
@@ -523,7 +522,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             output_lists={@output_lists}
           >
             <:bar :let={output}>
-              <.output_bar output={output} viewers={@mockup_viewers} />
+              <.output_bar output={output} viewers={@mockup_viewers} feedback={@marks} />
             </:bar>
             <:row :let={output}>
               <.output_row
@@ -537,6 +536,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 number={@number}
                 delivered={@delivered_types}
                 viewers={@mockup_viewers}
+                feedback={@marks}
               />
             </:row>
             <:open_questions>
@@ -548,16 +548,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 tab={@tab}
                 can={@can}
                 item={@item}
+                form={@column != nil}
                 answers={@answers}
-                comment={@comment}
                 errors={@errors}
-                form_error={@form_error}
                 submits={@submits}
-                move_error={@move_error}
-                proposal={@proposal}
-                review_comments={@view.review_comments}
                 now={@now}
-                plain={confirming?(assigns)}
               />
             </:open_questions>
             <:needs :if={@flow && @flow.explore && needs?(@flow)}>
@@ -598,7 +593,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             stage_names={Map.new(@flow.stages, &{&1.id, &1.name})}
             take_ins={@view.take_ins}
             outputs={@frames}
-            has_outputs={@output_frames}
             runs_on_track={StageTab.runs_on_track?(@flow, @view.stage)}
             findings={@findings}
             wrote={@view.wrote}
@@ -610,20 +604,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             review_comments={@view.review_comments}
             current={StageTab.current(@flow) == @tab}
             can_act={@can.act and acts?(@tab, @flow, @item)}
-            can_change={@can.change and acts?(@tab, @flow, @item)}
-            can_send={@can.send and acts?(@tab, @flow, @item)}
+            can_change={@can.change and @column != nil and acts?(@tab, @flow, @item)}
             round_gate={later_gate?(@flow)}
             filled={not tab_filled?(assigns) and not confirming?(assigns)}
             answers={@answers}
-            comment={@comment}
             errors={@errors}
-            form_error={@form_error}
             submits={@submits}
             reply_path={
               acts?(@tab, @flow, @item) && @can_review &&
                 (&reply_path(@current_scope, @number, @tab, @flow, &1))
             }
-            move_error={acts?(@tab, @flow, @item) && @move_error}
+            move_error={@confirm_error}
+            feedback={@marks}
             record={StageTab.record?(@view.runs, @view.artifacts)}
             verdicts={@flow.runs}
             item_noun={@source.item_noun}
@@ -639,16 +631,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 tab={@tab}
                 can={@can}
                 item={@item}
+                form={@column != nil}
                 answers={@answers}
-                comment={@comment}
                 errors={@errors}
-                form_error={@form_error}
                 submits={@submits}
-                move_error={@move_error}
-                proposal={@proposal}
-                review_comments={@view.review_comments}
                 now={@now}
-                plain={confirming?(assigns)}
               />
             </:open_questions>
             <:artifacts :if={!lists_above?(@flow)}>
@@ -663,7 +650,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               />
             </:artifacts>
             <:bar :let={output}>
-              <.output_bar output={output} viewers={@mockup_viewers} />
+              <.output_bar output={output} viewers={@mockup_viewers} feedback={@marks} />
             </:bar>
             <:row :let={output}>
               <.output_row
@@ -677,6 +664,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 number={@number}
                 delivered={@delivered_types}
                 viewers={@mockup_viewers}
+                feedback={@marks}
                 linked={@linked_criterion}
                 linked_target={@linked_target}
                 opening={@opening}
@@ -694,22 +682,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             questions={@view.questions}
             stages={question_stages(@flow)}
             fallback={question_fallback(@flow)}
-            stage={stage_now(@flow)}
             stage_id={stage_id_now(@flow)}
-            form={answering?(@can, @item)}
-            filled={frame_filled?(@flow, @tab) and not confirming?(assigns)}
+            form={@column != nil and answering?(@can, @item)}
             answers={@answers}
-            comment={@comment}
             errors={@errors}
-            form_error={@form_error}
             submits={@submits}
-            move_error={answering?(@can, @item) && @move_error}
-            commenting={@can.send and (question_updates(@flow) == :outputs or @proposal != nil)}
-            open_comments={
-              if @can.send, do: Enum.count(@view.review_comments, &(&1.state == :open)), else: 0
-            }
             change={@can.change}
-            updates={question_updates(@flow)}
             now={@now}
           />
           <.thread :if={@tab == :thread}>
@@ -744,6 +722,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 integration={@source.integration}
                 change_request={@source.change_request}
                 workspace={@current_scope.workspace}
+                questions_path={tab_path(@current_scope, @number, :questions)}
+                numbers={tab_numbers(@questions, @flow)}
                 now={@now}
                 {event}
               />
@@ -816,8 +796,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   attr :output, :map, required: true
   attr :viewers, :map, required: true
+  attr :feedback, :map, required: true, doc: "the page's `marks` (`Feedback`)"
 
-  # The controls in the header of an output frame that shows a mockup.
+  # The controls in the header of an output frame that shows a mockup, with the button that
+  # comments on all of it: a click in the frame comments on a place in a screen.
   defp output_bar(assigns) do
     ~H"""
     <ArtifactComponents.mockup_controls
@@ -825,6 +807,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-mockup"}
       version_id={@output.mockup}
       areas={@viewers[@output.mockup].areas}
+      commenting={@viewers[@output.mockup].commenting}
+    />
+    <Feedback.comment_button
+      id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-comment"}
+      kind="output"
+      feedback={@feedback}
+      version={@output[:version_id]}
+      frame={"work-item-tab-output-#{StageComponents.frame_key(@output)}"}
+      words={@output.words}
     />
     """
   end
@@ -842,15 +833,22 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   attr :linked, :string, default: nil, doc: "the criterion of the address, `?criterion=<id>`"
   attr :linked_target, :string, default: nil, doc: "its target, `?target=<id>`"
   attr :opening, :boolean, default: false, doc: "whether the page now opens the address"
+  attr :feedback, :map, required: true, doc: "the page's `marks` (`Feedback`)"
 
   # The body of an output frame with no text, on Explore's tab and on a stage's: the
   # criteria, the verification, the mockup, the changes or the artifact rows.
   defp output_row(assigns) do
+    assigns =
+      assign(assigns, :frame, "work-item-tab-output-#{StageComponents.frame_key(assigns.output)}")
+
     ~H"""
     <VerifyTab.criteria_body
       :if={@output.kind == :criteria}
       id={"work-item-tab-output-#{@output.type}-parts"}
       criteria={elem(@output.read, 1)}
+      feedback={Feedback.criteria_marks(@feedback, @output[:version_id])}
+      version={@output[:version_id]}
+      frame={@frame}
     />
     <VerifyTab.verification_body
       :if={@output.kind == :verification}
@@ -863,6 +861,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       linked={@linked}
       linked_target={@linked_target}
       opening={@opening}
+      feedback={@feedback}
+      criteria_version={Feedback.criteria_version(@artifacts)}
+      frame={@frame}
     />
     <ArtifactComponents.view
       :if={@output[:mockup] && @viewers[@output.mockup]}
@@ -871,6 +872,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       version={%Apiary.Artifacts.Version{public_id: @output.mockup}}
       mockup={@viewers[@output.mockup].index}
       areas={@viewers[@output.mockup].areas}
+      commenting={@viewers[@output.mockup].commenting}
+      frame_shown={@viewers[@output.mockup].shown}
       seen={@viewers[@output.mockup].seen}
       current={@viewers[@output.mockup].current}
       path={fn _file -> nil end}
@@ -883,7 +886,16 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           &1
         )
       }
-    />
+    >
+      <:spot
+        :if={spot_here?(@feedback.writing, @output.mockup)}
+        id={"work-item-feedback-spot-#{@feedback.writing.n}"}
+        x={@feedback.writing.x}
+        y={@feedback.writing.y}
+      >
+        <Feedback.new_comment writing={@feedback.writing} />
+      </:spot>
+    </ArtifactComponents.view>
     <ul
       :if={@output[:changes]}
       id={"work-item-tab-output-#{StageComponents.frame_key(@output)}-changes"}
@@ -923,6 +935,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     """
   end
 
+  # Whether the comment being written is on a place in the mockup `version`.
+  defp spot_here?(%{frame: nil, version: version}, version), do: true
+  defp spot_here?(_writing, _version), do: false
+
   ## Lifecycle
 
   @impl true
@@ -936,6 +952,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       row ->
         if connected?(socket) do
           WorkItems.subscribe(scope)
+          Apiary.WorkItems.Feedback.subscribe(scope, row)
           if Workflow.on?(scope), do: Workflow.subscribe(scope, row)
         end
 
@@ -943,6 +960,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
          socket
          |> Comments.mount()
          |> ChangeLinks.mount()
+         |> Feedback.mount()
          |> assign(
            row: row,
            work_item: row,
@@ -1005,8 +1023,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            linked_target: nil,
            opening: false,
            rejoined: rejoined?(socket),
-           stage_asking: nil,
-           stage_error: nil,
+           errors_kept: false,
            stage_check: nil,
            stage_notice: nil,
            stage_pick: nil,
@@ -1037,17 +1054,19 @@ defmodule ApiaryWeb.WorkItemLive.Show do
          if(action == :stage and is_binary(params["criterion"]), do: params["criterion"]),
        linked_target: if(is_binary(params["target"]), do: params["target"]),
        opening: not socket.assigns.rejoined,
-       rejoined: false,
-       move_error: nil,
-       confirm_error: nil,
-       form_error: nil,
-       errors: %{}
+       rejoined: false
      )
+     |> then(fn socket ->
+       if socket.assigns.errors_kept,
+         do: assign(socket, :errors_kept, false),
+         else: assign(socket, move_error: nil, confirm_error: nil, form_error: nil, errors: %{})
+     end)
      |> ask_page(asked_page(action, params))
      |> read_page()
      |> addressed(params)
      |> opened()
-     |> ticketed()}
+     |> ticketed()
+     |> go()}
   end
 
   # Whether the browser had this page open before the connection was lost: its address is
@@ -1266,20 +1285,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   def handle_event("start_at", _params, socket), do: {:noreply, socket}
 
-  # Cancel of a question: of Request changes' form, a comment's delete, Move back… or Close
-  # work item…. The hint under the page's boxes is read again for the form closed: none at the
-  # gate, the escalation card's while escalated (`note_locked_from/5`).
+  # Cancel of a question: a comment's delete, Move back… or Close work item….
   def handle_event("cancel_question", _params, socket) do
-    %{row: row, flow: flow, note_criteria: criteria, stage_pick: pick} = socket.assigns
-
-    {:noreply,
-     assign(socket,
-       asking: nil,
-       deleting_comment: nil,
-       stage_asking: nil,
-       stage_error: nil,
-       note_locked_from: note_locked_from(row, flow, criteria, pick, nil)
-     )}
+    {:noreply, assign(socket, asking: nil, deleting_comment: nil)}
   end
 
   # A comment's delete question, once open, closes Close's question and Cancel run's: one
@@ -1353,6 +1361,46 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         {:noreply, socket}
     end
   end
+
+  # The switch Comment of a mockup.
+  def handle_event("mockup-comment", %{"id" => id}, socket) do
+    case socket.assigns.mockup_viewers do
+      %{^id => viewer} ->
+        {:noreply,
+         update(socket, :mockup_viewers, &Map.put(&1, id, MockupViewer.comment(socket, viewer)))}
+
+      _none ->
+        {:noreply, socket}
+    end
+  end
+
+  # A comment on an output, before it is sent (`Feedback`).
+  def handle_event("feedback_go", %{"id" => id}, socket),
+    do: {:noreply, socket |> assign(:going, id) |> go()}
+
+  # The form of a comment that was open as the connection was lost: its output's frame opens
+  # first, as the page has no text of a fold.
+  def handle_event("feedback_recover", params, socket) do
+    at = Feedback.recovered(params)
+    frame = Enum.find(socket.assigns.frames, &frame_at?(&1, at))
+
+    socket =
+      if frame,
+        do:
+          socket
+          |> update(:opened_frames, &MapSet.put(&1, {frame.type, frame[:name] || "main"}))
+          |> viewed(),
+        else: socket
+
+    {:noreply, "feedback_recover" |> Feedback.handle_event(params, socket) |> feedback()}
+  end
+
+  def handle_event(event, params, socket) when event in @feedback_events,
+    do:
+      {:noreply,
+       event
+       |> Feedback.handle_event(params, socket)
+       |> feedback(if(event == "feedback_draft", do: :typed, else: :read))}
 
   # The screen a mockup's frame shows, from the page itself after it was not connected.
   def handle_event("mockup-shown", %{"id" => id, "screen" => screen}, socket) do
@@ -1544,13 +1592,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp ask_or(:ask, event, params, socket, act) do
     case asked(event, params, socket) do
       nil -> in_version(socket, event, params, fn -> act.(event, params, socket) end)
-      spend -> {:noreply, socket |> kept(event, params) |> assign(:spend, spend)}
+      spend -> {:noreply, assign(socket, :spend, spend)}
     end
   end
-
-  # The answers and the comment as the click sent them, kept while the dialog is open.
-  defp kept(socket, "answer", params), do: drafts(socket, params)
-  defp kept(socket, _event, _params), do: socket
 
   # `fun`, a member's act, in the trial picked in the dialog (`"process_version"` of
   # `params`, `Apiary.Stages.pick/2`), else in the workspace's current version, or where
@@ -1681,7 +1725,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # An act that runs the stage again starts none in a version without the stage.
   defp spend_in(version, event, params, socket) do
     stage_id = stage_id_now(socket.assigns.flow)
-    again? = event in ["explore_again", "answer"] or params["how"] == "another_round"
+
+    again? =
+      event == "explore_again" or params["how"] == "another_round" or
+        (event == "send" and match?(%{act: :next_run}, socket.assigns.plan))
 
     if is_nil(stage_id) or not again? or Processes.stage(version, stage_id),
       do: Stages.in_version(version, fn -> spend(event, params, socket) end)
@@ -1689,15 +1736,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The dialog a click of `event` opens before it acts, or nil where the click starts no
   # run. Run Explore again and the stage card's Run <stage> again start one on every
-  # click, and Explore's Send answers and Ask for a new proposal where they send something
-  # (`round_sends?/3`),
+  # click, and Send where it sends something,
   # but for a question of a process that starts besides at take in whose answer starts
   # none (`no_run?/3`).
-  # Confirm, Approve, Request changes, Accept as it is, Move back and Check the harness
-  # again start
-  # one where the stage they enter or run again starts a run, as the stage runner finds
+  # Confirm, Approve, Send at a gate, Accept as it is, Move back and Check the harness
+  # again start one where the stage they enter or run again starts a run, as the stage runner finds
   # it at the click (`Apiary.Stages.starts_in/4`): a stage with no workflow starts none. A
-  # click that acts on nothing, as a questions form with an error, opens none.
+  # click that acts on nothing, as Send with an error in an answer, opens none.
   defp spend("explore_again", params, socket) do
     SpendDialog.ask("explore_again", params,
       title: gettext("Run Explore again?"),
@@ -1707,20 +1752,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     )
   end
 
-  defp spend("answer", params, socket) do
-    noted = comment_of(params) != nil
+  defp spend("send", params, socket) do
+    seen? = text(params["seen"]) == socket.assigns.row.stage_id
 
-    if round_sends?(socket, drafted_answers(socket, params), comment_of(params)) and
-         not no_run?(socket, :next_run, noted) do
-      # The dialog has the words of the button that was clicked.
-      action = answer_action(socket)
+    with true <- seen?,
+         {:ok, _answers} <- draft_answers(socket),
+         # Read again: the page's is of the first letter typed (`plan/2`).
+         %{possible: :ok, act: act, noted: noted} = plan <- plan(socket, :read),
+         {:ok, line} <- send_line(socket, act, noted) do
+      words = Feedback.send_words(plan)
 
-      SpendDialog.ask("answer", params,
-        title: rerun_title(action),
-        action: rerun_label(action),
-        line: run_line(socket, :next_run, noted),
-        return_to: round_button(socket)
+      SpendDialog.ask("send", params,
+        title: gettext("%{send}?", send: words),
+        action: words,
+        line: line,
+        return_to: "work-item-feedback-send"
       )
+    else
+      _none -> nil
     end
   end
 
@@ -1808,6 +1857,21 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp spend(_event, _params, _socket), do: nil
 
+  # The line of the run that Send starts; `:none` where it starts none.
+  defp send_line(socket, :next_run, noted),
+    do:
+      if(no_run?(socket, :next_run, noted),
+        do: :none,
+        else: {:ok, run_line(socket, :next_run, noted)}
+      )
+
+  defp send_line(socket, :request_changes, noted) do
+    case Stages.starts_in(socket.assigns.row, :request_changes, noted) do
+      {:run, _workflow, _stage} = run -> {:ok, workflow_line(socket, run)}
+      :none -> :none
+    end
+  end
+
   # The params of a Move back menu item (`move_back`) as the Move back button sends them.
   defp moved_back(params, stage),
     do: params |> Map.delete("move_back") |> Map.merge(%{"how" => "move_back", "stage" => stage})
@@ -1817,61 +1881,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     if step_card?(flow, item), do: "work-item-step-go", else: "work-item-explore-gate-go"
   end
 
-  # The button the dialog's focus goes back to: the questions form's Send answers, on the
-  # Questions tab, and on Explore's tab or a stage's while the questions wait; else the
-  # gate's Ask for a new proposal or Run <stage> again.
-  defp round_button(%{assigns: %{tab: :questions}}), do: "work-item-questions-open-go"
-
-  defp round_button(socket) do
-    tab = if is_binary(socket.assigns.tab), do: "work-item-tab", else: "work-item-explore"
-
-    if questions_form?(socket),
-      do: "#{tab}-questions-open-go",
-      else: "#{tab}-gate-send"
-  end
-
-  # Whether the click comes from a questions form's Send answers: on the Questions tab, or
-  # while the questions wait, when the tab has no gate.
-  defp questions_form?(socket),
-    do: socket.assigns.tab == :questions or round_status(socket) == :questions
-
-  # What the click on `"answer"` sends, for the words of its button and dialog
-  # (`WorkItemComponents.rerun_label/1`), by the tab of the click, as that tab's gate
-  # shows the button: the questions form's answers (`questions_form?/1`), the comment at
-  # the gate on Explore's tab, even after the work item left Explore, else the comment at
-  # the gate of the current stage's tab.
-  defp answer_action(socket) do
-    cond do
-      questions_form?(socket) -> :answers
-      socket.assigns.tab == :explore -> :proposal
-      true -> {:stage, stage_now(socket.assigns.flow)}
-    end
-  end
-
   # The refusal of a send because `run` started first, with the name of the stage it runs,
   # which the line shows (`WorkItemComponents.send_error/1`).
   defp running(socket, run),
     do: {:running, Map.put(run || %{}, :stage_name, stage_now(socket.assigns.flow))}
 
+  # Approve while it is off (`stage_act/3`) opens none.
   defp stage_spend("stage_approve", params, socket) do
-    ask_if_run("stage_approve", params, socket, :approve,
-      read: [track: text(params["track"])],
-      title: gettext("Approve this stage?"),
-      action: gettext("Approve"),
-      return_to: "work-item-stage-gate-approve-go"
-    )
-  end
-
-  defp stage_spend("stage_request_changes", params, socket) do
-    if note(params) do
-      ask_if_run("stage_request_changes", params, socket, :request_changes,
-        title: gettext("Request changes?"),
-        action: gettext("Request changes"),
-        return_to: "work-item-stage-gate-changes-go",
-        note: [optional: false],
-        criteria: socket.assigns.note_criteria
-      )
-    end
+    if changed_decisions(socket.assigns) == [], do: approve_spend(params, socket)
   end
 
   # The title, the button and the line come from one step of the stage runner at the
@@ -1999,6 +2016,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp stage_spend(_event, _params, _socket), do: nil
 
+  defp approve_spend(params, socket) do
+    ask_if_run("stage_approve", params, socket, :approve,
+      read: [track: text(params["track"])],
+      title: gettext("Approve this stage?"),
+      action: gettext("Approve"),
+      return_to: "work-item-stage-gate-approve-go"
+    )
+  end
+
   # The name of the track `id` that the escalation card offers a switch to; its id for none.
   defp switch_name(socket, id) do
     Enum.find_value(socket.assigns.flow.switch, id, &(&1.id == id && &1.name))
@@ -2117,41 +2143,28 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp stage_id_now(%{stage: %{id: id}}), do: id
   defp stage_id_now(_flow), do: nil
 
-  # Whether Send answers, Ask for a new proposal or Run <stage> again sends anything: an
-  # answer, a changed decision, the
-  # comment, or, with none, the open review comments (`comments_only?/1`).
-  defp round_sends?(socket, draft, comment) do
-    case draft_answers(socket, draft) do
-      {:ok, [_ | _]} -> true
-      {:ok, []} -> comment != nil or comments_only?(socket)
-      {:error, _errors} -> false
-    end
-  end
-
-  defp draft_answers(socket, draft) do
+  # The answers in the page's draft, by `answers/4`.
+  defp draft_answers(%{assigns: assigns} = socket, draft \\ nil) do
     answers(
-      draft,
-      socket.assigns.questions,
+      draft || assigns.answers,
+      assigns.questions,
       round_status(socket),
-      socket.assigns.can.change
+      assigns.can.change
     )
   end
 
-  # Where Send answers, Ask for a new proposal and Run <stage> again read the drafts:
-  # Explore's status, and on the current stage's tab of a stage after Explore's, at its
-  # gate (`later_gate?/1`), `:confirm`, as at Explore's gate.
-  defp round_status(%{assigns: %{item: item, tab: tab, flow: flow}}) do
+  # Where Send reads the drafts: Explore's status, and at the gate of a stage after
+  # Explore's (`later_gate?/1`) `:confirm`, as at Explore's gate.
+  defp round_status(%{assigns: %{item: item, flow: flow}}) do
     status = status(item)
 
-    if status not in [:questions, :confirm] and is_binary(tab) and later_gate?(flow) and
-         StageTab.current(flow) == tab,
-       do: :confirm,
-       else: status
+    if status not in [:questions, :confirm] and later_gate?(flow),
+      do: :confirm,
+      else: status
   end
 
   @doc false
-  # answers/4 is the answers the page sends for `draft`, the draft of Send answers, Ask
-  # for a new proposal or Run <stage> again
+  # answers/4 is the answers the page sends for `draft`, the draft of the questions form
   # (`answer_list/2`). It reads the draft for these questions: the open questions, only
   # where the questions wait (`status` `:questions`), and the decided questions, where
   # the questions or the proposal wait (`:confirm`), for a reader who may change them
@@ -2170,13 +2183,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     answer_list(draft, open ++ decided)
   end
 
-  defp comments_only?(socket),
-    do:
-      socket.assigns.can.send and
-        Enum.any?(socket.assigns.view.review_comments, &(&1.state == :open))
-
   # Move back's form at the gate, from the header's More, opens empty and closes the page's
-  # other questions and Request changes' form.
+  # other questions.
   defp act("ask_move_back", _params, socket),
     do:
       {:noreply,
@@ -2185,8 +2193,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
          asking: :move_back,
          deleting_comment: nil,
          change_link: nil,
-         stage_asking: nil,
-         stage_error: nil,
          stage_pick: nil,
          note_draft: @empty_draft
        )
@@ -2213,35 +2219,40 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end)
   end
 
-  # The questions form, or the gate's comment, as the reader changes it.
-  defp act("answer_draft", params, socket), do: {:noreply, drafts(socket, params)}
+  # The questions form, or the text of "Comment on <stage>", as the reader changes it.
+  defp act("answer_draft", params, socket),
+    do: {:noreply, socket |> drafts(params) |> feedback(:typed)}
 
-  # Send answers, from the questions form, or Ask for a new proposal or Run <stage> again,
-  # from the gate: in one move
-  # (`Apiary.WorkItems.another_round/4`), the answers given, each question with an
-  # option, Give your own option, or a note, and the comment on the whole round; the move
-  # sends them with the open review comments of the current stage. A question with
-  # neither stays open. With no answer and no comment, the open review comments go alone,
-  # where the reader may send them (`work_item.review_comment`, `can/4`); under the
-  # questions, with none open, or for any other reader, nothing is sent; at the gate the
-  # move returns `{:error, :not_waiting}` with none open, and the error of
-  # `Apiary.Access.authorize/3`, such as `{:error, :not_approver}`, for any other reader.
-  defp act("answer", params, socket) do
-    draft = drafted_answers(socket, params)
-    comment = comment_of(params)
-    socket = assign(socket, :comment, params["comment"] || socket.assigns.comment)
+  # Send, for the stage the page showed (`seen`): the answers given, each question with an
+  # option, Give your own option, or a note, the changed decisions, and the person's comments
+  # of the stage, those typed and not added among them, in one move
+  # (`Apiary.WorkItems.Feedback.send_all/5`). A question with neither stays open.
+  defp act("send", params, socket) do
+    %{row: row, comment: comment} = socket.assigns
 
-    case draft_answers(socket, draft) do
+    case draft_answers(socket) do
       {:error, errors} ->
-        {:noreply, refused_answers(socket, draft, errors, nil)}
-
-      {:ok, []} when comment == nil ->
-        if round_status(socket) == :questions and not comments_only?(socket),
-          do: blank_round(socket, draft),
-          else: another_round(socket, draft, [], nil)
+        {:noreply, refused_answers(socket, errors)}
 
       {:ok, answers} ->
-        another_round(socket, draft, answers, comment)
+        case WorkItems.Feedback.send_all(
+               scope(socket),
+               row,
+               run_attempt(socket),
+               Map.merge(Feedback.typed(socket), %{answers: answers, text: comment}),
+               expect_stage: text(params["seen"])
+             ) do
+          {:ok, _work_item} ->
+            {:noreply,
+             socket
+             |> assign(answers: %{}, comment: "", track: nil, errors: %{}, form_error: nil)
+             |> update(:stage_key, &(&1 + 1))
+             |> Feedback.sent()
+             |> load()}
+
+          {:error, reason} ->
+            {:noreply, send_refused(socket, reason, answers, params)}
+        end
     end
   end
 
@@ -2391,26 +2402,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       case WorkItems.confirm(scope(socket), socket.assigns.row, attempt, track: track) do
         {:error, {:open_blocking_findings, refusal}} = refused ->
           {:noreply, socket} = done(socket, refused)
-          # Explore's Confirm: its gate's button asks for a new proposal.
-          line = open_findings(refusal, {:another_round, rerun_label(:proposal)})
+          {:noreply, assign(socket, :confirm_error, open_findings(refusal))}
 
-          # The line goes under the Approve that was clicked: the step card's, or the gate's.
-          {:noreply,
-           if(step_card?(socket.assigns.flow, socket.assigns.item),
-             do: assign(socket, :confirm_error, line),
-             else: assign(socket, :move_error, line)
-           )}
-
-        # Nothing was written: why, under the Approve that was clicked.
+        # Nothing was written: why, at the Approve that was clicked.
         {:error, reason} = refused when reason in [:store_unavailable, :not_placed] ->
           {:noreply, socket} = done(socket, refused)
-          line = refused(reason, socket.assigns.flow)
-
-          {:noreply,
-           if(step_card?(socket.assigns.flow, socket.assigns.item),
-             do: assign(socket, :confirm_error, line),
-             else: assign(socket, :move_error, line)
-           )}
+          {:noreply, assign(socket, :confirm_error, refused(reason, socket.assigns.flow))}
 
         result ->
           done(socket, result)
@@ -2421,12 +2418,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether Approve is disabled: while a changed decision is a draft, and on another tab
   # than Explore's while the gate offers tracks and the reader picked none.
   defp approve_waits?(assigns) do
-    changed_decision?(assigns.can, assigns.questions, assigns.answers) or
+    changed_decisions(assigns) != [] or
       pick_first?(assigns.flow, assigns.track, assigns.tab)
   end
 
-  defp changed_decision?(can, questions, answers) do
-    can.change and Enum.any?(questions, &decision_changed?(&1, answers[&1.id]))
+  # The decisions the reader changed and has not sent.
+  defp changed_decisions(%{can: can, questions: questions, answers: answers}) do
+    if can.change, do: Enum.filter(questions, &decision_changed?(&1, answers[&1.id])), else: []
   end
 
   # Whether Approve waits for a pick: the gate offers tracks, the reader picked none, and the
@@ -2434,34 +2432,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp pick_first?(flow, track, tab),
     do: tab != :explore and match?(%{picked: nil}, track_offer(flow, track))
 
-  # The open review comments on Explore's proposal that Approve leaves unread, for a reader
-  # who may send them; 0 for any other reader.
-  defp unread(%{send: true}, flow, comments),
-    do: flow |> StageTab.explore_comments(comments) |> Enum.count(&(&1.state == :open))
-
-  defp unread(_can, _flow, _comments), do: 0
-
   # The workflow model's actions. Each form sends the stage the reader saw (`seen`); the
   # page reads the work item again and acts only while it is still in that stage, asked
   # again on the server (`ApiaryWeb.WorkItemLive.Workflow.decide/4`) with the page as it
   # is now.
-  defp stage_act("stage_ask_changes", _params, socket), do: ask_changes(socket, nil)
-
-  defp stage_act("stage_approve", params, socket),
-    do: fresh(socket, params, &decided(&1, &2, {:approve, note(params), text(params["track"])}))
-
-  defp stage_act("stage_request_changes", params, socket) do
-    case note(params) do
-      nil ->
-        ask_changes(socket, :note)
-
-      note ->
-        fresh(
-          socket,
-          params,
-          &decided(&1, &2, {:request_changes, note, text(params["version"])}, criteria(params))
-        )
-    end
+  # A click of Approve while a changed decision waits for Send does nothing: the button is
+  # off.
+  defp stage_act("stage_approve", params, socket) do
+    if changed_decisions(socket.assigns) == [],
+      do:
+        fresh(socket, params, &decided(&1, &2, {:approve, note(params), text(params["track"])})),
+      else: {:noreply, socket}
   end
 
   defp stage_act("stage_resolve", %{"move_back" => stage} = params, socket)
@@ -2620,7 +2601,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     case Workflow.decide(scope(socket), row, flow, action, criteria, opts) do
       {:ok, _result} ->
-        {:noreply, socket |> assign(stage_asking: nil, stage_error: nil) |> load()}
+        {:noreply, load(socket)}
 
       {:error, reason} when reason in [:stage_changed, :not_at_gate, :not_escalated] ->
         socket = refresh(socket)
@@ -2635,7 +2616,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
       # A work item that ended has no stage card, so the page read again is the answer.
       {:error, reason} when reason in [:forbidden, :confirm_gate, :invalid, :not_live] ->
-        {:noreply, socket |> assign(stage_asking: nil, stage_error: nil) |> refresh()}
+        {:noreply, refresh(socket)}
 
       {:error, reason} ->
         socket = refresh(socket)
@@ -2676,14 +2657,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   def refused(:not_earlier, flow), do: not_earlier(flow)
 
   def refused({:outputs_not_written, types, to}, _flow) do
-    gettext("Pick Request changes to send the work item back to %{to}. Approve needs %{outputs}.",
+    gettext("Write a comment and click Send to go back to %{to}. Approve needs %{outputs}.",
       to: to,
       outputs: StageComponents.outputs_words(types)
     )
   end
 
   def refused({:outputs_not_written, types}, _flow) do
-    gettext("Pick Request changes to write %{outputs}. Approve needs %{outputs}.",
+    gettext("Write a comment and click Send. Approve needs %{outputs}.",
       outputs: StageComponents.outputs_words(types)
     )
   end
@@ -2714,12 +2695,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     )
   end
 
-  # At a gate `none`, the action is the button that runs the stage again.
-  def refused({:open_blocking_findings, %{stage: stage} = refusal}, %{gate_kind: "none"}),
-    do: open_findings(refusal, {:another_round, rerun_label({:stage, stage})})
-
-  def refused({:open_blocking_findings, refusal}, _flow),
-    do: open_findings(refusal, :request_changes)
+  def refused({:open_blocking_findings, refusal}, _flow), do: open_findings(refusal)
 
   def refused(:store_unavailable, _flow), do: store_error()
 
@@ -2751,8 +2727,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       )
 
   # The lines of a pass that open blocking findings stop, the action the page offers first.
-  defp open_findings(%{count: count, stage: stage}, action),
-    do: count |> Findings.refusal_lines(stage, action) |> Enum.join(" ")
+  defp open_findings(%{count: count, stage: stage}),
+    do: count |> Findings.refusal_lines(stage) |> Enum.join(" ")
 
   # Where the work item moved since the reader saw it, by the names of the stages.
   defp moved({seen_flow, seen_id}, flow) do
@@ -2860,8 +2836,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # The criteria the stage's form with a note shows: `live` where the criteria are locked
   # at the stage whose run reads the note (`NoteCriteria.locked?/2`), else []. That stage
   # is the target picked in Move back while the stage waits for inputs (`move_criteria/3`),
-  # and the current stage for every other form: Request changes, and an escalation's note,
-  # also with its Move back.
+  # and the current stage for an escalation's note, also with its Move back.
   defp note_criteria(nil, _live, _pick), do: []
 
   defp note_criteria(%{state: :waiting_inputs, earlier: [_ | _]} = flow, live, pick),
@@ -2908,14 +2883,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp run_locked_from(_flow, _none), do: nil
 
-  # `locked_from/2` for the form of Request changes at the gate: the stage its run starts
-  # in, as its dialog reads it with a note (`Apiary.Stages.starts_in/4`); read only where
-  # the boxes show (`criteria`).
-  defp changes_locked_from(_row, _flow, []), do: nil
-
-  defp changes_locked_from(row, flow, _criteria),
-    do: run_locked_from(flow, Stages.starts_in(row, :request_changes, true))
-
   # `locked_from/2` for the escalation card's note, which serves each of its acts: for the
   # stage Move back's list shows (`Workflow.move_back_target/2`), the pick or the stage the
   # list opens on, which a Move back enters as a person's move and runs; read only where
@@ -2932,31 +2899,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # The form of Request changes, open with `error` (nil for none) and with the hint under
-  # its boxes read now (`note_locked_from/5`).
-  defp ask_changes(socket, error) do
-    %{row: row, flow: flow, note_criteria: criteria, stage_pick: pick} = socket.assigns
-
-    {:noreply,
-     socket
-     |> update(:asking, &if(&1 == :move_back, do: nil, else: &1))
-     |> assign(
-       stage_asking: :changes,
-       stage_error: error,
-       note_locked_from: note_locked_from(row, flow, criteria, pick, :changes)
-     )}
-  end
-
-  # The hint under the boxes of the page's note, by the stage's state: the escalation
-  # card's while escalated; at the gate, Request changes' while its form is open
-  # (`asking`), as it reads the act's start; `criteria` is the boxes shown.
-  defp note_locked_from(_row, %{state: :escalated} = flow, criteria, pick, _asking),
+  # The hint under the boxes of the escalation card's note, nil while the stage is not
+  # escalated; `criteria` is the boxes shown.
+  defp note_locked_from(%{state: :escalated} = flow, criteria, pick),
     do: escalation_locked_from(flow, pick, criteria)
 
-  defp note_locked_from(row, %{state: :at_gate} = flow, criteria, _pick, :changes),
-    do: changes_locked_from(row, flow, criteria)
-
-  defp note_locked_from(_row, _flow, _criteria, _pick, _asking), do: nil
+  defp note_locked_from(_flow, _criteria, _pick), do: nil
 
   defp text(value) when is_binary(value),
     do: if(String.trim(value) == "", do: nil, else: value)
@@ -3007,117 +2955,110 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp done(socket, _result), do: {:noreply, socket |> assign(asking: nil, track: nil) |> load()}
 
-  # Ask for a new proposal or Run <stage> again at the gate, or Send answers under the
-  # questions, where the page counted the
-  # reader as an approver (`can/4`) and the send's `Apiary.Access`
+  # A Send that wrote nothing, for `reason`, with the drafts kept. Nothing to send is a second
+  # click of a Send that was made: the page read again shows it. A refused answer has its
+  # line under its question, and every other refusal the line above Send (`move_error`), or a
+  # flash where the page read again has no Send.
+  defp send_refused(socket, :nothing_to_send, _answers, _params), do: refresh(socket)
+
+  # A run goes on: the page read again says so.
+  defp send_refused(socket, {:run_active, _run}, _answers, _params), do: refresh(socket)
+
+  defp send_refused(socket, reason, _answers, params)
+       when reason in [:stage_changed, :not_at_gate] do
+    seen = {socket.assigns.flow, text(params["seen"])}
+
+    refresh(socket, &assign(&1, :stage_notice, moved(seen, &1.assigns.flow)))
+  end
+
+  defp send_refused(socket, {:form, id, reason}, _answers, _params),
+    do: socket |> Feedback.refused(id, reason) |> feedback()
+
+  defp send_refused(socket, {:invalid, %{text: _error}} = reason, _answers, _params),
+    do: socket |> assign(:move_error, Feedback.error(reason)) |> feedback()
+
+  # A comment that lets a run change its criterion, while the questions wait: such a run
+  # reads no ticks.
+  defp send_refused(socket, {:invalid, :criteria}, _answers, _params) do
+    ticked = Feedback.ticked(socket)
+
+    line =
+      if ticked,
+        do:
+          gettext(
+            "Take the tick off the comment on %{criterion}, then send again. This run cannot change a criterion.",
+            criterion: ticked
+          ),
+        else: send_error(:stale)
+
+    socket |> assign(:move_error, line) |> feedback()
+  end
+
+  defp send_refused(socket, {:invalid, %{} = errors}, _answers, _params),
+    do: refused_by_id(socket, errors)
+
+  # Where the page counted the reader as an approver (`can/4`) and the send's `Apiary.Access`
   # check does not, as when the approver list or the reader's role changed after the page
-  # read the work item: the page read again, with the stage runner's line for that error
-  # (`refused/2`) under the gate or the questions form, where the page has a stage card
-  # (`flow`); with none, no line shows. A reader who may not approve, send or change a
-  # decision sees no gate.
-  defp not_approver(socket) do
+  # read the work item.
+  defp send_refused(socket, :not_approver, _answers, _params) do
     socket = refresh(socket)
 
     case {socket.redirected, socket.assigns.flow} do
-      {redirected, %{stage: %{name: name}} = flow}
-      when redirected in [nil, false] and is_binary(name) ->
-        assign(socket, :move_error, refused(:not_approver, flow))
+      {nil, %{stage: %{name: name}} = flow} when is_binary(name) ->
+        above_send(socket, refused(:not_approver, flow))
 
       _redirected_or_none ->
         socket
     end
   end
 
-  # A click of Send answers, Ask for a new proposal or Run <stage> again that wrote
-  # nothing, for `reason`: the line for it under
-  # the gate or the questions form (`move_error`, `send_error/1`),
-  # and the questions form's `draft` kept (nil for none). The page keeps what it drew for
-  # an artifact store out of reach (`:store_unavailable`), where reading the work item
-  # again would need the store; for a run of the page's attempt that started first
-  # (`:running`), whose start the page reads on its next change; and for any other error.
-  # A work item that changed after the page showed it (`:stale`, `:not_waiting`) is read
-  # again. Where the reader's access or the work item changed (`:forbidden`, `:not_found`,
-  # `:not_live`), the scope is read again, as after any refusal. At the run limit
-  # (`:used_up`) the page reads the work item again and shows no line.
-  defp refused_send(socket, draft, reason) do
-    socket =
-      if draft, do: assign(socket, answers: draft, errors: %{}, form_error: nil), else: socket
+  defp send_refused(socket, reason, [_ | _], _params)
+       when reason in [{:invalid, :form}, :stale, :not_waiting],
+       do: socket |> assign(:form_error, :stale) |> refresh()
 
+  defp send_refused(socket, reason, _answers, _params) do
     case reason do
       :used_up ->
         refresh(socket)
 
       reason when reason in [:stale, :not_waiting] ->
-        refresh(socket, &assign(&1, :move_error, send_error(reason)))
+        refresh(socket, &above_send(&1, send_error(reason)))
 
       reason when reason in [:forbidden, :not_found, :not_live] ->
-        socket |> UserAuth.reload_scope() |> assign(:move_error, send_error(reason))
+        refresh(socket, &above_send(&1, send_error(reason)))
 
+      # The page keeps what it drew: it reads the run's start on its next change.
       :running ->
-        assign(socket, :move_error, send_error(running(socket, socket.assigns.item.run)))
+        above_send(socket, send_error(running(socket, socket.assigns.item.run)))
 
+      # Reading the work item again would need the artifact store.
       reason ->
-        assign(socket, :move_error, send_error(reason))
+        above_send(socket, send_error(reason))
     end
   end
 
-  # The move of Send answers, Ask for a new proposal or Run <stage> again, with the
-  # answers and the comment (nil for none); the
-  # drafts stay where it writes nothing. A refused comment shows its line under the
-  # form or the gate, a refused answer under its question. Where answers were sent, a
-  # refusal of the form or a work item that changed shows that the questions changed;
-  # without answers, a refusal shows as `refused_send/3` words it.
-  defp another_round(socket, draft, answers, comment) do
-    with_attempt(socket, fn attempt ->
-      round = %{answers: answers, comment: comment}
-
-      case WorkItems.another_round(scope(socket), socket.assigns.row, attempt, round) do
-        {:ok, _work_item} ->
-          {:noreply,
-           socket
-           |> assign(answers: %{}, comment: "", track: nil, errors: %{}, form_error: nil)
-           |> load()}
-
-        {:error, {:invalid, %{comment: error}}} ->
-          {:noreply,
-           socket
-           |> assign(answers: draft, errors: %{}, form_error: nil)
-           |> assign(:move_error, comment_error(error, :comment))}
-
-        {:error, {:invalid, %{} = errors}} ->
-          {:noreply, refused_by_id(socket, draft, errors)}
-
-        {:error, :not_approver} ->
-          {:noreply,
-           socket |> assign(answers: draft, errors: %{}, form_error: nil) |> not_approver()}
-
-        {:error, reason}
-        when answers != [] and reason in [{:invalid, :form}, :stale, :not_waiting] ->
-          {:noreply, socket |> refused_answers(draft, %{}, :stale) |> refresh()}
-
-        {:error, reason} ->
-          {:noreply, refused_send(socket, draft, reason)}
-      end
-    end)
+  defp above_send(socket, line) do
+    if socket.assigns.column,
+      do: socket |> assign(:move_error, line) |> feedback(),
+      else: put_flash(socket, :error, line)
   end
 
-  # Send answers with nothing to send: the line under the questions form.
-  defp blank_round(socket, draft), do: {:noreply, refused_answers(socket, draft, %{}, :blank)}
-
-  # The drafts of the questions form and of the comment, as the reader changes them.
+  # The drafts of the questions form and of "Comment on <stage>", as the reader changes them:
+  # a form sends the fields it has.
   defp drafts(socket, params) do
+    comment = params["comment"]
+
     socket
-    |> assign(:answers, drafted_answers(socket, params))
-    |> assign(:comment, if(is_binary(params["comment"]), do: params["comment"], else: ""))
+    |> update(:answers, &Map.merge(&1, drafted_answers(socket, params)))
+    |> update(:comment, &if(is_binary(comment), do: comment, else: &1))
     |> assign(:track, track_draft(params, socket.assigns.track))
   end
 
   # The draft of `params`. Where the wording that a run proposes, a criterion's new wording
   # or a new entry's, is edited and no option is picked, the option with that wording
-  # (`change_option/1`) is picked, so the edit counts when the round runs: also where the
-  # click on Send answers comes before the page shows the pick. A wording that is the
-  # proposal's is not kept, so the field shows the new proposal when a run rewords it, and
-  # the old one never counts as an edit.
+  # (`change_option/1`) is picked, so the edit counts when the round runs. A wording that is
+  # the proposal's is not kept, so the field shows the new proposal when a run rewords it,
+  # and the old one never counts as an edit.
   defp drafted_answers(socket, params) do
     for question <- socket.assigns.questions,
         %{place: place, proposal: proposal} <- [change_option(question)],
@@ -3171,12 +3112,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp track_offer(_flow, _draft), do: nil
 
-  # The comment on the whole proposal as the form sent it; nil for none or a blank one.
-  defp comment_of(params), do: text(params["comment"])
-
   # A reply written: back to its tab. Otherwise the draft stays in the field, with
   # why under it: a text that fails the check (`:reply_blank` for an empty one), a reader
-  # who is not an approver of the stage, and the refusals of `refused_send/3`, read again
+  # who is not an approver of the stage, and the refusals of `send_refused/4`, read again
   # as there. At the run limit (`:used_up`) no line shows.
   defp written(socket, _text, {:ok, _work_item}) do
     socket = assign(socket, page_value: "", page_error: nil, asked_page: nil, page: nil)
@@ -3233,23 +3171,32 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # (`:note_required`, `{:too_long, max}`, `:characters`) shows under its question. A
   # question answered or withdrawn since the page drew it, an id or an option it no
   # longer has, is not the reader's error: the page reads the questions again, with the
-  # draft kept, and shows under the form that no answer was sent (`:stale`).
-  defp refused_by_id(socket, draft, errors) do
+  # draft kept, and shows above Send that no answer was sent (`:stale`).
+  defp refused_by_id(socket, errors) do
     fields =
       for {id, error} <- errors, field_error?(error), into: %{}, do: {id, error}
 
     if map_size(fields) == map_size(errors),
-      do: refused_answers(socket, draft, fields, nil),
-      else: socket |> refused_answers(draft, fields, :stale) |> refresh()
+      do: refused_answers(socket, fields),
+      else: socket |> assign(errors: fields, form_error: :stale) |> refresh()
   end
 
   defp field_error?(error),
     do: error in [:note_required, :characters] or match?({:too_long, _max}, error)
 
-  defp refused_answers(socket, draft, errors, form_error) do
-    socket
-    |> assign(answers: draft, errors: errors, form_error: form_error)
-    |> update(:submits, &(&1 + 1))
+  # The errors under their questions. On a tab without the questions' form the page goes to
+  # the tab that has it.
+  defp refused_answers(socket, errors) do
+    %{tab: tab, flow: flow, item: item, number: number, questions: questions} = socket.assigns
+    socket = socket |> assign(errors: errors, form_error: nil) |> update(:submits, &(&1 + 1))
+
+    if tab == :questions or acts?(tab, flow, item) do
+      feedback(socket)
+    else
+      n = Enum.find_value(questions, &(is_map_key(errors, &1.id) && &1.number))
+      [path | _place] = scope(socket) |> question_path(number, flow, n) |> String.split("#")
+      socket |> assign(:errors_kept, true) |> push_patch(to: path)
+    end
   end
 
   # The versions of the proposals the page left unread in the fold of `params`, as the
@@ -3418,10 +3365,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       else: {:noreply, socket}
   end
 
-  def handle_info({:artifact_pushed, _work_item_id, _version_id}, socket) do
-    if socket.assigns.flow,
-      do: {:noreply, changed(socket)},
-      else: {:noreply, socket}
+  # A version that is not there was taken back with the send that wrote it, whose line stays.
+  def handle_info({:artifact_pushed, _work_item_id, id}, %{assigns: assigns} = socket) do
+    if assigns.flow do
+      socket = changed(socket)
+      versions = Enum.flat_map(socket.assigns.spot_artifacts, & &1.versions)
+
+      if assigns.move_error && not Enum.any?(versions, &(&1.public_id == id)),
+        do: {:noreply, socket |> assign(:move_error, assigns.move_error) |> feedback()},
+        else: {:noreply, socket}
+    else
+      {:noreply, socket}
+    end
   end
 
   # A machine enrolled a key on a pool that serves the workspace's runs, or on its
@@ -3446,6 +3401,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         %{assigns: %{followed_run: %{id: id}}} = socket
       ),
       do: {:noreply, heard_from(socket, run)}
+
+  # The reader's comments changed, here or in another window of theirs.
+  def handle_info({:feedback_changed, id}, %{assigns: %{row: %{public_id: id}}} = socket),
+    do: {:noreply, socket |> Feedback.load() |> feedback()}
+
+  # A click on a place in a mockup's screen, while the reader comments on it.
+  def handle_info({:mockup_spot, version_id, spot}, socket),
+    do: {:noreply, socket |> Feedback.spot(version_id, spot) |> feedback()}
 
   # The reader opened a screen of a mockup in a frame (`Apiary.Artifacts.SeenScreens`).
   def handle_info({:mockup_screen_opened, id, screen, window}, socket) do
@@ -3554,11 +3517,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         explore.status == :confirm and at_explore?(row, flow) and
           not escalated?(flow, :confirm)
 
-      # A form opened in another stage, and its check, close when the stage changes.
+      # The check of another stage goes when the stage changes.
       socket =
         if stage_key(socket.assigns[:flow]) == stage_key(flow),
           do: socket,
-          else: assign(socket, stage_asking: nil, stage_error: nil, stage_check: nil)
+          else: assign(socket, :stage_check, nil)
 
       # The stage picked in Move back's list, and the note and the ticks typed, last while
       # the stage stays escalated or at its gate, or keeps waiting for inputs: a change of
@@ -3597,6 +3560,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       {live_criteria, reads} = live_criteria(flow, artifacts, reads)
       note_criteria = note_criteria(flow, live_criteria, socket.assigns.stage_pick)
       {gate_note, reads} = gate_note(row, flow, questions, artifacts, scope, reads)
+
+      flow =
+        flow &&
+          Map.put(
+            flow,
+            :criteria_path,
+            criteria_path(flow, note_criteria, artifacts, reads, scope, row)
+          )
+
       can = can(scope, row, explore.status, flow)
       change_requests = ChangeRequests.for_details(row)
       group = Group.group_of(row)
@@ -3635,6 +3607,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         item:
           page.work_item
           |> with_confirmers(confirmers)
+          |> Map.update!(:run, &with_reader(&1, flow))
           |> Map.put(
             :taken_in_comment,
             explore.status == :queued and WorkItems.taken_in_comment?(scope, row)
@@ -3670,18 +3643,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         stored_reads: reads,
         live_criteria: live_criteria,
         note_criteria: note_criteria,
-        note_locked_from:
-          note_locked_from(
-            row,
-            flow,
-            note_criteria,
-            socket.assigns.stage_pick,
-            socket.assigns.stage_asking
-          ),
+        note_locked_from: note_locked_from(flow, note_criteria, socket.assigns.stage_pick),
         artifacts: artifacts,
+        spot_artifacts: if(flow, do: artifacts, else: shown_artifacts(row)),
         no_pool: no_pool(scope, page.work_item),
         no_fit: no_fit(scope, row, page.work_item)
       )
+      |> then(&Feedback.offer(&1, run_attempt(&1)))
+      |> Feedback.load()
       |> current_tab()
       |> viewed()
       |> executions()
@@ -3737,7 +3706,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # What the page's tab lists (`view`), and the output frames of a stage's tab or of
   # Explore's (`frames`), with the text of the first and of each that was opened, read once
   # for its version.
-  defp viewed(%{assigns: %{tab: :open}} = socket), do: socket
+  defp viewed(%{assigns: %{tab: :open}} = socket), do: feedback(socket)
 
   defp viewed(%{assigns: assigns} = socket) do
     view =
@@ -3778,6 +3747,411 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     |> source_text()
     |> framed()
     |> marked()
+    |> placed()
+    |> feedback()
+  end
+
+  # The review comments that the tab and the Thread show, each with its place in words.
+  defp placed(%{assigns: %{view: view, thread: thread}} = socket) do
+    ons =
+      for(comment <- view.review_comments, do: comment.on) ++
+        for(%{comments: comments} <- thread, comment <- comments, do: comment.on)
+
+    socket = Feedback.titled(socket, ons)
+    %{spot_artifacts: artifacts, titles: titles, flow: flow} = socket.assigns
+
+    words = fn comment ->
+      Map.put(
+        comment,
+        :words,
+        Feedback.words(comment.on, artifacts, titles) ||
+          stage_name(flow, comment.stage_id) || stage_now(nil)
+      )
+    end
+
+    assign(socket,
+      view: %{view | review_comments: Enum.map(view.review_comments, words)},
+      thread:
+        Enum.map(thread, fn
+          %{comments: comments} = event -> %{event | comments: Enum.map(comments, words)}
+          event -> event
+        end)
+    )
+  end
+
+  # What the page shows of the reader's comments that are not sent (`Feedback`), from what it
+  # read and what they typed: the marks of the tab, the column of the stage's card, and the
+  # comments of the tab's stage that the column does not have. `:typed` is after a change of
+  # the typed text alone (`plan/2`).
+  defp feedback(%{assigns: %{drafts: drafts} = assigns} = socket, after_change \\ :read) do
+    %{row: row, spot_artifacts: artifacts, titles: titles, offer: offer} = assigns
+    stage_id = tab_stage(assigns)
+    here = Feedback.listed(drafts, stage_id, artifacts, titles)
+    on = commenting?(assigns)
+    criteria = if(not on, do: criteria_marks(assigns))
+    column? = column?(assigns)
+    socket = assign(socket, :plan, column? && plan(socket, after_change))
+
+    socket
+    |> assign(
+      marks: %{
+        on: on,
+        comments: here,
+        writing: (on or criteria != nil) && assigns.writing,
+        criteria: criteria
+      },
+      kept:
+        if(stage_tab?(assigns.tab) and not (column? and stage_id == row.stage_id),
+          do: here,
+          else: []
+        ),
+      column:
+        if(column?,
+          do: %{
+            stage: stage_now(assigns.flow),
+            seen: row.stage_id,
+            questions: column_questions(assigns),
+            answered: answered(assigns),
+            decisions: decision_places(assigns),
+            comments: Feedback.listed(drafts, row.stage_id, artifacts, titles),
+            on: offer,
+            text: assigns.comment,
+            key: assigns.stage_key,
+            changing: assigns.changing,
+            writing: assigns.writing != nil,
+            send: %{
+              words: Feedback.send_words(socket.assigns.plan),
+              disabled: nothing?(socket.assigns.plan) or send_waits?(socket.assigns.plan.possible)
+            },
+            unread: left_unread(socket.assigns)
+          }
+        )
+    )
+    |> Feedback.pinned(here)
+  end
+
+  # How many comments Approve leaves unread, for the line under it: none while the gate
+  # waits for a run that reads them (`Apiary.Stages.gate_hold/1`).
+  defp left_unread(%{flow: %{hold: %{workflow: workflow}}}) when is_binary(workflow), do: 0
+  defp left_unread(%{plan: plan}), do: plan.comments + plan.open
+
+  defp nothing?(plan), do: plan.answers + plan.decisions + plan.comments + plan.reopened == 0
+
+  # Whether Send waits: for a run that goes on, or for a comment, where the stage takes
+  # nothing else.
+  defp send_waits?(possible),
+    do:
+      possible in [{:error, :running}, {:error, :not_waiting}] or
+        match?({:error, {:run_active, _run}}, possible)
+
+  # What Send sends now, as `Apiary.WorkItems.Feedback.plan/5` counts it. An answer with an
+  # error counts too, and where the drafts cannot be read or are refused, what the page shows
+  # counts: the click says why. While the reader types (`:typed`), the plan is read again only
+  # where they gave the first answer or comment, or took the last one away: another letter
+  # changes no more than the counts.
+  defp plan(socket, after_change) do
+    %{comment: comment, answers: draft} = socket.assigns
+
+    {answers, wrong} =
+      case draft_answers(socket) do
+        {:ok, answers} ->
+          {answers, []}
+
+        {:error, errors} ->
+          wrong = Map.keys(errors)
+          {:ok, answers} = draft_answers(socket, Map.drop(draft, wrong))
+          {answers, wrong}
+      end
+
+    given =
+      socket
+      |> counted(wrong ++ Enum.map(answers, & &1["id"]))
+      |> Map.put(:comments, commented(socket))
+
+    ticks = for {id, %{change: true}} <- socket.assigns.changing, do: id
+
+    typed =
+      {typed?(comment), new_comment?(socket), match?(%{change: true}, socket.assigns.writing)}
+
+    kind = {Map.new(given, fn {what, n} -> {what, n > 0} end), typed, ticks}
+
+    with %{kind: ^kind} = plan when after_change == :typed <- socket.assigns[:plan] do
+      Map.merge(plan, given)
+    else
+      _read -> socket |> read_plan(answers, given) |> Map.put(:kind, kind)
+    end
+  end
+
+  defp read_plan(%{assigns: %{row: row, comment: comment}} = socket, answers, given) do
+    case WorkItems.Feedback.plan(
+           scope(socket),
+           row,
+           run_attempt(socket),
+           Map.merge(Feedback.typed(socket), %{answers: answers, text: comment}),
+           expect_stage: row.stage_id
+         ) do
+      {:ok, plan} ->
+        Map.merge(plan, Map.take(given, [:answers, :decisions]))
+
+      {:error, reason} ->
+        # The text typed can be the reason, so the open comments stay.
+        open = if plan = socket.assigns[:plan], do: plan.open, else: 0
+        refused = %{act: :next_run, noted: true, possible: {:error, reason}}
+        given |> Map.merge(%{reopened: 0, open: open}) |> Map.merge(refused)
+    end
+  end
+
+  # The comments that Send would send: those of the stage, and those typed and not added.
+  defp commented(%{assigns: %{drafts: drafts, row: row, comment: comment}} = socket) do
+    Enum.count(drafts, &(&1.stage_id == row.stage_id)) +
+      Enum.count([typed?(comment), new_comment?(socket)], & &1)
+  end
+
+  defp new_comment?(socket) do
+    %{new: new} = Feedback.typed(socket)
+    new != nil and typed?(new.text)
+  end
+
+  defp typed?(text), do: String.trim(text) != ""
+
+  # How many of the questions `ids` are open, `answers`, and how many a run decided.
+  defp counted(%{assigns: %{questions: questions}}, ids) do
+    {decisions, answers} =
+      questions |> Enum.filter(&(&1.id in ids)) |> Enum.split_with(&decided?/1)
+
+    %{answers: length(answers), decisions: length(decisions)}
+  end
+
+  # Whether the reader can comment on the outputs of the page's tab now.
+  defp commenting?(%{offer: offer, tab: tab, flow: flow, item: item}),
+    do: offer and acts?(tab, flow, item)
+
+  # The marks of the rows of the newest acceptance criteria on another stage's tab, while the
+  # work item is at a gate whose comments can let a run change a criterion: the comments
+  # there are the current stage's. nil where the reader cannot write one.
+  defp criteria_marks(%{offer: true, note_criteria: [_ | _], flow: flow} = assigns) do
+    if stage_tab?(assigns.tab) and later_gate?(flow) do
+      %{drafts: drafts, row: row, spot_artifacts: artifacts, titles: titles} = assigns
+
+      %{
+        on: true,
+        version: Feedback.criteria_version(artifacts),
+        comments: Feedback.listed(drafts, row.stage_id, artifacts, titles),
+        writing: nil
+      }
+    end
+  end
+
+  defp criteria_marks(_assigns), do: nil
+
+  # The id of the stage whose comments the tab marks: the current one's where the tab takes
+  # a reader's moves, else the tab's; nil with no stage card.
+  defp tab_stage(%{tab: tab, flow: flow, item: item, row: row}) do
+    cond do
+      acts?(tab, flow, item) or not stage_tab?(tab) -> row.stage_id
+      tab == :explore -> flow && flow.explore_id
+      true -> tab
+    end
+  end
+
+  defp stage_tab?(tab), do: tab == :explore or is_binary(tab)
+
+  # Whether a card in the rail has the column: the questions, the proposal or the gate waits,
+  # and the reader can comment, or, where they may not, answer or change a decision. Where a
+  # stage that stopped takes no Send, none of it is offered.
+  defp column?(%{start: start, flow: flow, item: item, can: can, offer: offer} = assigns) do
+    waits? =
+      if step_card?(flow, item),
+        do: status(item) in [:questions, :confirm],
+        else:
+          not flow.ended and
+            (status(item) in [:questions, :confirm] or
+               flow.state in [:at_gate, :waiting_answers])
+
+    is_nil(start) and waits? and
+      (offer or (not can.send and (answering?(can, item) or changeable?(assigns))))
+  end
+
+  # Whether a run of the stage whose outputs wait decided a question that the reader may
+  # change.
+  defp changeable?(%{can: can, questions: questions, row: row, flow: flow}) do
+    explore_id = flow && flow.explore_id
+
+    can.change and
+      Enum.any?(
+        questions,
+        &(decided?(&1) and (flow == nil or (&1[:stage_id] || explore_id) == row.stage_id))
+      )
+  end
+
+  # The open questions as the column lists them.
+  defp column_questions(assigns) do
+    for %{state: :open} = question <- assigns.questions,
+        not decision?(question),
+        do: place(assigns, question, "question", drafted_answer?(assigns.answers[question.id]))
+  end
+
+  defp answered(assigns) do
+    if answering?(assigns.can, assigns.item),
+      do: assigns |> column_questions() |> Enum.count(& &1.answered)
+  end
+
+  # The changed decisions, each at its row: in the Open questions frame while a question is
+  # open, else in the Decisions frame.
+  defp decision_places(assigns) do
+    row = if open?(assigns.questions), do: "open-decision", else: "decisions-decision"
+    for question <- changed_decisions(assigns), do: place(assigns, question, row, false)
+  end
+
+  # The place of a question on this tab where the tab draws it, else on the tab with the
+  # questions' form (`question_path/4`).
+  defp place(assigns, question, row, answered) do
+    %{tab: tab, flow: flow, item: item, number: number, current_scope: scope} = assigns
+    n = question.number
+
+    prefix =
+      cond do
+        tab == :questions and row != "decisions-decision" -> "work-item-questions"
+        not acts?(tab, flow, item) -> nil
+        tab == :explore -> "work-item-explore"
+        true -> "work-item-tab"
+      end
+
+    prefix =
+      if prefix in ["work-item-explore", "work-item-tab"] and row != "decisions-decision",
+        do: prefix <> "-questions",
+        else: prefix
+
+    %{
+      number: n,
+      text: question.text,
+      answered: answered,
+      here: prefix != nil,
+      path: if(prefix, do: "##{prefix}-#{row}-#{n}", else: question_path(scope, number, flow, n))
+    }
+  end
+
+  # The column with what the whole page decides: its filled button (`:field` for the form of
+  # a comment, which is open, `:send`, `:approve` or nil), and why the last Send was not made.
+  defp shown_column(%{column: nil}), do: nil
+
+  defp shown_column(%{column: column} = assigns) do
+    approve? =
+      if step_card?(assigns.flow, assigns.item),
+        do: status(assigns.item) == :confirm and assigns.can.act and not approve_waits?(assigns),
+        else:
+          :approve in StageComponents.gate_controls(assigns.flow, nil) and column.decisions == []
+
+    filled =
+      cond do
+        assigns.writing != nil or assigns.changing != %{} -> :field
+        confirming?(assigns) or not frame_filled?(assigns.flow, assigns.tab) -> nil
+        not column.send.disabled -> :send
+        approve? -> :approve
+        true -> nil
+      end
+
+    column
+    |> Map.put(:filled, filled)
+    |> Map.put(:error, assigns.move_error || answer_error(assigns.form_error))
+  end
+
+  # The name of the stage whose comments the tab lists after its stage ended.
+  defp kept_stage(tab, flow),
+    do:
+      (is_binary(tab) && stage_name(flow, tab)) || stage_name(flow, flow && flow.explore_id) ||
+        stage_now(nil)
+
+  # The place of the comment `going` in view: on its stage's tab, or for a criterion with no
+  # row there on the tab of the stage that made it, in its output's frame, which opens, at
+  # its sentence, its criterion's row or its screen.
+  defp go(%{assigns: %{going: nil}} = socket), do: socket
+  defp go(%{redirected: redirected} = socket) when redirected != nil, do: socket
+
+  defp go(%{assigns: %{going: id} = assigns} = socket) do
+    with %{version: %{} = version} = draft <- Feedback.find(socket, id),
+         tab when tab != nil <- place_tab(assigns, draft, version) do
+      if tab == assigns.tab,
+        do: socket |> assign(:going, nil) |> go(draft, version),
+        else: push_patch(socket, to: tab_path(scope(socket), assigns.number, tab, assigns.flow))
+    else
+      _none -> assign(socket, :going, nil)
+    end
+  end
+
+  # The key of the tab with the place of `draft`; nil where the stage has no tab.
+  defp place_tab(%{flow: nil}, _draft, _version), do: :explore
+
+  defp place_tab(%{flow: flow, tab: shown} = assigns, draft, version) do
+    here? = stage_tab?(shown) and tab_stage(assigns) == draft.stage_id
+    tab = if here?, do: shown, else: tab_key(flow, draft.stage_id)
+    made = draft.spot["criterion"] && tab_key(flow, version.stage_id || flow.explore_id)
+
+    cond do
+      made == nil or made == shown -> made || tab
+      tab in [nil, shown] and place_frame(assigns.frames, version.artifact) == nil -> made
+      true -> tab
+    end
+  end
+
+  defp tab_key(flow, stage_id) do
+    with %{key: key} <- StageTab.tab(flow, StageTab.key(flow, stage_id)), do: key
+  end
+
+  # Whether a comment at the place `at` (`Feedback.recovered/1`) is over the frame: a mockup's
+  # has the version alone.
+  defp frame_at?(frame, %{"frame" => id}) when is_binary(id),
+    do: id == "work-item-tab-output-#{StageComponents.frame_key(frame)}"
+
+  defp frame_at?(%{version_id: id}, %{"version" => id}) when is_binary(id), do: true
+  defp frame_at?(_frame, _at), do: false
+
+  # The frame with the places of an output, the verification's for the criteria's.
+  defp place_frame(frames, %{type: type, name: name}) do
+    Enum.find(frames, &(&1.type == type and (&1[:name] || "main") == name)) ||
+      if(type == "acceptance-criteria", do: Enum.find(frames, &(&1.type == "verification")))
+  end
+
+  defp go(socket, draft, %{artifact: %{type: type} = artifact} = version) do
+    frame = place_frame(socket.assigns.frames, artifact)
+
+    cond do
+      frame ->
+        id = "work-item-tab-output-#{StageComponents.frame_key(frame)}"
+
+        socket =
+          socket
+          |> update(:opened_frames, &MapSet.put(&1, {frame.type, frame[:name] || "main"}))
+          |> viewed()
+
+        same? = frame[:version_id] == version.public_id
+        viewer = socket.assigns.mockup_viewers[version.public_id]
+
+        case draft.spot do
+          %{"screen" => screen} = spot when viewer != nil ->
+            socket
+            |> Feedback.open(viewer, screen, {get_in(spot, ["element", "selector"]), nil})
+            |> Feedback.show(id)
+
+          %{"quote" => sentence} when same? ->
+            Feedback.show(socket, id, nil, sentence)
+
+          %{"criterion" => criterion} ->
+            # A verification has the criteria's rows in its matrix.
+            row = if frame.type == "verification", do: "matrix-#{criterion}", else: criterion
+            Feedback.show(socket, id, "#{id}-parts-#{row}")
+
+          _spot ->
+            Feedback.show(socket, id)
+        end
+
+      type == "proposal" and socket.assigns.proposal != nil ->
+        same? = version.number == socket.assigns.proposal.version
+        Feedback.show(socket, "work-item-explore-proposal", nil, same? && draft.spot["quote"])
+
+      true ->
+        socket
+    end
   end
 
   # The text of the change request that the work item was taken in from, read only while
@@ -3964,11 +4338,31 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     {frames, reads} = Enum.map_reduce(frames, reads, &with_changes(&1, assigns, &2))
     {output_lists, output_reads} = output_lists(socket, frames)
+
+    frames =
+      for frame <- frames do
+        id =
+          frame[:version_id] ||
+            Feedback.version_id(
+              assigns.artifacts,
+              frame.type,
+              frame[:name] || "main",
+              frame.version
+            )
+
+        Map.put(frame, :version_id, id)
+      end
+
+    {frames, socket} = Enum.map_reduce(frames, socket, &Feedback.worded/2)
     {frames, viewers} = with_viewers(socket, frames)
+
+    # A viewer made again has no pins yet.
+    kept = Map.filter(assigns.pinned, fn {id, _} -> viewers[id] == assigns.mockup_viewers[id] end)
 
     assign(socket,
       frames: frames,
       mockup_viewers: viewers,
+      pinned: kept,
       output_frames: outputs != [],
       findings: unfixed(socket, stage),
       frame_texts: texts,
@@ -4022,19 +4416,22 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       is_nil(version) ->
         nil
 
-      Map.has_key?(kept, version.public_id) ->
+      Map.has_key?(kept, version.public_id) and
+          kept[version.public_id].commenting != nil == commenting?(assigns) ->
         kept[version.public_id]
 
       true ->
         with {:ok, index} <- Load.mockup(Load.type(assigns.row, "mockup"), version) do
-          MockupViewer.new(
-            socket,
+          socket
+          |> MockupViewer.new(
             scope(socket),
             assigns.frame_session,
             assigns.row,
             version,
-            index
+            index,
+            comments: commenting?(assigns)
           )
+          |> Map.merge(Map.take(kept[version.public_id] || %{}, [:areas, :current]))
         end
     end
   end
@@ -4308,14 +4705,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp target(nil, _shared), do: nil
 
-  defp target(%{path: nil} = target, _shared),
-    do: %{id: target.public_id, name: Apiary.ExternalText.present(target.collection_external_ref)}
-
   defp target(target, shared),
-    do: %{
-      id: target.public_id,
-      name: TargetComponents.target_label(target.system, target.path, shared)
-    }
+    do: %{id: target.public_id, name: TargetComponents.target_label(target, shared)}
 
   # The output's Markdown as read, which `View.shown_outputs/3` renders.
   defp shown_output(%{assigns: %{row: row}}, {type, name, version}),
@@ -4750,24 +5141,49 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp about_path(type, %{stage_id: stage_id} = version, item, ctx)
        when is_binary(item) and is_binary(stage_id) do
-    key = ctx.flow && StageTab.key(ctx.flow, stage_id)
-
-    case key && StageTab.tab(ctx.flow, key) do
-      # A tab with a verification shows its other outputs as rows, with no table.
-      %{types: types} when is_list(types) ->
-        if "acceptance-criteria" in types and "verification" not in types,
-          do:
-            tab_path(ctx.scope, ctx.number, key, ctx.flow) <>
-              "?open=acceptance-criteria#work-item-tab-output-acceptance-criteria-parts-#{item}",
-          else: about_path(type, version, nil, ctx)
-
-      _none ->
-        about_path(type, version, nil, ctx)
+    case criteria_frame(ctx.flow, stage_id, ctx.scope, ctx.number) do
+      nil -> about_path(type, version, nil, ctx)
+      path -> path <> "-parts-#{item}"
     end
   end
 
   defp about_path(_type, version, _item, ctx),
     do: ArtifactComponents.version_path(ctx.scope, ctx.number, version.public_id)
+
+  # The address of the acceptance criteria's frame, open, on the tab of the stage `stage_id`
+  # that wrote them, where that tab shows them as a table; nil elsewhere.
+  defp criteria_frame(flow, stage_id, scope, number) do
+    key = flow && StageTab.key(flow, stage_id)
+
+    with %{types: types} when is_list(types) <- key && StageTab.tab(flow, key),
+         # A tab with a verification shows its other outputs as rows, with no table.
+         true <- "acceptance-criteria" in types and "verification" not in types do
+      tab_path(scope, number, key, flow) <>
+        "?open=acceptance-criteria#work-item-tab-output-acceptance-criteria"
+    else
+      _none -> nil
+    end
+  end
+
+  # The address of the locked acceptance criteria (`criteria`, `note_criteria/3`) for the
+  # card of a gate whose tab does not show their rows; nil elsewhere.
+  defp criteria_path(flow, [_ | _], artifacts, reads, scope, row) do
+    read = if StageComponents.started_no_run?(flow), do: flow.inputs, else: []
+
+    rows? =
+      Enum.any?(
+        flow.outputs ++ read,
+        &(&1.type in ["verification", "acceptance-criteria"] and
+            (&1.version != nil or Map.get(&1, :names, []) != []))
+      )
+
+    with true <- later_gate?(flow) and not rows?,
+         {_criteria, %{stage_id: id}, _reads} <- VerifyTab.newest_criteria(artifacts, reads),
+         do: criteria_frame(flow, id || flow.explore_id, scope, row.number),
+         else: (_none -> nil)
+  end
+
+  defp criteria_path(_flow, _criteria, _artifacts, _reads, _scope, _row), do: nil
 
   # A test work item's parts call its line "the line", where they call a ticket "the
   # ticket".
@@ -4950,6 +5366,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp can(scope, row, status, flow) do
     live? = status not in [:closed, :undone]
+    # Explore's proposal waits, but a gate `none` moved the work item on: its decisions stay.
+    passed? = status == :confirm and flow != nil and not flow.at_explore
     links? = live? and Access.can?(scope, :"work_item.link_change", row)
 
     action =
@@ -4970,7 +5388,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         live? and (status in [:questions, :confirm] or later_gate?(flow)) and
           Access.can?(scope, :"work_item.review_comment", row),
       change:
-        live? and (status in [:questions, :confirm] or later_gate?(flow)) and
+        live? and not passed? and (status in [:questions, :confirm] or later_gate?(flow)) and
           Access.can?(scope, :"work_item.answer", row),
       act:
         live? and not is_nil(action) and not escalated?(flow, status) and
@@ -5430,6 +5848,20 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     if running?(item) and run_of_tab?(item.run, list_tab(tab, flow), flow), do: item.run
   end
 
+  # The latest run with the name of the process it runs alone (`process`), nil for a run of
+  # its stage, and the name of what reads the stage's comments in it (`reader`), false for
+  # nothing: at a gate, what the hold names (`Apiary.Stages.gate_hold/1`).
+  defp with_reader(%{process: workflow} = run, %{} = flow) when is_binary(workflow) do
+    process = Stages.workflow_name(flow.workflow_names, workflow)
+    reader = if flow.hold, do: flow.hold.workflow || false, else: process
+    Map.merge(run, %{process: process, reader: reader})
+  end
+
+  defp with_reader(run, flow) when is_map(run),
+    do: Map.put(run, :reader, stage_name(flow, run[:stage_id]))
+
+  defp with_reader(run, _flow), do: run
+
   defp run_of_tab?(run, _tab, nil), do: !run[:other_stage]
 
   defp run_of_tab?(run, tab, flow),
@@ -5450,16 +5882,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   attr :tab, :any, required: true
   attr :can, :map, required: true
   attr :item, :map, required: true
+  attr :form, :boolean, required: true, doc: "whether the page has the column, which sends"
   attr :answers, :map, required: true
-  attr :comment, :any, required: true
   attr :errors, :map, required: true
-  attr :form_error, :any, required: true
   attr :submits, :integer, required: true
-  attr :move_error, :any, required: true
-  attr :proposal, :any, required: true
-  attr :review_comments, :list, required: true
   attr :now, :any, required: true
-  attr :plain, :boolean, default: false, doc: "whether a red confirmation on the page is open"
 
   # The frame Open questions of the tab `tab`, Explore's or a stage's
   # (`ApiaryWeb.WorkItemComponents.open_questions/1`), from the page's assigns.
@@ -5471,21 +5898,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       questions={@questions}
       stages={question_stages(@flow)}
       fallback={question_fallback(@flow)}
-      stage={stage_now(@flow)}
       stage_id={stage_id_now(@flow)}
       only={tab_only(@tab, @flow)}
-      form={answering?(@can, @item) and is_nil(tab_only(@tab, @flow))}
-      filled={frame_filled?(@flow, @tab) and not @plain}
+      form={@form and answering?(@can, @item) and is_nil(tab_only(@tab, @flow))}
       answers={@answers}
-      comment={@comment}
       errors={@errors}
-      form_error={@form_error}
       submits={@submits}
-      move_error={answering?(@can, @item) && @move_error}
-      commenting={@can.send and (question_updates(@flow) == :outputs or @proposal != nil)}
-      open_comments={open_count(@can, @review_comments)}
       change={@can.change}
-      updates={question_updates(@flow)}
       now={@now}
     />
     """
@@ -5493,15 +5912,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp answering?(can, item), do: can.act and item.status == :questions
 
-  # Whether Send answers of the frame Open questions is the filled button. While the
+  # Whether the column's button is the filled button. While the
   # stage is escalated, the block "Your decision on <stage>" or the escalation card may
   # have the filled button: the block's Run <stage> again where the stage offers only
   # another round (`StageComponents.another_round_first?/1`), else the card's next step
-  # where the card shows one (`StageComponents.accept_shown?/1`). The frame's button is
+  # where the card shows one (`StageComponents.accept_shown?/1`). The column's button is
   # then plain, but for a stage that offers only another round on a tab without the
-  # block: at Explore, whose block is on the Explore tab only, the Questions tab. Where
-  # neither has the filled button, the frame's is. At any other state the frame's button
-  # is the filled one, as the page has no other.
+  # block: at Explore, whose block is on the Explore tab only, any other tab. Where
+  # neither has the filled button, the column's is, as at any other state.
   defp frame_filled?(%{state: :escalated, ended: false} = flow, tab) do
     if StageComponents.another_round_first?(flow),
       do: flow.explore and tab != :explore,
@@ -5511,17 +5929,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp frame_filled?(_flow, _tab), do: true
 
   # Whether a stage action beside or above the tabs is a filled button, so that the Thread
-  # tab's Comment is a plain one: the escalation card's next step, the gate card's Approve
-  # or the Request changes form, the step card's Run Explore again or Confirm, or Run
+  # tab's Comment is a plain one: the escalation card's next step, the column's Send, Add or
+  # Save, the gate card's Approve, the step card's Run Explore again or Confirm, or Run
   # <stage> again of the block "Your decision on <stage>" above the tabs. The Thread tab
   # shows neither the frame Open questions nor Explore's block, which is on Explore's tab
   # (`tab_filled?/1`).
   defp stage_filled?(assigns) do
-    %{flow: flow, item: item, can: can, stage_asking: asking} = assigns
+    %{flow: flow, item: item, can: can, column: column} = assigns
 
     stage_card? = flow != nil and not flow.ended and not one_card?(flow, item)
 
-    (stage_card? and StageComponents.card_filled?(flow, asking)) or
+    (stage_card? and StageComponents.card_filled?(flow, column)) or
+      (column != nil and column.filled != nil) or
       (step_card?(flow, item) and step_filled?(item, can.act)) or
       (flow != nil and not flow.explore and needs?(flow) and
          StageComponents.block_filled?(flow))
@@ -5547,10 +5966,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       (flow != nil and flow.explore and tab == :explore and needs?(flow) and
          StageComponents.block_filled?(flow))
   end
-
-  # The open review comments a round sends, for a reader who may send them; else 0.
-  defp open_count(%{send: true}, comments), do: Enum.count(comments, &(&1.state == :open))
-  defp open_count(_can, _comments), do: 0
 
   # The stages of the Questions tab's answered questions, in the process order: the stages
   # of the process, or Explore alone with no stage card, whose questions have no stage.
@@ -5601,12 +6016,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # Where Answer the questions leads: the Open questions frame of the current stage's tab,
-  # or of Explore's with no stage card; the Questions tab where the current stage has no
-  # tab.
-  defp answers_path(scope, number, nil),
-    do: tab_path(scope, number, :explore) <> "#work-item-explore-questions-open"
-
+  # Where Answer the questions leads: the Open questions frame of the current stage's tab;
+  # the Questions tab where the current stage has no tab.
   defp answers_path(scope, number, flow) do
     case StageTab.current(flow) do
       nil ->
@@ -5633,13 +6044,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       true -> nil
     end
   end
-
-  # What the next run updates, where the questions wait: Explore's proposal, or the outputs
-  # of a later stage.
-  defp question_updates(nil), do: :proposal
-
-  defp question_updates(flow),
-    do: if(StageTab.current(flow) == :explore, do: :proposal, else: :outputs)
 
   # The stage tabs `work_item_tabs/1` draws; nil with no stage card, for Explore's alone.
   defp stage_tabs(_scope, _number, nil), do: nil
