@@ -46,7 +46,6 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   alias Apiary.Findings
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Lingo.Domain
-  alias Apiary.Processes
   alias ApiaryWeb.Contract.RunApi.Boundary
 
   @wire_version 1
@@ -73,11 +72,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
       status = Boundary.status(work_item, dispatch_run)
       stage = get(status, :stage)
       stage_id = stage_value(stage, :id)
-      # The process document of the run's version, read once for the stages, and the
-      # stage's slug and lock; nil for a run with no process version, in no stage.
-      document =
-        if stage_id || dispatch_run.process_version_id,
-          do: Boundary.process_document(work_item, dispatch_run)
+      # The process document of the run's version, read once for the stage's slug and
+      # lock; nil for a work item in no stage.
+      document = if stage_id, do: Boundary.process_document(work_item, dispatch_run)
 
       {:ok,
        object(
@@ -108,7 +105,6 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
               {"state", text(get(status, :state))},
               {"criteria_locked", Boundary.criteria_locked?(document, stage_id)}
             ])},
-           {"stages", stage_ids(dispatch_run.process_version_id && document)},
            {"inputs", Enum.map(Boundary.inputs(work_item, dispatch_run) || [], &input/1)},
            {"outputs", Enum.map(get(status, :outputs) || [], &output/1)},
            {"verdict", verdict},
@@ -128,10 +124,6 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     end
   end
 
-  # The ids of the process document's stages, in its order (`Processes.stages/1`); `[]`
-  # for no document.
-  defp stage_ids(document), do: for(%{"id" => id} <- Processes.stages(document), do: id)
-
   # The commits the work item's earlier runs reported pushing, in the order of the run's
   # number and then the order the run reported them, each with the collection of the
   # reporting run's target; `[]` for none.
@@ -144,7 +136,6 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
         {"path", entry.path},
         {"commit", entry.commit},
         {"run_id", entry.run_id},
-        {"stage_id", entry.stage_id},
         {"cancelled", entry.cancelled},
         {"at", time(entry.at)}
       ])

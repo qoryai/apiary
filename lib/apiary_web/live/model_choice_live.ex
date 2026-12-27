@@ -793,14 +793,13 @@ defmodule ApiaryWeb.ModelChoiceLive do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  @doc false
   # saved_words/3 is the flash of a save: "Model saved.", with the fallbacks `sent` that the
   # save dropped because they use the key group of the choice's provider
   # (`ModelChoices.put_choice/4`), by their providers' names in `providers`, the page's
   # entries, in the order of the rows. As the page lists one provider per key group, a
-  # save of its rows drops at most one today.
-  @spec saved_words([map], [map], ModelChoice.t()) :: String.t()
-  def saved_words(providers, sent, choice) do
+  # save of its rows drops one at most, or more where a provider changed since the page
+  # read it: the flash then has the first.
+  defp saved_words(providers, sent, choice) do
     kept = Enum.map(choice.fallbacks, & &1.connection.public_id)
 
     names =
@@ -814,23 +813,13 @@ defmodule ApiaryWeb.ModelChoiceLive do
       [] ->
         gettext("Model saved.")
 
-      [name] ->
+      [name | _] ->
         gettext(
           "Model saved. %{provider} is no longer a fallback, because it uses the same keys as the model.",
           provider: name
         )
-
-      names ->
-        gettext(
-          "Model saved. %{providers} are no longer fallbacks, because they use the same keys as the model.",
-          providers: names_words(names)
-        )
     end
   end
-
-  # Two or more names in a sentence: "A and B", "A, B and C".
-  defp names_words(names),
-    do: Enum.join(Enum.drop(names, -1), ", ") <> " and " <> List.last(names)
 
   defp who_adds(scope) do
     if Access.reader(scope),

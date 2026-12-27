@@ -3054,10 +3054,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     |> assign(:track, track_draft(params, socket.assigns.track))
   end
 
-  # The draft of `params`. Where the criterion's new wording is edited and no option is
-  # picked, the option with that wording (`change_option/1`) is picked, so the edit counts
-  # when the round runs. A wording that is the proposal's is not kept, so the field shows the new
-  # proposal when a run rewords it, and the old one never counts as an edit.
+  # The draft of `params`. Where the wording that a run proposes, a criterion's new wording
+  # or a new entry's, is edited and no option is picked, the option with that wording
+  # (`change_option/1`) is picked, so the edit counts when the round runs. A wording that is
+  # the proposal's is not kept, so the field shows the new proposal when a run rewords it,
+  # and the old one never counts as an edit.
   defp drafted_answers(socket, params) do
     for question <- socket.assigns.questions,
         %{place: place, proposal: proposal} <- [change_option(question)],

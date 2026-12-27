@@ -8,13 +8,8 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
 
   alias Apiary.Adapters.Collection
   alias Apiary.Dispatches.WritableChanges
+  alias Apiary.Names
   alias Apiary.WorkItems
-
-  # The characters a prose line of the integration contract refuses
-  # (`description.schema.json`, `$defs.line`).
-  @not_in_line ~r/[\x{0}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{61C}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}\x{FFF9}-\x{FFFB}]/u
-  # A title of spaces alone, or empty, which `draft_title` refuses.
-  @blank ~r/\A[\x{20}\x{A0}\x{1680}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}]*\z/u
 
   @typedoc """
   The harness members of an explore run's documents, from its harness walk: the target's
@@ -225,11 +220,11 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
     do: [{"access", access(harness)}, {"target", Apiary.Runs.Target.document(target)}]
 
   # subject/1 is a run's subject, its work item: the kind `work_item`, its public id, its
-  # address and its title. A title that the contract's `draft_title` refuses is left out.
+  # address and its title. A title that the contract's `change_title` refuses is left out.
   @doc false
   @spec subject(Apiary.WorkItems.WorkItem.t()) :: Jason.OrderedObject.t()
   def subject(work_item) do
-    title = if draft_title?(work_item.title), do: [{"title", work_item.title}], else: []
+    title = if change_title?(work_item.title), do: [{"title", work_item.title}], else: []
 
     Jason.OrderedObject.new(
       [
@@ -240,14 +235,15 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
     )
   end
 
-  # Whether `title` fits the integration contract's `draft_title`: 1 to 256 characters on
-  # one line, none of them a character that a prose line refuses, and one not a space.
-  defp draft_title?(title) when is_binary(title) do
-    length(String.codepoints(title)) <= 256 and not Regex.match?(@not_in_line, title) and
-      not Regex.match?(@blank, title)
+  # Whether `title` fits the integration contract's `change_title`: 1 to 256 characters,
+  # none that a prose line refuses (`description.schema.json`, `$defs.line`:
+  # `Names.refused?/1`), and one that is not a space, U+200C or U+200D (`Names.blank?/1`).
+  defp change_title?(title) when is_binary(title) do
+    not Names.refused?(title) and not Names.blank?(title) and
+      length(String.codepoints(title)) <= 256
   end
 
-  defp draft_title?(_title), do: false
+  defp change_title?(_title), do: false
 
   # The trigger of the run that a take in starts: `take_in`, on each of its attempts
   # (`Apiary.Dispatches.take_in_run?/1`): its first, and each requeue of it after a missing

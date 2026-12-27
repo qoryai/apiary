@@ -564,11 +564,6 @@ msgstr ""
 msgid "is already the name of a workspace in this organisation"
 msgstr ""
 
-#: lib/apiary/connections.ex
-#, elixir-autogen, elixir-format
-msgid "is already the name of another key"
-msgstr ""
-
 #: lib/apiary/organisations/workspace.ex
 #, elixir-autogen, elixir-format
 msgid "is already the slug of a workspace in this organisation"

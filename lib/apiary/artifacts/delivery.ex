@@ -95,9 +95,6 @@ defmodule Apiary.Artifacts.Delivery do
   # writes it, with the work item's `handed_over` and outcome then. So is an entry written
   # again for a new `handed_over` or a new outcome whose delivery fails so. Any other
   # failure is not sent again.
-  # A version that failed before `delivery_failed_at` existed has it nil: its `delivery_at`,
-  # the time of its failure report, counts as the first report (`first_failed_at/1`), and
-  # the write again stores it in `delivery_failed_at`.
 
   import Ecto.Query, only: [dynamic: 2, from: 2]
 
@@ -750,34 +747,18 @@ defmodule Apiary.Artifacts.Delivery do
   resend_due?/2 is whether the delivery of `version` is to be sent again at `now`: it
   failed for a reason that the version does not cause (`refused`, `unreachable` or
   `not_permitted`), and
-  the first report of that failure (`first_failed_at/1`) came less than 24 hours before
+  the first report of that failure (`delivery_failed_at`) came less than 24 hours before
   `now`.
   """
   @spec resend_due?(map, DateTime.t()) :: boolean
-  def resend_due?(%{delivery: :failed, delivery_failure: reason} = version, now)
-      when reason in @resent do
-    case first_failed_at(version) do
-      %DateTime{} = at -> DateTime.diff(now, at) < @resend_for
-      nil -> false
-    end
-  end
+  def resend_due?(
+        %{delivery: :failed, delivery_failure: reason, delivery_failed_at: %DateTime{} = at},
+        now
+      )
+      when reason in @resent,
+      do: DateTime.diff(now, at) < @resend_for
 
   def resend_due?(_version, _now), do: false
-
-  @doc """
-  first_failed_at/1 is when the first failure report for the delivery of `version` came:
-  its `delivery_failed_at`, or, for a version that failed for a reason sent again
-  (`resend_due?/2`) before that column existed, its `delivery_at`, the time of that
-  report. nil for none.
-  """
-  @spec first_failed_at(map) :: DateTime.t() | nil
-  def first_failed_at(%{delivery_failed_at: %DateTime{} = at}), do: at
-
-  def first_failed_at(%{delivery: :failed, delivery_failure: reason, delivery_at: at})
-      when reason in @resent,
-      do: at
-
-  def first_failed_at(_version), do: nil
 
   @doc """
   standing/2 is where the delivery of `version` stands at `now`, as a row of the version
@@ -808,7 +789,7 @@ defmodule Apiary.Artifacts.Delivery do
         from v in Version,
           join: a in assoc(v, :artifact),
           where: v.delivery == :failed and v.delivery_failure in ^@resent,
-          where: coalesce(v.delivery_failed_at, v.delivery_at) > ^since,
+          where: v.delivery_failed_at > ^since,
           where:
             v.delivery_adapter_id == ^adapter_id and v.delivery_collection_ref == ^collection,
           distinct: true,

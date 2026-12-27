@@ -110,7 +110,6 @@ defmodule ApiaryWeb.Contract.ModelKeysUnauthorizedTest do
 
     {:ok, _provider} =
       Connections.update_provider_key(ctx.scope, ctx.provider, value.value_id, %{
-        value_id: value.value_id,
         value: "sk-ant-fixture-#{value.value_id}-0123456789"
       })
 
@@ -124,7 +123,6 @@ defmodule ApiaryWeb.Contract.ModelKeysUnauthorizedTest do
 
     {:ok, _provider} =
       Connections.update_provider_key(ctx.scope, ctx.provider, value.value_id, %{
-        value_id: value.value_id,
         value: "sk-ant-fixture-changed-0123456789"
       })
 
@@ -269,7 +267,6 @@ defmodule ApiaryWeb.Contract.ModelKeysUnauthorizedTest do
       save =
         Task.async(fn ->
           Connections.update_provider_key(ctx.scope, ctx.provider, value.value_id, %{
-            value_id: value.value_id,
             value: "sk-ant-fixture-raced-0123456789"
           })
         end)

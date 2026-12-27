@@ -523,8 +523,8 @@ defmodule Apiary.WorkItems.ExploreView do
   # it (`Apiary.Explore.Given`, which pairs a question's moves with its `history` and
   # then its answer by order): `by_id` nil where no move is at its place, with `by`, the
   # name in the document; `recommended` whether the option chosen is the one the run
-  # recommends; `proposal` the new wording that the option chosen proposes, as the run
-  # wrote it, nil for none.
+  # recommends; `proposal` the wording that the option chosen proposes, of a changed or a
+  # new entry, as the run wrote it, nil for none.
   defp given_answer(%{} = answer, move, options) do
     %{
       option: answer["option"],

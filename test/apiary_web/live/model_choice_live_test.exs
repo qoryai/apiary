@@ -16,7 +16,6 @@ defmodule ApiaryWeb.ModelChoiceLiveTest do
   alias Apiary.Kinds.Runtimes
   alias Apiary.ModelChoices.ModelChoice
   alias Apiary.ModelChoicesFixtures
-  alias ApiaryWeb.ModelChoiceLive
 
   @moduletag needs: [:factory, :secrets]
 
@@ -2307,33 +2306,6 @@ defmodule ApiaryWeb.ModelChoiceLiveTest do
       assert has_element?(lv, "#flash-info", "Model saved.")
       refute has_element?(lv, "#flash-info", "no longer")
       assert fallbacks(scope) == []
-    end
-
-    test "the flash names two or more dropped fallbacks in one sentence", ctx do
-      %{provider: anthropic, every: every, checkout: checkout} = ctx
-      third = subscription!(ctx.scope, "Billing", :organisation)
-      entries = for p <- [anthropic, every, checkout, third], do: %{provider: p}
-      sent = for p <- [anthropic, every, checkout, third], do: %{provider: p.public_id}
-      choice = fn kept -> %ModelChoice{fallbacks: for(p <- kept, do: %{connection: p})} end
-
-      assert ModelChoiceLive.saved_words(entries, sent, choice.([anthropic, third])) ==
-               "Model saved. Every workspace and Checkout are no longer fallbacks, because " <>
-                 "they use the same keys as the model."
-
-      assert ModelChoiceLive.saved_words(entries, sent, choice.([anthropic])) ==
-               "Model saved. Every workspace, Checkout and Billing are no longer fallbacks, " <>
-                 "because they use the same keys as the model."
-
-      assert ModelChoiceLive.saved_words(entries, sent, choice.([anthropic, every, third])) ==
-               "Model saved. Checkout is no longer a fallback, because it uses the same keys " <>
-                 "as the model."
-
-      assert ModelChoiceLive.saved_words(
-               entries,
-               sent,
-               choice.([anthropic, every, checkout, third])
-             ) ==
-               "Model saved."
     end
 
     test "shows the first of two stored fallbacks of one other group, and a save keeps it alone",

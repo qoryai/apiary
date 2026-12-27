@@ -516,7 +516,6 @@ defmodule Apiary.ModelKeys.LoginRefreshTest do
       stub!(fn conn, _body ->
         {:ok, _} =
           Connections.update_provider_key(scope, plain(provider), "main", %{
-            "value_id" => "main",
             "value" => device_login(tokens: stored_in)
           })
 
@@ -579,10 +578,7 @@ defmodule Apiary.ModelKeys.LoginRefreshTest do
       fresh = new_tokens("renamed")
 
       stub!(fn conn, _body ->
-        {:ok, _} =
-          Connections.update_provider_key(scope, plain(provider), "spare", %{
-            "value_id" => "renamed"
-          })
+        :ok = rename_key!(scope, plain(provider), "spare", "renamed")
 
         Req.Test.json(conn, fresh)
       end)
@@ -677,7 +673,6 @@ defmodule Apiary.ModelKeys.LoginRefreshTest do
 
       {:ok, _} =
         Connections.update_provider_key(scope, plain(provider), "main", %{
-          "value_id" => "main",
           "value" => device_login(tokens: stored_in)
         })
 
@@ -738,7 +733,6 @@ defmodule Apiary.ModelKeys.LoginRefreshTest do
 
       {:ok, _} =
         Connections.update_provider_key(scope, plain(provider), "main", %{
-          "value_id" => "main",
           "value" => device_login(tokens: pasted)
         })
 
@@ -1091,7 +1085,6 @@ defmodule Apiary.ModelKeys.LoginRefreshTest do
 
       {:ok, _} =
         Connections.update_provider_key(scope, plain(provider), "main", %{
-          "value_id" => "main",
           "value" => device_login(tag: "stored-in", expires_in: 100)
         })
 
@@ -1145,7 +1138,6 @@ defmodule Apiary.ModelKeys.LoginRefreshTest do
       # A paste of a new login ends it, and no call is made before.
       {:ok, _} =
         Connections.update_provider_key(scope, plain(provider), "main", %{
-          "value_id" => "main",
           "value" => device_login(tag: "again")
         })
 

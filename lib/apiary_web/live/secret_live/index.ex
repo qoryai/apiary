@@ -2800,7 +2800,6 @@ defmodule ApiaryWeb.SecretLive.Index do
         provider && blank?(params["value"]) ->
           with_key_settings(params, socket.assigns.limit_windows, fn settings ->
             Connections.update_provider_key(scope, provider, value.value_id, %{
-              "value_id" => value.value_id,
               "settings" => settings
             })
           end)

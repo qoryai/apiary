@@ -5,7 +5,7 @@ defmodule Apiary.ModelKeysFixtures do
 
   alias Apiary.Connections.Connection
   alias Apiary.Repo
-  alias Apiary.Secrets.Value
+  alias Apiary.Secrets.{Secret, Value}
 
   @doc "The key `value_id` of the model provider `provider`, its row of `secret_values`."
   def key_value!(%{secret_id: secret_id}, value_id),
@@ -60,13 +60,25 @@ defmodule Apiary.ModelKeysFixtures do
   end
 
   @doc """
+  Gives the key `value_id` of `provider` the value id `new_value_id`, under `scope`, as a
+  move of a key does where the other provider has its value id
+  (`Apiary.Secrets.rename_value/5`).
+  """
+  def rename_key!(scope, provider, value_id, new_value_id) do
+    secret = Repo.get!(Secret, provider.secret_id)
+    opts = [provider: provider]
+    {:ok, _secret} = Apiary.Secrets.rename_value(scope, secret, value_id, new_value_id, opts)
+    :ok
+  end
+
+  @doc """
   Saves `settings` as the settings of the model key `value` under `scope`, as Edit key
   saves them (`Apiary.Connections.update_provider_key/4`): `{:ok, setting}`, the key's
   settings as stored, nil for none, or `{:error, refusal}`.
   """
   def put_key_setting(scope, %Value{} = value, settings) do
     provider = Repo.one!(from c in Connection, where: c.secret_id == ^value.secret_id)
-    attrs = %{"value_id" => value.value_id, "settings" => settings}
+    attrs = %{"settings" => settings}
 
     with {:ok, _provider} <-
            Apiary.Connections.update_provider_key(scope, provider, value.value_id, attrs),
