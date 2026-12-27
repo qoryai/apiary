@@ -324,7 +324,7 @@ defmodule ApiaryWeb.WorkItemLive.TakeInStartTest do
       {:ok, _work_item} = Stages.start_at(ctx.scope, work_item, @check)
 
       Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [start_reason: "The change is drafted; it needs its checks."]
+        set: [start_reason: "The change is **drafted**; it needs its `checks`."]
       )
 
       {:ok, view, _html} = live(ctx.conn, page(ctx.scope, work_item.number))
@@ -335,13 +335,15 @@ defmodule ApiaryWeb.WorkItemLive.TakeInStartTest do
                "Started at Check: The change is drafted; it needs its checks."
              )
 
+      assert has_element?(view, "#work-item-stage-started b", "drafted")
+
       # A start a member picked has no line of why.
       Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: [start_reason: nil])
       {:ok, view, _html} = live(ctx.conn, page(ctx.scope, work_item.number))
       refute has_element?(view, "#work-item-stage-started")
 
       Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [start_reason: "The change is drafted; it needs its checks."]
+        set: [start_reason: "The change is **drafted**; it needs its `checks`."]
       )
 
       view = executions(ctx.conn, ctx.scope, work_item.number)

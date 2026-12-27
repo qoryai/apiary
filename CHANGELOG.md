@@ -4721,6 +4721,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - `access` on a whole process in `process.yaml` holds for each of its workflows. Before, it
   had no effect.
 <!-- /feature -->
+- A run's page marks a call or a turn as failed only where the run ended on it. One that the
+  run went on from looks as a finished one and opens to its error. Before, a healthy run
+  showed such calls in red.
 - The organisation overview, New workspace and the page of a workspace type open on a new
   installation before the Qory harness is first read. Before, they crashed.
 - In a software workspace, four messages about a stage that did not start say "repository"
@@ -4792,6 +4795,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   The agent may now add what it is about.
 - Where a stage with a verification ran no workflow, its tab lists each input that an
   earlier stage wrote, such as the pull request, not "No artifacts yet.".
+- What an agent wrote shows formatted wherever a work item or a run shows it, such as its
+  replies to comments, questions, options, criteria and findings: bold, code, and where
+  there is room lists and links. Before, it showed the Markdown marks.
 <!-- /feature -->
 
 - The runs list's Work item column no longer shrinks to an empty cell beside a long

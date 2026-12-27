@@ -154,7 +154,7 @@ defmodule ApiaryWeb.ArtifactLive.PlayerPageTest do
   # A scenario's film or pictures, and its demo evidence.
   defp scenario!(run, work_item, n, kind) do
     name = "scenario-#{n}"
-    titles = ["Open #{name}", "Reload #{name}", "Read #{name}"]
+    titles = ["Open #{name}", "**Reload** #{name}", "Read #{name}"]
 
     {type, files} =
       case kind do

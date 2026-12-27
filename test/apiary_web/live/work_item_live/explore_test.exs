@@ -90,7 +90,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
                "Send answers runs Explore again. The agent reads your answers and your comment, and writes the next proposal."
              )
 
-      assert has_element?(view, "#{q}-q-1 b", "Which currency should the invoice PDF show?")
+      assert has_element?(view, "#{q}-q-1", "Which currency should the invoice PDF show?")
       assert has_element?(view, "#{q}-answer-1-1[value='1']")
       assert has_element?(view, "#{q}-answer-1-2[value='2']")
 
@@ -110,7 +110,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       {:ok, view, _html} = live(conn, explore(scope, work_item.number))
       e = "#work-item-explore-questions-open"
       assert has_element?(view, "#{e}-h", "Open questions")
-      assert has_element?(view, "#{e}-q-1 b", "Which currency should the invoice PDF show?")
+      assert has_element?(view, "#{e}-q-1", "Which currency should the invoice PDF show?")
       assert has_element?(view, "label[for=work-item-explore-questions-open-answer-1-own]")
       assert has_element?(view, "#{e}-go[disabled]", "Send answers")
       refute has_element?(view, "#work-item-explore-questions-line")

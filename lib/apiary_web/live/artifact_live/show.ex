@@ -42,7 +42,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
 
   alias Apiary.{Access, Artifacts, OutputVersions, Processes}
   alias ApiaryWeb.{ArtifactComponents, WorkItemComponents}
-  alias ApiaryWeb.ArtifactLive.{Load, MockupViewer}
+  alias ApiaryWeb.ArtifactLive.{Load, Markdown, MockupViewer}
   alias ApiaryWeb.WorkItemLive.VerifyTab
 
   @videos Apiary.Artifacts.Format.video_types()
@@ -149,13 +149,15 @@ defmodule ApiaryWeb.ArtifactLive.Show do
               class="grid gap-3"
             >
               <h2 id="artifact-scenario-title" class="q-part-h">
-                {VerifyTab.scenario_title(@scenario)}
+                <span><.rich text={VerifyTab.scenario_title(@scenario)} /></span>
               </h2>
               <ul :if={@scenario.steps != []} class="grid gap-2 text-[13px]/5">
                 <li :for={{step, i} <- Enum.with_index(@scenario.steps, 1)} class="grid gap-0.5">
-                  <span>{VerifyTab.step_title(i, step)}</span>
+                  <span><.rich text={VerifyTab.step_title(i, step)} /></span>
                   <span :if={step.expected} class="text-[12.5px]/5 text-muted">
-                    {gettext("Expected: %{result}", result: step.expected)}
+                    <.rich text={
+                      rich_gettext("Expected: %{result}", result: Markdown.inline(step.expected))
+                    } />
                   </span>
                 </li>
               </ul>
@@ -226,7 +228,16 @@ defmodule ApiaryWeb.ArtifactLive.Show do
               <dt class="text-muted">{gettext("Stage")}</dt>
               <dd id="artifact-stage">{@stage || gettext("None")}</dd>
               <dt class="text-muted">{gettext("Note")}</dt>
-              <dd id="artifact-note" class="whitespace-pre-wrap break-words" phx-no-format>{@note || gettext("None")}</dd>
+              <%!-- A run's note is Markdown; a person's shows as written. --%>
+              <dd :if={@note && @version.writer == :run} id="artifact-note">
+                <WorkItemComponents.run_text value={%{text: @note}} key={:text} />
+              </dd>
+              <dd
+                :if={!(@note && @version.writer == :run)}
+                id="artifact-note"
+                class="whitespace-pre-wrap break-words"
+                phx-no-format
+              >{@note || gettext("None")}</dd>
             </dl>
           </section>
 
@@ -323,7 +334,7 @@ defmodule ApiaryWeb.ArtifactLive.Show do
         ></span>
         <span class="grid min-w-0 content-start gap-0.5">
           <span class={["text-[13px]/5", @current && "font-medium"]}>
-            {VerifyTab.scenario_title(@entry)}
+            <.rich text={VerifyTab.scenario_title(@entry)} />
           </span>
           <span
             :if={@entry.kind == :film}

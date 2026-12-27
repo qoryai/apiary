@@ -2216,7 +2216,11 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
           push_result!(run, registered, understood_result())
 
           push_verdict!(run, [
-            %{"text" => text, "action" => "run_again", "fix" => fix},
+            %{
+              "text" => String.replace(text, "100 steps", "**100** steps"),
+              "action" => "run_again",
+              "fix" => String.replace(fix, "newest", "`newest`")
+            },
             %{"text" => "The ticket describes two baskets.", "action" => "run_again"},
             %{
               "text" => "The ledger of the run is full.",
@@ -2230,6 +2234,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, html} = live(conn, page(scope, work_item.number) <> "/explore")
 
       assert line(view, "#work-item-needs-point-1") == text <> " " <> fix
+      assert has_element?(view, "#work-item-needs-point-1 b", "100")
+      assert has_element?(view, "#work-item-needs-point-1 code", "newest")
       refute has_element?(view, "#work-item-needs-point-1", ~r/Run \w+ again\./)
 
       # A point without fix ends with its sentence: Run another round is the button.
@@ -8020,7 +8026,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         harness_escalated!(
           scope,
           "no_harness",
-          "Owners and admins of <b>Main</b> choose a harness on the set-up step Harness."
+          "Correct the harness of <b>Main</b> on the set-up step Harness or in the harness file of shop."
         )
 
       {:ok, view, html} = live(conn, page(scope, work_item.number) <> "/explore")
@@ -8032,7 +8038,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "the set-up step Harness"
              )
 
-      assert has_element?(view, point, "Owners and admins of <b>Main</b> choose a harness on")
+      assert line(view, point) ==
+               "The run stopped: its harness did not resolve. Correct the harness of <b>Main</b> " <>
+                 "on the set-up step Harness or in the harness file of shop."
+
       refute has_element?(view, point, ~r/Run \w+ again\./)
       refute html =~ "<b>Main</b>"
     end

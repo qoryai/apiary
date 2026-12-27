@@ -2461,6 +2461,14 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   when the page opens. A denied connection shows whether the switch is on or off, next to
   its tool call when it was the only open call, so a denial is always beside its cause.
   Network access shows every connection.
+- **Only what ended the run is marked as failed.** On a run that failed or was lost, the
+  call or turn "How it ended" jumps to is open, with a red cross, its error in red and, on a
+  call, the word "Failed" or "Interrupted". Every other failed call or turn looks as a
+  finished one, with its error inside in the ordinary colour, and is closed unless it has a
+  denied connection inside; an interrupted call keeps "Interrupted" in the tone of "No end
+  recorded". The Transcript, also in the runs list's preview, marks the same item. A
+  connection's answer ("Connected 404", "Answered 429") and "Dial failed" have no failure
+  colour; what the policy denied or refused is red.
 - **The timeline's open items are flat**: a rule in the item's state's colour under the
   chevron, the content indented beside it, code with a faint label and no border, a
   connection line with a plain glyph and no row tint, the prompt as quoted text with a
@@ -2829,35 +2837,36 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
 
        On Verify's tab, the verification frame has one film and one list. The film is the
        file that the verification's proofs with a moment (`at`) name. The line under it is
-       the caption of the moment, from the film's `.vtt`; in full screen the captions are
-       over the film. The list has each acceptance criterion with its id, its text and its
-       state: Not met first, then "Yours to judge", for a criterion that only a person can
-       judge, then Met, each in the order of the verification. **Watch at 1:12** plays the
-       film from that moment, brings it into view and highlights the row, until another film
-       takes its place; a further moment of the criterion is a link with its time alone,
-       "2:05". A film that starts pauses the tab's other films. The observed line shows, on
-       the lines it was written with, where the criterion is not met or has no moment. A
-       film or a picture that is not in the one film is a link, **Watch** or **Picture**, to
-       the page of its version, there at the picture, and any other file a download. A page
-       that shows a scenario's pictures one at a time opens at the first. Where the
-       verification's run asked a question about a criterion that is still open, the row has
-       a link to it, "Answer question 4.", in that repository's list. A verification with no
-       moment, such as one stored before the one film, has the list alone. A work item in
-       several repositories has a film and a list for each, under its name, with its
-       version. A link with `?criterion=<id>`, such as those in a change request's comment,
-       opens the frame, highlights the criterion's row, and plays the film from the
-       criterion's first moment, or scrolls to the row where it has none. With several
-       repositories the link has `&target=<id>`, and does it in that repository's list; a
-       link with no target, in the first by name that has the criterion. A browser that does
-       not let a film start leaves it at the moment. A criterion or a target that the frame
-       does not have changes nothing. The films and pictures of the stage have no frame.
-       Each other output's frame, such as Walkthrough, has a link to the newest version of
-       each artifact. No output frame has the model families, the file count or the run: the
-       list under the tab's attempts links the newest version of each artifact and its run;
-       the version's page lists the earlier ones. Verify's gate card has no list of outputs.
-       It has **Look at this before you merge** under its pull request line: "Sensitive
-       areas: dependencies, secrets", the names as the verification has them, then each
-       point of the verification, as plain text. Once a member approves, the change request
+       the caption of the moment, from the film's `.vtt`, without Markdown marks; in full
+       screen the captions are over the film. The list has each acceptance criterion with
+       its id, its text and its state: Not met first, then "Yours to judge", for a criterion
+       that only a person can judge, then Met, each in the order of the verification.
+       **Watch at 1:12** plays the film from that moment, brings it into view and highlights
+       the row, until another film takes its place; a further moment of the criterion is a
+       link with its time alone, "2:05". A film that starts pauses the tab's other films.
+       The observed line shows, as formatted Markdown on the lines it was written with,
+       where the criterion is not met or has no moment. A film or a picture that is not in
+       the one film is a link, **Watch** or **Picture**, to the page of its version, there
+       at the picture, and any other file a download. A page that shows a scenario's
+       pictures one at a time opens at the first. Where the verification's run asked a
+       question about a criterion that is still open, the row has a link to it, "Answer
+       question 4.", in that repository's list. A verification with no moment, such as one
+       stored before the one film, has the list alone. A work item in several repositories
+       has a film and a list for each, under its name, with its version. A link with
+       `?criterion=<id>`, such as those in a change request's comment, opens the frame,
+       highlights the criterion's row, and plays the film from the criterion's first moment,
+       or scrolls to the row where it has none. With several repositories the link has
+       `&target=<id>`, and does it in that repository's list; a link with no target, in the
+       first by name that has the criterion. A browser that does not let a film start leaves
+       it at the moment. A criterion or a target that the frame does not have changes
+       nothing. The films and pictures of the stage have no frame. Each other output's
+       frame, such as Walkthrough, has a link to the newest version of each artifact. No
+       output frame has the model families, the file count or the run: the list under the
+       tab's attempts links the newest version of each artifact and its run; the version's
+       page lists the earlier ones. Verify's gate card has no list of outputs. It has **Look
+       at this before you merge** under its pull request line: "Sensitive areas:
+       dependencies, secrets", the names as the verification has them, then each point of
+       the verification, as formatted Markdown. Once a member approves, the change request
        gets the same lines where the verification has criteria. With no area and no point
        there is no heading.
 
@@ -3424,15 +3433,15 @@ start when the run has both.
     folds it again. A string result shows as written; of an array of blocks, each text
     block's text shows, and each other block its type in brackets. A call with no result
     has no line under it. A denied call shows `⎿ Denied:` and the reason, or "Not run:
-    denied" without one, on one line; a failed call shows its error in the failure
-    colour. When lines of another agent arrived between a call and its result (a
-    subagent's lines under its Task call), the result is drawn after them, at the call's
-    indent, by sequence and agent alone;
+    denied" without one, on one line; a failed call shows its error, in the failure
+    colour only where the run ended on that call. When lines of another agent arrived
+    between a call and its result (a subagent's lines under its Task call), the result is
+    drawn after them, at the call's indent, by sequence and agent alone;
   - a text: `⏺` and the text as Markdown through `Apiary.Sources.Body`, as on a work
     item, with each line kept (`hard_breaks: true`), and no HTML of the text; thinking
     with text is folded under "Thinking", and empty thinking is left out;
-  - the result: `✓` or `✗` and its outcome, turns, duration and cost, without its text,
-    which the text line before it shows.
+  - the result: `✓`, or `✗` where the run ended on it, else `⏺`, and its outcome, turns,
+    duration and cost, without its text, which the text line before it shows.
 
   A subagent's lines are indented. A text or result the session cut at 64 KiB ends with
   "Cut at 64 KiB. Raw has every byte.". Each line read from the session's output has a
@@ -3706,14 +3715,32 @@ Its header is one line: "Mockup", on a stage's tab with its version beside it, t
 
 ## A written output
 
-Every text an agent wrote has one style wherever it is shown (`.q-written`): a document
-such as a spec, a proposal or a decision record, a proposal's Sources, a question and its
-context, and the quotes of a criterion and of a proposed wording; on a stage's tab, on
-Explore's tab, the Questions tab, a version's page and a run's page. The text is 15px on
-1.55 in a column of at most 720px; `#` is a large title, the paragraph after it (or the
-first of several) is the lead at 17.5px, `##` and `###` are headings, bold is in the
-text's colour, and a quote is set apart. A ticket's body and a session's transcript keep
-their own style.
+Every document an agent wrote has one style wherever it is shown (`.q-written`): a spec, a
+proposal or a decision record, a proposal's Sources, a question's context, and the quotes of
+a criterion and of a proposed wording; on a stage's tab, on Explore's tab, the Questions
+tab, a version's page and a run's page. The text is 15px on 1.55 in a column of at most
+720px; `#` is a large title, the paragraph after it (or the first of several) is the lead at
+17.5px, `##` and `###` are headings, bold is in the text's colour, and a quote is set apart.
+A ticket's body and a session's transcript keep their own style.
+
+A short text that an agent wrote inside another part is formatted Markdown too, in the size
+of its place, with its line breaks kept and raw HTML shown as text
+(`WorkItemComponents.run_text/1` without `written`): a reply to a review comment, an open
+question, an option's explanation, the reason of a decision, a criterion and its observed
+line, a finding, a point of a review, a line of **Look at this before you accept the work**
+and a run's note on a version.
+
+Where the text is part of a line, it keeps its inline marks alone: bold, emphasis, code and
+strikethrough (`ApiaryWeb.ArtifactLive.Markdown.inline/1`, rich text). A link is its words,
+an image its alt text, raw HTML its text, and blocks and line breaks are one line. In a line
+and in a short block, the stars and underscores of a path, a glob, a name or a product stay:
+`src/__tests__/a.ts`, `lib/**/*.ex`, `__init__`, `2*3*4`. So show a question and a
+decision's reason in the line of a fold, an option's title, a point under **Your decision on
+Build**, the fix after "To fix:", a criterion after its id, why the work started at a stage,
+an agent's option given as the answer, the lines of a gate's changes, a scenario's title and
+steps, and the agent's last message after "How it ended". A tooltip, an `aria-label` and the
+line under Verify's film have the same words without marks (`RichText.plain_text/1`). What a
+person wrote shows as written.
 
 ## A work item's Executions tab
 

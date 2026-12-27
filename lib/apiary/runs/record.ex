@@ -528,7 +528,6 @@ defmodule Apiary.Runs.Record do
     CASE WHEN jsonb_typeof(e.data -> 'cost_usd') = 'number' AND (e.data ->> 'cost_usd') ~ '^-?[0-9]{1,12}(\\.[0-9]{1,20})?([eE]-?[0-9]{1,2})?$' THEN (e.data ->> 'cost_usd')::float8 END AS cost_usd,
     (e.data -> 'interrupted' = 'true'::jsonb) IS TRUE AS interrupted,
     (e.data -> 'truncated' = 'true'::jsonb) IS TRUE AS truncated,
-    (e.data -> 'is_error' = 'true'::jsonb) IS TRUE AS is_error,
     CASE WHEN jsonb_typeof(e.data -> 'summary') = 'string' THEN left(e.data ->> 'summary', 401) END AS summary,
     (x.i -> 'run_in_background' = 'true'::jsonb) IS TRUE AS in_background,
     #{Enum.map_join(~w(allow allow_first deny), ",\n  ", fn list -> """

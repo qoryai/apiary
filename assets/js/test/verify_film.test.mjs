@@ -147,6 +147,38 @@ test("the line shows the caption of the moment, as it is, and nothing between tw
   assert.equal(shown.line.textContent, "")
 })
 
+test("a caption with Markdown marks shows without them, as the page answers, and not late", async () => {
+  const shown = film()
+  const {hook} = mount(shown)
+  const answers = []
+  hook.pushEvent = (event, {text}) => {
+    assert.equal(event, "film_line")
+    return new Promise((resolve, reject) => answers.push({text, resolve, reject}))
+  }
+  const caption = text => {
+    shown.track.activeCues = [cue(text)]
+    shown.track.dispatchEvent(new Event("cuechange"))
+  }
+  const later = () => new Promise(resolve => setImmediate(resolve))
+
+  caption("Open the **cart**")
+  answers[0].resolve({text: "Open the cart"})
+  await later()
+  assert.equal(shown.line.textContent, "Open the cart")
+
+  caption("Enter `SAVE10`")
+  caption("Pay")
+  answers[1].resolve({text: "Enter SAVE10"})
+  await later()
+  assert.equal(shown.line.textContent, "Pay")
+
+  // With no answer, the caption is as written.
+  caption("Read the *total*")
+  answers[2].reject(new Error("disconnected"))
+  await later()
+  assert.equal(shown.line.textContent, "Read the *total*")
+})
+
 test("the line shows the caption that was there before the captions loaded", () => {
   const shown = film()
   mount(shown)

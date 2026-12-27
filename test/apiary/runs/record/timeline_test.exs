@@ -792,7 +792,7 @@ defmodule Apiary.Runs.Record.TimelineTest do
                status: :finished,
                line: 3,
                session: 1,
-               result: %{text: "one\ntwo\nthree\nfour\nfive\n", lines: 5, line: 4, error: false}
+               result: %{text: "one\ntwo\nthree\nfour\nfive\n", lines: 5, line: 4}
              } = with_result
 
       assert %{status: :finished, result: nil, response: nil} = without
@@ -810,7 +810,7 @@ defmodule Apiary.Runs.Record.TimelineTest do
               %{"type" => "image", "source" => %{}},
               %{"type" => "text", "text" => "done"}
             ],
-            %{"is_error" => true, "truncated" => true}
+            %{"truncated" => true}
           )
         ])
 
@@ -818,7 +818,6 @@ defmodule Apiary.Runs.Record.TimelineTest do
                result: %{
                  text: "Launching skill: harness:greet\n[image]\ndone",
                  lines: 3,
-                 error: true,
                  truncated: true
                }
              } = item

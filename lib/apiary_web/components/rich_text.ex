@@ -17,6 +17,7 @@ defmodule ApiaryWeb.RichText do
   Rich text is a binary, a list of rich text, or one of:
 
     * `{:b, rich}`, `{:b, rich, class}`: bold
+    * `{:i, rich}`, `{:s, rich}`: emphasised, struck through
     * `{:m, text}`, `{:m, text, class}`: monospace, a host or a target
     * `{:code, text}`, `{:code, text, class}`: a chip of code, a rule or a path
     * `{:bad, rich}`: in the denied hue
@@ -158,7 +159,7 @@ defmodule ApiaryWeb.RichText do
   def plain_text({link, _to, inner, _class}, parts) when link in [:link, :href],
     do: plain_text(inner, parts)
 
-  def plain_text({mark, inner}, parts) when mark in [:b, :m, :code, :bad, :bdi, :nowrap],
+  def plain_text({mark, inner}, parts) when mark in [:b, :i, :s, :m, :code, :bad, :bdi, :nowrap],
     do: plain_text(inner, parts)
 
   def plain_text({mark, inner, _class}, parts) when mark in [:b, :m, :code],
@@ -202,6 +203,16 @@ defmodule ApiaryWeb.RichText do
   defp piece(%{piece: {:b, inner, class}} = assigns) do
     assigns = assign(assigns, inner: inner, class: class)
     ~H|<b class={@class}><.piece piece={@inner} parts={@parts} /></b>|
+  end
+
+  defp piece(%{piece: {:i, inner}} = assigns) do
+    assigns = assign(assigns, :inner, inner)
+    ~H|<em><.piece piece={@inner} parts={@parts} /></em>|
+  end
+
+  defp piece(%{piece: {:s, inner}} = assigns) do
+    assigns = assign(assigns, :inner, inner)
+    ~H|<del><.piece piece={@inner} parts={@parts} /></del>|
   end
 
   defp piece(%{piece: {:m, inner}} = assigns),

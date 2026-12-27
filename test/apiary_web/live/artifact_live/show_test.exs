@@ -147,16 +147,16 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
 
     test "shows a document's Markdown with no raw HTML, and its diagram for the hook", ctx do
       pushed!(ctx, "walkthrough", [{"plan.md", "# First"}])
-      version = pushed!(ctx, "walkthrough", [{"plan.md", @document}], note: "Second pass")
+      version = pushed!(ctx, "walkthrough", [{"plan.md", @document}], note: "Second **pass**")
 
       # The files are read and rendered once, on the connected mount: the first render,
       # the one a GET answers, has an empty block.
       dead = ctx.conn |> get(page(ctx, version)) |> html_response(200)
-      refute dead =~ "q-ticket-formatted"
+      refute dead =~ "Cart --"
       assert dead =~ ~s(id="artifact-view-#{version.public_id}-pending")
 
       {:ok, view, html} = live(ctx.conn, page(ctx, version))
-      assert html =~ "q-ticket-formatted"
+      assert html =~ "Cart --"
 
       assert has_element?(view, "#artifact-header-title", "walkthrough v2")
       assert has_element?(view, "#artifact-type", "walkthrough")
@@ -170,7 +170,8 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
                short
              )
 
-      assert has_element?(view, "#artifact-note", "Second pass")
+      # A run's note is formatted too.
+      assert has_element?(view, "#artifact-note strong", "pass")
       refute html =~ "<script>window"
       refute html =~ "pwned"
       assert has_element?(view, ~s(a[href="https://example.com/plan"]))
@@ -693,11 +694,12 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       refute has_element?(view, ~s(a[href^="javascript:"]))
       refute render(view) =~ "<script>window.pwned"
 
-      # The question itself is plain text, on the tab too.
-      assert has_element?(view, "table td", "Which [order export](https://example.com/export)?")
+      # The question itself is formatted too, on the tab as well.
+      assert has_element?(view, "table td", "Which order export")
+      refute render(view) =~ "Which [order export]"
     end
 
-    test "only a questions document's context is Markdown" do
+    test "only what a run wrote in a questions document is Markdown" do
       markdown = "See [the plan](https://example.com/plan)."
 
       shown = fn name, view, value ->
@@ -712,8 +714,11 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
         )
       end
 
-      assert shown.("questions", :questions, %{"context" => markdown}) =~
-               ~s(<a href="https://example.com/plan")
+      for key <- ~w(question context explanation proposal reason) do
+        assert shown.("questions", :questions, %{key => markdown}) =~
+                 ~s(<a href="https://example.com/plan"),
+               key
+      end
 
       for {name, view, value} <- [
             {"questions", :questions, %{"note" => markdown}},
