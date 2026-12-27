@@ -4092,15 +4092,17 @@ that card keeps its form.
   row. On a criterion, by the button in its row. On a whole output, by the button in its
   frame's header. In a mockup, on the element clicked while **Comment** is on. On the stage,
   in the column, and with the menu there on what a verification shows.
-- **The menu in "Comment on Verify"** is over the field, in one frame with it, at a stage with
-  a `verification` output. It says what the comment is on: the stage, "Film", a "Picture ·
-  AC-4" for each picture that proves a criterion, and what the process delivers, such as "Pull
-  request", which is no link in the column. What does not exist has no entry, and with the stage alone there is no menu. A
-  picture has a number where a criterion has several, "Picture 1 · AC-4", or where it proves
-  several, "Picture 1 · AC-1, AC-2". With several targets, the target's name follows: "Film ·
-  acme/api". The menu is the same on every tab. The entry stays while the page updates, and is
-  the stage again after **Add** and **Send**. The comment has the entry's name everywhere; a
-  click on it shows the film, or the row of the picture's first criterion.
+- **The menu in "Comment on Verify"** is over the field, in one frame with it, at a stage
+  with a `verification` output. It says what the comment is on: the stage, "Film", a
+  "Picture · AC-4" for each picture that proves a criterion, and what the process delivers,
+  such as "Pull request", which is no link in the column. What does not exist has no entry,
+  and with the stage alone there is no menu, unless a typed text is on an entry that is
+  gone. A picture has a number where a criterion has several, "Picture 1 · AC-4", or where
+  it proves several, "Picture 1 · AC-1, AC-2". With several targets, the target's name
+  follows: "Film · acme/api". The menu is the same on every tab. The entry stays while the
+  page updates, and is the stage again after **Add** and **Send**. The comment has the
+  entry's name everywhere; a click on it shows the film, or the row of the picture's first
+  criterion.
 - **With the keyboard** each text has one stop, the button **Comment** in its right margin.
   The arrow keys, Home and End move it from sentence to sentence, and Enter opens the field
   (the `FeedbackFrame` hook).

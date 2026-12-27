@@ -4063,7 +4063,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       cond do
         assigns.writing != nil or assigns.changing != %{} -> :field
         confirming?(assigns) or not frame_filled?(assigns.flow, assigns.tab) -> nil
-        column.places != [] and typed?(column.text) -> :stage
+        Feedback.menu?(column) and typed?(column.text) -> :stage
         not column.send.disabled -> :send
         approve? -> :approve
         true -> nil

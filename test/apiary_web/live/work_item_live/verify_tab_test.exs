@@ -1096,6 +1096,97 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert_push_event(view, "feedback:show", %{target: ^at})
     end
 
+    test "stays on the film where a newer verification has none", %{conn: conn, scope: scope} do
+      work_item = at_verify_gate!(scope, &pictured!/2)
+      view = tab(conn, scope, work_item)
+      pick!(view, "Film")
+      view |> element(@stage_field) |> render_change(%{"comment" => "Name the shop."})
+
+      verification = work_item |> verify_run!(work_item.take_in) |> verification!(work_item)
+      send(view.pid, {:artifact_pushed, work_item.id, verification.public_id})
+
+      assert menu(view) == ["Verify"]
+      assert picked(view) == ["Film"]
+      assert has_element?(view, "#{@column}-stage-add.btn-primary")
+      view |> element(@stage_field) |> render_submit(%{"comment" => "Name the shop."})
+      assert listed(view) == [{"Film", "Name the shop."}]
+      refute has_element?(view, "#{@column}-about")
+    end
+
+    test "names the version of a comment on a criterion once any target has a newer one",
+         %{conn: conn, scope: scope} do
+      {work_item, targets} =
+        in_repositories!(scope, ["acme/web", "acme/api"], fn run, work_item, path ->
+          if path == "acme/web", do: pictured!(run, work_item)
+        end)
+
+      criteria = Enum.find(Artifacts.list(work_item), &(&1.type == "acceptance-criteria"))
+
+      {:ok, _draft} =
+        WorkItems.Feedback.add(
+          scope,
+          work_item,
+          %{
+            text: "Say which.",
+            version: hd(criteria.versions).public_id,
+            spot: %{"criterion" => "ac-1"}
+          },
+          expect_stage: @verify
+        )
+
+      comment!(tab(conn, scope, work_item), "Film", "Slower.")
+
+      {1, [run]} =
+        Repo.update_all(
+          from(r in DispatchRun,
+            where: r.id == ^verify_run!(work_item, work_item.take_in).id,
+            select: r
+          ),
+          set: [target_id: targets["acme/api"].id]
+        )
+
+      pictured!(run, work_item)
+
+      assert listed(tab(conn, scope, work_item)) == [
+               {"AC-1 · Version 1", "Say which."},
+               {"Film · acme/web", "Slower."}
+             ]
+    end
+
+    test "offers no pull request of an earlier take in", %{conn: conn, scope: scope} do
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          pull_request!(run, work_item)
+          pictured!(run, work_item)
+        end)
+
+      assert "Pull request" in menu(tab(conn, scope, work_item))
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [take_in: work_item.take_in + 1]
+        )
+
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+      work_item |> verify_run!(work_item.take_in) |> pictured!(work_item)
+      entries = menu(tab(conn, scope, work_item))
+      assert "Film" in entries
+      refute "Pull request" in entries
+    end
+
+    test "keeps its name once the run of its output is cancelled", %{conn: conn, scope: scope} do
+      work_item = at_verify_gate!(scope, &pictured!/2)
+      run = verify_run!(work_item, work_item.take_in)
+      pictured!(run, work_item)
+      view = tab(conn, scope, work_item)
+      comment!(view, "Film", "Slower.")
+      comment!(view, "Picture · AC-1", "Too dark.")
+      cancel!(scope, run)
+
+      assert listed(tab(conn, scope, work_item)) ==
+               [{"Film", "Slower."}, {"Picture · AC-1", "Too dark."}]
+    end
+
     test "has no menu where the stage has no output", %{conn: conn, scope: scope} do
       work_item = at_verify_gate!(scope, fn _run, _work_item -> :ok end)
       view = tab(conn, scope, work_item)
