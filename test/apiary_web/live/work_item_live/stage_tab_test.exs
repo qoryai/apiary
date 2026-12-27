@@ -3943,14 +3943,12 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute has_element?(view, "#work-item-explore-proposal-review-c1")
     end
 
-    test "what members gave has no version field", %{scope: scope} do
+    test "what members gave has the run whose round the comment is on", %{scope: scope} do
       work_item = proposed!(scope)
       {:ok, _work_item} = WorkItems.another_round(scope, work_item, 1, %{comment: "Shorter."})
 
-      assert [%{kind: :comment, id: "c1", text: "Shorter."} = entry] =
+      assert [%{kind: :comment, id: "c1", text: "Shorter.", on: %{"run" => 1}}] =
                Apiary.Explore.Given.all(reload(work_item))
-
-      refute Map.has_key?(entry, :on)
     end
   end
 

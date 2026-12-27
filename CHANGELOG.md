@@ -5335,6 +5335,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Migrations
 
 <!-- feature: factory -->
+- `feedback_drafts` (20261231140000): a new table, the comments a person wrote on a
+  stage's outputs and has not sent. A rollback drops it with those comments.
+<!-- /feature -->
+<!-- feature: factory -->
 - `run_pushed_commits` (20261231130000), `write_places` (20261231130100) and both
   (20261231130200): the checks on `commit` and `pushed_head` allow any text of 1 to 256
   bytes. In a software workspace the run API still takes only a full commit id. No row

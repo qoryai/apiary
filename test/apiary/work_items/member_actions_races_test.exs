@@ -23,7 +23,7 @@ defmodule Apiary.WorkItems.MemberActionsRacesTest do
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
   alias Apiary.Artifacts.{Artifact, Version}
-  alias Apiary.WorkItems.{Confirmation, WorkItem, WorkItemEvent}
+  alias Apiary.WorkItems.{Confirmation, Feedback, WorkItem, WorkItemEvent}
   alias Ecto.Adapters.SQL.Sandbox
 
   @moduletag needs: :factory
@@ -116,6 +116,19 @@ defmodule Apiary.WorkItems.MemberActionsRacesTest do
     assert {{:ok, %WorkItem{}}, {:error, :stale}} = twice(answer(ctx))
 
     assert questions_versions(ctx) == 2
+    assert kinds(ctx) == [:taken_in, :answered]
+    assert runs(ctx) == [{1, :ended}, {2, :waiting}]
+  end
+
+  test "two sends of one comment: the second waits, then finds it sent", ctx do
+    proposed!(ctx)
+    stage = [expect_stage: ctx.work_item.stage_id]
+    {:ok, _draft} = Feedback.add(ctx.scope, ctx.work_item, %{text: "Shorter, please."}, stage)
+
+    assert {{:ok, %WorkItem{}}, {:error, :stale}} =
+             twice(fn -> Feedback.send_all(ctx.scope, ctx.work_item, 1, %{}, stage) end)
+
+    assert Feedback.list(ctx.scope, ctx.work_item) == []
     assert kinds(ctx) == [:taken_in, :answered]
     assert runs(ctx) == [{1, :ended}, {2, :waiting}]
   end

@@ -8,10 +8,11 @@ defmodule Apiary.PublicId do
   `tg` a target and `ws` a workspace.
   """
 
-  # `cm` names a comment on a work item (`Apiary.WorkItems.Comment`) and `cr` a change
-  # request that a run opened (`Apiary.ChangeRequests.ChangeRequest`), both of the
+  # `cm` names a comment on a work item (`Apiary.WorkItems.Comment`), `cr` a change
+  # request that a run opened (`Apiary.ChangeRequests.ChangeRequest`) and `fd` a comment on
+  # an output that is not sent yet (`Apiary.WorkItems.FeedbackDraft`), all of the
   # `factory` feature. `an` is the prefix of a member's answer to a run's question and
-  # `rc` of the comment of Run another round, both made by `derive/2` from the member's
+  # `rc` of a comment sent with a run's round, both made by `derive/2` from the member's
   # move (`Apiary.Explore.Given`).
 
   # Crockford base32 without the ambiguous letters i, l, o, u.

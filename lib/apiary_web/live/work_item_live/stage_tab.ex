@@ -404,10 +404,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   # is on the tab of the stage that run ran at.
   defp comments(flow, stage, comments, artifacts) do
     made =
-      for %{name: "main"} = a <- artifacts,
-          v <- a.versions,
-          into: MapSet.new(),
-          do: {a.type, v.number}
+      for a <- artifacts, v <- a.versions, into: MapSet.new(), do: {a.type, a.name, v.number}
 
     for comment <- comments, comment_at?(comment, flow, stage, made) do
       if is_integer(comment[:run]) or stage.id == flow.explore_id,
@@ -425,7 +422,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   defp comment_at?(comment, _flow, stage, made),
     do:
       comment[:artifact] in Map.get(stage, :outputs, []) and
-        MapSet.member?(made, {comment[:artifact], comment[:version]})
+        MapSet.member?(
+          made,
+          {comment[:artifact], comment[:name] || "main", comment[:version]}
+        )
 
   # The artifacts with a version made at the stage, each with those versions.
   defp artifacts(flow, stage, artifacts) do

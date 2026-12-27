@@ -689,7 +689,33 @@ defmodule Apiary.Artifacts.FormatTest do
                  })
                ])
 
-      for on <- [%{"run" => 0}, %{"run" => 1, "artifact" => "proposal"}, %{}] do
+      spec = %{"artifact" => "spec", "version" => 1}
+      element = %{"words" => "Image", "selector" => "body > :nth-child(1)"}
+
+      for on <- [
+            %{"artifact" => "demo-video", "name" => "demo", "version" => 1},
+            %{
+              "artifact" => "mockup",
+              "version" => 2,
+              "screen" => "checkout",
+              "element" => element
+            },
+            Map.put(spec, "quote", "One sentence."),
+            %{"artifact" => "acceptance-criteria", "version" => 1, "criterion" => "ac-4"}
+          ] do
+        assert {:ok, _} = review_comments(context, [review_comment(%{"on" => on})])
+      end
+
+      for on <- [
+            %{"run" => 0},
+            %{"run" => 1, "artifact" => "proposal"},
+            %{},
+            Map.put(spec, "element", element),
+            Map.put(spec, "name", "Demo"),
+            Map.merge(spec, %{"quote" => "One sentence.", "criterion" => "ac-4"}),
+            Map.merge(spec, %{"quote" => "One sentence.", "screen" => "checkout"}),
+            Map.merge(spec, %{"criterion" => "ac-4", "screen" => "checkout"})
+          ] do
         assert {:error, {:schema, %{path: "#/review_comments/0/on"}}} =
                  review_comments(context, [review_comment(%{"on" => on})])
       end

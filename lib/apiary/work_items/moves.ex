@@ -328,6 +328,13 @@ defmodule Apiary.WorkItems.Moves do
   #     `"round_comment"` true too, and the comment then has an id, also where the round
   #     resolves an open escalation, whose note stays empty (`Apiary.Explore.Given`).
   #     Unanswered questions stay open.
+  #   * Send (`Apiary.WorkItems.Feedback.send_all/5`) runs another round with a list of
+  #     comments in place of the one, each on its place in an output or on the whole round.
+  #     They go into one version of the review comments, and the event has their ids
+  #     (`"round_comments"`) and the stage they are on (`"stage_id"`) in place of
+  #     `"comment"`, `"review_comment"` and `"round_comment"`. At the gate of a stage after
+  #     Explore's it is Request changes that starts the run, and `with_changes/5` writes the
+  #     answers, the comments, the event and the entry in the trail.
   #   * Run another round works at the stage the work item is in. It reads where that
   #     stage stands (`Apiary.WorkItems.Explore.member_view/2`), and opens where Explore's
   #     opens: the stage waits for answers, its proposal waits, or a stage after Explore's
@@ -1465,6 +1472,7 @@ defmodule Apiary.WorkItems.Moves do
           | :running
           | :used_up
           | :not_waiting
+          | :no_run
           | :not_approver
           | :store_unavailable
           | {:invalid, map | :form}
@@ -1565,11 +1573,22 @@ defmodule Apiary.WorkItems.Moves do
     end)
   end
 
-  @typedoc "What Run another round sends: the answers by question id and the comment."
+  @typedoc """
+  What Run another round sends: the answers by question id, and the comment or, in its
+  place, `comments`, a function that is given the work item under its lock and returns
+  comments, each on its place (`t:placed_comment/0`).
+  """
   @type round :: %{
           optional(:answers) => [answer_by_id],
-          optional(:comment) => String.t() | nil
+          optional(:comment) => String.t() | nil,
+          optional(:comments) => (WorkItem.t() -> {:ok, [placed_comment]} | {:error, term})
         }
+
+  @typedoc """
+  A comment of `Apiary.WorkItems.Feedback`: `text`, checked already, and `on`, as a review
+  comment has it, nil for the whole round.
+  """
+  @type placed_comment :: %{on: map | nil, text: String.t()}
 
   # another_round/4 queues the take in's next run with the answers and the comment of
   # `round`, and the open review comments, in one move (the moduledoc).
@@ -1586,13 +1605,119 @@ defmodule Apiary.WorkItems.Moves do
       stage = round_stage(held, current)
 
       with :ok <- waiting(current, [:questions, :confirm, :gate], attempt),
+           {:ok, placed} <- Map.get(round, :comments, fn _held -> {:ok, []} end).(held),
            {:ok, count, given} <- round_answers(held, scope, current, stage, answers, now),
            :ok <- no_answer_left(scope, held, count),
            {:ok, id} <- round_comment(held, scope, stage, comment, now),
-           {:ok, data, true} <- round_data(held, attempt, count, given, id, stage) do
-        {:ok, data, round_rows(held, count, given, id)}
+           {:ok, ids} <- placed_comments(held, scope, stage, placed, now),
+           {:ok, data} <- placed_data(held, attempt, count, given, id, ids, stage) do
+        {:ok, data, round_rows(held, count, given, id || List.first(ids))}
       end
     end)
+  end
+
+  # with_changes/5 writes what goes with Request changes at the gate of a stage after
+  # Explore's, `work_item` as `Apiary.Stages.request_changes/5` holds it: the changed
+  # decisions `answers`, stored as answers, then the comments `placed` in one version of the
+  # review comments, and one event and one entry in the trail for all of them, as a round
+  # writes them. It queues no run. With `answers`, `attempt` is the take in's latest run, and
+  # it has ended, as for a round; comments alone may be written while a run is going.
+  @doc false
+  @spec with_changes(
+          Scope.t(),
+          WorkItem.t(),
+          pos_integer | nil,
+          [answer_by_id],
+          [placed_comment, ...]
+        ) :: :ok | {:error, step_refusal}
+  def with_changes(
+        %Scope{} = scope,
+        %WorkItem{} = work_item,
+        attempt,
+        answers,
+        [_ | _] = placed
+      ) do
+    now = DateTime.utc_now()
+    current = work_item |> Explore.current(now) |> Explore.member_view(work_item)
+    stage = {work_item.stage_id, work_item.stage_id == Stages.explore_stage_id(work_item)}
+
+    with :ok <- changes_wait(scope, work_item, current, attempt, answers),
+         {:ok, count, given} <- round_answers(work_item, scope, current, stage, answers, now),
+         {:ok, ids} <- placed_comments(work_item, scope, stage, placed, now),
+         attempt = current.step && current.step.attempt,
+         {:ok, data} <- placed_data(work_item, attempt, count, given, nil, ids, stage),
+         :ok <- event(work_item, :answered, scope, now, data),
+         {:ok, _entry} <-
+           Audit.record(Repo, scope, :"work_item.answer", work_item, %{details: data}),
+         do: :ok
+  end
+
+  defp changes_wait(_scope, _held, _current, _attempt, []), do: :ok
+
+  defp changes_wait(scope, held, current, attempt, _answers) do
+    with :ok <- Access.authorize(scope, :"work_item.answer", held),
+         do: waiting(current, [:questions, :confirm, :gate], attempt)
+  end
+
+  # round_possible/3 is whether a round of `work_item`, whose latest run is `attempt`, could
+  # start now, else the refusal, for the page: with `whole?`, one with a comment on the whole
+  # round, which needs a run to be on.
+  @doc false
+  @spec round_possible(WorkItem.t(), pos_integer | nil, boolean) :: :ok | {:error, step_refusal}
+  def round_possible(%WorkItem{} = work_item, attempt, whole?) do
+    current = work_item |> Explore.current(DateTime.utc_now()) |> Explore.member_view(work_item)
+
+    with :ok <- waiting(current, [:questions, :confirm, :gate], attempt),
+         do: if(whole?, do: whole_round(work_item), else: :ok)
+  end
+
+  # whole_round/1 is whether a comment on the whole stage of `work_item` has a run to be on.
+  @doc false
+  @spec whole_round(WorkItem.t()) :: :ok | {:error, :no_run}
+  def whole_round(%WorkItem{} = work_item),
+    do: if(newest_run(work_item, stage_now(work_item)), do: :ok, else: {:error, :no_run})
+
+  # reopened_comments/1 is the ids of the review comments that a round at the stage of
+  # `work_item` carries and that a person's reply opened again: open, with a reply of a run.
+  # One that is open as no run has replied to it yet is not among them.
+  @doc false
+  @spec reopened_comments(WorkItem.t()) :: {:ok, [String.t()]} | {:error, :store_unavailable}
+  def reopened_comments(%WorkItem{} = work_item) do
+    with {:ok, [_ | _] = open} <- round_comments(work_item, stage_now(work_item)),
+         {:ok, document} <- review_comments(work_item) do
+      {:ok,
+       for(
+         %{"id" => id} = comment <- ReviewComments.entries(document),
+         id in open,
+         Enum.any?(comment["replies"] || [], &match?(%{"by" => %{"run" => _run}}, &1)),
+         do: id
+       )}
+    end
+  end
+
+  # answer_counts/2 is what `answers`, answers by question id, would write on `work_item`:
+  # how many answer an open question, `answers`, and how many change a run's decision,
+  # `decisions`. An answer that is a decision's option again counts in neither.
+  @doc false
+  @spec answer_counts(WorkItem.t(), [answer_by_id]) ::
+          {:ok, %{answers: non_neg_integer, decisions: non_neg_integer}}
+          | {:error, step_refusal}
+  def answer_counts(%WorkItem{}, []), do: {:ok, %{answers: 0, decisions: 0}}
+
+  def answer_counts(%WorkItem{} = work_item, answers) do
+    runs = answer_runs(work_item, stage_now(work_item))
+
+    with {:ok, document, given} <- given_by_id(work_item, answers, runs) do
+      decided = fn {id, _option, _note} -> Questions.entry(document, id)["state"] == "decided" end
+      decisions = Enum.count(given, decided)
+      {:ok, %{answers: length(given) - decisions, decisions: decisions}}
+    end
+  end
+
+  # The stage a round is at now (`round_stage/2`).
+  defp stage_now(work_item) do
+    current = work_item |> Explore.current(DateTime.utc_now()) |> Explore.member_view(work_item)
+    round_stage(work_item, current)
   end
 
   # The stage a round is at, `{stage_id, explore?}`: Explore's where its proposal waits,
@@ -1663,6 +1788,66 @@ defmodule Apiary.WorkItems.Moves do
          do: write_review_comment(held, scope, %{"run" => number}, text, now)
   end
 
+  # The comments `placed` written in one version of the review comments, in order: their
+  # ids. One on no output is on the newest run of the take in at `stage`, as the comment of
+  # Run another round is; with no run there, there is nothing that it can be on.
+  defp placed_comments(_held, _scope, _stage, [], _now), do: {:ok, []}
+
+  defp placed_comments(held, scope, stage, placed, now) do
+    with :ok <- Access.authorize(scope, :"work_item.review_comment", held),
+         {:ok, round} <- placed_round(held, stage, placed),
+         {:ok, earlier} <- review_comments(held) do
+      by = person_name(scope)
+
+      {ids, document} =
+        Enum.map_reduce(placed, earlier, fn %{on: on, text: text}, document ->
+          ReviewComments.comment(document, on || round, text, by, now)
+        end)
+
+      with {:ok, _version} <-
+             push(held, scope, ReviewComments.type_name(), ReviewComments.file(document)),
+           do: {:ok, ids}
+    end
+  end
+
+  defp placed_round(held, stage, placed) do
+    if Enum.any?(placed, &is_nil(&1.on)) do
+      case newest_run(held, stage) do
+        nil -> {:error, :no_run}
+        number -> {:ok, %{"run" => number}}
+      end
+    else
+      {:ok, nil}
+    end
+  end
+
+  # The event's data of a move with the comments `ids` of `placed_comments/5`; with none,
+  # `round_data/6`. It has `"round_comments"`, their ids, each a note with an id
+  # (`Apiary.Explore.Given`), and `"stage_id"`, the stage they are on. With no answer it
+  # also has `"review_comments"`, as a send of the open review comments does, those the next
+  # run finds open, and their count.
+  defp placed_data(held, attempt, count, given, id, [], stage) do
+    with {:ok, data, true} <- round_data(held, attempt, count, given, id, stage),
+         do: {:ok, data}
+  end
+
+  defp placed_data(held, attempt, count, given, _id, ids, {stage_id, _explore?} = stage) do
+    data =
+      held
+      |> answered(attempt, count)
+      |> Map.merge(given)
+      |> Map.merge(%{"round_comments" => ids, "stage_id" => stage_id})
+
+    if count > 0 do
+      {:ok, data}
+    else
+      with {:ok, open} <- round_comments(held, stage) do
+        carried = Enum.uniq(open ++ ids)
+        {:ok, Map.merge(data, %{"review_comments" => carried, "count" => length(carried)})}
+      end
+    end
+  end
+
   # The number of the newest registered run of the take in at the round's stage `stage`,
   # nil for none.
   defp newest_run(held, {stage_id, explore?}) do
@@ -1714,8 +1899,9 @@ defmodule Apiary.WorkItems.Moves do
 
   # The ids of the open review comments a round carries, in order: those on a version
   # that a run of the take in at the round's stage `stage` pushed, at Explore's only those
-  # of the proposal or another output type of Explore (`explore_outputs/2`), and those on the
-  # round of a run of the take in at that stage.
+  # of the proposal or another output type of Explore (`explore_outputs/2`), those on the
+  # round of a run of the take in at that stage, and those sent from that stage, whichever
+  # stage made the version they are on (`placed_at/2`).
   defp round_comments(held, {_stage_id, explore?} = stage) do
     versions = Explore.versions(held.id, held.take_in, stage)
 
@@ -1727,7 +1913,18 @@ defmodule Apiary.WorkItems.Moves do
         versions
       end
 
-    open_on(held, versions, round_runs(held, stage))
+    open_on(held, versions, round_runs(held, stage), placed_at(held, stage))
+  end
+
+  # The ids of the review comments that the moves of the take in at the stage `stage` wrote
+  # on their places (`placed_comments/5`).
+  defp placed_at(held, {stage_id, _explore?}) do
+    for %{kind: :answered, data: %{"round_comments" => ids, "stage_id" => ^stage_id} = data} <-
+          Explore.events(held.id),
+        data["take_in"] == held.take_in,
+        id <- ids,
+        into: MapSet.new(),
+        do: id
   end
 
   # The proposal, Explore's result, and the output types that Explore's stage `stage_id`
@@ -1880,15 +2077,19 @@ defmodule Apiary.WorkItems.Moves do
   # (`Apiary.Explore.Questions.same_as_decision?/3`); with no answer left, nothing is
   # written and the count is 0.
   defp keep_by_id(held, scope, answers, now, runs) do
+    with {:ok, document, given} <- given_by_id(held, answers, runs),
+         do: write_by_id(held, scope, document, given, now)
+  end
+
+  # The questions document and the answers that `keep_by_id/5` writes to it.
+  defp given_by_id(held, answers, runs) do
     with {:ok, document} <- questions(held),
          {:ok, checked} <-
            invalid(Proposal.check_answers_by_id(answerable(held, document, runs), answers)) do
-      given =
-        Enum.reject(checked, fn {id, option, note} ->
-          Questions.same_as_decision?(Questions.entry(document, id), option, note)
-        end)
-
-      write_by_id(held, scope, document, given, now)
+      {:ok, document,
+       Enum.reject(checked, fn {id, option, note} ->
+         Questions.same_as_decision?(Questions.entry(document, id), option, note)
+       end)}
     end
   end
 
@@ -2040,22 +2241,25 @@ defmodule Apiary.WorkItems.Moves do
 
   # `:ok` where the review comment `id`, open or closed, is on a version that a run of the
   # work item's take in at the round's stage `stage` pushed, or on the round of such a
-  # run; else `:not_found`, as for an id the review comments do not have.
+  # run, or was sent from that stage (`placed_at/2`); else `:not_found`, as for an id the
+  # review comments do not have.
   defp of_stage(held, stage, document, id) do
-    case Enum.find(ReviewComments.entries(document), &(&1["id"] == id)) do
-      %{"on" => %{"run" => run}} ->
-        if MapSet.member?(round_runs(held, stage), run),
-          do: :ok,
-          else: {:error, :not_found}
+    of_stage? =
+      case Enum.find(ReviewComments.entries(document), &(&1["id"] == id)) do
+        %{"on" => %{"run" => run}} ->
+          MapSet.member?(round_runs(held, stage), run)
 
-      %{"on" => %{"artifact" => type, "version" => version}} ->
-        if MapSet.member?(Explore.versions(held.id, held.take_in, stage), {type, version}),
-          do: :ok,
-          else: {:error, :not_found}
+        %{"on" => on} ->
+          MapSet.member?(
+            Explore.versions(held.id, held.take_in, stage),
+            ReviewComments.output(on)
+          ) or MapSet.member?(placed_at(held, stage), id)
 
-      _none ->
-        {:error, :not_found}
-    end
+        _none ->
+          false
+      end
+
+    if of_stage?, do: :ok, else: {:error, :not_found}
   end
 
   defp found(:error), do: {:error, :not_found}
@@ -2076,17 +2280,17 @@ defmodule Apiary.WorkItems.Moves do
   # the work item's take in, in order. A review comment left open in an earlier take in
   # is on a version of that take in, and does not count.
   defp open_review_comments(held),
-    do: open_on(held, Explore.versions(held.id, held.take_in), MapSet.new())
+    do: open_on(held, Explore.versions(held.id, held.take_in), MapSet.new(), MapSet.new())
 
   # The ids of the open review comments of the newest version that are on one of
-  # `versions`, each a type and a number, or on the round of one of `runs`, run numbers,
-  # in order.
-  defp open_on(held, versions, runs) do
+  # `versions` (`Apiary.WorkItems.Explore.versions/2`), or on the round of one of `runs`, run numbers, or
+  # one of `placed`, ids of review comments, in order.
+  defp open_on(held, versions, runs, placed) do
     with {:ok, document} <- review_comments(held) do
       {:ok,
        for(
          %{"state" => "open", "id" => id, "on" => on} <- ReviewComments.entries(document),
-         on_one_of?(on, versions, runs),
+         on_one_of?(on, versions, runs) or MapSet.member?(placed, id),
          do: id
        )}
     end
@@ -2094,10 +2298,8 @@ defmodule Apiary.WorkItems.Moves do
 
   defp on_one_of?(%{"run" => run}, _versions, runs), do: MapSet.member?(runs, run)
 
-  defp on_one_of?(%{"artifact" => type, "version" => version}, versions, _runs),
-    do: MapSet.member?(versions, {type, version})
-
-  defp on_one_of?(_on, _versions, _runs), do: false
+  defp on_one_of?(on, versions, _runs),
+    do: MapSet.member?(versions, ReviewComments.output(on))
 
   # A new version of the work item's artifact of `type`, written by the member in the
   # work item's stage, inside the move's transaction: a member action
