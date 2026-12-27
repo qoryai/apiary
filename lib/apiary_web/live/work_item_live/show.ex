@@ -845,7 +845,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       :if={@output.kind == :criteria}
       id={"work-item-tab-output-#{@output.type}-parts"}
       criteria={elem(@output.read, 1)}
-      feedback={@feedback}
+      feedback={Feedback.criteria_marks(@feedback, @output[:version_id])}
       version={@output[:version_id]}
       frame={@frame}
     />
@@ -3746,12 +3746,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     stage_id = tab_stage(assigns)
     here = Feedback.listed(drafts, stage_id, artifacts, titles)
     on = commenting?(assigns)
+    criteria = if(not on, do: criteria_marks(assigns))
     column? = column?(assigns)
     socket = assign(socket, :plan, column? && plan(socket, after_change))
 
     socket
     |> assign(
-      marks: %{on: on, comments: here, writing: on && assigns.writing},
+      marks: %{
+        on: on,
+        comments: here,
+        writing: (on or criteria != nil) && assigns.writing,
+        criteria: criteria
+      },
       kept:
         if(stage_tab?(assigns.tab) and not (column? and stage_id == row.stage_id),
           do: here,
@@ -3773,8 +3779,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             changing_filled: assigns.writing == nil,
             send: %{
               words: Feedback.send_words(socket.assigns.plan),
-              disabled:
-                nothing?(socket.assigns.plan) or running_first?(socket.assigns.plan.possible)
+              disabled: nothing?(socket.assigns.plan) or send_waits?(socket.assigns.plan.possible)
             },
             unread: socket.assigns.plan.comments + open_comments(assigns)
           }
@@ -3797,9 +3802,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp nothing?(plan), do: plan.answers + plan.decisions + plan.comments + plan.reopened == 0
 
-  # Whether a run goes on that Send waits for.
-  defp running_first?(possible),
-    do: possible == {:error, :running} or match?({:error, {:run_active, _run}}, possible)
+  # Whether Send waits: for a run that goes on, or for a comment, where the stage takes
+  # nothing else.
+  defp send_waits?(possible),
+    do:
+      possible in [{:error, :running}, {:error, :not_waiting}] or
+        match?({:error, {:run_active, _run}}, possible)
 
   # What Send sends now, as `Apiary.WorkItems.Feedback.plan/5` counts it. An answer with an
   # error counts too, and where the drafts cannot be read or are refused, what the page shows
@@ -3867,6 +3875,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether the reader can comment on the outputs of the page's tab now.
   defp commenting?(%{offer: offer, tab: tab, flow: flow, item: item}),
     do: offer and acts?(tab, flow, item)
+
+  # The marks of the rows of the newest acceptance criteria on another stage's tab, while the
+  # work item is at a gate whose comments can let a run change a criterion: the comments
+  # there are the current stage's. nil where the reader cannot write one.
+  defp criteria_marks(%{offer: true, note_criteria: [_ | _], flow: flow} = assigns) do
+    if stage_tab?(assigns.tab) and later_gate?(flow) do
+      %{drafts: drafts, row: row, spot_artifacts: artifacts, titles: titles} = assigns
+
+      %{
+        on: true,
+        version: Feedback.criteria_version(artifacts),
+        comments: Feedback.listed(drafts, row.stage_id, artifacts, titles),
+        writing: nil
+      }
+    end
+  end
+
+  defp criteria_marks(_assigns), do: nil
 
   # The id of the stage whose comments the tab marks: the current one's where the tab takes
   # a reader's moves, else the tab's; nil with no stage card.
@@ -3986,38 +4012,50 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       (is_binary(tab) && stage_name(flow, tab)) || stage_name(flow, flow && flow.explore_id) ||
         stage_now(nil)
 
-  # The place of the comment `going` in view: on its stage's tab, in its output's frame, which
-  # opens, at its sentence, its criterion's row or its screen.
+  # The place of the comment `going` in view: on its stage's tab, or for a criterion with no
+  # row there on the tab of the stage that made it, in its output's frame, which opens, at
+  # its sentence, its criterion's row or its screen.
   defp go(%{assigns: %{going: nil}} = socket), do: socket
   defp go(%{redirected: redirected} = socket) when redirected != nil, do: socket
 
   defp go(%{assigns: %{going: id} = assigns} = socket) do
     with %{version: %{} = version} = draft <- Feedback.find(socket, id),
-         true <- tab_stage(assigns) == draft.stage_id and stage_tab?(assigns.tab) do
-      socket |> assign(:going, nil) |> go(draft, version)
+         tab when tab != nil <- place_tab(assigns, draft, version) do
+      if tab == assigns.tab,
+        do: socket |> assign(:going, nil) |> go(draft, version),
+        else: push_patch(socket, to: tab_path(scope(socket), assigns.number, tab, assigns.flow))
     else
-      false ->
-        draft = Feedback.find(socket, id)
-        flow = assigns.flow
-        tab = if flow, do: StageTab.key(flow, draft.stage_id), else: :explore
-        path = tab_path(scope(socket), assigns.number, tab, flow)
-
-        # A stage with no tab here has no place to go to.
-        if assigns.tab == tab,
-          do: assign(socket, :going, nil),
-          else: push_patch(socket, to: path)
-
-      _none ->
-        assign(socket, :going, nil)
+      _none -> assign(socket, :going, nil)
     end
   end
 
-  defp go(socket, draft, %{artifact: %{type: type, name: name}} = version) do
-    frames = socket.assigns.frames
+  # The key of the tab with the place of `draft`; nil where the stage has no tab.
+  defp place_tab(%{flow: nil}, _draft, _version), do: :explore
 
-    frame =
-      Enum.find(frames, &(&1.type == type and (&1[:name] || "main") == name)) ||
-        (type == "acceptance-criteria" && Enum.find(frames, &(&1.type == "verification")))
+  defp place_tab(%{flow: flow, tab: shown} = assigns, draft, version) do
+    here? = stage_tab?(shown) and tab_stage(assigns) == draft.stage_id
+    tab = if here?, do: shown, else: tab_key(flow, draft.stage_id)
+    made = draft.spot["criterion"] && tab_key(flow, version.stage_id || flow.explore_id)
+
+    cond do
+      made == nil or made == shown -> made || tab
+      tab in [nil, shown] and place_frame(assigns.frames, version.artifact) == nil -> made
+      true -> tab
+    end
+  end
+
+  defp tab_key(flow, stage_id) do
+    with %{key: key} <- StageTab.tab(flow, StageTab.key(flow, stage_id)), do: key
+  end
+
+  # The frame with the places of an output, the verification's for the criteria's.
+  defp place_frame(frames, %{type: type, name: name}) do
+    Enum.find(frames, &(&1.type == type and (&1[:name] || "main") == name)) ||
+      if(type == "acceptance-criteria", do: Enum.find(frames, &(&1.type == "verification")))
+  end
+
+  defp go(socket, draft, %{artifact: %{type: type} = artifact} = version) do
+    frame = place_frame(socket.assigns.frames, artifact)
 
     cond do
       frame ->
@@ -5243,6 +5281,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp can(scope, row, status, flow) do
     live? = status not in [:closed, :undone]
+    # Explore's proposal waits, but a gate `none` moved the work item on: its decisions stay.
+    passed? = status == :confirm and flow != nil and not flow.at_explore
     links? = live? and Access.can?(scope, :"work_item.link_change", row)
 
     action =
@@ -5263,7 +5303,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         live? and (status in [:questions, :confirm] or later_gate?(flow)) and
           Access.can?(scope, :"work_item.review_comment", row),
       change:
-        live? and (status in [:questions, :confirm] or later_gate?(flow)) and
+        live? and not passed? and (status in [:questions, :confirm] or later_gate?(flow)) and
           Access.can?(scope, :"work_item.answer", row),
       act:
         live? and not is_nil(action) and not escalated?(flow, status) and

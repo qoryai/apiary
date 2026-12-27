@@ -6223,8 +6223,8 @@ defmodule Apiary.Stages do
   # With `comments` in `opts` the request stands for comments instead of a note: a function
   # that is given the work item under its lock, after the checks, and whether a run that is
   # going reads the note, writes the comments (`Apiary.WorkItems.Moves.with_changes/5`) and
-  # returns the ids of the criteria that they let a run change. The note is then empty, and
-  # the comments are the feedback that the next run reads.
+  # returns the ids of the criteria that they let a run change, and the note, nil where the
+  # comments alone are the feedback that the next run reads.
   #
   # Where a process with a `feedback` start reads the note (`note_goes/3`), the work item
   # stays at its gate: while a run of it has not ended, the note is stored and that run
@@ -6250,7 +6250,7 @@ defmodule Apiary.Stages do
              {:ok, goes} <- note_goes(work_item, version, stage),
              :ok <- if(goes == :run, do: :ok, else: draft_held(work_item)),
              :ok <- version_of(work_item, artifact_version_id),
-             {:ok, opts} <- with_comments(work_item, goes == :run, opts),
+             {:ok, opts, note} <- with_comments(work_item, goes == :run, opts, note),
              {:ok, criteria} <-
                note_criteria(work_item, note || opts[:comments], opts, version, stage["id"]),
              {:ok, _decision} <-
@@ -6293,15 +6293,16 @@ defmodule Apiary.Stages do
     end)
   end
 
-  # The comments of `comments` in `opts` written, and `criteria` with the ids they give.
-  defp with_comments(work_item, going?, opts) do
+  # The comments of `comments` in `opts` written, `criteria` with the ids they give, and
+  # their note.
+  defp with_comments(work_item, going?, opts, note) do
     case opts[:comments] do
       nil ->
-        {:ok, opts}
+        {:ok, opts, note}
 
       write ->
-        with {:ok, criteria} <- write.(work_item, going?),
-             do: {:ok, Keyword.put(opts, :criteria, criteria)}
+        with {:ok, criteria, note} <- write.(work_item, going?),
+             do: {:ok, Keyword.put(opts, :criteria, criteria), note}
     end
   end
 

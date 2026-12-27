@@ -23,7 +23,7 @@ defmodule Apiary.WorkItems.Feedback do
   #
   #   * At the gate of a stage after Explore's, with at least one comment: the decisions are
   #     stored as answers, the comments go into one version of the review comments, and one
-  #     Request changes, with no note, has the criteria they let a run change
+  #     Request changes has the criteria they let a run change
   #     (`Apiary.Stages.request_changes/5`, `comments:`). The run starts where Request
   #     changes starts it. While a run that reads notes is going, comments alone can be
   #     sent, and that run reads them.
@@ -33,8 +33,8 @@ defmodule Apiary.WorkItems.Feedback do
   #
   # A review comment that a person's reply opened again also counts as something to send; one
   # that no run has replied to yet does not. With nothing to send it is `:nothing_to_send`.
-  # A comment on the whole stage is on the stage's newest run; where no run ran in the stage
-  # it is `:no_run`.
+  # A comment on the whole stage is on the stage's newest run. Where no run ran in the stage
+  # it is the note of Request changes, and a round has none to run again: `:no_run`.
   #
   # `plan/5` is what Send would send, and whether it could now.
   @moduledoc false
@@ -416,7 +416,6 @@ defmodule Apiary.WorkItems.Feedback do
 
       act == :request_changes ->
         with {:ok, going?} <- Stages.changes_possible(scope, row, opts),
-             :ok <- if(counts.whole?, do: Moves.whole_round(row), else: :ok),
              do: decisions_possible(row, attempt, counts, going?)
 
       counts.ticked? ->
@@ -448,8 +447,9 @@ defmodule Apiary.WorkItems.Feedback do
               comments: fn held, going? ->
                 with :ok <- if(going? and answers != [], do: {:error, :running}, else: :ok),
                      {:ok, [_ | _] = placed, criteria} <- take(scope, held, typed),
+                     {:ok, placed, note} <- noted(held, placed),
                      :ok <- Moves.with_changes(scope, held, attempt, answers, placed) do
-                  {:ok, criteria}
+                  {:ok, criteria, note}
                 else
                   {:ok, [], _criteria} -> {:error, :nothing_to_send}
                   refused -> refused
@@ -488,6 +488,19 @@ defmodule Apiary.WorkItems.Feedback do
     Repo.delete_all(from d in FeedbackDraft, where: d.id in ^Enum.map(drafts, & &1.id))
     criteria = for %{change_criterion: true, spot: %{"criterion" => id}} <- drafts, do: id
     {:ok, Enum.map(drafts, &placed/1) ++ typed, Enum.uniq(criteria)}
+  end
+
+  # The comments of `placed` that the review comments keep, and the note of Request changes:
+  # those on the whole stage where no run ran in it, as one text; else nil.
+  defp noted(held, placed) do
+    {whole, others} = Enum.split_with(placed, &is_nil(&1.on))
+
+    if whole == [] or Moves.ran?(held) do
+      {:ok, placed, nil}
+    else
+      with {:ok, note} <- whole |> Enum.map_join("\n\n", & &1.text) |> text(),
+           do: {:ok, others, note}
+    end
   end
 
   defp placed(%FeedbackDraft{version: nil, text: text}), do: %{on: nil, text: text}

@@ -992,6 +992,117 @@ defmodule Apiary.WorkItems.FeedbackTest do
     end
   end
 
+  describe "Send at the gate of a stage that ran no agent" do
+    # Shape's sequence is `sequence`, and Explore's gate `explore_gate`.
+    defp shape!(scope, sequence, explore_gate) do
+      document = Processes.current(scope.workspace).document
+
+      stages =
+        for stage <- document["stages"] do
+          case stage["id"] do
+            @explore -> %{stage | "gate" => explore_gate}
+            @shape -> %{stage | "sequence" => sequence}
+            _other -> stage
+          end
+        end
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
+    end
+
+    defp person, do: %{"kind" => "person", "approvers" => "members"}
+
+    defp quiet_gate!(scope) do
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+      {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
+      work_item = reload(work_item)
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
+      assert count_runs(work_item) == 1
+      work_item
+    end
+
+    # Where the work item is and what its newest run reads.
+    defp after_request(work_item) do
+      run = newest_run(work_item)
+
+      %{
+        place: Map.take(reload(work_item), [:stage_id, :stage_state]),
+        run: Map.take(run, [:stage_id, :workflow, :attempt, :state]),
+        notes: for(note <- sent(work_item), do: Map.drop(note, ["id", "at", "by"]))
+      }
+    end
+
+    test "the stage's comments are the note of Request changes, for the same run", %{scope: scope} do
+      for sequence <- [
+            [%{"workflow" => "write-specification", "when" => %{"feedback" => "new"}}],
+            []
+          ] do
+        shape!(scope, sequence, person())
+
+        asked = quiet_gate!(scope)
+
+        {:ok, _asked} =
+          Stages.request_changes(scope, asked, "Shorter.\n\nIn euros.", nil, stage(asked))
+
+        work_item = quiet_gate!(scope)
+        add!(scope, work_item, %{text: "Shorter."})
+
+        assert %{act: :request_changes, comments: 2, possible: :ok} =
+                 plan(scope, work_item, %{text: "In euros."})
+
+        assert {:ok, _work_item} = send_all(scope, work_item, %{text: "In euros."})
+
+        assert after_request(work_item) == after_request(asked)
+        assert comments(work_item) == []
+        assert Feedback.list(scope, work_item) == []
+      end
+    end
+
+    test "is refused where the note is too long, and keeps the comments", %{scope: scope} do
+      shape!(scope, [], person())
+      work_item = quiet_gate!(scope)
+      add!(scope, work_item, %{text: String.duplicate("a", 4000)})
+
+      assert send_all(scope, work_item, %{text: "And."}) ==
+               {:error, {:invalid, %{text: {:too_long, 4000}}}}
+
+      assert [_comment] = Feedback.list(scope, work_item)
+      assert requests(work_item) == []
+    end
+
+    test "where Explore's proposal still waits: the comments go to the stage, and nothing asks for a new proposal",
+         %{scope: scope} do
+      shape!(scope, [], %{"kind" => "none"})
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result()) |> reload()
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
+      assert Explore.current(work_item, DateTime.utc_now()).status == :confirm
+
+      assert %{act: :request_changes, possible: :ok} = plan(scope, work_item, %{text: "Shorter."})
+      assert {:ok, _work_item} = send_all(scope, work_item, %{text: "Shorter."})
+      assert [%GateDecision{note: "Shorter."}] = requests(work_item)
+    end
+  end
+
+  test "where a gate of none left the proposal behind and the stage waits, Send is not possible",
+       %{scope: scope} do
+    document = Processes.current(scope.workspace).document
+
+    stages =
+      for stage <- document["stages"] do
+        case stage["id"] do
+          @explore -> %{stage | "gate" => %{"kind" => "none"}}
+          @shape -> %{stage | "inputs" => [%{"type" => "spec", "required" => true}]}
+          _other -> stage
+        end
+      end
+
+    {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
+    work_item = scope |> taken_in_fixture() |> end_run!(understood_result()) |> reload()
+    assert %WorkItem{stage_id: @shape, stage_state: :waiting_inputs} = work_item
+
+    assert %{possible: {:error, :not_waiting}} = plan(scope, work_item, %{text: "Shorter."})
+    assert send_all(scope, work_item, %{text: "Shorter."}) == {:error, :not_waiting}
+  end
+
   test "a comment that a reply opened again counts; one that no run answered does not", %{
     scope: scope
   } do

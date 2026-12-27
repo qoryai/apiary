@@ -2833,8 +2833,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         refute has_element?(view, "#work-item-stage-gate-approvers")
         refute render(view) =~ "One approval covers each version"
 
-        # No run of the stage wrote anything to comment on.
-        refute has_element?(view, "#work-item-feedback-send")
+        # No run of the stage wrote anything to comment on, but the stage takes a comment.
+        assert has_element?(view, "#work-item-feedback-send[disabled]", "Send")
+        send_feedback(view, %{"comment" => "Split the plan in two"})
+        confirm_spend(view)
+
+        assert [%GateDecision{note: "Split the plan in two"}] =
+                 decisions(work_item, :request_changes)
 
         view |> form("#work-item-stage-gate-approve") |> render_submit()
 
@@ -4256,6 +4261,43 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       # Shape's card has no filled button: Approve under the proposal is the filled one.
       assert filled(view) == ["work-item-explore-gate-go"]
+    end
+
+    test "a proposal that waits after its work item left Explore: a comment goes to the stage at its gate",
+         %{conn: conn, scope: scope} do
+      work_item = left_explore!(scope, nil)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+
+      send_feedback(view, %{"comment" => "Name the currency."})
+      confirm_spend(view)
+
+      assert [%GateDecision{stage_id: @shape, note: "Name the currency."}] =
+               decisions(work_item, :request_changes)
+    end
+
+    test "a proposal that waits after its work item left Explore: no Send while the stage waits for inputs",
+         %{conn: conn, scope: scope} do
+      default = Processes.default_document("software")
+
+      stages =
+        for stage <- default["stages"] do
+          case stage["id"] do
+            @explore -> %{stage | "gate" => %{"kind" => "none"}}
+            @shape -> Map.put(stage, "inputs", [%{"type" => "spec", "required" => true}])
+            _other -> stage
+          end
+        end
+
+      save!(scope, %{default | "stages" => stages})
+      work_item = explore_gate_fixture(scope)
+
+      assert %WorkItem{stage_id: @shape, stage_state: :waiting_inputs} =
+               Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+      assert has_element?(view, "#work-item-explore-proposal")
+      refute has_element?(view, "#work-item-feedback-send")
+      refute has_element?(view, "[phx-click=feedback_open]")
     end
 
     test "a reader not shown the workflow model: the Approve strip and band count no work item that left Explore",

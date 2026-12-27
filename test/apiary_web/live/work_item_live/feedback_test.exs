@@ -346,7 +346,8 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
 
       view = open!(conn, scope, work_item, "/stages/#{@shape}")
       assert render(view) =~ "Some have 19."
-      refute has_element?(view, @send)
+      # Send is Build's, whose gate waits, and has nothing to send.
+      assert has_element?(view, "#{@send}[disabled]", "Send")
       refute has_element?(view, "[phx-click=feedback_open]")
       refute has_element?(view, "[phx-click=feedback_change]")
 

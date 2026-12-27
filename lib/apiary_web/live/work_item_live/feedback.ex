@@ -23,7 +23,8 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   #
   #
   # `ApiaryWeb.WorkItemLive.Show` makes of these what the page shows: `marks`, the comments of
-  # the tab's stage at their places (`frame/2`); `column`, `column/1`'s; and `kept`, the
+  # the tab's stage at their places (`frame/2`), with `criteria`, those at the criteria's rows
+  # of an earlier stage's tab at a later gate (`criteria_marks/2`), nil for none; `column`, `column/1`'s; and `kept`, the
   # comments of the tab's stage that the column does not have, as after Approve. `listed/4`
   # makes a stage's drafts the comments it shows, numbered in the order they were written.
   @moduledoc false
@@ -121,10 +122,17 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
         {:error, reason} -> reason in [:running, :stale, :store_unavailable]
       end
 
-    assign(socket, :offer, offer)
+    assign(socket, :offer, offer and not asks_nothing?(socket.assigns.flow))
   end
 
   def offer(socket, _attempt), do: assign(socket, :offer, false)
+
+  # Whether the work item stays at a gate `none`, which asks no person for changes, in a stage
+  # with no run to run again.
+  defp asks_nothing?(%{state: :at_gate, at_explore: false, gate_kind: "none"} = flow),
+    do: not Enum.any?(flow.runs, &(&1.stage_id == flow.stage.id))
+
+  defp asks_nothing?(_flow), do: false
 
   # listed/4 is the comments of `drafts` on the stage `stage_id`: `%{id:, n:, words:, text:,
   # change:, lock:, version:, spot:, type:, name:, old:}`, `version` the public id, nil for the
@@ -194,8 +202,8 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   # A Comment button, or a sentence (`feedback_frame.js`). Text typed at another place comes
   # along, so a click beside the open form loses none.
   def handle_event("feedback_open", %{"version" => version} = params, socket) do
-    with %{on: true} <- socket.assigns.marks,
-         {:ok, spot} <- opened(params),
+    with {:ok, spot} <- opened(params),
+         true <- takes?(socket.assigns.marks, version, spot),
          %{} = on <- on(socket, version, spot) do
       by = text(params["by"])
 
@@ -367,6 +375,10 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
       Feedback.add(scope(socket), socket.assigns.row, draft,
         expect_stage: socket.assigns.row.stage_id
       )
+
+  defp takes?(%{on: true}, _version, _spot), do: true
+  defp takes?(%{criteria: %{version: version}}, version, %{"criterion" => _id}), do: true
+  defp takes?(_marks, _version, _spot), do: false
 
   defp opened(%{"kind" => "output"}), do: {:ok, nil}
 
@@ -978,6 +990,11 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
            version(artifacts, %{"artifact" => type, "name" => name, "version" => number}),
          do: id
   end
+
+  # criteria_marks/2 is `marks` for the rows of the criteria in the version `version`: those
+  # that a later stage's gate gives them, else the tab's.
+  def criteria_marks(%{criteria: %{version: version} = marks}, version), do: marks
+  def criteria_marks(marks, _version), do: marks
 
   # criteria_version/1 is the public id of the newest acceptance criteria of `artifacts`, those
   # that Verify's list shows; nil for none.

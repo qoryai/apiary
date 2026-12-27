@@ -4098,7 +4098,8 @@ that card keeps its form.
   comment on an earlier version stays in the column, with that version.
 - **Let the run change AC-4** is a tick in the field of a comment on a criterion, where the
   criteria are locked and the next run reads it. It is off at first. A ticked comment has an
-  open lock in the column.
+  open lock in the column. Where the gate's stage does not show the criteria, their rows on
+  the tab of the stage that wrote them take the comment, with the tick, for that gate.
 - **The column** is in the stage's card, at the right of the page
   (`Feedback.column/1`): **Questions** with "1 of 2 answered", each a link to its question;
   **Decisions**, the ones the person changed; **Comments**, each with its place, **Change** and
@@ -4108,7 +4109,9 @@ that card keeps its form.
 - **Send** says what it sends: "Send 2 answers and 3 comments". It counts the text typed in
   "Comment on Shape", and the comments that a reply of a person opened again. It is off with
   nothing to send, and while a run goes on that reads no comments. Why a Send was refused is
-  above the buttons. While something is unsent, "Approve leaves 3 comments unread." is under
+  above the buttons. At the gate of a stage that ran no agent, the text of "Comment on
+  Review" goes to the next run as the note of the request for changes; a gate `none` has no
+  Send there. While something is unsent, "Approve leaves 3 comments unread." is under
   Approve.
 - **Unsent comments** are the person's alone. They stay after a reload, in every window of
   theirs. After the stage moves on they stay on its tab, with **Delete** only.

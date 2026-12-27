@@ -418,6 +418,84 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     end
   end
 
+  describe "a gate whose tab does not show the locked criteria" do
+    test "takes the comment on the criteria's tab, in the column and the Send of the gate",
+         %{conn: conn, scope: scope} do
+      work_item = at_gate!(scope)
+      build = page(scope, work_item.number) <> "/stages/#{@build}"
+      shape = page(scope, work_item.number) <> "/stages/#{@shape}"
+
+      {:ok, view, _html} = live(conn, build)
+      refute has_element?(view, "[phx-click=feedback_open][phx-value-kind=criterion]")
+
+      # Shape's outputs take comments at their rows alone.
+      {:ok, view, _html} = live(conn, shape)
+      assert has_element?(view, "[phx-click=feedback_open][phx-value-target='ac-3']")
+      refute has_element?(view, "[phx-click=feedback_open][phx-value-kind=output]")
+
+      comment!(view, "ac-3", "Name the price rule.", true)
+      comment!(view, "ac-1", "Which card?", false)
+      assert has_element?(view, "[phx-value-target='ac-3'] .q-fb-n", "1")
+      assert has_element?(view, "[phx-value-target='ac-1'] .q-fb-n", "2")
+      refute has_element?(view, "#work-item-feedback-kept")
+
+      # From Build's tab, the comment's place is its row on Shape's.
+      {:ok, view, _html} = live(conn, build)
+      assert has_element?(view, "#work-item-feedback-comments .hero-lock-open-micro")
+      view |> element("#work-item-feedback-comments .q-fb-spot", "AC-1") |> render_click()
+      assert_patch(view, shape)
+
+      assert_push_event(view, "feedback:show", %{target: target})
+      assert target == "work-item-tab-output-acceptance-criteria-parts-ac-1"
+      assert has_element?(view, "##{target}")
+
+      assert has_element?(view, "#work-item-feedback-send", "Send 2 comments")
+      runs = length(runs(work_item))
+      send_feedback(view)
+      confirm_spend(view)
+
+      assert %GateDecision{stage_id: @build, criteria: ["ac-3"]} =
+               decision(work_item, :request_changes)
+
+      assert [%{stage_id: @build, workflow: "plan-the-build", state: :waiting} | earlier] =
+               runs(work_item)
+
+      assert length(earlier) == runs
+
+      # The run going, the criteria take no comment.
+      refute has_element?(view, "[phx-click=feedback_open]")
+    end
+
+    test "takes none from a member whom the gate does not list",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "gate" => %{"kind" => "person", "approvers" => %{"members" => [scope.user.id]}}
+      })
+
+      work_item = at_gate!(scope)
+      %{user: other} = Apiary.OrganisationsFixtures.member_fixture(scope, :member)
+
+      {:ok, view, _html} =
+        live(
+          log_in_user(build_conn(), other),
+          page(scope, work_item.number) <> "/stages/#{@shape}"
+        )
+
+      refute has_element?(view, "[phx-click=feedback_open]")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@shape}")
+      assert has_element?(view, "[phx-click=feedback_open]")
+    end
+  end
+
+  # The work item's runs of the queue, the newest first.
+  defp runs(work_item) do
+    Repo.all(
+      from r in Apiary.Dispatches.DispatchRun,
+        where: r.work_item_id == ^work_item.id,
+        order_by: [desc: r.attempt]
+    )
+  end
+
   # The id of the page's one comment that is not sent.
   defp draft_id(view) do
     [%{public_id: id}] = :sys.get_state(view.pid).socket.assigns.drafts

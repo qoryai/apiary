@@ -1611,22 +1611,19 @@ defmodule Apiary.WorkItems.Moves do
   # decisions `answers`, stored as answers, then the comments `placed` in one version of the
   # review comments, and one event and one entry in the trail for all of them, as a round
   # writes them. It queues no run. With `answers`, `attempt` is the take in's latest run, and
-  # it has ended, as for a round; comments alone may be written while a run is going.
+  # it has ended, as for a round; comments alone may be written while a run is going. With
+  # neither it writes nothing.
   @doc false
   @spec with_changes(
           Scope.t(),
           WorkItem.t(),
           pos_integer | nil,
           [answer_by_id],
-          [placed_comment, ...]
+          [placed_comment]
         ) :: :ok | {:error, step_refusal}
-  def with_changes(
-        %Scope{} = scope,
-        %WorkItem{} = work_item,
-        attempt,
-        answers,
-        [_ | _] = placed
-      ) do
+  def with_changes(%Scope{}, %WorkItem{}, _attempt, [], []), do: :ok
+
+  def with_changes(%Scope{} = scope, %WorkItem{} = work_item, attempt, answers, placed) do
     now = DateTime.utc_now()
     current = work_item |> Explore.current(now) |> Explore.member_view(work_item)
     stage = {work_item.stage_id, work_item.stage_id == Stages.explore_stage_id(work_item)}
@@ -1657,15 +1654,28 @@ defmodule Apiary.WorkItems.Moves do
   def round_possible(%WorkItem{} = work_item, attempt, whole?) do
     current = work_item |> Explore.current(DateTime.utc_now()) |> Explore.member_view(work_item)
 
+    stage = round_stage(work_item, current)
+
     with :ok <- waiting(current, [:questions, :confirm, :gate], attempt),
-         do: if(whole?, do: whole_round(work_item), else: :ok)
+         :ok <- if(passed?(work_item, current), do: {:error, :not_waiting}, else: :ok),
+         do: if(whole? and is_nil(newest_run(work_item, stage)), do: {:error, :no_run}, else: :ok)
   end
 
-  # whole_round/1 is whether a comment on the whole stage of `work_item` has a run to be on.
+  # Whether the proposal still waits though a gate `none` moved the work item on from
+  # Explore's stage: a round runs the stage it is in, so none writes the proposal again.
+  defp passed?(%WorkItem{stage_id: nil}, _current), do: false
+
+  defp passed?(work_item, %{status: :confirm}),
+    do: work_item.stage_id != Stages.explore_stage_id(work_item)
+
+  defp passed?(_work_item, _current), do: false
+
+  # ran?/1 is whether a run of the take in ran in the stage of `work_item`, so that a comment
+  # on the whole stage has a run to be on.
   @doc false
-  @spec whole_round(WorkItem.t()) :: :ok | {:error, :no_run}
-  def whole_round(%WorkItem{} = work_item),
-    do: if(newest_run(work_item, stage_now(work_item)), do: :ok, else: {:error, :no_run})
+  @spec ran?(WorkItem.t()) :: boolean
+  def ran?(%WorkItem{stage_id: stage_id} = work_item),
+    do: newest_run(work_item, {stage_id, stage_id == Stages.explore_stage_id(work_item)}) != nil
 
   # reopened_comments/1 is the ids of the review comments that a round at the stage of
   # `work_item` carries and that a person's reply opened again: open, with a reply of a run.
