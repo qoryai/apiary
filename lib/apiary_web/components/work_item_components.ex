@@ -3649,7 +3649,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :output, :map,
     required: true,
     doc:
-      "`:type`, `:name`, `:version`, `:open`, `:read`; `:changed`, the mark that the " <>
+      "`:type`, `:name`, `:version`, `:open`, `:read`; `:words`, its heading " <>
+        "(`ApiaryWeb.WorkItemLive.Feedback.words/3`), nil for the type's; `:changed`, the mark that the " <>
         "caption shows last when a person's change made the version " <>
         "(`ApiaryWeb.WorkItemLive.GateChanges.mark/2`), nil for none; `:approval`, the " <>
         "approval it shows, nil for none (`ApiaryWeb.WorkItemLive.StageTab.approved/3`); " <>
@@ -3678,8 +3679,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   # text is read when it opens (`"open_frame"`, with its type and name). The frames keep the
   # state the reader gave them when the page draws again. A frame whose version a gate
   # `none` approved has the Approved badge and, after a check mark, the version, how it was
-  # approved and when, as Explore's approved Proposal frame has them. The heading has the
-  # artifact's name after the type where it is not `main`. An input frame's version that a
+  # approved and when, as Explore's approved Proposal frame has them. The heading is the
+  # output's `words` (`ApiaryWeb.WorkItemLive.Feedback.words/3`). An input frame's version that a
   # run made has its source after its number: "Version 1 · from Build, attempt 2",
   # under the approval line where the frame has one.
   def output_frame(assigns) do
@@ -3695,9 +3696,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         body: %{rendered: body},
         sources: sources,
         count: count,
-        heading: output_heading(assigns.output),
-        words:
-          Feedback.words(%{"artifact" => assigns.output.type, "name" => assigns.output[:name]}),
+        words: assigns.output[:words] || Feedback.words(%{"artifact" => assigns.output.type}),
         parts?: assigns.output[:kind] in [:verification, :criteria],
         approval: assigns.output[:approval],
         bar?: assigns.bar != []
@@ -3734,7 +3733,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         >
           <div class="q-xp-frame-h">
             <.icon name="hero-chevron-right-micro" class="q-xp-chev q-xp-frame-i size-4" />
-            <h2 id={"#{@id}-h"} class="q-xp-frame-t" phx-no-format>{@heading}<%= if @output[:name] not in [nil, "main"] do %> · {@output.name}<% end %><span :if={@bar? and !@approval and !@output[:source]} id={"#{@id}-version"} class="q-xp-frame-v">{gettext("Version %{version}", version: Format.number(@output.version))}</span></h2>
+            <h2 id={"#{@id}-h"} class="q-xp-frame-t" phx-no-format>{@words}<span :if={@bar? and !@approval and !@output[:source]} id={"#{@id}-version"} class="q-xp-frame-v">{gettext("Version %{version}", version: Format.number(@output.version))}</span></h2>
             <.badge :if={@approval} color="info" class="q-xp-frame-b">{gettext("Approved")}</.badge>
           </div>
           <p :if={@approval} id={"#{@id}-approval"} class="q-xp-cap">

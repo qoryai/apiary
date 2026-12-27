@@ -951,6 +951,37 @@ defmodule Apiary.WorkItems.FeedbackTest do
       assert [%{text: "And the date."}] = Feedback.list(scope, work_item)
     end
 
+    test "takes what is typed and not added, or names what it refuses and keeps all", %{
+      scope: scope
+    } do
+      work_item = at_shape_gate!(scope)
+      draft = add!(scope, work_item, %{text: "Name the rule."})
+      change = %{id: draft.public_id, text: "Name the price rule.", change_criterion: false}
+      new = %{text: "Bigger.", version: version(work_item, "mockup"), spot: %{"screen" => "cart"}}
+
+      for {given, refused} <- [
+            {%{changes: [%{change | id: "fd_gone"}]}, {:form, "fd_gone", :not_found}},
+            {%{changes: [%{change | change_criterion: true}], new: new},
+             {:form, draft.public_id, {:invalid, :criteria}}},
+            {%{changes: [change], new: %{new | version: "av_gone"}},
+             {:form, nil, {:invalid, :version}}},
+            {%{changes: [change], new: %{new | spot: %{"screen" => "gone"}}},
+             {:form, nil, {:invalid, :spot}}}
+          ] do
+        assert send_all(scope, work_item, given) == {:error, refused}
+        assert [%{text: "Name the rule."}] = Feedback.list(scope, work_item)
+        assert comments(work_item) == []
+      end
+
+      given = %{changes: [change], new: new, text: "And the date."}
+      assert %{comments: 3, possible: :ok} = plan(scope, work_item, given)
+      assert {:ok, _work_item} = send_all(scope, work_item, given)
+      assert Feedback.list(scope, work_item) == []
+
+      assert ["Name the price rule.", "Bigger.", "And the date."] =
+               Enum.map(comments(work_item), & &1["text"])
+    end
+
     test "asks for the stage's approvers", %{scope: scope} do
       work_item = at_shape_gate!(scope)
       %{scope: member} = member_fixture(scope)

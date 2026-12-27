@@ -4114,9 +4114,11 @@ that card keeps its form.
   stage's tab. The buttons are at the card's foot, and a card taller than the window scrolls
   above them.
 - **Send** says what it sends: "Send 2 answers and 3 comments". It counts the text typed in
-  "Comment on Shape", and the comments that a reply of a person opened again. It is off with
-  nothing to send, and while a run goes on that reads no comments. Why a Send was refused is
-  above the buttons. At the gate of a stage that ran no agent, the text of "Comment on
+  "Comment on Shape", a new comment being written at a place, and the comments that a reply of
+  a person opened again. A text typed in **Change** and not saved is sent as typed, with its
+  tick; an empty field is ignored. It is off with nothing to send, and while a run goes on that
+  reads no comments. Where one of these texts is refused, its field says why, and nothing is
+  sent; any other refusal is above the buttons. At the gate of a stage that ran no agent, the text of "Comment on
   Review" goes to the next run as the note of the request for changes; a gate `none` has no
   Send there. "Approve leaves 3 comments unread." under Approve counts the unsent
   comments, and those sent from the gate that are still open. The line is not there while

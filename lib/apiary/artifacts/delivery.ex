@@ -289,6 +289,10 @@ defmodule Apiary.Artifacts.Delivery do
     "t-" <> binary_part(Base.encode16(:crypto.hash(:sha256, collection), case: :lower), 0, 32)
   end
 
+  @doc "named?/1 is whether the artifact name `name` is one that `name/1` makes."
+  @spec named?(String.t()) :: boolean
+  def named?(name), do: name =~ ~r/\At-[0-9a-f]{32}\z/
+
   @doc """
   undelivered/2 is the names of the types that the process version `version` delivers,
   where `work_item` was taken in from a change request; [] for any other work item. Its

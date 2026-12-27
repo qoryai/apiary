@@ -8,14 +8,16 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   #
   #   * `drafts`, the person's comments not yet sent, of every stage;
   #   * `writing`, the comment being written: `%{n:, frame:, by:, back:, x:, y:, version:,
-  #     spot:, words:, lock:, text:, change:, error:}`. `frame` is the DOM id of the output it
-  #     is over, nil over a mockup; `by`, the button that opened it, else `x` and `y`, the
+  #     spot:, words:, lock:, text:, change:, error:, stage:, tab:}`, `stage` the stage it is
+  #     for and `tab` the one it was opened on. `frame` is the DOM id of the output it is
+  #     over, nil over a mockup; `by`, the button that opened it, else `x` and `y`, the
   #     click; `lock`, the criterion as shown where its comment has the tick, else nil;
   #   * `changing`, the comments changed in the column, by id: `%{id:, text:, change:, lock:,
   #     error:}`;
   #   * `stage_key`, a number that a sent or added comment raises, so that the field "Comment
   #     on <stage>" is a new one, empty;
-  #   * `titles`, by a mockup version's public id, its screens' titles by id;
+  #   * `titles`, by a mockup version's public id, its screens' titles by id, and by the name
+  #     of an output named after its target (`Apiary.Artifacts.Delivery.name/1`), the target's;
   #   * `pinned`, by a mockup version's public id, the pins its frame has;
   #   * `going`, the comment to go to once the page has its tab;
   #   * `offer`, whether the person can comment now (`offer/2`);
@@ -38,11 +40,12 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
 
   import Phoenix.LiveView, only: [push_event: 3]
 
-  alias Apiary.Artifacts
-  alias Apiary.WorkItems.{Feedback, Spot}
+  alias Apiary.{Artifacts, Runs}
+  alias Apiary.Artifacts.Delivery
+  alias Apiary.WorkItems.{Feedback, Spot, WorkItemTarget}
   alias ApiaryWeb.ArtifactComponents
   alias ApiaryWeb.ArtifactLive.{Load, Markdown, MockupViewer}
-  alias ApiaryWeb.Format
+  alias ApiaryWeb.{Format, TargetComponents}
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.VerifyTab
 
@@ -81,7 +84,8 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   end
 
   # titled/2 reads the titles of the screens that `ons` are on, `t:Spot.on/2` or an artifact
-  # comment's `on`, once for each version of a mockup.
+  # comment's `on`, once for each version of a mockup, and the names of the targets that the
+  # outputs are named after.
   def titled(socket, ons) do
     titles =
       for %{"artifact" => "mockup", "screen" => _screen} = on <- ons,
@@ -98,7 +102,35 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
         {version.public_id, titles}
       end
 
-    assign(socket, :titles, titles)
+    after_target = for %{"name" => name} <- ons, Delivery.named?(name), do: name
+
+    if Enum.all?(after_target, &is_map_key(titles, &1)),
+      do: assign(socket, :titles, titles),
+      else: assign(socket, :titles, Map.merge(titles, target_names(socket, after_target)))
+  end
+
+  # The names of the work item's targets by their outputs' names, nil for one of `names` that
+  # is of none.
+  defp target_names(%{assigns: %{row: row}} = socket, names) do
+    targets = WorkItemTarget.targets(row)
+
+    shared =
+      Runs.shared_paths(scope(socket), for(%{path: path} when path != nil <- targets, do: path))
+
+    targets
+    |> Map.new(
+      &{Delivery.name(&1.collection_external_ref), TargetComponents.target_label(&1, shared)}
+    )
+    |> Enum.into(Map.new(names, &{&1, nil}))
+  end
+
+  # worded/2 is the output's frame `frame` with its `words`, and the socket with the titles.
+  def worded(frame, socket) do
+    on = %{"artifact" => frame.type, "name" => frame[:name] || "main"}
+    socket = titled(socket, [on])
+
+    {Map.put(frame, :words, words(on, socket.assigns.spot_artifacts, socket.assigns.titles)),
+     socket}
   end
 
   defp version(artifacts, %{"artifact" => type, "version" => number} = on) do
@@ -177,7 +209,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   end
 
   # words/3 is the place `on` as a person reads it: "Bookings · Export", “the sentence”, "AC-4"
-  # or "Spec".
+  # or "Spec", with its target where it is one of several outputs named after theirs.
   def words(on, artifacts \\ [], titles \\ %{})
 
   # The whole round of a run.
@@ -195,11 +227,18 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     end
   end
 
-  def words(%{"artifact" => type} = on, _artifacts, _titles) do
-    case on["name"] || "main" do
-      "main" -> WorkItemComponents.output_heading(type)
-      name -> "#{WorkItemComponents.output_heading(type)} · #{name}"
-    end
+  def words(%{"artifact" => type} = on, artifacts, titles) do
+    name = on["name"] || "main"
+
+    name =
+      cond do
+        name == "main" -> nil
+        not Delivery.named?(name) -> name
+        Enum.count(artifacts, &(&1.type == type and Delivery.named?(&1.name))) > 1 -> titles[name]
+        true -> nil
+      end
+
+    Enum.join([WorkItemComponents.output_heading(type) | List.wrap(name)], " · ")
   end
 
   ## What a person does
@@ -259,24 +298,11 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   def handle_event("feedback_cancel", _params, socket), do: assign(socket, :writing, nil)
 
   def handle_event("feedback_add", params, %{assigns: %{writing: %{} = writing}} = socket) do
-    draft = %{
-      text: params["text"] || "",
-      version: writing.version,
-      spot: writing.spot,
-      change_criterion: params["change"] == "true"
-    }
+    writing = %{writing | text: params["text"] || "", change: params["change"] == "true"}
 
-    case added(socket, draft) do
-      {:ok, _draft} ->
-        socket |> assign(:writing, nil) |> load()
-
-      {:error, reason} ->
-        assign(socket, :writing, %{
-          writing
-          | text: draft.text,
-            change: draft.change_criterion,
-            error: error(reason)
-        })
+    case added(socket, given(writing)) do
+      {:ok, _draft} -> socket |> assign(:writing, nil) |> load()
+      {:error, reason} -> assign(socket, :writing, %{writing | error: error(reason)})
     end
   end
 
@@ -389,10 +415,57 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
           lock: lock(socket, spot),
           text: if(socket.assigns.writing, do: socket.assigns.writing.text, else: ""),
           change: false,
-          error: nil
+          error: nil,
+          stage: socket.assigns.row.stage_id,
+          tab: socket.assigns.tab
         })
     end
   end
+
+  # typed/1 is what the open forms hold of comments on the stage the work item is in, as
+  # `Feedback.send_all/5` takes it (`t:Feedback.given/0`).
+  def typed(%{assigns: %{writing: writing, changing: changing, row: row}} = socket) do
+    %{
+      new: if(writing && writing.stage == row.stage_id, do: given(writing)),
+      changes:
+        for {id, form} <- changing, find(socket, id).stage_id == row.stage_id do
+          form |> given() |> Map.put(:id, id)
+        end
+    }
+  end
+
+  defp given(form) do
+    form |> Map.take([:text, :version, :spot]) |> Map.put(:change_criterion, form.change)
+  end
+
+  # ticked/1 is the criterion as shown of the first comment that Send lets a run change, nil
+  # for none.
+  def ticked(%{assigns: %{column: %{comments: comments}, changing: changing}} = socket) do
+    forms =
+      for comment <- comments do
+        form = changing[comment.id]
+        if form && text(form.text), do: form, else: comment
+      end
+
+    Enum.find_value(forms ++ List.wrap(socket.assigns.writing), &if(&1.change, do: &1.lock))
+  end
+
+  # sent/1 is the page after a Send, with no form of a comment that was sent.
+  def sent(%{assigns: %{row: row}} = socket),
+    do: update(socket, :writing, &if(&1 && &1.stage != row.stage_id, do: &1))
+
+  # refused/3 shows in its form why the comment `id` stopped a Send, nil for the new one, and
+  # above Send where that form is on another tab.
+  def refused(socket, nil, reason) do
+    socket = update(socket, :writing, &%{&1 | error: error(reason)})
+
+    if socket.assigns.writing.tab == socket.assigns.tab,
+      do: socket,
+      else: assign(socket, :move_error, error(reason))
+  end
+
+  def refused(socket, id, reason),
+    do: update(socket, :changing, &%{&1 | id => %{&1[id] | error: error(reason)}})
 
   # recovered/1 is the place in the params of `feedback_recover`, none for a comment in the
   # column.
@@ -500,7 +573,10 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
       )
 
   def error(reason) when reason in [:forbidden, :not_found, :not_live],
-    do: WorkItemComponents.send_error(reason)
+    do:
+      gettext(
+        "Reload the page. Your access or the work item changed, so your comment was not saved."
+      )
 
   def error(_reason), do: gettext("Try again. Qory Apiary could not save your comment.")
 

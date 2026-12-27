@@ -19078,6 +19078,11 @@ msgstr ""
 msgid "Reload the page. Your access or the work item changed, so nothing was sent."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/feedback.ex
+#, elixir-autogen, elixir-format
+msgid "Reload the page. Your access or the work item changed, so your comment was not saved."
+msgstr ""
+
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "Reload the page: this machine's access keys changed, and that access key or code is gone."

@@ -19,7 +19,8 @@ defmodule Apiary.WorkItems.Feedback do
   # ## Send
   #
   # `send_all/5` sends the person's comments on the stage with the answers and the changed
-  # decisions, in one transaction that queues at most one run. A refusal keeps them.
+  # decisions, in one transaction that queues at most one run. A comment typed and not
+  # added, and a change typed and not saved, are sent as typed. A refusal keeps them.
   #
   #   * At the gate of a stage after Explore's, with at least one comment: the decisions are
   #     stored as answers, the comments go into one version of the review comments, and one
@@ -76,16 +77,20 @@ defmodule Apiary.WorkItems.Feedback do
 
   @typedoc """
   What a page sends beside the comments: `answers`, the answers and the changed decisions by
-  question id, and `text`, typed for the whole stage and not added, nil or blank for none.
+  question id, and what is typed and not added: `text`, for the whole stage, nil or blank for
+  none; `new`, a comment on an output, nil for none; and `changes`, comments being changed, by
+  their ids (`fd_…`). One with a blank text is left out.
   """
   @type given :: %{
           optional(:answers) => [Moves.answer_by_id()],
-          optional(:text) => String.t() | nil
+          optional(:text) => String.t() | nil,
+          optional(:new) => attrs | nil,
+          optional(:changes) => [%{id: String.t(), text: String.t(), change_criterion: boolean}]
         }
 
   @typedoc """
-  What Send would send: how many answers to open questions, changed decisions, comments (the
-  text typed counts) and comments opened again; `open`, how many sent comments of the stage
+  What Send would send: how many answers to open questions, changed decisions, comments (those
+  typed count) and comments opened again; `open`, how many sent comments of the stage
   are open, those opened again among them; `act`, what it does, which
   `Apiary.Stages.starts_in/4` takes, with `noted` for whether the run reads feedback; and
   `possible`, `:ok` or the refusal it would get now.
@@ -141,15 +146,9 @@ defmodule Apiary.WorkItems.Feedback do
   @doc false
   @spec add(Scope.t(), WorkItem.t(), attrs, keyword) ::
           {:ok, FeedbackDraft.t()} | {:error, refusal}
-  def add(%Scope{} = scope, %WorkItem{} = work_item, %{text: text} = attrs, opts \\ []) do
-    criterion? = Map.get(attrs, :change_criterion, false)
-
+  def add(%Scope{} = scope, %WorkItem{} = work_item, attrs, opts \\ []) do
     with {:ok, work_item} <- held(scope, work_item, opts),
-         {:ok, text} <- text(text),
-         {:ok, version} <- version(work_item, attrs[:version]),
-         {:ok, spot} <- Spot.cast(attrs[:spot]),
-         :ok <- Spot.check(spot, version),
-         :ok <- criterion(work_item, spot, criterion?) do
+         {:ok, %{version: version} = checked} <- checked(work_item, attrs) do
       %FeedbackDraft{
         public_id: PublicId.generate(FeedbackDraft.prefix()),
         organisation_id: work_item.organisation_id,
@@ -158,14 +157,24 @@ defmodule Apiary.WorkItems.Feedback do
         author_id: scope.user.id,
         take_in: work_item.take_in,
         stage_id: work_item.stage_id,
-        version_id: version && version.id,
-        spot: spot,
-        text: text,
-        change_criterion: criterion?
+        version_id: version && version.id
       }
+      |> struct!(Map.delete(checked, :version))
       |> PublicId.Insert.insert()
       |> written(scope, work_item)
     end
+  end
+
+  # A new comment on the stage of `work_item`, as it is kept.
+  defp checked(work_item, %{text: text} = attrs) do
+    criterion? = Map.get(attrs, :change_criterion, false)
+
+    with {:ok, text} <- text(text),
+         {:ok, version} <- version(work_item, attrs[:version]),
+         {:ok, spot} <- Spot.cast(attrs[:spot]),
+         :ok <- Spot.check(spot, version),
+         :ok <- criterion(work_item, spot, criterion?),
+         do: {:ok, %{text: text, version: version, spot: spot, change_criterion: criterion?}}
   end
 
   # change/4 changes the text of the comment `id` (`fd_…`) of the scope's person, and
@@ -311,18 +320,18 @@ defmodule Apiary.WorkItems.Feedback do
   ## Send
 
   # send_all/5 sends (the moduledoc). `attempt` is the take in's latest run as the page read
-  # it, and `expect_stage:` in `opts` the stage it showed.
+  # it, and `expect_stage:` in `opts` the stage it showed. A comment of `given` that cannot be
+  # kept is `{:form, id, refusal}`, `id` nil for the new one: nothing is sent.
   @doc false
   @spec send_all(Scope.t(), WorkItem.t(), pos_integer | nil, given, keyword) ::
           {:ok, WorkItem.t()} | {:error, term}
   def send_all(%Scope{} = scope, %WorkItem{} = work_item, attempt, given, opts \\ []) do
     answers = Map.get(given, :answers) || []
 
-    with {:ok, typed} <- typed(given),
-         {:ok, row} <- held(scope, work_item, opts, :"work_item.read"),
-         {:ok, counts} <- something(scope, row, answers, typed),
+    with {:ok, row} <- held(scope, work_item, opts, :"work_item.read"),
+         {:ok, counts} <- something(scope, row, answers, given),
          act = act(row, counts),
-         {:ok, sent} <- go(scope, row, attempt, answers, typed, act, opts) do
+         {:ok, sent} <- go(scope, row, attempt, answers, given, act, opts) do
       # Request changes tells of the stage; the document it wrote is told as a move's.
       if act == :request_changes, do: Moves.tell(sent)
       tell(scope, sent)
@@ -337,9 +346,8 @@ defmodule Apiary.WorkItems.Feedback do
   def plan(%Scope{} = scope, %WorkItem{} = work_item, attempt, given, opts \\ []) do
     answers = Map.get(given, :answers) || []
 
-    with {:ok, typed} <- typed(given),
-         {:ok, row} <- held(scope, work_item, opts, :"work_item.read"),
-         {:ok, counts} <- counts(scope, row, answers, typed) do
+    with {:ok, row} <- held(scope, work_item, opts, :"work_item.read"),
+         {:ok, counts} <- counts(scope, row, answers, given) do
       act = act(row, counts)
 
       possible =
@@ -352,34 +360,71 @@ defmodule Apiary.WorkItems.Feedback do
     end
   end
 
-  defp typed(given) do
-    case text(Map.get(given, :text) || "") do
-      {:ok, text} -> {:ok, [%{on: nil, text: text}]}
-      {:error, {:invalid, %{text: :blank}}} -> {:ok, []}
-      refused -> refused
+  # The comments to send, as rows of which the typed ones are not stored: `drafts`, the
+  # person's on the stage, with their changes, then the new one and the one on the whole stage.
+  defp typed(row, drafts, given) do
+    with {:ok, drafts} <- changed(row, drafts, typed_in(given[:changes])),
+         {:ok, new} <- new(row, typed_in(given[:new])),
+         {:ok, whole} <- whole(typed_in(%{text: given[:text] || ""})),
+         do: {:ok, drafts ++ new ++ whole}
+  end
+
+  # What `given` has with a text.
+  defp typed_in(given) do
+    for %{text: text} = one <- List.wrap(given),
+        text(text) != {:error, {:invalid, %{text: :blank}}},
+        do: one
+  end
+
+  defp changed(row, drafts, changes) do
+    Enum.reduce_while(changes, {:ok, drafts}, fn %{id: id} = change, {:ok, drafts} ->
+      with at when is_integer(at) <- Enum.find_index(drafts, &(&1.public_id == id)),
+           {:ok, text} <- text(change.text),
+           :ok <- criterion(row, Enum.at(drafts, at).spot, change.change_criterion) do
+        new = %{text: text, change_criterion: change.change_criterion}
+        {:cont, {:ok, List.update_at(drafts, at, &Map.merge(&1, new))}}
+      else
+        nil -> {:halt, {:error, {:form, id, :not_found}}}
+        {:error, reason} -> {:halt, {:error, {:form, id, reason}}}
+      end
+    end)
+  end
+
+  defp new(_row, []), do: {:ok, []}
+
+  defp new(row, [attrs]) do
+    case checked(row, attrs) do
+      {:ok, checked} -> {:ok, [struct!(FeedbackDraft, checked)]}
+      {:error, reason} -> {:error, {:form, nil, reason}}
     end
   end
 
+  defp whole([]), do: {:ok, []}
+
+  defp whole([%{text: text}]),
+    do: with({:ok, text} <- text(text), do: {:ok, [%FeedbackDraft{version: nil, text: text}]})
+
   # What there is to send: the numbers of `t:plan/0`, and whether a comment is on the whole
   # stage (`whole?`) and whether one lets a run change its criterion (`ticked?`).
-  defp counts(scope, row, answers, typed) do
-    with {:ok, counts} <- Moves.answer_counts(row, answers),
-         {:ok, sent} <- Moves.open_comments(row) do
-      drafts = Repo.all(on_stage(scope, row))
+  defp counts(scope, row, answers, given) do
+    stored = Repo.all(from d in on_stage(scope, row), preload: [version: :artifact])
 
+    with {:ok, comments} <- typed(row, stored, given),
+         {:ok, counts} <- Moves.answer_counts(row, answers),
+         {:ok, sent} <- Moves.open_comments(row) do
       {:ok,
        counts
        |> Map.merge(sent)
        |> Map.merge(%{
-         comments: length(drafts) + length(typed),
-         whole?: typed != [] or Enum.any?(drafts, &is_nil(&1.version_id)),
-         ticked?: Enum.any?(drafts, & &1.change_criterion)
+         comments: length(comments),
+         whole?: Enum.any?(comments, &is_nil(&1.version)),
+         ticked?: Enum.any?(comments, & &1.change_criterion)
        })}
     end
   end
 
-  defp something(scope, row, answers, typed) do
-    with {:ok, counts} <- counts(scope, row, answers, typed),
+  defp something(scope, row, answers, given) do
+    with {:ok, counts} <- counts(scope, row, answers, given),
          do: if(nothing?(counts), do: {:error, :nothing_to_send}, else: {:ok, counts})
   end
 
@@ -437,7 +482,7 @@ defmodule Apiary.WorkItems.Feedback do
 
   # Under the work item's lock, the comments are read and deleted by the move that sends
   # them, so of two Sends the second finds none.
-  defp go(scope, row, attempt, answers, typed, act, opts) do
+  defp go(scope, row, attempt, answers, given, act, opts) do
     case act do
       :request_changes ->
         Stages.request_changes(
@@ -449,7 +494,7 @@ defmodule Apiary.WorkItems.Feedback do
             [
               comments: fn held, going? ->
                 with :ok <- if(going? and answers != [], do: {:error, :running}, else: :ok),
-                     {:ok, [_ | _] = placed, criteria} <- take(scope, held, typed),
+                     {:ok, [_ | _] = placed, criteria} <- take(scope, held, given),
                      {:ok, placed, note} <- noted(held, placed),
                      :ok <- Moves.with_changes(scope, held, attempt, answers, placed) do
                   {:ok, criteria, note}
@@ -469,10 +514,11 @@ defmodule Apiary.WorkItems.Feedback do
           %{
             answers: answers,
             comments: fn held ->
-              with {:ok, _counts} <- something(scope, held, answers, typed) do
-                case take(scope, held, typed) do
+              with {:ok, _counts} <- something(scope, held, answers, given) do
+                case take(scope, held, given) do
                   {:ok, placed, []} -> {:ok, placed}
                   {:ok, _placed, _criteria} -> {:error, {:invalid, :criteria}}
+                  refused -> refused
                 end
               end
             end
@@ -482,15 +528,16 @@ defmodule Apiary.WorkItems.Feedback do
     end
   end
 
-  # The comments to send, the typed one last, their rows deleted, and the criteria that they
-  # let a run change.
-  defp take(scope, held, typed) do
+  # The comments to send, the stored ones deleted, and the criteria that they let a run change.
+  defp take(scope, held, given) do
     drafts =
       Repo.all(from d in on_stage(scope, held), lock: "FOR UPDATE", preload: [version: :artifact])
 
-    Repo.delete_all(from d in FeedbackDraft, where: d.id in ^Enum.map(drafts, & &1.id))
-    criteria = for %{change_criterion: true, spot: %{"criterion" => id}} <- drafts, do: id
-    {:ok, Enum.map(drafts, &placed/1) ++ typed, Enum.uniq(criteria)}
+    with {:ok, comments} <- typed(held, drafts, given) do
+      Repo.delete_all(from d in FeedbackDraft, where: d.id in ^Enum.map(drafts, & &1.id))
+      criteria = for %{change_criterion: true, spot: %{"criterion" => id}} <- comments, do: id
+      {:ok, Enum.map(comments, &placed/1), Enum.uniq(criteria)}
+    end
   end
 
   # The comments of `placed` that the review comments keep, and the note of Request changes:

@@ -815,7 +815,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       feedback={@feedback}
       version={@output[:version_id]}
       frame={"work-item-tab-output-#{StageComponents.frame_key(@output)}"}
-      words={Feedback.words(%{"artifact" => @output.type, "name" => @output[:name]})}
+      words={@output.words}
     />
     """
   end
@@ -1396,7 +1396,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   def handle_event(event, params, socket) when event in @feedback_events,
-    do: {:noreply, event |> Feedback.handle_event(params, socket) |> feedback()}
+    do:
+      {:noreply,
+       event
+       |> Feedback.handle_event(params, socket)
+       |> feedback(if(event == "feedback_draft", do: :typed, else: :read))}
 
   # The screen a mockup's frame shows, from the page itself after it was not connected.
   def handle_event("mockup-shown", %{"id" => id, "screen" => screen}, socket) do
@@ -2221,7 +2225,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # Send, for the stage the page showed (`seen`): the answers given, each question with an
   # option, Give your own option, or a note, the changed decisions, and the person's comments
-  # of the stage, the text of "Comment on <stage>" among them, in one move
+  # of the stage, those typed and not added among them, in one move
   # (`Apiary.WorkItems.Feedback.send_all/5`). A question with neither stays open.
   defp act("send", params, socket) do
     %{row: row, comment: comment} = socket.assigns
@@ -2235,7 +2239,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                scope(socket),
                row,
                run_attempt(socket),
-               %{answers: answers, text: comment},
+               Map.merge(Feedback.typed(socket), %{answers: answers, text: comment}),
                expect_stage: text(params["seen"])
              ) do
           {:ok, _work_item} ->
@@ -2243,6 +2247,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
              socket
              |> assign(answers: %{}, comment: "", track: nil, errors: %{}, form_error: nil)
              |> update(:stage_key, &(&1 + 1))
+             |> Feedback.sent()
              |> load()}
 
           {:error, reason} ->
@@ -2966,20 +2971,23 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     refresh(socket, &assign(&1, :stage_notice, moved(seen, &1.assigns.flow)))
   end
 
+  defp send_refused(socket, {:form, id, reason}, _answers, _params),
+    do: socket |> Feedback.refused(id, reason) |> feedback()
+
   defp send_refused(socket, {:invalid, %{text: _error}} = reason, _answers, _params),
     do: socket |> assign(:move_error, Feedback.error(reason)) |> feedback()
 
   # A comment that lets a run change its criterion, while the questions wait: such a run
   # reads no ticks.
   defp send_refused(socket, {:invalid, :criteria}, _answers, _params) do
-    ticked = Enum.find(socket.assigns.column.comments, & &1.lock)
+    ticked = Feedback.ticked(socket)
 
     line =
       if ticked,
         do:
           gettext(
             "Take the tick off the comment on %{criterion}, then send again. This run cannot change a criterion.",
-            criterion: ticked.lock
+            criterion: ticked
           ),
         else: send_error(:stale)
 
@@ -3859,7 +3867,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       |> counted(wrong ++ Enum.map(answers, & &1["id"]))
       |> Map.put(:comments, commented(socket))
 
-    kind = {Map.new(given, fn {what, n} -> {what, n > 0} end), String.trim(comment) == ""}
+    ticks = for {id, %{change: true}} <- socket.assigns.changing, do: id
+
+    typed =
+      {typed?(comment), new_comment?(socket), match?(%{change: true}, socket.assigns.writing)}
+
+    kind = {Map.new(given, fn {what, n} -> {what, n > 0} end), typed, ticks}
 
     with %{kind: ^kind} = plan when after_change == :typed <- socket.assigns[:plan] do
       Map.merge(plan, given)
@@ -3873,7 +3886,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            scope(socket),
            row,
            run_attempt(socket),
-           %{answers: answers, text: comment},
+           Map.merge(Feedback.typed(socket), %{answers: answers, text: comment}),
            expect_stage: row.stage_id
          ) do
       {:ok, plan} ->
@@ -3887,11 +3900,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # The comments that Send would send: those of the stage, and the text typed.
-  defp commented(%{assigns: %{drafts: drafts, row: row, comment: comment}}) do
-    typed = if String.trim(comment) == "", do: 0, else: 1
-    Enum.count(drafts, &(&1.stage_id == row.stage_id)) + typed
+  # The comments that Send would send: those of the stage, and those typed and not added.
+  defp commented(%{assigns: %{drafts: drafts, row: row, comment: comment}} = socket) do
+    Enum.count(drafts, &(&1.stage_id == row.stage_id)) +
+      Enum.count([typed?(comment), new_comment?(socket)], & &1)
   end
+
+  defp new_comment?(socket) do
+    %{new: new} = Feedback.typed(socket)
+    new != nil and typed?(new.text)
+  end
+
+  defp typed?(text), do: String.trim(text) != ""
 
   # How many of the questions `ids` are open, `answers`, and how many a run decided.
   defp counted(%{assigns: %{questions: questions}}, ids) do
@@ -4332,6 +4352,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         Map.put(frame, :version_id, id)
       end
 
+    {frames, socket} = Enum.map_reduce(frames, socket, &Feedback.worded/2)
     {frames, viewers} = with_viewers(socket, frames)
 
     # A viewer made again has no pins yet.
@@ -4683,14 +4704,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp target(nil, _shared), do: nil
 
-  defp target(%{path: nil} = target, _shared),
-    do: %{id: target.public_id, name: Apiary.ExternalText.present(target.collection_external_ref)}
-
   defp target(target, shared),
-    do: %{
-      id: target.public_id,
-      name: TargetComponents.target_label(target.system, target.path, shared)
-    }
+    do: %{id: target.public_id, name: TargetComponents.target_label(target, shared)}
 
   # The output's Markdown as read, which `View.shown_outputs/3` renders.
   defp shown_output(%{assigns: %{row: row}}, {type, name, version}),

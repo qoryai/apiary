@@ -70,6 +70,16 @@ defmodule ApiaryWeb.TargetComponents do
       else: shown_sent(path)
   end
 
+  @doc """
+  The name of `target` (`t:Apiary.Lingo.Domain.target/0`), its label (`target_label/3`), or
+  its collection's ref where it has no address: nil where nothing is left of that.
+  """
+  @spec target_label(Apiary.Lingo.Domain.target(), shared | nil) :: String.t() | nil
+  def target_label(%{path: nil, collection_external_ref: ref}, _shared),
+    do: Apiary.ExternalText.present(ref)
+
+  def target_label(%{system: system, path: path}, shared), do: target_label(system, path, shared)
+
   # A text Forager sent, as `target_label/3` and a run's row write it: as a page shows one,
   # or marked where nothing is left of it, since it was sent; "" stays "", and nil nil.
   defp shown_sent(text) when is_binary(text) and text != "",

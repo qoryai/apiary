@@ -402,6 +402,26 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert %GateDecision{criteria: ["ac-3"]} = decision(work_item, :request_changes)
     end
 
+    test "counts a tick set in a form that is open", %{conn: conn, scope: scope} do
+      work_item = verified!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@build}")
+      comment!(view, "ac-1", "Which card?", true)
+
+      view |> element("[phx-click='feedback_change']") |> render_click()
+
+      render_hook(view, "feedback_draft", %{"draft" => draft_id(view), "text" => "Which card?"})
+
+      view |> element("[phx-click=feedback_open][phx-value-target='ac-3']") |> render_click()
+
+      view
+      |> element("#work-item-feedback-new")
+      |> render_change(%{"text" => "Name the price rule.", "change" => "true"})
+
+      send_feedback(view)
+      confirm_spend(view)
+      assert %GateDecision{criteria: ["ac-3"]} = decision(work_item, :request_changes)
+    end
+
     test "with the tick, while questions wait: Send asks to take it off", %{
       conn: conn,
       scope: scope

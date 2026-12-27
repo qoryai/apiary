@@ -13,9 +13,10 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
   import Apiary.WorkItemsFixtures
 
   alias Apiary.{Artifacts, Processes, Repo, Stages, WorkItems}
+  alias Apiary.Artifacts.Delivery
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Stages.GateDecision
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
   alias ApiaryWeb.WorkflowFake
   alias ApiaryWeb.WorkItemLive.Feedback
 
@@ -246,6 +247,30 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
     again
   end
 
+  # The form of a comment on all of the spec, with `text` typed and not added.
+  defp typing!(view, text) do
+    view |> element("#work-item-tab-output-spec-comment") |> render_click()
+    view |> element(@new) |> render_change(%{"text" => text})
+  end
+
+  # The form of the comment `draft`, with `text` typed and not saved.
+  defp changing!(view, draft, text) do
+    view |> element("#{@column}-#{draft.public_id}-change") |> render_click()
+    view |> element("#{@column}-#{draft.public_id}-form") |> render_change(%{"text" => text})
+  end
+
+  # The comments that were sent, each with the output or the sentence it is on.
+  defp sent(work_item) do
+    case Apiary.Explore.ReviewComments.newest(reload(work_item)) do
+      {_version, document} ->
+        for c <- Apiary.Explore.ReviewComments.entries(document),
+            do: {c["text"], c["on"]["quote"] || c["on"]["artifact"]}
+
+      nil ->
+        []
+    end
+  end
+
   defp runs(work_item),
     do: Repo.aggregate(from(d in DispatchRun, where: d.work_item_id == ^work_item.id), :count)
 
@@ -407,6 +432,89 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       assert has_element?(view, "#{@new}-error", changed)
 
       assert Feedback.error(:closed) == "Try again. Qory Apiary could not save your comment."
+    end
+
+    test "say so where the work item closed", %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+      changing!(view, hd(WorkItems.Feedback.list(scope, work_item)), "Take 19 too.")
+
+      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+        set: [state: :closed, closed_at: DateTime.utc_now()]
+      )
+
+      lost =
+        "Reload the page. Your access or the work item changed, so your comment was not saved."
+
+      view |> element("form[phx-submit=feedback_save]") |> render_submit(%{"text" => "Take 19."})
+      assert has_element?(view, "form[phx-submit=feedback_save]", lost)
+      typing!(view, "Which card?")
+      view |> element(@new) |> render_submit(%{"text" => "Which card?"})
+      assert has_element?(view, "#{@new}-error", lost)
+    end
+
+    test "on an output named after its target never show the stored name",
+         %{conn: conn, scope: scope} do
+      targets =
+        for path <- ["acme/api", "acme/web"], do: destination_fixture(scope, %{path: path})
+
+      names = Enum.map(targets, &Delivery.name(&1.collection_external_ref))
+
+      write! = fn run, names ->
+        for name <- names do
+          {:ok, version} =
+            Artifacts.push(
+              {:run, run},
+              reload_of(run),
+              "spec",
+              [%{filename: "spec.md", binary: @spec_text}],
+              stage_id: run.stage_id,
+              name: name
+            )
+
+          version
+        end
+      end
+
+      heads = fn view ->
+        view |> render() |> LazyHTML.from_document() |> LazyHTML.query("h2.q-xp-frame-t")
+      end
+
+      place! = fn names ->
+        work_item = shape_gate!(scope, fn run, _work_item -> write!.(run, names) end)
+
+        {:ok, _set} =
+          WorkItemTarget.set(
+            Repo.get!(WorkItem, work_item.id),
+            for(t <- targets, do: {t, "Yes."})
+          )
+
+        version =
+          Enum.find_value(Artifacts.list(work_item), fn artifact ->
+            if artifact.name == hd(names), do: hd(artifact.versions).public_id
+          end)
+
+        view = open!(conn, scope, work_item, "/stages/#{@shape}")
+
+        view
+        |> element("[phx-click=feedback_open][phx-value-version=#{version}]")
+        |> render_click()
+
+        view |> form(@new, %{"text" => "Shorter."}) |> render_submit()
+        [["1", place, _text]] = comments(view)
+        assert has_element?(view, "[phx-click=feedback_open][aria-label='Comment on #{place}']")
+        assert view |> heads.() |> LazyHTML.text() =~ place
+        send_feedback(view)
+        confirm_spend(view)
+        thread = open!(conn, scope, work_item, "/thread")
+        assert has_element?(thread, "#work-item-thread .q-fb-spot", place)
+        for html <- [render(view), render(thread)], do: refute(html =~ "Spec · t-")
+        place
+      end
+
+      assert place!.(Enum.take(names, 1)) == "Spec"
+      assert place!.(names) == "Spec · acme/api"
     end
 
     test "being written stay open at their places over a lost connection",
@@ -773,6 +881,111 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       view |> element(@send) |> render_click()
       assert has_element?(view, "#spend-dialog-title", "Send 1 comment?")
       assert runs(work_item) == before
+    end
+
+    test "sends what is typed in Change and not saved, and ignores an empty form",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      spec = version(work_item, "spec")
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, spec, "It has 16 digits.", "Some have 19.")
+      on_sentence!(view, spec, "The checkout takes a gift card.", "Which one?")
+      type!(view, "Keep the coupon field.")
+      view |> element("#work-item-feedback-stage") |> render_submit(%{"comment" => "Go on."})
+      [first, second, third] = WorkItems.Feedback.list(scope, work_item)
+
+      changing!(view, first, "Take 19 too.")
+      changing!(view, second, "Which card?")
+      changing!(view, third, " ")
+      typing!(view, " ")
+      assert has_element?(view, @send, "Send 3 comments")
+
+      send_feedback(view)
+      assert has_element?(view, "#spend-dialog-title", "Send 3 comments?")
+      confirm_spend(view)
+
+      assert sent(work_item) == [
+               {"Take 19 too.", "It has 16 digits."},
+               {"Which card?", "The checkout takes a gift card."},
+               {"Go on.", nil}
+             ]
+
+      refute has_element?(view, "form[phx-submit=feedback_save]")
+      refute has_element?(view, "#{@new}-text")
+    end
+
+    test "sends the new comment being written, beside one in the list and as the only one",
+         %{conn: conn, scope: scope} do
+      for listed <- [["Some have 19."], []] do
+        work_item = shape_gate!(scope)
+        spec = version(work_item, "spec")
+        view = open!(conn, scope, work_item, "/stages/#{@shape}")
+        for text <- listed, do: on_sentence!(view, spec, "It has 16 digits.", text)
+
+        words = if listed == [], do: "Send 1 comment", else: "Send 2 comments"
+        typing!(view, "Which card?")
+        assert has_element?(view, "#{@send}:not([disabled])", words)
+        send_feedback(view)
+        assert has_element?(view, "#spend-dialog-title", "#{words}?")
+        confirm_spend(view)
+
+        assert sent(work_item) ==
+                 for(text <- listed, do: {text, "It has 16 digits."}) ++ [{"Which card?", "spec"}]
+
+        refute has_element?(view, "#{@new}-text")
+      end
+    end
+
+    test "with a typed text that is too long says so in its form, and sends nothing",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      before = runs(work_item)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+      [draft] = WorkItems.Feedback.list(scope, work_item)
+      form = "#{@column}-#{draft.public_id}-form"
+      long = String.duplicate("a", 4001)
+      too_long = "Shorten the comment to 4,000 characters or fewer."
+
+      changing!(view, draft, "Take 19 too.")
+      typing!(view, long)
+      send_feedback(view)
+      assert has_element?(view, "#{@new}-error", too_long)
+      assert has_element?(view, "#{@new}-text", long)
+      assert has_element?(view, "#{form}-text", "Take 19 too.")
+      refute has_element?(view, "#work-item-feedback-error")
+
+      # Its form is on the tab it was opened on.
+      render_patch(view, page(scope, work_item, "/explore"))
+      send_feedback(view)
+      assert has_element?(view, "#work-item-feedback-error", too_long)
+
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      changing!(view, draft, long)
+      typing!(view, "Which card?")
+      send_feedback(view)
+      assert has_element?(view, "#{form}-error", too_long)
+      assert has_element?(view, "#{@new}-text", "Which card?")
+      assert sent(work_item) == []
+      assert runs(work_item) == before
+      assert [%{text: "Some have 19."}] = WorkItems.Feedback.list(scope, work_item)
+
+      view |> element(form) |> render_change(%{"text" => "Take 19 too."})
+      send_feedback(view)
+      confirm_spend(view)
+
+      assert sent(work_item) == [{"Take 19 too.", "It has 16 digits."}, {"Which card?", "spec"}]
+    end
+
+    test "counts no text typed for a stage that the work item has left",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      typing!(view, "Which card?")
+      assert has_element?(view, @send, "Send 1 comment")
+
+      {:ok, _work_item} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      refute render(view) =~ "Send 1 comment"
     end
 
     test "counts a comment that a person's reply opened again", %{conn: conn, scope: scope} do
