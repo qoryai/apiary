@@ -13717,6 +13717,9 @@
     min-height: 45px;
     padding-right: 340px;
   }
+  .q-xp-frame-barred:has([phx-click="mockup-comment"]) .q-xp-frame-h {
+    padding-right: 480px;
+  }
   .q-xp-frame-v {
     margin-left: 10px;
     color: var(--q-muted);
@@ -13729,7 +13732,8 @@
     right: 14px;
   }
   @media (max-width: 639.98px) {
-    .q-xp-frame-barred .q-xp-frame-h {
+    .q-xp-frame-barred .q-xp-frame-h,
+    .q-xp-frame-barred:has([phx-click="mockup-comment"]) .q-xp-frame-h {
       padding-right: 14px;
     }
     .q-xp-frame-bar {
@@ -13748,10 +13752,14 @@
     height: 70vh;
     outline: none;
   }
-  .q-mockup > iframe {
+  .q-mockup-frame {
+    position: relative;
+    min-height: 0;
+  }
+  .q-mockup-frame > iframe {
+    display: block;
     width: 100%;
     height: 100%;
-    min-height: 0;
     border: 1px solid var(--color-base-300);
     border-radius: var(--radius-field);
     background: #fff;
@@ -13878,6 +13886,58 @@
   }
   html:has(.q-mockup[data-full]) {
     overflow: hidden;
+  }
+  /* In full screen, the element with `data-mockup-beside` stays in sight at the right of the
+     frame, alone of its parent's children. */
+  @media (min-width: 1007px) {
+    html:has(.q-mockup[data-full]) :has(> [data-mockup-beside]) {
+      position: fixed;
+      z-index: 71;
+      top: 12px;
+      right: 12px;
+      width: 320px;
+      max-height: calc(100dvh - 24px);
+      margin: 0;
+      padding: 0;
+      overflow-y: auto;
+    }
+    html:has(.q-mockup[data-full]) :has(> [data-mockup-beside]) > :not([data-mockup-beside]) {
+      display: none;
+    }
+    html:has([data-mockup-beside]) .q-mockup[data-full] {
+      padding-right: 344px;
+    }
+  }
+  /* The field of a comment over the frame, and a dot at the click. `mockup_spot.js` sets the
+     places. The frame does not scroll under an open field, so the field stays at its spot. */
+  .q-mockup-frame:has(> .q-mockup-spot) > iframe {
+    pointer-events: none;
+  }
+  .q-mockup-dot,
+  .q-mockup-field {
+    position: absolute;
+    z-index: 30;
+  }
+  .q-mockup-dot {
+    top: calc(var(--q-spot-y, 0px) - 7px);
+    left: calc(var(--q-spot-x, 0px) - 7px);
+    width: 14px;
+    height: 14px;
+    border: 3px solid #fff;
+    border-radius: 50%;
+    background: #d98e12;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+  }
+  .q-mockup-field {
+    top: var(--q-spot-top, 0px);
+    left: var(--q-spot-left, 0px);
+    width: 300px;
+    max-width: calc(100vw - 16px);
+    padding: 10px 12px 12px;
+    border: 1px solid color-mix(in oklab, var(--color-base-content) 28%, transparent);
+    border-radius: var(--radius-box);
+    background: var(--color-base-100);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.45);
   }
   /* A version's page: the text stays in its column, a wide table scrolls in a frame and a long
      word wraps, so neither runs under Details. The Explore tab's `.q-xp-md` has the same frame

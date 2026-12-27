@@ -317,7 +317,9 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
                w: ctx.work_item.id,
                u: ctx.scope.user.id,
                s: session,
-               a: true
+               a: true,
+               c: false,
+               p: %{}
              }
 
       screen =
@@ -414,7 +416,12 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       # The list is beside the frame in the figure that full screen shows, once, with Leave
       # full screen and the switch over it.
       figure = "#{view_id}-figure"
-      assert has_element?(view, "#{figure} > .q-mockup-side + iframe#{frame}-plain")
+
+      assert has_element?(
+               view,
+               "#{figure} > .q-mockup-side + .q-mockup-frame > iframe#{frame}-plain"
+             )
+
       assert has_element?(view, "#{figure} > .q-mockup-side > nav#{view_id}-screens")
       controls = "#{figure} > .q-mockup-side > #{view_id}-full-controls"
       assert has_element?(view, "#{controls} button[data-leave]", "Leave full screen")

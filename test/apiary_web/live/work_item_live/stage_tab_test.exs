@@ -796,7 +796,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       # The list of the screens is beside the frame.
       assert has_element?(
                view,
-               "#{viewer}-figure > .q-mockup-side:has(#{viewer}-screens) + iframe#{viewer}-frame-#{version.public_id}"
+               "#{viewer}-figure > .q-mockup-side:has(#{viewer}-screens) + .q-mockup-frame > iframe#{viewer}-frame-#{version.public_id}"
              )
 
       refute has_element?(view, "#work-item-tab-output-mockup-row")
@@ -838,7 +838,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         first = mockup!(run, work_item)
         {:ok, view, _html} = live(conn, stage(scope, work_item.number))
         viewer = "#work-item-tab-output-mockup-mockup"
-        frame = &"#{viewer}-figure > iframe#{viewer}-frame-#{&1.public_id}"
+        frame = &"#{viewer}-figure > .q-mockup-frame > iframe#{viewer}-frame-#{&1.public_id}"
 
         send(view.pid, {:mockup_screen_opened, first.public_id, "cart", nil})
         assert has_element?(view, "#{frame.(first)}[src*='/#{first.public_id}/']")

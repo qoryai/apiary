@@ -9,7 +9,8 @@ defmodule Apiary.Artifacts.SeenScreens do
   # (`work_item.read`), and then tells the person's pages that show the version: on
   # `topic/2`, `{:mockup_screen_opened, version_id, screen, window}`, with the version's
   # public id (`av_…`), the screen's id and the browser window whose frame opened it
-  # (`ApiaryWeb.ArtifactLive.MockupViewer`), nil for none. `seen/2` is the person's seen
+  # (`ApiaryWeb.ArtifactLive.MockupViewer`), nil for none. Of a page that takes comments,
+  # `window` is a map with the window, the address and the mode of its frame. `seen/2` is the person's seen
   # screens of a version.
   @moduledoc false
 
@@ -23,7 +24,7 @@ defmodule Apiary.Artifacts.SeenScreens do
   @table "seen_mockup_screens"
 
   @doc false
-  @spec record(Scope.t(), WorkItem.t(), Version.t(), String.t(), String.t() | nil) ::
+  @spec record(Scope.t(), WorkItem.t(), Version.t(), String.t(), String.t() | map | nil) ::
           :ok | {:error, term}
   def record(scope, work_item, version, screen, window \\ nil)
 

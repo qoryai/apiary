@@ -3669,7 +3669,8 @@ below.
 A version of `mockup` with a `screens.json` shows its screens in a sandboxed frame, on
 the version's page and in its frame on a stage's tab (`ApiaryWeb.ArtifactComponents.view/1`).
 Its header is one line: "Mockup", on a stage's tab with its version beside it, then
-**Show clickable areas** and **Full screen** at its right end
+**Comment** where the page has it, **Show clickable areas** and **Full screen** at its
+right end
 (`ApiaryWeb.ArtifactComponents.mockup_controls/1`).
 
 - **Show clickable areas**, on when the page opens: every link of the screen, and a button
@@ -3681,7 +3682,7 @@ Its header is one line: "Mockup", on a stage's tab with its version beside it, t
   replaces the element's animation and box-shadow, and a link with no rounded corners gets
   small ones. The frame runs no script, so the ring is a style that the screen's route adds
   (`ApiaryWeb.ArtifactMockupController`). Turning the switch loads the frame again at the
-  screen it showed.
+  screen it showed, on a page without **Comment**.
 - **Screens**, a sidebar at the left of the frame, as high as the frame and always shown:
   the line "5 screens · 1 of 5 seen", then the numbered screens, which scroll in the
   sidebar when they are many. The sidebar is narrower from 1024px to 1280px; under 1024px
@@ -3692,13 +3693,31 @@ Its header is one line: "Mockup", on a stage's tab with its version beside it, t
   (`Apiary.Artifacts.SeenScreens`), and the frame loads it when it arrives. The screen
   shown is per browser window, and stays marked after the connection drops while **Show
   clickable areas** is on (`ApiaryWeb.ArtifactLive.MockupViewer`).
+- **Comment**, off when the page opens, for a page that gives the view `commenting`. While
+  it is on, a click in the frame is on the element there, or on the screen as a whole
+  beside every element, and opens no screen. The element under the pointer has a tinted
+  ground and a ring. **Show clickable areas** is off meanwhile, and turning it on turns
+  Comment off. The wheel scrolls the screen, and a part of it that scrolls, as before. With
+  the keyboard, Tab goes from element to element and Enter clicks. On such a page neither
+  switch loads the frame again: the screen stays where the person scrolled it
+  (`ApiaryWeb.ArtifactLive.MockupLayer`).
+- **The field of a comment** opens over the frame under the click, above it where there is
+  no room, and always inside the window; a dot marks the click. The frame takes no click
+  while the field is open. Escape cancels it, and does not leave Full screen. The page
+  gives the field as the slot `:spot` (the `MockupSpot` hook).
+- **Pins**: a comment's number, in a circle at the top right corner of its element, or of
+  the screen for a comment on the whole of it; two on one element are side by side. They
+  show with Comment on and off. After a comment is added, the frame opens its screen at
+  its element, about where it was.
 - **Full screen**: the list and the frame cover the page in the browser's window, over the
   header and the menus. It never asks the browser for its full screen, as a film's does.
   **Leave full screen** and the switch are over the list, and nothing fades. Under 768px
   the list is over the frame there too. The focus stays inside, and the page behind does
   not scroll. Escape or Leave full screen leaves, and the focus goes back to Full screen.
   A click in the frame moves the focus to the figure, so Escape works and Space or Enter
-  presses no button.
+  presses no button. A card that the page marks with `data-mockup-beside` is a column at
+  the right of the frame from 1007px, and takes the focus too; under that width it is not
+  shown.
   A key pressed inside the frame does not reach the page: after Tab moves the focus into a
   screen, Escape works again once Tab has left it.
 

@@ -1124,8 +1124,7 @@ defmodule Apiary.Artifacts.Mockup do
   # again and checked the same way. The comments are the tokens', so a `/*` inside a
   # string or a `url(` hides nothing. The fragments, in order.
   defp css!(css, mode, place, ctx) do
-    css = css |> String.replace("\r\n", "\n") |> String.replace(["\r", "\f"], "\n")
-    css = String.replace(css, <<0>>, "\uFFFD")
+    css = preprocessed(css)
     spot = "#{place} in #{where(ctx)}"
     tokens = tokens(css, [])
     fragments = css_check!(tokens, mode, spot)
@@ -1138,6 +1137,19 @@ defmodule Apiary.Artifacts.Mockup do
         _again = css_check!(tokens(text, []), mode, spot)
         fragments
     end
+  end
+
+  # css_tokens/1 is the tokens of the CSS `css` (`tokens/2`), for the comment layer of a
+  # screen (`ApiaryWeb.ArtifactLive.MockupStyles`).
+  @doc false
+  @spec css_tokens(String.t()) :: [atom | tuple]
+  def css_tokens(css), do: css |> preprocessed() |> tokens([])
+
+  defp preprocessed(css) do
+    css
+    |> String.replace("\r\n", "\n")
+    |> String.replace(["\r", "\f"], "\n")
+    |> String.replace(<<0>>, "\uFFFD")
   end
 
   defp css_check!(tokens, mode, spot) do
