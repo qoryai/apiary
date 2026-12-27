@@ -568,11 +568,16 @@ defmodule Apiary.Runs.PreparationTest do
     test "with a later session's failed compose after it, the stop is the compose", ctx do
       run =
         failed_check!(ctx, [
-          step_started(8, 3, "compose the harness", "compose"),
+          step_started(8, 3, "compose the harness and install Codex", "compose"),
           step_exited(9, 3, "failed", -1)
         ])
 
-      assert %{cause: :step_failed, step: 3, what: "Compose the harness failed."} =
+      assert %{
+               cause: :step_failed,
+               step: 3,
+               what: "Compose the harness and install Codex failed.",
+               detail: nil
+             } =
                Preparation.read(ctx.scope, run).stopped
     end
 
@@ -1754,6 +1759,37 @@ defmodule Apiary.Runs.PreparationTest do
                  "Nothing in acme/shop needs to change."
     end
 
+    test "a failed compose takes the pool's row when the runtime could not be installed, else the workspace's",
+         ctx do
+      %{run: run, dispatch: dispatch} = handed_over_fixture(ctx.scope, ctx.key)
+
+      run =
+        project!(run, [
+          step_started(1, 1, "compose the harness", "compose"),
+          step_exited(2, 1, "failed", 1)
+        ])
+
+      admin = "An admin of #{ctx.scope.workspace.name} reads the cause in the step's output."
+      not_installed = %{run | reason: "runtime_install_failed"}
+
+      assert %{fixer: :workspace_admin, fix: ^admin} =
+               Preparation.read(ctx.scope, not_installed).stopped
+
+      change_dispatch!(dispatch, pool_id: instance_pool_fixture(%{name: "qory-pool"}).id)
+
+      assert %{fixer: :support, fix: "Nothing in acme/shop needs to change."} =
+               Preparation.read(ctx.scope, not_installed).stopped
+
+      # Version 1 of the diagnostics contract has `instance_admin` for this fixer.
+      document = Apiary.Runs.Diagnostics.document(not_installed, :instance)
+      assert document["preparation"]["stopped"]["fixer"] == "instance_admin"
+
+      for reason <- ["no_session", "harness_invalid"] do
+        assert %{fixer: :workspace_admin, fix: ^admin} =
+                 Preparation.read(ctx.scope, %{run | reason: reason}).stopped
+      end
+    end
+
     test "a failed machine step takes the pool's row", ctx do
       %{run: run, dispatch: dispatch} = handed_over_fixture(ctx.scope, ctx.key)
       instance_pool = instance_pool_fixture(%{name: "qory-pool"})
@@ -1811,7 +1847,7 @@ defmodule Apiary.Runs.PreparationTest do
                  "smaller, for example with a smaller base image in " <>
                  ".devcontainer/devcontainer.json, or ask support to accept a larger image."
 
-      assert %{stopped: %{what: what, fix: missing, text: text}} =
+      assert %{stopped: %{fixer: :support, what: what, fix: missing, text: text}} =
                Preparation.read(ctx.scope, %{
                  run
                  | reason: "environment_image_missing",
@@ -1868,22 +1904,22 @@ defmodule Apiary.Runs.PreparationTest do
       run = %{run | target_path: "acme/shop"}
       n = "##{run.number}"
 
-      for {reason, fix} <- [
-            {"build_config_missing",
+      for {reason, fixer, fix} <- [
+            {"build_config_missing", :workspace_admin,
              "acme/shop has no development container configuration. Add one on its default " <>
                "branch, for example .devcontainer/devcontainer.json."},
-            {"build_config_refused",
+            {"build_config_refused", :workspace_admin,
              "The development container configuration of acme/shop asks for something Qory " <>
                "does not build, for example dockerComposeFile. Change it; " <>
                "run #{n}'s log shows what was refused."},
-            {"build_commands_failed",
+            {"build_commands_failed", :workspace_admin,
              "A build command in the development container configuration of acme/shop " <>
                "failed. Fix it; run #{n}'s log shows which command and why."},
-            {"build_platform_failed",
+            {"build_platform_failed", :support,
              "Qory could not prepare the environment for repository acme/shop. Nothing in " <>
                "acme/shop needs to change."}
           ] do
-        assert %{stopped: %{what: what, fix: ^fix, text: text}} =
+        assert %{stopped: %{fixer: ^fixer, what: what, fix: ^fix, text: text}} =
                  Preparation.read(ctx.scope, %{run | reason: reason})
 
         assert what == "Build the environment image failed with exit code 1.", reason
@@ -2060,8 +2096,7 @@ defmodule Apiary.Runs.PreparationTest do
       assert detail("setup", "set up dev container") == nil
       assert detail("join", "join session 1") == nil
       assert detail("machine", "start machine") == nil
-      assert detail("compose", "compose the harness") == nil
-      assert detail("compose", "compose harness") == nil
+      assert detail("compose", "compose the harness and install Claude Code") == nil
       assert detail("setup", "set up the dev container") == nil
       assert detail("wall", "start the wall") == nil
       assert detail(nil, nil) == nil
@@ -2070,8 +2105,10 @@ defmodule Apiary.Runs.PreparationTest do
     test "names the row by its label, or the step's name for a kind with no label" do
       assert Preparation.row_name(%{kind: "join", name: "Join session 1"}) == "Start the agent"
 
-      assert Preparation.row_name(%{kind: "compose", name: "Compose harness"}) ==
-               "Compose the harness"
+      assert Preparation.row_name(%{
+               kind: "compose",
+               name: "Compose the harness and install Claude Code"
+             }) == "Compose the harness and install Claude Code"
 
       assert Preparation.row_name(%{kind: "build", name: "Build image"}) == "Build the image"
 

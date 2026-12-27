@@ -33,9 +33,6 @@ defmodule Apiary.Adapters.Feed do
   #     (`Apiary.Sources.Comment.member_name?/1`); `body` 1 to 65,000 characters of valid
   #     UTF-8, with no NUL. Written only for an adapter whose source takes comments
   #     (`Apiary.Nodes.Node`, `comments`).
-  #   * `%{kind: "watch", work_item_id: id, url: url}`: a kind that the feed's check
-  #     takes, with `id` and `url` under the rules of a `work_item` entry. Qory Apiary
-  #     writes no `watch` entry; entries written earlier stay in the feed.
   #   * `%{kind: "change_request", change_request_id: id, change_kind: kind, target:
   #     target, title: title, text: text, handed_over: handed_over, data: data}`, with
   #     `ref: ref`, `previous: previous`, `verification: verification`
@@ -84,7 +81,7 @@ defmodule Apiary.Adapters.Feed do
   # transaction ends, so a second entry of the adapter waits for the first, and an entry
   # rolled back gives its number back. Entries become visible in the order of their
   # numbers, with no gap, so a reader that moves its cursor past a number never misses an
-  # entry that commits later.
+  # entry that commits later. An entry that a migration deleted leaves its number unused.
   #
   # ## Reading: `read/4`
   #
@@ -123,7 +120,6 @@ defmodule Apiary.Adapters.Feed do
     "collection" => 1,
     "sync" => 1,
     "grant" => 1,
-    "watch" => 1,
     "change_request" => 1
   }
   # The most bytes an answer's body has (`changes.schema.json`).
@@ -179,7 +175,6 @@ defmodule Apiary.Adapters.Feed do
               grant_ref: String.t(),
               status: String.t()
             }
-          | %{kind: String.t(), work_item_id: String.t(), url: String.t()}
           | %{
               required(:kind) => String.t(),
               required(:change_request_id) => String.t(),
@@ -383,8 +378,6 @@ defmodule Apiary.Adapters.Feed do
   defp change("grant", data),
     do: ordered("grant", data, ~w(connection_id grant_ref status))
 
-  defp change("watch", data), do: ordered("watch", data, ~w(work_item_id url))
-
   defp change("change_request", data) do
     data = Map.put_new(data, "handed_over", false)
 
@@ -414,13 +407,6 @@ defmodule Apiary.Adapters.Feed do
     work_item_url!(url, "a work_item entry's url")
 
     {"work_item", %{"work_item_id" => id, "ref" => ref, "status" => status, "url" => url}}
-  end
-
-  defp shape!(%{kind: "watch", work_item_id: id, url: url} = entry) when map_size(entry) == 3 do
-    work_item_id!(id, "a watch entry's work_item_id")
-    work_item_url!(url, "a watch entry's url")
-
-    {"watch", %{"work_item_id" => id, "url" => url}}
   end
 
   defp shape!(%{kind: "comment", comment_id: id, ref: ref, author_name: name, body: body} = entry)

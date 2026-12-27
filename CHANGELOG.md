@@ -2799,6 +2799,23 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- A run whose machine could not install its runtime, such as Claude Code, reads "Failed ·
+  runtime could not be installed". Before, it read "Failed · agent did not start". On the
+  Qory Pool, its diagnostics give `instance_admin` as the `fixer`.
+- A run with a step that ran out of disk space reads "Failed · a step ran out of disk
+  space". Before, it read "Failed · agent did not start". The run's page shows that step as
+  failed and names it in the cause.
+- A run's page shows the step that composes the harness by the step's name, such as "Compose
+  the harness and install Claude Code". Before, it said "Compose the harness" for each. A
+  run from before reads "Compose the harness for claude".
+<!-- feature: factory -->
+- The work item of such a run says "The machine could not install the runtime.", and whoever
+  manages the pool reads where to see the cause. Before, it said "The stage ended without a
+  result."
+- The work item of a run with a step that ran out of disk space says "A step ran out of disk
+  space.", and whoever manages the pool reads where to see the cause. Before, it said "The
+  stage ended without a result."
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway you add receives the model keys, repository access and stored secrets of its
   workspace's runs, or of its organisation's. Gateways you already have need no change.
@@ -4542,8 +4559,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   A description may have `links`, 1 to 16 entries of a `system` and a `template` (a link
   with placeholders for a path). The schema refuses a template that is not `https`, has a
   port, a query, a fragment, an unknown placeholder or more than 2048 characters. The
-  `document` of a description keeps `links`. The contract states
-  that Qory Apiary writes no `watch` entry; the kind stays defined. The reply to a
+  `document` of a description keeps `links`. The reply to a
   change request is checked against its `applied` list, and a source description against
   its `applied_titles`: a reply or a description whose list breaks the contract is
   refused, where before the member was not read. The run contract, with its findings
@@ -4625,6 +4641,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Removed
 
+- The kind `watch` of an adapter's change feed, which Qory Apiary no longer wrote.
 <!-- feature: workflow_model -->
 - The finding severity `needs-approval`, and the list of findings that need your approval
   on the gate card. A run that raises such a finding gets `400` `invalid_request`, and a
@@ -4714,6 +4731,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A run's page marks a call or a turn as failed only where the run ended on it. One that the
   run went on from looks as a finished one and opens to its error. Before, a healthy run
   showed such calls in red.
+- A run's diagnostics give `instance_admin` as the `fixer` of a build that failed on Qory's
+  side (`build_platform_failed` or `environment_image_missing`). Before, they gave
+  `workspace_admin`.
 - A run's page shows a step that starts or removes a container by the step's name, such as
   "Start the setup container". Before, it said "Start the wall".
 - The organisation overview, New workspace and the page of a workspace type open on a new
@@ -5341,6 +5361,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `adapter_feed` (20261231160100 and 20261231160200): the stored entries of the kind
+  `watch` are deleted, and `adapter_feed_kind_check` no longer takes the kind. The first
+  migration adds the check without a scan, and the second validates it with a scan that
+  does not block writes. Rolled back, the check takes the kind again, and the deleted
+  entries stay gone.
 <!-- feature: factory -->
 - `feedback_drafts` (20261231160000): a new table, the comments a person wrote on a
   stage's outputs and has not sent. A rollback drops it with those comments.

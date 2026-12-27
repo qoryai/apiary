@@ -31,12 +31,12 @@ defmodule Apiary.Adapters.FeedTest do
   # The contract's answers whose entries an answer never has: every refused answer under
   # `invalid/` but the one without `revision`, whose entries are good, and the failure
   # reports, the replies and the bodies of `POST /v1/changes-seen`, which are no answer
-  # (`ApiaryWeb.Contract.ChangesSeenControllerTest` sends those bodies); and seven answers
+  # (`ApiaryWeb.Contract.ChangesSeenControllerTest` sends those bodies); and six answers
   # that the contract's open
   # schema accepts, as it ignores a member that it does not define:
-  # `changes/unknown-kind.json`, `closed/changes-watch-with-ref.json` and the five
+  # `changes/unknown-kind.json` and the five
   # `closed/changes-change-request-*.json`. This writer raises on the entries of those
-  # seven: it has no entry kind `settings`, no `ref` on a `watch` entry, and no member on a
+  # six: it has no entry kind `settings`, and no member on a
   # `change_request` entry that the contract does not define.
   defp refused_entries do
     Enum.reject(
@@ -103,7 +103,7 @@ defmodule Apiary.Adapters.FeedTest do
 
       assert paths -- @change_requests ==
                ~w(changes/comment.json changes/empty.json changes/feed-loopback.json
-                  changes/feed.json changes/grants.json changes/watch.json)
+                  changes/feed.json changes/grants.json)
 
       for path <- paths do
         adapter = if path == "changes/feed.json", do: adapter, else: adapter_fixture()
@@ -121,13 +121,12 @@ defmodule Apiary.Adapters.FeedTest do
     test "the entries of the refused fixtures are refused, and nothing is written", %{
       adapter: adapter
     } do
-      # 58 of these 77 fixtures have change_request entries: the 53 under invalid/ fail
+      # 58 of these 73 fixtures have change_request entries: the 53 under invalid/ fail
       # the contract's check, and the 5 under closed/ pass it with a member the contract
       # does not define.
       paths = refused_entries()
-      assert length(paths) == 77
+      assert length(paths) == 73
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
-      assert "invalid/changes-watch-work-item-id-wrong-prefix.json" in paths
 
       requests =
         for path <- paths, String.contains?(path, "change-request"), do: path
@@ -207,14 +206,12 @@ defmodule Apiary.Adapters.FeedTest do
               ref: "r",
               author_name: "\u3000a\u200D",
               body: "a"
-            },
-            %{kind: "watch", work_item_id: "wi_" <> String.duplicate("a", 64), url: @url},
-            %{kind: "watch", work_item_id: "wi_A-_9", url: "http://127.0.0.1:4000/w"}
+            }
           ] do
         assert is_integer(append!(adapter, entry))
       end
 
-      assert length(Feed.entries(adapter)) == 15
+      assert length(Feed.entries(adapter)) == 13
     end
 
     test "refuses a member missing, extra or out of range", %{adapter: adapter} do
@@ -316,29 +313,6 @@ defmodule Apiary.Adapters.FeedTest do
         raises(adapter, bad)
       end
 
-      watch = %{kind: "watch", work_item_id: "wi_x", url: @url}
-
-      for bad <- [
-            Map.delete(watch, :url),
-            Map.delete(watch, :work_item_id),
-            Map.put(watch, :ref, "TRK-1"),
-            Map.put(watch, :status, "taken_in"),
-            %{watch | work_item_id: "wi_"},
-            %{watch | work_item_id: "wi_" <> String.duplicate("a", 65)},
-            %{watch | work_item_id: "ac_x"},
-            %{watch | work_item_id: "wi_a.b"},
-            %{watch | work_item_id: nil},
-            %{watch | url: "http://control.example.com/w"},
-            %{watch | url: "ftp://control.example.com/w"},
-            %{watch | url: "https://user@control.example.com/w"},
-            %{watch | url: "https://control.example.com/a b"},
-            %{watch | url: "https://"},
-            %{watch | url: "https://control.example.com/" <> String.duplicate("a", 2048)},
-            %{watch | url: nil}
-          ] do
-        raises(adapter, bad)
-      end
-
       assert Feed.entries(adapter) == []
     end
 
@@ -370,7 +344,8 @@ defmodule Apiary.Adapters.FeedTest do
             {4, "comment", 399_992},
             {5, "sync", 4088},
             {6, "change_request", 1_399_992},
-            {7, "note", 1}
+            {7, "note", 1},
+            {8, "watch", 1}
           ] do
         assert_raise Postgrex.Error, ~r/adapter_feed_(data|kind)_check/, fn ->
           insert.(seq, kind, %{"b" => String.duplicate("a", size)})

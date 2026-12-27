@@ -168,12 +168,14 @@
 # the run, with `from`, `qory` or `workspace`, where the module comes from; and the host
 # step kind `host`, any other host work of qory's outside every session, named by what it
 # does; and a runtime's `sources` in runtimes.json, where its session events come from,
-# `output`, `hooks` or both.
+# `output`, `hooks` or both; and `out_of_disk` among the reasons of
+# `dev.qory.run.step_exited`, on a container step alone, which Forager stopped because it
+# added more than 10 GiB or a disk it can fill had under 1 GiB free.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-9fb21701aded629e06e5396162b5426628ee6024
+44138dc816a9b28efe66412303923b7ae59dc3ee
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json

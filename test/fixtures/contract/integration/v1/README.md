@@ -30,10 +30,11 @@ A writer may add a member, and an older reader reads the rest.
 
 - `must_understand` lists the members that the reader must understand. Each is a JSON
   Pointer ([RFC 6901](https://www.rfc-editor.org/rfc/rfc6901)) counted from the object
-  that has the list, such as `/roles/source/program` in a description. Write a pointer
+  that has the list, such as `/roles/source/apply` in a description. Write a pointer
   once. A document root may have the list, and each entry of the change feed may have one.
 - A reader refuses a document whose `must_understand` lists a pointer to a member that
-  it does not define. The schema accepts a pointer to a member that the schema defines.
+  it does not define or does not read. The schema accepts a pointer to a member that the
+  schema defines.
 - A reader refuses a pointer that has a line break, a `~` that is not `~0` or `~1`, or an
   empty name of a map key. The schema leaves some places open, such as `data` of a change
   and the `settings` of a description. Below such a place the schema accepts an empty name.
@@ -284,15 +285,17 @@ A reader makes a link in these steps, in any language:
    `{path}`. If the collection has no `target` there, make no link, whether or not the
    template uses `{collection_path}`. A `target` with no `address` has no system to
    compare, so make no link.
-3. For each placeholder the template uses, build its written value first. Split the value
+3. If the `address.path` of the reference is that of the `target` too, the reference is the
+   collection itself: make no link.
+4. For each placeholder the template uses, build its written value first. Split the value
    at each `/`. If a segment is empty, `.` or `..`, make no link. Write each segment so
    that the characters `A-Z`, `a-z`, `0-9`, `-`, `.`, `_` and `~` stay. Write every other
    byte of the segment's UTF-8 as `%XX` with upper-case hex digits. Join the segments with
    `/`. An empty value has an empty segment, so it makes no link. These checks apply only
    to the placeholders the template uses.
-4. Put each written value into the template in one pass. Copy the text outside the
+5. Put each written value into the template in one pass. Copy the text outside the
    placeholders unchanged. A brace in a value is not a placeholder.
-5. Check the filled link: it starts with `https://`, has the host of the template, and
+6. Check the filled link: it starts with `https://`, has the host of the template, and
    has no user information. A correct fill always passes. A value cannot reach the host,
    and the template has no `?` or `#`, so a value reaches only the path. If the check
    fails, show plain text, not a link.
@@ -325,15 +328,32 @@ Examples, with example hosts. In each, the reference is on the system of its ent
   links to `https://ads.example.com/console/profile-5521/campaign-9/keywords/30417`, the
   keyword in the advertising console.
 
+## Settings of an adapter that runs as a server
+
+An install, not a reader, starts an adapter that runs as a server. It starts the adapter's
+image, whose entrypoint is the adapter's program, with the one argument `serve`. The adapter
+reads each setting `<setting>` from the environment variable `QORY_<ADAPTER>_<SETTING>`, with
+both names in upper case and each hyphen as `_`, such as `QORY_GITHUB_LISTEN`, or
+`QORY_HELP_DESK_LISTEN` for the adapter `help-desk`. An empty variable counts as left out.
+
+| Setting | Required | Meaning |
+|---|---|---|
+| `listen` | yes | the address and port on which the adapter listens with plain HTTP, such as `:8080` |
+| `state_dir` | yes | the folder in which the adapter keeps its state |
+| `public_url` | yes | the adapter's public address, `https` with no path, such as `https://github.example.com` |
+| `apiary_url` | yes | Qory Apiary's address, `https` with no path, to which the adapter sends its requests |
+| `call_url` | no | the address at which Qory Apiary calls the adapter: `<public_url>/v1/calls/`. Left out, Qory Apiary makes no calls to the adapter |
+| `enrolment_code_file` | no | a file with the adapter's enrolment code on one line. An adapter that is not enrolled yet enrols with this code when it starts. Leave it out only for an adapter that has an enrolment |
+| `webhook_url` | no | the address to which the system sends webhooks, see [Webhooks](#webhooks) |
+| `state_copy_dir` | no | an existing folder, not `state_dir`, to which the adapter copies its state for a backup. Left out, the adapter makes no copy |
+
 ## Webhooks
 
 An adapter that receives webhooks from its system runs as a server. It takes the optional
-setting `webhook_url`, in the environment `QORY_<ADAPTER>_WEBHOOK_URL`, such as
-`QORY_GITHUB_WEBHOOK_URL`: the full `https` address, with no query, to which the system
-sends them. The adapter receives at the path of that address. It refuses a `webhook_url`
-whose path it uses for something else, such as `/setup`. Left out, or with an empty
-environment variable, the address is the adapter's public address followed by its webhook
-path.
+setting `webhook_url`: the full `https` address, with no query, to which the system sends
+them. The adapter receives at the path of that address. It refuses a `webhook_url` whose
+path it uses for something else, such as `/setup`. Left out, the address is `public_url`
+followed by the adapter's webhook path.
 
 An install can then have one public address for the webhooks of all adapters, with a path
 for each, such as `https://hooks.example.com/webhooks/github` and
@@ -389,10 +409,6 @@ from, and also when the work item came from no item at a source. It writes the e
 for an adapter whose `source` role lists the change's kind in `change_kinds`. An adapter
 without `change_kinds`, or without that kind in it, never receives a `change_request`
 entry.
-
-Qory Apiary writes no `watch` entry. The kind `watch`, with `work_item_id` and `url`, and
-its rules are defined in `changes.schema.json`. An adapter that reads a `watch` entry
-treats it as an entry of a defined kind.
 
 ## Change requests
 
@@ -1286,7 +1302,7 @@ An example:
   "key": "3e2d1c0b9a8f",
   "state": "open",
   "summary": "2 checks failed on the change request.",
-  "change_ref": {"collection": "R_1001", "ref": "34"},
+  "change_ref": {"collection": "R_1001", "ref": "#34"},
   "failed_checks": [
     {"name": "test", "log": "prices_test: the total is 1250, want 1200\n1 of 212 tests failed\n"},
     {"name": "links"}

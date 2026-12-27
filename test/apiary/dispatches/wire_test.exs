@@ -330,7 +330,16 @@ defmodule Apiary.Dispatches.WireTest do
   # - documents.schema.json and next-session-answer.schema.json: session_access, the most
   #   that one session may do on the target, read or write-no-push.
   # - The integration contract's README: the optional setting webhook_url of an adapter.
-  @integrations_ref "823db0b32eb5e35e6e4418f6f1cb973ba9044400"
+  # At b2c60418 (#169), for the integration and diagnostics contracts only:
+  # - changes.schema.json: no kind watch.
+  # - diagnostics.schema.json: the fixer instance_admin also for a build that failed on
+  #   Qory's side; the shape is unchanged.
+  # - description.schema.json and the README: a reference to the collection itself has no
+  #   link, and a pointer to a member that the reader does not read is refused.
+  # - The README: the settings of an adapter that runs as a server.
+  # At de838bf9 (#170), for the run contract only:
+  # - outcome.schema.json: the end codes runtime_install_failed and step_out_of_disk.
+  @integrations_ref "de838bf9eff9c33d4a6db39e8611400f6d3ff75d"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
@@ -370,12 +379,12 @@ defmodule Apiary.Dispatches.WireTest do
       "next-session-request" => 16,
       "next-session-answer" => 13,
       "next-session-refusal" => 9,
-      "outcome" => 31,
+      "outcome" => 33,
       "findings" => 5,
       "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 351,
+      "invalid" => 355,
       "closed" => 55,
       "check" => 16
     }
