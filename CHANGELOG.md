@@ -51,12 +51,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   longer lists the stage's outputs.
 - A change that the destination refused, did not answer or did not permit is sent again
   on each periodic check of its integration, for 24 hours from its first failure. So is a
-  change written again because its work item was handed over for review, and a failure
-  from before this release. Its row on Verify's gate reads "pull request v1
-  · not delivered yet" meanwhile, and "pull request v1 · not delivered" after that. Its
-  Delivered row reads "Not delivered yet" while a change the destination did not answer
-  is sent again, and "Not delivered yet. Give <integration> write access to <target>."
-  while one it did not permit is.
+  change written again because its work item was handed over for review. Its row on
+  Verify's gate reads "pull request v1 · not delivered yet" meanwhile, and "pull request
+  v1 · not delivered" after that. Its Delivered row reads "Not delivered yet" while a
+  change the destination did not answer is sent again, and "Not delivered yet.
+  Give <integration> write access to <target>." while one it did not permit is.
 - An adapter gets the outcome of an approved verification with the change request:
   each acceptance criterion with its result and proof, the sensitive areas, and what to
   look at. It gets the change request again when the outcome changes. Verify's gate card
@@ -118,8 +117,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with its id, what starts it, its stages and what its result starts next. Qory Apiary
   reads, stores and exports such a file as read, and checks it against qory's schema of
   `process.yaml` at `6796ee1c`. A v1 file reads as one process that starts at take in. A
-  run's `process.id` is the id of the process that has its stage, and its `stages` lists
-  the stages of each process, in the order of the file.
+  run's `process.id` is the id of the process that has its stage.
 - Qory Apiary keeps where a work item is in its process.
 - A work item can be in several processes of a `qory.process/v2` file at once. Take in
   starts the process that starts at take in, at the stage its picker chooses, and taking
@@ -2807,11 +2805,6 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `already_met`: an optional member that the questions format now has, any kind of
   lower-case letters, digits and `_`.
 <!-- /feature -->
-<!-- feature: workflow_model -->
-- Each entry of `pushed_commits` in `GET work-item` has `stage_id`, the stage of the run
-  that reported the commit, or null for a run in no stage. `stages` has the stage ids of
-  the run's process version, in order.
-<!-- /feature -->
 <!-- feature: factory -->
 - `Outputs` reads a delivered output by the JSON Schema of its type. It orders the members
   of a schema (`required` first, then by name), and reads each value by its primitive
@@ -3521,9 +3514,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Checkout subscription uses the keys of Northwind subscription, which is chosen already.”
 - A save on **Workspace settings › Model** that drops a fallback, because the model now uses
   the fallback's keys, says so: “Model saved. Northwind Claude is no longer a fallback,
-  because it uses the same keys as the model.”, and for two or more, “Model saved.
-  Northwind Claude and Checkout Claude are no longer fallbacks, because they use the same
-  keys as the model.” Before, the page showed “Model saved.” and one fallback fewer.
+  because it uses the same keys as the model.” Before, the page showed “Model saved.” and
+  one fallback fewer.
 - **Remove** on a row asks inline, “Remove Night runs? Runs in Checkout stop using it.”
   (“Runs in every workspace stop using it.” for a key of every workspace), with **Remove
   key** and **Cancel**, and removes the key. When the key is its provider's default, the
@@ -4658,6 +4650,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The finding severity `needs-approval`, and the list of findings that need your approval
   on the gate card. A run that raises such a finding gets `400` `invalid_request`, and a
   finding stored with it becomes `non-blocking`.
+- `stages`, and `stage_id` of each entry of `pushed_commits`, in `GET work-item` of the run
+  API. Use qory at `1f6ca9ee` or later, which does not read them: an older qory starts a run
+  at the approved version's commit, without the commits that a later stage pushed after it.
 <!-- /feature -->
 
 - The verdict's `full_suite` member in the run API, and the full test suite's line on a
@@ -4708,6 +4703,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: factory, workflow_model -->
+- A work item's title with a tag character, such as U+E0067, or with only U+200C and
+  U+200D, is left out of a run's documents. Before, the documents had such a title, which
+  the integration contract refuses.
 - A work item in several repositories leaves a stage once the run of each repository has
   its result. Before, where a stage's steps share one run, as in Build and Verify, the
   first run to end moved the stage on: a run still in the queue ended as no longer needed,
@@ -4737,6 +4735,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A run's page marks a call or a turn as failed only where the run ended on it. One that the
   run went on from looks as a finished one and opens to its error. Before, a healthy run
   showed such calls in red.
+- A run's page shows a step that starts or removes a container by the step's name, such as
+  "Start the setup container". Before, it said "Start the wall".
 - The organisation overview, New workspace and the page of a workspace type open on a new
   installation before the Qory harness is first read. Before, they crashed.
 - In a software workspace, four messages about a stage that did not start say "repository"

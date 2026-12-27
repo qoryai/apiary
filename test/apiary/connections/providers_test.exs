@@ -359,14 +359,11 @@ defmodule Apiary.Connections.ProvidersTest do
       assert {:ok, provider} =
                Connections.add_provider_key(scope, provider, %{value_id: "third", value: "z"})
 
-      assert {:ok, provider} =
-               Connections.update_provider_key(scope, provider, "third", %{"value_id" => "fourth"})
-
-      assert {:ok, provider} = Connections.set_provider_key(scope, provider, "fourth", "w")
+      assert {:ok, provider} = Connections.set_provider_key(scope, provider, "third", "w")
       assert {:ok, provider} = Connections.delete_provider_key(scope, provider, "spare")
-      assert Enum.map(provider.secret.values, & &1.value_id) == ["fourth", "main"]
+      assert Enum.map(provider.secret.values, & &1.value_id) == ["main", "third"]
 
-      # The default key stays, by its value id; a rename moves the default with it.
+      # The default key stays.
       assert {:error, changeset} = Connections.delete_provider_key(scope, provider, "main")
 
       assert errors_on(changeset).value_id == [
@@ -382,21 +379,15 @@ defmodule Apiary.Connections.ProvidersTest do
       entries = Enum.drop(trail(provider.id), 1)
 
       assert Enum.map(entries, & &1.details["change"]) ==
-               List.duplicate("provider_keys_changed", 4)
+               List.duplicate("provider_keys_changed", 3)
 
       assert Enum.map(entries, &{&1.before, &1.after, &1.details["value_id"]}) == [
                {nil, %{"value_id" => "third"}, "third"},
-               {%{"value_id" => "third"}, %{"value_id" => "fourth"}, "fourth"},
-               {nil, nil, "fourth"},
+               {nil, nil, "third"},
                {%{"value_id" => "spare"}, nil, "spare"}
              ]
 
       refute Repo.exists?(from e in Entry, where: e.subject_id == ^provider.secret_id)
-
-      assert {:ok, renamed} =
-               Connections.update_provider_key(scope, provider, "main", %{"value_id" => "first"})
-
-      assert renamed.default_value_id == "first"
     end
 
     test "are left out of the organisation's secrets, and not found there", %{scope: scope} do
@@ -600,7 +591,7 @@ defmodule Apiary.Connections.ProvidersTest do
                {:ok, "sk-new"}
     end
 
-    test "a key's change renames it, and its settings and states stay", %{scope: scope} do
+    test "a key's change writes its settings, and its states stay", %{scope: scope} do
       provider = openrouter!(scope)
       value = value!(provider, "spare")
 
@@ -632,26 +623,23 @@ defmodule Apiary.Connections.ProvidersTest do
 
       assert {:ok, _provider} =
                Connections.update_provider_key(scope, provider, "spare", %{
-                 "value_id" => "backup",
                  "settings" => @settings
                })
 
-      assert value!(provider, "backup").id == value.id
+      assert value!(provider, "spare").id == value.id
       assert ModelKeys.setting(value.id).pause_seconds == 7200
       assert [%{utilization: 30}] = ModelKeys.provider_states(provider, now)[value.id]
 
       # Settings alone; then a save that changes nothing leaves no entry.
       assert {:ok, _provider} =
-               Connections.update_provider_key(scope, provider, "backup", %{
-                 "value_id" => "backup",
+               Connections.update_provider_key(scope, provider, "spare", %{
                  "settings" => Map.put(@settings, "pause_seconds", 60)
                })
 
       entries = length(trail(provider.id))
 
       assert {:ok, _provider} =
-               Connections.update_provider_key(scope, provider, "backup", %{
-                 "value_id" => "backup",
+               Connections.update_provider_key(scope, provider, "spare", %{
                  "settings" => Map.put(@settings, "pause_seconds", 60)
                })
 
@@ -663,24 +651,17 @@ defmodule Apiary.Connections.ProvidersTest do
                &{&1.before, &1.after, &1.details["value_id"]}
              ) ==
                [
-                 {%{"value_id" => "spare"}, %{"value_id" => "backup"}, "backup"},
-                 {nil, nil, "backup"}
+                 {nil, nil, "spare"},
+                 {nil, nil, "spare"}
                ]
 
-      # Settings that cannot be saved leave the name as it was.
+      # Settings that cannot be saved leave the settings as they were.
       assert {:error, %Ecto.Changeset{data: %Setting{}}} =
-               Connections.update_provider_key(scope, provider, "backup", %{
-                 "value_id" => "other",
+               Connections.update_provider_key(scope, provider, "spare", %{
                  "settings" => Map.put(@settings, "reset_weekday", nil)
                })
 
-      assert value!(provider, "backup").id == value.id
-
-      # A name another key has is refused.
-      assert {:error, changeset} =
-               Connections.update_provider_key(scope, provider, "backup", %{"value_id" => "main"})
-
-      assert errors_on(changeset).value_id == ["is already the name of another key"]
+      assert ModelKeys.setting(value.id).pause_seconds == 60
       assert Connections.update_provider_key(scope, provider, "gone", %{}) == {:error, :not_found}
     end
 
@@ -700,7 +681,6 @@ defmodule Apiary.Connections.ProvidersTest do
       for blank <- [nil, "", "   "] do
         assert {:ok, _provider} =
                  Connections.update_provider_key(scope, provider, "spare", %{
-                   "value_id" => "spare",
                    "value" => blank,
                    "settings" => @settings
                  })
@@ -716,29 +696,16 @@ defmodule Apiary.Connections.ProvidersTest do
       assert settings_only.details["value_id"] == "spare"
       refute Map.has_key?(settings_only.details, "value_set")
 
-      # A value that fails its checks leaves the name, the settings, the value and the
-      # cooldown.
+      # A value that fails its checks leaves the settings, the value and the cooldown.
       entries = length(trail(provider.id))
 
       assert {:error, changeset} =
                Connections.update_provider_key(scope, provider, "spare", %{
-                 "value_id" => "backup",
                  "value" => @key <> <<0>>,
                  "settings" => Map.put(@settings, "pause_seconds", 60)
                })
 
       assert errors_on(changeset).value == ["must not contain a NUL byte"]
-      refute inspect(changeset, limit: :infinity, printable_limit: :infinity) =~ @key
-
-      # A rename that fails leaves the new value unset, though it is set first.
-      assert {:error, changeset} =
-               Connections.update_provider_key(scope, provider, "spare", %{
-                 "value_id" => "main",
-                 "value" => @key <> "-taken",
-                 "settings" => Map.put(@settings, "pause_seconds", 60)
-               })
-
-      assert errors_on(changeset).value_id == ["is already the name of another key"]
       refute inspect(changeset, limit: :infinity, printable_limit: :infinity) =~ @key
       assert value!(provider, "spare").id == spare.id
       assert value!(provider, "spare").value_set_at == spare.value_set_at
@@ -750,18 +717,16 @@ defmodule Apiary.Connections.ProvidersTest do
 
       assert length(trail(provider.id)) == entries
 
-      # A new value with a rename: the value is set, then encrypted again under the new
-      # name, and its cooldown ends; the other key keeps its cooldown.
+      # A new value is set, and the key's cooldown ends; the other key keeps its cooldown.
       assert {:ok, _provider} =
                Connections.update_provider_key(scope, provider, "spare", %{
-                 "value_id" => "backup",
                  "value" => "sk-rotated",
                  "settings" => @settings
                })
 
-      backup = value!(provider, "backup")
-      assert backup.id == spare.id
-      assert DateTime.compare(backup.value_set_at, spare.value_set_at) == :gt
+      rotated = value!(provider, "spare")
+      assert rotated.id == spare.id
+      assert DateTime.compare(rotated.value_set_at, spare.value_set_at) == :gt
       assert reveal.() == {:ok, "sk-rotated"}
 
       states = ModelKeys.provider_states(provider, DateTime.utc_now())
@@ -770,8 +735,7 @@ defmodule Apiary.Connections.ProvidersTest do
 
       # A new value alone leaves an entry, with no value in it.
       assert {:ok, _provider} =
-               Connections.update_provider_key(scope, provider, "backup", %{
-                 "value_id" => "backup",
+               Connections.update_provider_key(scope, provider, "spare", %{
                  "value" => "sk-rotated-again",
                  "settings" => @settings
                })
@@ -783,8 +747,8 @@ defmodule Apiary.Connections.ProvidersTest do
                &{&1.before, &1.after, &1.details["value_id"], &1.details["value_set"]}
              ) ==
                [
-                 {%{"value_id" => "spare"}, %{"value_id" => "backup"}, "backup", true},
-                 {nil, nil, "backup", true}
+                 {nil, nil, "spare", true},
+                 {nil, nil, "spare", true}
                ]
 
       refute inspect(trail(provider.id), limit: :infinity, printable_limit: :infinity) =~
@@ -802,11 +766,9 @@ defmodule Apiary.Connections.ProvidersTest do
           Connections.add_provider_key(reader, target, %{value_id: "x", value: "y"}, @settings),
           Connections.set_provider_key(reader, target, "spare", "y", @settings),
           Connections.update_provider_key(reader, target, "spare", %{
-            "value_id" => "spare",
             "settings" => @settings
           }),
           Connections.update_provider_key(reader, target, "spare", %{
-            "value_id" => "spare",
             "value" => " sk-taken \n",
             "settings" => @settings
           })
@@ -821,7 +783,7 @@ defmodule Apiary.Connections.ProvidersTest do
                  scope,
                  other_provider,
                  "spare",
-                 Map.merge(%{"value_id" => "spare", "settings" => @settings}, attrs)
+                 Map.merge(%{"settings" => @settings}, attrs)
                ) == {:error, :not_found}
       end
 
@@ -937,7 +899,6 @@ defmodule Apiary.Connections.ProvidersTest do
 
       assert {:ok, _provider} =
                Connections.update_provider_key(ctx.scope, provider, "spare", %{
-                 "value_id" => "spare",
                  "value" => " \n\t\u00A0\r\n"
                })
 
@@ -950,7 +911,6 @@ defmodule Apiary.Connections.ProvidersTest do
       # The stored value with spaces around it is a new value: set, and its cooldown ends.
       assert {:ok, _provider} =
                Connections.update_provider_key(ctx.scope, provider, "spare", %{
-                 "value_id" => "spare",
                  "value" => wrapped("sk-spare")
                })
 
@@ -960,11 +920,10 @@ defmodule Apiary.Connections.ProvidersTest do
 
       assert {:ok, _provider} =
                Connections.update_provider_key(ctx.scope, provider, "spare", %{
-                 "value_id" => "backup",
                  "value" => wrapped("sk rotated key")
                })
 
-      assert reveal!(provider, "backup") == {:ok, "sk rotated key"}
+      assert reveal!(provider, "spare") == {:ok, "sk rotated key"}
     end
 
     test "is trimmed of Unicode whitespace only: a zero-width space stays", ctx do
@@ -1020,7 +979,6 @@ defmodule Apiary.Connections.ProvidersTest do
 
         assert {:error, updated} =
                  Connections.update_provider_key(ctx.scope, provider, "spare", %{
-                   "value_id" => "spare",
                    "value" => bad
                  })
 
@@ -1139,15 +1097,7 @@ defmodule Apiary.Connections.ProvidersTest do
 
       refused!(
         Connections.update_provider_key(scope, provider, "main", %{
-          "value_id" => "main",
           "value" => @key <> <<0>>
-        })
-      )
-
-      refused!(
-        Connections.update_provider_key(scope, provider, "main", %{
-          "value_id" => "Bad Id",
-          "value" => @key
         })
       )
     end

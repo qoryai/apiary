@@ -14805,11 +14805,6 @@ msgstr ""
 
 #: lib/apiary_web/live/model_choice_live.ex
 #, elixir-autogen, elixir-format
-msgid "Model saved. %{providers} are no longer fallbacks, because they use the same keys as the model."
-msgstr ""
-
-#: lib/apiary_web/live/model_choice_live.ex
-#, elixir-autogen, elixir-format
 msgid "Model saved. %{provider} is no longer a fallback, because it uses the same keys as the model."
 msgstr ""
 
@@ -21980,7 +21975,6 @@ msgstr ""
 msgid "Start the run again later. Reading the harness from %{url} failed: %{cause}. If it fails again, %{contact_support}."
 msgstr ""
 
-#: lib/apiary/runs/preparation.ex
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "Start the wall"
@@ -24676,17 +24670,17 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "The test run was lost because its machine stopped responding. Press Run the test again."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
 msgid "The test run was lost, because its machine stopped responding."
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "The test run was lost, because its machine stopped responding. Nothing in %{workspace} needs to change. Press Run the test again."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "The test run was lost, because its machine stopped responding. Press Run the test again."
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex

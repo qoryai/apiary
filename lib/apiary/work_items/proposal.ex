@@ -106,9 +106,9 @@ defmodule Apiary.WorkItems.Proposal do
   ## The questions
 
   # question/1 is one question of a questions document as the pages draw it. An option
-  # with a `proposal`, the new wording of the entry that `about.item` points at, which the
-  # run proposes, has it as
-  # `:proposal`; an option with none has no such key.
+  # with a `proposal`, the wording that the run proposes, has it as `:proposal`: the new
+  # wording of the entry that `about.item` points at, or, with no `about.item`, the wording
+  # of a new entry. An option with none has no such key.
   @doc false
   @spec question(map | String.t()) :: question
   def question(%{"question" => text} = question) when is_binary(text) do

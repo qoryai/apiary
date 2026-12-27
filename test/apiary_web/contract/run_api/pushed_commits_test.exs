@@ -570,7 +570,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
                List.keyfind(values, "pushed_commits", 0)
 
       assert Enum.map(members, &elem(&1, 0)) ==
-               ~w(collection write_path system path commit run_id stage_id cancelled at)
+               ~w(collection write_path system path commit run_id cancelled at)
     end
 
     test "the place is the one recorded with the commit, not the target's now", ctx do
@@ -647,7 +647,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       assert Enum.uniq(Enum.map(entries, & &1["at"])) == ["2026-11-17T10:00:00Z"]
     end
 
-    test "a commit of another stage's run is listed, with the stage of that run", ctx do
+    test "a commit of another stage's run is listed", ctx do
       assert ctx.dispatch_run.stage_id != @other_stage
 
       shape = sibling(ctx, %{}, %{stage_id: @other_stage})
@@ -660,8 +660,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       ctx = latest!(ctx)
       entries = listed(read(ctx, "/work-item"))
 
-      assert Map.new(entries, &{&1["commit"], &1["stage_id"]}) ==
-               %{@a => @other_stage, @b => ctx.dispatch_run.stage_id, @c => nil}
+      assert Enum.sort(Enum.map(entries, & &1["commit"])) == [@a, @b, @c]
 
       refute Enum.any?(entries, & &1["cancelled"])
     end

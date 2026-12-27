@@ -389,7 +389,7 @@ defmodule ApiaryWeb.ProviderLiveTest do
       refute has_element?(lv, "#new-provider-get-key span")
     end
 
-    test "OpenAI is a choice with its title, its subtitle and where to get its key", ctx do
+    test "OpenAI is a choice with its title and where to get its key", ctx do
       %{conn: conn, scope: scope} = ctx
       {:ok, lv, _html} = live(conn, new_path(scope))
 

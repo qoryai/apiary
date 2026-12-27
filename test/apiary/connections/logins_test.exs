@@ -318,7 +318,6 @@ defmodule Apiary.Connections.LoginsTest do
 
       assert {:ok, _} =
                Connections.update_provider_key(scope, provider, "main", %{
-                 "value_id" => "main",
                  "value" => device_login(tokens: tokens),
                  "settings" => %{"pause_seconds" => 7200}
                })
@@ -327,7 +326,6 @@ defmodule Apiary.Connections.LoginsTest do
 
       assert {:ok, _} =
                Connections.update_provider_key(scope, provider, "main", %{
-                 "value_id" => "main",
                  "value" => "  ",
                  "settings" => %{"pause_seconds" => 3600}
                })
@@ -341,7 +339,6 @@ defmodule Apiary.Connections.LoginsTest do
 
       assert {:error, %Ecto.Changeset{errors: [value: {message, _}]}} =
                Connections.update_provider_key(scope, provider, "main", %{
-                 "value_id" => "renamed",
                  "value" => "sk-proj-an-api-key"
                })
 
@@ -362,8 +359,7 @@ defmodule Apiary.Connections.LoginsTest do
 
       {:ok, provider} = Connections.put_default_key(scope, provider, "spare")
 
-      assert {:ok, _} =
-               Connections.update_provider_key(scope, provider, "main", %{"value_id" => "renamed"})
+      :ok = rename_key!(scope, provider, "main", "renamed")
 
       assert %Login{generation: 1} = Login.by_key(provider)[value.id]
       assert stored(provider, "renamed").refresh_token == tokens.refresh_token
@@ -517,8 +513,7 @@ defmodule Apiary.Connections.LoginsTest do
           value: device_login(tag: "s")
         })
 
-      {:ok, provider} =
-        Connections.update_provider_key(scope, provider, "spare", %{"value_id" => "renamed"})
+      :ok = rename_key!(scope, provider, "spare", "renamed")
 
       plain = Repo.get!(Connection, provider.id)
       value = key_value!(provider, "renamed")
@@ -543,8 +538,7 @@ defmodule Apiary.Connections.LoginsTest do
       next = login_tokens(tag: "after-rename")
 
       # A rename encrypts the value again under its new value id.
-      {:ok, provider} =
-        Connections.update_provider_key(scope, provider, "spare", %{"value_id" => "renamed"})
+      :ok = rename_key!(scope, provider, "spare", "renamed")
 
       assert Repo.get!(Value, value.id).nonce != value.nonce
 
@@ -564,7 +558,6 @@ defmodule Apiary.Connections.LoginsTest do
 
       {:ok, _provider} =
         Connections.update_provider_key(scope, provider, "main", %{
-          "value_id" => "main",
           "value" => device_login(tag: "new")
         })
 

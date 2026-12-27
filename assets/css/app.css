@@ -15690,6 +15690,7 @@
   .q-xp-track input {
     flex: none;
     margin-top: 3px;
+    accent-color: var(--color-primary);
   }
   .q-xp-track-body {
     display: flex;

@@ -1245,7 +1245,10 @@ defmodule Apiary.Harnesses.ReaderTest do
           ] do
         {caller, child, ref} = suspended_parse(input)
         Process.exit(caller, :kill)
-        assert_receive {:DOWN, ^ref, :process, ^child, :killed}, 1_000
+        # The reason is :noproc when the suspended child ends with the monitor's signal
+        # still in its queue.
+        assert_receive {:DOWN, ^ref, :process, ^child, reason}, 1_000
+        assert reason in [:killed, :noproc]
       end
     end
 

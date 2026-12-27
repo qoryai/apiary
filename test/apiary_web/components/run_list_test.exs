@@ -225,7 +225,7 @@ defmodule ApiaryWeb.RunListTest do
       steps = [
         step(1, "fetch", "Fetch", 56, 4),
         step(2, "join", "Join session 1", 60, 9),
-        step(3, "wall", "Wall", 75, 1)
+        step(3, "wall", "Start the wall", 75, 1, %{sent_name: "start the wall"})
       ]
 
       html = list(preparation(%{steps: steps}), clean_up: {:report, :gone, at(430)})
@@ -258,7 +258,7 @@ defmodule ApiaryWeb.RunListTest do
     test "a wall that ran before the join comes first in Prepare the session" do
       steps = [
         step(1, "fetch", "Fetch", 56, 2),
-        step(2, "wall", "Wall", 58, 1),
+        step(2, "wall", "Start the wall", 58, 1, %{sent_name: "start the wall"}),
         step(3, "join", "Join session 1", 60, 9)
       ]
 
@@ -747,7 +747,11 @@ defmodule ApiaryWeb.RunListTest do
               step(1, "fetch", "Fetch", 56, 4),
               step(2, "join", "Join session 1", 60, 10),
               step(4, "join", "Join session 2", 201, 1),
-              step(5, "wall", "Wall", 203, 1, %{state: "failed", exit_code: 125})
+              step(5, "wall", "Start the wall", 203, 1, %{
+                sent_name: "start the wall",
+                state: "failed",
+                exit_code: 125
+              })
             ],
             sessions: [
               %{
@@ -880,7 +884,7 @@ defmodule ApiaryWeb.RunListTest do
       steps = [
         step(1, "fetch", "Fetch", 56, 4),
         step(2, "join", "Join session 1", 60, 5),
-        step(3, "wall", "Wall", 150, 1),
+        step(3, "wall", "Start the wall", 150, 1, %{sent_name: "start the wall"}),
         step(4, "join", "Join session 2", 201, 1)
       ]
 
@@ -1023,7 +1027,11 @@ defmodule ApiaryWeb.RunListTest do
             steps: [
               step(1, "fetch", "Fetch", 56, 4),
               step(2, "join", "Join session 1", 60, 2),
-              step(3, "wall", "Wall", 63, 1, %{state: "failed", exit_code: 125})
+              step(3, "wall", "Start the wall", 63, 1, %{
+                sent_name: "start the wall",
+                state: "failed",
+                exit_code: 125
+              })
             ],
             after_session: [],
             outputs: [],
@@ -1249,6 +1257,31 @@ defmodule ApiaryWeb.RunListTest do
       refute text(LazyHTML.query(html, "#prepare-machine-session")) =~ "Start the wall"
       assert "prepare-machine-session-agent" in skipped(html)
     end
+
+    test "a failed Start the agent skips Start the wall after a setup container's steps" do
+      steps = [
+        step(1, "fetch", "Fetch", 50, 4),
+        step(2, "wall", "Start the setup container", 55, 1, %{
+          sent_name: "start the setup container"
+        }),
+        step(3, "wall", "Remove the setup container", 57, 1, %{
+          sent_name: "remove the setup container"
+        }),
+        step(4, "join", "Join session 1", 60, 2, %{state: "failed", exit_code: 1})
+      ]
+
+      stopped = %{failed_join().stopped | step: 4}
+      html = list(failed_join(%{steps: steps, stopped: stopped}), run_state: "failed")
+
+      assert child_names(html, "prepare-machine-session-prepare") == [
+               "Start the setup container",
+               "Remove the setup container",
+               "Start the agent",
+               "Start the wall"
+             ]
+
+      assert "prepare-machine-session-wall" in skipped(html)
+    end
   end
 
   describe "the cause line" do
@@ -1276,7 +1309,7 @@ defmodule ApiaryWeb.RunListTest do
     defp with_helpers do
       helpers = [
         step(5, "join", "Join session 2", 386, 1, %{helper: true}),
-        step(6, "wall", "Start the wall", 387, 1, %{helper: true})
+        step(6, "wall", "Start the wall", 387, 1, %{sent_name: "start the wall", helper: true})
       ]
 
       copy = step(4, "copy", "Bring the work back", 386, 14, %{helper: true, state: "failed"})
@@ -2037,7 +2070,11 @@ defmodule ApiaryWeb.RunListTest do
           steps: [
             step(1, "fetch", "Fetch", 56, 4),
             step(2, "join", "Join session 1", 60, 2),
-            step(3, "wall", "Wall", 63, 1, %{state: "failed", exit_code: 125})
+            step(3, "wall", "Start the wall", 63, 1, %{
+              sent_name: "start the wall",
+              state: "failed",
+              exit_code: 125
+            })
           ],
           session_started_at: nil,
           session_end: nil,

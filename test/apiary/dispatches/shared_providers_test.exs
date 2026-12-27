@@ -1512,7 +1512,6 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
 
       {:ok, _provider} =
         Connections.update_provider_key(ctx.scope, provider, "key-1", %{
-          value_id: "key-1",
           value: "sk-ant-northwind-keys-1-9876543210"
         })
 

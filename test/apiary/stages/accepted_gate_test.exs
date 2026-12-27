@@ -679,7 +679,7 @@ defmodule Apiary.Stages.AcceptedGateTest do
       assert_waits(ctx)
       assert %{approvable?: true, passes: :person, change_requests: []} = gate(ctx)
 
-      set_version!(change, delivery_failure: :unreachable)
+      set_version!(change, delivery_failure: :unreachable, delivery_failed_at: DateTime.utc_now())
 
       assert Delivery.standing(Repo.get!(Version, change.version.id), DateTime.utc_now()) ==
                :trying

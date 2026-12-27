@@ -163,15 +163,10 @@ defmodule Apiary.Connections.WorkspaceKeysTest do
 
       assert {:ok, _} = Connections.set_provider_key(scope, provider, "spare", "y")
 
-      assert {:ok, _} =
-               Connections.update_provider_key(scope, provider, "spare", %{"value_id" => "backup"})
+      assert values(provider) == ["main", "spare"]
+      assert reveal(provider, "spare") == {:ok, "y"}
 
-      assert values(provider) == ["backup", "main"]
-
-      assert reveal(provider, "backup") ==
-               {:ok, "y"}
-
-      assert {:ok, _} = Connections.delete_provider_key(scope, provider, "backup")
+      assert {:ok, _} = Connections.delete_provider_key(scope, provider, "spare")
       assert values(provider) == ["main"]
 
       changes =
@@ -184,7 +179,6 @@ defmodule Apiary.Connections.WorkspaceKeysTest do
 
       assert changes == [
                {"provider.write", "provider_created"},
-               {"provider.write", "provider_keys_changed"},
                {"provider.write", "provider_keys_changed"},
                {"provider.write", "provider_keys_changed"},
                {"provider.write", "provider_keys_changed"}

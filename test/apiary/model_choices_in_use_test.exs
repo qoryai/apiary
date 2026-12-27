@@ -1,8 +1,8 @@
 defmodule Apiary.ModelChoicesInUseTest do
   # What stops a model provider from being removed while a model choice uses it, and the
-  # words of the refusal. A choice uses no key: a key of its provider is removed and
-  # renamed as any other. The live runs that use a
-  # provider are not read yet: a run keeps its provider only once the handover writes it.
+  # words of the refusal. A choice uses no key: a key of its provider is removed as
+  # any other. The live runs that use a provider are not read yet: a run keeps its provider
+  # only once the handover writes it.
   use Apiary.DataCase, async: true
 
   import Apiary.ConnectionsFixtures
@@ -83,15 +83,11 @@ defmodule Apiary.ModelChoicesInUseTest do
       assert {:ok, _} = Connections.delete_provider(scope, provider)
     end
 
-    test "a key of a choice's provider is renamed and removed", %{
+    test "a key of a choice's provider is removed", %{
       scope: scope,
       provider: provider
     } do
-      assert {:ok, _} =
-               Connections.update_provider_key(scope, provider, "spare", %{"value_id" => "other"})
-
-      provider = Repo.get!(Connection, provider.id)
-      assert {:ok, _} = Connections.delete_provider_key(scope, provider, "other")
+      assert {:ok, _} = Connections.delete_provider_key(scope, provider, "spare")
 
       # The choices stay, with the provider.
       assert length(ModelChoices.places_using(provider)) == 2

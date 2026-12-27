@@ -2069,7 +2069,6 @@ defmodule Apiary.Runs.PreparationTest do
 
     test "names the row by its label, or the step's name for a kind with no label" do
       assert Preparation.row_name(%{kind: "join", name: "Join session 1"}) == "Start the agent"
-      assert Preparation.row_name(%{kind: "wall", name: "Start wall"}) == "Start the wall"
 
       assert Preparation.row_name(%{kind: "compose", name: "Compose harness"}) ==
                "Compose the harness"
@@ -2080,6 +2079,35 @@ defmodule Apiary.Runs.PreparationTest do
                "Start machine"
 
       assert Preparation.row_name(%{kind: nil, name: nil, number: 3}) == "Step 3"
+    end
+
+    test "names a wall step by the step's name", ctx do
+      run =
+        ctx.scope
+        |> run_fixture()
+        |> project!([
+          step_started(1, 1, "start the setup container", "wall"),
+          step_exited(2, 1),
+          step_started(3, 2, "remove the setup container", "wall"),
+          step_exited(4, 2),
+          step_started(5, 3, "start the wall", "wall"),
+          step_exited(6, 3),
+          step_started(7, 4, "remove the app container", "wall"),
+          step_exited(8, 4, "failed", 1)
+        ])
+
+      assert %{steps: steps, stopped: %{what: what}} = Preparation.read(ctx.scope, run)
+
+      assert Enum.map(steps, &Preparation.row_name/1) ==
+               [
+                 "Start the setup container",
+                 "Remove the setup container",
+                 "Start the wall",
+                 "Remove the app container"
+               ]
+
+      assert Enum.map(steps, &Preparation.step_detail/1) == [nil, nil, nil, nil]
+      assert what == "Remove the app container failed with exit code 1."
     end
   end
 

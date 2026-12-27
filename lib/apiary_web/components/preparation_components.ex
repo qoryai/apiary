@@ -1278,8 +1278,14 @@ defmodule ApiaryWeb.PreparationComponents do
       after: []
     }
 
+  # The place's `wall` is the start of the session's wall alone. The steps of the kind
+  # `wall` that start or remove another container are extra steps.
   defp put_step(place, %{kind: "join"} = step) when is_nil(place.join), do: %{place | join: step}
-  defp put_step(place, %{kind: "wall"} = step) when is_nil(place.wall), do: %{place | wall: step}
+
+  defp put_step(place, %{kind: "wall", sent_name: "start the wall"} = step)
+       when is_nil(place.wall),
+       do: %{place | wall: step}
+
   defp put_step(place, step), do: %{place | extra: place.extra ++ [step]}
 
   defp update_place(places, index, fun),

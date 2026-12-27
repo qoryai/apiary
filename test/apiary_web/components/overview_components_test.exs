@@ -34,7 +34,7 @@ defmodule ApiaryWeb.OverviewComponentsTest do
       )
 
     assert html |> LazyHTML.from_fragment() |> LazyHTML.text() |> String.trim() ==
-             "The test run was lost because its machine stopped responding. " <>
+             "The test run was lost, because its machine stopped responding. " <>
                "Press Run the test again."
   end
 

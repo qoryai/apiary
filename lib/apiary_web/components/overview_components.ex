@@ -2450,7 +2450,7 @@ defmodule ApiaryWeb.OverviewComponents do
   defp failed_line(:silent, _assigns),
     do:
       gettext(
-        "The test run was lost because its machine stopped responding. Press Run the test again."
+        "The test run was lost, because its machine stopped responding. Press Run the test again."
       )
 
   # How a test run's run ended, as the run page's header shows its state and reason

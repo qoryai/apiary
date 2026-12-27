@@ -233,42 +233,8 @@ defmodule Apiary.Connections.AddKeyTest do
     end
   end
 
-  describe "a key renamed" do
-    defp rename(scope, provider, from, to),
-      do: Connections.update_provider_key(scope, provider, from, %{"value_id" => to})
-
+  describe "a key's number" do
     defp counter(%Connection{secret_id: id}), do: Repo.get!(Secret, id).last_key_number
-
-    test "to a name key-<n> is refused", %{scope: scope} do
-      {provider, "key-1"} = add!(scope, every())
-
-      for name <- ~w(key-7 key-02 key-1000000000) do
-        assert {:error, changeset} = rename(scope, provider, "key-1", name)
-
-        assert errors_on(changeset).value_id == [
-                 "Choose another name: Qory Apiary gives names like key-3 to new keys."
-               ]
-      end
-
-      assert value_ids(provider) == ["key-1"]
-    end
-
-    test "to a name of another form works, and the next key gets the next number",
-         %{scope: scope} do
-      {%Connection{id: id} = provider, "key-1"} = add!(scope, every())
-      {%Connection{id: ^id}, "key-2"} = add!(scope, every())
-
-      assert {:ok, _} = rename(scope, provider, "key-2", "work-account")
-      assert {%Connection{id: ^id}, "key-3"} = add!(scope, every())
-      assert Enum.sort(value_ids(provider)) == ["key-1", "key-3", "work-account"]
-    end
-
-    test "to the name it has is kept", %{scope: scope} do
-      {provider, "key-1"} = add!(scope, every())
-
-      assert {:ok, _} = rename(scope, provider, "key-1", "key-1")
-      assert value_ids(provider) == ["key-1"]
-    end
 
     test "a key whose number has more than 9 digits does not stop the next add",
          %{scope: scope} do

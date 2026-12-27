@@ -282,10 +282,6 @@ test/fixtures/forager-contract/batch/policy-applied-with-prefix-denied.json
 test/fixtures/forager-contract/batch/policy-applied-with-prefix-endpoint.json
 test/fixtures/forager-contract/batch/policy-applied-with-prefix-fixed.json
 test/fixtures/forager-contract/batch/policy-applied-with-prefix-overridden.json
-test/fixtures/forager-contract/invalid/event-session-resume-cause-too-long.json
-test/fixtures/forager-contract/invalid/event-session-resume-not-restored-no-fix.json
-test/fixtures/forager-contract/invalid/event-session-resume-restored-cause.json
-test/fixtures/forager-contract/invalid/event-session-resume-state-outside.json
 test/fixtures/forager-contract/link/link-batch-session-resume-not-asked.json
 test/fixtures/forager-contract/link/link-batch-session-resume-not-restored.json
 test/fixtures/forager-contract/link/link-batch-session-resume-restored.json

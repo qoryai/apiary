@@ -127,7 +127,6 @@ defmodule Apiary.ModelKeys.LoginRefreshRacesTest do
   defp new_sign_in_due!(scope, provider, name, tag) do
     {:ok, _provider} =
       Connections.update_provider_key(scope, provider, name, %{
-        "value_id" => name,
         "value" => device_login(tokens: login_tokens(tag: tag, expires_in: 60))
       })
 
@@ -198,7 +197,6 @@ defmodule Apiary.ModelKeys.LoginRefreshRacesTest do
 
     {:ok, _provider} =
       Connections.update_provider_key(ctx.scope, ctx.provider, "main", %{
-        "value_id" => "main",
         "value" => device_login(tokens: stored_in)
       })
 
@@ -228,7 +226,6 @@ defmodule Apiary.ModelKeys.LoginRefreshRacesTest do
         fn ->
           {:ok, _provider} =
             Connections.update_provider_key(ctx.scope, ctx.provider, "main", %{
-              "value_id" => "main",
               "value" => device_login(tokens: stored_in)
             })
         end
@@ -247,8 +244,7 @@ defmodule Apiary.ModelKeys.LoginRefreshRacesTest do
     caller = start(fn -> refresh(ctx.provider, id) end)
     assert_receive {:request, call}, 5_000
 
-    {:ok, _provider} =
-      Connections.update_provider_key(ctx.scope, ctx.provider, "spare", %{"value_id" => "renamed"})
+    :ok = rename_key!(ctx.scope, ctx.provider, "spare", "renamed")
 
     send(call, :go)
 
@@ -273,12 +269,7 @@ defmodule Apiary.ModelKeys.LoginRefreshRacesTest do
 
       together([
         fn -> refresh(ctx.provider, id) end,
-        fn ->
-          {:ok, _provider} =
-            Connections.update_provider_key(ctx.scope, ctx.provider, "r#{round - 1}", %{
-              "value_id" => "r#{round}"
-            })
-        end
+        fn -> rename_key!(ctx.scope, ctx.provider, "r#{round - 1}", "r#{round}") end
       ])
 
       assert key_id(ctx.provider, "r#{round}") == id
@@ -717,7 +708,7 @@ defmodule Apiary.ModelKeys.LoginRefreshRacesTest do
     end
   end
 
-  test "a refresh, a new sign-in, a rename and a deletion of a provider at once do not deadlock",
+  test "a refresh, a new sign-in and a deletion of a provider at once do not deadlock",
        ctx do
     stub_answer!(answer("many"))
 
@@ -749,18 +740,14 @@ defmodule Apiary.ModelKeys.LoginRefreshRacesTest do
           fn -> refresh(provider, spare) end,
           fn ->
             Connections.update_provider_key(ctx.scope, provider, "main", %{
-              "value_id" => "main",
               "value" => stored_in
             })
-          end,
-          fn ->
-            Connections.update_provider_key(ctx.scope, provider, "spare", %{"value_id" => "moved"})
           end,
           fn -> Connections.delete_provider(ctx.scope, provider) end
         ])
 
       # Each side ended: none was chosen as a deadlock's victim.
-      assert length(results) == 5
+      assert length(results) == 4
       assert Repo.get(Connection, provider.id) == nil
     end
   end
