@@ -163,13 +163,14 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     {verifications, reads} = VerifyTab.verifications(artifacts, versions, scope(socket), reads)
 
     shown =
-      for %{version: %{run: run, number: number}} = verification <- verifications do
+      for %{version: %{run: run, number: number} = version} = verification <- verifications do
         several? =
           Enum.any?(verifications, fn %{version: %{run: other}} ->
             other.take_in == run.take_in and other.target_id != run.target_id
           end)
 
-        verification = Verification.with_proof(verification, artifacts, run.take_in, number)
+        written = counting(artifacts, version.run_id)
+        verification = Verification.with_proof(verification, written, run.take_in, number)
         parts = if several?, do: "parts-#{VerifyTab.target_key(verification)}", else: "parts"
         target = if several?, do: List.wrap(verification.target && verification.target.name)
 
@@ -190,6 +191,19 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
 
     {films, pictures} = shown |> Enum.map(&List.to_tuple/1) |> Enum.unzip()
     {Enum.concat(films ++ pictures), assign(socket, :stored_reads, reads)}
+  end
+
+  # The artifacts, in which the versions that the run `run_id` wrote count, also once it is
+  # cancelled: they are what its verification shows.
+  defp counting(artifacts, run_id) do
+    for artifact <- artifacts do
+      versions =
+        for version <- artifact.versions,
+            do:
+              if(version.run_id == run_id, do: Map.put(version, :cancelled, false), else: version)
+
+      %{artifact | versions: versions}
+    end
   end
 
   defp pictures(%{rows: rows}) do
