@@ -1034,14 +1034,14 @@ defmodule Apiary.Stages.StopCauseTest do
       ran_sessions!(run, [{1, 1}, {2, 2}])
 
       assert page_line(run, work_item) ==
-               "Build stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session."
+               "Build stopped after the session capture-demo (2): the next session did not start."
 
       # A run placed in no stage or no version: the line opens with a capital.
       run = %{run | stage_id: nil, process_version_id: nil}
       work_item = %{work_item | stage_id: nil}
 
       assert page_line(run, work_item) ==
-               "The stage stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session."
+               "The stage stopped after the session capture-demo (2): the next session did not start."
     end
 
     test "next_session_failed: a session whose answer the run did not get is not counted", %{
@@ -1060,7 +1060,7 @@ defmodule Apiary.Stages.StopCauseTest do
       ])
 
       assert page_line(run, work_item) ==
-               "Build stopped after the session capture-demo (2): Qory Apiary refused or did not answer the request to start the next session."
+               "Build stopped after the session capture-demo (2): the next session did not start."
     end
 
     test "next_session_failed: after a gap, the place of the last session the run page lists",
@@ -1081,7 +1081,7 @@ defmodule Apiary.Stages.StopCauseTest do
       )
 
       assert page_line(run, work_item) ==
-               "Build stopped after the session capture-demo (4): Qory Apiary refused or did not answer the request to start the next session."
+               "Build stopped after the session capture-demo (4): the next session did not start."
     end
 
     test "next_session_failed: names the session as the run page does, with its count", %{
@@ -1112,7 +1112,7 @@ defmodule Apiary.Stages.StopCauseTest do
       )
 
       assert page_line(run, work_item) ==
-               "Build stopped after the session Plan implementation (2): Qory Apiary refused or did not answer the request to start the next session."
+               "Build stopped after the session Plan implementation (2): the next session did not start."
     end
 
     test "next_session_failed: with no events, names the session from its records", %{
@@ -1136,7 +1136,7 @@ defmodule Apiary.Stages.StopCauseTest do
       end
 
       assert page_line(run, work_item) ==
-               "Build stopped after the session write-checks (2): Qory Apiary refused or did not answer the request to start the next session."
+               "Build stopped after the session write-checks (2): the next session did not start."
     end
 
     test "ticket_gone and inputs_invalid, of a work item taken in from a change request: the session it ended after",
@@ -1168,7 +1168,7 @@ defmodule Apiary.Stages.StopCauseTest do
       })
 
       assert page_line(run, work_item) ==
-               "Build stopped after session 1: Qory Apiary refused or did not answer the request to start session 2."
+               "Build stopped after session 1: session 2 did not start."
 
       work_item = %{work_item | source_change_request_id: Ecto.UUID.generate()}
 
@@ -1190,7 +1190,7 @@ defmodule Apiary.Stages.StopCauseTest do
       ran_sessions!(run, [{1, 1}])
 
       assert page_line(%{run | explore: false}, work_item) ==
-               "Build stopped after the session capture-demo: Qory Apiary refused or did not answer the request to start the next session."
+               "Build stopped after the session capture-demo: the next session did not start."
     end
 
     for shared? <- [true, false] do
@@ -1214,7 +1214,7 @@ defmodule Apiary.Stages.StopCauseTest do
         assert Apiary.Stages.ended_after_session(run) == nil
 
         assert page_line(run, work_item) ==
-                 "The run stopped: Qory Apiary refused or did not answer the request to start the first session."
+                 "The run stopped: its first session did not start."
 
         # The same run, ended for its ticket or its input, did not start.
         assert StopCause.text(%{run | end_cause: :ticket_gone}, work_item) =~
@@ -1299,18 +1299,18 @@ defmodule Apiary.Stages.StopCauseTest do
                "The run stopped: an output does not meet its output type."
     end
 
-    test "run_api_failed: a call from qory to Qory Apiary failed", %{scope: scope} do
+    test "run_api_failed: Qory had a fault", %{scope: scope} do
       {run, work_item} = closed(scope, "run_api_failed")
 
       assert page_line(run, work_item) ==
-               "Build stopped: a call from qory to Qory Apiary failed."
+               "Build stopped, because Qory had a fault."
 
       # A run placed in no stage or no version: the line opens with a capital.
       run = %{run | stage_id: nil, process_version_id: nil}
       work_item = %{work_item | stage_id: nil}
 
       assert page_line(run, work_item) ==
-               "The stage stopped: a call from qory to Qory Apiary failed."
+               "The stage stopped, because Qory had a fault."
     end
   end
 
@@ -1488,7 +1488,9 @@ defmodule Apiary.Stages.StopCauseTest do
     end
 
     test "a cause on the machine of a pool of the workspace: its admin sees the cause on the run's page" do
-      for code <- ~w(forge_unreachable repository_check_failed run_api_failed) do
+      for code <-
+            ~w(forge_unreachable repository_check_failed run_api_failed runtime_install_failed
+               step_out_of_disk) do
         ask = "If it fails again, ask an admin of Main to see the cause on the page of run #12."
         sees = "If it fails again, see the cause on the page of run #12."
 
@@ -1514,7 +1516,8 @@ defmodule Apiary.Stages.StopCauseTest do
 
     test "a cause on the machine of the shared pool: only an instance admin has an action" do
       for code <-
-            ~w(machine_setup_invalid forge_unreachable repository_check_failed run_api_failed) do
+            ~w(machine_setup_invalid forge_unreachable repository_check_failed run_api_failed
+               runtime_install_failed step_out_of_disk) do
         assert actions(code, :instance) == %{
                  member: nil,
                  workspace_admin: nil,

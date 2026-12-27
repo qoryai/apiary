@@ -284,10 +284,10 @@ place:
   (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
   round or return limit, the card's next step is the filled button and the another-round
   button is plain. In the column of comments (below) the form that is open has the filled
-  button, **Add** or **Save**, else **Send** where it has something to send, else
-  **Approve**. While the stage is escalated the column has none, except on a tab without the
-  block where the stage offers only another round, and where the card has no accept button and
-  the block's another-round button is plain.
+  button, **Add** or **Save**, else **Add** of the field with the menu once it has text, else
+  **Send** where it has something to send, else **Approve**. While the stage is escalated the
+  column has none, except on a tab without the block where the stage offers only another round,
+  and where the card has no accept button and the block's another-round button is plain.
   The Thread tab's **Comment** is plain where a stage action on the page is the filled
   button: the card's next step, a button of the column of comments, the block's
   another-round button, or Run Explore again or Confirm on the step card; it is filled where none
@@ -546,7 +546,9 @@ replaces the navigation it is in.
   place), then Workspaces, where the edition shows it
   (`c:Apiary.Edition.scope_setting?/1`), also with one workspace: "Every workspace in
   Northwind", or "Only these workspaces" with a checkbox per workspace, the current
-  workspace ticked; with none ticked the save shows "Choose at least one workspace."
+  workspace ticked; with none ticked the save shows "Choose at least one workspace." A
+  person who does not reach every workspace has only the checkboxes, of the workspaces they
+  reach (`ApiaryWeb.ModelKeyComponents.workspaces_field/1`).
   Without Workspaces the key serves the current workspace. Then Resets, Pause for and, for
   a provider whose catalogue entry lists limit windows, Use up to
   (`ApiaryWeb.ModelKeyComponents.settings_fields/1`). Resets is a group of Day, Time and
@@ -614,7 +616,8 @@ replaces the navigation it is in.
   Workspaces, then Resets, Pause for and Use up to as on New model provider key.
   Workspaces is the field of New model provider key with the key's workspaces chosen, also
   with one workspace, where the edition shows it; without Workspaces a save keeps the
-  key's workspaces. Save with other workspaces moves the key, with its name, value,
+  key's workspaces. For a key of every workspace, a person who does not reach every
+  workspace reads "Every workspace in Northwind" with no control, and a save keeps it. Save with other workspaces moves the key, with its name, value,
   settings, state and the day it was added, to the provider of those workspaces that New
   model provider key would add it to, or to a new one; where the keys of that provider
   already use the key's value id, the key gets the next free value id, which no page
@@ -634,9 +637,9 @@ replaces the navigation it is in.
   nothing. A setting that the provider's form checks, such as the address, shows its
   refusal under New value, such as "Start the address with https://, such as
   https://models.example.com."; other refusals show above the form. Only these workspaces
-  with none ticked shows "Choose at least one workspace.", and Only these workspaces for a
-  key of every workspace, from a person who does not reach every workspace, shows "Only
-  owners and admins change the integrations of the organisation.". Save goes back to the
+  with none ticked shows "Choose at least one workspace.", and a save that asks for only some
+  workspaces for a key of every workspace, from a person who does not reach every
+  workspace, which the form does not send, shows "Only owners and admins change the integrations of the organisation.". Save goes back to the
   list with "Night runs is saved.", the key's name, else its identity line, read from the
   provider the key moved to. Edit key removes the spaces, tabs and newlines around New
   value before the save; a New value that is empty after that keeps the key's value and
@@ -1211,10 +1214,11 @@ what needs the reader, then what their agents did, and never grows with the data
   "The run's machine stopped responding. If it responds again, the run goes on.", or when
   it ended it after 10 minutes of silence, with the tip "The run's machine sent nothing
   for 10 minutes, so the run was marked lost. Nothing in acme/shop needs to change.";
-  "Lost, never posted its exit" when the check marked it past its backstop or never
-  picked up, with their tips; "Lost, machine stopped responding" when its exit said
+  "Lost, end unknown" when the check marked it past its backstop, with the tip "It passed
+  its time limit, and its end is unknown. It may still be running.", or never picked up,
+  with the tip "It never started, and now it can't."; "Lost, machine stopped responding" when its exit said
   `session_lost`, with the tip "The run's machine stopped responding during the run.
-  Nothing in acme/shop needs to change."; and "Lost, end not recorded" when its exit said
+  Nothing in acme/shop needs to change."; and "Lost, end unknown" when its exit said
   `gateway_lost`, with the tip "The run's end was not recorded; how it went is not
   known." A tip names the run's target only where the run has one. It offers Open, its
   page. A run the
@@ -2343,7 +2347,11 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   run lost or cancelled before its image arrived shows that line only when the header has
   no other line on how the run ended: no starter's outcome in place of the state, no end
   reason beside it, such as "machine stopped responding", and, for a lost run, no line
-  from a failed step, item or push. A step's line wraps whole and has no "Jump to it".
+  from a failed step, item or push. A run of the queue that ended before its handover
+  because of a fault shows the cause and the fix of its work item's page
+  (`Apiary.Runs.Preparation.not_started/2`), such as "The stage did not start, because the
+  chosen model provider has no key." and who adds one, to a reader who may read the work
+  item. A step's line wraps whole and has no "Jump to it".
   While a run that continues a paused run (`dispatch_runs.continues_id`) waits on a limit
   or a sign-in, the header shows when it starts, whole, with no "Why it waits" label
   (`#run-waits`): "Starts at 14:00", or another sentence of item 4 of the Queue run step
@@ -2632,16 +2640,17 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      agent session, or the Build the image of a run of the step `prebuild` from before,
      begins or the preparation stops, and
      between two steps it has the word Running and no clock. A step of kind `fetch` is
-     Clone the repository (Fetch the target outside the software domain), `compose`
-     Compose the harness, `image` Pull the images, `build` Build the image, `setup` Set up the dev container, `join` Start the agent,
+     Clone the repository (Fetch the target outside the software domain), `image` Pull the
+     images, `build` Build the image, `setup` Set up the dev container, `join` Start the agent,
      `machine` Start machine (a run no pool claimed has this step here),
      `build_join` Build the environment image, `commit` Record the changes, `merge`
      Update from the base (Commit the changes and Merge the base in a software workspace),
      `after` Run the checks, the session's After under its Save the outputs, and `app`
      Start the app, the start of the app container between sessions, of which a failed
      one is no failed preparation;
-     a step of kind `wall`, such as Start the wall or Remove the setup container, of kind
-     `host`, such as qory's stop before a session, or of any other kind has the name that
+     a step of kind `compose`, such as Compose the harness and install Claude Code, or
+     Compose the harness where qory installs no runtime, of kind `wall`, such as Start the
+     wall or Remove the setup container, of kind `host`, such as qory's stop before a session, or of any other kind has the name that
      qory or Forager sent, its first letter in upper case, or "Step"
      and its number when only its exit is recorded. A `commit`, a `merge` and a `push`
      are never in Prepare machine (Start session, below).
@@ -2649,7 +2658,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
      **Build the environment image** is the build of the run's environment image, which
      Forager writes as one step of kind `build_join` before the run's first agent
      session, at most one in a run; it is no session, so the agent's session is the
-     first Start session. It comes in the order the steps ran, after Compose the harness
+     first Start session. It comes in the order the steps ran, after the `compose` step
      and before Pull the images, and opens to the build's log, as any step's output, then
      the events made while it ran. A run with no such step has no such row. A failed build
      fails Prepare machine with the step's cause line, such as "Build the environment
@@ -2813,7 +2822,13 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
 
        On the work item's page, the same rows are the frame of each delivered type on the
        tab of the stage that outputs it, in place of the frames of the type, headed with
-       the type's words: the versions of every target of the type, newest first. A gate
+       the type's words: the versions of every target of the type, newest first. A run
+       that stored several versions for one target has one row there, the last one's
+       (`Apiary.OutputVersions.list/4` has the two exceptions). The newest row of each
+       target is open. Each older row is a closed native `<details>` whose line is the first
+       line of the row, with the badge **Approved**, and with the target after "Attempt <n>"
+       where the rows have more than one target; it opens on the rest, its commits open. The
+       link to the run is laid over the line, outside the `<summary>`. A gate
        card has one line for the newest version of each delivered type, "<Type>: <target>"
        ("Pull request: northwind/storefront"), as text; for a version that Qory Apiary will
        not send it ends "· not sent: <member> has a value that the output type does not
@@ -3022,7 +3037,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   exit code 1." The fix after the cause line, in the set-up's Test run and in the
   diagnostics, names who acts by the run's pool: on the Qory Pool, "Nothing in acme/shop
   needs to change." (no sentence for a run with no target); on a pool of the workspace,
-  its admin.
+  its admin. The failed `compose` step of a run that ended with `runtime_install_failed`
+  has the same fix.
   A run whose pull ended with one of Forager's image codes (`image_missing`,
   `image_access_denied`, `image_rate_limited`, `image_registry_unreachable`) has that
   line too. Under Start
@@ -3060,8 +3076,8 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   reason, and the others the outcome's
   ([contract-assumptions.md](contract-assumptions.md), How a run ends):
   "time limit reached", "permission to run expired",
-  "stopped, no outcome given", "interrupted", "machine stopped responding", "end not
-  recorded", "events refused", "couldn't check whether the run may go on: no answer",
+  "stopped, no outcome given", "interrupted", "machine stopped responding", "end
+  unknown", "events refused", "couldn't check whether the run may go on: no answer",
   "couldn't check whether the run may go on: unreadable answer", "machine stopped
   responding" too for a run the lost-run check ended for 10 minutes of silence, for a
   paused run "usage limit" (`model_key_limit`) and "key not valid" (`model_key_switch`),
@@ -3194,23 +3210,23 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   round is the next step. A run that qory closes with `next_session_failed`,
   `outputs_invalid` or `run_api_failed` reads "next session failed", "an output does
   not meet its output type" or "lost contact" on its run page. The work item shows, as the whole
-  point, "Build stopped after the session Plan implementation (2): Qory Apiary refused or
-  did not answer the request to start the next session." ("Plan
+  point, "Build stopped after the session Plan implementation (2): the next session did not
+  start." ("Plan
   implementation (2)" is the name of the run's last session on its run page, its Start
   session without "Start session: ", `Apiary.Runs.Sessions.names/1`; a session with no
   workflow, which the run page names by its number, reads "Build stopped after session 2:
-  … to start session 3."; "The stage …" for a run with no stage; a
+  session 3 did not start."; "The stage …" for a run with no stage; a
   run with no session number shows "The stage ended without a result."). It shows, after "The run
-  stopped:" and with no fix, for a run whose first session never started, "Qory Apiary
-  refused or did not answer the request to start the first session.". A run closed with
+  stopped:" and with no fix, for a run whose first session never started, "its first
+  session did not start.". A run closed with
   `outputs_invalid` whose end names the output that failed shows, as the whole point,
   "Build stopped: the output release-notes does not meet its output type."
   ("The stage stopped: …" for a run with no stage). A run whose end names none shows,
   after "The run stopped:", "the output walkthrough does not meet its output type."
   ("one of its outputs (walkthrough, decision-record)" for a stage with
   several outputs, "an output" when none is known). A run closed with
-  `run_api_failed` shows, as the whole point, "Build stopped: a call from qory to Qory
-  Apiary failed." Explore's tab shows the same line under "Explore ended
+  `run_api_failed` shows, as the whole point, "Build stopped, because Qory had a
+  fault." Explore's tab shows the same line under "Explore ended
   without a result.", then the reader's action (below), in place of the general line of a
   run without a result.
   Each other end code qory closes a run with for a cause it knows has words on the run
@@ -3225,13 +3241,15 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   - the pool's machine: `machine_setup_invalid`, "machine not set up for the run", "The
     machine was not set up for this run.", then on the Qory Pool "Nothing in acme/shop
     needs to change.", and on a pool of the workspace the fix "An admin of Main reads the
-    cause on the page of run #128.";
+    cause on the page of run #128."; `runtime_install_failed`, "runtime could not be
+    installed", "The machine could not install the runtime.", then another round;
   - a side the code does not say, then another round: `target_fetch_failed`, "target
     could not be fetched", "The machine could not fetch acme/shop."; `forge_unreachable`,
     "target not reachable", "The machine could not reach acme/shop.";
     `repository_check_failed`, "a step on the target's files failed" ("a git step
     failed"), "A step on the files of acme/shop failed on the machine." ("A git step on
-    acme/shop failed on the machine.");
+    acme/shop failed on the machine."); `step_out_of_disk`, "a step ran out of disk
+    space", "A step ran out of disk space.";
   - the agent's work, then another round: `push_scope_refused`, "files changed outside the
     plan", "The agent changed files that this step may not change, for example a file
     outside its plan, so the run's work was not sent."; `push_key_found`, "work contains
@@ -3264,9 +3282,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   page is shown (`Apiary.Stages.StopCause.end_code_action/4`): on the work item in place
   of the stored fix, on Explore's tab in place of who acts, and on the run page after the
   cause of the failed step and in How it ended. On the work item, the action of
-  `forge_unreachable`, `repository_check_failed` and `run_api_failed` on a pool of the
-  workspace says what to do if the run fails again: it follows the stored fix rather than
-  replacing it, and Run another round stays the filled button. Whoever may change the
+  `forge_unreachable`, `repository_check_failed`, `run_api_failed`,
+  `runtime_install_failed` and `step_out_of_disk` on a pool of the workspace says what to
+  do if the run fails again: it follows the stored fix rather than replacing it, and Run
+  another round stays the filled button. Whoever may change the
   organisation's connections reads the connection lines, whoever may save the
   workspace's harness the harness lines, and whoever may change the workspace's machines
   and pools the lines of its pool. "Explore" is the stage the run ran in,
@@ -3278,12 +3297,13 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   - `target_fetch_failed`: an admin of the organisation, "Check that the connection for
     acme/shop still reaches it."; anyone else, "Ask an admin of
     Acme to check that the connection for acme/shop still reaches it."
-  - `forge_unreachable`, `repository_check_failed` and `run_api_failed` on a pool of the
-    workspace: its admin, "If it fails again, see the cause on the page of run #128.";
+  - `forge_unreachable`, `repository_check_failed`, `run_api_failed`,
+    `runtime_install_failed` and `step_out_of_disk` on a pool of the workspace: its admin,
+    "If it fails again, see the cause on the page of run #128.";
     anyone else, "If it fails again, ask an admin of Main to see the cause on the page of
     run #128.". `machine_setup_invalid` there: "See the cause on the page of run #128.",
     and "Ask an admin of Main to see the cause on the page of run #128.".
-  - These four on the Qory Pool: an instance admin, "See the cause on the page of run
+  - These six on the Qory Pool: an instance admin, "See the cause on the page of run
     #128."; nobody else has an action.
   - `harness_invalid` on the workspace's harness: its admin, "Correct the harness on the
     set-up step Harness." ("Correct the harness on the set-up step Harness or in the
@@ -3352,7 +3372,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   Explore's tab shows these under "Explore ended without a result.": the cause as a
   sentence, then who acts as on the work item, with "An admin of Main can see the cause on
   the page of run #128." for its admin. For `run_api_failed` it shows the work item's line,
-  "Explore stopped: a call from qory to Qory Apiary failed.", then the
+  "Explore stopped, because Qory had a fault.", then the
   reader's action, where it showed the general line of a run without a result before. Its step card keeps "Attempt 1 ended without a
   result.". A run whose agent did not start reads
   "The agent did not start, because the machine could not pull the image." when its
@@ -3382,7 +3402,10 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   when the starter released its dispatch, "The pool did not start a machine within 10
   minutes." when the dispatch's lease lapsed, "The machine stopped before it started the
   run." when the machine's log came first, and, for a run lost with its run code never
-  redeemed, "The machine did not start the run within 15 minutes of the request."
+  redeemed, "The machine did not start the run within 15 minutes of the request." A run of
+  the queue that ended before its handover because of a fault, such as a harness that could
+  not be read (`harness_unresolved`) or a failed build of its environment
+  (`build_failed`), reads "The run did not start." there.
 - **The rail's State and Exit.** State is the state's dot and word, with "Registered only"
   under Pending for a run that registered, or "Ping only" for a run that only pinged,
   stored before the registration replaced the ping, and the end reason's words under it. Exit, on a session's run whose exit was
@@ -3674,6 +3697,21 @@ the same frames (`ApiaryWeb.WorkItemComponents.explore_tab/1`).
 
 A mockup of pages in its frame shows as on its version's page: see "A mockup of pages"
 below.
+
+## An artifact's names
+
+An artifact's title is its type with a space for each "-", its name where it is not `main`,
+and the version's number: "build plan v1", "mockup checkout v1"
+(`ApiaryWeb.ArtifactComponents.title/2`). It is the heading of the version's page and the
+artifact's row in a work item's Artifacts. Ids, addresses and the names of downloads keep
+the type's id.
+
+The page of a version of a structured type shows its JSON as a table. The row of a
+member has the `title` that its property has in the type's JSON Schema, through
+`properties`, `items` and `$ref`s to `$defs`: for a run's version, the schema of the
+process its run works by, else the workspace's type's. A property without a title, or a
+type without a schema, gives the member's name with spaces for "_" and "-" and a capital
+first letter: "Acted by" for `acted_by`.
 
 ## A mockup of pages
 
@@ -4091,7 +4129,18 @@ that card keeps its form.
   has the same sentence twice, the comment's place is the text around it, such as a cell's
   row. On a criterion, by the button in its row. On a whole output, by the button in its
   frame's header. In a mockup, on the element clicked while **Comment** is on. On the stage,
-  in the column.
+  in the column, and with the menu there on what a verification shows.
+- **The menu in "Comment on Verify"** is over the field, in one frame with it, at a stage
+  with a `verification` output. It says what the comment is on: the stage, "Film", a
+  "Picture · AC-4" for each picture that proves a criterion, and what the process delivers,
+  such as "Pull request", which is no link in the column. What does not exist has no entry,
+  and with the stage alone there is no menu, unless a typed text is on an entry that is
+  gone. A picture has a number where a criterion has several, "Picture 1 · AC-4", or where
+  it proves several, "Picture 1 · AC-1, AC-2". With several targets, the target's name
+  follows: "Film · acme/api". The menu is the same on every tab. The entry stays while the
+  page updates, and is the stage again after **Add** and **Send**. The comment has the
+  entry's name everywhere; a click on it shows the film, or the row of the picture's first
+  criterion.
 - **With the keyboard** each text has one stop, the button **Comment** in its right margin.
   The arrow keys, Home and End move it from sentence to sentence, and Enter opens the field
   (the `FeedbackFrame` hook).
@@ -4110,8 +4159,8 @@ that card keeps its form.
 - **The column** is in the stage's card, at the right of the page
   (`Feedback.column/1`): **Questions** with "1 of 2 answered", each a link to its question;
   **Decisions**, the ones the person changed; **Comments**, each with its place, **Change** and
-  **Delete**; and "Comment on Shape", a comment on no place. A text edited in **Change** stays
-  open while another field opens. A click on a place shows it, on its
+  **Delete**; and "Comment on Shape", the field of a comment on the stage. A text
+  edited in **Change** stays open while another field opens. A click on a place shows it, on its
   stage's tab. The buttons are at the card's foot, and a card taller than the window scrolls
   above them.
 - **Send** says what it sends: "Send 2 answers and 3 comments". It counts the text typed in

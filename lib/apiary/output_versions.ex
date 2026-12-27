@@ -98,6 +98,11 @@ defmodule Apiary.OutputVersions do
   withdrawal and a version with no schema are left out. `[]` for none. With `only`, a list
   of version public ids, the rows of those versions alone.
 
+  Without `only`, a run that stored several versions of one artifact has one row there, its
+  last version's. An earlier version of the run has a row too where it is approved and the
+  last one is not, or where it has a delivery and the last one has none. A version that no
+  run wrote always has its row.
+
   A row is `%{id:, number:, type:, run:, attempt:, run_id:, workspace_id:, stage_id:, at:,
   approved:, rows:, target:, delivery:, delivery_adapter_id:, system:, unsent:}`: the
   version's public id and number, its type, its run's number, its attempt in the take in
@@ -173,7 +178,7 @@ defmodule Apiary.OutputVersions do
               {read, state} =
                 with_texts(read, plans[plan_types[version.run_id]], version, state)
 
-              read = based(read, heads, hidden?)
+              read = based(read, version.run_id, heads, hidden?)
               run = version.run && version.run.run
               delivery = delivery(version, read.schema, read.content)
 
@@ -201,18 +206,18 @@ defmodule Apiary.OutputVersions do
                 unsent: unsent
               }
 
-              {[{version.inserted_at, row} | rows], heads(row) ++ heads, state}
+              {[{version, row} | rows], heads(row, version.run_id) ++ heads, state}
             end
           end)
 
-        {rows, state}
+        {if(is_nil(only), do: last_of_runs(rows), else: rows), state}
       end)
 
     {old, new} = state
     kept = Map.filter(old, fn {{kind, _id}, _value} -> kind == :types end)
 
     rows =
-      for {_at, row} <- Enum.sort_by(rows, &elem(&1, 0), {:desc, DateTime}),
+      for {_version, row} <- Enum.sort_by(rows, &elem(&1, 0).inserted_at, {:desc, DateTime}),
           is_nil(only) or row.id in only,
           do: row
 
@@ -220,6 +225,18 @@ defmodule Apiary.OutputVersions do
   end
 
   def list_cached(_work_item, _type, _artifacts, _only, cache), do: {[], cache}
+
+  # The rows of one artifact, `{version, row}` newest first, with one for each run (`list/4`).
+  defp last_of_runs(rows) do
+    last = rows |> Enum.reverse() |> Map.new(fn {version, row} -> {version.run_id, row} end)
+
+    Enum.filter(rows, fn {%{run_id: run_id}, row} ->
+      last = last[run_id]
+
+      is_nil(run_id) or row.id == last.id or (row.approved and not last.approved) or
+        (not is_nil(row.delivery) and is_nil(last.delivery))
+    end)
+  end
 
   # `{[{id, read}], state}` for the versions of one artifact that are read: those asked for,
   # and the others only when one asked for has a base.
@@ -937,14 +954,22 @@ defmodule Apiary.OutputVersions do
 
   ## The Builds on line
 
-  # The Builds on line of the Commits entry of a read: the head of an earlier row's version when
-  # its commit is that row's, at the same destination; else where the work starts, unless a
-  # version that is no row may have the commit as its head, or a run pushed the commit, as
-  # its merge of the base (`hidden?`). `base.line` is
+  # The Builds on line of the Commits entry of a read, of a version of the run `run_id`: the
+  # head of an earlier version when its commit is that version's, at the same destination,
+  # and the version is not of the same run (a version with no run skips none); else where the
+  # work starts, unless a version that was not read may have the commit as its head, or a run
+  # pushed the commit, as its merge of the base (`hidden?`). `base.line` is
   # `{:head, attempt}`, `:start` or `:unknown`.
-  defp based(%{commits: %{base: %{} = base} = commits, target: target} = read, heads, hidden?) do
+  defp based(
+         %{commits: %{base: %{} = base} = commits, target: target} = read,
+         run_id,
+         heads,
+         hidden?
+       ) do
+    others = Enum.reject(heads, &(&1.run_id == run_id and not is_nil(run_id)))
+
     line =
-      case Enum.find(heads, &(&1.commit == base.commit and &1.where == target)) do
+      case Enum.find(others, &(&1.commit == base.commit and &1.where == target)) do
         %{attempt: attempt} when is_integer(attempt) -> {:head, attempt}
         _none -> if hidden?, do: :unknown, else: :start
       end
@@ -952,13 +977,14 @@ defmodule Apiary.OutputVersions do
     put_commits(read, %{commits | base: Map.put(base, :line, line)})
   end
 
-  defp based(read, _heads, _hidden?), do: read
+  defp based(read, _run_id, _heads, _hidden?), do: read
 
-  # The head of a row, to find the Builds on line of the rows after it.
-  defp heads(%{rows: rows, target: target, attempt: attempt}) do
+  # The head of a row, of a version of the run `run_id`, to find the Builds on line of the
+  # rows after it.
+  defp heads(%{rows: rows, target: target, attempt: attempt}, run_id) do
     case Enum.find(rows, &(&1.primitive == :commits)) do
       %{value: %{head: head}} when is_binary(head) ->
-        [%{commit: head, where: target, attempt: attempt}]
+        [%{commit: head, where: target, attempt: attempt, run_id: run_id}]
 
       _none ->
         []

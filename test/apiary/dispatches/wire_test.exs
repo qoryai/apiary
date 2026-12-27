@@ -337,7 +337,9 @@ defmodule Apiary.Dispatches.WireTest do
   # - description.schema.json and the README: a reference to the collection itself has no
   #   link, and a pointer to a member that the reader does not read is refused.
   # - The README: the settings of an adapter that runs as a server.
-  @integrations_ref "b2c60418377795cbcd6d2a225c9e986527c38565"
+  # At de838bf9 (#170), for the run contract only:
+  # - outcome.schema.json: the end codes runtime_install_failed and step_out_of_disk.
+  @integrations_ref "de838bf9eff9c33d4a6db39e8611400f6d3ff75d"
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", @integrations_ref},
@@ -377,12 +379,12 @@ defmodule Apiary.Dispatches.WireTest do
       "next-session-request" => 16,
       "next-session-answer" => 13,
       "next-session-refusal" => 9,
-      "outcome" => 31,
+      "outcome" => 33,
       "findings" => 5,
       "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 351,
+      "invalid" => 355,
       "closed" => 55,
       "check" => 16
     }

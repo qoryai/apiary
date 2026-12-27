@@ -174,7 +174,7 @@ defmodule ApiaryWeb.RunComponentsTest do
             {"image_access_denied", "no access to the image"},
             {"image_rate_limited", "too many image pulls"},
             {"image_missing", "image not found"},
-            {"gateway_lost", "end not recorded"},
+            {"gateway_lost", "end unknown"},
             {"batch_refused", "events refused"},
             {"credential_check_unreachable",
              "couldn't check whether the run may go on: no answer"},
@@ -202,6 +202,8 @@ defmodule ApiaryWeb.RunComponentsTest do
             {"target_fetch_failed", "target could not be fetched"},
             {"forge_unreachable", "target not reachable"},
             {"repository_check_failed", "a step on the target's files failed"},
+            {"runtime_install_failed", "runtime could not be installed"},
+            {"step_out_of_disk", "a step ran out of disk space"},
             {"push_scope_refused", "files changed outside the plan"},
             {"push_key_found", "work contains a secret"},
             {"history_rewritten", "earlier work changed"},
@@ -494,6 +496,18 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       assert RunComponents.reason_words(%{unredeemed | attached_at: ~U[2026-10-30 12:01:00Z]}) ==
                nil
+    end
+
+    test "a run that ended before its handover because of a fault did not start, with no code" do
+      for reason <- Apiary.Dispatches.Queued.not_started() do
+        run = %Apiary.Runs.Run{state: "failed", reason: reason}
+        assert RunComponents.reason_words(run) == "The run did not start.", reason
+        refute render_component(&RunComponents.end_reason/1, run: run) =~ "font-mono"
+      end
+
+      # A refusal's code reads as before.
+      assert RunComponents.reason_words(%Apiary.Runs.Run{state: "failed", reason: "machine_busy"}) ==
+               "did not start: machine_busy"
     end
 
     test "a release reason with a secret in it reads filtered, in the words and the end reason" do

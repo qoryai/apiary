@@ -550,8 +550,9 @@ Returns `200` with the work item snapshot:
   of an output, `artifact` and `version`, with `name`, the artifact's name, where it is not
   `main`, and with at most one place in it, or the round of a
   run, `{"run": 12}`, for a comment on the whole stage. The place is `screen`, a screen of a
-  mockup, with or without an `element` of it; `quote`, a sentence of the output; or
-  `criterion`, the id of an acceptance criterion:
+  mockup, with or without an `element` of it; `quote`, a sentence of the output;
+  `criterion`, the id of an acceptance criterion; or `file`, the name of a file of that
+  version, such as a picture:
 
   ```json
   {"id": "rc_...", "kind": "answer", "stage_id": "st_...", "by": {"name": "dana"},
@@ -559,6 +560,10 @@ Returns `200` with the work item snapshot:
    "comment": "c3",
    "on": {"artifact": "mockup", "version": 2, "screen": "cart",
           "element": {"words": "Pay now", "selector": "body > main:nth-child(1) > a:nth-child(2)"}}}
+  {"id": "rc_...", "kind": "answer", "stage_id": "st_...", "by": {"name": "dana"},
+   "note": "Show the column names too.", "artifact_version_id": null, "at": "...",
+   "comment": "c4",
+   "on": {"artifact": "screenshot", "name": "checks", "version": 2, "file": "ac-4.png"}}
   ```
 
   `notes` contains only open notes. An accepted escalation stays open for every later

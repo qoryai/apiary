@@ -98,9 +98,10 @@ defmodule Apiary.Runs.Preparation do
   alias Apiary.{Access, ExternalText, Repo, SecretLogFilter}
   alias Apiary.Accounts.Scope
   alias Apiary.Artifacts.Version
-  alias Apiary.Dispatches.{Dispatch, DispatchRun}
+  alias Apiary.Dispatches.{Dispatch, DispatchRun, Queued}
   alias Apiary.Nodes.Node
   alias Apiary.Runs.{Record, Run, Step, Waiting}
+  alias Apiary.Stages.StopCause
 
   # The most of a step's output that is kept, in bytes of UTF-8, and in lines: its end,
   # and, when the end is cut, its start. The page draws about 330 bytes of markup for each
@@ -113,7 +114,9 @@ defmodule Apiary.Runs.Preparation do
   # The kinds of step whose failure lies on the pool's machine. A failure of any other step
   # lies in the workspace: its targets, harness, build and set-up, and a kind outside the
   # contract's list counts as the workspace's. A run that ended with one of
-  # `@qory_build_reasons` is the exception: its cause is on Qory's side at every step.
+  # `@qory_build_reasons` is an exception: its cause is on Qory's side at every step. So is
+  # a `compose` whose install of the runtime failed: its cause is on the pool's machine
+  # (`pool_step?/2`).
   @pool_kinds ~w(image join wall machine)
 
   # The kinds of the host's steps around the agent sessions: the commit of what a session
@@ -444,7 +447,7 @@ defmodule Apiary.Runs.Preparation do
   # the run's run of the queue and work item, in the scope's organisation and workspace.
   defp action(scope, %Run{exit_state: "failed", dispatch_run_id: id} = run)
        when is_binary(id) do
-    with true <- Apiary.Stages.StopCause.action_code?(run.exit_reason),
+    with true <- StopCause.action_code?(run.exit_reason),
          %DispatchRun{} = queued <-
            Repo.one(
              from d in DispatchRun,
@@ -453,18 +456,36 @@ defmodule Apiary.Runs.Preparation do
                    d.workspace_id == ^run.workspace_id
            ),
          %{} = work_item <- work_item(scope, run) do
-      Apiary.Stages.StopCause.action(
-        run,
-        queued,
-        work_item,
-        Apiary.Stages.StopCause.reader(scope)
-      )
+      StopCause.action(run, queued, work_item, StopCause.reader(scope))
     else
       _none -> nil
     end
   end
 
   defp action(_scope, _run), do: nil
+
+  # not_started/2 is why a run that ended before its handover because of a fault did not
+  # start (`Apiary.Dispatches.Queued.not_started/0`), and what fixes it, nil where nothing
+  # but another round does: the words of its work item's page
+  # (`Apiary.Stages.StopCause.parts/2`, `action/4`), for a reader who may read that page.
+  # Nil for any other run, and for one with no work item.
+  @doc false
+  @spec not_started(Scope.t(), Run.t()) :: {String.t(), String.t() | nil} | nil
+  def not_started(scope, %Run{} = run) do
+    with true <- Run.refused?(run) and run.reason in Queued.not_started(),
+         %{} = work_item <- work_item(scope, run),
+         true <- Access.can?(scope, :"work_item.read", work_item) do
+      queued = Repo.get!(DispatchRun, run.dispatch_run_id)
+      action = StopCause.action(nil, queued, work_item, StopCause.reader(scope))
+
+      case StopCause.parts(queued, work_item) do
+        {:whole, line} -> {line, nil}
+        {cause, fix} -> {cause, action || fix}
+      end
+    else
+      _none -> nil
+    end
+  end
 
   # A queued run (`Apiary.Runs.Run.queued?/1`): when it began to wait, its record's
   # `inserted_at` (`Apiary.Dispatches.Queued`), the machine type it was queued on, and why
@@ -1273,7 +1294,7 @@ defmodule Apiary.Runs.Preparation do
 
   defp step_stopped(scope, run, machine, step) do
     {fixer, who} =
-      if step.kind in @pool_kinds,
+      if pool_step?(step, run),
         do: pool_fixer(scope, machine && machine.pool, run),
         else: workspace_fixer(scope)
 
@@ -1292,6 +1313,11 @@ defmodule Apiary.Runs.Preparation do
       detail: step_detail(step)
     }
   end
+
+  # Whether the cause of the failed step lies on the pool's machine. qory installs the
+  # runtime in the step that composes the harness.
+  defp pool_step?(%{kind: "compose"}, %Run{reason: "runtime_install_failed"}), do: true
+  defp pool_step?(%{kind: kind}, _run), do: kind in @pool_kinds
 
   # The cause line of a failed pull leaves out the reference of the environment image that
   # Qory Apiary built and keeps (`Apiary.Environments.own_image/2`): its reader can do
@@ -1470,19 +1496,19 @@ defmodule Apiary.Runs.Preparation do
 
   @doc """
   What a row of the preparation calls a step of `kind`: Fetch the target for
-  `fetch` (Clone the repository in the software domain), Compose the harness for
-  `compose`, Pull the images for `image`, Build the image for `build`, Set up the dev
-  container for `setup`, Start the agent for `join`, or Start the build for the join of a prebuild from before, whose step has
+  `fetch` (Clone the repository in the software domain), Pull the images for `image`,
+  Build the image for `build`, Set up the dev container for `setup`, Start the agent for
+  `join`, or Start the build for the join of a prebuild from before, whose step has
   `prebuild: true`, Start machine for `machine`, Build the environment image for
   `build_join`, the build of a run's environment image, Record the changes for `commit`,
   Update from the base for `merge`, Run the checks for `after`, a session's After, and
   Start the app for `app`, the start of the app container between sessions. Nil for any
-  other kind, whose row has the step's name (`step_name/1`), such as Start the wall or
-  Remove the setup container for a `wall`.
+  other kind, whose row has the step's name (`step_name/1`), such as Compose the harness
+  and install Claude Code for a `compose`, or Start the wall or Remove the setup container
+  for a `wall`.
   """
   @spec step_label(map) :: String.t() | nil
   def step_label(%{kind: "fetch"}), do: gettext("Fetch the target")
-  def step_label(%{kind: "compose"}), do: gettext("Compose the harness")
   def step_label(%{kind: "image"}), do: gettext("Pull the images")
   def step_label(%{kind: "build"}), do: gettext("Build the image")
   def step_label(%{kind: "setup"}), do: gettext("Set up the dev container")
@@ -1506,7 +1532,7 @@ defmodule Apiary.Runs.Preparation do
   word is the step's kind, as in "postCreateCommand: npm ci" for
   "setup postCreateCommand: npm ci", else the whole name. Nil for a step with no label,
   with no name, with a name of one word (qory's "prepare"), or whose words are all words
-  of its label, as "compose harness" for Compose the harness, for a `join`, whose name
+  of its label, as "set up dev container" for Set up the dev container, for a `join`, whose name
   has the session's number alone, and for a `build_join`, a `commit` and a `merge`, whose
   labels say it all: qory names a commit as its push, and a merge by its branches. An
   `image` step whose name is one word, its image reference, has that name, unless the

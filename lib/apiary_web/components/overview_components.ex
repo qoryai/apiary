@@ -1060,15 +1060,15 @@ defmodule ApiaryWeb.OverviewComponents do
   # whose exit said it was lost (`Apiary.Runs.Fold`): its machine stopped responding, or
   # the run's end was never recorded. Only the second has an exit time. A run the check
   # marked for its silence, or for three heartbeat intervals, stopped responding too; one
-  # past its deadline or never attached never posted its exit.
+  # past its deadline or never attached has an unknown end.
   defp lost_words(%{exited_at: nil} = run) do
     if machine_silent?(run),
       do: gettext("Lost, machine stopped responding"),
-      else: gettext("Lost, never posted its exit")
+      else: gettext("Lost, end unknown")
   end
 
   defp lost_words(%{reason: "session_lost"}), do: gettext("Lost, machine stopped responding")
-  defp lost_words(_run), do: gettext("Lost, end not recorded")
+  defp lost_words(_run), do: gettext("Lost, end unknown")
 
   # Whether the lost-run check marked `run`, which has no exit, because its machine sent
   # nothing: for its silence, or for three heartbeat intervals, and not past its deadline
@@ -1091,15 +1091,10 @@ defmodule ApiaryWeb.OverviewComponents do
         )
 
       lost_past_backstop?(run) ->
-        gettext(
-          "Qory Apiary received no exit within %{duration} after the gateway took the run, so it marked the run lost. The run may still be running; only its exit changes this record now.",
-          duration: backstop_words(run)
-        )
+        gettext("It passed its time limit, and its end is unknown. It may still be running.")
 
       lost_unattached?(run) ->
-        gettext(
-          "It never started: its gateway did not pick it up in the time it was given, and now it can't."
-        )
+        gettext("It never started, and now it can't.")
 
       true ->
         gettext("The run's machine stopped responding. If it responds again, the run goes on.")
@@ -1124,40 +1119,6 @@ defmodule ApiaryWeb.OverviewComponents do
   defp lost_past_backstop?(_run), do: false
 
   defp silenced?(run), do: match?(%DateTime{}, Map.get(run, :silenced_at))
-
-  # The time the run had for its end, from its attach to its backstop: the one its attach
-  # set, as each next session of a shared run moved it.
-  defp backstop_words(%{backstop_at: backstop_at, attached_at: attached_at}),
-    do: duration_words(DateTime.diff(backstop_at, attached_at, :second))
-
-  @doc """
-  A duration of `seconds`, in whole minutes, in hours and minutes from 60 minutes on:
-  87,300 s reads "24 hours and 15 minutes", 4,500 s "1 hour and 15 minutes", 2,100 s
-  "35 minutes".
-  """
-  @spec duration_words(integer) :: String.t()
-  def duration_words(seconds) when is_integer(seconds) do
-    minutes = div(seconds, 60)
-    hours = div(minutes, 60)
-    rest = rem(minutes, 60)
-
-    cond do
-      hours == 0 ->
-        minute_words(rest)
-
-      rest == 0 ->
-        hour_words(hours)
-
-      true ->
-        gettext("%{hours} and %{minutes}", hours: hour_words(hours), minutes: minute_words(rest))
-    end
-  end
-
-  defp hour_words(hours),
-    do: ngettext("%{number} hour", "%{number} hours", hours, number: Format.number(hours))
-
-  defp minute_words(minutes),
-    do: ngettext("%{number} minute", "%{number} minutes", minutes, number: Format.number(minutes))
 
   defp lost_unattached?(%{
          run_key_issued_at: %DateTime{},

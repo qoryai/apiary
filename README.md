@@ -69,9 +69,10 @@ this one; for other machines Qory Apiary needs an `https` address, as
 [The quickstart](https://github.com/qoryai/apiary/blob/main/guides/quickstart.md) walks
 through set-up, the machine and the first run step by step.
 
-To upgrade, set the new release's version in `APIARY_VERSION` in `.env`, then run
-`docker compose pull` and `docker compose up -d`. Back up first, and read
-[Upgrading](https://github.com/qoryai/apiary/blob/main/guides/upgrading.md).
+To upgrade, back up first and read
+[Upgrading](https://github.com/qoryai/apiary/blob/main/guides/upgrading.md). Then replace
+`compose.yaml` with the new release's, set its version in `APIARY_VERSION` in `.env`, and
+run `docker compose pull` and `docker compose up -d`.
 
 ## Guides
 

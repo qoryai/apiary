@@ -921,11 +921,6 @@ msgstr ""
 msgid "%{host}, locked"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{hours} and %{minutes}"
-msgstr ""
-
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{hours} h %{minutes} m"
@@ -2239,7 +2234,6 @@ msgstr[1] ""
 
 #: lib/apiary_web/components/core_components.ex
 #: lib/apiary_web/components/model_key_components.ex
-#: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} hour"
 msgid_plural "%{number} hours"
@@ -2347,7 +2341,6 @@ msgstr[1] ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #: lib/apiary_web/components/model_key_components.ex
-#: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{number} minute"
 msgid_plural "%{number} minutes"
@@ -3635,17 +3628,17 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} stopped after session %{n}: Qory Apiary refused or did not answer the request to start session %{next}."
+msgid "%{stage} stopped after session %{n}: session %{next} did not start."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} stopped after the session %{session}: Qory Apiary refused or did not answer the request to start the next session."
+msgid "%{stage} stopped after the session %{session}: the next session did not start."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "%{stage} stopped: a call from qory to Qory Apiary failed."
+msgid "%{stage} stopped, because Qory had a fault."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
@@ -3908,9 +3901,7 @@ msgstr ""
 msgid "%{track} is not offered, because this work item already went through %{stage}."
 msgstr ""
 
-#: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "%{type} %{name} v%{number}"
 msgstr ""
@@ -3924,7 +3915,6 @@ msgstr ""
 #: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "%{type} v%{number}"
 msgstr ""
@@ -4937,6 +4927,11 @@ msgstr ""
 msgid "A step on the files of %{target} failed on the machine."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "A step ran out of disk space."
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "A stored secret"
@@ -5057,6 +5052,7 @@ msgstr ""
 #: lib/apiary_web/live/integration_live/show.ex
 #: lib/apiary_web/live/node_live/show.ex
 #: lib/apiary_web/live/target_live/show.ex
+#: lib/apiary_web/live/work_item_live/feedback.ex
 #, elixir-autogen, elixir-format
 msgid "About"
 msgstr ""
@@ -5137,6 +5133,11 @@ msgstr ""
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
 msgid "About work sources"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/feedback.ex
+#, elixir-autogen, elixir-format
+msgid "About: %{place}"
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -8802,11 +8803,6 @@ msgstr ""
 msgid "Completed."
 msgstr ""
 
-#: lib/apiary/runs/preparation.ex
-#, elixir-autogen, elixir-format
-msgid "Compose the harness"
-msgstr ""
-
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Condition"
@@ -11378,6 +11374,11 @@ msgstr ""
 msgid "Files"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/feedback.ex
+#, elixir-autogen, elixir-format
+msgid "Film"
+msgstr ""
+
 #: lib/apiary_web/components/core_components.ex
 #, elixir-autogen, elixir-format
 msgid "Filter"
@@ -13176,7 +13177,7 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "It never started: its gateway did not pick it up in the time it was given, and now it can't."
+msgid "It never started, and now it can't."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/common.ex
@@ -13187,6 +13188,11 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/common.ex
 #, elixir-autogen, elixir-format
 msgid "It overrides the mode from now on. The workspace's default is the same, so the document did not change."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "It passed its time limit, and its end is unknown. It may still be running."
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -14216,17 +14222,12 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "Lost, end not recorded"
+msgid "Lost, end unknown"
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "Lost, machine stopped responding"
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Lost, never posted its exit"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -17956,9 +17957,15 @@ msgstr ""
 msgid "Pick this stage or an earlier one."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/feedback.ex
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Picture"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/feedback.ex
+#, elixir-autogen, elixir-format
+msgid "Picture %{number}"
 msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex
@@ -18577,19 +18584,9 @@ msgstr ""
 msgid "Qory Apiary prunes each workspace's runs as that workspace's retention says (Workspace settings › Runs)."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Qory Apiary received no exit within %{duration} after the gateway took the run, so it marked the run lost. The run may still be running; only its exit changes this record now."
-msgstr ""
-
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Qory Apiary refreshed the sign-in of %{identity}"
-msgstr ""
-
-#: lib/apiary/stages/stop_cause.ex
-#, elixir-autogen, elixir-format
-msgid "Qory Apiary refused or did not answer the request to start the first session."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -23715,6 +23712,11 @@ msgstr ""
 msgid "The machine could not fetch %{target}."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The machine could not install the runtime."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The machine could not pull the run's image."
@@ -24132,6 +24134,11 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/target.ex
 #, elixir-autogen, elixir-format
 msgid "The rules stay as they are, locked ones too."
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "The run did not start."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -28215,6 +28222,11 @@ msgstr ""
 msgid "a step on the target's files failed"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "a step ran out of disk space"
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "a track"
@@ -28587,7 +28599,7 @@ msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
-msgid "end not recorded"
+msgid "end unknown"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -28969,6 +28981,11 @@ msgstr ""
 #: lib/apiary_web/components/harness_components.ex
 #, elixir-autogen, elixir-format
 msgid "it lists no modules: a qory-stack.yaml lists at least one module, each a mapping"
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "its first session did not start."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -29635,6 +29652,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "running"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "runtime could not be installed"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
