@@ -334,6 +334,13 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       refute has_element?(lv, "#new-provider-workspaces input[type=radio]")
       refute has_element?(lv, "#new-provider-workspace-#{storefront.id}")
 
+      # Also after every workspace was chosen, as by an owner who is an admin since.
+      lv
+      |> element("#new-provider-form")
+      |> render_change(%{"provider" => %{"provider" => "claude-subscription", "reach" => "all"}})
+
+      assert has_element?(lv, "#new-provider-workspace-#{billing.id}")
+
       # With none ticked, the save says so, and the field stays.
       lv
       |> form("#new-provider-form",
@@ -1054,6 +1061,33 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       assert Enum.sort(Connections.workspace_ids_of(moved)) ==
                Enum.sort([storefront.id, billing.id])
+    end
+
+    test "a save keeps a workspace of the key that the person got access to while the form was open",
+         ctx do
+      %{scope: scope} = ctx
+      storefront = workspace_fixture(scope.organisation, "Storefront")
+      {provider, key} = add!(scope, only([scope.workspace, storefront]))
+
+      :ok = Apiary.Edition.put_test_stub(AdminsReachNamed)
+      Apiary.EditionStubs.MembersReachNamed.put([scope.workspace.id])
+      conn = member_conn(scope, :admin)
+
+      {:ok, lv, _html} = live(conn, edit_path(scope, provider, key))
+      Apiary.EditionStubs.MembersReachNamed.put([scope.workspace.id, storefront.id])
+
+      {:ok, _list, _html} =
+        lv
+        |> form("#key-form", key: %{name: "Night runs"})
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
+
+      assert {:ok, [kept]} = Connections.list_providers(scope)
+
+      assert Enum.sort(Connections.workspace_ids_of(kept)) ==
+               Enum.sort([scope.workspace.id, storefront.id])
+
+      assert Repo.get!(Value, key).label == "Night runs"
     end
 
     test "a save of other fields with the workspaces untouched moves nothing", ctx do

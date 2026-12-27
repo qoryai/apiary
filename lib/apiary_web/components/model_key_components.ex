@@ -69,7 +69,8 @@ defmodule ApiaryWeb.ModelKeyComponents do
   organisation, or only those ticked, a checkbox per workspace under the second choice.
   While every workspace is chosen, the ticks are kept in hidden fields. For a person who
   does not reach every workspace (`Apiary.Access.reaches_every_workspace_in?/1`), it is the
-  checkboxes alone, and for a key of every workspace the words alone, which keep it one.
+  checkboxes alone, and on Edit key of a key of every workspace (`every_workspace`) the
+  words alone, which keep it one.
   The fields are the form's `reach` and `workspace_ids`, and the errors those on
   `workspaces`; its elements' ids start with `id`. `workspaces` is those of
   `reached/1`.
@@ -78,13 +79,16 @@ defmodule ApiaryWeb.ModelKeyComponents do
   attr :form, Phoenix.HTML.Form, required: true
   attr :workspaces, :list, required: true
   attr :scope, Scope, required: true
+  attr :every_workspace, :boolean, default: false, doc: "whether the key serves every workspace"
 
   def workspaces_field(assigns) do
+    every? = Apiary.Access.reaches_every_workspace_in?(assigns.scope)
+
     assigns =
       assign(assigns,
-        every?: Apiary.Access.reaches_every_workspace_in?(assigns.scope),
+        every?: every?,
         organisation: assigns.scope.organisation.name,
-        only: assigns.form[:reach].value != "all",
+        only: if(every?, do: assigns.form[:reach].value != "all", else: !assigns.every_workspace),
         ticked: List.wrap(assigns.form[:workspace_ids].value),
         errors: Enum.map(assigns.form[:workspaces].errors, &translate_error/1)
       )
@@ -98,7 +102,12 @@ defmodule ApiaryWeb.ModelKeyComponents do
     >
       <legend class="mb-1 text-[13px]/[18px] font-medium">{gettext("Workspaces")}</legend>
       <input type="hidden" name={@form[:workspace_ids].name <> "[]"} value="" />
-      <input :if={!@every?} type="hidden" name={@form[:reach].name} value={@form[:reach].value} />
+      <input
+        :if={!@every?}
+        type="hidden"
+        name={@form[:reach].name}
+        value={if @only, do: "selected", else: "all"}
+      />
       <p :if={!@every? and !@only} id={"#{@id}-reach-every"} class="text-[13.5px]/5">
         {gettext("Every workspace in %{organisation}", organisation: @organisation)}
       </p>
