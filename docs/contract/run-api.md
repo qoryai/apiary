@@ -1469,10 +1469,10 @@ with `names` `["track"]` and the message in "The messages", for a push of the ar
 of each `answer` point must be open in the newest `questions` of the work item's current
 take in, so the run pushes its questions first; otherwise the verdict is `422`
 `invalid_artifact`, with the message "Push the questions first, or point at an open
-question in verdict.json: point 2 is about question q7, which is not open." `passed` is
-refused while the stage owns an open blocking finding and no later entry of its sequence
-would run. The refusal is `409` `open_blocking_findings`, as `findings-refusal.schema.json`
-of the run contract has it, and stores nothing, for a push of the artifact `verdict` too. A
+question in verdict.json: point 2 is about question q7, which is not open." An open
+blocking finding can refuse `passed`, as [POST verdict](#post-verdict) says. The refusal is
+`409` `open_blocking_findings`, as `findings-refusal.schema.json` of the run contract has
+it, and stores nothing, for a push of the artifact `verdict` too. A
 session of a process that starts besides at take in may push it, as it passes no stage:
 
 ```json
@@ -2069,7 +2069,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 | `404` | (the error page) | | The instance does not have `workflow_model` (except for `POST next-session`), or, for `GET resume/transcript`, `observability` |
 | `409` | `base_changed` | | A base of a target that differs from the base stored for the take in |
 | `409` | `run_ended` | `message` | A push or a verdict after the run ended or a member cancelled it, checked before the push and again when the version is stored; a report of pushed commits after the run ended (a cancel does not refuse it), checked before and again under the work item's lock |
-| `409` | `open_blocking_findings` | `message`, `stage`, `findings` | `passed` is refused while the stage owns an open blocking finding and no later entry of its sequence would run |
+| `409` | `open_blocking_findings` | `message`, `stage`, `findings` | `passed` while an open blocking finding refuses it, as [POST verdict](#post-verdict) says |
 | `409` | `run_ended` | `message` | A next-session request after the run ended or a member cancelled it, after the stage stopped running the run, or for inputs that ended the run |
 | `409` | `session_mismatch` | `message` | A next-session request for an older session than the newest one the run reported |
 | `409` | `not_writable` | `message` | A report of pushed commits from a run whose access is not `write`, or from a run with no target |
