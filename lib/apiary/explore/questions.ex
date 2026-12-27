@@ -674,13 +674,14 @@ defmodule Apiary.Explore.Questions do
 
   def words(%{} = answer), do: {answer["note"], true}
 
-  # file/1 is `document` as the one file of a version of the questions.
+  # file/1 is `document` as the one file of a version of the questions,
+  # with line breaks: an agent's read tool cuts a long line.
   @doc false
   @spec file(document) :: Artifacts.file()
   def file(document),
     do: %{
       filename: @type_name <> ".json",
       content_type: "application/json",
-      binary: Jason.encode!(document)
+      binary: Jason.encode!(document, pretty: true)
     }
 end
