@@ -1165,7 +1165,8 @@ defmodule Apiary.Adapters do
   # (`Apiary.Integrations.Description.parse/1`). Each start also
   # stores the domains its description lists, nil for none
   # (`Apiary.Nodes.Node.domains_changeset/2`); a start that narrows them leaves every
-  # collection assigned as it was. Each start also stores its description's title, nil for
+  # collection assigned as it was. Each start also stores the link templates its
+  # description lists, nil for none (`Apiary.Nodes.Node.links_changeset/2`), and its title, nil for
   # one that fails its check (`Apiary.Nodes.Node.title_changeset/2`). They are no part of the
   # trail's entry. A start that changes `items` writes the feed's `linked` or
   # `unlinked` entry for each live collection whose link that changes, in the same
@@ -1208,6 +1209,7 @@ defmodule Apiary.Adapters do
              })
              |> Node.source_role_changeset(declaration.description)
              |> Node.domains_changeset(declaration.description)
+             |> Node.links_changeset(declaration.description)
              |> Node.title_changeset(declaration.description)
              |> Repo.update(),
            :ok <- record_declaration(scope, current, declared),

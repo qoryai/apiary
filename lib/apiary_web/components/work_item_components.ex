@@ -92,6 +92,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   alias Apiary.ExternalText
   alias Apiary.Harnesses.Qory
   alias Apiary.Stages.Runner
+  alias ApiaryWeb.ArtifactLive.Markdown
   alias ApiaryWeb.BacklogComponents
   alias ApiaryWeb.ChangeRequestComponents
   alias ApiaryWeb.HarnessComponents
@@ -2486,13 +2487,17 @@ defmodule ApiaryWeb.WorkItemComponents do
   `Apiary.WorkItems.ExploreView` returns it, each answer with `:by`, a person. A review
   comment is as `review_comments/1` takes it.
 
-  A run's proposal and a question's context are untrusted Markdown, shown as
-  `ApiaryWeb.ArtifactLive.Markdown.render/3` returns them: raw HTML dropped, http, https
-  and mailto links and links to a page of this instance only, headings two levels down.
-  Each map may have that render as `:rendered` (`markdown/1`), so the page renders once
-  for what it read; without it, the component renders. A question, an option's title and
-  explanation, an answer, a review comment and a reply are plain text: escaped, their
-  line breaks kept, isolated from the text around them.
+  What a run wrote is untrusted Markdown, shown as
+  `ApiaryWeb.ArtifactLive.Markdown.render/4` returns it (`run_text/1`): raw HTML dropped,
+  or kept as text in a short text, http, https and mailto links and links to a page of this instance only, headings two
+  levels down. It is a proposal, a question and its context, an option's explanation and
+  proposed wording, the reason of a decision, and a run's reply to a review comment. A
+  proposal, a question and a reply may have that render as `:rendered` (`markdown/1`), a
+  question that of its context, so the page renders once for what it read; without it,
+  the component renders. An option's title, and a question and a decision's reason in the
+  line of a fold, have their inline marks alone (`Markdown.inline/1`). What a member
+  wrote, an answer, a review comment or a reply, is plain text: escaped, its line breaks
+  kept, isolated from the text around it.
 
   The draft of the changed decisions at the gate is `answers` (by question id, each
   `%{"option" => choice, "note" => text}`, the choice an option's place from 1, or `"own"`
@@ -3517,7 +3522,9 @@ defmodule ApiaryWeb.WorkItemComponents do
             class="flex items-start gap-2 border-b border-base-300 pb-2 last:border-b-0"
           >
             <.finding_severity severity={finding.severity} />
-            <span>{Apiary.Findings.sentence(finding.point)}</span>
+            <div class="min-w-0 flex-1">
+              <.run_text value={%{text: Apiary.Findings.sentence(finding.point)}} key={:text} />
+            </div>
           </li>
         </ul>
       </div>
@@ -3568,7 +3575,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         "number, so the frame has none; " <>
         "`:accepted`, the member who accepted the stage's escalation as it is, shown " <>
         "above a text; and for an input frame `:source`, the stage, attempt and run that " <>
-        "made the version (`ApiaryWeb.WorkItemLive.StageTab.input_frames/4`); and " <>
+        "made the version (`ApiaryWeb.WorkItemLive.StageTab.input_frames/5`); and " <>
         "`:version_id`, the version's public id"
 
   attr :feedback, :map, default: nil, doc: "`ApiaryWeb.WorkItemLive.Feedback.frame/2`"
@@ -4095,12 +4102,17 @@ defmodule ApiaryWeb.WorkItemComponents do
         <span class="q-xp-n" aria-hidden="true"></span>
         <div>
           <.run_text value={question} key={:text} written />
-          <div class="q-xp-ans" phx-no-format>{question.answer}<.recommended_mark :if={question[:recommended]} class="ms-1.5" /></div>
+          <div class="q-xp-ans" phx-no-format><.rich text={answer_words(question)} /><.recommended_mark :if={question[:recommended]} class="ms-1.5" /></div>
         </div>
       </li>
     </ol>
     """
   end
+
+  # The answer to a question of a run: a member's words as written, or the title of the
+  # agent's option they chose, with its inline marks.
+  defp answer_words(%{custom: true, answer: answer}), do: answer
+  defp answer_words(%{answer: answer}), do: Markdown.inline(answer)
 
   attr :id, :string, default: nil
   attr :value, :map, required: true, doc: "a map with `:rendered`, or with the text under `key`"
@@ -4112,14 +4124,18 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :written, :boolean,
     default: false,
-    doc: "whether the text is a written output, set as one (`.q-written`)"
+    doc:
+      "whether the text is a written output, set as one (`.q-written`); without it, a short text in the size of its place, its line breaks kept"
 
   # A run's Markdown text: formatted, or as written where the renderer does not format it;
   # nothing for none. With `images`, even empty, the text is rendered here with them, in
-  # place of `:rendered`.
+  # place of `:rendered`. A short text, without `written`, keeps raw HTML as text.
   @doc false
   def run_text(assigns) do
-    assigns = assign(assigns, :rendered, rendered(assigns.value, assigns.key, assigns.images))
+    raw = if assigns.written, do: :drop, else: :text
+
+    assigns =
+      assign(assigns, :rendered, rendered(assigns.value, assigns.key, assigns.images, raw))
 
     ~H"""
     <%= case @rendered do %>
@@ -4135,33 +4151,35 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  defp rendered(%{} = value, key, images) when images != nil,
-    do: markdown(Map.get(value, key), images)
+  defp rendered(value, key, images, raw \\ :drop)
 
-  defp rendered(%{rendered: rendered}, _key, _images), do: rendered
-  defp rendered(%{} = value, key, _images), do: markdown(Map.get(value, key))
-  defp rendered(_value, _key, _images), do: nil
+  defp rendered(%{} = value, key, images, raw) when images != nil,
+    do: markdown(Map.get(value, key), images, %{}, raw)
+
+  defp rendered(%{rendered: rendered}, _key, _images, _raw), do: rendered
+  defp rendered(%{} = value, key, _images, raw), do: markdown(Map.get(value, key), nil, %{}, raw)
+  defp rendered(_value, _key, _images, _raw), do: nil
 
   @doc false
-  # markdown/3 is a run's Markdown text, a proposal's or a question's, as the work item
-  # pages show it (`ApiaryWeb.ArtifactLive.Markdown.render/3`), with a proposal version's
+  # markdown/4 is a run's Markdown text, a proposal's or a question's, as the work item
+  # pages show it (`ApiaryWeb.ArtifactLive.Markdown.render/4`), with a proposal version's
   # `images`, pairs of a filename and its download address, nil for none known, and the
-  # `targets` whose ids it names (as `ApiaryWeb.ArtifactLive.Markdown.render/3` takes
+  # `targets` whose ids it names and what `raw` HTML becomes (as `render/4` takes
   # them): `{:html, safe}`, or `{:as_written, text}` for a text the renderer does not
   # format, or one past its bounds, which a page interpolates; nil for no text. A
   # contract's text is at most 128 KiB, within the renderer's bounds.
-  @spec markdown(term, Enumerable.t() | nil, map) ::
+  @spec markdown(term, Enumerable.t() | nil, map, :drop | :text) ::
           {:html, Phoenix.HTML.safe()} | {:as_written, String.t()} | nil
-  def markdown(text, images \\ nil, targets \\ %{})
+  def markdown(text, images \\ nil, targets \\ %{}, raw \\ :drop)
 
-  def markdown(text, images, targets) when is_binary(text) do
-    case ApiaryWeb.ArtifactLive.Markdown.render(text, images, targets) do
+  def markdown(text, images, targets, raw) when is_binary(text) do
+    case Markdown.render(text, images, targets, raw) do
       :too_large -> {:as_written, text}
       rendered -> rendered
     end
   end
 
-  def markdown(_text, _images, _targets), do: nil
+  def markdown(_text, _images, _targets, _raw), do: nil
 
   @sources_heading "<h4>Sources</h4>"
   @void_tags ~w(br hr img input wbr)
@@ -4610,7 +4628,7 @@ defmodule ApiaryWeb.WorkItemComponents do
               <.track_tip
                 :if={@offer.reason}
                 id={"#{@id}-#{track.id}-reason"}
-                tip={@offer.reason}
+                tip={@offer.reason |> Markdown.inline() |> plain_text()}
               />
             </.badge>
           </span>
@@ -5333,15 +5351,16 @@ defmodule ApiaryWeb.WorkItemComponents do
     >
       <summary>
         <.icon name="hero-chevron-right-micro" class="q-xp-chev size-3.5" />
-        <span id={@q_id} class="q-xp-it q-xp-wrap"><b id={"work-item-questions-question-#{@n}"}>{@n}. <bdi phx-no-format>{@question.text}</bdi></b></span>
+        <span id={@q_id} class="q-xp-it q-xp-wrap"><b id={"work-item-questions-question-#{@n}"}>{@n}.
+        <bdi><.rich text={Markdown.inline(@question.text)} /></bdi></b></span>
         <%= if @answer do %>
           <span class="q-xp-it q-xp-dec-chg">
             <.badge color="warning">{gettext("Changed")}</.badge>
-            <span class="q-xp-said q-xp-dec-said" phx-no-format>{@answer.option || @answer.note}</span>
+            <span class="q-xp-said q-xp-dec-said" phx-no-format><.rich text={Markdown.inline(@answer.option) || @answer.note} /></span>
           </span>
         <% else %>
-          <span class="q-xp-it q-xp-wrap q-xp-said" phx-no-format>{@decision.option}</span>
-          <span class="q-xp-dec-why" phx-no-format>{@decision.reason}</span>
+          <span class="q-xp-it q-xp-wrap q-xp-said" phx-no-format><.rich text={Markdown.inline(@decision.option)} /></span>
+          <span class="q-xp-dec-why" phx-no-format><.rich text={Markdown.inline(@decision.reason)} /></span>
         <% end %>
       </summary>
       <span
@@ -5353,14 +5372,17 @@ defmodule ApiaryWeb.WorkItemComponents do
       <div class="q-xp-inner">
         <%= if @answer do %>
           <.run_text value={@question} key={:context} written />
-          <div id={"#{@id}-decision-#{@n}-answer"} class="q-xp-ans" phx-no-format><span :if={@answer.option} class="block">{@answer.option}</span><span :if={@answer.note}>{@answer.note}</span></div>
+          <div id={"#{@id}-decision-#{@n}-answer"} class="q-xp-ans" phx-no-format><span :if={@answer.option} class="block"><.rich text={Markdown.inline(@answer.option)} /></span><span :if={@answer.note}>{@answer.note}</span></div>
           <p class="q-xp-cm-m">
             <span class="q-xp-it q-xp-by"><.rich text={changed_words(@answer, @now)} /></span>
           </p>
           <p class="q-xp-cm-m" phx-no-format><span class="q-xp-it">{gettext("Changed from")}</span><wbr /><span :if={@decision.at} class="q-xp-it q-xp-by"><.rich text={chose_words(@decision, @now)} /></span></p>
-          <div class="q-xp-ans q-xp-ans-old" phx-no-format><span class="block">{@decision.option}</span><span>{@decision.reason}</span></div>
+          <div class="q-xp-ans q-xp-ans-old grid">
+            <span><.rich text={Markdown.inline(@decision.option)} /></span>
+            <.run_text value={@decision} key={:reason} />
+          </div>
         <% else %>
-          <p class="q-xp-dec-r" phx-no-format>{@decision.reason}</p>
+          <div class="q-xp-dec-r grid"><.run_text value={@decision} key={:reason} /></div>
           <p :if={@decision.at} class="q-xp-cm-m">
             <span class="q-xp-it q-xp-by"><.rich text={chose_words(@decision, @now)} /></span>
           </p>
@@ -5448,9 +5470,9 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp chosen_words(assigns) do
     ~H"""
     <span class="q-xp-opt-w">
-      <b class="q-xp-opt-t" phx-no-format>{@option.title}</b>
+      <b class="q-xp-opt-t" phx-no-format><.rich text={Markdown.inline(@option.title)} /></b>
       <.badge :if={@chosen} class="justify-self-start">{gettext("Chosen by the agent")}</.badge>
-      <span class="q-xp-opt-e" phx-no-format>{@option.explanation}</span>
+      <div class="q-xp-opt-e grid"><.run_text value={@option} key={:explanation} /></div>
     </span>
     """
   end
@@ -5488,14 +5510,15 @@ defmodule ApiaryWeb.WorkItemComponents do
     assigns =
       assign(assigns,
         answer: answer,
-        words: answer && (answer.option || answer.note)
+        words: answer && (Markdown.inline(answer.option) || answer.note)
       )
 
     ~H"""
     <details id={@id}>
       <summary>
         <.icon name="hero-chevron-right-micro" class="q-xp-chev size-3.5" />
-        <span class="q-xp-it q-xp-wrap"><b>{@question.number}. <bdi phx-no-format>{@question.text}</bdi></b></span>
+        <span class="q-xp-it q-xp-wrap"><b>{@question.number}.
+        <bdi><.rich text={Markdown.inline(@question.text)} /></bdi></b></span>
         <span
           :if={@question[:stage_name]}
           id={"#{@id}-stage"}
@@ -5503,7 +5526,7 @@ defmodule ApiaryWeb.WorkItemComponents do
           phx-no-format
         >{@question.stage_name}</span>
         <span :if={@question.state == :withdrawn} class="q-xp-it" phx-no-format><.badge>{gettext("Withdrawn")}</.badge></span>
-        <span :if={@words} class="q-xp-it q-xp-wrap q-xp-said" phx-no-format>{@words}</span>
+        <span :if={@words} class="q-xp-it q-xp-wrap q-xp-said" phx-no-format><.rich text={@words} /></span>
       </summary>
       <div class="q-xp-inner">
         <.asked_line question={@question} />
@@ -5554,7 +5577,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         <span class="q-xp-it q-xp-by"><.rich text={about_words(line)} /></span>
       </p>
       <div :if={line.quote} id={"#{@id}-quote"} class="q-ticket-formatted q-xp-md q-written">
-        <blockquote><p phx-no-format>{line.quote}</p></blockquote>
+        <blockquote><.run_text value={line} key={:quote} /></blockquote>
       </div>
     <% end %>
     """
@@ -5587,13 +5610,13 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp given_answer(assigns) do
     ~H"""
     <p :if={@earlier} id={"#{@id}-who"} class="q-xp-cm-m" phx-no-format><span class="q-xp-it">{gettext("Earlier answer")}</span><wbr /><span class="q-xp-it q-xp-by"><.rich text={answered_words(@answer, @now)} /></span></p>
-    <div id={@id} class={["q-xp-ans", @earlier && "q-xp-ans-old"]} phx-no-format><span :if={@answer.option} class="block">{@answer.option}<.recommended_mark :if={@answer[:recommended]} class="ms-1.5" /></span><span :if={@answer.note}>{@answer.note}</span></div>
+    <div id={@id} class={["q-xp-ans", @earlier && "q-xp-ans-old"]} phx-no-format><span :if={@answer.option} class="block"><.rich text={Markdown.inline(@answer.option)} /><.recommended_mark :if={@answer[:recommended]} class="ms-1.5" /></span><span :if={@answer.note}>{@answer.note}</span></div>
     <div
       :if={@proposal and is_binary(@answer[:proposal])}
       id={"#{@id}-proposal"}
       class="q-ticket-formatted q-xp-md q-written"
     >
-      <blockquote><p phx-no-format>{@answer.proposal}</p></blockquote>
+      <blockquote><.run_text value={@answer} key={:proposal} /></blockquote>
     </div>
     <p :if={!@earlier} id={"#{@id}-who"} class="q-xp-cm-m">
       <span class="q-xp-it q-xp-by"><.rich text={answered_words(@answer, @now)} /></span>
@@ -5683,7 +5706,9 @@ defmodule ApiaryWeb.WorkItemComponents do
             </span>
           </span>
         </p>
-        <p id={@q_id} class="q-xp-qt"><b phx-no-format>{@question.text}</b></p>
+        <div id={@q_id} class="q-xp-qt grid font-bold">
+          <.run_text value={%{text: @question.text}} key={:text} />
+        </div>
         <.asked_line question={@question} />
         <.question_about id={"#{@anchor}-question-#{@n}-about"} question={@question} />
         <.run_text value={@question} key={:context} written />
@@ -5847,20 +5872,20 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc: "whether the option's `proposal`, where it has one, shows as a quote"
 
   # An option the run wrote: its title, the mark of the option the run recommends on a line
-  # of its own, and its explanation under them, both plain text. The mark is inside the
+  # of its own, and its explanation under them, formatted (`run_text/1`). The mark is inside the
   # card's label, so a screen reader reads it in the radio button's name. With `proposal`,
   # as text, the new wording the option proposes follows as a quote.
   defp option_words(assigns) do
     ~H"""
     <span class="q-xp-opt-w">
-      <b class="q-xp-opt-t" phx-no-format>{@option.title}</b>
+      <b class="q-xp-opt-t" phx-no-format><.rich text={Markdown.inline(@option.title)} /></b>
       <.recommended_mark :if={@option[:recommended]} class="justify-self-start" />
-      <span class="q-xp-opt-e" phx-no-format>{@option.explanation}</span>
+      <div class="q-xp-opt-e grid"><.run_text value={@option} key={:explanation} /></div>
       <div
         :if={@proposal and is_binary(@option[:proposal])}
         class="q-ticket-formatted q-xp-md q-written"
       >
-        <blockquote><p phx-no-format>{@option.proposal}</p></blockquote>
+        <blockquote><.run_text value={@option} key={:proposal} /></blockquote>
       </div>
     </span>
     """
@@ -6096,7 +6121,7 @@ defmodule ApiaryWeb.WorkItemComponents do
             />
           </span>
         </p>
-        <p class="q-rc-text" phx-no-format>{reply.text}</p>
+        <div class="q-rc-text grid"><.run_text value={reply} key={:text} /></div>
       </div>
       <div :if={!reply.run} id={"#{@id}-reply-#{i}"} class="q-rc-member">
         <p class="q-rc-m">
@@ -8713,7 +8738,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         <div :if={@kind == :answered} id={"#{@id}-answers"} class="q-wi-qa">
           <div :for={question <- @questions}>
             <div class="q-wi-qa-q"><.run_text value={question} key={:text} written /></div>
-            <div class="q-wi-qa-a" phx-no-format>{question.answer}</div>
+            <div class="q-wi-qa-a" phx-no-format><.rich text={answer_words(question)} /></div>
           </div>
           <div :if={@reply} class="q-wi-qa-a" phx-no-format>{@reply}</div>
           <div :for={comment <- @comments} id={"#{@id}-comment-#{comment.id}"} class="q-wi-qa-c">

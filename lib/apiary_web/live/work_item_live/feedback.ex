@@ -35,7 +35,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   alias Apiary.Artifacts
   alias Apiary.WorkItems.{Feedback, Spot}
   alias ApiaryWeb.ArtifactComponents
-  alias ApiaryWeb.ArtifactLive.{Load, MockupViewer}
+  alias ApiaryWeb.ArtifactLive.{Load, Markdown, MockupViewer}
   alias ApiaryWeb.Format
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.VerifyTab
@@ -825,7 +825,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
           patch={if(!question.here, do: question.path)}
         >
           <span class="q-fb-q-n">{question.number}</span>
-          <span class="truncate">{question.text}</span>
+          <span class="truncate"><.rich text={Markdown.inline(question.text)} /></span>
           <.icon :if={question.answered} name="hero-check-micro" class="size-3.5 text-success" />
           <span :if={question.answered} class="sr-only">{gettext("Answered")}</span>
         </.link>

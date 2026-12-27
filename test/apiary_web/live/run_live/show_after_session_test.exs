@@ -380,13 +380,23 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
           run_fixture(ctx.scope),
           session_ended("runtime.result", %{
             "outcome" => "error",
-            "result" => "the tests still fail"
+            "result" => "the **tests** still\n\nfail in `<name>`"
           }) ++ failed_push(6) ++ [failed_exit(8)]
         )
 
       lv = open(ctx.conn, ctx.scope, run)
 
-      assert has_element?(lv, "#run-why", "the tests still fail")
+      # The agent's words on one line, with their inline marks; whole, in the tooltip,
+      # without them.
+      whole = "the tests still fail in <name>"
+      assert has_element?(lv, "#run-why .q-run-why-t", whole)
+      assert has_element?(lv, "#run-why .q-run-why-t b", "tests")
+
+      assert lv
+             |> render()
+             |> LazyHTML.from_document()
+             |> LazyHTML.query("#run-why [title]")
+             |> LazyHTML.attribute("title") == [whole]
     end
 
     test "a failed newest turn, then a failed push, shows it", ctx do

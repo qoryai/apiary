@@ -4081,38 +4081,33 @@ defmodule ApiaryWeb.RunComponents do
   attr :invocation, :boolean, default: false, doc: "whether the request was a tool invocation"
   attr :status, :integer, default: nil, doc: "what the host or the tool answered"
 
-  # One element whatever the value: the inline row places it in a grid cell of its own.
+  # One element whatever the value: the inline row places it in a grid cell of its own. An
+  # answer of 400 or more and a failed dial look as any other: the run went on from them.
   defp outcome(assigns) do
     ~H"""
     <span
       :if={@value == "connected" && @invocation}
-      class={["q-outcome", answer_tone(@status)]}
+      class="q-outcome"
       title={@status && gettext("The tool answered %{status}.", status: @status)}
     >
       {if @status,
         do: gettext("Answered %{status}", status: @status),
         else: gettext("Handed over")}
     </span>
-    <span :if={@value == "connected" && !@invocation} class={["q-outcome", answer_tone(@status)]}>
+    <span :if={@value == "connected" && !@invocation} class="q-outcome">
       {gettext("Connected")}<span
         :if={@status}
         class="q-outcome-code"
         title={gettext("The host answered %{status}.", status: @status)}
       >{@status}</span>
     </span>
-    <span :if={@value == "dial_failed"} class="q-outcome q-outcome-dial">
-      {gettext("Dial failed")}
-    </span>
+    <span :if={@value == "dial_failed"} class="q-outcome">{gettext("Dial failed")}</span>
     <span :if={@value == "refused"} class="q-outcome q-outcome-refused">{gettext("Refused")}</span>
     <span :if={@value not in ~w(connected dial_failed refused)} class="text-xs text-faint">
       {shown_sent(@value) || gettext("n/a")}
     </span>
     """
   end
-
-  # An answer that is an error, the host's or the tool's, is told apart at a glance.
-  defp answer_tone(status) when is_integer(status) and status >= 400, do: "q-outcome-error"
-  defp answer_tone(_status), do: nil
 
   attr :c, :map, required: true
   attr :started_at, :any, default: nil

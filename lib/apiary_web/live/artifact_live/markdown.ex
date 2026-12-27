@@ -9,7 +9,11 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   #   * The text is parsed as GitHub Flavored Markdown: tables, strikethrough, autolinks
   #     and task lists. Raw HTML is never rendered (`unsafe: false`), and its blocks and
   #     inline tags are dropped from the parsed document, so `<script>` is no element and
-  #     no text.
+  #     no text. A short text (`render/4` with `:text`, and `inline/1`) keeps them as text,
+  #     escaped, as `<name>` in a sentence is a word of it.
+  #   * In a short text, the stars and underscores of a glob, a path, a name or a product,
+  #     such as `lib/**/*.ex`, `src/__tests__/a.ts`, `__init__` and `2*3*4`, stay as
+  #     written (`unmarked/2`), where Markdown would read them as marks.
   #   * The words of the document, its text, code and an image's alt text, are shown as
   #     an external system's text of several lines is (`Apiary.ExternalText.lines/1`).
   #   * A link keeps its address only where it is an absolute `http` or `https` URL with a
@@ -67,6 +71,9 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   # heap, and so do 262,144 headings of one letter (about 600 MiB), 524,288 nested quote
   # marks, and the conversion as written of 1 MiB of control characters (over 500 MiB); at
   # 256 KiB, the headings and the control characters still pass it.
+  #
+  # `inline/1` is a text for a place of one line, as rich text; it has no block, no link
+  # and no image.
   #
   # Left out of the documentation at `/docs` (`@moduledoc false`), as the work items are.
   @moduledoc false
@@ -149,39 +156,159 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   @spec max_depth() :: pos_integer
   def max_depth, do: @max_depth
 
-  # render/3 is the document `text` as the view shows it, with `images`, a map or a list
+  # render/4 is the document `text` as the view shows it, with `images`, a map or a list
   # of pairs from a filename of a proposal version's images to its download address, or
   # nil for a text of no such version, and `targets`, the targets whose ids it names
   # (`targets/2`): `{:html, safe}`; `{:as_written, text}` for a text it does not format;
   # or `:too_large` for a text over `max_bytes/0` bytes or one whose render passes the
-  # budget. `render/1` is `render(text, nil, %{})`.
+  # budget. `raw` is what raw HTML becomes: `:drop`, nothing, for a document, or `:text`,
+  # its text, for a short text. `render/1` is `render(text, nil, %{}, :drop)`.
   @doc false
-  @spec render(binary, Enumerable.t() | nil, map) ::
+  @spec render(binary, Enumerable.t() | nil, map, :drop | :text) ::
           {:html, Phoenix.HTML.safe()} | {:as_written, String.t()} | :too_large
-  def render(text, images \\ nil, targets \\ %{})
+  def render(text, images \\ nil, targets \\ %{}, raw \\ :drop)
 
-  def render(text, _images, _targets) when is_binary(text) and byte_size(text) > @max_bytes,
+  def render(text, _images, _targets, _raw) when is_binary(text) and byte_size(text) > @max_bytes,
     do: :too_large
 
-  def render(text, images, targets) when is_binary(text) do
+  def render(text, images, targets, raw) when is_binary(text) do
     images = if images == nil, do: nil, else: Map.new(images)
 
-    case budgeted(text, images, targets) do
+    case budgeted(fn -> formatted(text, images, targets, raw) end) do
       {:ok, {:html, html}} -> {:html, Phoenix.HTML.raw(html)}
       {:ok, {:as_written, written}} -> {:as_written, written}
       {:error, _passed} -> :too_large
     end
   end
 
+  # inline/1 is `text` for a place of one line, such as a label, a link or a table's cell,
+  # as rich text (`ApiaryWeb.RichText`), whose `plain_text/1` is its words without marks,
+  # for a tooltip or an `aria-label`. Bold, emphasis, code and strikethrough stay; a link is
+  # its words, an image its alt text, raw HTML its text; blocks and line breaks are one
+  # line, a numbered list's numbers kept. A text it does not format, or with nothing to
+  # show, is as written; nil for nil.
+  @doc false
+  @spec inline(String.t() | nil) :: term
+  def inline(nil), do: nil
+  def inline(text) when is_binary(text) and byte_size(text) > @max_bytes, do: text
+
+  def inline(text) when is_binary(text) do
+    case budgeted(fn -> one_line(text) end) do
+      {:ok, line} -> line
+      {:error, _passed} -> text
+    end
+  end
+
+  defp one_line(text) do
+    line = if formattable?(text), do: text |> parse(:text) |> Map.fetch!(:nodes) |> spaced(1)
+
+    if String.trim(ApiaryWeb.RichText.plain_text(line)) == "",
+      do: Apiary.ExternalText.lines(text),
+      else: line
+  catch
+    :too_deep -> Apiary.ExternalText.lines(text)
+  end
+
+  # Blocks side by side, on one line.
+  defp spaced(nodes, depth), do: nodes |> pieces(depth) |> Enum.intersperse(" ")
+
+  defp pieces(_nodes, depth) when depth > @max_depth, do: throw(:too_deep)
+  defp pieces(nodes, depth), do: nodes |> unmarked() |> Enum.map(&piece(&1, depth + 1))
+
+  defp piece(%MDEx.Strong{nodes: nodes}, depth), do: {:b, pieces(nodes, depth)}
+  defp piece(%MDEx.Emph{nodes: nodes}, depth), do: {:i, pieces(nodes, depth)}
+  defp piece(%MDEx.Strikethrough{nodes: nodes}, depth), do: {:s, pieces(nodes, depth)}
+
+  defp piece(%type{literal: literal}, _depth) when type in [MDEx.Code, MDEx.CodeBlock],
+    do: {:code, literal |> String.trim() |> unbroken(), "q-md-code"}
+
+  defp piece(%type{}, _depth) when type in [MDEx.SoftBreak, MDEx.LineBreak], do: " "
+
+  defp piece(%MDEx.List{list_type: :ordered, nodes: nodes, start: start}, depth) do
+    nodes
+    |> pieces(depth)
+    |> Enum.with_index(start)
+    |> Enum.map(fn {item, number} -> ["#{number}. ", item] end)
+    |> Enum.intersperse(" ")
+  end
+
+  defp piece(%type{nodes: nodes}, depth)
+       when type in [
+              MDEx.List,
+              MDEx.ListItem,
+              MDEx.TaskItem,
+              MDEx.BlockQuote,
+              MDEx.Table,
+              MDEx.TableRow
+            ],
+       do: spaced(nodes, depth)
+
+  defp piece(%{literal: literal}, _depth) when is_binary(literal), do: unbroken(literal)
+  defp piece(%{nodes: nodes}, depth) when is_list(nodes), do: pieces(nodes, depth)
+  defp piece(_node, _depth), do: nil
+
+  defp unbroken(text),
+    do: text |> Apiary.ExternalText.lines() |> String.replace(~r/[\t\r\n]+/, " ")
+
+  # `nodes` of a short text, each pair of marks that is part of a glob, a path, a name or a
+  # product as text (`as_text?/4`), and any other `__` pair bold; `before` is the node
+  # before them.
+  defp unmarked(nodes, before \\ nil)
+
+  defp unmarked([%type{nodes: inner} = node | rest], before)
+       when type in [MDEx.Strong, MDEx.Emph, MDEx.Underline] do
+    cond do
+      as_text?(node, before, rest) ->
+        mark = %MDEx.Text{
+          literal: %{MDEx.Strong => "**", MDEx.Emph => "*", MDEx.Underline => "__"}[type]
+        }
+
+        [mark | unmarked(inner)] ++ [mark | unmarked(rest, mark)]
+
+      type == MDEx.Underline ->
+        [%MDEx.Strong{nodes: inner, sourcepos: node.sourcepos} | unmarked(rest, node)]
+
+      true ->
+        [node | unmarked(rest, node)]
+    end
+  end
+
+  defp unmarked([node | rest], _before), do: [node | unmarked(rest, node)]
+  defp unmarked([], _before), do: []
+
+  # A `__` pair is text where it touches a `/`, or a `.` with a word character after it, as
+  # in `__tests__/a.ts` and `__init__.py`, and around one word, as in `__init__`.
+  defp as_text?(%MDEx.Underline{nodes: inner}, before, rest) do
+    literal(before) =~ ~r/\/\z/ or literal(List.first(rest)) =~ ~r/\A(?:\/|\.\w)/ or
+      (Enum.all?(inner, &is_struct(&1, MDEx.Text)) and
+         plain_text(inner) =~ ~r/\A[\p{L}\p{N}_]+\z/u)
+  end
+
+  # Markdown reads the stars of `**/*.ex and lib/**/*.ex` and of `lib/*.ex, test/*.ex` as a
+  # pair of marks. A pair is a glob's where the text goes on as a path after it, and the
+  # marked words start or end as part of a path; and a product's, as `2*3*4`, where word
+  # characters touch it on both sides.
+  defp as_text?(%{nodes: inner}, before, rest) do
+    marked = plain_text(inner)
+    next = plain_text(Enum.take(rest, 1))
+
+    marked =~ ~r/\A[,;)]/ or
+      (next =~ ~r/\A(?:[\/_]|\.[\w{*])/ and marked =~ ~r/\A[\/._{]|\/\z/) or
+      (literal(before) =~ ~r/\w\z/ and literal(List.first(rest)) =~ ~r/\A\w/)
+  end
+
+  defp literal(%MDEx.Text{literal: literal}), do: literal
+  defp literal(_node), do: ""
+
   # The words the HTML adds, such as "Not done", are in the reader's language and domain:
   # the process takes the caller's Gettext locale, as `ApiaryWeb.Async` does.
-  defp budgeted(text, images, targets) do
+  defp budgeted(render) do
     locale = Gettext.get_locale()
 
     Apiary.Kinds.Budget.run(
       fn ->
         Gettext.put_locale(locale)
-        formatted(text, images, targets)
+        render.()
       end,
       @budget
     )
@@ -214,9 +341,9 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   end
 
   # The text as HTML, or as written where it is not formatted; run within the budget.
-  defp formatted(text, images, targets) do
+  defp formatted(text, images, targets, raw) do
     with true <- formattable?(text),
-         {:ok, html} <- markdown(text, images, targets) do
+         {:ok, html} <- markdown(text, images, targets, raw) do
       {:html, html}
     else
       _not -> {:as_written, Apiary.ExternalText.lines(text)}
@@ -257,11 +384,18 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
   defp scan(<<_byte, rest::binary>>, here, most, lines), do: scan(rest, here, most, lines)
   defp scan(<<>>, here, most, lines), do: {max(here, most), lines}
 
-  defp markdown(text, images, targets) do
-    document = MDEx.parse_document!(text, @parse_options)
+  # In a short text, `__` makes an `MDEx.Underline`, which tells it from `**`
+  # (`unmarked/2`).
+  defp parse(text, raw) do
+    options = put_in(@parse_options, [:extension, :underline], raw == :text)
+    MDEx.parse_document!(text, options)
+  end
+
+  defp markdown(text, images, targets, raw) do
+    document = parse(text, raw)
     # The placeholders' token: random per render, so no document can write one.
     token = 16 |> :crypto.strong_rand_bytes() |> Base.encode16(case: :lower)
-    context = %{in_link: false, images: images, targets: targets, token: token}
+    context = %{in_link: false, images: images, targets: targets, token: token, raw: raw}
 
     case walk_document(document.nodes, context) do
       {:ok, nodes} ->
@@ -552,11 +686,23 @@ defmodule ApiaryWeb.ArtifactLive.Markdown do
 
   # Each node, and those under it, as the view shows them: a list, as a link may become
   # its words and raw HTML nothing. `context` has the version's `images`, the `targets`,
-  # the placeholders' `token`, and `in_link`: under a link, an image that is not of the
-  # version is its words, so no link is ever inside another. Past `@max_depth`, it
+  # the placeholders' `token`, what `raw` HTML becomes, and `in_link`: under a link, an
+  # image that is not of the version is its words, so no link is ever inside another. Past `@max_depth`, it
   # throws `:too_deep`.
   defp walk(_nodes, _context, depth) when depth > @max_depth, do: throw(:too_deep)
-  defp walk(nodes, context, depth), do: Enum.flat_map(nodes, &shown(&1, context, depth))
+
+  defp walk(nodes, context, depth) do
+    nodes = if context.raw == :text, do: unmarked(nodes), else: nodes
+    Enum.flat_map(nodes, &shown(&1, context, depth))
+  end
+
+  defp shown(%MDEx.HtmlBlock{} = block, %{raw: :text} = context, depth) do
+    text = %MDEx.Text{literal: String.trim(block.literal)}
+    shown(%MDEx.Paragraph{nodes: [text], sourcepos: block.sourcepos}, context, depth)
+  end
+
+  defp shown(%MDEx.HtmlInline{literal: literal, sourcepos: at}, %{raw: :text} = context, depth),
+    do: shown(%MDEx.Text{literal: literal, sourcepos: at}, context, depth)
 
   defp shown(%MDEx.HtmlBlock{}, _context, _depth), do: []
   defp shown(%MDEx.HtmlInline{}, _context, _depth), do: []

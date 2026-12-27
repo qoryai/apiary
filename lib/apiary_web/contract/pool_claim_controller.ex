@@ -59,6 +59,10 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
   # gives it back when the hold ends, however it ends, and the registry frees it when the
   # process exits.
   #
+  # **The stop.** Once the endpoint is stopping (`ApiaryWeb.EndpointDeadline`), a hold ends
+  # at once, as one that ended, and a claim is answered `204` with no try, so no run is
+  # handed out. The answer closes the connection.
+  #
   # How long a hold lasts at most and how often it tries again besides are `hold` and
   # `poll`, in milliseconds, of `config :apiary, ApiaryWeb.Contract.PoolClaimController`,
   # 25,000 and 1,000 unless set. Nothing here logs a header, the body or a signature.
@@ -70,6 +74,7 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
   alias Apiary.Dispatches
   alias Apiary.Dispatches.Wire
   alias ApiaryWeb.Contract.{AdapterRequest, DispatchAnswer}
+  alias ApiaryWeb.{Endpoint, EndpointDeadline}
 
   @hold 25_000
   @poll 1_000
@@ -101,7 +106,7 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
            ) do
       answer(conn, claimed)
     else
-      {:ok, :none} -> send_resp(conn, 204, "")
+      {:ok, :none} -> conn |> EndpointDeadline.close_if_stopping(Endpoint) |> send_resp(204, "")
       {:error, :unauthorized} -> refuse(conn, 401, "unauthorized")
       {:error, :forbidden} -> refuse(conn, 403, "forbidden")
       {:error, :no_gateway} -> refuse(conn, 409, "no_gateway")
@@ -132,10 +137,11 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
     hold = min(wait_seconds * 1_000, Keyword.get(settings, :hold, @hold))
     poll = Keyword.get(settings, :poll, @poll)
 
-    # Listening before the first try, so no change told between the try and the wait is
-    # missed; and no longer once the request is answered, as the process may serve the
+    # Listening before the first try, so no change or stop told between the try and the wait
+    # is missed; and no longer once the request is answered, as the process may serve the
     # connection's next request.
     :ok = Dispatches.subscribe(topic)
+    :ok = EndpointDeadline.subscribe(Endpoint)
 
     try do
       case try_claim(key, request) do
@@ -143,6 +149,7 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
         other -> other
       end
     after
+      EndpointDeadline.unsubscribe(Endpoint)
       Dispatches.unsubscribe(topic)
       flush()
     end
@@ -179,28 +186,33 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
   end
 
   # Waits for a change told, or the poll, then tries again, until a try claims a run or
-  # is refused, or the deadline passes.
+  # is refused, the deadline passes, or the endpoint is stopping.
   defp wait(key, request, deadline, poll) do
-    case deadline - now() do
-      left when left > 0 ->
-        receive do
-          {Dispatches, :changed} -> flush()
-        after
-          min(poll, left) -> :ok
-        end
+    left = deadline - now()
 
-        case try_claim(key, request) do
-          {:ok, :none} -> wait(key, request, deadline, poll)
-          other -> other
-        end
+    if left > 0 and not EndpointDeadline.stopping?(Endpoint) do
+      receive do
+        {Dispatches, :changed} -> flush()
+        {EndpointDeadline, :stopping} -> :ok
+      after
+        min(poll, left) -> :ok
+      end
 
-      _passed ->
-        {:ok, :none}
+      case try_claim(key, request) do
+        {:ok, :none} -> wait(key, request, deadline, poll)
+        other -> other
+      end
+    else
+      {:ok, :none}
     end
   end
 
-  defp try_claim(key, {body, offers, prebuild_image}),
-    do: Dispatches.claim(key, Dispatches.now(), body, offers, prebuild_image)
+  # While the endpoint is stopping, no run is handed out.
+  defp try_claim(key, {body, offers, prebuild_image}) do
+    if EndpointDeadline.stopping?(Endpoint),
+      do: {:ok, :none},
+      else: Dispatches.claim(key, Dispatches.now(), body, offers, prebuild_image)
+  end
 
   # The changes told meanwhile, which one try covers.
   defp flush do

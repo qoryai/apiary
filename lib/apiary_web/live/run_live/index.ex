@@ -65,6 +65,7 @@ defmodule ApiaryWeb.RunLive.Index do
   alias Apiary.Runs.{Record, Run}
   alias ApiaryWeb.Narrowing
   alias ApiaryWeb.PreparationComponents
+  alias ApiaryWeb.RunLive.Ending
   alias ApiaryWeb.TranscriptComponents
 
   @quiet_tick 5_000
@@ -1441,9 +1442,19 @@ defmodule ApiaryWeb.RunLive.Index do
     light = index.items |> TranscriptComponents.lines(index.texts) |> Enum.take(-@preview_lines)
     results = index.texts > 0 or Enum.any?(index.items, &(&1.kind == :turn_finished))
 
-    if light == [] or raw_first?(scope, run),
-      do: {[], results},
-      else: {Record.items(scope, run, light), results}
+    if light == [] or raw_first?(scope, run) do
+      {[], results}
+    else
+      # The item the run ended on has its mark, as on the run page.
+      ending = Ending.seq(scope, run, index)
+      ended = for item <- light, Ending.of_item?(item, ending), do: item.seq
+
+      items =
+        for item <- Record.items(scope, run, light),
+            do: Map.put(item, :ended_run, item.seq in ended)
+
+      {items, results}
+    end
   end
 
   defp raw_first?(scope, run) do

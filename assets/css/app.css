@@ -5407,24 +5407,6 @@
     font-size: 0.75rem;
     white-space: nowrap;
   }
-  .q-outcome::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    border-radius: 9999px;
-    background-color: var(--color-success);
-  }
-  .q-outcome-refused::before {
-    border: 1.5px solid var(--color-error);
-    background: none;
-  }
-  .q-outcome-dial::before {
-    border-radius: 1px;
-    background-color: var(--q-primary-soft-content);
-  }
-  .q-outcome-error::before {
-    background-color: var(--color-warning);
-  }
   .q-outcome-code {
     color: var(--color-base-content);
     font-family: var(--font-mono);
@@ -7411,9 +7393,6 @@
   }
   .q-tl .q-outcome {
     color: var(--q-faint);
-  }
-  .q-tl .q-outcome::before {
-    display: none;
   }
   .q-tl .q-outcome-refused {
     color: var(--color-error);
@@ -12031,7 +12010,8 @@
     color: var(--q-faint);
     vertical-align: -1px;
   }
-  .q-ticket-formatted code {
+  .q-ticket-formatted code,
+  .q-md-code {
     border-radius: var(--radius-selector);
     background-color: var(--q-code-bg);
     padding: 1px 4px;
@@ -15299,13 +15279,27 @@
     font-size: inherit;
     line-height: inherit;
   }
+  /* A short text an agent wrote inside another part, such as a reply or an option's
+     explanation (`run_text/1` without `written`): in the size of its place, with its line
+     breaks kept. A line break the Markdown asks for is a <br> and a line feed: one of them
+     shows. */
+  .q-ticket-formatted.q-xp-md:not(.q-written) {
+    font-size: inherit;
+    line-height: inherit;
+  }
+  .q-ticket-formatted.q-xp-md:not(.q-written) p {
+    white-space: pre-line;
+  }
+  .q-ticket-formatted.q-xp-md:not(.q-written) p br {
+    display: none;
+  }
   /* A written output: an agent's Markdown document, such as a spec, a proposal, a decision
      record or a question's context, wherever it is shown (`run_text/1` with `written`, a
      version's document view). The text is 15px on 1.55, in a column of at most 720px; a
      Markdown `#` (`h3`) is a large title, `##` and `###` are headings, bold is in the
      text's colour, and a quote is set apart. The paragraph after the title, or the first of
-     several, is the lead, larger. Every text an agent wrote has it; a ticket's body and a
-     session's transcript do not. */
+     several, is the lead, larger. Every text an agent wrote has it, but a short text
+     inside another part; a ticket's body and a session's transcript do not. */
   .q-ticket-formatted.q-written {
     max-width: 720px;
     font-size: 0.9375rem;
@@ -15796,7 +15790,7 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .q-xp-inner > p.q-xp-dec-r {
+  .q-xp-inner > .q-xp-dec-r {
     color: var(--color-base-content);
     font-size: 0.84375rem;
     line-height: 1.25rem;

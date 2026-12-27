@@ -97,6 +97,12 @@ defmodule ApiaryWeb.RichTextTest do
                ~s(See <span class="whitespace-nowrap">Run &lt;14&gt;</span>)
     end
 
+    test "emphasised and struck through" do
+      text = [{:i, ["a ", {:b, "<b>"}]}, " ", {:s, "c"}]
+      assert render_rich(text) == "<em>a <b>&lt;b&gt;</b></em> <del>c</del>"
+      assert plain_text(text) == "a <b> c"
+    end
+
     test "safe HTML and rendered components are left as they are" do
       assert render_rich(["x ", {:safe, "<wbr>"}]) == "x <wbr>"
     end

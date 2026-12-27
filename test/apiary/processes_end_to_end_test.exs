@@ -57,6 +57,7 @@ defmodule Apiary.ProcessesEndToEndTest do
   use ApiaryWeb.ConnCase, async: false
 
   import Ecto.Query, only: [from: 2]
+  import Phoenix.LiveViewTest, only: [live: 2]
   import Apiary.ContractFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.WorkflowEndToEnd
@@ -367,6 +368,44 @@ defmodule Apiary.ProcessesEndToEndTest do
       end_run!(ctx, run)
       assert %Fact{handled_at: %DateTime{}} = fact("change.out_of_date")
     end
+  end
+
+  test "the header says Queued while the run of a process waits, and Running while it runs",
+       ctx do
+    # Resolve conflicts passed starts Fix failed checks.
+    then = %{"passed" => %{"process" => @checks, "stage" => "st_dv07zvw92x"}}
+
+    document =
+      update_in(document(), ["processes", Access.filter(&(&1["id"] == @conflicts))], fn process ->
+        Map.put(process, "then", then)
+      end)
+
+    ctx = at_release!(Map.put(ctx, :document, document))
+    event!(ctx, "change.conflicted", "open")
+    run = claim!(ctx, @walk)
+    assert %{"workflow" => "resolve-conflicts"} = next!(ctx, run, merge("conflicted"))
+    assert header_lines(ctx) == ["Resolve conflicts · Running"]
+
+    push_change!(ctx, run, "Gift cards, merged with the newer checkout")
+    verdict!(ctx, run, %{"verdict" => "passed"})
+    merged = Map.merge(merge("merged"), %{"session" => 1, "state" => "succeeded"})
+    assert next!(ctx, run, Map.put(merged, "draft_version", @draft)) == %{"next" => "end"}
+    end_run!(ctx, run)
+    assert %DispatchRun{list_entry_id: @checks} = waiting(ctx)
+    assert header_lines(ctx) == ["Fix failed checks · Queued"]
+
+    run = claim!(ctx, @walk)
+    assert %{"workflow" => "fix-failed-checks"} = first_session!(ctx, run)
+    assert header_lines(ctx) == ["Fix failed checks · Running"]
+  end
+
+  # The lines of the work item's header for its processes other than the taken-in one.
+  defp header_lines(%{scope: scope, work_item: work_item} = ctx) do
+    path = ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}"
+    {:ok, _view, html} = ctx.conn |> log_in_user(scope.user) |> live(path)
+
+    for line <- html |> LazyHTML.from_document() |> LazyHTML.query("#work-item-head-meta ~ p"),
+        do: line |> LazyHTML.text() |> String.split() |> Enum.join(" ")
   end
 
   describe "5. the change request entries say whether the change is handed over" do

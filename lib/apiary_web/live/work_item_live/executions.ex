@@ -540,8 +540,11 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # picked it gave one.
   defp started(_run, _id, true, _start), do: %{place: "before", word: gettext("Skipped")}
 
-  defp started(run, id, false, %{stage_id: id, reason: why}) when is_binary(why),
-    do: Map.put(run, :line, gettext("Started here: %{why}", why: why))
+  # An agent wrote why: the canvas draws plain text, so its words without marks.
+  defp started(run, id, false, %{stage_id: id, reason: why}) when is_binary(why) do
+    words = why |> ApiaryWeb.ArtifactLive.Markdown.inline() |> ApiaryWeb.RichText.plain_text()
+    Map.put(run, :line, gettext("Started here: %{why}", why: words))
+  end
 
   defp started(run, _id, false, _start), do: run
 

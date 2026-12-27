@@ -453,10 +453,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
 
   # frames/1 is the output frames of the tab of a stage with no `verification` output: one
   # for each version an approval of the stage records (`Apiary.Stages.gate_frames/3`), in
-  # that order but for a mockup's, which come first, as `%{type:, name:, version:, open:,
-  # kind:}`, the first one `open`, and after a mockup's the first other one `open` too.
-  # `version` is the version's number and `kind` `:output`. The review comments, the
-  # document a review comment is written to, have no frame.
+  # that order but for a mockup's, which come first, as `%{type:, name:, version:,
+  # version_id:, open:, kind:}`, the first one `open`, and after a mockup's the first other
+  # one `open` too. `version` is the version's number, `version_id` its public id and `kind`
+  # `:output`. The review comments, the document a review comment is written to, have no
+  # frame.
   @spec frames([map]) :: [map]
   def frames(recorded) do
     {mockups, others} =
@@ -473,6 +474,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
         type: type,
         name: name,
         version: version.number,
+        version_id: version.public_id,
         open: place == 0 or place == first_other,
         kind: :output
       }
@@ -548,7 +550,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
 
   @doc """
   with_inputs/3 is `outputs`, the output frames (`frames/1` or `verify_frames/2`), then
-  `inputs`, the input frames (`input_frames/4`), folded, but for an input of a type that an
+  `inputs`, the input frames (`input_frames/5`), folded, but for an input of a type that an
   output frame already shows: a verification's shows the films and the pictures
   (`ApiaryWeb.WorkItemLive.VerifyTab.media/0`). With no output frame, it is `inputs` as they
   are.
@@ -573,11 +575,12 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   end
 
   @doc """
-  input_frames/4 is, for the current stage's tab where the stage started no run
+  input_frames/5 is, for the current stage's tab where the stage started no run
   (`StageComponents.started_no_run?/1`), the frames of the newest versions of the stage's
   inputs: the person at the gate reads what earlier stages made. `[]` for any other tab.
-  Each is `%{type:, name:, version:, open:, source:, kind:, input:}`, the first `open`, as
-  `frames/1` opens the first of the outputs; `kind` is `:output` and `input` true.
+  Each is `%{type:, name:, version:, version_id:, open:, source:, kind:, input:}`, the
+  first `open`, as `frames/1` opens the first of the outputs; `kind` is `:output` and
+  `input` true.
 
   The version that a run made has `source`, `%{stage:, attempt:, run:}`: the name of the
   stage whose run made it, the run's attempt and its number in the workspace (nil for a run
@@ -588,10 +591,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   Where it is the only input, it has the frame, open, so the tab is never empty.
   `artifacts` are the work item's artifacts, as `Apiary.Artifacts.list/1` reads them, and
   `record` is the harness record of the version the work item is in
-  (`Apiary.Processes.harness_template/1`), nil for none.
+  (`Apiary.Processes.harness_template/1`), nil for none. `recorded` are the versions that
+  other processes' runs made and an approval of the stage records
+  (`Apiary.Stages.gate_delivered/3`): an input has the newest of those of its type, of any
+  target, in place of the version it names.
   """
-  @spec input_frames(map, map, [map], map | nil) :: [map]
-  def input_frames(flow, stage, artifacts, record) do
+  @spec input_frames(map, map, [map], map | nil, [map]) :: [map]
+  def input_frames(flow, stage, artifacts, record, recorded \\ []) do
     if stage.id == flow.stage.id and StageComponents.started_no_run?(flow) do
       submit = submit_type(record)
       names = Map.new(flow.stages, &{&1.id, &1.name})
@@ -607,12 +613,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
       shown
       |> Enum.with_index()
       |> Enum.map(fn {input, place} ->
-        made = made(artifacts, input)
+        made = recorded_version(artifacts, input, recorded) || made(artifacts, input)
 
         %{
           type: input.type,
           name: "main",
-          version: input.version,
+          version: if(made, do: made.number, else: input.version),
+          version_id: if(made, do: made.public_id, else: input.version_id),
           open: place == 0,
           source: source(made, names),
           kind: :output,
@@ -642,6 +649,15 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   end
 
   defp made(_artifacts, _input), do: nil
+
+  # The version of `input`'s type among `recorded` that was made last; nil for none.
+  defp recorded_version(artifacts, %{type: type}, recorded) do
+    ids = for a <- artifacts, a.type == type, v <- a.versions, do: v.public_id
+
+    recorded
+    |> Enum.filter(&(&1.public_id in ids))
+    |> Enum.max_by(& &1.inserted_at, DateTime, fn -> nil end)
+  end
 
   # Where `version` came from: the stage, attempt and run number of the run that made it,
   # nil for a version with no run or a stage the process version no longer has.

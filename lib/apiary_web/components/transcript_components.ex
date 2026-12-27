@@ -22,7 +22,12 @@ defmodule ApiaryWeb.TranscriptComponents do
     * Text: `⏺` and the text as Markdown, each line of a paragraph a line. Thinking with
       text is folded. A run recorded before Forager sent its texts shows the text of each
       turn's end in their place.
-    * Result: `✓` or `✗`, the outcome, turns, duration and cost.
+    * Result: `✓`, or `✗` where the run ended on it, else `⏺`, then the outcome, turns,
+      duration and cost.
+
+  Only the call or the result the run ended on (`ended_run`,
+  `ApiaryWeb.RunLive.Ending`) has the failure colour: a failed call the run went on from
+  looks as a finished one.
 
   A subagent's lines are indented. On the Terminal tab a subagent's start heads its lines
   (`arrange/4`): its agent type, whether it runs or how long it ran, and how many calls it
@@ -465,7 +470,6 @@ defmodule ApiaryWeb.TranscriptComponents do
       out={@out}
       seq={@item.sequence}
       open={@open}
-      tone={@out.tone}
       raw={@raw}
       item={@item}
       controls={@controls}
@@ -479,12 +483,13 @@ defmodule ApiaryWeb.TranscriptComponents do
     assigns =
       assign(assigns,
         out: if(item[:part] != :call, do: tool_output(item)),
+        dot: if(item.status == :failed and !item[:ended_run], do: :finished, else: item.status),
         reason: shown(item.reason)
       )
 
     ~H"""
     <div class="q-tr-row q-tr-call">
-      <span class={["q-tr-mark", "q-tr-dot", "q-tr-#{@item.status}"]} aria-hidden="true">⏺</span>
+      <span class={["q-tr-mark", "q-tr-dot", "q-tr-#{@dot}"]} aria-hidden="true">⏺</span>
       <span class="q-tr-head">
         <b class="q-tr-tool"><.external_text text={@item.tool} /></b><span :if={@item.summary}>(<.external_text text={
           @item.summary
@@ -502,7 +507,6 @@ defmodule ApiaryWeb.TranscriptComponents do
       out={@out}
       seq={@item.sequence}
       open={@open}
-      tone={@out.tone}
       raw={@raw}
       item={@item}
       controls={@controls}
@@ -559,11 +563,12 @@ defmodule ApiaryWeb.TranscriptComponents do
   defp body(%{item: %{kind: :result}} = assigns) do
     ~H"""
     <div class="q-tr-row q-tr-end">
-      <span
-        class={["q-tr-mark", @item[:outcome] != "success" && "q-tr-failed"]}
-        aria-hidden="true"
-      >
-        {if @item[:outcome] == "success", do: "✓", else: "✗"}
+      <span class={["q-tr-mark", @item[:ended_run] && "q-tr-failed"]} aria-hidden="true">
+        {cond do
+          @item[:ended_run] -> "✗"
+          @item[:outcome] == "success" -> "✓"
+          true -> "⏺"
+        end}
       </span>
       <span class="q-tr-head">{RunPageComponents.result_words(@item)}</span>
       <.raw_link raw={@raw} item={@item} line={@item.line} />
@@ -578,12 +583,11 @@ defmodule ApiaryWeb.TranscriptComponents do
   defp body(assigns), do: ~H""
 
   # What shows under a tool line: the result, the error of a failed call, or, for a call
-  # recorded before Forager sent results, the response as JSON. `tone` is :error for the
-  # error, and for a result the runtime reported as one.
+  # recorded before Forager sent results, the response as JSON.
   defp tool_output(%{status: :failed} = item) do
     case item[:error] do
       text when is_binary(text) and text != "" ->
-        %{text: text, lines: count_lines(text), cut: false, truncated: false, tone: :error}
+        %{text: text, lines: count_lines(text), cut: false, truncated: false}
 
       _ ->
         nil
@@ -592,20 +596,18 @@ defmodule ApiaryWeb.TranscriptComponents do
 
   defp tool_output(%{status: :denied}), do: nil
 
-  defp tool_output(%{result: %{} = result}),
-    do: Map.put(result, :tone, if(result.error, do: :error))
+  defp tool_output(%{result: %{} = result}), do: result
 
   # A response shows no line until the reader opens it: it is the tool's value as JSON,
   # not what the model read.
   defp tool_output(%{response: %{} = response}),
-    do: response |> Map.merge(%{truncated: false, tone: nil, folded: 0})
+    do: response |> Map.merge(%{truncated: false, folded: 0})
 
   defp tool_output(_item), do: nil
 
   attr :out, :map, required: true
   attr :seq, :integer, required: true
   attr :open, :boolean, required: true
-  attr :tone, :atom, default: nil
   attr :raw, :boolean, required: true
   attr :item, :map, required: true
   attr :controls, :boolean, default: true
@@ -625,7 +627,7 @@ defmodule ApiaryWeb.TranscriptComponents do
       )
 
     ~H"""
-    <div class={["q-tr-out", @tone == :error && "q-tr-bad"]}>
+    <div class={["q-tr-out", @item[:ended_run] && "q-tr-bad"]}>
       <span class="q-tr-hook" aria-hidden="true">⎿</span>
       <div class="q-tr-lns">
         <span :for={line <- @shown} class="q-tr-ln">{line}</span>

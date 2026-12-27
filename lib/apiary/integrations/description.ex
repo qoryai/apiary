@@ -26,8 +26,7 @@ defmodule Apiary.Integrations.Description do
       `egress_hosts`, and each path template of them stays in Forager's path grammar
       whatever target path fills it;
     * the top-level `must_understand` lists no pointer that Qory Apiary does not read
-      (`reads?/1`), such as `/links`, which Qory Apiary keeps and does not read, or
-      `/roles/source/program`, which only the program's host reads.
+      (`reads?/1`), such as `/roles/source/program`, which only the program's host reads.
 
   The `auth` of a model provider's API is the Forager contract's `auth.schema.json`
   (vendored under `priv/contract/`), which takes a member it does not define. Such a
@@ -97,6 +96,7 @@ defmodule Apiary.Integrations.Description do
             title: nil,
             about: nil,
             domains: nil,
+            links: nil,
             program_version: nil,
             roles: [],
             secrets: [],
@@ -109,7 +109,8 @@ defmodule Apiary.Integrations.Description do
 
   @typedoc """
   A description, read: the integration's `name`, `title`, `about` (its `description`),
-  `domains`, `program_version` (nil in the data form), every role it names, its secrets
+  `domains`, `links` (the link templates, each a `system` and a `template` on that system,
+  nil for none), `program_version` (nil in the data form), every role it names, its secrets
   (each `name`, and `title`, the secret's title or else its name), the names of its plain
   settings, what its source role says (nil, and `items` true, without one), and the
   decoded document.
@@ -123,6 +124,7 @@ defmodule Apiary.Integrations.Description do
           title: String.t(),
           about: String.t() | nil,
           domains: [String.t()] | nil,
+          links: [%{String.t() => String.t()}] | nil,
           program_version: String.t() | nil,
           roles: [String.t()],
           secrets: [%{name: String.t(), title: String.t()}],
@@ -146,7 +148,7 @@ defmodule Apiary.Integrations.Description do
   # name, and `/**` for any pointer below. Below `settings`, Qory Apiary reads each
   # property's schema, which validates a connection's settings, and what the properties
   # refer to; not the top level's `type`, `required` or any rule across settings. The
-  # pointers the schema allows and Qory Apiary does not read: `/links` and below it,
+  # pointers the schema allows and Qory Apiary does not read:
   # `/roles/model_provider/key_lifetime_days`,
   # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role `connect`,
   # `credential_scope`, `description`, `disconnect`, `program`,
@@ -161,6 +163,7 @@ defmodule Apiary.Integrations.Description do
 
   @read_pointers ~w(
     /description /domains /domains/# /egress_hosts /egress_hosts/# /egress_hosts/#/setting
+    /links /links/# /links/#/system /links/#/template
     /name /product /program_version /title /vendor /version /roles
     /roles/credential /roles/credential/argument /roles/credential/hosts
     /roles/credential/hosts/#
@@ -470,6 +473,7 @@ defmodule Apiary.Integrations.Description do
       title: document["title"],
       about: document["description"],
       domains: document["domains"],
+      links: links(document["links"]),
       program_version: document["program_version"],
       roles: document["roles"] |> Map.keys() |> Enum.sort(),
       secrets: for(name <- secrets, do: %{name: name, title: title(properties[name], name)}),
@@ -482,6 +486,19 @@ defmodule Apiary.Integrations.Description do
       document: document
     }
   end
+
+  # The entries whose template has its system as the host, nil for none: the contract has a
+  # reader ignore any other entry.
+  defp links(entries) when is_list(entries) do
+    kept =
+      for %{"system" => system, "template" => template} <- entries,
+          String.starts_with?(template, "https://" <> system <> "/"),
+          do: %{"system" => system, "template" => template}
+
+    if kept != [], do: kept
+  end
+
+  defp links(nil), do: nil
 
   defp read_noun(%{"one" => one, "other" => other}), do: %{one: one, other: other}
   defp read_noun(nil), do: nil

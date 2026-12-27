@@ -16,6 +16,13 @@ defmodule ApiaryWeb.EndpointDeadline do
   timer kills each connection still open under the endpoint: its client sees the
   connection closed. A connection that ends before that is not touched. An endpoint that
   is not running, or serves no listener, as in the tests, is left as it is.
+
+  Some requests wait on purpose, up to 25 seconds, for something to answer: a node pool's
+  claim and an adapter's read of its change feed. So that a stop does not wait for them,
+  this process marks the endpoint as stopping (`stopping?/1`) before it closes the ports,
+  and wakes each process that listens (`subscribe/1`) once they are closed. A request
+  that listens first and reads the mark after that, before each wait, misses no stop. The
+  mark is removed when this process starts again.
   """
 
   use GenServer
@@ -35,10 +42,47 @@ defmodule ApiaryWeb.EndpointDeadline do
     )
   end
 
+  @doc "Whether a stop of the endpoint module `endpoint` has begun on this node."
+  @spec stopping?(module) :: boolean
+  def stopping?(endpoint), do: :persistent_term.get({__MODULE__, endpoint}, false)
+
+  @doc """
+  Sends the calling process `{ApiaryWeb.EndpointDeadline, :stopping}` when a stop of
+  `endpoint` begins on this node. A stop that has begun already sends nothing: read
+  `stopping?/1` after this call.
+  """
+  @spec subscribe(module) :: :ok
+  def subscribe(endpoint), do: Phoenix.PubSub.subscribe(Apiary.PubSub, topic(endpoint))
+
+  @doc "Ends `subscribe/1`, and drops its message if it came."
+  @spec unsubscribe(module) :: :ok
+  def unsubscribe(endpoint) do
+    Phoenix.PubSub.unsubscribe(Apiary.PubSub, topic(endpoint))
+
+    receive do
+      {__MODULE__, :stopping} -> :ok
+    after
+      0 -> :ok
+    end
+  end
+
+  @doc """
+  `conn` with `connection: close` while `endpoint` is stopping, so that the client's next
+  request comes over a new connection. HTTP/2 has no such header: a stop closes its
+  connections itself.
+  """
+  @spec close_if_stopping(Plug.Conn.t(), module) :: Plug.Conn.t()
+  def close_if_stopping(conn, endpoint) do
+    if stopping?(endpoint) and Plug.Conn.get_http_protocol(conn) != :"HTTP/2",
+      do: Plug.Conn.put_resp_header(conn, "connection", "close"),
+      else: conn
+  end
+
   @impl GenServer
-  def init(state) do
+  def init({endpoint, _timeout, _suspend} = state) do
     # So that a stop of the supervisor runs `terminate/2`.
     Process.flag(:trap_exit, true)
+    :persistent_term.erase({__MODULE__, endpoint})
     {:ok, state}
   end
 
@@ -61,9 +105,14 @@ defmodule ApiaryWeb.EndpointDeadline do
       Enum.each(connections(endpoint, parent), &Process.exit(&1, :kill))
     end)
 
+    :persistent_term.put({__MODULE__, endpoint}, true)
     for scheme <- [:http, :https], do: suspend(endpoint, scheme, suspend)
-    :ok
+
+    # This node alone stops.
+    Phoenix.PubSub.local_broadcast(Apiary.PubSub, topic(endpoint), {__MODULE__, :stopping})
   end
+
+  defp topic(endpoint), do: "endpoint_stopping:#{inspect(endpoint)}"
 
   # Closes the port of the listener of `scheme`, when the endpoint has one.
   defp suspend(endpoint, scheme, suspend) do

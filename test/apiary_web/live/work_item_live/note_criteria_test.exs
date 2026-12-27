@@ -159,7 +159,16 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     end_run(work_item, fn run, _registered -> json!(run, "verdict", verdict) end)
   end
 
-  defp at_gate!(scope, criteria \\ criteria_document()) do
+  # The labels show AC-3's bold word without its marks.
+  defp marked_criteria do
+    update_in(
+      criteria_document(),
+      ["criteria", Access.at(2), "text"],
+      &String.replace(&1, "gift card", "**gift card**")
+    )
+  end
+
+  defp at_gate!(scope, criteria \\ marked_criteria()) do
     work_item = at_build!(scope, criteria)
     assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
     work_item

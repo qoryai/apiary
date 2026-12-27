@@ -34,7 +34,15 @@ export const VerifyFilm = {
     this.onPhoneLeave = () => this.captions(false)
     this.onStep = () => {
       const cues = [...(this.track?.activeCues ?? [])]
-      this.line.textContent = cues.map(cue => cue.getCueAsHTML().textContent).join(" ")
+      const text = cues.map(cue => cue.getCueAsHTML().textContent).join(" ")
+      const show = words => {
+        if (this.step === text) this.line.textContent = words
+      }
+      this.step = text
+      // An agent wrote the captions: the page takes the Markdown marks out of a text that
+      // may have some.
+      if (!/[*_`~[\\]/.test(text)) return show(text)
+      this.pushEvent("film_line", {text}).then(reply => show(reply.text), () => show(text))
     }
     // The film's menu can turn the captions off, which would stop the line too.
     this.onMode = () => {

@@ -187,6 +187,27 @@ defmodule Apiary.WorkItems.MemberActionsTest do
              ]
     end
 
+    test "stores the questions with line breaks, the same document", ctx do
+      asked!(ctx.work_item)
+      asked = %{"questions" => questions(ctx.work_item)}
+      answers = %{"1" => "The one on the checkout page.", "2" => "The spring sale."}
+      assert {:ok, _} = WorkItems.answer(ctx.scope, ctx.work_item, 1, answers)
+
+      {%{files: [file]}, _document} =
+        Questions.newest(Apiary.Stages.at_row(Repo.get!(WorkItem, ctx.work_item.id)))
+
+      {:ok, path} = Apiary.Artifacts.open_file(file)
+      text = File.read!(path)
+      stored = Jason.decode!(text)
+      {:ok, at, 0} = DateTime.from_iso8601(hd(stored["questions"])["answer"]["at"])
+      given = [{"q1", nil, answers["1"]}, {"q2", nil, answers["2"]}]
+
+      assert {:ok, stored} ==
+               Questions.answer(asked, given, Inputs.person_name(ctx.scope.user.id), at)
+
+      assert text =~ ~s(\n      "id": "q1")
+    end
+
     test "an option's title is the answer's option, the member's text its note", ctx do
       asked!(ctx.work_item, [
         %{

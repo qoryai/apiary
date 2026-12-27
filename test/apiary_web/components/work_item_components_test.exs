@@ -623,7 +623,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
         selected: "fast-track",
         picked: nil,
         proposed: "fast-track",
-        reason: "A small change.",
+        reason: "A **small** change.",
         stage: "Explore"
       }
 

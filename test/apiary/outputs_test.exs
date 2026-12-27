@@ -166,7 +166,12 @@ defmodule Apiary.OutputsTest do
       by_title = Map.new(rows, &{&1.title, &1.value})
 
       assert by_title["Target"] ==
-               %{label: "northwind/storefront", collection: "northwind/storefront", path: nil}
+               %{
+                 label: "northwind/storefront",
+                 collection: "northwind/storefront",
+                 system: nil,
+                 path: nil
+               }
 
       assert by_title["Title"] == "Show delivery dates at checkout"
       assert by_title["Branch"] == "qory/wi_qk5p97dt9vdq39a2"
@@ -217,14 +222,16 @@ defmodule Apiary.OutputsTest do
     end
 
     test "has the count, head, base and the step of each commit" do
+      place = %{collection: "northwind/storefront", system: "code.example.com"}
+
       assert commits_value(pull_request()) == %{
                count: 2,
                earlier: 0,
                head: @head,
-               base: @base,
+               base: Map.put(place, :commit, @base),
                entries: [
-                 %{commit: id(1), step: {:change, "d-22", nil}, head: false},
-                 %{commit: @head, step: nil, head: true}
+                 Map.merge(place, %{commit: id(1), step: {:change, "d-22", nil}, head: false}),
+                 Map.merge(place, %{commit: @head, step: nil, head: true})
                ]
              }
     end
@@ -589,6 +596,7 @@ defmodule Apiary.OutputsTest do
                       item: %{
                         label: "teak-bench",
                         collection: "northwind/marketplace-eu",
+                        system: "ads.example.com",
                         path: "teak-bench"
                       },
                       before: %{value: "1.60", currency: "EUR", unit: nil},
@@ -598,6 +606,7 @@ defmodule Apiary.OutputsTest do
                       item: %{
                         label: "outdoor-lighting",
                         collection: "outdoor-lighting",
+                        system: nil,
                         path: nil
                       },
                       before: nil,

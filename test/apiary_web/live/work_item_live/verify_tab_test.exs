@@ -45,7 +45,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
     "criteria" => [
       %{"id" => "ac-1", "text" => @ac1, "check" => "Demo: Reload the payment step"},
       %{"id" => "ac-2", "text" => @ac2, "check" => "Demo: Pay on a phone"},
-      %{"id" => "ac-3", "text" => @ac3, "check" => "Tests"}
+      %{
+        "id" => "ac-3",
+        "text" => String.replace(@ac3, "expired", "**expired**"),
+        "check" => "Tests"
+      }
     ]
   }
 
@@ -348,9 +352,13 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert has_element?(view, "#{parts}-matrix-ac-1 .badge.bg-success-soft", "Met")
 
       assert texts(view, "#{parts}-matrix li [id$=-observed]") == [
-               "Locked check `tests/voucher.test.ts` failed: 2 of 3 tests passed.",
+               "Locked check tests/voucher.test.ts failed: 2 of 3 tests passed.",
                "Film: demo-video scenario-1 v1, step 2 passed."
              ]
+
+      # The criterion has its inline marks, and the observed line is formatted Markdown.
+      assert has_element?(view, "#{parts}-matrix-ac-3-criterion b", "expired")
+      assert has_element?(view, "#{parts}-matrix-ac-3-observed code", "tests/voucher.test.ts")
 
       # A row with no proof has no link, and with no film there is none on top.
       refute has_element?(view, "#{parts}-matrix [id$=-proof]")
@@ -579,6 +587,10 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute has_element?(view, "#{figure} track[default]")
       assert has_element?(view, "#{figure}-step[phx-update=ignore][aria-live=polite]")
       assert has_element?(view, "##{@parts}-verified[phx-hook=VerifyFilm] > figure + ul")
+
+      # The hook asks for a caption without its Markdown marks.
+      render_hook(view, "film_line", %{"text" => "Enter `SAVE10` at **checkout** in 2 * 3"})
+      assert_reply(view, %{text: "Enter SAVE10 at checkout in 2 * 3"})
       refute has_element?(view, "##{@parts}-verified[data-open-at]")
 
       matrix = "##{@parts}-matrix"
@@ -1065,14 +1077,14 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       end
     end
 
-    test "the heading, the areas, then each point as plain text",
+    test "the heading, the areas, then each point, formatted, its HTML as text",
          %{conn: conn, scope: scope} do
       row = [%{"criterion" => "ac-1", "state" => "met", "evidence" => "Done."}]
       areas = [%{"area" => "sign-in", "files" => ["lib/auth.ex"]}]
 
       points = [
         "Read the text of the <b>refund</b> mail.",
-        "Open [the page](https://shop.example.com/pay)."
+        "Open **[the page](https://shop.example.com/pay)**, not [this](javascript:alert(1))."
       ]
 
       document = Map.put(proved(row, areas), "look_at", points)
@@ -1081,10 +1093,17 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       view = tab(conn, scope, work_item)
       list = "#work-item-stage-gate-look-at"
       assert texts(view, "#{list}-h") == ["Look at this before you merge"]
-      lines = ["Sensitive areas: sign-in" | points]
-      assert texts(view, "#{list} > li") == lines
-      refute has_element?(view, "#{list} a")
+
+      assert [
+               "Sensitive areas: sign-in",
+               "Read the text of the <b>refund</b> mail.",
+               "Open the page" <> _
+             ] =
+               texts(view, "#{list} > li")
+
+      assert has_element?(view, ~s|#{list} strong a[href="https://shop.example.com/pay"]|)
       refute has_element?(view, "#{list} b")
+      refute has_element?(view, ~s|#{list} a[href^="javascript:"]|)
     end
 
     test "the heading of a workspace with no work on code says accept, not merge",
@@ -2519,9 +2538,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   end
 
   describe "the matrix's observed lines" do
-    test "is plain text on the lines it was written with, met or not",
+    test "is formatted on the lines it was written with, its HTML as text, met or not",
          %{conn: conn, scope: scope} do
-      lines = "At most 1.70 % of the pixels differ.\n<img src=x onerror=alert(2)>"
+      lines = "At most **1.70 %** of the pixels\ndiffer.<img src=x onerror=alert(2)>"
 
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
@@ -2537,16 +2556,17 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       for id <- ~w(ac-1 ac-2) do
         observed = "#work-item-tab-output-verification-parts-matrix-#{id}-observed"
 
-        # The text is the line's whole content: the template adds no line of its own.
         assert [line] =
                  view
                  |> render()
                  |> LazyHTML.from_document()
-                 |> LazyHTML.query(observed)
+                 |> LazyHTML.query("#{observed} p")
                  |> Enum.to_list()
 
-        assert LazyHTML.text(line) == lines
-        assert has_element?(view, "#{observed}.whitespace-pre-line")
+        assert LazyHTML.text(line) ==
+                 "At most 1.70 % of the pixels\ndiffer.<img src=x onerror=alert(2)>"
+
+        assert has_element?(view, "#{observed} strong", "1.70 %")
         refute has_element?(view, "#{observed} img")
       end
     end

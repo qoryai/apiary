@@ -21,7 +21,7 @@ defmodule ApiaryWeb.RunLive.Concealed do
 
   # The fields of every item (`Apiary.Runs.Record.Timeline.build/3`), and the page's.
   @common ~w(id seq sequence kind lane rails link who open_calls end_seq tool_state part sub
-             group time full line session open)a
+             group time full line session open ended_run)a
 
   @kept %{
     prompt: [],

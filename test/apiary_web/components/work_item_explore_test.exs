@@ -2279,7 +2279,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     end
 
     test "an earlier take in's answers: the mark where the answer is the recommended option" do
-      marks = fn fields ->
+      row = fn fields ->
         [question | _] = questions(@answers)
 
         take_in = %{
@@ -2295,14 +2295,19 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         tab(work_item(%{number: 94, status: :queued, run: %{attempt: 1, of: 3}}),
           earlier_take_ins: [take_in]
         )
-        |> texts(".q-xp-ans .badge")
       end
+
+      marks = fn fields -> fields |> row.() |> texts(".q-xp-ans .badge") end
 
       assert marks.(%{answer: "Yes", custom: false, recommended: true}) ==
                ["Recommended by the agent"]
 
       assert marks.(%{answer: "Neither", custom: true, recommended: false}) == []
       assert marks.(%{answer: "Older", custom: false}) == []
+
+      # The agent's option has its inline marks; a member's words are as written.
+      assert text(row.(%{answer: "**Older**", custom: false}), ".q-xp-ans b") == "Older"
+      assert text(row.(%{answer: "**Older**", custom: true}), ".q-xp-ans") == "**Older**"
     end
 
     test "errors: under their question, describing it, and the focus on the first" do
@@ -2465,10 +2470,48 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         refute html =~ "<img"
         refute html =~ "phx-hook"
         assert text(html, "pre.q-mermaid-source code") == "graph TD; A-->B"
-        assert html =~ "&lt;b&gt;Which&lt;/b&gt;?"
+        # In a short text, HTML is text.
+        assert text(html, ".q-xp-qt") == "<b>Which</b>?"
+        assert count(html, ".q-xp-qt b") == 0
         assert html =~ "&lt;b&gt;Bold&lt;/b&gt;"
         assert text(html, ".q-xp-opt-e") == "<script>x</script>"
       end
+    end
+
+    test "a question, an option's explanation and its proposed wording are formatted" do
+      question =
+        q(9, %{
+          text: "Which **code**?",
+          options: [
+            %{title: "The `new` one", explanation: "It is *short*.", proposal: "Show **both**."}
+          ]
+        })
+
+      html = questions_tab(questions: [question], form: false)
+
+      assert text(html, ".q-xp-qt strong") == "code"
+      assert text(html, ".q-xp-opt-e em") == "short"
+      assert text(html, ".q-xp-opt blockquote strong") == "both"
+      assert text(html, ".q-xp-opt-t") == "The new one"
+      assert text(html, ".q-xp-opt-t code") == "new"
+    end
+
+    test "a closed question's fold: the question and the option chosen, with inline marks" do
+      question = fn answer ->
+        q(1, %{text: "Which **code** of `<name>`?", state: :answered, answer: answer})
+      end
+
+      html = questions_tab(questions: [question.(given(@dana, "The `new` one", nil, 60))])
+      row = "#work-item-questions-question-1"
+
+      assert text(html, "#{row} > summary b bdi") == "Which code of <name>?"
+      assert text(html, "#{row} > summary bdi b") == "code"
+      assert text(html, "#{row} > summary .q-xp-said code") == "new"
+      assert text(html, "#{row}-answer code") == "new"
+
+      # A member's words are as written.
+      html = questions_tab(questions: [question.(given(@dana, nil, "Neither `one`.", 60))])
+      assert text(html, "#{row} > summary .q-xp-said") == "Neither `one`."
     end
   end
 
@@ -2584,6 +2627,52 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       absent = rail.(MapSet.new([1, 3]))
       assert text(absent, "#work-item-review-rc2-reply-1 .q-rc-m") == "Asked as question 2"
       assert count(absent, "#work-item-review-rc2-reply-1 .q-rc-m a") == 0
+    end
+
+    test "a run's reply is formatted, with no script, image or unsafe link; a member's as written" do
+      reply = """
+      Done: the **bold keys** are `shown`.
+      See the list:
+
+      - one
+      - [two](javascript:alert(2)), [three](https://example.com/three)
+
+      <script>alert(1)</script>
+
+      <img src="x" onerror="alert(3)"> ![chart](https://img.example.com/chart.png)
+      """
+
+      member = %{run_reply(nil, nil) | run: nil, by: @dana, text: "Keep **this** <b>one</b>."}
+
+      c =
+        comment("rc1", %{
+          text: "Why **bold**?",
+          replies: [run_reply(:changed, 2, %{text: reply}), member]
+        })
+
+      html = comments_tab([c])
+      r = "#work-item-explore-proposal-review-rc1"
+
+      assert text(html, "#{r}-reply-1 .q-rc-text strong") == "bold keys"
+      assert text(html, "#{r}-reply-1 .q-rc-text code") == "shown"
+      assert count(html, "#{r}-reply-1 .q-rc-text ul > li") == 2
+      # In the size of the card, not in the typography of a document.
+      assert count(html, "#{r}-reply-1 .q-written") == 0
+
+      # HTML is text: no element of it is on the page.
+      refute html =~ "<script"
+      refute html =~ "<img"
+      refute html =~ "javascript:"
+      assert text(html, "#{r}-reply-1 .q-rc-text") =~ "<script>alert(1)</script>"
+
+      assert attr(html, "#{r}-reply-1 .q-rc-text a", "href") == [
+               "https://example.com/three",
+               "https://img.example.com/chart.png"
+             ]
+
+      # What a person wrote is as it was.
+      assert text(html, "#{r}-reply-2 .q-rc-text") == "Keep **this** <b>one</b>."
+      assert text(html, "#{r} > .q-rc-text") == "Why **bold**?"
     end
 
     test "replies: a run's outcome, Asked linked to its question; a member's reply by name" do
@@ -4497,6 +4586,17 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert text(answered, "#ev-1-answers .q-wi-qa-a") == "The lazy one"
     end
 
+    test "answered: the agent's option has its inline marks, a member's words are as written" do
+      question = hd(questions())
+
+      for {custom, words, codes} <- [{false, "Keep both", 1}, {true, "Keep `both`", 0}] do
+        answered = Map.merge(question, %{answer: "Keep `both`", custom: custom})
+        html = event(kind: :answered, actor: @dana, questions: [answered])
+        assert text(html, "#ev-1-answers .q-wi-qa-a") == words
+        assert count(html, "#ev-1-answers .q-wi-qa-a code") == codes
+      end
+    end
+
     test "a review comment on the proposal: who, and the comment quoted as plain text" do
       comment = "Also check the basket.\n<b>not bold</b>"
 
@@ -5349,7 +5449,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             state: :decided,
             decision: %{
               option: "In the account page",
-              reason: "The account page already lists each open order.",
+              reason: "The **account page** already lists each `open` order.",
               run: 41,
               at: ago(720)
             }
@@ -5421,6 +5521,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       # Open: the reason, the run and when, the options with the run's option picked.
       assert text(html, "#{row} .q-xp-dec-r") ==
                "The account page already lists each open order."
+
+      assert text(html, "#{row} .q-xp-dec-r strong") == "account page"
 
       assert text(html, "#{row} .q-xp-cm-m") == "Chosen by the agent 12 minutes ago"
 
@@ -5548,7 +5650,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       assert html =~ ~r{>Changed from</span><wbr></wbr><span class="q-xp-it q-xp-by">}
 
-      assert texts(html, "#{row} .q-xp-ans-old > span") ==
+      assert texts(html, "#{row} .q-xp-ans-old > *") ==
                ["In the account page", "The account page already lists each open order."]
 
       # A member's text in place of an option is the head's words.

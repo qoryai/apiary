@@ -201,6 +201,11 @@ defmodule Apiary.Nodes.Node do
     # (`domains_changeset/2`) and never cast. A person picks among the adapters that serve
     # a workspace's domain (`Apiary.Lingo.Domain.serves?/2`).
     field :domains, {:array, :string}
+    # An adapter's alone (`nodes_links_check`): the link templates its latest start's
+    # description lists, each a `system` and a `template`, from which a page makes the link
+    # of a reference (`Apiary.Integrations.Links`); nil where it lists none, and before its
+    # first start. Set at each start (`links_changeset/2`) and never cast.
+    field :links, {:array, :map}
     # An adapter's alone (`nodes_title_check`): its latest start's description's `title`,
     # its human name, which a page shows in place of `name` (`Apiary.Adapters.title/1`);
     # nil before its first start and where the title fails `title_changeset/2`'s check.
@@ -687,6 +692,21 @@ defmodule Apiary.Nodes.Node do
     changeset
     |> change(domains: domains)
     |> check_constraint(:domains, name: :nodes_domains_check)
+  end
+
+  @doc false
+  # The changeset of the link templates an adapter's description lists
+  # (`Apiary.Integrations.Description`, `links`), or nil for none. `Apiary.Adapters.declare/2`
+  # calls it at each start, on the changeset of the declaration, so the latest start's
+  # description replaces what an earlier one said.
+  @spec links_changeset(Ecto.Changeset.t(), Description.t()) :: Ecto.Changeset.t()
+  def links_changeset(
+        %Ecto.Changeset{data: %__MODULE__{kind: :adapter}} = changeset,
+        %Description{links: links}
+      ) do
+    changeset
+    |> change(links: links)
+    |> check_constraint(:links, name: :nodes_links_check)
   end
 
   @doc false

@@ -934,7 +934,7 @@ defmodule ApiaryWeb.RunPageComponentsTest do
         call(3, "failed", "a")
       ]
 
-      html = row_html(row(overview_rows(events, []), "e-2"))
+      html = row_html(Map.put(row(overview_rows(events, []), "e-2"), :ended_run, true))
 
       assert texts(html, "summary .q-k-mono > bdi") == ["Bash"]
       assert texts(html, "summary .q-bad") == ["Failed"]
@@ -951,6 +951,35 @@ defmodule ApiaryWeb.RunPageComponentsTest do
 
       assert query(html, ".q-tool-over .q-s") |> Enum.count() == 0
       assert query(html, ".q-tool-over a, .q-tool-over [tabindex]") |> Enum.count() == 1
+    end
+
+    test "a failed call has the look of a finished one, unless the run ended on it" do
+      item = fn extra ->
+        [
+          event(1, "runtime.text", %{"text" => "Redesign the checkout", "role" => "user"}),
+          call(2, "started", "a", %{"summary" => "npm test"}),
+          call(3, "failed", "a", Map.put(extra, "error", "Exit code 1"))
+        ]
+        |> overview_rows([])
+        |> row("e-2")
+      end
+
+      html = row_html(item.(%{}))
+      assert query(html, ".q-n-fail, .q-bad, .q-xb-bad, .q-well-err") |> Enum.count() == 0
+      assert query(html, "#e-2-tool:not([open])") |> Enum.count() == 1
+      assert query(html, ".q-n .hero-code-bracket-micro") |> Enum.count() == 1
+      assert html |> texts(".q-well pre") |> Enum.map(&String.trim/1) == ["Exit code 1"]
+
+      html = row_html(item.(%{"interrupted" => true}))
+      assert texts(html, "summary .q-no-end") == ["Interrupted"]
+      assert query(html, ".q-bad") |> Enum.count() == 0
+
+      html = row_html(Map.put(item.(%{"interrupted" => true}), :ended_run, true))
+      assert texts(html, "summary .q-bad") == ["Interrupted"]
+      assert query(html, ".q-no-end") |> Enum.count() == 0
+      # Another id than the closed one's, so an open page mounts it again, open.
+      assert query(html, "#e-2-tool-failed[open] .q-xb-bad .q-well-err") |> Enum.count() == 1
+      assert query(html, ".q-n-fail") |> Enum.count() == 1
     end
 
     test "for a reader without the log, Main session shows its calls and Took, and no text" do

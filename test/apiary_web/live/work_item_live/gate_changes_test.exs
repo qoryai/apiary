@@ -221,7 +221,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   test "a criterion with no check: its two texts, and the mark alone where a check comes " <>
          "or goes" do
     earlier = %{"id" => "ac-2", "text" => "Up to 24 hours."}
-    new = %{"id" => "ac-2", "text" => "Up to 12 hours."}
+    new = %{"id" => "ac-2", "text" => "Up to **12** hours."}
     {:ok, compared} = compare([@ac1, earlier], [@ac1, new])
 
     assert compared.changes == [
@@ -229,7 +229,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
                id: "ac-2",
                kind: :text,
                earlier: "Up to 24 hours.",
-               new: "Up to 12 hours.",
+               new: "Up to **12** hours.",
                earlier_check: nil,
                new_check: nil,
                reason: nil

@@ -7499,7 +7499,79 @@ defmodule Apiary.Stages.SharedRunTest do
       assert report(fix, 1) == :end
       exited!(fix, Repo.reload!(fix_registered))
 
-      assert %DispatchRun{list_entry_id: @fix_b, target_id: ^web} = newest_run(work_item)
+      assert [%DispatchRun{state: :waiting, target_id: ^web}] = started(work_item, @fix_b)
+    end
+
+    test "a member's approval that ends a process queues the run of the process its then names",
+         %{scope: scope} do
+      then = %{
+        "then" => %{"passed" => %{"process" => @fix_b, "stage" => @fix_b_stage}},
+        "stages" => [stage(@fix_a_stage, "Fix checks", workflows(["fix-checks"]))]
+      }
+
+      ctx =
+        at_build_v2!(scope, [
+          side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", %{"member" => true}, then),
+          side(@fix_b, @fix_b_stage, "Resolve conflicts", "resolve-conflicts", %{
+            "member" => true
+          })
+        ])
+
+      %{run: run, work_item: work_item} = ctx
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+
+      assert {:ok, _work_item} =
+               Stages.member_start(scope, reload(work_item), @fix_a, expect_stage: @build)
+
+      {fix, fix_registered} = side_run!(scope, ctx)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(fix)
+      :ok = verdict!(fix, "passed")
+      assert report(fix, 1) == :end
+      exited!(fix, Repo.reload!(fix_registered))
+      assert [%{stage_state: :at_gate}] = process_rows(work_item, @fix_a)
+
+      assert {:ok, _work_item} =
+               Stages.approve(scope, reload(work_item), nil, expect_stage: @fix_a_stage)
+
+      assert [%{stage_state: :running}] = process_rows(work_item, @fix_b)
+      assert [%DispatchRun{state: :waiting}] = started(work_item, @fix_b)
+    end
+
+    test "a member's accept that ends a process queues the run of the process its then names",
+         %{scope: scope} do
+      then = %{"then" => %{"passed" => %{"process" => @fix_b, "stage" => @fix_b_stage}}}
+      member = %{"member" => true}
+
+      ctx =
+        at_build_v2!(scope, [
+          side(@fix_a, @fix_a_stage, "Fix checks", "fix-checks", member, then),
+          side(@fix_b, @fix_b_stage, "Resolve conflicts", "resolve-conflicts", member)
+        ])
+
+      %{run: run, work_item: work_item} = ctx
+      :ok = verdict!(run, "passed")
+      assert report(run, 1) == :end
+      exited!(run, Repo.reload!(ctx.registered))
+
+      assert {:ok, _work_item} =
+               Stages.member_start(scope, reload(work_item), @fix_a, expect_stage: @build)
+
+      {fix, fix_registered} = side_run!(scope, ctx)
+      assert {:session, %{workflow: "fix-checks"}} = before_first(fix)
+      :ok = escalate!(fix, ["The check needs a key."])
+      assert report(fix, 1) == :end
+      exited!(fix, Repo.reload!(fix_registered))
+      assert [%{stage_state: :escalated}] = process_rows(work_item, @fix_a)
+
+      assert {:ok, _work_item} =
+               Stages.resolve_escalation(scope, reload(work_item), :accept, nil,
+                 expect_stage: @fix_a_stage
+               )
+
+      assert [%{stage_state: :running}] = process_rows(work_item, @fix_b)
+      assert [%DispatchRun{state: :waiting}] = started(work_item, @fix_b)
     end
 
     test "an event start and a member start of a process join its run that goes on", %{
@@ -9222,6 +9294,10 @@ defmodule Apiary.Stages.SharedRunTest do
       assert run.id != ctx.run.id and is_binary(run.list_entry_id)
       {run, claim_listing!(scope, run)}
     end
+
+    # The runs of the starts of the process `process_id`.
+    defp started(work_item, process_id),
+      do: Enum.filter(runs(work_item), &(&1.list_entry_id == process_id))
 
     # A failed check opened on the change request of `ctx`, with the key `key`, as an
     # adapter's event opens it.

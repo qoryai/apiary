@@ -102,7 +102,7 @@ defmodule Apiary.Dispatches.SchemaTest do
 
   # The later migration that keeps the comments a person has not sent, whose key links to
   # the artifact versions: down first, and left down, as `@seen_screens` is.
-  @feedback_version 20_261_231_140_000
+  @feedback_version 20_261_231_160_000
   @feedback Apiary.Repo.Migrations.KeepTheCommentsAPersonHasNotSent
 
   # The later migration that keeps on a comment the run it went to, whose key links to the
