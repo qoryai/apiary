@@ -4936,6 +4936,11 @@ msgstr ""
 msgid "A step on the files of %{target} failed on the machine."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "A step ran out of disk space."
+msgstr ""
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "A stored secret"
@@ -8799,11 +8804,6 @@ msgstr ""
 #: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Completed."
-msgstr ""
-
-#: lib/apiary/runs/preparation.ex
-#, elixir-autogen, elixir-format
-msgid "Compose the harness"
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/inspector.ex
@@ -23714,6 +23714,11 @@ msgstr ""
 msgid "The machine could not fetch %{target}."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The machine could not install the runtime."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The machine could not pull the run's image."
@@ -28214,6 +28219,11 @@ msgstr ""
 msgid "a step on the target's files failed"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "a step ran out of disk space"
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "a track"
@@ -29634,6 +29644,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "running"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "runtime could not be installed"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex

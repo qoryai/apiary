@@ -1,0 +1,5 @@
+{
+  "state": "failed",
+  "reason": "step_out_of_disk",
+  "exit_code": 1
+}

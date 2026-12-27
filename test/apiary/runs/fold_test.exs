@@ -1577,6 +1577,19 @@ defmodule Apiary.Runs.FoldTest do
       end
     end
 
+    test "a cancelled exit is failed with the reason out_of_disk, and cancelled with any other or none" do
+      for {reason, state} <- [
+            {%{"reason" => "out_of_disk"}, "failed"},
+            {%{"reason" => "timeout"}, "cancelled"},
+            {%{}, "cancelled"}
+          ] do
+        exit = Map.merge(%{"state" => "cancelled", "exit_code" => 143}, reason)
+
+        assert %{1 => %{state: ^state, exit_code: 143}} =
+                 Fold.fold(@run, [step_started(2, 1), step_exited(3, 1, exit)]).steps
+      end
+    end
+
     test "integers outside their columns are absent, and a long name is cut" do
       steps =
         Fold.fold(@run, [

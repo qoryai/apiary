@@ -512,6 +512,8 @@ defmodule ApiaryWeb.RunComponents do
   defp words_of("repository_check_failed", _run),
     do: gettext("a step on the target's files failed")
 
+  defp words_of("runtime_install_failed", _run), do: gettext("runtime could not be installed")
+  defp words_of("step_out_of_disk", _run), do: gettext("a step ran out of disk space")
   defp words_of("push_scope_refused", _run), do: gettext("files changed outside the plan")
   defp words_of("push_key_found", _run), do: gettext("work contains a secret")
   defp words_of("history_rewritten", _run), do: gettext("earlier work changed")
