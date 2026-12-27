@@ -64,6 +64,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Each link in a pull request's comment opens Verify at its criterion and plays the film
   from its moment, with several repositories the film of the pull request's repository.
 - Verify shows a criterion's observed line on the lines it was written with.
+- A run reads in `run.can_return` whether `changes-requested` from its current workflow
+  returns the work item to a stage or, once the limit is reached, stops it for a person.
 <!-- /feature -->
 
 <!-- feature: secrets -->

@@ -174,7 +174,8 @@ defmodule Apiary.WorkflowEndToEndTest do
              "id" => run.run_id,
              "number" => run.number,
              "workflow" => "explore-a-ticket",
-             "round" => 1
+             "round" => 1,
+             "can_return" => false
            }
 
     assert snapshot["stage"] == %{
@@ -332,7 +333,8 @@ defmodule Apiary.WorkflowEndToEndTest do
              "id" => run.run_id,
              "number" => run.number,
              "workflow" => "capture-demo",
-             "round" => 1
+             "round" => 1,
+             "can_return" => false
            }
 
     assert snapshot["stage"] == %{
@@ -379,7 +381,8 @@ defmodule Apiary.WorkflowEndToEndTest do
              "id" => second.run_id,
              "number" => second.number,
              "workflow" => "capture-demo",
-             "round" => 2
+             "round" => 2,
+             "can_return" => false
            }
 
     assert %{"round" => 2, "rounds" => 3, "state" => "running"} = snapshot["stage"]
@@ -512,7 +515,8 @@ defmodule Apiary.WorkflowEndToEndTest do
              "id" => next.run_id,
              "number" => next.number,
              "workflow" => "capture-demo",
-             "round" => 1
+             "round" => 1,
+             "can_return" => false
            }
 
     assert %{"round" => 1, "state" => "running"} = snapshot["stage"]
