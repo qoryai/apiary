@@ -10708,7 +10708,7 @@ defmodule Apiary.Stages do
   # version of a run that stopped after it (`run_stop/2`), or that a member cancelled
   # while it runs, or of a shared run whose newest reported session failed or was
   # cancelled, as its verdict does not count. A version that a `:list` session stored
-  # proposes none either (`counted_verdict_version/1`).
+  # proposes none either (`counted_verdict_versions/1`).
   defp proposal(work_item, artifacts \\ nil)
 
   defp proposal(%WorkItem{stage_id: stage_id} = work_item, artifacts) when is_binary(stage_id) do
@@ -12233,18 +12233,19 @@ defmodule Apiary.Stages do
   defp stopped_at?(%DispatchRun{} = run), do: stopped?(run)
   defp stopped_at?(state), do: state in ["failed", "cancelled"]
 
-  # counted_verdict_version/1 is the newest version of the work item's `verdict` named
-  # `main` that counts, with its files, as the run API serves it to a run: a person's
-  # version, or a run's where no member cancelled the run (`reported_verdict/1`), the run
-  # did not end other than by its exit (`run_stop/2`), and, but for `escalate`
-  # (`counted_verdict/2`), the run did not stop: it did not end stopped
-  # (`ended_stopped?/2`), and, for a shared run, its newest reported session did not fail
-  # and was not cancelled. A run that has not ended has not stopped, so its later
-  # sessions read its verdict. A version that a `:list` session stored does not count
-  # (`list_spans/1`). nil for none.
+  # counted_verdict_versions/1 is, for each workflow, the newest version of the work item's
+  # `verdict` named `main` that counts, with its files, the newest first, as the run API
+  # serves them to a run. The versions with no workflow have one too, so the first is the
+  # newest of all that count. A version counts where it is a person's, or a run's where no
+  # member cancelled the run (`reported_verdict/1`), the run did not end other than by its
+  # exit (`run_stop/2`), and, but for `escalate` (`counted_verdict/2`), the run did not
+  # stop: it did not end stopped (`ended_stopped?/2`), and, for a shared run, its newest
+  # reported session did not fail and was not cancelled. A run that has not ended has not
+  # stopped, so its later sessions read its verdict. A version that a `:list` session
+  # stored does not count (`list_spans/1`). [] for none.
   @doc false
-  @spec counted_verdict_version(WorkItem.t()) :: Apiary.Artifacts.Version.t() | nil
-  def counted_verdict_version(%WorkItem{id: id} = work_item) do
+  @spec counted_verdict_versions(WorkItem.t()) :: [Apiary.Artifacts.Version.t()]
+  def counted_verdict_versions(%WorkItem{id: id} = work_item) do
     runs =
       Repo.all(
         from d in DispatchRun,
@@ -12271,7 +12272,13 @@ defmodule Apiary.Stages do
     work_item
     |> Artifacts.versions("verdict", "main")
     |> Enum.reject(&listed?(&1.number, spans[&1.run_id]))
-    |> Enum.find(&verdict_counts?(&1, Map.fetch(stops, &1.run_id)))
+    |> Enum.group_by(& &1.workflow)
+    |> Enum.flat_map(fn {_workflow, versions} ->
+      versions
+      |> Enum.find(&verdict_counts?(&1, Map.fetch(stops, &1.run_id)))
+      |> List.wrap()
+    end)
+    |> Enum.sort_by(& &1.number, :desc)
   end
 
   # A version that no run wrote, or whose run is gone, counts. None counts from a run that

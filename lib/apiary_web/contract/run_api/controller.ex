@@ -103,7 +103,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   def work_item(conn, %{"run_id" => run_id}) do
     with {:ok, run} <- run(conn, run_id),
-         {:ok, body} <- Wire.work_item(run, newest_verdict(run.work_item)) do
+         {:ok, body} <- Wire.work_item(run, verdicts(run.work_item)) do
       answer(conn, 200, body)
     else
       {:error, :not_found} -> error(conn, 404, "not_found")
@@ -747,24 +747,20 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     end
   end
 
-  # The newest verdict of the work item that counts, with its content, for the work
-  # item's answer.
-  defp newest_verdict(work_item) do
-    case Boundary.counted_verdict(work_item) do
-      nil ->
-        nil
+  # Each workflow's newest verdict of the work item that counts, the newest first, with its
+  # content, nil for one that cannot be read, for the work item's answer.
+  defp verdicts(work_item) do
+    for version <- Boundary.counted_verdicts(work_item) do
+      content =
+        with [file | _] <- files(version),
+             {:ok, bytes} <- read(file),
+             {:ok, %{} = content} <- Jason.decode(bytes) do
+          content
+        else
+          _unreadable -> nil
+        end
 
-      version ->
-        content =
-          with [file | _] <- files(version),
-               {:ok, bytes} <- read(file),
-               {:ok, %{} = content} <- Jason.decode(bytes) do
-            content
-          else
-            _unreadable -> nil
-          end
-
-        Wire.verdict(version, content)
+      {version, content}
     end
   end
 

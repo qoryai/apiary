@@ -141,10 +141,10 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
         Apiary.Runs.Target.dispatched(dispatch_run.id)
       )
 
-  # counted_verdict/1 is the work item's newest verdict that counts, with its files
-  # (`Apiary.Stages.counted_verdict_version/1`).
-  @spec counted_verdict(WorkItem.t()) :: map | nil
-  def counted_verdict(work_item), do: Apiary.Stages.counted_verdict_version(work_item)
+  # counted_verdicts/1 is each workflow's newest verdict of the work item that counts, with
+  # its files, the newest first (`Apiary.Stages.counted_verdict_versions/1`).
+  @spec counted_verdicts(WorkItem.t()) :: [map]
+  def counted_verdicts(work_item), do: Apiary.Stages.counted_verdict_versions(work_item)
 
   # The document of the process version of `dispatch_run`, a run of `work_item`: the
   # workspace's current one for a run with none.

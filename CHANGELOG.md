@@ -76,6 +76,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   criteria, such as Release's, links them: **Acceptance criteria**.
 - A run reads in `run.can_return` whether `changes-requested` from its current workflow
   returns the work item to a stage or, once the limit is reached, stops it for a person.
+- A run reads in `verdicts` each workflow's newest verdict that counts, without its
+  points, beside `verdict`, the newest of all that count.
 <!-- /feature -->
 
 <!-- feature: secrets -->

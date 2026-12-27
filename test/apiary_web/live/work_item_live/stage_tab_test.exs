@@ -8000,7 +8000,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     # The verdict the work item's next run reads, as the run API serves it.
     defp served_verdict(work_item) do
       {:ok, document} =
-        work_item |> Stages.counted_verdict_version() |> Stages.Artifacts.stored_json()
+        work_item |> Stages.counted_verdict_versions() |> hd() |> Stages.Artifacts.stored_json()
 
       document
     end
