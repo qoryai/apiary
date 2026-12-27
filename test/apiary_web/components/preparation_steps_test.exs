@@ -66,11 +66,14 @@ defmodule ApiaryWeb.PreparationStepsTest do
     )
   end
 
+  # The name of the compose step, as qory sends it, which its row shows.
+  @compose "Compose the harness and install Claude Code"
+
   defp steps do
     [
       step(1, "fetch", "Fetch git.example.com/acme/storefront", 42, 4),
       step(2, "image", "Image registry.example.com/acme/storefront-dev", 46, 36),
-      step(3, "compose", "Compose the harness", 82.5, 0.5),
+      step(3, "compose", @compose, 82.5, 0.5),
       step(4, "setup", "Setup postCreateCommand: npm ci", 83, 48),
       step(5, "wall", "Start the wall", 131, 0.5, %{sent_name: "start the wall"}),
       step(6, "join", "Join session 1", 132, 1)
@@ -160,7 +163,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
     assert names(html, @grouped) == [
              "Clone the repository",
              "Pull the images",
-             "Compose the harness",
+             @compose,
              "Set up the dev container"
            ]
 
@@ -189,13 +192,12 @@ defmodule ApiaryWeb.PreparationStepsTest do
 
   test "a step of a kind the labels have is its label; any other kind keeps qory's name" do
     assert PreparationComponents.step_label(%{kind: "fetch"}) == "Clone the repository"
-    assert PreparationComponents.step_label(%{kind: "compose"}) == "Compose the harness"
     assert PreparationComponents.step_label(%{kind: "image"}) == "Pull the images"
     assert PreparationComponents.step_label(%{kind: "build"}) == "Build the image"
     assert PreparationComponents.step_label(%{kind: "setup"}) == "Set up the dev container"
     assert PreparationComponents.step_label(%{kind: "join"}) == "Start the agent"
 
-    for kind <- ["wall", "push", "check", nil],
+    for kind <- ["compose", "wall", "push", "check", nil],
         do: assert(PreparationComponents.step_label(%{kind: kind}) == nil)
 
     check = step(7, "check", "Check the storefront", 90, 1)
@@ -203,7 +205,8 @@ defmodule ApiaryWeb.PreparationStepsTest do
 
     # A label is a text of the page; a name came from the run, isolated as sent text.
     assert html |> LazyHTML.query("#prepare-machine-step-1 summary bdi") |> Enum.count() == 0
-    assert html |> LazyHTML.query("#prepare-machine-step-3 summary bdi") |> Enum.count() == 0
+    assert html |> LazyHTML.query("#prepare-machine-step-4 summary bdi") |> Enum.count() == 0
+    assert names(html, "#prepare-machine-step-3 summary bdi") == [@compose]
     assert names(html, "#prepare-machine-step-7 summary bdi") == ["Check the storefront"]
   end
 
@@ -249,7 +252,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
     assert names(html, @grouped) == [
              "Clone the repository",
              "Pull the images",
-             "Compose the harness",
+             @compose,
              "Set up the dev container"
            ]
 
@@ -359,7 +362,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       assert names(html, @grouped) == [
                "Clone the repository",
                "Pull the images",
-               "Compose the harness",
+               @compose,
                "Set up the dev container"
              ]
 

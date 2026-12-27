@@ -314,6 +314,8 @@ defmodule Apiary.Stages.StoppedByTest do
             {"target_fetch_failed", "The machine could not fetch TARGET."},
             {"forge_unreachable", "The machine could not reach TARGET."},
             {"repository_check_failed", "A git step on TARGET failed on the machine."},
+            {"runtime_install_failed", "The machine could not install the runtime."},
+            {"step_out_of_disk", "A step ran out of disk space."},
             {"push_scope_refused",
              "The agent changed files that this step may not change, for example a file outside its plan, so the run's work was not sent."},
             {"push_key_found",
@@ -804,10 +806,14 @@ defmodule Apiary.Stages.StoppedByTest do
             {"forge_unreachable", :workspace},
             {"repository_check_failed", :workspace},
             {"run_api_failed", :workspace},
+            {"runtime_install_failed", :workspace},
+            {"step_out_of_disk", :workspace},
             {"machine_setup_invalid", :workspace},
             {"forge_unreachable", :instance},
             {"repository_check_failed", :instance},
             {"run_api_failed", :instance},
+            {"runtime_install_failed", :instance},
+            {"step_out_of_disk", :instance},
             {"machine_setup_invalid", :instance},
             {"harness_invalid", :workspace},
             {"history_rewritten", :workspace},
@@ -846,7 +852,8 @@ defmodule Apiary.Stages.StoppedByTest do
               %{member: ask, owner: "See the cause on the page of run #{n}.", instance_admin: ask}
 
             {_code, :workspace}
-            when code in ~w(forge_unreachable repository_check_failed run_api_failed) ->
+            when code in ~w(forge_unreachable repository_check_failed run_api_failed
+                            runtime_install_failed step_out_of_disk) ->
               ask =
                 "If it fails again, ask an admin of #{ws} to see the cause on the page of run #{n}."
 

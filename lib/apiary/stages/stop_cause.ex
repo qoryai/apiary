@@ -44,7 +44,8 @@ defmodule Apiary.Stages.StopCause do
   @end_codes ~w(push_credential_missing push_not_recorded run_documents_invalid
                 machine_setup_invalid target_fetch_failed forge_unreachable
                 repository_check_failed push_scope_refused push_key_found history_rewritten
-                push_head_changed push_refused harness_invalid)
+                push_head_changed push_refused harness_invalid runtime_install_failed
+                step_out_of_disk)
 
   # The end codes whose cause names the work item's target.
   @target_codes ~w(push_not_recorded target_fetch_failed forge_unreachable
@@ -58,7 +59,7 @@ defmodule Apiary.Stages.StopCause do
   # The end codes whose cause lies on the machine of the run's pool, so that who acts
   # depends on where the pool is (`end_code_place/4`).
   @pooled_codes ~w(machine_setup_invalid forge_unreachable repository_check_failed
-                   run_api_failed)
+                   run_api_failed runtime_install_failed step_out_of_disk)
 
   # The end codes, and the code of a build, whose action differs by the reader
   # (`end_code_action/4`).
@@ -67,7 +68,8 @@ defmodule Apiary.Stages.StopCause do
 
   # The end codes of the pool whose action says what to do if the run fails again, so that
   # it follows the point's stored fix (`follows_fix?/1`).
-  @follows_fix_codes ~w(forge_unreachable repository_check_failed run_api_failed)
+  @follows_fix_codes ~w(forge_unreachable repository_check_failed run_api_failed
+                        runtime_install_failed step_out_of_disk)
 
   # The walk failures whose fix is on the set-up step Harness.
   @harness_step_failures ~w(no_harness scp_form credential_in_address too_many ref_missing)
@@ -204,13 +206,14 @@ defmodule Apiary.Stages.StopCause do
   #   * `{:end_code, code, place}`, its exit is `failed` with one of the end codes qory
   #     closes a run with for a cause it knows (`end_code_words/3`). `place` says the side
   #     where the code does not: for a cause on the pool's machine, `machine_setup_invalid`,
-  #     `forge_unreachable` or `repository_check_failed`, the pool as above; for
-  #     `harness_invalid`, the side of the module that wrote the run's fault where the exit
-  #     names it (`exit_fault_from`), `:instance` for `qory` and `:workspace` for
-  #     `workspace`; else `:instance` for a harness shared with every workspace, the one
-  #     built into Qory Apiary (`Apiary.Harnesses.Builtin`), the Qory harness of the
-  #     workspace's type, or a stack that extends the Qory harness and adds nothing to it,
-  #     and `:workspace` for the workspace's; nil for the others.
+  #     `forge_unreachable`, `repository_check_failed`, `runtime_install_failed` or
+  #     `step_out_of_disk`, the pool as above; for `harness_invalid`, the side of the
+  #     module that wrote the run's fault where the exit names it (`exit_fault_from`),
+  #     `:instance` for `qory` and `:workspace` for `workspace`; else `:instance` for a
+  #     harness shared with every workspace, the one built into Qory Apiary
+  #     (`Apiary.Harnesses.Builtin`), the Qory harness of the workspace's type, or a
+  #     stack that extends the Qory harness and adds nothing to it, and `:workspace` for the
+  #     workspace's; nil for the others.
   #
   # Nil for any other run, and for no registered run. `registered` has the columns
   # `registered_run/1` selects, or is the registered run.
@@ -1201,6 +1204,12 @@ defmodule Apiary.Stages.StopCause do
     do:
       {gettext("A step on the files of %{target} failed on the machine.", target: facts.target),
        nil, nil}
+
+  defp end_code_parts("runtime_install_failed", _place, _facts),
+    do: {gettext("The machine could not install the runtime."), nil, nil}
+
+  defp end_code_parts("step_out_of_disk", _place, _facts),
+    do: {gettext("A step ran out of disk space."), nil, nil}
 
   defp end_code_parts("push_scope_refused", _place, _facts),
     do:

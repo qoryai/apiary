@@ -202,6 +202,8 @@ defmodule ApiaryWeb.RunComponentsTest do
             {"target_fetch_failed", "target could not be fetched"},
             {"forge_unreachable", "target not reachable"},
             {"repository_check_failed", "a step on the target's files failed"},
+            {"runtime_install_failed", "runtime could not be installed"},
+            {"step_out_of_disk", "a step ran out of disk space"},
             {"push_scope_refused", "files changed outside the plan"},
             {"push_key_found", "work contains a secret"},
             {"history_rewritten", "earlier work changed"},
