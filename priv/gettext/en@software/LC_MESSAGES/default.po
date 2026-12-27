@@ -3902,9 +3902,7 @@ msgstr ""
 msgid "%{track} is not offered, because this work item already went through %{stage}."
 msgstr ""
 
-#: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "%{type} %{name} v%{number}"
 msgstr ""
@@ -3918,7 +3916,6 @@ msgstr ""
 #: lib/apiary_web/components/output_components.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
-#: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "%{type} v%{number}"
 msgstr ""

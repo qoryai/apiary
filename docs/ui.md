@@ -3684,6 +3684,21 @@ the same frames (`ApiaryWeb.WorkItemComponents.explore_tab/1`).
 A mockup of pages in its frame shows as on its version's page: see "A mockup of pages"
 below.
 
+## An artifact's names
+
+An artifact's title is its type with a space for each "-", its name where it is not `main`,
+and the version's number: "build plan v1", "mockup checkout v1"
+(`ApiaryWeb.ArtifactComponents.title/2`). It is the heading of the version's page and the
+artifact's row in a work item's Artifacts. Ids, addresses and the names of downloads keep
+the type's id.
+
+The page of a version of a structured type shows its JSON as a table. The row of a
+member has the `title` that its property has in the type's JSON Schema, through
+`properties`, `items` and `$ref`s to `$defs`: for a run's version, the schema of the
+process its run works by, else the workspace's type's. A property without a title, or a
+type without a schema, gives the member's name with spaces for "_" and "-" and a capital
+first letter: "Acted by" for `acted_by`.
+
 ## A mockup of pages
 
 A version of `mockup` with a `screens.json` shows its screens in a sandboxed frame, on

@@ -2794,6 +2794,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: factory -->
+- An artifact's title has spaces in its type, “acceptance criteria v1” in place of
+  “acceptance-criteria v1”, on its version's page and in a work item's **Artifacts**. The
+  rows of a JSON artifact have the titles of its type's schema; a member without one has
+  its name in words, “Acted by” in place of `acted_by`.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway you add receives the model keys, repository access and stored secrets of its
   workspace's runs, or of its organisation's. Gateways you already have need no change.
