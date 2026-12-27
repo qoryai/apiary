@@ -309,8 +309,8 @@ defmodule ApiaryWeb.SpendDialog do
     )
   end
 
-  # process_line/2 is what Request changes at a gate starts where a process that starts
-  # besides at take in reads the note: a run of `workflow`, by its name in `names`, the
+  # process_line/2 is what Send at a gate starts where a process that starts
+  # besides at take in reads the comments: a run of `workflow`, by its name in `names`, the
   # workspace's workflow names that the page read once (`Apiary.Stages.workflow_names/1`),
   # else its id.
   @doc false

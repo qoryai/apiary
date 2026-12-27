@@ -78,6 +78,26 @@ defmodule ApiaryWeb.ConnCase do
   end
 
   @doc """
+  Drafts `params` on the page of a work item and clicks Send
+  (`ApiaryWeb.WorkItemLive.Feedback`): the HTML after the click, with the spend's dialog
+  where the send starts a run. The answers go to the questions' form `form`, or to the
+  column's at a gate, whose decisions' fields belong to it; `"comment"` is the text of
+  "Comment on <stage>".
+  """
+  def send_feedback(view, params \\ %{}, form \\ "#work-item-feedback-stage") do
+    {comment, answers} = Map.split(params, ["comment"])
+
+    for {form, %{} = draft} <- [{"#work-item-feedback-stage", comment}, {form, answers}],
+        map_size(draft) > 0,
+        do:
+          view |> Phoenix.LiveViewTest.element(form) |> Phoenix.LiveViewTest.render_change(draft)
+
+    view
+    |> Phoenix.LiveViewTest.element("#work-item-feedback-send")
+    |> Phoenix.LiveViewTest.render_click()
+  end
+
+  @doc """
   Clicks the confirm button of the take in's dialog
   (`ApiaryWeb.BacklogComponents.take_in_dialog/1`) with `comment` in its comment box, so
   the ticket is taken in; the result of the submit.

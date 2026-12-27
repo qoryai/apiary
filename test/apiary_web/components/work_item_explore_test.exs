@@ -163,13 +163,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
            ]
   end
 
-  # The field has no pause until its first change, and none again once it loses the focus.
-  defp assert_first_change_at_once(html, field) do
-    assert attr(html, field, "phx-debounce") == []
-    assert [blur] = attr(html, field, "phx-blur")
-    assert Jason.decode!(blur) == [["remove_attr", %{"attr" => "phx-debounce"}]]
-  end
-
   defp doc(html), do: LazyHTML.from_fragment(html)
   defp query(html, selector), do: html |> doc() |> LazyHTML.query(selector)
   defp squish(text), do: text |> String.replace(~r/\s+/, " ") |> String.trim()
@@ -859,42 +852,17 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       card(w, extra)
     end
 
-    test "a member who may act: the badge, the line, and the link to the Questions tab" do
-      html = asked(3, questions_path: "/8wonders/main/work/94/questions", commenting: true)
+    test "a member who may act: the badge" do
+      html = asked(3)
 
       assert text(html, "h2") == "Explore"
       assert text(html, ".q-wi-badge") == "Needs answers"
       assert count(html, ".q-wi-step-ask") == 1
       assert attr(html, ".q-wi-step-h .q-wi-mk", "class") == ["q-wi-mk q-wi-mk-wait"]
 
-      assert text(html, "#work-item-step-line") ==
-               "Answer the 3 questions or add a comment, then click Send answers."
-
+      assert count(html, "#work-item-step-line") == 0
       assert count(html, ".q-wi-play") == 0
-
-      assert text(html, "#work-item-step-explore") == "Answer the questions"
-      assert attr(html, "#work-item-step-explore", "href") == ["/8wonders/main/work/94/questions"]
       assert count(html, "button") == 0
-    end
-
-    test "one question; on the Questions tab, no link" do
-      html = asked(1, commenting: true)
-
-      assert text(html, "#work-item-step-line") ==
-               "Answer the question or add a comment, then click Send answers."
-
-      assert count(html, "#work-item-step-explore") == 0
-
-      linked = asked(1, questions_path: "/8wonders/main/work/94/questions")
-      assert text(linked, "#work-item-step-explore") == "Answer the question"
-    end
-
-    test "where Explore's tab has no comment field, the line names only the answers" do
-      assert text(asked(1), "#work-item-step-line") ==
-               "Answer the question, then click Send answers."
-
-      assert text(asked(3), "#work-item-step-line") ==
-               "Answer the 3 questions, then click Send answers."
     end
 
     test "a reader who may not act: that a member answers next, no button" do
@@ -902,7 +870,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {3, "Next, a member answers the questions."},
             {1, "Next, a member answers the question."}
           ] do
-        html = asked(n, can_act: false, questions_path: "/8wonders/main/work/94/questions")
+        html = asked(n, can_act: false)
         assert count(html, "#work-item-step-line") == 0
         refute html =~ "instead of a proposal"
         assert text(html, "#work-item-step-waits") == waits
@@ -1083,12 +1051,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
   end
 
   describe "step_card/1, Confirm" do
-    test "the line, Approve and Read the proposal; no Confirm and no Change" do
+    test "Approve and Read the proposal; no Confirm and no Change" do
       html = card(work_item(%{}), explore_path: "/8wonders/main/work/88/explore")
 
-      assert text(html, "#work-item-step-line") ==
-               "Approve the proposal, or add a comment and click Ask for a new proposal."
-
+      assert count(html, "#work-item-step-line") == 0
       assert count(html, ".q-wi-play") == 0
       assert text(html, "#work-item-step-explore") == "Read the proposal"
       assert attr(html, "#work-item-step-explore", "href") == ["/8wonders/main/work/88/explore"]
@@ -1152,12 +1118,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           w = work_item(%{status: :queued, run: %{attempt: 2, of: 3, answers_by: people}})
           assert text(card(w), ".q-wi-icon-line") == line
         end
-
-        assert text(asked(3), "#work-item-step-line") ==
-                 "Answer the 3 questions, then click Send answers."
-
-        assert text(card(work_item(%{})), "#work-item-step-line") ==
-                 "Approve the proposal, or add a comment and click Ask for a new proposal."
       end)
     end
   end
@@ -1941,7 +1901,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         Keyword.merge(
           [
             can_act: true,
-            can_send: true,
             proposal: proposal_v(2),
             review_comments: comments
           ],
@@ -1950,147 +1909,38 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       )
     end
 
-    test "without open review comments: the comment, Run another round disabled, Confirm primary" do
-      closed = comment("rc1", %{state: :closed, replies: [run_reply(:changed, 2)]})
-      html = gate_tab([closed])
+    test "Approve alone, filled, whatever the comments" do
       g = "#work-item-explore-gate"
 
-      assert attr(html, "#work-item-explore > *", "id") |> Enum.take(2) ==
-               ["work-item-explore-proposal", "work-item-explore-gate"]
-
-      assert text(html, "#{g} .q-xp-cap") ==
-               "Ask for a new proposal runs Explore again. The agent reads your comment and writes the next proposal."
-
-      assert text(html, "#{g} .q-xp-comment label") == "Comment on the whole proposal"
-      assert attr(html, "#{g} .q-xp-comment label", "for") == ["work-item-explore-gate-comment"]
-      assert attr(html, "#{g}-comment", "name") == ["comment"]
-
-      assert attr(html, "#{g}-comment", "placeholder") == [
-               "Tell Explore what to change in the proposal."
-             ]
-
-      assert attr(html, g, "phx-submit") == ["answer"]
-      assert_draft_change(html, g)
-      assert_first_change_at_once(html, "#{g}-comment")
-      assert texts(html, "#{g} button") == ["Ask for a new proposal", "Approve"]
-      assert attr(html, "#{g}-send", "type") == ["submit"]
-      assert attr(html, "#{g}-send", "disabled") == [""]
-      refute attr(html, "#{g}-send", "class") |> hd() =~ "btn-primary"
-      assert attr(html, "#{g}-go", "phx-click") == ["confirm"]
-      assert attr(html, "#{g}-go", "phx-value-number") == ["41"]
-      assert attr(html, "#{g}-go", "class") |> hd() =~ "btn-primary"
-      assert count(html, "#{g}-unread") == 0
-
-      # The field never words itself as a review comment.
-      field = html |> query("#{g} .q-xp-comment") |> LazyHTML.to_html()
-      refute field =~ ~r/review comment/i
-    end
-
-    test "Run another round is enabled by a comment, or by an open review comment" do
-      g = "#work-item-explore-gate"
-      written = gate_tab([], comment: "Also check the account page.")
-
-      assert attr(written, "#{g}-send", "disabled") == []
-      assert text(written, "#{g}-comment") == "Also check the account page."
-      assert attr(gate_tab([], comment: " \n "), "#{g}-send", "disabled") == [""]
-      assert attr(gate_tab([comment("rc1")]), "#{g}-send", "disabled") == []
-    end
-
-    test "with open review comments: Confirm and what it leaves unread" do
-      for {open, words} <- [
-            {1, "Approve leaves 1 comment unread."},
-            {2, "Approve leaves 2 comments unread."}
-          ] do
-        comments = for i <- 1..open, do: comment("rc#{i}")
+      for comments <- [[], [comment("rc1")]] do
         html = gate_tab(comments)
-        g = "#work-item-explore-gate"
 
-        assert attr(html, "#{g} input[type=hidden]", "value") == ["41"]
-        assert attr(html, "#{g}-send .hero-play-micro", "class") != []
-        assert attr(html, "#{g}-go", "type") == ["button"]
-        assert attr(html, "#{g}-go", "aria-describedby") == ["work-item-explore-gate-unread"]
-        assert text(html, "#{g}-unread") == words
-        assert texts(html, "#{g} button") == ["Ask for a new proposal", "Approve"]
+        assert attr(html, "#work-item-explore > *", "id") |> Enum.take(2) ==
+                 ["work-item-explore-proposal", "work-item-explore-gate"]
+
+        assert texts(html, "#{g} button") == ["Approve"]
+        assert attr(html, "#{g}-go", "phx-click") == ["confirm"]
+        assert attr(html, "#{g}-go", "phx-value-number") == ["41"]
+        assert attr(html, "#{g}-go", "class") |> hd() =~ "btn-primary"
+        assert count(html, "#{g} textarea") == 0
       end
     end
 
-    test "a reader who may not write review comments: Confirm alone; one with neither right: none" do
-      html = gate_tab([comment("rc1")], can_send: false)
-      assert count(html, "#work-item-explore-gate-send, #work-item-explore-gate-comment") == 0
-      assert text(html, "#work-item-explore-gate-go") == "Approve"
-
-      none = gate_tab([comment("rc1")], can_act: false, can_send: false)
-      assert count(none, "#work-item-explore-gate") == 0
+    test "a reader who may not approve: no gate" do
+      assert count(gate_tab([], can_act: false), "#work-item-explore-gate") == 0
     end
 
-    test "where the step card has Approve: no Approve and none of its lines under the proposal" do
-      g = "#work-item-explore-gate"
-
-      # May send: the comment and Run another round stay.
-      html = gate_tab([comment("rc1")], approve: false)
-      assert texts(html, "#{g} button") == ["Ask for a new proposal"]
-      assert count(html, "#{g}-go, #{g}-hint, #{g}-unread") == 0
-
-      # May only confirm: no gate.
-      alone = gate_tab([comment("rc1")], approve: false, can_send: false)
-      assert count(alone, g) == 0
-
-      # May only confirm, where the gate offers tracks: the gate's form, hidden, for the step
-      # card's radios, with no radio and no button in it.
-      offer = %{
-        tracks: [
-          %{id: "standard", name: "Standard", description: nil},
-          %{id: "fast-track", name: "Fast track", description: nil}
-        ],
-        skipped: [],
-        selected: "fast-track",
-        picked: nil,
-        proposed: "fast-track",
-        reason: nil,
-        stage: "Explore"
-      }
-
-      tracks = gate_tab([comment("rc1")], approve: false, can_send: false, track_offer: offer)
-      assert count(tracks, "form#{g}[hidden]") == 1
-      assert count(tracks, "#{g} input[name=track], #{g}-track") == 0
-      assert count(tracks, "#{g} button, #{g} .q-xp-gate-go") == 0
-
-      # May send, where the gate offers tracks: the comment right above Run another round.
-      sends = gate_tab([comment("rc1")], approve: false, track_offer: offer)
-      assert count(sends, "form#{g}[hidden]") == 0
-      assert count(sends, "#{g} input[name=track]") == 0
-      assert count(sends, "#{g} .q-xp-comment + .q-xp-form-foot #{g}-send") == 1
+    test "where the step card has Approve: no gate under the proposal" do
+      assert count(gate_tab([comment("rc1")], approve: false), "#work-item-explore-gate") == 0
     end
 
-    test "each control by its right: the comment and Run another round, Confirm and its line" do
-      g = "#work-item-explore-gate"
-
-      # May send (`work_item.review_comment`), may not confirm (`work_item.confirm`).
-      html = gate_tab([comment("rc1")], can_act: false)
-      assert texts(html, "#{g} button") == ["Ask for a new proposal"]
-      assert attr(html, "#{g}-send", "class") |> hd() =~ "btn-primary"
-      assert count(html, "#{g} .q-xp-cap, #{g}-comment") == 2
-      assert count(html, "#{g}-go, #{g}-unread") == 0
-
-      # May confirm, may not send: no line on the review comments, which the reader
-      # may not send.
-      html = gate_tab([comment("rc1")], can_send: false)
-      assert texts(html, "#{g} button") == ["Approve"]
-      assert attr(html, "#{g}-go", "class") |> hd() =~ "btn-primary"
-      assert count(html, "#{g}-send, #{g}-unread, #{g} .q-xp-cap, #{g}-comment") == 0
-
-      # May do both: Approve with the line on the open review comment.
-      html = gate_tab([comment("rc1")], [])
-      assert text(html, "#{g}-unread") == "Approve leaves 1 comment unread."
-    end
-
-    test "a reader with neither right: only the line of a send that was not made" do
+    test "a reader who may no longer approve: only why their Approve was not made" do
       line = "Ask an approver of Explore to act on it."
-      html = gate_tab([comment("rc1")], can_act: false, can_send: false, move_error: line)
+      html = gate_tab([comment("rc1")], can_act: false, move_error: line)
       g = "#work-item-explore-gate"
 
       assert text(html, "#{g}-error") == line
-      assert count(html, "#{g} button, #{g} .q-xp-cap, #{g}-unread, #{g}-comment") == 0
+      assert count(html, "#{g} button") == 0
     end
 
     test "the old field and Send change are gone" do
@@ -2111,8 +1961,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             number: 41,
             questions: invoice_questions(),
             stages: [%{id: nil, name: "Explore"}],
-            stage: "Explore",
-            updates: :proposal,
             form: true,
             now: @now
           ],
@@ -2128,9 +1976,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       assert text(html, "#{open}-h") == "Open questions"
       assert attr(html, "#{open} .q-xp-frame-i", "class") |> hd() =~ "hero-question-mark-circle"
-
-      assert text(html, "#{open}-cap") ==
-               "Send answers runs Explore again. The agent reads your answers and writes the next proposal."
 
       # No heading inside the open frame: the frame's heading says Open questions.
       assert texts(html, "#{open} h3") == []
@@ -2167,10 +2012,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert attr(html, "#{q}-1 .q-xp-inner a.q-link", "href") == ["/acme/main/runs/41"]
       assert "Asked in Explore, attempt 2" in texts(html, "#{q}-2 .q-xp-cm-m > .q-xp-by")
 
-      # Open: in the form, one Run another round for all.
+      # Open: in the form, whose draft Send in the column sends.
       assert_draft_change(html, "#{open}-form")
-      assert attr(html, "#{open}-form", "phx-submit") == ["answer"]
-      assert attr(html, "#{open}-form input[type=hidden]", "value") == ["41"]
 
       assert attr(html, "#{open}-form ol > li", "id") == [
                "work-item-questions-question-2",
@@ -2182,33 +2025,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                "Should customers get corrected PDFs for invoices already sent?"
              ]
 
-      assert count(html, "button") == 1
-      assert text(html, "#{open}-go") == "Send answers"
-      assert attr(html, "#{open}-go .hero-play-micro", "class") != []
+      assert count(html, "button") == 0
       refute html =~ "Sending starts"
       refute html =~ "wrote this"
-    end
-
-    test "the stage's name in the caption, the button, the comment's label and the stale error" do
-      html = questions_tab(stage: "Verify", updates: :outputs, commenting: true)
-
-      assert text(html, "#work-item-questions-open-cap") ==
-               "Send answers runs Verify again. The agent reads your answers and your comment, and writes the next outputs."
-
-      assert text(html, "#work-item-questions-open-go") == "Send answers"
-
-      assert text(html, "label[for='work-item-questions-open-comment']") ==
-               "Comment on Verify's outputs"
-
-      assert text(
-               questions_tab(commenting: true),
-               "label[for='work-item-questions-open-comment']"
-             ) == "Comment on the whole proposal"
-
-      stale = questions_tab(stage: "Verify", form_error: :stale)
-
-      assert text(stale, "#work-item-questions-open-error") ==
-               "Check the questions and your answers, then click Send answers. The questions changed after the page showed them, so no answer was sent."
     end
 
     test "answered questions: one list in the order asked, each with its stage's name" do
@@ -2505,21 +2324,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                "#work-item-questions-open-answer-2"
     end
 
-    test "an empty send: the error over the button, in Explore's words" do
-      html = questions_tab(form_error: :blank, submits: 1)
-
-      assert text(html, "#work-item-questions-open-error") ==
-               "Choose an option or write an answer. If nobody knows, say so: Explore reads that too."
-
-      assert attr(html, "#work-item-questions-open-error", "role") == ["alert"]
-      assert count(html, "[aria-invalid]") == 0
-    end
-
     test "a reader who may not act reads the questions and their options, with no input" do
       html = questions_tab(form: false)
 
       assert count(html, "form, input, textarea, button") == 0
-      assert count(html, "#work-item-questions-open-cap") == 0
       assert texts(html, "#work-item-questions-question-2 .q-xp-opt-t") == ["Yes", "No"]
     end
 
@@ -2887,13 +2695,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert C.comment_error(:reply_blank, kind) == "Write your reply."
 
         assert C.comment_error(:not_approver, kind) ==
-                 "Ask one of this stage's approvers to write comments on the proposal. Only approvers of the stage can write them."
+                 "Ask one of this stage's approvers to write comments. Only approvers of the stage can write them."
 
         assert C.comment_error(:other, kind) == nil
       end
 
-      assert C.comment_error({:too_long, 2000}, :comment) ==
-               "Shorten the comment to 2,000 characters or fewer."
+      assert C.comment_error({:too_long, 4000}, :comment) ==
+               "Shorten the comment to 4,000 characters or fewer."
 
       assert C.comment_error(:characters, :comment) ==
                "Remove the invisible or control characters from the comment."
@@ -4692,48 +4500,50 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "a review comment on the proposal: who, and the comment quoted as plain text" do
       comment = "Also check the basket.\n<b>not bold</b>"
 
-      html = event(kind: :answered, actor: @dana, questions: [], comment: comment)
+      written = fn text ->
+        [comment("rc1", %{text: text, artifact: "proposal", words: "Proposal"})]
+      end
+
+      html = event(kind: :answered, actor: @dana, comments: written.(comment))
       assert line(html) == "You wrote a comment on the proposal 14 Oct, 11:25"
       [quoted] = html |> query("#ev-1-answers .q-wi-qa-a") |> Enum.to_list()
       assert LazyHTML.text(quoted) == comment
-      assert count(html, "#ev-1-answers b") == 0
-      assert count(html, "#ev-1-answers .q-wi-qa-q") == 0
+      assert count(html, "#ev-1-answers b:not([class])") == 0
 
-      other = event(kind: :answered, actor: @priya, questions: [], comment: "Ship it.")
+      other = event(kind: :answered, actor: @priya, comments: written.("Ship it."))
       assert line(other) == "Priya wrote a comment on the proposal 14 Oct, 11:25"
-      assert text(other, "#ev-1-answers b") == ""
       assert text(other, "li > div > p:first-child b") == "Priya"
     end
 
-    test "Run another round with answers and a comment: one line for both, then each quoted" do
+    test "answers and comments sent together: one line for both, then each quoted" do
       qs = questions(@answers)
-      comment = "Also check the basket."
+      one = [comment("rc1", %{text: "Also check the basket.", artifact: nil, words: nil})]
+      two = one ++ [comment("rc2", %{text: "Name it.", artifact: "proposal", words: "Proposal"})]
 
-      html = event(kind: :answered, actor: @dana, questions: [hd(qs)], comment: comment)
+      html = event(kind: :answered, actor: @dana, questions: [hd(qs)], comments: one)
       assert line(html) == "You answered 1 question and wrote a comment 14 Oct, 11:25"
       assert texts(html, "#ev-1-answers .q-wi-qa-q") == [hd(qs).text]
       assert hd(@answers) in texts(html, "#ev-1-answers .q-wi-qa-a")
+      assert text(html, "#ev-1-comment-rc1") =~ "Also check the basket."
 
-      mine3 = event(kind: :answered, actor: @dana, questions: qs, comment: comment)
-      assert line(mine3) == "You answered 3 questions and wrote a comment 14 Oct, 11:25"
+      mine3 = event(kind: :answered, actor: @dana, questions: qs, comments: two)
+      assert line(mine3) == "You answered 3 questions and wrote 2 comments 14 Oct, 11:25"
+      assert text(mine3, "#ev-1-comment-rc2") =~ "Name it."
 
-      other = event(kind: :answered, actor: @priya, questions: [hd(qs)], comment: comment)
+      other = event(kind: :answered, actor: @priya, questions: [hd(qs)], comments: one)
       assert line(other) == "Priya answered 1 question and wrote a comment 14 Oct, 11:25"
       assert text(other, "li > div > p:first-child b") == "Priya"
-
-      other3 = event(kind: :answered, actor: @priya, questions: qs, comment: comment)
-      assert line(other3) == "Priya answered 3 questions and wrote a comment 14 Oct, 11:25"
     end
 
     test "a reply to a review comment: who, and the reply quoted" do
       html =
-        event(kind: :answered, actor: @dana, questions: [], comment: "Ship it.", reply: true)
+        event(kind: :answered, actor: @dana, reply: "Ship it.")
 
       assert line(html) == "You replied to a comment 14 Oct, 11:25"
       assert text(html, "#ev-1-answers .q-wi-qa-a") == "Ship it."
 
       other =
-        event(kind: :answered, actor: @priya, questions: [], comment: "Ship it.", reply: true)
+        event(kind: :answered, actor: @priya, reply: "Ship it.")
 
       assert line(other) == "Priya replied to a comment 14 Oct, 11:25"
       assert text(other, "li > div > p:first-child b") == "Priya"
@@ -5090,7 +4900,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       # The form is on the Questions tab.
       form = questions_tab(questions: [q(1)])
       assert count(form, "#work-item-questions-open-form") == 1
-      assert text(form, "#work-item-questions-open-go") == "Send answers"
 
       assert text(card(w), ".q-wi-badge") == "Needs answers"
       refute C.status_words(w) == "Explore used its 3 attempts"
@@ -5492,95 +5301,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     end
   end
 
-  describe "the comment on the whole proposal, under the questions" do
-    # The Questions tab as the page draws it: the comment field where the reader may send
-    # review comments and a proposal exists; the open review comments count where the
-    # reader may send them.
-    defp commenting_tab(extra) do
-      {can_send, extra} = Keyword.pop(extra, :can_send, true)
-      {proposal, extra} = Keyword.pop(extra, :proposal, proposal_v(2))
-      {comments, extra} = Keyword.pop(extra, :review_comments, [])
-
-      questions_tab(
-        Keyword.merge(
-          [
-            commenting: can_send and proposal != nil,
-            open_comments: if(can_send, do: Enum.count(comments, &(&1.state == :open)), else: 0)
-          ],
-          extra
-        )
-      )
-    end
-
-    test "one field below the last question and above the button; no button of its own" do
-      html = commenting_tab([])
-      q = "#work-item-questions-open"
-
-      assert attr(html, "#{q}-form > *", "class") |> Enum.reject(&is_nil/1) ==
-               ["q-xp-sec", "q-xp-comment", "q-xp-form-foot"]
-
-      assert attr(html, "#{q}-form > .q-xp-sec > *", "class") |> Enum.reject(&is_nil/1) ==
-               ["q-xp-qs"]
-
-      assert text(html, "#{q}-form .q-xp-comment label") == "Comment on the whole proposal"
-      assert attr(html, "#{q}-comment", "name") == ["comment"]
-
-      assert attr(html, "#{q}-comment", "placeholder") == [
-               "Add anything the questions do not cover."
-             ]
-
-      assert texts(html, "#{q}-form button") == ["Send answers"]
-
-      # The field never words itself as a review comment.
-      field = html |> query("#{q}-form .q-xp-comment") |> LazyHTML.to_html()
-      refute field =~ ~r/review comment/i
-    end
-
-    test "only for a reader who may write review comments, where a proposal exists" do
-      q = "#work-item-questions-open"
-      assert count(commenting_tab(can_send: false), "#{q}-comment") == 0
-      assert count(commenting_tab(proposal: nil), "#{q}-comment") == 0
-      assert count(commenting_tab(can_send: false), "#{q}-go") == 1
-    end
-
-    test "the line above the questions names the comment only where the field shows" do
-      q = "#work-item-questions-open"
-
-      assert text(commenting_tab([]), "#{q}-cap") ==
-               "Send answers runs Explore again. The agent reads your answers and your comment, and writes the next proposal."
-
-      for no_field <- [commenting_tab(can_send: false), commenting_tab(proposal: nil)] do
-        assert text(no_field, "#{q}-cap") ==
-                 "Send answers runs Explore again. The agent reads your answers and writes the next proposal."
-      end
-    end
-
-    test "Run another round: disabled with nothing to send; an answer, a comment or an open review comment enables it" do
-      go = "#work-item-questions-open-go"
-      assert attr(commenting_tab([]), go, "disabled") == [""]
-
-      for answers <- [
-            %{"q2" => %{"option" => "1"}},
-            %{"q3" => %{"note" => "Only new ones."}},
-            %{"q2" => %{"option" => "own"}}
-          ] do
-        assert attr(commenting_tab(answers: answers), go, "disabled") == []
-      end
-
-      assert attr(commenting_tab(answers: %{"q3" => %{"note" => "  "}}), go, "disabled") == [""]
-      assert attr(commenting_tab(comment: "Also check the totals."), go, "disabled") == []
-      assert attr(commenting_tab(comment: " \n "), go, "disabled") == [""]
-      assert attr(commenting_tab(review_comments: [comment("rc1")]), go, "disabled") == []
-
-      closed = comment("rc1", %{state: :closed, replies: [run_reply(:changed, 2)]})
-      assert attr(commenting_tab(review_comments: [closed]), go, "disabled") == [""]
-
-      # For a reader who may not send review comments, the open ones do not count.
-      blocked = commenting_tab(can_send: false, review_comments: [comment("rc1")])
-      assert attr(blocked, go, "disabled") == [""]
-    end
-  end
-
   describe "a diagram's frame" do
     test "the image scales to the frame's width, and only the frame scrolls" do
       css = app_css()
@@ -5649,7 +5369,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         Keyword.merge(
           [
             can_act: true,
-            can_send: true,
             can_change: true,
             proposal: proposal_v(2),
             questions: questions
@@ -5661,25 +5380,19 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
     # The Questions tab, where the decisions sit in the open questions' form.
     defp decisions_questions(questions, extra \\ []) do
-      {change, extra} = Keyword.pop(extra, :can_change, true)
-      commenting_tab(Keyword.merge([questions: questions, change: change], extra))
+      questions_tab(Keyword.merge([questions: questions, change: true], extra))
     end
-
-    @ask "Send answers runs Explore again. The agent reads your answers, your changed decisions and your comment, and writes the next proposal."
-    @changed_cap "Ask for a new proposal runs Explore again. The agent reads your changed decisions and your comment, and writes the next proposal."
-    @gate_cap "Ask for a new proposal runs Explore again. The agent reads your comment and writes the next proposal."
 
     test "with open questions: in the open questions frame, above the open questions, inside the form" do
       html = decisions_questions(invoice_questions() ++ [decided(5)])
       q = "#work-item-questions-open"
 
       assert text(html, "#{q}-h") == "Open questions"
-      assert text(html, "#{q}-cap") == @ask
       assert count(html, "#work-item-explore-decisions") == 0
       assert count(html, "#work-item-explore-gate") == 0
 
       # Answered and withdrawn questions are in the frame below; in the form, the
-      # decisions, then the open questions, then the comment and Run another round.
+      # decisions, then the open questions.
       assert attr(html, "#work-item-questions-answered-list details", "id") == [
                "work-item-questions-question-1",
                "work-item-questions-question-4"
@@ -5688,13 +5401,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert texts(html, "#{q}-form > .q-xp-sec > h3") == ["Decisions"]
 
       assert attr(html, "#{q}-form > *", "class") |> Enum.reject(&is_nil/1) ==
-               ["q-xp-sec", "q-xp-sec", "q-xp-comment", "q-xp-form-foot"]
+               ["q-xp-sec", "q-xp-sec"]
 
       assert attr(html, "#{q}-decisions .q-xp-decs > details", "id") ==
                ["work-item-questions-open-decision-5"]
-
-      assert attr(html, "#{q}-comment", "placeholder") ==
-               ["Add anything the questions and decisions do not cover."]
 
       # Folded: the question, the run's option, and the run's reason on a second line.
       row = "#{q}-decision-5"
@@ -5735,16 +5445,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       refute html =~ "Recommended by the agent"
     end
 
-    test "Run another round: a changed decision enables it; the run's option again does not" do
-      go = "#work-item-questions-open-go"
+    test "the head keeps the run's option while the change is a draft" do
       questions = invoice_questions() ++ [decided(5)]
-
-      assert attr(decisions_questions(questions), go, "disabled") == [""]
-
-      for same <- [%{"option" => "1"}, %{"option" => "1", "note" => " "}, %{"option" => ""}] do
-        html = decisions_questions(questions, answers: %{"q5" => same})
-        assert attr(html, go, "disabled") == [""]
-      end
 
       for change <- [
             %{"option" => "2"},
@@ -5752,8 +5454,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             %{"option" => "1", "note" => "And in the app."}
           ] do
         html = decisions_questions(questions, answers: %{"q5" => change})
-        assert attr(html, go, "disabled") == []
-        # The head keeps the run's option while the change is a draft.
+
         assert text(html, "#work-item-questions-open-decision-5 > summary > .q-xp-said") ==
                  "In the account page"
       end
@@ -5788,25 +5489,16 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                "work-item-explore-decisions-decision-2"
              ]
 
-      # The fields belong to the gate's form, which sends them.
-      assert attr(html, "#{d} input", "form") |> Enum.uniq() == ["work-item-explore-gate"]
-      assert attr(html, "#{d} textarea", "form") |> Enum.uniq() == ["work-item-explore-gate"]
-
-      assert text(html, "#{g} .q-xp-cap") == @gate_cap
-
-      assert attr(html, "#{g}-comment", "placeholder") ==
-               ["Tell Explore what to change in the proposal or its decisions."]
-
-      assert attr(html, "#{g}-send", "disabled") == [""]
+      # The fields belong to the form of the column in the rail, whose Send sends them.
+      assert attr(html, "#{d} input", "form") |> Enum.uniq() == ["work-item-feedback-stage"]
+      assert attr(html, "#{d} textarea", "form") |> Enum.uniq() == ["work-item-feedback-stage"]
       assert attr(html, "#{g}-go", "disabled") == []
-      assert count(html, "#{g}-hint") == 0
     end
 
-    test "at the gate, a draft change: Run another round enabled, Approve disabled with why" do
+    test "at the gate, a draft change: Approve is off" do
       html =
         decisions_tab(:confirm, [decided(1), decided(2)],
-          answers: %{"q2" => %{"option" => "2", "note" => ""}},
-          review_comments: [comment("rc1")]
+          answers: %{"q2" => %{"option" => "2", "note" => ""}}
         )
 
       g = "#work-item-explore-gate"
@@ -5820,19 +5512,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                "In the account page"
 
       assert count(html, "#work-item-explore-decisions .badge-sm.bg-primary-soft") == 0
-      assert text(html, "#{g} .q-xp-cap") == @changed_cap
-      assert attr(html, "#{g}-send", "disabled") == []
       assert attr(html, "#{g}-go", "disabled") == [""]
-      assert attr(html, "#{g}-go", "aria-describedby") == ["work-item-explore-gate-hint"]
-      assert text(html, "#{g}-hint") == "Ask for a new proposal to apply your change."
-      assert count(html, "#{g}-unread") == 0
 
       # The run's option again clears the change.
       same =
         decisions_tab(:confirm, [decided(1), decided(2)], answers: %{"q2" => %{"option" => "1"}})
 
       assert attr(same, "#{g}-go", "disabled") == []
-      assert text(same, "#{g} .q-xp-cap") == @gate_cap
     end
 
     test "a changed decision: Changed and the member's option; open, the run's choice under Changed from" do
@@ -5931,7 +5617,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                "In the order email A link opens the date step again."
              ]
 
-      assert count(html, "#work-item-explore-gate-send") == 0
       assert attr(html, "#work-item-explore-gate-go", "disabled") == []
 
       # While a run runs, the decisions in the open questions frame are text too.
@@ -5958,54 +5643,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert css =~ ~r/\.q-xp-dec-why \{[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/s
       assert css =~ ~r/details\[open\] > summary > \.q-xp-dec-why \{\s*display: none;/
       assert css =~ ~r/\.q-xp-dec-said \{[^}]*text-overflow: ellipsis;/s
-    end
-
-    @no_comment_cap "Send answers runs Explore again. The agent reads your answers and your changed decisions, and writes the next proposal."
-    @gate_no_comment_cap "Ask for a new proposal runs Explore again. The agent reads your changed decisions and writes the next proposal."
-
-    test "may change them and may not comment: the caption at the gate has no comment" do
-      gate = "#work-item-explore-gate"
-
-      for can_act <- [false, true], answers <- [%{}, %{"q1" => %{"option" => "2"}}] do
-        html =
-          decisions_tab(:confirm, [decided(1)],
-            can_act: can_act,
-            can_send: false,
-            answers: answers
-          )
-
-        assert text(html, "#{gate} .q-xp-cap") == @gate_no_comment_cap
-        assert count(html, "#{gate}-comment") == 0
-        assert count(html, "#{gate}-send") == 1
-      end
-    end
-
-    test "may change them and may not comment: the caption under the questions has no comment" do
-      html = decisions_questions(invoice_questions() ++ [decided(5)], can_send: false)
-      q = "#work-item-questions-open"
-
-      assert text(html, "#{q}-cap") == @no_comment_cap
-      assert count(html, "#{q}-comment") == 0
-      assert count(html, "#{q}-decisions input[name='answers[q5][option]']") == 3
-    end
-
-    test "every decision sent: no field, no words about a changed decision, and no gate with nothing to send" do
-      sent = changed(1, @dana, "In the order email", nil)
-
-      # A reader with only the right to change decisions has nothing left to send.
-      html = decisions_tab(:confirm, [sent], can_act: false, can_send: false)
-      assert count(html, "#work-item-explore-gate") == 0
-      assert count(html, "#work-item-explore-decisions-decision-1 .badge") == 1
-
-      # An approver has the gate, with the caption for a comment.
-      html = decisions_tab(:confirm, [sent])
-      assert text(html, "#work-item-explore-gate .q-xp-cap") == @gate_cap
-
-      # Under the questions the caption is about the answers and the comment.
-      html = decisions_questions(invoice_questions() ++ [changed(5, @dana, "A", nil)])
-
-      assert text(html, "#work-item-questions-open-cap") ==
-               "Send answers runs Explore again. The agent reads your answers and your comment, and writes the next proposal."
     end
 
     test "one decision sent and one not: the unsent one keeps its fields" do
@@ -6037,9 +5674,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       refute html =~ "Changed from"
     end
 
-    test "a reader with no right to change them reads Decisions, with no Run another round" do
-      html =
-        decisions_tab(:confirm, [decided(1)], can_act: false, can_send: false, can_change: false)
+    test "a reader with no right to change them reads Decisions, with no field" do
+      html = decisions_tab(:confirm, [decided(1)], can_act: false, can_change: false)
 
       d = "#work-item-explore-decisions"
 
@@ -6047,7 +5683,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(html, "#{d} input") == 0
       assert count(html, "#{d} textarea") == 0
       assert count(html, "#{d}-decision-1 .q-xp-opts > li") == 2
-      assert count(html, "#work-item-explore-gate-send") == 0
       assert count(html, "#work-item-explore-gate") == 0
     end
 
@@ -6105,31 +5740,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert text(html, "#{field}-options > label:first-child .badge") == "Chosen by the agent"
     end
 
-    test "the second card of the run's title is no change: Approve stays, Run another round waits" do
+    test "the second card of the run's title is no change: Approve stays" do
       html = decisions_tab(:confirm, [repeated(1)], answers: %{"q1" => %{"option" => "2"}})
       gate = "#work-item-explore-gate"
 
       assert attr(html, "#{gate}-go", "disabled") == []
-      assert attr(html, "#{gate}-send", "disabled") != []
-      assert count(html, "#{gate}-hint") == 0
-
-      html =
-        decisions_questions(invoice_questions() ++ [repeated(5)],
-          answers: %{"q5" => %{"option" => "2"}}
-        )
-
-      assert attr(html, "#work-item-questions-open-go", "disabled") != []
-    end
-
-    test "a send that wrote nothing because the questions changed shows its line at the gate" do
-      html = decisions_tab(:confirm, [decided(1)], form_error: :stale)
-
-      assert text(html, "#work-item-explore-gate-error") =~
-               "The questions changed after the page showed them"
-
-      # The line of the move comes first, as under the questions.
-      html = decisions_tab(:confirm, [decided(1)], form_error: :stale, move_error: "Not sent.")
-      assert text(html, "#work-item-explore-gate-error") == "Not sent."
     end
 
     test "an error in a decision: its line under the field, and the fold opened after each send" do

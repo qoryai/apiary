@@ -194,16 +194,11 @@ defmodule ApiaryWeb.WorkItemLive.TestWorkItemTest do
       refute has_element?(view, "#work-item-ended-again")
     end
 
-    test "the questions' line has no ticket in its words", %{conn: conn, scope: scope} do
+    test "the questions have no ticket in their words", %{conn: conn, scope: scope} do
       {test_item, _run} = ran!(scope, result: questions_result())
       {:ok, view, _html} = live(conn, page(scope, test_item.number, "/questions"))
 
-      assert has_element?(
-               view,
-               "#work-item-questions-open-cap",
-               "Send answers runs Explore again. The agent reads your answers and writes the next proposal."
-             )
-
+      assert has_element?(view, "#work-item-questions-open")
       refute has_element?(view, "#work-item-questions-open", "ticket")
       refute has_element?(view, "#work-item-questions-open", "its comments")
     end

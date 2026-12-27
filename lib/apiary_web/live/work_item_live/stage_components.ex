@@ -12,8 +12,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # The events the stage card sends, each with `number`, the work item's number:
   #
   #   * `"stage_approve"` - Approve, with `note`;
-  #   * `"stage_ask_changes"`, `"stage_request_changes"` - Request changes opens its form,
-  #     which sends `note` and `version`, the artifact version it is about or `""`;
   #   * `"stage_resolve"` - an escalation action: `how` (`accept`, `another_round` or
   #     `move_back`), `note`, and `stage` for `move_back`; or, with no `how`, `switch`, the
   #     id of the track to switch to, or `move_back`, the id of the stage a Move back menu
@@ -39,7 +37,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   }
 
   alias ApiaryWeb.WorkItemComponents
-  alias ApiaryWeb.WorkItemLive.{GateChanges, StageTab, VerifyTab, Workflow}
+  alias ApiaryWeb.WorkItemLive.{Feedback, GateChanges, StageTab, VerifyTab, Workflow}
 
   @note_units 2 * 2_000
 
@@ -105,10 +103,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   @doc """
   The current stage in the rail: its name, its state and round, then what the state
   needs. Waiting for inputs lists each missing required input with Add, and Move back;
-  waiting for answers links to the questions on the current stage's tab, and to the block
-  "Your decision on <stage>" while an escalation waits too; waiting for a workflow names
-  the workflow the harness no longer declares; escalated shows the escalation card; at the
-  gate shows the gate card.
+  waiting for answers links to the block "Your decision on <stage>" while an escalation waits too; waiting for a
+  workflow names the workflow the harness no longer declares; escalated shows the escalation
+  card; at the gate shows the gate card. At the card's foot is the column
+  (`ApiaryWeb.WorkItemLive.Feedback.column/1`), where the reader can answer or comment.
   """
   attr :id, :string, default: "work-item-stage"
   attr :page, :map, required: true, doc: "`ApiaryWeb.WorkItemLive.Workflow.page/2`"
@@ -124,13 +122,14 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       "the versions an approval at the gate records (`Apiary.Stages.gate_frames/3`), " <>
         "`%{type, name, version}`; the gate lists those no output line shows"
 
-  attr :answers_path, :string, default: nil, doc: "the current stage's tab, with the questions"
-  attr :asking, :atom, default: nil, values: [nil, :changes], doc: "the form showing"
-
-  attr :error, :atom,
+  attr :answers_path, :string,
     default: nil,
-    values: [nil, :note],
-    doc: "a field of Request changes the server refused: `:note`, left blank"
+    doc: "the current stage's tab, with the questions, for a card with no column"
+
+  attr :column, :map,
+    default: nil,
+    doc:
+      "while questions wait or at the gate, `ApiaryWeb.WorkItemLive.Feedback.column/1`'s; nil for none"
 
   attr :check, :any,
     default: nil,
@@ -148,10 +147,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :note_criteria, :list,
     default: [],
     doc: "the criteria a note to the next run can tick (`note_criteria/1`)"
-
-  attr :note_locked_from, :string,
-    default: nil,
-    doc: "for Request changes' boxes, `locked_from` of `note_criteria/1`"
 
   attr :pick, :string,
     default: nil,
@@ -182,6 +177,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       id={@id}
       class={["q-wi-step", waits?(@page.state) && @page.can_decide && "q-wi-step-ask"]}
       aria-labelledby={"#{@id}-h"}
+      data-mockup-beside
     >
       <div class="q-wi-step-h">
         <h2 id={"#{@id}-h"}>{@page.stage.name}</h2>
@@ -203,7 +199,14 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           rounds: Format.number(@page.rounds)
         )}
       </p>
-      <p :if={@notice} id={"#{@id}-notice"} class="q-xp-err" role="alert">{@notice}</p>
+      <p
+        :if={@notice && !foot?(@page, @column)}
+        id={"#{@id}-notice"}
+        class="q-xp-err"
+        role="alert"
+      >
+        {@notice}
+      </p>
       <.stage_body
         id={@id}
         page={@page}
@@ -211,12 +214,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         version_path={@version_path}
         recorded={@recorded}
         answers_path={@answers_path}
-        asking={@asking}
-        error={@error}
+        column={@column}
+        notice={@notice}
         check={@check}
         needs_path={@needs_path}
         note_criteria={@note_criteria}
-        note_locked_from={@note_locked_from}
         pick={@pick}
         note_draft={@note_draft}
         plain={@plain}
@@ -224,9 +226,22 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         change_noun={@change_noun}
         workspace={@workspace}
       />
+      <Feedback.column
+        :if={@column && @page.state != :at_gate}
+        number={@number}
+        column={@column}
+      >
+        <:error><.notice_line id={@id} notice={@notice} /></:error>
+      </Feedback.column>
     </section>
     """
   end
+
+  # Whether the card has the buttons Approve and Send at its foot, where the notice is above
+  # them.
+  defp foot?(_page, %{}), do: true
+  defp foot?(%{state: :at_gate} = page, nil), do: gate_controls(page, nil) != []
+  defp foot?(_page, nil), do: false
 
   # Why the take in started at the current stage, from the run that picked it; nil at any
   # other stage, and where a member picked it.
@@ -407,12 +422,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :version_path, :any, default: nil
   attr :recorded, :list, default: []
   attr :answers_path, :string, default: nil
-  attr :asking, :atom, default: nil
-  attr :error, :atom, default: nil
+  attr :column, :map, default: nil
+  attr :notice, :string, default: nil
   attr :check, :any, default: nil
   attr :needs_path, :string, default: "#work-item-needs"
   attr :note_criteria, :list, default: []
-  attr :note_locked_from, :string, default: nil
   attr :pick, :string, default: nil
   attr :note_draft, :map, default: %{note: nil, ticked: []}
   attr :plain, :boolean, default: false
@@ -461,11 +475,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   defp stage_body(%{page: %{state: :waiting_answers}} = assigns) do
     ~H"""
-    <p id={"#{@id}-line"}>
+    <p :if={!@column} id={"#{@id}-line"}>
       {gettext("%{stage} waits for answers to the agent's questions.", stage: @page.stage.name)}
     </p>
     <.link
-      :if={@answers_path && !@page.explore}
+      :if={!@column && @answers_path && !@page.explore}
       id={"#{@id}-answers"}
       patch={@answers_path}
       class="q-link"
@@ -527,10 +541,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       number={@number}
       version_path={@version_path}
       recorded={@recorded}
-      asking={@asking}
-      error={@error}
-      note_criteria={@note_criteria}
-      note_locked_from={@note_locked_from}
+      column={@column}
+      notice={@notice}
+      notice_id={@id}
       plain={@plain}
       note={@note}
       change_noun={@change_noun}
@@ -542,6 +555,15 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   defp stage_body(%{page: %{state: :done}} = assigns) do
     ~H"""
     <p id={"#{@id}-line"}>{gettext("Every stage is done.")}</p>
+    """
+  end
+
+  attr :id, :string, required: true, doc: "the DOM id of the card"
+  attr :notice, :string, required: true
+
+  defp notice_line(assigns) do
+    ~H"""
+    <p :if={@notice} id={"#{@id}-notice"} class="q-xp-err" role="alert">{@notice}</p>
     """
   end
 
@@ -573,10 +595,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :number, :integer, required: true
   attr :version_path, :any, default: nil
   attr :recorded, :list, default: []
-  attr :asking, :atom, default: nil
-  attr :error, :atom, default: nil
-  attr :note_criteria, :list, default: []
-  attr :note_locked_from, :string, default: nil
+  attr :column, :map, default: nil
+  attr :notice, :string, default: nil
+  attr :notice_id, :string, required: true
   attr :plain, :boolean, default: false
   attr :note, :list, default: []
   attr :change_noun, :map, default: nil
@@ -589,7 +610,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     assigns =
       assign(assigns,
         marks: Map.new(assigns.page.index, &{{&1.type, &1.name}, &1}),
-        versions: Enum.filter(shown, & &1.version_id),
         # At a Confirm gate the proposal can exist with no artifact, so an output with no
         # version is not shown as missing.
         shown: shown,
@@ -611,10 +631,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           ),
         # A gate `none` takes no decision: the stage passes on once its outputs exist.
         decides: assigns.page.gate_kind != "none",
-        # A run goes on: Approve waits for its end, and Request changes where that run
-        # reads no note.
+        # A run goes on: Approve waits for its end, and Send where that run reads no note.
         hold: assigns.page[:hold],
-        changes_held: match?(%{workflow: nil}, assigns.page[:hold]),
         # The list of outputs says nothing while no output has a version.
         no_outputs_yet:
           started_no_run?(assigns.page) and Enum.all?(assigns.page.outputs, &is_nil(&1.version))
@@ -792,74 +810,37 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <p :if={@hold && @controls != []} id={"#{@id}-hold"} class="opacity-70">
         {hold_line(@hold, @by_person)}
       </p>
-      <form
-        :if={:form in @controls}
-        novalidate
-        id={"#{@id}-changes"}
-        phx-submit="stage_request_changes"
-        class="flex flex-col gap-2"
+      <Feedback.column
+        :if={@column != nil or @controls != []}
+        number={@number}
+        column={@column}
       >
-        <input type="hidden" name="number" value={@number} />
-        <input type="hidden" name="seen" value={@page.stage.id} />
-        <label for={"#{@id}-changes-version"}>{gettext("About")}</label>
-        <select id={"#{@id}-changes-version"} name="version" class="select select-sm">
-          <option value="">{gettext("The whole stage")}</option>
-          <option :for={output <- @versions} value={output.version_id}>
-            {version_words(output.type, output.name, output.version)}
-          </option>
-        </select>
-        <.note
-          id={"#{@id}-changes-note"}
-          error={@error == :note && gettext("Write what needs to change.")}
-        />
-        <.note_criteria
-          id={"#{@id}-changes-criteria"}
-          criteria={@note_criteria}
-          locked_from={@note_locked_from}
-        />
-        <div class="q-wi-acts">
-          <.button
-            id={"#{@id}-changes-go"}
-            type="submit"
-            variant={if @plain, do: "default", else: "primary"}
-            disabled={@changes_held}
-          >
-            {gettext("Request changes")}
-          </.button>
-          <.button id={"#{@id}-changes-cancel"} type="button" phx-click="cancel_question">
-            {gettext("Cancel")}
-          </.button>
-        </div>
-      </form>
-      <form
-        :if={:approve in @controls}
-        novalidate
-        id={"#{@id}-approve"}
-        phx-submit="stage_approve"
-      >
-        <input type="hidden" name="number" value={@number} />
-        <input type="hidden" name="seen" value={@page.stage.id} />
-        <input type="hidden" name="note" value="" />
-        <.button
-          id={"#{@id}-approve-go"}
-          type="submit"
-          variant={if @plain, do: "default", else: "primary"}
-          disabled={@hold != nil}
-        >
-          <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
-        </.button>
-      </form>
-      <div :if={:changes in @controls} class="q-wi-acts">
-        <.button
-          id={"#{@id}-ask-changes"}
-          type="button"
-          phx-click="stage_ask_changes"
-          phx-value-number={@number}
-          disabled={@changes_held}
-        >
-          {gettext("Request changes")}
-        </.button>
-      </div>
+        <:error><.notice_line id={@notice_id} notice={@notice} /></:error>
+        <:approve :if={:approve in @controls}>
+          <form novalidate id={"#{@id}-approve"} phx-submit="stage_approve">
+            <input type="hidden" name="number" value={@number} />
+            <input type="hidden" name="seen" value={@page.stage.id} />
+            <input type="hidden" name="note" value="" />
+            <.button
+              id={"#{@id}-approve-go"}
+              type="submit"
+              variant={
+                if WorkItemComponents.approve_filled?(@column, @plain),
+                  do: "primary",
+                  else: "default"
+              }
+              disabled={@hold != nil or (@column != nil and @column.decisions != [])}
+              aria-describedby={
+                if @column && @column.decisions != [],
+                  do: "work-item-feedback-decisions-h",
+                  else: WorkItemComponents.unread_id(@column)
+              }
+            >
+              <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
+            </.button>
+          </form>
+        </:approve>
+      </Feedback.column>
     </div>
     """
   end
@@ -868,20 +849,18 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # Where the gate's change requests pass it, and no person (`by_person?` false), the card
   # has no Approve, so the line does not name it.
   defp hold_line(%{run: run, workflow: nil}, false),
-    do: gettext("You can request changes when Run %{run} ends.", run: run)
+    do: gettext("You can send comments when Run %{run} ends.", run: run)
 
-  defp hold_line(%{workflow: workflow}, false) do
-    gettext("If you request changes now, %{workflow} reads your note in that run.",
-      workflow: workflow
-    )
-  end
+  defp hold_line(%{workflow: workflow}, false),
+    do:
+      gettext("If you send comments now, %{workflow} reads them in that run.", workflow: workflow)
 
   defp hold_line(%{run: run, workflow: nil}, _by_person?),
-    do: gettext("You can approve or request changes when Run %{run} ends.", run: run)
+    do: gettext("You can approve or send comments when Run %{run} ends.", run: run)
 
   defp hold_line(%{run: run, workflow: workflow}, _by_person?) do
     gettext(
-      "You can approve when Run %{run} ends. If you request changes now, %{workflow} reads your note in that run.",
+      "You can approve when Run %{run} ends. If you send comments now, %{workflow} reads them in that run.",
       run: run,
       workflow: workflow
     )
@@ -892,12 +871,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # the page read, under its line (`scenarios`), and, where a line is a changed version of the
   # acceptance criteria that the page compared with the version approved before it
   # (`criteria`), its changes and the line above them (`lead`): what to do, as
-  # `{:action, text}`, which contains only controls that the card shows, or who decides, as
+  # `{:action, text}`, or who decides, as
   # `{:approvers, text}`, for a reader who may not, where a person passes the gate.
   defp with_changes(assigns) do
     page = assigns.page
     changes = page.changes
-    controls = gate_controls(page, assigns.asking)
+    controls = gate_controls(page, assigns.column)
 
     ids =
       for(o <- assigns.shown, do: o[:version_id]) ++
@@ -920,15 +899,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           nil
 
         controls != [] ->
-          case GateChanges.action(
-                 criteria.of,
-                 criteria.whose,
-                 length(criteria.changes),
-                 controls
-               ) do
-            nil -> nil
-            text -> {:action, text}
-          end
+          {:action, GateChanges.action(criteria.of, criteria.whose, length(criteria.changes))}
 
         not page.can_decide and assigns.decides and assigns.by_person and
           not page.confirm_gate and is_binary(page.gate_approver_line) ->
@@ -948,22 +919,22 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     )
   end
 
-  # The controls the gate card shows under its lines: `[:form]`, the form of Request
-  # changes; or `:approve` and `:changes`, Approve where the gate may pass
-  # (`page.approvable`) and Request changes where it takes a decision; none for a reader
-  # who may not decide, and at Explore's Confirm gate. Each text of the card with a
-  # control's name in it is chosen by this list, so it contains only controls the card
-  # shows.
+  # The controls the gate card has at its foot: `:approve` where the gate may pass
+  # (`page.approvable`) and `:send` where the reader can comment (`column`); none for a
+  # reader who may not decide, and at Explore's Confirm gate.
   @doc false
-  @spec gate_controls(map, atom | nil) :: [atom]
-  def gate_controls(page, asking) do
-    decides = page.gate_kind != "none"
-
-    cond do
-      not page.can_decide or page.confirm_gate -> []
-      asking == :changes and decides -> [:form]
-      true -> for {control, true} <- [approve: page.approvable, changes: decides], do: control
-    end
+  @spec gate_controls(map, map | nil) :: [atom]
+  def gate_controls(page, column) do
+    if page.can_decide and not page.confirm_gate,
+      do:
+        for(
+          {control, true} <- [
+            approve: page.approvable,
+            send: page.gate_kind != "none" and column != nil and column.on
+          ],
+          do: control
+        ),
+      else: []
   end
 
   @doc false
@@ -1001,7 +972,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   defp named_rows(output), do: [Map.put(output, :name, "main")]
 
-  # The choices of About at a stage with a `verification` output: the films and pictures
+  # The rows of the outputs at a stage with a `verification` output: the films and pictures
   # (`ApiaryWeb.WorkItemLive.VerifyTab.media/0`) together, in the place of the first, in
   # the order of their names (`Apiary.Artifacts.name_order/1`), so each scenario's film or
   # pictures follow the one before; the other rows as they are. Elsewhere, `rows`.
@@ -1297,19 +1268,20 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   def another_round_first?(_page), do: false
 
-  # card_filled?/2 is whether the stage card of `page` has a filled button, with `asking`
-  # the control the reader opened: the escalation card's accept (`accept_shown?/1`) unless
-  # the stage offers only another round (`another_round_first?/1`), or the gate card's
-  # Approve or the form of Request changes (`gate_controls/2`).
+  # card_filled?/2 is whether the stage card of `page`, with the column `column`, has a
+  # filled button: the escalation card's accept (`accept_shown?/1`) unless
+  # the stage offers only another round (`another_round_first?/1`), or the column's Send, Add
+  # or Save, or the gate card's Approve.
   @doc false
-  @spec card_filled?(map, atom | nil) :: boolean
-  def card_filled?(%{state: :escalated} = page, _asking),
-    do: accept_shown?(page) and not another_round_first?(page)
+  @spec card_filled?(map, map | nil) :: boolean
+  def card_filled?(%{state: :escalated} = page, column),
+    do:
+      (accept_shown?(page) and not another_round_first?(page)) or
+        (column != nil and column.filled != nil)
 
-  def card_filled?(%{state: :at_gate} = page, asking),
-    do: Enum.any?(gate_controls(page, asking), &(&1 in [:approve, :form]))
+  def card_filled?(%{state: :at_gate} = page, nil), do: :approve in gate_controls(page, nil)
 
-  def card_filled?(_page, _asking), do: false
+  def card_filled?(_page, column), do: column != nil and column.filled != nil
 
   # block_filled?/1 is whether Run <stage> again of the block "Your decision on <stage>"
   # (`needs_block/1`) is filled: for a reader who may decide, where the stage offers
@@ -1354,12 +1326,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # again_title/2 is the title of its spend dialog.
   @doc false
   @spec again_label(String.t() | nil, String.t()) :: String.t()
-  def again_label(nil, stage), do: WorkItemComponents.rerun_label({:stage, stage})
+  def again_label(nil, stage), do: WorkItemComponents.rerun_label(stage)
   def again_label(workflow, _stage), do: gettext("%{workflow} again", workflow: workflow)
 
   @doc false
   @spec again_title(String.t() | nil, String.t()) :: String.t()
-  def again_title(nil, stage), do: WorkItemComponents.rerun_title({:stage, stage})
+  def again_title(nil, stage), do: WorkItemComponents.rerun_title(stage)
   def again_title(workflow, _stage), do: gettext("%{workflow} again?", workflow: workflow)
 
   @doc false
@@ -1792,11 +1764,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   # The sentence after the count of a review's problems: where a point needs an answer,
   # the step that answers it, with the number of the first such question; nil otherwise.
-  # "Send answers" is the label of the questions form's button.
   defp next_step(page, points) do
     case for(%{action: :answer, number: n} <- points, is_integer(n), do: n) do
       [n | _rest] ->
-        gettext("Answer question %{n}, then click Send answers: %{stage} runs again on both.",
+        gettext("Answer question %{n}, then click Send: %{stage} runs again on both.",
           n: Format.number(n),
           stage: page.stage.name
         )

@@ -1176,11 +1176,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
     Enum.find(document["questions"], &(&1["id"] == id))["answer"]
   end
 
-  defp send_answers(view, work_item, answers) do
-    view
-    |> element("#work-item-tab-questions-open-form")
-    |> render_submit(%{"number" => "#{work_item.number}", "answers" => answers})
-  end
+  defp send_answers(view, answers),
+    do: send_feedback(view, %{"answers" => answers}, "#work-item-tab-questions-open-form")
 
   describe "a question about a criterion" do
     test "Change AC-2: with the proposal in a field it labels, on both tabs, and no quote",
@@ -1235,7 +1232,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert has_element?(view, "#work-item-tab-questions-open-answer-1-1-label", "Change AC-2:")
       refute render(view) =~ "Reword it"
 
-      send_answers(view, work_item, %{"q1" => %{"option" => "1", "wording" => "AC-2 Tests: new."}})
+      send_answers(view, %{"q1" => %{"option" => "1", "wording" => "AC-2 Tests: new."}})
 
       confirm_spend(view)
 
@@ -1250,7 +1247,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       work_item = waiting_at_verify!(scope)
       view = tab(conn, scope, work_item)
 
-      send_answers(view, work_item, %{"q1" => %{"option" => "1", "wording" => "AC-2 Tests: new."}})
+      send_answers(view, %{"q1" => %{"option" => "1", "wording" => "AC-2 Tests: new."}})
 
       confirm_spend(view)
 
@@ -1320,7 +1317,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       view = tab(conn, scope, work_item)
       edited = "AC-2 Demo: on a phone, the voucher line shows as an icon in the payment step."
 
-      send_answers(view, work_item, %{
+      send_answers(view, %{
         "q1" => %{"option" => "1", "wording" => edited, "note" => "Ask design."}
       })
 
@@ -1358,7 +1355,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       edited = "AC-3 Demo: on a phone, the voucher line shows the first 8 characters."
 
-      send_answers(view, work_item, %{
+      send_answers(view, %{
         "q1" => %{"option" => "1", "wording" => edited, "note" => "Ask design."}
       })
 
@@ -1383,7 +1380,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         work_item = waiting_at_verify!(scope, [Map.put(@ac_question, "options", options)])
         view = tab(conn, scope, work_item)
 
-        send_answers(view, work_item, %{"q1" => %{"option" => "1", "wording" => given}})
+        send_answers(view, %{"q1" => %{"option" => "1", "wording" => given}})
         confirm_spend(view)
 
         assert %{"option" => "Change AC-2"} = answer = answer_of(work_item, "q1")
@@ -1398,7 +1395,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       note = String.duplicate("n", 100)
       field = "#work-item-tab-questions-open-answer-1-1-wording"
 
-      send_answers(view, work_item, %{
+      send_answers(view, %{
         "q1" => %{"option" => "1", "wording" => String.duplicate("w", 1_990), "note" => note}
       })
 
@@ -1432,7 +1429,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         view = tab(conn, scope, work_item)
         field = "work-item-tab-questions-open-answer-1-1-wording"
 
-        send_answers(view, work_item, %{
+        send_answers(view, %{
           "q1" => %{"option" => "1", "wording" => wording, "note" => "Ask design."}
         })
 
@@ -1460,7 +1457,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       view = tab(conn, scope, work_item)
       field = "work-item-tab-questions-open-answer-1-1-wording"
 
-      send_answers(view, work_item, %{"q1" => %{"option" => "1", "wording" => " \n "}})
+      send_answers(view, %{"q1" => %{"option" => "1", "wording" => " \n "}})
 
       assert has_element?(
                view,
@@ -1480,7 +1477,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       work_item = waiting_at_verify!(scope)
       view = tab(conn, scope, work_item)
 
-      send_answers(view, work_item, %{"q1" => %{"option" => "1", "wording" => "AC-2​ new."}})
+      send_answers(view, %{"q1" => %{"option" => "1", "wording" => "AC-2​ new."}})
 
       assert has_element?(
                view,
@@ -1524,7 +1521,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute has_element?(view, "#work-item-tab-questions-open-answer-1-1[checked]")
     end
 
-    test "a wording sent before the page shows its pick is sent as Change AC-2", %{
+    test "a wording with no option picked is sent as Change AC-2", %{
       conn: conn,
       scope: scope
     } do
@@ -1532,7 +1529,14 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       view = tab(conn, scope, work_item)
       edited = String.duplicate("wording ", 80) <> "end."
 
-      send_answers(view, work_item, %{"q1" => %{"wording" => edited, "note" => ""}})
+      send_feedback(
+        view,
+        %{
+          "_target" => ["answers", "q1", "wording"],
+          "answers" => %{"q1" => %{"wording" => edited, "note" => ""}}
+        },
+        "#work-item-tab-questions-open-form"
+      )
 
       assert has_element?(view, "#spend-dialog")
       assert has_element?(view, "#work-item-tab-questions-open-answer-1-1[checked]")
@@ -1560,9 +1564,9 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
     end
 
     # Typing sends drafts: the browser sets a pause after a field's first change, and removes
-    # it on blur. The page reads no process version for a draft, however many versions the
-    # workspace has.
-    test "each text field of the form waits for a pause, and a draft reads no process version",
+    # it on blur. Once the first answer or comment has made Send count it, the page reads no
+    # process version for a draft, however many versions the workspace has.
+    test "each text field of the form waits for a pause, and typing on reads no process version",
          %{conn: conn, scope: scope} do
       work_item = waiting_at_verify!(scope)
       view = tab(conn, scope, work_item)
@@ -1570,11 +1574,24 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       assert has_element?(view, "#{form} textarea[name$='[note]']")
       assert has_element?(view, "#{form} textarea[name$='[wording]']")
-      assert has_element?(view, "#{form} textarea[name='comment']")
 
-      refute has_element?(view, "#{form} textarea:not([phx-blur*='phx-debounce'])")
-      refute has_element?(view, "#{form} textarea[phx-debounce]")
+      for form <- [form, "#work-item-feedback-stage"] do
+        assert has_element?(view, "#{form} textarea")
+        refute has_element?(view, "#{form} textarea:not([phx-blur*='phx-debounce'])")
+        refute has_element?(view, "#{form} textarea[phx-debounce]")
+      end
 
+      type = fn note, comment ->
+        view
+        |> element(form)
+        |> render_change(%{"answers" => %{"q1" => %{"note" => note}}})
+
+        view
+        |> element("#work-item-feedback-stage")
+        |> render_change(%{"comment" => comment})
+      end
+
+      type.("A", "A")
       test = self()
       handler = make_ref()
 
@@ -1590,15 +1607,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       on_exit(fn -> :telemetry.detach(handler) end)
 
-      view
-      |> element(form)
-      |> render_change(%{
-        "number" => "#{work_item.number}",
-        "answers" => %{"q1" => %{"note" => "A note."}},
-        "comment" => "A comment."
-      })
-
-      assert has_element?(view, "#{form} textarea[name='comment']", "A comment.")
+      type.("A note.", "A comment.")
+      assert has_element?(view, "#work-item-feedback-stage textarea", "A comment.")
       refute_received {^handler, "process_versions"}
     end
 
@@ -1742,12 +1752,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       assert scenario_titles(work_item) == ["Title of scenario-1"]
 
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      versions = texts(view, "#work-item-stage-gate-changes-version option")
-      assert "demo video scenario-1 v1" in versions
-      refute Enum.any?(versions, &(&1 =~ "scenario-2"))
-
-      conn |> tab(scope, work_item) |> form("#work-item-stage-gate-approve") |> render_submit()
+      view |> form("#work-item-stage-gate-approve") |> render_submit()
 
       approvals =
         for %{type: "demo-video", name: name, versions: versions} <-
@@ -2491,7 +2496,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       end
     end
 
-    test "the gate card has no list of outputs; Request changes has the films in scenario order",
+    test "the gate card has no list of outputs",
          %{conn: conn, scope: scope} do
       work_item =
         at_verify_gate!(scope, fn run, work_item ->
@@ -2510,19 +2515,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute has_element?(view, "#{card}-recorded")
       refute has_element?(view, card, "Outputs")
       refute has_element?(view, card, "verification v1")
-
-      view |> element("#{card}-ask-changes") |> render_click()
-
-      media =
-        for words <- texts(view, "#{card}-changes-version option"),
-            words =~ ~r/^(demo video|screenshot)/,
-            do: words
-
-      assert media == [
-               "demo video scenario-1 v1",
-               "screenshot scenario-2 v1",
-               "demo video scenario-10 v1"
-             ]
     end
   end
 

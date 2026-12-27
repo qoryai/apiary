@@ -1,0 +1,528 @@
+defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
+  # A person's comments on a stage's outputs (`ApiaryWeb.WorkItemLive.Feedback`): where they
+  # write them, the column that lists them, and Send.
+  #
+  # The fake changes the whole node (`ApiaryWeb.WorkflowFake.install/0`), so the module is
+  # not async.
+  use ApiaryWeb.ConnCase, async: false
+
+  import Ecto.Query, only: [from: 2]
+  import Phoenix.LiveViewTest
+  import Apiary.OrganisationsFixtures, only: [member_fixture: 2]
+  import Apiary.StagesFixtures
+  import Apiary.WorkItemsFixtures
+
+  alias Apiary.{Artifacts, Processes, Repo, Stages, WorkItems}
+  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Stages.GateDecision
+  alias Apiary.WorkItems.WorkItem
+  alias ApiaryWeb.WorkflowFake
+
+  @moduletag needs: [:factory, :workflow_model]
+
+  @explore "st_r79kph11eg"
+  @shape "st_p9w5cvh311"
+
+  @column "#work-item-feedback"
+  @send "#work-item-feedback-send"
+  @new "#work-item-feedback-new"
+
+  @spec_text "The checkout takes a gift card. It has 16 digits."
+
+  setup_all do
+    previous = WorkflowFake.install()
+    on_exit(fn -> WorkflowFake.uninstall(previous) end)
+    :ok
+  end
+
+  setup :register_and_log_in_user
+
+  setup %{scope: scope} do
+    workspace = scope.workspace
+
+    :ok =
+      Processes.record_declared(
+        workspace,
+        Processes.qory_workflows(Apiary.Stacks.Sources.chosen(workspace)) ++ ["shape-a-ticket"]
+      )
+
+    Repo.insert!(%Apiary.Stacks.Stack{
+      organisation_id: workspace.organisation_id,
+      workspace_id: workspace.id,
+      workflow: "shape-a-ticket",
+      access: :read
+    })
+
+    {:ok, _type} =
+      Artifacts.create_type(scope, workspace, %{
+        "name" => "spec",
+        "base_view" => "document",
+        "size_limit" => 1_048_576,
+        "max_files" => 1
+      })
+
+    shape!(scope, "members")
+    :ok
+  end
+
+  # The default process, whose Shape runs a workflow and writes the spec and a mockup, with
+  # `approvers` at its gate.
+  defp shape!(scope, approvers) do
+    document = Processes.default_document("software")
+
+    stages =
+      Enum.map(document["stages"], fn
+        %{"id" => @shape} = stage ->
+          Map.merge(stage, %{
+            "sequence" => [%{"workflow" => "shape-a-ticket"}],
+            "outputs" => [
+              %{"type" => "spec", "required" => false},
+              %{"type" => "mockup", "required" => false}
+            ],
+            "gate" => %{"kind" => "person", "approvers" => approvers}
+          })
+
+        stage ->
+          stage
+      end)
+
+    {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
+  end
+
+  defp reload(%WorkItem{id: id}), do: Stages.at_row(Repo.get!(WorkItem, id))
+
+  defp page(scope, work_item, rest),
+    do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}" <> rest
+
+  defp open!(conn, scope, work_item, rest) do
+    {:ok, view, _html} = live(conn, page(scope, work_item, rest))
+    view
+  end
+
+  defp explore_gate!(scope),
+    do: scope |> taken_in_fixture() |> end_run!(understood_result()) |> reload()
+
+  # A work item whose run at Shape wrote the spec and passed: at Shape's gate.
+  defp shape_gate!(scope, also \\ fn _run, _work_item -> :ok end) do
+    work_item = explore_gate!(scope)
+    {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+    round!(work_item, fn run -> also.(run, reload(work_item)) end)
+  end
+
+  # Shape's run writes the spec, then does `also`, and passes.
+  defp round!(work_item, also \\ fn _run -> :ok end) do
+    work_item
+    |> reload()
+    |> end_run!(fn run, _registered ->
+      stored!(run, "spec", [%{filename: "spec.md", binary: @spec_text}])
+      also.(run)
+
+      {:ok, _version} =
+        Stages.Artifacts.push_json(
+          {:run, run},
+          reload_of(run),
+          "verdict",
+          %{
+            "verdict" => "passed"
+          },
+          stage_id: run.stage_id
+        )
+    end)
+    |> reload()
+  end
+
+  defp reload_of(run), do: Stages.at_row(Repo.get!(WorkItem, run.work_item_id))
+
+  defp stored!(run, type, files) do
+    {:ok, version} =
+      Artifacts.push({:run, run}, reload_of(run), type, files, stage_id: run.stage_id)
+
+    version
+  end
+
+  defp mockup!(run) do
+    index = %{
+      "start" => "home",
+      "screens" => [
+        %{
+          "id" => "home",
+          "title" => "Home",
+          "file" => "home.html",
+          "criteria" => [],
+          "links" => []
+        }
+      ]
+    }
+
+    stored!(run, "mockup", [
+      %{filename: "screens.json", binary: Jason.encode!(index)},
+      %{
+        filename: "home.html",
+        binary:
+          ~s(<!doctype html><html><head><meta charset="utf-8"><title>Home</title></head>) <>
+            "<body><h1>Your basket</h1></body></html>"
+      }
+    ])
+  end
+
+  defp version(work_item, type) do
+    Enum.find_value(Artifacts.list(reload(work_item)), fn
+      %{type: ^type, versions: [version | _older]} -> version.public_id
+      _other -> nil
+    end)
+  end
+
+  # A comment on a sentence, as `feedback_frame.js` opens it.
+  defp on_sentence!(view, version, sentence, text) do
+    render_hook(view, "feedback_open", %{
+      "kind" => "sentence",
+      "version" => version,
+      "target" => sentence,
+      "frame" => "work-item-tab-output-spec",
+      "x" => 40,
+      "y" => 60
+    })
+
+    view |> form(@new, %{"text" => text}) |> render_submit()
+  end
+
+  defp type!(view, text),
+    do: view |> element("#work-item-feedback-stage") |> render_change(%{"comment" => text})
+
+  defp comments(view) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("#{@column}-comments .q-fb-list > li")
+    |> Enum.map(fn item ->
+      for part <- [".q-fb-n", ".q-fb-spot", ".q-fb-text"],
+          do: item |> LazyHTML.query(part) |> LazyHTML.text() |> String.trim()
+    end)
+  end
+
+  defp sentences(view, frame) do
+    [json] =
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("##{frame}")
+      |> LazyHTML.attribute("data-sentences")
+
+    Jason.decode!(json)
+  end
+
+  defp runs(work_item),
+    do: Repo.aggregate(from(d in DispatchRun, where: d.work_item_id == ^work_item.id), :count)
+
+  describe "the comments" do
+    test "on a sentence, an output and the stage: numbered at their places and in the column",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      spec = version(work_item, "spec")
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      assert has_element?(view, "#{@send}[disabled]", "Send")
+
+      on_sentence!(view, spec, "It has 16 digits.", "Some have 19.")
+      refute has_element?(view, @new)
+
+      view |> element("#work-item-tab-output-spec-comment") |> render_click()
+      assert has_element?(view, @new, "Spec")
+      view |> form(@new, %{"text" => "Name the shops."}) |> render_submit()
+
+      type!(view, "Keep the coupon field.")
+      assert has_element?(view, @send, "Send 3 comments")
+
+      view
+      |> element("#work-item-feedback-stage")
+      |> render_submit(%{"comment" => "Keep the coupon field."})
+
+      assert comments(view) == [
+               ["1", "“It has 16 digits.”", "Some have 19."],
+               ["2", "Spec", "Name the shops."],
+               ["3", "Shape", "Keep the coupon field."]
+             ]
+
+      assert %{"marks" => [%{"n" => 1, "at" => "It has 16 digits."}]} =
+               sentences(view, "work-item-tab-output-spec")
+
+      assert has_element?(view, "#work-item-tab-output-spec-comment .q-fb-n", "2")
+      assert has_element?(view, "#{@column}-unread", "Approve leaves 3 comments unread.")
+    end
+
+    test "with no text: the line on the field, and no comment", %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", " ")
+
+      assert has_element?(view, "#{@new}-error", "Write your comment.")
+      assert comments(view) == []
+
+      view |> element("#{@new}-cancel") |> render_click()
+      refute has_element?(view, @new)
+    end
+
+    test "on a place in the mockup", %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope, fn run, _work_item -> mockup!(run) end)
+      mockup = version(work_item, "mockup")
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+
+      spot = %{
+        screen: "home",
+        element: %{words: "Your basket", selector: "body > h1:nth-child(1)"},
+        x: 10,
+        y: 10
+      }
+
+      send(view.pid, {:mockup_spot, mockup, spot})
+      assert has_element?(view, @new, "Home · Your basket")
+      view |> form(@new, %{"text" => "Make it bigger."}) |> render_submit()
+      assert comments(view) == [["1", "Home · Your basket", "Make it bigger."]]
+
+      # The mockup as a whole, with the button of its header.
+      view
+      |> element("[phx-click=feedback_open][phx-value-version=#{mockup}]")
+      |> render_click()
+
+      view |> form(@new, %{"text" => "Add the empty basket."}) |> render_submit()
+      assert List.last(comments(view)) == ["2", "Mockup", "Add the empty basket."]
+    end
+
+    test "stay after a reload, and the person's other window follows; another member sees none",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      path = "/stages/#{@shape}"
+      view = open!(conn, scope, work_item, path)
+      other = open!(conn, scope, work_item, path)
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+
+      assert [line] = comments(view)
+      assert comments(other) == [line]
+      assert comments(open!(conn, scope, work_item, path)) == [line]
+
+      member = log_in_user(build_conn(), member_fixture(scope, :member).user)
+      assert comments(open!(member, scope, work_item, path)) == []
+    end
+
+    test "are changed and deleted in the column", %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+
+      view |> element("[phx-click=feedback_change]") |> render_click()
+
+      view
+      |> form("form[phx-submit=feedback_save]", %{"text" => "Take 19 too."})
+      |> render_submit()
+
+      assert comments(view) == [["1", "“It has 16 digits.”", "Take 19 too."]]
+
+      [%{public_id: id}] = WorkItems.Feedback.list(scope, work_item)
+      render_click(view, "feedback_delete", %{"id" => id})
+      assert comments(view) == []
+      assert has_element?(view, "#{@send}[disabled]", "Send")
+    end
+
+    test "on an earlier version keep that version, and have no mark on the newest",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+
+      {:ok, _round} =
+        Stages.request_changes(scope, work_item, "Name the shops.", nil, expect_stage: @shape)
+
+      work_item = round!(work_item)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      assert comments(view) == [["1", "“It has 16 digits.” · Version 1", "Some have 19."]]
+      assert %{"marks" => []} = sentences(view, "work-item-tab-output-spec")
+    end
+
+    test "after Approve stay on the stage's tab with Delete, and without Change and Send",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+      {:ok, _approved} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      assert render(view) =~ "Some have 19."
+      refute has_element?(view, @send)
+      refute has_element?(view, "[phx-click=feedback_open]")
+      refute has_element?(view, "[phx-click=feedback_change]")
+
+      [%{public_id: id}] = WorkItems.Feedback.list(scope, work_item)
+      render_click(view, "feedback_delete", %{"id" => id})
+      refute render(view) =~ "Some have 19."
+    end
+  end
+
+  describe "a person who may not comment" do
+    test "has no comment button, no field and no Send", %{conn: conn, scope: scope} do
+      listed = member_fixture(scope, :member)
+      shape!(scope, %{"members" => [listed.user.id]})
+      work_item = explore_gate!(scope)
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+      work_item = round!(work_item)
+
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      assert has_element?(view, "#work-item-tab-output-spec", "It has 16 digits.")
+      refute has_element?(view, "[phx-click=feedback_open]")
+      refute has_element?(view, "#work-item-tab-output-spec[data-version]")
+      refute has_element?(view, "#work-item-feedback-stage textarea")
+      refute has_element?(view, @send)
+
+      # A forged event opens no field.
+      render_hook(view, "feedback_open", %{
+        "kind" => "output",
+        "version" => version(work_item, "spec")
+      })
+
+      refute has_element?(view, @new)
+
+      approver =
+        open!(log_in_user(build_conn(), listed.user), scope, work_item, "/stages/#{@shape}")
+
+      assert has_element?(approver, @send)
+    end
+  end
+
+  describe "Send" do
+    test "at Shape's gate: every comment in one version, with its place, and one run",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      before = runs(work_item)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+
+      send_feedback(view, %{"comment" => "Keep the coupon field."})
+      assert has_element?(view, "#spend-dialog-title", "Send 2 comments?")
+      refute has_element?(view, "#spend-dialog-note")
+      confirm_spend(view)
+
+      assert runs(work_item) == before + 1
+      assert WorkItems.Feedback.list(scope, work_item) == []
+
+      # A second click finds nothing to send.
+      render_click(view, "send", %{"number" => "#{work_item.number}", "seen" => @shape})
+      assert runs(work_item) == before + 1
+
+      assert [%GateDecision{note: nil}] =
+               Repo.all(
+                 from d in GateDecision,
+                   where: d.work_item_id == ^work_item.id and d.kind == :request_changes
+               )
+
+      {_version, document} = Apiary.Explore.ReviewComments.newest(reload(work_item))
+
+      assert [
+               {"Some have 19.", %{"quote" => "It has 16 digits."}},
+               {"Keep the coupon field.", on}
+             ] =
+               for(c <- Apiary.Explore.ReviewComments.entries(document), do: {c["text"], c["on"]})
+
+      refute Map.has_key?(on, "quote")
+    end
+
+    test "at Explore's gate: the comments on the proposal and the next run", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = explore_gate!(scope)
+      before = runs(work_item)
+      view = open!(conn, scope, work_item, "/explore")
+
+      view |> element("[phx-click=feedback_open]") |> render_click()
+      view |> form(@new, %{"text" => "Name the shops."}) |> render_submit()
+      assert comments(view) == [["1", "Proposal", "Name the shops."]]
+      send_feedback(view)
+      confirm_spend(view)
+
+      assert runs(work_item) == before + 1
+      assert reload(work_item).stage_id == @explore
+
+      view = open!(conn, scope, work_item, "/thread")
+      assert has_element?(view, "#work-item-thread", "You wrote a comment on the proposal")
+      assert has_element?(view, "#work-item-thread", "Name the shops.")
+    end
+
+    test "with questions open: the answers and the comments in one run, one entry in the Thread",
+         %{conn: conn, scope: scope} do
+      work_item = scope |> taken_in_fixture() |> end_run!(questions_result()) |> reload()
+      before = runs(work_item)
+      view = open!(conn, scope, work_item, "/explore")
+      assert has_element?(view, "#{@column}-questions-h", "Questions")
+      assert has_element?(view, "#{@column}-questions-h", "0 of 2 answered")
+
+      send_feedback(
+        view,
+        %{"answers" => %{"q1" => %{"note" => "Both."}}, "comment" => "Keep the coupon field."},
+        "#work-item-explore-questions-open-form"
+      )
+
+      assert has_element?(view, "#{@column}-questions-h", "1 of 2 answered")
+      assert has_element?(view, "#spend-dialog-title", "Send 1 answer and 1 comment?")
+      confirm_spend(view)
+      assert runs(work_item) == before + 1
+
+      thread = open!(conn, scope, work_item, "/thread")
+
+      assert has_element?(
+               thread,
+               "#work-item-thread",
+               "You answered 1 question and wrote a comment"
+             )
+
+      assert has_element?(thread, "#work-item-thread", "Keep the coupon field.")
+    end
+
+    test "the Thread has every comment of a Send, with its place", %{conn: conn, scope: scope} do
+      work_item = shape_gate!(scope)
+      view = open!(conn, scope, work_item, "/stages/#{@shape}")
+      on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+      send_feedback(view, %{"comment" => "Keep the coupon field."})
+      confirm_spend(view)
+
+      thread = open!(conn, scope, work_item, "/thread")
+      assert has_element?(thread, "#work-item-thread", "You wrote 2 comments")
+      assert has_element?(thread, "#work-item-thread .q-fb-spot", "“It has 16 digits.”")
+      assert has_element?(thread, "#work-item-thread", "Some have 19.")
+      assert has_element?(thread, "#work-item-thread", "Keep the coupon field.")
+    end
+
+    test "counts a comment that a person's reply opened again", %{conn: conn, scope: scope} do
+      work_item = explore_gate!(scope)
+      {:ok, _} = WorkItems.review_comment(scope, work_item, 1, "Name the shops.")
+      {:ok, _} = WorkItems.send_review_comments(scope, work_item, 1)
+
+      # The run answers the comment, which closes it.
+      work_item =
+        work_item
+        |> reload()
+        |> end_run!(fn run, registered ->
+          reply_as_run!(run, registered)
+          push_result!(run, registered, understood_result())
+        end)
+        |> reload()
+
+      view = open!(conn, scope, work_item, "/explore")
+      assert has_element?(view, "#{@send}[disabled]", "Send")
+
+      {:ok, _} = WorkItems.reply(scope, work_item, 2, "c1", "Only the two in town.")
+      view = open!(conn, scope, work_item, "/explore")
+      assert has_element?(view, "#{@send}:not([disabled])", "Send 1 comment")
+    end
+  end
+
+  test "a stage that stopped has no comment button, no field and no Send",
+       %{conn: conn, scope: scope} do
+    work_item = shape_gate!(scope)
+    view = open!(conn, scope, work_item, "/stages/#{@shape}")
+    on_sentence!(view, version(work_item, "spec"), "It has 16 digits.", "Some have 19.")
+
+    place_row!(work_item.id, stage_state: :escalated)
+    view = open!(conn, scope, work_item, "/stages/#{@shape}")
+    refute has_element?(view, "[phx-click=feedback_open]")
+    refute has_element?(view, @send)
+    assert render(view) =~ "Some have 19."
+  end
+end

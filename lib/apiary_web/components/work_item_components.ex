@@ -60,12 +60,11 @@ defmodule ApiaryWeb.WorkItemComponents do
   #
   #   * `"undo"`, `"ask_close"`, `"close"`, `"explore_again"` - with
   #     `phx-value-number`, the work item's number;
-  #   * `"answer_draft"`, `"answer"` - the questions form and the gate, on change and on
-  #     submit (Send answers, Ask for a new proposal or Run <stage> again): `answers`, a
+  #   * `"answer_draft"` - the questions form and the decisions, on change: `answers`, a
   #     map of each open question's `public_id` to its answer,
   #     `%{"option" => choice, "note" => text}`: the index of the option picked, or
-  #     `"own"` for Give your own option, and the text written;
-  #     and `comment`, the comment on the whole proposal;
+  #     `"own"` for Give your own option, and the text written. Send in the column of the
+  #     stage's card sends them (`ApiaryWeb.WorkItemLive.Feedback`);
   #   * `"confirm"` - Approve at Confirm: on the step card, or under the proposal where
   #     the page shows no step card;
   #   * `"reply"` - the form page Reply: `text`, and `comment`, the review comment's id;
@@ -102,6 +101,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   alias ApiaryWeb.RunComponents
   alias ApiaryWeb.SourceComponents
   alias ApiaryWeb.StagesLive.Words, as: StagesWords
+  alias ApiaryWeb.WorkItemLive.Feedback
   alias ApiaryWeb.WorkItemLive.StageComponents
 
   @stages [:explore, :confirm, :shape]
@@ -715,10 +715,8 @@ defmodule ApiaryWeb.WorkItemComponents do
       `no_pool`, the line that no pool can take the run in its place. No Undo.
     * Explore, running: what Explore reads, with whose answers from a second run (`:run`,
       `%{attempt:, answers_by:}`).
-    * Explore, questions (`:questions`): with `can_act`, that answering the questions runs
-      Explore again, and Answer the questions (a link to the Open questions frame of the
-      tab where the questions wait, or to the Questions tab, `questions_path`, where it is
-      given); without, that a member answers next.
+    * Explore, questions (`:questions`): with `can_act`, the column with the questions
+      (`column`); without, that a member answers next.
     * Explore, no result (`:no_result`, `:lost`, `:time_limit`, `:cancelled`): what
       happened to the run; with `can_act`, Run Explore again (`"explore_again"`), which
       starts the next run of the take in.
@@ -726,13 +724,11 @@ defmodule ApiaryWeb.WorkItemComponents do
       last run): that the take in used its runs, and why Qory cannot explore again; with
       `can_act`, the way on and, with `can_close`, Close work item… (`"ask_close"`).
     * Confirm: the proposal waits; Explore's findings left unfixed (`unfixed`), for every
-      reader; with `can_act`, what to do, on Explore's tab the tracks
-      the gate offers (`track_offer`), Approve (`"confirm"`), and Read the proposal
-      (`explore_path`), where the comment and Ask for a new proposal are, under the proposal
-      (`explore_tab/1`). Approve is disabled while a
-      changed decision is a draft (`changed`), or where the reader must pick a track on
-      Explore's tab first (`pick_first`); under it, how many review comments it leaves
-      unread (`open`), and why the last Approve was not made (`error`). Without
+      reader; with `can_act`, on Explore's tab the tracks the gate offers (`track_offer`),
+      Read the proposal (`explore_path`), and the column (`column`) with Approve
+      (`"confirm"`) beside Send. Approve is disabled while a changed decision is a draft
+      (`changed`), or where the reader must pick a track on Explore's tab first
+      (`pick_first`); above it, why the last Approve was not made (`error`). Without
       `can_act`, whose turn it is: the work item's `:owner`, by name, or "you" where the
       owner is the reader.
     * Shape: who confirmed the proposal and when (`:confirmed_by`, `:confirmed_at`).
@@ -776,11 +772,6 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc: "Explore's tab, linked from the Ticket and Thread tabs; nil on Explore's tab"
 
-  attr :questions_path, :string,
-    default: nil,
-    doc:
-      "the Open questions frame or the Questions tab, for the waiting step; nil on Explore's tab"
-
   attr :item_noun, :map,
     default: nil,
     doc:
@@ -801,10 +792,6 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc: "the stage's name in place of the step's, where the card is the stage's one card"
 
-  attr :commenting, :boolean,
-    default: false,
-    doc: "whether Explore's tab has the comment field under the questions"
-
   attr :points, :integer,
     default: 0,
     doc: "the points of the stage's open escalation, while the questions wait for answers"
@@ -817,11 +804,6 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc:
       "on Explore's tab, the tracks the gate offers, as `explore_tab/1` takes them, drawn above Approve; nil for none"
-
-  attr :track_form, :string,
-    default: nil,
-    doc:
-      "the id of the gate's form under the proposal, which the radios of `track_offer` belong to"
 
   attr :needs_path, :string,
     default: "#work-item-needs",
@@ -836,10 +818,6 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "at Confirm, whether the gate offers tracks, the reader picked none, and the page shows another tab than Explore's, which has the tracks: Approve is disabled"
 
-  attr :open, :integer,
-    default: 0,
-    doc: "at Confirm, the open review comments on the proposal that Approve leaves unread"
-
   attr :error, :string,
     default: nil,
     doc: "at Confirm, why the last Approve was not made, as rich text; nil for none"
@@ -852,6 +830,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: [],
     doc:
       "at Confirm, Explore's findings left unfixed (`ApiaryWeb.WorkItemLive.Workflow.unfixed/3`), listed above Approve"
+
+  attr :column, :map,
+    default: nil,
+    doc:
+      "while questions wait or at Confirm, `ApiaryWeb.WorkItemLive.Feedback.column/1`'s; nil for none"
 
   def step_card(%{work_item: %{status: status}} = assigns) when status in @ended, do: ~H""
 
@@ -880,6 +863,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       id={@id}
       class={["q-wi-step", @ask && "q-wi-step-ask"]}
       aria-labelledby={"#{@id}-h"}
+      data-mockup-beside
     >
       <div class="q-wi-step-h">
         <.status_mark kind={@mark} run={@run} />
@@ -906,20 +890,17 @@ defmodule ApiaryWeb.WorkItemComponents do
         can_close={@can_close}
         previous={@previous}
         explore_path={@explore_path}
-        questions_path={@questions_path}
         item={@item}
         now={@now}
         no_pool={@no_pool}
-        commenting={@commenting}
         points={@points}
         picks_track={@picks_track}
         track_offer={@track_offer}
-        track_form={@track_form}
         needs_path={@needs_path}
         changed={@changed}
         pick_first={@pick_first}
-        open={@open}
         error={@error}
+        column={@column}
         plain={@plain}
         unfixed={@unfixed}
       />
@@ -1010,20 +991,17 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :can_close, :boolean, required: true
   attr :previous, :atom, required: true
   attr :explore_path, :string, required: true
-  attr :questions_path, :string, default: nil
   attr :item, :string, required: true, doc: "the source's word for one of its items"
   attr :now, :any, required: true
   attr :no_pool, :map, default: nil
-  attr :commenting, :boolean, default: false
   attr :points, :integer, default: 0
   attr :picks_track, :boolean, default: false
   attr :track_offer, :map, default: nil
-  attr :track_form, :string, default: nil
   attr :needs_path, :string, default: "#work-item-needs"
   attr :changed, :boolean, default: false
   attr :pick_first, :boolean, default: false
-  attr :open, :integer, default: 0
   attr :error, :string, default: nil
+  attr :column, :map, default: nil
   attr :plain, :boolean, default: false
   attr :unfixed, :list, default: []
 
@@ -1148,46 +1126,21 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   defp step_body(%{status: :questions} = assigns) do
-    n = length(assigns.run.questions)
-    number = Format.number(n)
-
     assigns =
-      assign(assigns,
-        line:
-          cond do
-            not assigns.can_act ->
-              nil
-
-            assigns.commenting ->
-              ngettext(
-                "Answer the question or add a comment, then click Send answers.",
-                "Answer the %{number} questions or add a comment, then click Send answers.",
-                n,
-                number: number
-              )
-
-            true ->
-              ngettext(
-                "Answer the question, then click Send answers.",
-                "Answer the %{number} questions, then click Send answers.",
-                n,
-                number: number
-              )
-          end,
-        waits:
-          ngettext(
-            "Next, a member answers the question.",
-            "Next, a member answers the questions.",
-            n
-          ),
-        go: ngettext("Answer the question", "Answer the questions", n)
+      assign(
+        assigns,
+        :waits,
+        ngettext(
+          "Next, a member answers the question.",
+          "Next, a member answers the questions.",
+          length(assigns.run.questions)
+        )
       )
 
     ~H"""
-    <p :if={@line} id={"#{@id}-line"}>{@line}</p>
     <p :if={!@can_act} id={"#{@id}-waits"} class="q-wi-reader">{@waits}</p>
     <.waits_line :if={@points > 0} count={@points} path={@needs_path} />
-    <.go_link :if={@can_act} id={"#{@id}-explore"} path={@questions_path} words={@go} />
+    <Feedback.column :if={@column} number={@number} column={@column} />
     """
   end
 
@@ -1272,16 +1225,15 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  # A reader who may act reads what to do, with Approve (`"confirm"`) under it, and on
-  # Explore's tab the radios of the tracks between them (`track_offer`), which belong to the
-  # gate's form under the proposal (`track_form`); one who may
-  # not, whose turn it is: the stage's approvers where it lists them and the reader may not
-  # confirm (`confirmers`), else the owner. Without an owner there is no one to name: no
-  # line. Approve is disabled while a changed decision is a draft (`changed`), with the line
-  # that Ask for a new proposal applies the change, and on another tab than Explore's while the
-  # gate offers tracks and the reader picked none (`pick_first`), described by the line
-  # "Pick a track and approve the proposal, …". Under it, how many review comments it
-  # leaves unread (`open`), and why the last Approve was not made (`error`).
+  # A reader who may act has Approve (`"confirm"`) at the foot of the column
+  # (`Feedback.column/1`), and on Explore's tab the radios of the tracks above it
+  # (`track_offer`), which belong to the column's form; one who may not reads whose turn it
+  # is: the stage's approvers where it lists them and the reader may not confirm
+  # (`confirmers`), else the owner. Without an owner there is no one to name: no line.
+  # Approve is disabled while a changed decision is a draft (`changed`), which the column
+  # lists, and on another tab than Explore's while the gate offers tracks and the reader
+  # picked none (`pick_first`), described by the line that says to pick one. Above it, why
+  # the last Approve was not made (`error`).
   defp step_body(%{status: :confirm} = assigns) do
     owner = assigns.work_item[:owner]
     confirmers = assigns.work_item[:confirmers]
@@ -1294,13 +1246,9 @@ defmodule ApiaryWeb.WorkItemComponents do
         refused: not assigns.can_act and others != [] and others != confirmers,
         line:
           cond do
-            assigns.can_act and assigns.picks_track ->
-              gettext(
-                "Pick a track and approve the proposal, or add a comment and click Ask for a new proposal."
-              )
-
             assigns.can_act ->
-              gettext("Approve the proposal, or add a comment and click Ask for a new proposal.")
+              if assigns.picks_track and is_nil(assigns.track_offer),
+                do: gettext("Pick a track and approve the proposal.")
 
             listed ->
               confirmers_step(others)
@@ -1326,48 +1274,45 @@ defmodule ApiaryWeb.WorkItemComponents do
       :if={@can_act and @track_offer}
       id={"#{@id}-track"}
       offer={@track_offer}
-      form={@track_form}
+      form={Feedback.form_id()}
     />
-    <div :if={@can_act} class="q-wi-acts">
-      <.button
-        id={"#{@id}-go"}
-        type="button"
-        variant={if @plain, do: "default", else: "primary"}
-        phx-click="confirm"
-        phx-value-number={@number}
-        disabled={@changed or @pick_first}
-        aria-describedby={
-          cond do
-            @changed -> "#{@id}-hint"
-            @pick_first -> "#{@id}-line"
-            @open > 0 -> "#{@id}-unread"
-            true -> nil
-          end
-        }
-      >
-        <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
-      </.button>
-    </div>
-    <p :if={@can_act and @changed} id={"#{@id}-hint"} class="q-wi-hint">
-      {pgettext("plain", "Ask for a new proposal to apply your change.")}
-    </p>
-    <p :if={@can_act and @open > 0 and !@changed} id={"#{@id}-unread"} class="q-wi-hint">
-      {ngettext(
-        "Approve leaves 1 comment unread.",
-        "Approve leaves %{number} comments unread.",
-        @open,
-        number: Format.number(@open)
-      )}
-    </p>
-    <p :if={@can_act and @error} id={"#{@id}-error"} class="q-xp-err" role="alert">
-      <.icon name="hero-exclamation-triangle-micro" class="size-3.5" /><.rich text={@error} />
-    </p>
     <.go_link
       :if={@can_act}
       id={"#{@id}-explore"}
       path={@explore_path}
       words={gettext("Read the proposal")}
     />
+    <Feedback.column
+      :if={@column || @can_act}
+      number={@number}
+      column={@column}
+      form={@track_offer != nil}
+    >
+      <:error>
+        <p :if={@can_act and @error} id={"#{@id}-error"} class="q-xp-err" role="alert">
+          <.icon name="hero-exclamation-triangle-micro" class="size-3.5" /><.rich text={@error} />
+        </p>
+      </:error>
+      <:approve :if={@can_act}>
+        <.button
+          id={"#{@id}-go"}
+          type="button"
+          variant={if approve_filled?(@column, @plain), do: "primary", else: "default"}
+          phx-click="confirm"
+          phx-value-number={@number}
+          disabled={@changed or @pick_first}
+          aria-describedby={
+            cond do
+              @changed -> "work-item-feedback-decisions-h"
+              @pick_first -> "#{@id}-line"
+              true -> unread_id(@column)
+            end
+          }
+        >
+          <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
+        </.button>
+      </:approve>
+    </Feedback.column>
     """
   end
 
@@ -1400,6 +1345,17 @@ defmodule ApiaryWeb.WorkItemComponents do
     <p><.rich text={@line} /></p>
     """
   end
+
+  @doc false
+  # approve_filled?/2 is whether Approve beside `column`'s Send is the filled button, `plain`
+  # while another one is.
+  def approve_filled?(nil, plain), do: not plain
+  def approve_filled?(column, _plain), do: column.filled == :approve
+
+  @doc false
+  # unread_id/1 is the DOM id of the line under Approve in `column`; nil where it has none.
+  def unread_id(%{unread: n}) when n > 0, do: "work-item-feedback-unread"
+  def unread_id(_column), do: nil
 
   defp confirmers_step([]),
     do: gettext("You are the only listed approver, but you may not approve in this workspace.")
@@ -2503,18 +2459,11 @@ defmodule ApiaryWeb.WorkItemComponents do
       frame between the outputs and the gate, each decision folded to one line; at the
       gate, a reader who may change them (`can_change`, `work_item.answer`) picks
       another option, or writes one, in its fold. A change is a draft of the page until
-      Ask for a new proposal sends it;
-    * at the gate: for a reader who may send review comments (`can_send`,
-      `work_item.review_comment`), the comment on the whole proposal (`comment`, its
-      draft); for that reader, or one who may change the decisions, Ask for a new proposal
-      (`"answer"`), which starts the next run with the comment, every open review comment
-      and the changed decisions, enabled where there is one of them; for a reader who may
-      confirm (`can_act`), Confirm (`"confirm"`), disabled while a changed decision is a
-      draft, unless the step card in the rail has Confirm (`approve` false); under them,
-      why the page's last move on the tab was not made (`move_error`), where it is given.
-      Where the gate offers tracks (`track_offer`), their radios are in the step card,
-      above its Approve, and belong to the gate's form, which is there for a reader who may
-      confirm;
+      Send in the rail sends it;
+    * at the gate, where the page has no step card (`approve`), for a reader who may
+      confirm (`can_act`): Approve (`"confirm"`), disabled while a changed decision is a
+      draft, and why the last Approve was not made (`move_error`). Where the gate offers
+      tracks (`track_offer`), their radios are in the step card;
     * the frame Open questions (the `open_questions` slot, `open_questions/1`), where a question
       is open: a member answers there or on the Questions tab, from one draft; where the take
       in has questions (not the run's decisions) and none is open, the line that counts
@@ -2548,10 +2497,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   The draft of the changed decisions at the gate is `answers` (by question id, each
   `%{"option" => choice, "note" => text}`, the choice an option's place from 1, or `"own"`
   for Give your own option), and `errors` its errors by question id, as `answer_error/1`
-  words them; and `form_error`, `:blank` where the send gave no answer and no comment, and
-  no review comment was sent: none is open, or the reader may not send review comments
-  (`can_send`); `:stale` where the questions changed after the page showed them and
-  nothing was sent. The focus goes to the first decision at fault, again after each send
+  words them. The focus goes to the first decision at fault, again after each send
   (`submits`, counted by the page). The questions form is in the `open_questions` slot, and on
   the Questions tab (`questions_tab/1`).
 
@@ -2592,11 +2538,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :filled, :boolean,
     default: true,
-    doc: "whether the gate's buttons may be filled: false where a stage action is"
-
-  attr :can_send, :boolean,
-    default: false,
-    doc: "whether the reader may send the open review comments (`work_item.review_comment`)"
+    doc: "whether the gate's Approve may be filled: false where a stage action is"
 
   attr :can_change, :boolean,
     default: false,
@@ -2612,13 +2554,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       "whether the Backlog leaves its ticket out while its repository is assigned there: its switch is off, or it has no items (`Apiary.WorkItems.backlog_off/2`)"
 
   attr :answers, :map, default: %{}, doc: "the questions form's draft, by question id"
-  attr :comment, :string, default: "", doc: "the draft of the comment on the whole proposal"
   attr :errors, :map, default: %{}, doc: "the questions form's errors, by question id"
-
-  attr :form_error, :atom,
-    default: nil,
-    doc:
-      "`:blank` where the form gave no answer and no comment, and no review comment was sent: none is open, or the reader may not send review comments (`can_send`); `:stale` where the questions changed after the page showed them"
 
   attr :submits, :integer,
     default: 0,
@@ -2626,7 +2562,15 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :move_error, :any,
     default: nil,
-    doc: "why the page's last move on the tab was not made, with its fix first; nil for none"
+    doc: "why the gate's last Approve was not made, with its fix first; nil for none"
+
+  attr :feedback, :map,
+    default: nil,
+    doc: "the person's comments on the outputs, `ApiaryWeb.WorkItemLive.Feedback.frame/2`"
+
+  attr :proposal_id, :string,
+    default: nil,
+    doc: "the public id of the proposal's version, for a comment on it"
 
   attr :now, :any, default: nil, doc: "the time it is drawn at; now by default"
 
@@ -2652,7 +2596,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :track_offer, :map,
     default: nil,
     doc:
-      "the tracks Explore's gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:, hint:}`, the tracks left out because they skip a stage the work item went through, each `%{id:, name:, stage:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none. The step card draws them (`step_card/1`); here they keep the gate's form for their radios"
+      "the tracks Explore's gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:, hint:}`, the tracks left out because they skip a stage the work item went through, each `%{id:, name:, stage:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none. The step card draws them (`step_card/1`)"
 
   slot :artifacts, doc: "the work item's artifacts, in the fold of its runs"
 
@@ -2686,7 +2630,6 @@ defmodule ApiaryWeb.WorkItemComponents do
     {run, earlier_runs} = explore_runs(work_item[:run], assigns.earlier_runs)
     view = tab_view(assigns.foot, status, run)
     running = view == :wait
-    open = Enum.count(assigns.review_comments, &(&1.state == :open))
     {decisions, questions} = Enum.split_with(assigns.questions, &decision?/1)
     # The decisions sit in the Open questions frame, of this tab and of the Questions tab,
     # where a question is open; otherwise in the Decisions frame between the proposal and
@@ -2716,14 +2659,8 @@ defmodule ApiaryWeb.WorkItemComponents do
         confirmed:
           (status == :shape or (status == :questions and work_item[:confirmed_at] != nil)) &&
             %{by: work_item.confirmed_by, at: work_item.confirmed_at},
-        # The gate shows its controls by the reader's rights; with neither, only the line
-        # of a move that was not made, which the page shows after a send of a reader who
-        # stopped being an approver. A reader who may only confirm has a gate where it has
-        # Approve, or where the gate offers tracks: the step card's radios belong to its form.
-        gate:
-          gate and
-            ((assigns.can_act and (assigns.approve or not is_nil(assigns.track_offer))) or
-               assigns.can_send or change or not is_nil(assigns.move_error)),
+        # Approve, where the step card in the rail does not have it.
+        gate: gate and assigns.approve and (assigns.can_act or not is_nil(assigns.move_error)),
         decisions: decisions,
         # The line that counts the questions, where the tab has no Open questions frame.
         asked:
@@ -2734,7 +2671,6 @@ defmodule ApiaryWeb.WorkItemComponents do
         decisions_frame: if(inline, do: [], else: decisions),
         change: change,
         changed: change and Enum.any?(decisions, &decision_changed?(&1, assigns.answers[&1.id])),
-        open_comments: open,
         # The latest run, where it is one: a run not yet queued has no workspace.
         latest: run && run[:workspace_id] && run,
         item: SourceComponents.item(assigns.item_noun),
@@ -2785,6 +2721,8 @@ defmodule ApiaryWeb.WorkItemComponents do
         confirmed={@confirmed}
         earlier={(@needs != [] or @view == :no_result) and @earlier}
         now={@now}
+        feedback={@feedback}
+        version_id={@proposal_id}
       >
         <:comments :if={@review_comments != []}>
           <.review_comments
@@ -2806,14 +2744,14 @@ defmodule ApiaryWeb.WorkItemComponents do
           now={@now}
           row={@row}
           bar={@bar}
+          feedback={@feedback}
         />
       </div>
       <.decisions_frame
         :if={@decisions_frame != []}
         id={"#{@id}-decisions"}
         decisions={@decisions_frame}
-        change={@change and @gate}
-        form={"#{@id}-gate"}
+        change={@change}
         answers={@answers}
         errors={@errors}
         submits={@submits}
@@ -2823,16 +2761,10 @@ defmodule ApiaryWeb.WorkItemComponents do
         :if={@gate}
         id={"#{@id}-gate"}
         number={@work_item.number}
-        open={if @can_send, do: @open_comments, else: 0}
-        comment={@comment}
         can_confirm={@can_act}
-        approve={@approve}
-        can_send={@can_send}
         filled={@filled}
-        can_change={@change and @decisions_frame != []}
         changed={@changed}
-        decisions={@decisions != []}
-        error={send_words(@move_error, @form_error, :proposal)}
+        error={@move_error}
       />
       {render_slot(@open_questions)}
       <.questions_line
@@ -2874,9 +2806,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   bottom: while a run is queued or runs, its line and what it does next; the review comments
   below 1007 px; one frame for each of `outputs`; the frame Findings left unfixed, open,
   where `findings` has one (`unfixed_frame/1`); the run's decisions, in the Decisions
-  frame, unless a question is open; on the current stage's tab at its gate (`round_gate`),
-  the gate's Run <stage> again, with the comment, for a reader who may change the
-  decisions (`can_change`) or send it (`can_send`); Confirm where the stage has a
+  frame, unless a question is open; Approve where the stage has a
   `proposal` output and its proposal waits; the frame Open questions (the `open_questions` slot,
   `open_questions/1`), where a question is open, in which a member answers as on the
   Questions tab, from one draft; where the stage's agents asked questions and none is open,
@@ -2937,15 +2867,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "the tab's frames; those with `agents: true` are in the folded section Agents' working documents (`ApiaryWeb.WorkItemLive.StageTab.with_inputs/3`)"
 
-  attr :has_outputs, :boolean,
-    default: true,
-    doc:
-      "whether the tab has an output frame, not an input frame: one for a version the stage's approval recorded, or, on a stage with a `verification` output, one for what the take in's runs wrote (`ApiaryWeb.WorkItemLive.StageTab.verify_frames/2`); the gate's comment on the stage's outputs needs one, and needs Run <stage> again to be shown"
-
   attr :runs_on_track, :boolean,
     default: true,
     doc:
-      "whether the stage has a workflow entry that runs on the work item's track (`ApiaryWeb.WorkItemLive.StageTab.runs_on_track?/2`); the gate's Run <stage> again needs one"
+      "whether the stage has a workflow entry that runs on the work item's track (`ApiaryWeb.WorkItemLive.StageTab.runs_on_track?/2`); a change of its decisions needs one"
 
   attr :findings, :list,
     default: [],
@@ -2986,29 +2911,28 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: false,
     doc: "whether the reader may change the run's decisions (`work_item.answer`)"
 
-  attr :can_send, :boolean,
-    default: false,
-    doc: "whether the reader may send the open review comments (`work_item.review_comment`)"
-
   attr :round_gate, :boolean,
     default: false,
     doc: "whether the stage waits at its gate"
 
   attr :filled, :boolean,
     default: true,
-    doc: "whether the gate's Run <stage> again may be filled: false where a stage action is"
+    doc: "whether the gate's Approve may be filled: false where a stage action is"
 
   attr :answers, :map, default: %{}, doc: "the questions form's draft, by question id"
-  attr :comment, :string, default: "", doc: "the draft of the comment on the stage's outputs"
   attr :errors, :map, default: %{}, doc: "the questions form's errors, by question id"
-  attr :form_error, :atom, default: nil
   attr :submits, :integer, default: 0
 
   attr :reply_path, :any,
     default: nil,
     doc: "a function of a review comment's id, or nil or false"
 
-  attr :move_error, :any, default: nil
+  attr :move_error, :any, default: nil, doc: "why the gate's last Approve was not made"
+
+  attr :feedback, :map,
+    default: nil,
+    doc: "the person's comments on the outputs, `ApiaryWeb.WorkItemLive.Feedback.frame/2`"
+
   attr :record, :boolean, default: true, doc: "whether it has the record block"
 
   attr :verdicts, :list,
@@ -3039,7 +2963,6 @@ defmodule ApiaryWeb.WorkItemComponents do
   def stage_tab(assigns) do
     run = List.last(assigns.runs)
     running = match?(%{place: place} when place in [:queued, :running], run)
-    {open, closed} = Enum.split_with(assigns.review_comments, &(&1.state == :open))
 
     open_questions? =
       if is_nil(assigns.waiting),
@@ -3050,20 +2973,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     {decisions, others} = Enum.split_with(assigns.questions, &decision?/1)
     round_gate = assigns.current and assigns.round_gate and not running and not open_questions?
 
-    # The gate's Run <stage> again needs an entry that runs on the work item's track. Its
-    # comment on the stage's outputs, which only Run <stage> again sends, needs that and an
-    # output frame. Without the comment field the button is drawn only where an open review
-    # comment or a changed decision (the Decisions frame) can enable it.
-    rerun? = assigns.runs_on_track
-    comment? = assigns.can_send and assigns.has_outputs and rerun?
-    reviewing? = assigns.can_send and open != []
-
-    # Sent decisions are text: only a decision still `:decided` takes a change, at the gate.
+    # Sent decisions are text: only a decision still `:decided` takes a change, at the gate,
+    # where an entry of the stage runs on the work item's track.
     change =
       assigns.can_change and Enum.any?(decisions, &(&1.state == :decided)) and round_gate and
-        rerun?
-
-    rerun_button? = rerun? and (comment? or reviewing? or change)
+        assigns.runs_on_track
 
     assigns =
       assign(assigns,
@@ -3080,15 +2994,9 @@ defmodule ApiaryWeb.WorkItemComponents do
             do: 0,
             else: length(others)
           ),
-        round: round_gate and (rerun_button? or not is_nil(assigns.move_error)),
-        commenting: comment?,
-        rerun: rerun_button?,
-        sendable: if(assigns.can_send, do: length(open), else: 0),
         item: SourceComponents.item(assigns.item_noun),
         run: run,
         running: running,
-        open_comments: open,
-        closed_comments: closed,
         open_questions?: open_questions?,
         groups: Enum.filter(assigns.runs, &(&1[:answered_by] != nil)),
         # The stage with a proposal output has Confirm: a proposal waits for it.
@@ -3160,6 +3068,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         now={@now}
         row={@row}
         bar={@bar}
+        feedback={@feedback}
       />
       <.unfixed_frame :if={@findings != []} id={"#{@id}-unfixed"} findings={@findings} />
       <.decisions_frame
@@ -3167,29 +3076,19 @@ defmodule ApiaryWeb.WorkItemComponents do
         id={"#{@id}-decisions"}
         decisions={@decisions_frame}
         change={@change}
-        form={"#{@id}-gate"}
         answers={@answers}
         errors={@errors}
         submits={@submits}
         now={@now}
       />
       <.gate
-        :if={(@confirm and (@can_act or not is_nil(@move_error))) or @round}
+        :if={@confirm and (@can_act or not is_nil(@move_error))}
         id={"#{@id}-gate"}
         number={@work_item.number}
-        open={if @confirm, do: length(@open_comments), else: @sendable}
-        comment={@comment}
-        can_confirm={@confirm and @can_act}
-        can_send={@round and @can_send}
+        can_confirm={@can_act}
         filled={@filled}
-        commenting={@commenting}
-        rerun={@rerun}
-        can_change={@change}
         changed={@changed}
-        decisions={@change}
-        error={send_words(@move_error, @form_error, {:stage, @stage.name})}
-        updates={:outputs}
-        stage={@stage.name}
+        error={@move_error}
       />
       {render_slot(@open_questions)}
       <.questions_line
@@ -3237,6 +3136,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :now, :any, default: nil
   attr :row, :list, default: []
   attr :bar, :list, default: []
+  attr :feedback, :map, default: nil
 
   defp stage_outputs(assigns) do
     {agents, people} = Enum.split_with(assigns.outputs, & &1[:agents])
@@ -3251,6 +3151,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       now={@now}
       row={@row}
       bar={@bar}
+      feedback={@feedback}
     />
     <section
       :if={@agent_outputs != []}
@@ -3291,6 +3192,7 @@ defmodule ApiaryWeb.WorkItemComponents do
             now={@now}
             row={@row}
             bar={@bar}
+            feedback={@feedback}
           />
         </div>
       </details>
@@ -3308,6 +3210,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :now, :any, default: nil
   attr :row, :list, default: []
   attr :bar, :list, default: []
+  attr :feedback, :map, default: nil
 
   defp tab_outputs(assigns) do
     assigns = assign(assigns, :shown, with_lists(assigns.outputs, assigns.output_lists))
@@ -3331,6 +3234,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         id={"#{@id}-output-#{StageComponents.frame_key(output)}"}
         number={@work_item.number}
         output={output}
+        feedback={@feedback}
       >
         {render_slot(@row, output)}
         <:bar :if={output[:mockup] && @bar != []}>{render_slot(@bar, output)}</:bar>
@@ -3664,7 +3568,10 @@ defmodule ApiaryWeb.WorkItemComponents do
         "number, so the frame has none; " <>
         "`:accepted`, the member who accepted the stage's escalation as it is, shown " <>
         "above a text; and for an input frame `:source`, the stage, attempt and run that " <>
-        "made the version (`ApiaryWeb.WorkItemLive.StageTab.input_frames/4`)"
+        "made the version (`ApiaryWeb.WorkItemLive.StageTab.input_frames/4`); and " <>
+        "`:version_id`, the version's public id"
+
+  attr :feedback, :map, default: nil, doc: "`ApiaryWeb.WorkItemLive.Feedback.frame/2`"
 
   slot :inner_block, doc: "the output's artifact row, for a version with no Markdown"
 
@@ -3697,6 +3604,8 @@ defmodule ApiaryWeb.WorkItemComponents do
         sources: sources,
         count: count,
         heading: output_heading(assigns.output),
+        words:
+          Feedback.words(%{"artifact" => assigns.output.type, "name" => assigns.output[:name]}),
         parts?: assigns.output[:kind] in [:verification, :criteria],
         approval: assigns.output[:approval],
         bar?: assigns.bar != []
@@ -3705,9 +3614,19 @@ defmodule ApiaryWeb.WorkItemComponents do
     ~H"""
     <section
       id={@id}
-      class={["q-xp-frame", @bar? && "q-xp-frame-barred"]}
+      class={["q-xp-frame", @bar? && "q-xp-frame-barred", @feedback && "q-fb-frame"]}
       aria-labelledby={"#{@id}-h"}
+      {Feedback.frame(@feedback, @output[:version_id])}
     >
+      <%!-- A mockup's comments are on its screens, and each result of several has its button. --%>
+      <Feedback.over
+        :if={@feedback}
+        id={@id}
+        feedback={@feedback}
+        version={@output[:version_id]}
+        words={@words}
+        button={!@bar? and !@output[:versions?]}
+      />
       <details
         id={"#{@id}-fold"}
         class="q-xp-frame-fold"
@@ -4422,6 +4341,9 @@ defmodule ApiaryWeb.WorkItemComponents do
     values: ~w(h2 h3),
     doc: "the heading's level: one lower inside a fold than the frames of the tab"
 
+  attr :feedback, :map, default: nil, doc: "as `output_frame/1`'s"
+  attr :version_id, :string, default: nil, doc: "the version's public id, for a comment on it"
+
   slot :comments, doc: "the review comments, at the top of the text below 1007 px"
 
   @doc false
@@ -4458,7 +4380,19 @@ defmodule ApiaryWeb.WorkItemComponents do
       )
 
     ~H"""
-    <section id={@id} class="q-xp-frame" aria-labelledby={"#{@id}-h"}>
+    <section
+      id={@id}
+      class={["q-xp-frame", @feedback && "q-fb-frame"]}
+      aria-labelledby={"#{@id}-h"}
+      {Feedback.frame(@feedback, @version_id)}
+    >
+      <Feedback.over
+        :if={@feedback}
+        id={@id}
+        feedback={@feedback}
+        version={@version_id}
+        words={gettext("Proposal")}
+      />
       <div class="q-xp-frame-h">
         <.icon name="hero-document-text" class="q-xp-frame-i size-4" />
         <.dynamic_tag tag_name={@level} id={"#{@id}-h"} class="q-xp-frame-t">
@@ -4595,178 +4529,39 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :id, :string, required: true
   attr :number, :integer, required: true
-  attr :open, :integer, required: true, doc: "how many review comments are open"
-  attr :comment, :string, default: "", doc: "the comment on the whole proposal, as drafted"
   attr :can_confirm, :boolean, default: true, doc: "whether the reader may confirm"
-
-  attr :approve, :boolean,
-    default: true,
-    doc: "whether the gate has Approve; false where the step card in the rail has it"
-
-  attr :can_send, :boolean, default: true, doc: "whether the reader may send review comments"
-
-  attr :can_change, :boolean,
-    default: false,
-    doc: "whether the reader may change the decisions of the frame above the gate"
-
   attr :changed, :boolean, default: false, doc: "whether the reader changed a decision"
-  attr :decisions, :boolean, default: false, doc: "whether the tab shows decisions"
-  attr :error, :any, default: nil, doc: "why the last move on the tab was not made"
-
-  attr :commenting, :boolean,
-    default: true,
-    doc: "whether a reader who may send (`can_send`) sees the comment field"
-
-  attr :rerun, :boolean,
-    default: true,
-    doc: "whether the gate has its button that runs the stage again (`rerun_label/1`)"
+  attr :error, :any, default: nil, doc: "why the last Approve was not made"
 
   attr :filled, :boolean,
     default: true,
-    doc:
-      "whether the button that runs the stage again, or Approve, may be filled: false where a stage action is"
+    doc: "whether Approve may be filled: false where a stage action is"
 
-  attr :updates, :atom,
-    default: :proposal,
-    values: [:proposal, :outputs],
-    doc: "what the next run updates, as the caption names it"
-
-  attr :stage, :string, default: "Explore", doc: "the name of the stage the gate is under"
-
-  # The gate under the proposal: for a reader who may send review comments, the comment on
-  # the whole proposal; for a reader who may send them or change the decisions above the
-  # gate (`can_change`), Ask for a new proposal, or Run <stage> again under a later
-  # stage's outputs (`"answer"`, `rerun_label/1`), which starts the next run with
-  # the comment, every open review comment and the changed decisions, enabled where there
-  # is one of them; and Confirm (`"confirm"`), for a reader who may confirm, with how many
-  # review comments it leaves unread, unless the step card in the rail has Confirm
-  # (`approve` false). While a decision is changed and not sent (`changed`), Approve is
-  # disabled, with the line that that button applies the change. Where a button
-  # starts a run, its click opens the spend's dialog first (`ApiaryWeb.SpendDialog`). The
-  # caption has only the changed decisions for a reader who may change a decision and may
-  # not comment (`can_send`). Under them, why the last move was not made (`error`), as the
-  # questions form shows its error. Where the gate offers tracks, their radios are in the
-  # step card, above its Approve, and belong to this form (`step_card/1`); Approve records
-  # the track the page holds as the draft. A form with nothing to show, there only for the
-  # radios, is hidden, so it adds no gap under the proposal.
+  # The gate under the proposal where the rail has no step card with Approve: Approve
+  # (`"confirm"`), for a reader who may confirm, off while a decision is changed and not sent
+  # (`changed`), and under it why the last one was not made (`error`). Where it starts a run,
+  # its click opens the spend's dialog first (`ApiaryWeb.SpendDialog`).
   defp gate(assigns) do
-    comment? = assigns.can_send and assigns.commenting
-    sends = (assigns.can_send or assigns.can_change) and assigns.rerun
-
-    assigns =
-      assign(assigns,
-        ready: comment?(assigns.comment) or assigns.open > 0 or assigns.changed,
-        comment?: comment?,
-        sends: sends,
-        empty:
-          not sends and not comment? and not (assigns.can_confirm and assigns.approve) and
-            !assigns.error
-      )
-
     ~H"""
-    <form
-      id={@id}
-      class="q-xp-reply"
-      phx-change={draft_change("answer_draft")}
-      phx-submit="answer"
-      novalidate
-      hidden={@empty}
-    >
-      <input type="hidden" name="number" value={@number} />
-      <p :if={@sends and (@comment? or @can_change)} class="q-xp-cap q-xp-gate-cap">
-        <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
-        <span :if={!@comment? and @updates == :proposal}>
-          {gettext(
-            "Ask for a new proposal runs Explore again. The agent reads your changed decisions and writes the next proposal."
-          )}
-        </span>
-        <span :if={!@comment? and @updates == :outputs}>
-          {gettext(
-            "Run %{stage} again: the agent reads your changed decisions and writes the next outputs.",
-            stage: @stage
-          )}
-        </span>
-        <span :if={@comment? and !@changed and @updates == :proposal}>
-          {gettext(
-            "Ask for a new proposal runs Explore again. The agent reads your comment and writes the next proposal."
-          )}
-        </span>
-        <span :if={@comment? and !@changed and @updates == :outputs}>
-          {gettext(
-            "Run %{stage} again: the agent reads your comment and writes the next outputs.",
-            stage: @stage
-          )}
-        </span>
-        <span :if={@comment? and @changed and @updates == :proposal}>
-          {gettext(
-            "Ask for a new proposal runs Explore again. The agent reads your changed decisions and your comment, and writes the next proposal."
-          )}
-        </span>
-        <span :if={@comment? and @changed and @updates == :outputs}>
-          {gettext(
-            "Run %{stage} again: the agent reads your changed decisions and your comment, and writes the next outputs.",
-            stage: @stage
-          )}
-        </span>
-      </p>
-      <.comment_field
-        :if={@comment?}
-        id={"#{@id}-comment"}
-        value={@comment}
-        decisions={@decisions}
-        updates={@updates}
-        placeholder={gate_placeholder(@updates, @decisions, @stage)}
-      />
-      <div :if={@sends or (@can_confirm and @approve)} class="q-xp-form-foot q-xp-gate-go">
+    <div id={@id} class="q-xp-reply">
+      <div :if={@can_confirm} class="q-xp-form-foot q-xp-gate-go">
         <span class="q-xp-gate-b">
           <.button
-            :if={@sends}
-            id={"#{@id}-send"}
-            type="submit"
-            variant={if @can_confirm or not @filled, do: "default", else: "primary"}
-            disabled={!@ready}
-          >
-            <.icon name="hero-play-micro" class="size-3.5" />{rerun_label(
-              gate_action(@updates, @stage)
-            )}
-          </.button>
-          <.button
-            :if={@can_confirm and @approve}
             id={"#{@id}-go"}
             type="button"
             variant={if @filled, do: "primary", else: "default"}
             phx-click="confirm"
             phx-value-number={@number}
             disabled={@changed}
-            aria-describedby={
-              cond do
-                @changed -> "#{@id}-hint"
-                @open > 0 -> "#{@id}-unread"
-                true -> nil
-              end
-            }
           >
             <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
           </.button>
         </span>
-        <p :if={@can_confirm and @approve and @changed} id={"#{@id}-hint"}>
-          {if @updates == :proposal,
-            do: pgettext("plain", "Ask for a new proposal to apply your change."),
-            else: pgettext("plain", "Run %{stage} again to apply your change.", stage: @stage)}
-        </p>
-        <p :if={@can_confirm and @approve and @open > 0 and !@changed} id={"#{@id}-unread"}>
-          {ngettext(
-            "Approve leaves 1 comment unread.",
-            "Approve leaves %{number} comments unread.",
-            @open,
-            number: Format.number(@open)
-          )}
-        </p>
       </div>
       <p :if={@error} id={"#{@id}-error"} class="q-xp-err" role="alert">
         <.icon name="hero-exclamation-triangle-micro" class="size-3.5" /><.rich text={@error} />
       </p>
-    </form>
+    </div>
     """
   end
 
@@ -4777,15 +4572,15 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "`%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`)"
 
-  attr :form, :string, required: true, doc: "the id of the gate's form the radios belong to"
+  attr :form, :string, required: true, doc: "the id of the form the radios belong to"
 
   # The tracks the gate offers, one radio each in the gate's order with the track's name
   # and description, the selected one marked. A track with a hint has an icon beside its
   # name whose tooltip is the hint. The track the runs proposed has the badge "Proposed by
   # <stage>", with an icon on it whose tooltip is their reason where they gave one. Under
   # them, one line for each track left out because it skips a stage the work item went
-  # through. The radios sit in the step card and are fields of the gate's form (`form`),
-  # so a change reaches the page as the comment does (`"answer_draft"`). The name is the
+  # through. The radios are fields of the column's form (`form`), so a change reaches the page
+  # as the comment does (`"answer_draft"`). The name is the
   # radio's label and covers the row, so a click anywhere on it picks the track; the icons
   # are buttons above it, so a click on one picks none.
   defp track_picker(assigns) do
@@ -4862,102 +4657,21 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  attr :id, :string, required: true
-  attr :value, :string, default: ""
-  attr :decisions, :boolean, default: false, doc: "whether the tab shows decisions"
-
-  attr :updates, :atom,
-    default: :proposal,
-    values: [:proposal, :outputs],
-    doc: "what the next run updates, as the label names it"
-
-  attr :stage, :string,
-    default: nil,
-    doc: "the name of the stage, which the label of the outputs' comment names; nil for the gate"
-
-  attr :placeholder, :string,
-    default: nil,
-    doc: "the placeholder at a gate, with the stage's name; nil for the questions form's"
-
-  # The comment on the whole proposal, or on a stage's outputs, one field with its label:
-  # in the questions form, and at the gate. Send answers, Ask for a new proposal or Run
-  # <stage> again sends it, as a review comment on the round. Where the tab shows
-  # decisions, its placeholder covers them too. Its first change is sent at once
-  # (`draft_change/1`).
-  defp comment_field(assigns) do
-    assigns =
-      assign(assigns,
-        answer_units: @answer_units,
-        placeholder:
-          cond do
-            assigns.placeholder -> assigns.placeholder
-            assigns.decisions -> gettext("Add anything the questions and decisions do not cover.")
-            true -> gettext("Add anything the questions do not cover.")
-          end
-      )
-
-    ~H"""
-    <div class="q-xp-comment">
-      <label :if={@updates == :proposal} for={@id}>{gettext("Comment on the whole proposal")}</label>
-      <label :if={@updates == :outputs and is_nil(@stage)} for={@id}>
-        {gettext("Comment on the stage's outputs")}
-      </label>
-      <label :if={@updates == :outputs and @stage} for={@id}>
-        {gettext("Comment on %{stage}'s outputs", stage: @stage)}
-      </label>
-      <textarea
-        id={@id}
-        name="comment"
-        rows="3"
-        maxlength={@answer_units}
-        phx-blur={JS.remove_attribute("phx-debounce")}
-        placeholder={@placeholder}
-      >{["\n", @value || ""]}</textarea>
-    </div>
-    """
-  end
-
-  # The comment's placeholder at a gate: what the stage changes, by what the gate is under
-  # (`updates`) and whether the tab shows decisions.
-  defp gate_placeholder(:proposal, decisions, _stage) do
-    if decisions,
-      do: gettext("Tell Explore what to change in the proposal or its decisions."),
-      else: gettext("Tell Explore what to change in the proposal.")
-  end
-
-  defp gate_placeholder(:outputs, decisions, stage) do
-    if decisions,
-      do:
-        gettext("Tell %{stage} what to change in what it wrote or its decisions.", stage: stage),
-      else: gettext("Tell %{stage} what to change in what it wrote.", stage: stage)
-  end
-
-  # What the gate's button runs again (`rerun_label/1`): Explore's proposal, or the stage.
-  defp gate_action(:proposal, _stage), do: :proposal
-  defp gate_action(:outputs, stage), do: {:stage, stage}
-
   @doc """
-  rerun_label/1 is the label of a button that runs a stage again, by what its click sends:
-  the answers of the questions form (`:answers`), "Send answers"; the comment and the
-  changed decisions at Explore's gate (`:proposal`), "Ask for a new proposal"; and at a
-  later stage's gate (`{:stage, name}`), "Run Build again", which an escalation's button
-  reads too where its round starts no run
+  rerun_label/1 is the label of a button that runs the stage named `stage` again, "Run Build
+  again": an escalation's button where its round starts no run
   (`ApiaryWeb.WorkItemLive.StageComponents.again_label/2`). Its confirmation dialog
-  (`rerun_title/1`) and every line that quotes the button use the same words.
+  (`rerun_title/1`) uses the same words.
   """
-  @spec rerun_label(:answers | :proposal | {:stage, String.t()}) :: String.t()
-  def rerun_label(:answers), do: gettext("Send answers")
-  def rerun_label(:proposal), do: gettext("Ask for a new proposal")
-  def rerun_label({:stage, stage}), do: gettext("Run %{stage} again", stage: stage)
+  @spec rerun_label(String.t()) :: String.t()
+  def rerun_label(stage), do: gettext("Run %{stage} again", stage: stage)
 
   @doc """
   rerun_title/1 is the title of the confirmation dialog of the button `rerun_label/1`
   labels: its label as a question.
   """
-  @spec rerun_title(:answers | :proposal | {:stage, String.t()}) :: String.t()
-  def rerun_title(:answers), do: gettext("Send answers?")
-  def rerun_title(:proposal), do: gettext("Ask for a new proposal?")
-  def rerun_title({:stage, stage}), do: gettext("Run %{stage} again?", stage: stage)
+  @spec rerun_title(String.t()) :: String.t()
+  def rerun_title(stage), do: gettext("Run %{stage} again?", stage: stage)
 
   defp comment?(text) when is_binary(text), do: String.trim(text) != ""
   defp comment?(_text), do: false
@@ -4968,16 +4682,14 @@ defmodule ApiaryWeb.WorkItemComponents do
   The Questions tab, top to bottom: the open questions frame where a question is open, then
   the answered questions frame. A member answers the agents' questions here, or in the same
   frame on the tab of the stage that waits (`open_questions/1`): both forms read and write
-  the page's one draft (`answers`, `comment`).
+  the page's one draft (`answers`), which the column in the rail sends
+  (`ApiaryWeb.WorkItemLive.Feedback.column/1`).
 
     * Open questions (`work-item-questions-open`): the open questions, each with the stage
       and the run that asked it ("Asked in Verify, Run 9", the run linked to its page
       where the reader may read it). With `form` (the reader may answer them, and the work
       item waits for answers), a form with, for each question, its options, Give your own
-      option and one field; for a reader who may send review comments (`commenting`), the
-      comment on the stage's outputs, or on the proposal at Explore; then Send answers,
-      which runs the stage that waits (`stage`) again, enabled where the form has an answer, a changed
-      decision or a comment, or a review comment is open (`open_comments`). Where the
+      option and one field. Where the
       reader may change the run's decisions (`change`), the decisions of the stage that
       waits (`stage_id`) sit among the open questions in the order asked, each folded to
       one line, and a changed one is sent with the answers.
@@ -5005,36 +4717,16 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc: "the id of the stage whose group holds a question of a stage not among `stages`"
 
-  attr :stage, :string, required: true, doc: "the name of the stage whose questions wait"
-
   attr :stage_id, :any,
     default: nil,
-    doc: "the id of that stage, nil with no stage card; only its decisions are shown"
+    doc: "the id of the stage that waits, nil with no stage card; only its decisions are shown"
 
   attr :form, :boolean, default: false, doc: "whether the reader may answer the open questions"
   attr :answers, :map, default: %{}
   attr :errors, :map, default: %{}
-  attr :form_error, :atom, default: nil
-  attr :move_error, :any, default: nil
   attr :submits, :integer, default: 0
   attr :now, :any, required: true
-  attr :comment, :string, default: "", doc: "the draft of the comment on the stage's outputs"
-  attr :commenting, :boolean, default: false, doc: "whether the form has the comment field"
-
-  attr :open_comments, :integer,
-    default: 0,
-    doc: "the open review comments Send answers sends"
-
   attr :change, :boolean, default: false, doc: "whether the reader may change the decisions"
-
-  attr :updates, :atom,
-    default: :outputs,
-    values: [:proposal, :outputs],
-    doc: "what the next run updates: Explore's proposal, or a stage's outputs"
-
-  attr :filled, :boolean,
-    default: true,
-    doc: "whether Send answers is the filled button (`ApiaryWeb.WorkItemLive.Show`)"
 
   def questions_tab(assigns) do
     {questions, decisions, open} =
@@ -5060,21 +4752,13 @@ defmodule ApiaryWeb.WorkItemComponents do
         number={@number}
         questions={@decisions ++ @open}
         all={@all}
-        stage={@stage}
         form={@form}
         answers={@answers}
         errors={@errors}
-        form_error={@form_error}
-        move_error={@move_error}
         submits={@submits}
         now={@now}
-        comment={@comment}
-        commenting={@commenting}
-        open_comments={@open_comments}
         change={@change}
-        updates={@updates}
         shown={@shown}
-        filled={@filled}
       />
       <section
         :if={@answered != []}
@@ -5106,8 +4790,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   @doc """
   The frame Open questions on a stage's tab, or on Explore's, below the stage's outputs, its
   decisions and its gate: the same frame as on the Questions tab (`questions_tab/1`), with
-  the same form, so the page's one draft (`answers`, `comment`) shows in both and Run
-  another round sends it from either. On the tab of the stage that waits (`only` nil), it
+  the same form, so the page's one draft (`answers`) shows in both. On the tab of the stage that waits (`only` nil), it
   has every open question, as the Questions tab has; on another stage's tab, the open
   questions that the Questions tab groups under that stage (`only`, its id), as text.
   Nothing where it has no open question.
@@ -5123,8 +4806,10 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :questions, :list, required: true, doc: "every question of the take in"
   attr :stages, :list, required: true, doc: "as `questions_tab/1` takes them"
   attr :fallback, :any, default: nil
-  attr :stage, :string, required: true, doc: "the name of the stage whose questions wait"
-  attr :stage_id, :any, default: nil, doc: "the id of that stage, nil with no stage card"
+
+  attr :stage_id, :any,
+    default: nil,
+    doc: "the id of the stage that waits, nil with no stage card"
 
   attr :only, :any,
     default: nil,
@@ -5133,16 +4818,9 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :form, :boolean, default: false, doc: "whether the reader may answer the open questions"
   attr :answers, :map, default: %{}
   attr :errors, :map, default: %{}
-  attr :form_error, :atom, default: nil
-  attr :move_error, :any, default: nil
   attr :submits, :integer, default: 0
   attr :now, :any, required: true
-  attr :comment, :string, default: ""
-  attr :commenting, :boolean, default: false
-  attr :open_comments, :integer, default: 0
   attr :change, :boolean, default: false
-  attr :updates, :atom, default: :outputs, values: [:proposal, :outputs]
-  attr :filled, :boolean, default: true
 
   def open_questions(assigns) do
     {questions, decisions, open} =
@@ -5170,21 +4848,13 @@ defmodule ApiaryWeb.WorkItemComponents do
       number={@number}
       questions={@decisions ++ @open}
       all={@all}
-      stage={@stage}
       form={@form}
       answers={@answers}
       errors={@errors}
-      form_error={@form_error}
-      move_error={@move_error}
       submits={@submits}
       now={@now}
-      comment={@comment}
-      commenting={@commenting}
-      open_comments={@open_comments}
       change={@change}
-      updates={@updates}
       shown={@shown}
-      filled={@filled}
     />
     """
   end
@@ -5247,39 +4917,21 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :number, :integer, required: true
   attr :questions, :list, required: true, doc: "the decisions and the open questions"
   attr :all, :list, required: true, doc: "every question of the tab, for `Follows question`"
-  attr :stage, :string, required: true
   attr :form, :boolean, required: true
   attr :answers, :map, default: %{}
   attr :errors, :map, default: %{}
-  attr :form_error, :atom, default: nil
-  attr :move_error, :any, default: nil
   attr :submits, :integer, default: 0
   attr :now, :any, required: true
-  attr :comment, :string, default: ""
-  attr :commenting, :boolean, default: false
-  attr :open_comments, :integer, default: 0
   attr :change, :boolean, default: false
-  attr :updates, :atom, default: :outputs, values: [:proposal, :outputs]
-  attr :filled, :boolean, default: true
   attr :shown, :any, default: nil, doc: "the numbers of the questions the tab draws"
 
   # The open questions, with the form for a reader who may answer them (`form`), where a
   # reader who may change the decisions (`change`) changes them too; as text otherwise.
-  # Under the open questions, the comment (`commenting`), then Send answers, for the
-  # stage, enabled where the form has an answer, a changed decision or a comment, or a
-  # review comment is open (`open_comments`), a filled button where `filled` is true and
-  # a plain one otherwise. Under the form, why the last move was not made: the page's line
-  # (`move_error`), else the form's.
   defp open_frame(assigns) do
     {decisions, open} = Enum.split_with(assigns.questions, &decision?/1)
     form? = assigns.form and open != []
     # Sent decisions are text: only a decision still `:decided` takes a change.
     change = form? and assigns.change and Enum.any?(decisions, &(&1.state == :decided))
-
-    ready =
-      Enum.any?(open, &drafted_answer?(assigns.answers[&1.id])) or
-        (change and Enum.any?(decisions, &decision_changed?(&1, assigns.answers[&1.id]))) or
-        (assigns.commenting and comment?(assigns.comment)) or assigns.open_comments > 0
 
     first_error =
       form? &&
@@ -5297,9 +4949,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         numbers: Map.new(assigns.all, &{&1.number, &1}),
         shown: assigns.shown || MapSet.new(assigns.all, & &1.number),
         segments: segments(decisions, open),
-        first_error: first_error,
-        ready: ready,
-        form_words: send_words(assigns.move_error, assigns.form_error, :answers)
+        first_error: first_error
       )
 
     ~H"""
@@ -5308,16 +4958,12 @@ defmodule ApiaryWeb.WorkItemComponents do
         <.icon name="hero-question-mark-circle" class="q-xp-frame-i size-4" />
         <h2 id={"#{@id}-h"} class="q-xp-frame-t">{gettext("Open questions")}</h2>
       </div>
-      <p :if={@form?} id={"#{@id}-cap"} class="q-xp-cap">
-        <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
-        <span>{round_caption(@commenting, @change, @updates, @stage)}</span>
-      </p>
       <div class="q-xp-body q-xp-qbody">
         <%= if @form? do %>
           <form
             id={"#{@id}-form"}
             phx-change={draft_change("answer_draft")}
-            phx-submit="answer"
+            phx-submit="answer_draft"
             novalidate
             aria-labelledby={"#{@id}-h"}
           >
@@ -5355,14 +5001,6 @@ defmodule ApiaryWeb.WorkItemComponents do
                 </ol>
               </div>
             <% end %>
-            <.comment_field
-              :if={@commenting}
-              id={"#{@id}-comment"}
-              value={@comment}
-              decisions={@decisions != []}
-              updates={@updates}
-              stage={@stage}
-            />
             <.error_focus
               :if={@first_error}
               id={@id}
@@ -5370,21 +5008,6 @@ defmodule ApiaryWeb.WorkItemComponents do
               submits={@submits}
               field={error_field(@id, @first_error, @errors)}
             />
-            <p :if={@form_words} id={"#{@id}-error"} class="q-xp-err" role="alert">
-              <.icon name="hero-exclamation-triangle-micro" class="size-3.5" /><.rich text={
-                @form_words
-              } />
-            </p>
-            <div class="q-xp-form-foot">
-              <.button
-                id={"#{@id}-go"}
-                type="submit"
-                variant={if @filled, do: "primary", else: "default"}
-                disabled={!@ready}
-              >
-                <.icon name="hero-play-micro" class="size-3.5" />{rerun_label(:answers)}
-              </.button>
-            </div>
           </form>
         <% else %>
           <%= for {kind, rows, k} <- @segments do %>
@@ -5433,64 +5056,6 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp segment_id(id, 0), do: "#{id}-decisions"
   defp segment_id(id, k), do: "#{id}-decisions-#{k + 1}"
 
-  # The caption of the form: what Send answers starts in `stage` and reads, by whether
-  # the form has the comment and the decisions (`change`), and what the run updates.
-  defp round_caption(true, true, :proposal, stage),
-    do:
-      gettext(
-        "Send answers runs %{stage} again. The agent reads your answers, your changed decisions and your comment, and writes the next proposal.",
-        stage: stage
-      )
-
-  defp round_caption(true, true, :outputs, stage),
-    do:
-      gettext(
-        "Send answers runs %{stage} again. The agent reads your answers, your changed decisions and your comment, and writes the next outputs.",
-        stage: stage
-      )
-
-  defp round_caption(false, true, :proposal, stage),
-    do:
-      gettext(
-        "Send answers runs %{stage} again. The agent reads your answers and your changed decisions, and writes the next proposal.",
-        stage: stage
-      )
-
-  defp round_caption(false, true, :outputs, stage),
-    do:
-      gettext(
-        "Send answers runs %{stage} again. The agent reads your answers and your changed decisions, and writes the next outputs.",
-        stage: stage
-      )
-
-  defp round_caption(true, false, :proposal, stage),
-    do:
-      gettext(
-        "Send answers runs %{stage} again. The agent reads your answers and your comment, and writes the next proposal.",
-        stage: stage
-      )
-
-  defp round_caption(true, false, :outputs, stage),
-    do:
-      gettext(
-        "Send answers runs %{stage} again. The agent reads your answers and your comment, and writes the next outputs.",
-        stage: stage
-      )
-
-  defp round_caption(false, false, :proposal, stage),
-    do:
-      gettext(
-        "Send answers runs %{stage} again. The agent reads your answers and writes the next proposal.",
-        stage: stage
-      )
-
-  defp round_caption(false, false, :outputs, stage),
-    do:
-      gettext(
-        "Send answers runs %{stage} again. The agent reads your answers and writes the next outputs.",
-        stage: stage
-      )
-
   attr :id, :string, required: true
   attr :count, :integer, required: true, doc: "the questions the stage's agents asked"
   attr :path, :string, required: true, doc: "the Questions tab"
@@ -5520,29 +5085,20 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  # Why the last send wrote nothing, under the form or the gate: the page's line
-  # (`move_error`), else the form's (`form_error`); false for none. The stale error quotes
-  # the form's button (`action`, `rerun_label/1`).
-  defp send_words(move_error, :stale, action) when is_nil(move_error),
-    do: stale_words(action)
-
-  defp send_words(move_error, form_error, _action),
-    do: move_error || (form_error == :blank && answer_error(:blank))
-
-  # The questions changed after the page showed them: check them, then click the form's
-  # button again.
-  defp stale_words(action),
+  # The questions changed after the page showed them.
+  defp stale_words,
     do:
       gettext(
-        "Check the questions and your answers, then click %{button}. The questions changed after the page showed them, so no answer was sent.",
-        button: rerun_label(action)
+        "Check the questions and your answers, then click Send. The questions changed after the page showed them, so no answer was sent."
       )
 
-  # Whether a question's draft is an answer: an option picked, or a note written.
-  defp drafted_answer?(%{} = value),
+  @doc false
+  # drafted_answer?/1 is whether a question's draft is an answer: an option picked, or a note
+  # written.
+  def drafted_answer?(%{} = value),
     do: (value["option"] || "") != "" or comment?(value["note"])
 
-  defp drafted_answer?(_value), do: false
+  def drafted_answer?(_value), do: false
 
   @doc false
   # decision?/1 is whether a question is a run's decision the tab shows as one: decided,
@@ -5601,15 +5157,14 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :id, :string, required: true
   attr :decisions, :list, required: true
   attr :change, :boolean, default: false, doc: "whether the reader may change them"
-  attr :form, :string, required: true, doc: "the id of the gate's form their fields belong to"
   attr :answers, :map, default: %{}
   attr :errors, :map, default: %{}
   attr :submits, :integer, default: 0
   attr :now, :any, required: true
 
   # The run's decisions where the take in has no open question: a frame between the
-  # proposal and the gate, each decision folded to one line. Its fields belong to the
-  # gate's form (`form`), so Ask for a new proposal or Run <stage> again sends the changed
+  # proposal and the gate, each decision folded to one line. Its fields belong to the form of
+  # the column (`ApiaryWeb.WorkItemLive.Feedback.form_id/0`), whose Send sends the changed
   # decisions. After a send with an error in a decision, focus moves to the first such field.
   defp decisions_frame(assigns) do
     assigns =
@@ -5630,7 +5185,7 @@ defmodule ApiaryWeb.WorkItemComponents do
           id={@id}
           decisions={@decisions}
           change={@change}
-          form={@form}
+          form={Feedback.form_id()}
           answers={@answers}
           errors={@errors}
           submits={@submits}
@@ -6323,17 +5878,11 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   @doc false
   # answer_error/1 is the words of what is wrong with an answer, or with the form for
-  # `:blank` and `:stale`; nil for an error without words.
+  # `:stale`; nil for an error without words.
   @spec answer_error(term) :: String.t() | nil
   def answer_error(nil), do: nil
 
-  def answer_error(:blank),
-    do:
-      gettext(
-        "Choose an option or write an answer. If nobody knows, say so: Explore reads that too."
-      )
-
-  def answer_error(:stale), do: stale_words(:answers)
+  def answer_error(:stale), do: stale_words()
 
   def answer_error(:note_required), do: gettext("Write your option, or pick one above.")
 
@@ -6385,7 +5934,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   While a run reads the open review comments (`reading`, that run), an open card
   shows that, and no card has Reply.
 
-  A review comment is `%{id:, text:, by:, version:, state:, reopened:, replies:}`, `state`
+  A review comment is `%{id:, on:, words:, text:, by:, version:, state:, reopened:,
+  replies:}`, `words` the place `on` as shown (`ApiaryWeb.WorkItemLive.Feedback.words/3`), `state`
   `:open` or `:closed`, each reply `%{run:, by:, text:, outcome:, question_number:,
   version:}`: a run's with its number, a member's with `by`, a person.
   """
@@ -6498,30 +6048,18 @@ defmodule ApiaryWeb.WorkItemComponents do
         </.badge>
         <.icon name="hero-chevron-down-micro" class="q-rc-chev size-3.5" />
       </button>
+      <p :if={@comment[:on] && Feedback.spot?(@comment.on)} class="q-fb-spot" title={@comment.words}>
+        {@comment.words}
+      </p>
       <p class="q-rc-text" phx-no-format>{@comment.text}</p>
-      <%= for {reply, i} <- Enum.with_index(@comment.replies, 1) do %>
-        <div :if={reply.run} id={"#{@id}-reply-#{i}"} class="q-rc-reply">
-          <p class="q-rc-m">
-            <.icon name="hero-play-circle" class="q-xp-frame-i size-4" />
-            <span>
-              <.reply_outcome
-                reply={reply}
-                explore_path={@explore_path}
-                questions_id={@questions_id}
-                question_numbers={@question_numbers}
-              />
-            </span>
-          </p>
-          <p class="q-rc-text" phx-no-format>{reply.text}</p>
-        </div>
-        <div :if={!reply.run} id={"#{@id}-reply-#{i}"} class="q-rc-member">
-          <p class="q-rc-m">
-            <.avatar email={reply.by.email} kind={kind(reply.by)} size="xs" class={@tip} />
-            <span>{reply_by(reply)}</span>
-          </p>
-          <p class="q-rc-text" phx-no-format>{reply.text}</p>
-        </div>
-      <% end %>
+      <.review_replies
+        id={@id}
+        replies={@comment.replies}
+        explore_path={@explore_path}
+        questions_id={@questions_id}
+        question_numbers={@question_numbers}
+        tip={@tip}
+      />
       <p :if={@reading && !@closed} id={"#{@id}-reading"} class="q-rc-m">
         {gettext("The agent is reading this comment.")}
       </p>
@@ -6532,6 +6070,42 @@ defmodule ApiaryWeb.WorkItemComponents do
       </p>
       <p :if={@outcome} class="q-rc-m q-rc-out">{@outcome}</p>
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :replies, :list, required: true
+  attr :explore_path, :string, default: nil
+  attr :questions_id, :string, default: "work-item-questions"
+  attr :question_numbers, :any, default: nil
+  attr :tip, :string, default: nil
+
+  # The replies to a review comment, a run's with its outcome.
+  defp review_replies(assigns) do
+    ~H"""
+    <%= for {reply, i} <- Enum.with_index(@replies, 1) do %>
+      <div :if={reply.run} id={"#{@id}-reply-#{i}"} class="q-rc-reply">
+        <p class="q-rc-m">
+          <.icon name="hero-play-circle" class="q-xp-frame-i size-4" />
+          <span>
+            <.reply_outcome
+              reply={reply}
+              explore_path={@explore_path}
+              questions_id={@questions_id}
+              question_numbers={@question_numbers}
+            />
+          </span>
+        </p>
+        <p class="q-rc-text" phx-no-format>{reply.text}</p>
+      </div>
+      <div :if={!reply.run} id={"#{@id}-reply-#{i}"} class="q-rc-member">
+        <p class="q-rc-m">
+          <.avatar email={reply.by.email} kind={kind(reply.by)} size="xs" class={@tip} />
+          <span>{reply_by(reply)}</span>
+        </p>
+        <p class="q-rc-text" phx-no-format>{reply.text}</p>
+      </div>
+    <% end %>
     """
   end
 
@@ -6739,7 +6313,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   def comment_error(:reply_blank, _kind), do: gettext("Write your reply.")
 
   def comment_error({:too_long, _limit}, :comment),
-    do: gettext("Shorten the comment to 2,000 characters or fewer.")
+    do: gettext("Shorten the comment to 4,000 characters or fewer.")
 
   def comment_error({:too_long, _limit}, :reply),
     do: gettext("Shorten the reply to 2,000 characters or fewer.")
@@ -6753,7 +6327,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   def comment_error(:not_approver, _kind),
     do:
       gettext(
-        "Ask one of this stage's approvers to write comments on the proposal. Only approvers of the stage can write them."
+        "Ask one of this stage's approvers to write comments. Only approvers of the stage can write them."
       )
 
   def comment_error({:running, _run} = running, _kind), do: send_error(running)
@@ -8944,9 +8518,8 @@ defmodule ApiaryWeb.WorkItemComponents do
     * `:asked` - how many questions Qory wrote and after how long (`questions`,
       `duration`), the questions quoted under it;
     * `:answered` - who answered Qory's questions, each question and its answer quoted;
-      or who wrote a review comment on the proposal or on another output (`comment`, on
-      the type `artifact`), or a reply to one
-      (`comment`, with `reply` true), the text quoted;
+      or who wrote the comments sent with them (`comments`), each with its place, its text
+      and its replies, or a reply to one (`reply`), the text quoted;
     * `:proposed` - Qory wrote a proposal, after how long, and whose turn it is
       (`owner`, set only on the proposal that waits at Confirm), or only after how long
       where it has no owner;
@@ -9032,9 +8605,18 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc: "`:lost`: whether the run was lost because its machine stopped responding"
 
   attr :questions, :list, default: [], doc: "`:asked`, `:answered`: the questions, as above"
-  attr :comment, :string, default: nil, doc: "`:answered`: a comment on an output"
-  attr :artifact, :string, default: nil, doc: "`:answered`: the type `comment` is on"
-  attr :reply, :boolean, default: false, doc: "`:answered`: whether `comment` is a reply"
+  attr :reply, :string, default: nil, doc: "`:answered`: the text of a reply to a comment"
+
+  attr :comments, :list,
+    default: [],
+    doc:
+      "`:answered`: the comments sent together, as `review_comments/1`'s, each with `:words`, its place"
+
+  attr :numbers, :any,
+    default: nil,
+    doc: "the numbers of the questions that the Questions tab draws, for Asked as question"
+
+  attr :questions_path, :string, default: nil, doc: "the Questions tab, for Asked as question"
 
   attr :replies, :integer,
     default: 0,
@@ -9133,7 +8715,18 @@ defmodule ApiaryWeb.WorkItemComponents do
             <div class="q-wi-qa-q"><.run_text value={question} key={:text} written /></div>
             <div class="q-wi-qa-a" phx-no-format>{question.answer}</div>
           </div>
-          <div :if={@comment} class="q-wi-qa-a" phx-no-format>{@comment}</div>
+          <div :if={@reply} class="q-wi-qa-a" phx-no-format>{@reply}</div>
+          <div :for={comment <- @comments} id={"#{@id}-comment-#{comment.id}"} class="q-wi-qa-c">
+            <p :if={comment.words} class="q-fb-spot">{comment.words}</p>
+            <div class="q-wi-qa-a" phx-no-format>{comment.text}</div>
+            <.review_replies
+              id={"#{@id}-comment-#{comment.id}"}
+              replies={comment.replies}
+              explore_path={@questions_path}
+              questions_id="work-item-questions"
+              question_numbers={@numbers}
+            />
+          </div>
         </div>
       </div>
     </li>
@@ -9287,22 +8880,19 @@ defmodule ApiaryWeb.WorkItemComponents do
     )
   end
 
-  defp event_line(%{kind: :answered, actor: actor, comment: comment, reply: true})
-       when is_binary(comment) do
+  defp event_line(%{kind: :answered, actor: actor, reply: reply}) when is_binary(reply) do
     if you?(actor),
       do: gettext("You replied to a comment"),
       else: rich_gettext("%{name} replied to a comment", name: {:b, actor.name})
   end
 
-  # Send answers, Ask for a new proposal or Run <stage> again with answers and a comment:
-  # one line for both.
+  # Send with answers and comments: one line for both.
   defp event_line(%{
          kind: :answered,
          actor: actor,
-         comment: comment,
+         comments: [_comment],
          questions: [_ | _] = questions
-       })
-       when is_binary(comment) do
+       }) do
     n = length(questions)
     number = Format.number(n)
 
@@ -9324,16 +8914,43 @@ defmodule ApiaryWeb.WorkItemComponents do
         )
   end
 
-  # A comment on the round of a run at a stage after Explore's.
   defp event_line(%{
          kind: :answered,
          actor: actor,
-         comment: comment,
-         artifact: nil,
-         stage: stage,
+         comments: [_ | _] = comments,
+         questions: [_ | _] = questions
+       }) do
+    n = length(questions)
+    number = Format.number(n)
+    written = Format.number(length(comments))
+
+    if you?(actor),
+      do:
+        ngettext(
+          "You answered 1 question and wrote %{comments} comments",
+          "You answered %{number} questions and wrote %{comments} comments",
+          n,
+          number: number,
+          comments: written
+        ),
+      else:
+        rich_ngettext(
+          "%{name} answered 1 question and wrote %{comments} comments",
+          "%{name} answered %{number} questions and wrote %{comments} comments",
+          n,
+          name: {:b, actor.name},
+          number: number,
+          comments: written
+        )
+  end
+
+  # A comment on the whole round of a run.
+  defp event_line(%{
+         kind: :answered,
+         actor: actor,
+         comments: [%{artifact: nil}],
          run: run
-       })
-       when is_binary(comment) and is_binary(stage) do
+       }) do
     if you?(actor),
       do:
         rich_gettext("You wrote a comment on attempt %{attempt}",
@@ -9346,11 +8963,26 @@ defmodule ApiaryWeb.WorkItemComponents do
         )
   end
 
-  defp event_line(%{kind: :answered, actor: actor, comment: comment})
-       when is_binary(comment) do
+  defp event_line(%{kind: :answered, actor: actor, comments: [%{artifact: "proposal"}]}) do
     if you?(actor),
       do: gettext("You wrote a comment on the proposal"),
       else: rich_gettext("%{name} wrote a comment on the proposal", name: {:b, actor.name})
+  end
+
+  defp event_line(%{kind: :answered, actor: actor, comments: [_ | _] = comments}) do
+    n = length(comments)
+    number = Format.number(n)
+
+    if you?(actor),
+      do: ngettext("You wrote a comment", "You wrote %{number} comments", n, number: number),
+      else:
+        rich_ngettext(
+          "%{name} wrote a comment",
+          "%{name} wrote %{number} comments",
+          n,
+          name: {:b, actor.name},
+          number: number
+        )
   end
 
   defp event_line(%{kind: :answered, actor: actor, questions: questions}) do

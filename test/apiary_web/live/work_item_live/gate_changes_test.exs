@@ -160,31 +160,21 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
   defp words({:b, inner}), do: "**#{words(inner)}**"
   defp words(text) when is_binary(text), do: text
 
-  test "the line of what to do contains the controls the card shows, and none with no text" do
-    assert words(GateChanges.action(:request, :you, 3, [:approve, :changes])) ==
-             "Check that these 3 changes to the acceptance criteria match your request, then pick **Approve** or **Request changes**."
+  test "the line of what to do names who asked and how many changes there are" do
+    assert words(GateChanges.action(:request, :you, 3)) ==
+             "Check that these 3 changes to the acceptance criteria match your request."
 
-    assert words(GateChanges.action(:request, {:name, "sam"}, 3, [:approve, :changes])) ==
-             "Check that these 3 changes to the acceptance criteria match sam's request, then pick **Approve** or **Request changes**."
+    assert words(GateChanges.action(:request, {:name, "sam"}, 3)) ==
+             "Check that these 3 changes to the acceptance criteria match sam's request."
 
-    assert words(GateChanges.action(:request, :you, 1, [:approve, :changes])) ==
-             "Check that this change to the acceptance criteria matches your request, then pick **Approve** or **Request changes**."
+    assert words(GateChanges.action(:request, :you, 1)) ==
+             "Check that this change to the acceptance criteria matches your request."
 
-    assert words(GateChanges.action(:request, {:name, "sam"}, 1, [:approve, :changes])) ==
-             "Check that this change to the acceptance criteria matches sam's request, then pick **Approve** or **Request changes**."
+    assert words(GateChanges.action(:request, {:name, "sam"}, 1)) ==
+             "Check that this change to the acceptance criteria matches sam's request."
 
-    assert words(GateChanges.action(:request, :member, 3, [:approve, :changes])) ==
-             "Check that these 3 changes to the acceptance criteria match a member's request, then pick **Approve** or **Request changes**."
-
-    assert words(GateChanges.action(:request, :you, 3, [:changes])) ==
-             "Check that these 3 changes to the acceptance criteria match your request. If they do not, pick **Request changes**."
-
-    assert words(GateChanges.action(:request, {:name, "sam"}, 1, [:changes])) ==
-             "Check that this change to the acceptance criteria matches sam's request. If it does not, pick **Request changes**."
-
-    assert GateChanges.action(:request, :you, 3, [:form]) == nil
-    assert GateChanges.action(:request, :you, 3, [:approve]) == nil
-    assert GateChanges.action(:request, :you, 3, []) == nil
+    assert words(GateChanges.action(:request, :member, 3)) ==
+             "Check that these 3 changes to the acceptance criteria match a member's request."
   end
 
   test "the block of a check that alone changed: the text once, then the two checks" do
@@ -195,7 +185,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
     html =
       render_component(&GateChanges.changes/1,
         id: "gate-criteria",
-        lead: GateChanges.action(:request, :you, length(compared.changes), [:approve, :changes]),
+        lead: GateChanges.action(:request, :you, length(compared.changes)),
         lead_id: "gate-criteria-action",
         changes: compared.changes,
         unchanged: compared.unchanged,
@@ -217,7 +207,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
            ]
 
     assert doc |> LazyHTML.query("#gate-criteria-action") |> LazyHTML.text() ==
-             "Check that this change to the acceptance criteria matches your request, then pick Approve or Request changes."
+             "Check that this change to the acceptance criteria matches your request."
 
     assert doc |> LazyHTML.query("#gate-criteria-unchanged") |> LazyHTML.text() |> String.trim() ==
              "AC-1 is unchanged."
@@ -352,30 +342,15 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
 
   test "the line of what to do reads \"your answer\" or \"your comment\" by what asked for the changes" do
     for {of, word} <- [answer: "answer", comment: "comment"] do
-      assert words(GateChanges.action(of, :you, 3, [:approve, :changes])) ==
-               "Check that these 3 changes to the acceptance criteria match your #{word}, then pick **Approve** or **Request changes**."
+      assert words(GateChanges.action(of, :you, 3)) ==
+               "Check that these 3 changes to the acceptance criteria match your #{word}."
 
-      assert words(GateChanges.action(of, {:name, "sam"}, 1, [:approve, :changes])) ==
-               "Check that this change to the acceptance criteria matches sam's #{word}, then pick **Approve** or **Request changes**."
+      assert words(GateChanges.action(of, {:name, "sam"}, 1)) ==
+               "Check that this change to the acceptance criteria matches sam's #{word}."
 
-      assert words(GateChanges.action(of, :member, 3, [:approve, :changes])) ==
-               "Check that these 3 changes to the acceptance criteria match a member's #{word}, then pick **Approve** or **Request changes**."
-
-      assert words(GateChanges.action(of, :you, 1, [:changes])) ==
-               "Check that this change to the acceptance criteria matches your #{word}. If it does not, pick **Request changes**."
-
-      assert words(GateChanges.action(of, {:name, "sam"}, 3, [:changes])) ==
-               "Check that these 3 changes to the acceptance criteria match sam's #{word}. If they do not, pick **Request changes**."
-
-      assert words(GateChanges.action(of, :member, 1, [:changes])) ==
-               "Check that this change to the acceptance criteria matches a member's #{word}. If it does not, pick **Request changes**."
-
-      assert GateChanges.action(of, :you, 3, [:approve]) == nil
+      assert words(GateChanges.action(of, :member, 3)) ==
+               "Check that these 3 changes to the acceptance criteria match a member's #{word}."
     end
-
-    # A request for changes and an escalation keep "request".
-    assert words(GateChanges.action(:request, :member, 1, [:changes])) ==
-             "Check that this change to the acceptance criteria matches a member's request. If it does not, pick **Request changes**."
   end
 
   describe "note_lines/4" do
