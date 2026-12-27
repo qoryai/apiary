@@ -3393,8 +3393,7 @@ id"; the preview shows the run's `rn_` id under "Run id" on the next row.
   redeemed, "The machine did not start the run within 15 minutes of the request." A run of
   the queue that ended before its handover because of a fault, such as a harness that could
   not be read (`harness_unresolved`) or a failed build of its environment
-  (`build_failed`), reads "The run did not start." there
-  (`Apiary.Dispatches.Queued.not_started/0`).
+  (`build_failed`), reads "The run did not start." there.
 - **The rail's State and Exit.** State is the state's dot and word, with "Registered only"
   under Pending for a run that registered, or "Ping only" for a run that only pinged,
   stored before the registration replaced the ping, and the end reason's words under it. Exit, on a session's run whose exit was

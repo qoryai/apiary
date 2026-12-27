@@ -230,9 +230,9 @@ defmodule ApiaryWeb.RunComponents do
   and, for a run lost with its run code never redeemed, "The machine did not start the run
   within 15 minutes of the request."
 
-  A run of the queue that ended before its handover because of a fault
-  (`Apiary.Dispatches.Queued.not_started/0`), such as a harness that could not be read,
-  reads "The run did not start."; the run page has the cause under "How it ended".
+  A run of the queue that ended before its handover because of a fault, such as a harness
+  that could not be read, reads "The run did not start."; the run page has the cause under
+  "How it ended".
 
   A run that failed as its agent ended it with the verdict `escalate`, and that has no
   reason, reads "Add NAME to <target>'s variables." where that verdict asks for variables
