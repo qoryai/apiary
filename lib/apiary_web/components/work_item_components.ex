@@ -6145,9 +6145,11 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :question_numbers, :any, default: nil
   attr :tip, :string, default: nil
   attr :expanded, :boolean, default: false, doc: "opened; else folded to its first line"
+  attr :new_tab, :boolean, default: false
 
   # A review comment's card, opened or folded (`review_comments/1`). Its place links to
-  # `words_path` where the comment has one, as on the page Reply for a criterion.
+  # `words_path` where the comment has one, as on the page Reply for a criterion. With
+  # `new_tab`, as on that page, its links open in a new tab, so a typed reply stays.
   defp review_card(assigns) do
     comment = assigns.comment
     closed = comment.state == :closed
@@ -6188,9 +6190,9 @@ defmodule ApiaryWeb.WorkItemComponents do
         <.icon name="hero-chevron-down-micro" class="q-rc-chev size-3.5" />
       </button>
       <p :if={@comment[:on] && Feedback.spot?(@comment.on)} class="q-fb-spot" title={@comment.words}>
-        <.link :if={@comment[:words_path]} patch={@comment.words_path} class="text-accent">
+        <.tab_link :if={@comment[:words_path]} href={@comment.words_path} new_tab={@new_tab}>
           {@comment.words}
-        </.link>
+        </.tab_link>
         <%= if !@comment[:words_path] do %>
           {@comment.words}
         <% end %>
@@ -6203,6 +6205,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         questions_id={@questions_id}
         question_numbers={@question_numbers}
         tip={@tip}
+        new_tab={@new_tab}
       />
       <p
         :if={@reading && @reading[:reader] != false && !@closed}
@@ -6232,6 +6235,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :questions_id, :string, default: "work-item-questions"
   attr :question_numbers, :any, default: nil
   attr :tip, :string, default: nil
+  attr :new_tab, :boolean, default: false
 
   # The replies to a review comment, a run's with its outcome.
   defp review_replies(assigns) do
@@ -6246,6 +6250,7 @@ defmodule ApiaryWeb.WorkItemComponents do
               explore_path={@explore_path}
               questions_id={@questions_id}
               question_numbers={@question_numbers}
+              new_tab={@new_tab}
             />
           </span>
         </p>
@@ -6266,6 +6271,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :explore_path, :string, default: nil
   attr :questions_id, :string, default: "work-item-questions"
   attr :question_numbers, :any, default: nil
+  attr :new_tab, :boolean, default: false
 
   # A run's reply's outcome; Asked links to the question the run added, on the tab at
   # `explore_path`, or on this page where it is nil, when that tab draws the question
@@ -6280,18 +6286,36 @@ defmodule ApiaryWeb.WorkItemComponents do
       )
 
     ~H"""
-    <.link
+    <.tab_link
       :if={@linked}
       href={"#{@explore_path}##{@questions_id}-question-#{@reply.question_number}"}
-      class="text-accent"
+      new_tab={@new_tab}
     >
       {gettext("Asked as question %{number}", number: Format.number(@reply.question_number))}
-    </.link>
+    </.tab_link>
     <span :if={!@linked}>{outcome_words(@reply)}</span>
     """
   end
 
   defp reply_outcome(assigns), do: ~H"{outcome_words(@reply)}"
+
+  attr :href, :string, required: true
+  attr :new_tab, :boolean, required: true
+  slot :inner_block, required: true
+
+  # A link of a review comment's card, in this tab or, with `new_tab`, in a new one, which
+  # a screen reader hears.
+  defp tab_link(assigns) do
+    ~H"""
+    <.link
+      href={@href}
+      target={@new_tab && "_blank"}
+      rel={@new_tab && "noopener"}
+      class="text-accent"
+      phx-no-format
+    >{render_slot(@inner_block)}<span :if={@new_tab} class="sr-only"> {gettext("(opens in a new tab)")}</span></.link>
+    """
+  end
 
   defp outcome_words(%{outcome: outcome, version: version} = reply) do
     version = version && Format.number(version)
@@ -6386,6 +6410,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         explore_path={@explore_path}
         question_numbers={@question_numbers}
         expanded
+        new_tab
       />
       <form id={"#{@id}-form"} class="q-form" phx-change="page_draft" phx-submit="reply" novalidate>
         <input type="hidden" name="number" value={@number} />

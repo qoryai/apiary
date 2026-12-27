@@ -4778,15 +4778,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   verification, in its output frames, and a review comment written after it is on the
   proposal before it. Such a version counts for no stage, as the Thread and the Artifacts
   lists showed.
-- On the page **Reply**, "Asked as question 4" opens that question on the Questions tab.
-  Before, the link did nothing.
+- On the page **Reply**, "Asked as question 4" opens that question on the Questions tab,
+  in a new browser tab, so a reply you are writing stays. Before, the link did nothing.
 - On a stage's tab, "Follows question 2" opens an answered question 2 on the Questions
   tab, and a decision 2 in the same frame. Before, the first was plain text and the link to
   the second did nothing.
 - On the gate card, the run's number in "You can approve or send comments when Run 12
   ends." links to that run. Before, it was plain text.
 - On the page **Reply** to a comment on a criterion, "AC-4" opens that criterion on the tab
-  that shows the acceptance criteria. Before, it was plain text.
+  that shows the acceptance criteria, in a new browser tab. Before, it was plain text.
 - An agent can read all of a work item's questions and review comments after a member's
   answer or comment: Qory Apiary stores both files with line breaks. Before, each file was
   one line, and an agent saw only the start of a long one.

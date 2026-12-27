@@ -645,15 +645,15 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       card = "#work-item-review-page-comment"
       row = "#work-item-tab-output-acceptance-criteria-parts-ac-3"
       path = page(scope, work_item, shape <> "?open=acceptance-criteria" <> row)
-      link = ~s|#{card} .q-fb-spot a.text-accent[href="#{path}"]|
+      link = ~s|#{card} .q-fb-spot a.text-accent[target=_blank][rel=noopener][href="#{path}"]|
 
       view = open!(conn, scope, work_item, shape <> "?reply=c1")
       assert has_element?(view, "#{card} .q-rc-by", "You, on acceptance criteria version 1")
       assert has_element?(view, link, "AC-3")
+      assert has_element?(view, "#{link} .sr-only", "(opens in a new tab)")
 
       # The tab shows the newest words of the criterion.
-      view |> element(link) |> render_click()
-      refute has_element?(view, card)
+      view = open!(conn, scope, work_item, shape <> "?open=acceptance-criteria")
       assert has_element?(view, row, newer)
 
       # The list of the comments has the place as text.

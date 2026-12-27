@@ -829,6 +829,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       rail = "#work-item-review-c1-reply-1 a"
       assert has_element?(view, rail, "Asked as question 1")
       assert has_element?(view, ~s(#{rail}[href="#{questions}##{target}"]))
+      refute has_element?(view, "#{inline}[target], #{rail}[target]")
 
       # On the page Reply, opened from the tab or at its address.
       reply = "#work-item-review-page-comment-reply-1 a"
@@ -841,12 +842,9 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
              )
 
       {:ok, view, _html} = live(conn, explore <> "?reply=c1")
-
-      assert has_element?(
-               view,
-               ~s(#{reply}[href="#{questions}##{target}"]),
-               "Asked as question 1"
-             )
+      link = ~s(#{reply}[target=_blank][rel=noopener][href="#{questions}##{target}"])
+      assert has_element?(view, link, "Asked as question 1")
+      assert has_element?(view, "#{link} .sr-only", "(opens in a new tab)")
     end
 
     test "Asked as question shows the question's number in the order asked",
