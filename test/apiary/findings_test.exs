@@ -500,23 +500,19 @@ defmodule Apiary.FindingsTest do
       assert Findings.open_blocking(ctx.work_item, @verify) == [3]
     end
 
-    test "refusal_lines/3 has the action, then the rule" do
-      for {action, button} <- [
-            {:request_changes, "Request changes"},
-            {{:another_round, "Run Build again"}, "Run Build again"},
-            {{:another_round, "Ask for a new proposal"}, "Ask for a new proposal"}
-          ] do
-        rule = "Build passes only when none is open."
+    test "refusal_lines/2 has the action, then the rule" do
+      rule = "Build passes only when none is open."
 
-        assert Findings.refusal_lines(1, "Build", action) ==
-                 ["Click #{button}. 1 blocking finding is open.", rule]
-
-        assert Findings.refusal_lines(2, "Build", action) ==
-                 ["Click #{button}. 2 blocking findings are open.", rule]
-
-        assert Findings.refusal_lines(1_234, "Build", action) ==
-                 ["Click #{button}. 1,234 blocking findings are open.", rule]
-      end
+      for {count, words} <- [
+            {1, "1 blocking finding is open."},
+            {2, "2 blocking findings are open."},
+            {1_234, "1,234 blocking findings are open."}
+          ],
+          do:
+            assert(
+              Findings.refusal_lines(count, "Build") ==
+                ["Write a comment and click Send. #{words}", rule]
+            )
     end
 
     test "gate/2 refuses a stage with an open blocking finding, and only that stage", ctx do

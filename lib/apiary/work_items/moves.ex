@@ -297,13 +297,13 @@ defmodule Apiary.WorkItems.Moves do
   #     nothing to the questions, whose open questions stay open. Its event, `:answered`,
   #     has the take in, the attempt, the count and the ids of the open review comments
   #     (`"review_comments"`).
-  #   * Run another round (`another_round/4`) sends, in one move, what a member drafted on
-  #     Explore's tab, where the latest run's questions or its proposal wait: the answers
+  #   * Run another round (`another_round/4`) sends, in one move, what a member drafted
+  #     where the latest run's questions or its proposal wait: the answers
   #     to the open questions (only where the questions wait) and to the decided questions
-  #     of the take in, as an answer by question id gives them, and a comment on the whole
-  #     proposal, written as a review comment is, open, on the newest version of the take
-  #     in's proposal. It queues the take in's next run, once, at any count of runs; that
-  #     run reads the answers, the comment and every other open review comment, as it
+  #     of the take in, as an answer by question id gives them, and comments, each on its
+  #     place in an output or on the whole round, written as review comments are, open, in
+  #     one version of them. It queues the take in's next run, once, at any count of runs; that
+  #     run reads the answers, the comments and every other open review comment, as it
   #     reads them after an answer. It asks `work_item.answer` where answers are given,
   #     and `work_item.review_comment` for a comment, or where nothing else is given, for
   #     the open review comments alone (else `:not_approver`). With the workflow model
@@ -320,21 +320,15 @@ defmodule Apiary.WorkItems.Moves do
   #     nothing and is not written (`Apiary.Explore.Questions.same_as_decision?/3`);
   #     `answer/4` with only such answers is `:not_waiting`. Its event, `:answered`, has
   #     the take in, the attempt and the count, and: with answers, the ids of the
-  #     questions answered (`"questions"`), the number of the version of the questions it
-  #     wrote (`"questions_version"`) and the comment's id (`"review_comment"`) where one
-  #     is written; without answers, what a send of the review comments has, the comment
-  #     among them, and with a comment, `"comment"` true and its id (`"review_comment"`),
-  #     as a review comment's event has them. With a comment, the event has
-  #     `"round_comment"` true too, and the comment then has an id, also where the round
-  #     resolves an open escalation, whose note stays empty (`Apiary.Explore.Given`).
-  #     Unanswered questions stay open.
-  #   * Send (`Apiary.WorkItems.Feedback.send_all/5`) runs another round with a list of
-  #     comments in place of the one, each on its place in an output or on the whole round.
-  #     They go into one version of the review comments, and the event has their ids
-  #     (`"round_comments"`) and the stage they are on (`"stage_id"`) in place of
-  #     `"comment"`, `"review_comment"` and `"round_comment"`. At the gate of a stage after
-  #     Explore's it is Request changes that starts the run, and `with_changes/5` writes the
-  #     answers, the comments, the event and the entry in the trail.
+  #     questions answered (`"questions"`) and the number of the version of the questions it
+  #     wrote (`"questions_version"`); with comments, their ids (`"round_comments"`), each a
+  #     note with an id, and the stage they are on (`"stage_id"`); and without answers, what a
+  #     send of the review comments has, the comments among them. Unanswered questions stay
+  #     open. An event of before has one comment on the whole round, `"review_comment"`, with
+  #     `"round_comment"` true (`Apiary.Explore.Given`).
+  #   * Send (`Apiary.WorkItems.Feedback.send_all/5`) runs another round. At the gate of a
+  #     stage after Explore's it is Request changes that starts the run, and `with_changes/5`
+  #     writes the answers, the comments, the event and the entry in the trail.
   #   * Run another round works at the stage the work item is in. It reads where that
   #     stage stands (`Apiary.WorkItems.Explore.member_view/2`), and opens where Explore's
   #     opens: the stage waits for answers, its proposal waits, or a stage after Explore's
@@ -344,11 +338,10 @@ defmodule Apiary.WorkItems.Moves do
   #     that stage, by the run's `stage_id`, Explore's where its proposal waits. An answer
   #     to another stage's question returns `{:error, {:invalid, %{id => :not_open}}}`, as
   #     for a question that is not open. At Explore the open review comments are those on
-  #     a proposal or on a version of another type that Explore lists as an output. Its
-  #     comment is on the whole round,
-  #     `on: {"run": N}`, N the number of the newest run of the take in at that stage, at
-  #     Explore as at a later stage; a review comment on one output (`review_comment/4`)
-  #     and today's form at the gate keep `on` an artifact version. A round comment left
+  #     a proposal or on a version of another type that Explore lists as an output. A
+  #     comment on the whole round has `on: {"run": N}`, N the number of the newest run of the take in at that stage, at
+  #     Explore as at a later stage; a review comment on one output keeps `on` an artifact
+  #     version. A round comment left
   #     open goes with the next round at the stage of its run. The run it queues is the
   #     stage's next run (`Apiary.Stages.next_run/2`), with that stage and its workflow.
   #   * Today's form for a comment on the proposal (`answer/4` with a text, where the
@@ -1574,13 +1567,12 @@ defmodule Apiary.WorkItems.Moves do
   end
 
   @typedoc """
-  What Run another round sends: the answers by question id, and the comment or, in its
-  place, `comments`, a function that is given the work item under its lock and returns
-  comments, each on its place (`t:placed_comment/0`).
+  What Run another round sends: the answers by question id, and `comments`, a function that
+  is given the work item under its lock and returns comments, each on its place
+  (`t:placed_comment/0`).
   """
   @type round :: %{
           optional(:answers) => [answer_by_id],
-          optional(:comment) => String.t() | nil,
           optional(:comments) => (WorkItem.t() -> {:ok, [placed_comment]} | {:error, term})
         }
 
@@ -1590,14 +1582,13 @@ defmodule Apiary.WorkItems.Moves do
   """
   @type placed_comment :: %{on: map | nil, text: String.t()}
 
-  # another_round/4 queues the take in's next run with the answers and the comment of
+  # another_round/4 queues the take in's next run with the answers and the comments of
   # `round`, and the open review comments, in one move (the moduledoc).
   @doc false
   @spec another_round(Scope.t(), WorkItem.t(), pos_integer, round) ::
           {:ok, WorkItem.t()} | {:error, step_refusal}
   def another_round(%Scope{} = scope, %WorkItem{} = work_item, attempt, %{} = round) do
     answers = Map.get(round, :answers) || []
-    comment = Map.get(round, :comment)
     action = if answers == [], do: :"work_item.review_comment", else: :"work_item.answer"
 
     step(scope, action, work_item, fn held, current, now ->
@@ -1608,10 +1599,9 @@ defmodule Apiary.WorkItems.Moves do
            {:ok, placed} <- Map.get(round, :comments, fn _held -> {:ok, []} end).(held),
            {:ok, count, given} <- round_answers(held, scope, current, stage, answers, now),
            :ok <- no_answer_left(scope, held, count),
-           {:ok, id} <- round_comment(held, scope, stage, comment, now),
            {:ok, ids} <- placed_comments(held, scope, stage, placed, now),
-           {:ok, data} <- placed_data(held, attempt, count, given, id, ids, stage) do
-        {:ok, data, round_rows(held, count, given, id || List.first(ids))}
+           {:ok, data} <- placed_data(held, attempt, count, given, ids, stage) do
+        {:ok, data, round_rows(held, count, given, List.first(ids))}
       end
     end)
   end
@@ -1645,7 +1635,7 @@ defmodule Apiary.WorkItems.Moves do
          {:ok, count, given} <- round_answers(work_item, scope, current, stage, answers, now),
          {:ok, ids} <- placed_comments(work_item, scope, stage, placed, now),
          attempt = current.step && current.step.attempt,
-         {:ok, data} <- placed_data(work_item, attempt, count, given, nil, ids, stage),
+         {:ok, data} <- placed_data(work_item, attempt, count, given, ids, stage),
          :ok <- event(work_item, :answered, scope, now, data),
          {:ok, _entry} <-
            Audit.record(Repo, scope, :"work_item.answer", work_item, %{details: data}),
@@ -1777,20 +1767,8 @@ defmodule Apiary.WorkItems.Moves do
 
   defp no_answer_left(_scope, _held, _count), do: :ok
 
-  defp round_comment(_held, _scope, _stage, nil, _now), do: {:ok, nil}
-
-  # The comment of Run another round is on the whole round, not on one output: on the
-  # newest run of the take in at the round's stage (`{"run": N}`, N its number).
-  defp round_comment(held, scope, stage, text, now) do
-    with :ok <- Access.authorize(scope, :"work_item.review_comment", held),
-         {:ok, text} <- comment_text(text),
-         number when is_integer(number) <- newest_run(held, stage) || {:error, :not_waiting},
-         do: write_review_comment(held, scope, %{"run" => number}, text, now)
-  end
-
   # The comments `placed` written in one version of the review comments, in order: their
-  # ids. One on no output is on the newest run of the take in at `stage`, as the comment of
-  # Run another round is; with no run there, there is nothing that it can be on.
+  # ids. One on no output is on the newest run of the take in at `stage`; with no run there, there is nothing that it can be on.
   defp placed_comments(_held, _scope, _stage, [], _now), do: {:ok, []}
 
   defp placed_comments(held, scope, stage, placed, now) do
@@ -1822,16 +1800,16 @@ defmodule Apiary.WorkItems.Moves do
   end
 
   # The event's data of a move with the comments `ids` of `placed_comments/5`; with none,
-  # `round_data/6`. It has `"round_comments"`, their ids, each a note with an id
+  # `round_data/5`. It has `"round_comments"`, their ids, each a note with an id
   # (`Apiary.Explore.Given`), and `"stage_id"`, the stage they are on. With no answer it
   # also has `"review_comments"`, as a send of the open review comments does, those the next
   # run finds open, and their count.
-  defp placed_data(held, attempt, count, given, id, [], stage) do
-    with {:ok, data, true} <- round_data(held, attempt, count, given, id, stage),
+  defp placed_data(held, attempt, count, given, [], stage) do
+    with {:ok, data, true} <- round_data(held, attempt, count, given, stage),
          do: {:ok, data}
   end
 
-  defp placed_data(held, attempt, count, given, _id, ids, {stage_id, _explore?} = stage) do
+  defp placed_data(held, attempt, count, given, ids, {stage_id, _explore?} = stage) do
     data =
       held
       |> answered(attempt, count)
@@ -1864,10 +1842,9 @@ defmodule Apiary.WorkItems.Moves do
     )
   end
 
-  # The event's data of Run another round, and the next run queued: with no answer, the
-  # open review comments, the comment among them, as a send of them, and the comment as
-  # a review comment's event has it.
-  defp round_data(held, attempt, 0, _given, nil, stage) do
+  # The event's data of a round with no comment, and the next run queued: with no answer, the
+  # open review comments, as a send of them.
+  defp round_data(held, attempt, 0, _given, stage) do
     case round_comments(held, stage) do
       {:ok, [_ | _] = ids} ->
         {:ok, Map.put(answered(held, attempt, length(ids)), "review_comments", ids), true}
@@ -1880,22 +1857,8 @@ defmodule Apiary.WorkItems.Moves do
     end
   end
 
-  defp round_data(held, attempt, 0, _given, id, stage) do
-    with {:ok, ids} <- round_comments(held, stage) do
-      data = Map.merge(comment_data(held, attempt, id), %{"count" => length(ids)})
-      {:ok, data |> Map.put("review_comments", ids) |> Map.put("round_comment", true), true}
-    end
-  end
-
-  defp round_data(held, attempt, count, given, id, _stage) do
-    data = Map.merge(answered(held, attempt, count), given)
-
-    {:ok,
-     if(id,
-       do: Map.merge(data, %{"review_comment" => id, "round_comment" => true}),
-       else: data
-     ), true}
-  end
+  defp round_data(held, attempt, count, given, _stage),
+    do: {:ok, Map.merge(answered(held, attempt, count), given), true}
 
   # The ids of the open review comments a round carries, in order: those on a version
   # that a run of the take in at the round's stage `stage` pushed, at Explore's only those

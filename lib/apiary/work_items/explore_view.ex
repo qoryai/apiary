@@ -57,8 +57,9 @@ defmodule Apiary.WorkItems.ExploreView do
   #     numbers of the questions it follows, among these questions; and
   #     `questions_version`, the number of that version, nil for none;
   #   * `review_comments`: the review comments of the current take in, oldest first, each
-  #     `%{id:, artifact:, name:, text:, by_id:, at:, version:, run:, attempt:, stage_id:,
-  #     state:, reopened:, replies:}`: `artifact` the type it is on, `name` that artifact's
+  #     `%{id:, on:, artifact:, name:, text:, by_id:, at:, version:, run:, attempt:, stage_id:,
+  #     state:, reopened:, replies:}`: `on` what it is on, as its document has it
+  #     (`Apiary.WorkItems.Spot.on/2`), `artifact` the type it is on, `name` that artifact's
   #     name and `version` its version, all nil for a review comment on the whole round of
   #     a run, whose `run` is that run's number, `attempt` its attempt and `stage_id` the
   #     stage it ran at (all three nil for an output's),
@@ -578,6 +579,7 @@ defmodule Apiary.WorkItems.ExploreView do
 
       %{
         id: comment["id"],
+        on: on,
         artifact: type,
         name: name,
         text: comment["text"],
@@ -1480,6 +1482,15 @@ defmodule Apiary.WorkItems.ExploreView do
       |> context(steps, events, waiting)
       |> Map.put(:explore_id, Apiary.Stages.explore_stage_id(work_item))
 
+    ctx =
+      Map.put(
+        ctx,
+        :comments,
+        Map.new(Enum.group_by(steps, & &1.take_in), fn {take_in, steps} ->
+          {take_in, review_comments(%{ctx | current: steps}, take_in)}
+        end)
+      )
+
     owners = owners(work_item, events)
 
     (event_entries(work_item, events, by_run, ctx, owners) ++
@@ -1524,8 +1535,9 @@ defmodule Apiary.WorkItems.ExploreView do
        do: nil
 
   defp event_entry(:answered, event, by_run, ctx) do
-    key = {event.data["take_in"], event.data["attempt"]}
+    key = {take_in, _attempt} = {event.data["take_in"], event.data["attempt"]}
     given = Enum.filter(ctx.given, &(&1.event_id == event.id))
+    reply? = is_integer(event.data["reply"])
 
     %{
       kind: :answered,
@@ -1541,9 +1553,16 @@ defmodule Apiary.WorkItems.ExploreView do
             custom: answer.custom
           }
         end,
-      comment: Enum.find_value(given, &if(&1.kind != :answer, do: &1.text)),
-      artifact: commented_type(event, ctx),
-      reply: is_integer(event.data["reply"])
+      reply: if(reply?, do: Enum.find_value(given, &if(&1.kind == :reply, do: &1.text))),
+      comments:
+        if(Enum.any?(given, &(&1.kind == :comment)),
+          do:
+            Enum.filter(
+              Map.get(ctx.comments, take_in, []),
+              &Enum.any?(given, fn one -> one.kind == :comment and one.id == &1.id end)
+            ),
+          else: []
+        )
     }
   end
 
@@ -1582,15 +1601,6 @@ defmodule Apiary.WorkItems.ExploreView do
     do: %{kind: :undone, at: event.at, actor_id: event.actor_id}
 
   defp event_entry(_kind, _event, _by_run, _ctx), do: nil
-
-  # The type the review comment of an `:answered` event is on; nil for an event with none.
-  defp commented_type(%{data: %{"review_comment" => id}}, ctx) do
-    ctx.review_comments
-    |> ReviewComments.entries()
-    |> Enum.find_value(&(&1["id"] == id && get_in(&1, ["on", "artifact"])))
-  end
-
-  defp commented_type(_event, _ctx), do: nil
 
   defp run_entries(step, by_run, ctx, owners) do
     run = run_ref(step, {step.take_in, step.attempt})

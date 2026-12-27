@@ -1497,8 +1497,7 @@ defmodule Apiary.WorkItems.ExploreViewTest do
 
       {:ok, _work_item} =
         WorkItems.another_round(ctx.scope, ctx.work_item, 1, %{
-          answers: [%{"id" => "q1", "option" => "The shop's currency", "note" => nil}],
-          comment: nil
+          answers: [%{"id" => "q1", "option" => "The shop's currency", "note" => nil}]
         })
 
       item = Apiary.StagesFixtures.end_run!(reload(ctx.work_item), &reopen!(&1, &2, "q1"))
@@ -1521,8 +1520,7 @@ defmodule Apiary.WorkItems.ExploreViewTest do
     defp send_note(scope, work_item, id) do
       {:ok, _work_item} =
         WorkItems.another_round(scope, work_item, 1, %{
-          answers: [%{"id" => id, "option" => nil, "note" => "The main one"}],
-          comment: nil
+          answers: [%{"id" => id, "option" => nil, "note" => "The main one"}]
         })
     end
 
@@ -1550,8 +1548,7 @@ defmodule Apiary.WorkItems.ExploreViewTest do
           answers: [
             %{"id" => "q1", "option" => nil, "note" => "The main one"},
             %{"id" => "q2", "option" => "The shop's currency", "note" => nil}
-          ],
-          comment: nil
+          ]
         })
 
       assert numbers(ctx.scope, ctx.work_item) == %{"q1" => 1, "q2" => 2}

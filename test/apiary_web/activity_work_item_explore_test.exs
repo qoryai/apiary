@@ -76,13 +76,25 @@ defmodule ApiaryWeb.ActivityWorkItemExploreTest do
     assert Core.sentence(:"work_item.answer", round.(2), %{}) ==
              "Answered 2 questions and wrote a comment on a work item"
 
+    # Send with answers and several comments.
+    both =
+      entry(
+        :"work_item.answer",
+        Map.merge(round.(2).details, %{"round_comments" => ["c1", "c2"]})
+        |> Map.delete("review_comment"),
+        id
+      )
+
+    assert Core.sentence(:"work_item.answer", both, %{}) ==
+             "Answered 2 questions and wrote 2 comments on a work item"
+
     # A reply has what a review comment has, and the reply's position.
     reply = %{comment | details: Map.put(comment.details, "reply", 2)}
 
     assert Core.sentence(:"work_item.answer", reply, %{}) ==
              "Replied to a comment on a work item's proposal"
 
-    # Send review comments: the count and the ids of the open review comments sent.
+    # Send with comments alone, at any stage: the count and the ids of the comments sent.
     sent =
       &entry(
         :"work_item.answer",
@@ -91,10 +103,10 @@ defmodule ApiaryWeb.ActivityWorkItemExploreTest do
       )
 
     assert Core.sentence(:"work_item.answer", sent.(["c1"]), %{}) ==
-             "Sent 1 comment on a work item's proposal"
+             "Sent 1 comment on a work item"
 
     assert Core.sentence(:"work_item.answer", sent.(["c1", "c2", "c3"]), %{}) ==
-             "Sent 3 comments on a work item's proposal"
+             "Sent 3 comments on a work item"
 
     confirmed =
       entry(:"work_item.confirm", %{"take_in" => 1, "attempt" => 1, "changed" => []}, id)

@@ -861,14 +861,13 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp said(:"work_item.answer", %{"comment" => true, "reply" => _position}, _actor),
     do: gettext("Replied to a comment on a work item's proposal")
 
-  # A comment on the whole proposal (Send answers or Ask for a new proposal with no
-  # answer): an entry of `work_item.answer` with `"comment"` set.
+  # A comment on the whole proposal, before a Send had several: an entry of
+  # `work_item.answer` with `"comment"` set.
   defp said(:"work_item.answer", %{"comment" => true}, _actor),
     do: gettext("Wrote a comment on a work item's proposal")
 
-  # Send answers, Ask for a new proposal or Run <stage> again with answers and a comment:
-  # the questions answered and the review comment the comment was kept as
-  # (`"review_comment"`).
+  # Answers with a comment, before a Send had several: the questions answered and the review
+  # comment the comment was kept as (`"review_comment"`).
   defp said(
          :"work_item.answer",
          %{"questions" => [_ | _], "review_comment" => _id} = details,
@@ -882,14 +881,39 @@ defmodule ApiaryWeb.Activity.Describer.Core do
            number: Format.number(answered(details))
          )
 
-  # Send answers, Ask for a new proposal or Run <stage> again with only the open review
-  # comments: an entry of `work_item.answer` with the ids of the open review comments that
-  # went to the next run (`"review_comments"`).
+  # Send with answers and comments (`"round_comments"`).
+  defp said(
+         :"work_item.answer",
+         %{"questions" => [_ | _], "round_comments" => [_ | rest]} = details,
+         _actor
+       ) do
+    questions = answered(details)
+
+    if rest == [],
+      do:
+        ngettext(
+          "Answered 1 question and wrote a comment on a work item",
+          "Answered %{number} questions and wrote a comment on a work item",
+          questions,
+          number: Format.number(questions)
+        ),
+      else:
+        ngettext(
+          "Answered 1 question and wrote %{comments} comments on a work item",
+          "Answered %{number} questions and wrote %{comments} comments on a work item",
+          questions,
+          number: Format.number(questions),
+          comments: Format.number(length(rest) + 1)
+        )
+  end
+
+  # Send with only comments: an entry of `work_item.answer` with the ids of the open review
+  # comments that went to the next run (`"review_comments"`).
   defp said(:"work_item.answer", %{"review_comments" => [_ | _] = ids}, _actor),
     do:
       ngettext(
-        "Sent 1 comment on a work item's proposal",
-        "Sent %{number} comments on a work item's proposal",
+        "Sent 1 comment on a work item",
+        "Sent %{number} comments on a work item",
         length(ids),
         number: Format.number(length(ids))
       )

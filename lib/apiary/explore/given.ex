@@ -42,8 +42,8 @@ defmodule Apiary.Explore.Given do
   # question's `answer` is the last (a run that reopens a question moves its answer to
   # the end of its `history`). A move with no answer at its place gives no entry. An
   # entry whose text no newest version has is left out. A send of the open review comments
-  # alone gives nothing to read; Run another round with a comment on the whole proposal
-  # (`Apiary.WorkItems.another_round/4`) gives the comment, after the move's answers.
+  # alone gives nothing to read; a round with comments
+  # (`Apiary.WorkItems.another_round/4`) gives each of them, after the move's answers.
   #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
@@ -244,8 +244,8 @@ defmodule Apiary.Explore.Given do
 
   defp comment(_event, _comments), do: []
 
-  # The id of the comment of Run another round, which its event marks with
-  # `"round_comment"` true (`Apiary.WorkItems.Moves`); nil for any other review comment,
+  # The id of the one comment that a round had before a round took several, which its event
+  # marks with `"round_comment"` true; nil for any other review comment,
   # for a reply, and for a comment of an event written before the mark.
   defp round_note_id(%{data: %{"round_comment" => true}} = event, :comment, id),
     do: PublicId.derive("rc", event.id <> ":" <> id)
