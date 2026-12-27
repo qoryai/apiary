@@ -101,14 +101,17 @@ defmodule Apiary.Outputs do
   A row is `%{title, primitive, value}` for each member of `schema` that `content` has,
   in the order of `members/1`. The values are a text for `:title`, `:text`, `:branch` and
   `:plain`; the address for `:link`; `%{value, currency, unit}` for `:amount`;
-  `%{label, collection, path}` for `:reference` (`label` is `path`, else `collection`);
+  `%{label, collection, system, path}` for `:reference` (`label` is `path`, else
+  `collection`; `system` and `path` are nil without an address);
   a boolean; `%{columns: [%{title, primitive}], rows: [[value]]}` for `:table`
   (a cell the row does not have is nil); and `{:other, value}` for a value of the wrong
   shape. The members marked `pushed-commits`, `pushed-head`, `pushed-base` and
   `pushed-commits-left-out`, and the member `steps`, make one row, `:commits`, where the
   `pushed-commits` member is, with `%{count, earlier, head, base, entries}`: `count` is the
   commits listed plus those in the member marked `pushed-commits-left-out`, `earlier` is
-  `count` less the entries, and `entries` are `%{commit, step, head}`, all of them up to
+  `count` less the entries, `base` is `%{commit, collection, system}` (`collection` and
+  `system` nil where the version has none), and `entries` are those members with
+  `%{step, head}`, all of them up to
   100, else the newest 99 other than the head, then the head. A list whose head is not in
   it shows its newest 100. `step` is `{:change, id, nil}` for `deliverable:<id>`,
   `{:fix, finding}` for `fix:<finding>`, else nil. `target` is `destination_label/1`.
@@ -371,16 +374,16 @@ defmodule Apiary.Outputs do
   defp word?(text), do: is_binary(text) and text != "" and String.length(text) <= 32
 
   defp reference(%{"collection" => collection} = value) when is_binary(collection) do
-    path =
+    address =
       case value["address"] do
-        nil -> {:ok, nil}
-        %{"path" => path} when is_binary(path) -> {:ok, path}
+        nil -> {nil, nil}
+        %{"path" => path} = address when is_binary(path) -> {text_or_nil(address["system"]), path}
         _bad -> :error
       end
 
-    with {:ok, path} <- path,
+    with {system, path} <- address,
          true <- short?(collection) and (is_nil(path) or short?(path)) do
-      %{label: path || collection, collection: collection, path: path}
+      %{label: path || collection, collection: collection, system: system, path: path}
     else
       _bad -> {:other, value}
     end
@@ -395,7 +398,10 @@ defmodule Apiary.Outputs do
   # shortcut: the commits and steps lists are read in full, the caller bounds the stored file
   # (1 MiB, `Apiary.OutputVersions`), cap the lists if a caller does not
   defp commits(members, content) do
-    ids = for commit <- list(content, members, "pushed-commits"), id = commit_id(commit), do: id
+    commits =
+      for value <- list(content, members, "pushed-commits"), commit = commit(value), do: commit
+
+    ids = Enum.map(commits, & &1.commit)
 
     steps =
       for %{"commit" => commit, "step" => step} <- list(content["steps"]),
@@ -405,22 +411,22 @@ defmodule Apiary.Outputs do
 
     left_out = filled(members, content, "pushed-commits-left-out")
     left_out = if is_integer(left_out), do: max(left_out, 0), else: 0
-    head = commit_id(filled(members, content, "pushed-head"))
+    head = with %{commit: id} <- commit(filled(members, content, "pushed-head")), do: id
 
     head_at =
       ids |> Enum.with_index() |> Enum.filter(&(elem(&1, 0) == head)) |> List.last() |> at()
 
     entries =
       for index <- kept(ids, head, head_at) do
-        id = Enum.at(ids, index)
-        %{commit: id, step: steps[id], head: index == head_at}
+        commit = Enum.at(commits, index)
+        Map.merge(commit, %{step: steps[commit.commit], head: index == head_at})
       end
 
     %{
       count: length(ids) + left_out,
       earlier: length(ids) + left_out - length(entries),
       head: head,
-      base: commit_id(filled(members, content, "pushed-base")),
+      base: commit(filled(members, content, "pushed-base")),
       entries: entries
     }
   end
@@ -457,10 +463,16 @@ defmodule Apiary.Outputs do
     end
   end
 
-  defp commit_id(%{"address" => %{"path" => path}}) when is_binary(path),
-    do: if(Regex.match?(@commit, path), do: path)
+  defp commit(%{"address" => %{"path" => path} = address} = value) when is_binary(path) do
+    if Regex.match?(@commit, path),
+      do: %{
+        commit: path,
+        collection: text_or_nil(value["collection"]),
+        system: text_or_nil(address["system"])
+      }
+  end
 
-  defp commit_id(_value), do: nil
+  defp commit(_value), do: nil
 
   defp unescape(segment), do: segment |> String.replace("~1", "/") |> String.replace("~0", "~")
 

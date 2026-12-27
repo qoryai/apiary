@@ -19,7 +19,7 @@ defmodule Apiary.OutputVersions do
   # reads: a stored version never changes, so what was read of it (its stored file and
   # schema, the text of a plan, whether its run's review failed) is kept by its public
   # id, and each call returns the entries it used, so the cache does not grow. The delivery of
-  # a version, the approvals and the rows' order are read each time: they change.
+  # a version, the approvals, the links and the rows' order are read each time: they change.
   @moduledoc false
 
   import Ecto.Query
@@ -30,8 +30,9 @@ defmodule Apiary.OutputVersions do
   alias Apiary.Artifacts.Type
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.RunHarness
+  alias Apiary.Integrations.Links
   alias Apiary.Nodes.Node
-  alias Apiary.Runs.{Preparation, PushedCommit, Run}
+  alias Apiary.Runs.{Preparation, PushedCommit, Run, Target}
   alias Apiary.Stages.Artifacts, as: StageArtifacts
   alias Apiary.Stages.{GateDecision, Withdrawals}
   alias Apiary.WorkItems.WorkItem
@@ -103,7 +104,8 @@ defmodule Apiary.OutputVersions do
   (`Apiary.Dispatches.DispatchRun`, nil where no run wrote it), the run's public id and
   workspace (nil where no run is registered), the stage it was made in, when its run ended
   (when it was stored, for a run that has not ended), whether an approval that counts
-  covers it (`Apiary.Stages.Withdrawals`), the entries of `Apiary.Outputs.read/2`, its
+  covers it (`Apiary.Stages.Withdrawals`), the entries of `Apiary.Outputs.read/2`, where
+  each commit and each reference has `link`, the address of its page (`linked/2`), its
   destination, where its delivery stands (`delivery/3`), the adapter it was sent to, and
   the system of its target. `unsent` is true for a version that has no delivery and whose
   run's newest verdict did not pass.
@@ -214,7 +216,7 @@ defmodule Apiary.OutputVersions do
           is_nil(only) or row.id in only,
           do: row
 
-    {rows, Map.merge(kept, new)}
+    {linked(rows, everything), Map.merge(kept, new)}
   end
 
   def list_cached(_work_item, _type, _artifacts, _only, cache), do: {[], cache}
@@ -545,7 +547,7 @@ defmodule Apiary.OutputVersions do
   # The bases of `reads` that a run of the work item reported it pushed
   # (`Apiary.Runs.PushedCommit`).
   defp pushed_bases(%WorkItem{id: id}, reads) do
-    case for %{commits: %{base: base}} <- reads, is_binary(base), uniq: true, do: base do
+    case for %{commits: %{base: %{commit: base}}} <- reads, uniq: true, do: base do
       [] ->
         MapSet.new()
 
@@ -563,7 +565,7 @@ defmodule Apiary.OutputVersions do
     end
   end
 
-  defp pushed?(%{commits: %{base: base}}, pushed), do: base in pushed
+  defp pushed?(%{commits: %{base: %{commit: base}}}, pushed), do: base in pushed
   defp pushed?(_read, _pushed), do: false
 
   # When each run ended, by the run's public id.
@@ -865,6 +867,74 @@ defmodule Apiary.OutputVersions do
 
   defp cells(_line), do: []
 
+  ## The links
+
+  # `rows`, of `versions`, with `link` on each commit and each reference, those of what the
+  # adapter applied too: the address of its page (`Apiary.Integrations.Links.fill/3`), nil
+  # for none. The templates are those of the adapter of the target that the version's run
+  # ran in, so a version has its links before it is delivered.
+  defp linked(rows, versions) do
+    runs = Map.new(versions, &{&1.public_id, &1.run_id})
+    collections = rows |> Enum.map(&[&1.rows, &1.delivery]) |> collections() |> Enum.uniq()
+    places = places(Enum.map(rows, &runs[&1.id]), collections)
+
+    for row <- rows do
+      place = places[runs[row.id]]
+      %{row | rows: link(row.rows, place), delivery: link(row.delivery, place)}
+    end
+  end
+
+  # The link templates of each run of the queue in `run_ids` and the address of the target
+  # that its adapter has for each of `collections`, by the run's id:
+  # `%{links:, targets: %{collection => %{system:, path:}}}`. A run whose adapter has no
+  # templates, or no such target, is not in the map. One query, kept out of the query log
+  # (`log: false`), since an address may be event data.
+  defp places(_run_ids, []), do: %{}
+
+  defp places(run_ids, collections) do
+    Repo.all(
+      from(d in DispatchRun,
+        join: own in Target,
+        on: own.id == d.target_id,
+        join: a in Node,
+        on: a.id == own.adapter_id and not is_nil(a.links),
+        join: t in Target,
+        on: t.workspace_id == own.workspace_id and t.adapter_id == own.adapter_id,
+        where: d.id in ^Enum.reject(run_ids, &is_nil/1),
+        where: t.collection_external_ref in ^collections,
+        select: {d.id, a.links, t.collection_external_ref, map(t, [:system, :path])}
+      ),
+      log: false
+    )
+    |> Enum.group_by(&elem(&1, 0))
+    |> Map.new(fn {id, [{_id, links, _ref, _target} | _rest] = found} ->
+      {id, %{links: links, targets: Map.new(found, fn {_, _, ref, target} -> {ref, target} end)}}
+    end)
+  end
+
+  # The collections of the commits and references in `value`, what `Apiary.Outputs` read.
+  defp collections(%{collection: collection}), do: List.wrap(collection)
+  defp collections(%{} = map), do: map |> Map.values() |> collections()
+  defp collections(list) when is_list(list), do: Enum.flat_map(list, &collections/1)
+  defp collections({:delivered, reply}), do: collections(reply)
+  defp collections(_value), do: []
+
+  # `value` with `link` on each commit and reference in it, from `place`, the version's run
+  # in `places/2`.
+  defp link(%{collection: collection, system: system} = reference, place) do
+    path = Map.get(reference, :path) || Map.get(reference, :commit)
+
+    url =
+      place && Links.fill(place.links, %{system: system, path: path}, place.targets[collection])
+
+    Map.put(reference, :link, url)
+  end
+
+  defp link(%{} = map, place), do: Map.new(map, fn {key, value} -> {key, link(value, place)} end)
+  defp link(list, place) when is_list(list), do: Enum.map(list, &link(&1, place))
+  defp link({:delivered, reply}, place), do: {:delivered, link(reply, place)}
+  defp link(value, _place), do: value
+
   ## The Builds on line
 
   # The Builds on line of the Commits entry of a read: the head of an earlier row's version when
@@ -872,15 +942,14 @@ defmodule Apiary.OutputVersions do
   # version that is no row may have the commit as its head, or a run pushed the commit, as
   # its merge of the base (`hidden?`). `base.line` is
   # `{:head, attempt}`, `:start` or `:unknown`.
-  defp based(%{commits: %{base: base} = commits, target: target} = read, heads, hidden?)
-       when is_binary(base) do
+  defp based(%{commits: %{base: %{} = base} = commits, target: target} = read, heads, hidden?) do
     line =
-      case Enum.find(heads, &(&1.commit == base and &1.where == target)) do
+      case Enum.find(heads, &(&1.commit == base.commit and &1.where == target)) do
         %{attempt: attempt} when is_integer(attempt) -> {:head, attempt}
         _none -> if hidden?, do: :unknown, else: :start
       end
 
-    put_commits(read, %{commits | base: %{commit: base, line: line}})
+    put_commits(read, %{commits | base: Map.put(base, :line, line)})
   end
 
   defp based(read, _heads, _hidden?), do: read

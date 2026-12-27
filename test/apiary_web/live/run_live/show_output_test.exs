@@ -155,6 +155,71 @@ defmodule ApiaryWeb.RunLive.ShowOutputTest do
     refute has_element?(lv, "#{block} dt", "Draft")
   end
 
+  # The adapter of the run's target has the link template `template` for `system`, and its
+  # target of the collection `collection` is at `path` on that system.
+  defp link!(run_ctx, system, template, collection, path) do
+    target = Repo.get!(Apiary.Runs.Target, run_ctx.dispatch_run.target_id)
+
+    target
+    |> Ecto.Changeset.change(collection_external_ref: collection, system: system, path: path)
+    |> Repo.update!()
+
+    Apiary.Nodes.Node
+    |> Repo.get!(target.adapter_id)
+    |> Ecto.Changeset.change(links: [%{"system" => system, "template" => template}])
+    |> Repo.update!()
+  end
+
+  test "a conversation links to its page where the integration has a template", ctx do
+    reply = %{
+      "name" => "reply",
+      "base_view" => "structured",
+      "deliver" => %{"send" => "end_of_run"},
+      "json_schema" => %{
+        "type" => "object",
+        "properties" => %{
+          "conversation" => %{"title" => "Conversation", "$ref" => @primitives <> "reference"}
+        }
+      }
+    }
+
+    run_ctx = handed_over!(ctx, [reply])
+
+    {:ok, _type} =
+      Artifacts.create_type(ctx.scope, ctx.scope.workspace, %{
+        "name" => "reply",
+        "base_view" => "structured",
+        "json_schema" => %{"type" => "object"}
+      })
+
+    template = "https://desk.example.com/conversations/{path}"
+    link!(run_ctx, "desk.example.com", template, "returns", "queues/returns")
+
+    conversation = %{
+      "collection" => "returns",
+      "address" => %{"system" => "desk.example.com", "path" => "48213"}
+    }
+
+    version = store!(run_ctx, %{"conversation" => conversation}, "reply")
+    {:ok, lv, _html} = live(ctx.conn, run_path(ctx.scope, run_ctx.run))
+
+    href = "https://desk.example.com/conversations/48213"
+    assert has_element?(lv, ~s(#{block(version)}-m0 a[href="#{href}"]), "48213")
+  end
+
+  test "a commit links to its page where the integration has a template", ctx do
+    run_ctx = handed_over!(ctx, [pull_request_entry()])
+    template = "https://git.example.com/{collection_path}/commit/{path}"
+    path = "northwind/storefront"
+    link!(run_ctx, "git.example.com", template, path, path)
+
+    version = store!(run_ctx, pull_request())
+    {:ok, lv, _html} = live(ctx.conn, run_path(ctx.scope, run_ctx.run))
+
+    href = "https://git.example.com/northwind/storefront/commit/#{@head}"
+    assert has_element?(lv, ~s(#{block(version)}-m3-c1 a[href="#{href}"]), "a1a1a1a")
+  end
+
   describe "a failed delivery" do
     # The version is of the first stage of the work item's process, "Explore".
     defp fail!(run_ctx, version, set) do

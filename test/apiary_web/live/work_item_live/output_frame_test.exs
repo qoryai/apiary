@@ -392,7 +392,76 @@ defmodule ApiaryWeb.WorkItemLive.OutputFrameTest do
     refute has_element?(view, "#{@frame}-#{one.public_id}-m3-fold[open]")
   end
 
-  test "a commit shows its short id as text, with no link", ctx do
+  # The adapter of the run's target declares `links`, and its target of the collection
+  # `northwind/storefront` is at `path`.
+  defp links!(run, links, path \\ "northwind/storefront") do
+    target = Repo.get!(Apiary.Runs.Target, run.target_id)
+
+    target
+    |> Ecto.Changeset.change(
+      collection_external_ref: "northwind/storefront",
+      system: path && "git.example.com",
+      path: path
+    )
+    |> Repo.update!()
+
+    Apiary.Nodes.Node
+    |> Repo.get!(target.adapter_id)
+    |> Ecto.Changeset.change(links: links)
+    |> Repo.update!()
+  end
+
+  @commit_links [
+    %{
+      "system" => "git.example.com",
+      "template" => "https://git.example.com/{collection_path}/commit/{path}"
+    }
+  ]
+
+  test "each commit and the base link to their page, before a delivery too, and the target is text",
+       ctx do
+    process!(ctx.scope, true)
+    work_item = at_shape!(ctx.scope)
+    %{dispatch_run: run} = shape_run!(work_item)
+    links!(run, @commit_links)
+    version = submission!(run, work_item)
+
+    {:ok, view, _html} = page(ctx, work_item)
+
+    commits = "#{@frame}-#{version.public_id}-m3"
+    href = &~s(a[href="https://git.example.com/northwind/storefront/commit/#{&1}"])
+    assert has_element?(view, "#{commits}-base #{href.(@base)}", "9f9f9f9")
+    assert has_element?(view, "#{commits}-c0 #{href.(@change)}", "4c4c4c4")
+    assert has_element?(view, "#{commits}-c2 #{href.(@head)}", "a1a1a1a")
+    refute has_element?(view, "#{@frame}-#{version.public_id}-delivered")
+
+    target = "#{@frame}-#{version.public_id}-m0"
+    assert has_element?(view, target, "northwind/storefront")
+    refute has_element?(view, "#{target} a")
+  end
+
+  test "a commit is text where its target has no stored path, and on another system", ctx do
+    process!(ctx.scope, true)
+    work_item = at_shape!(ctx.scope)
+    %{dispatch_run: run} = shape_run!(work_item)
+    links!(run, @commit_links, nil)
+
+    other = put_in(reference(@change), ["address", "system"], "code.example.com")
+    version = submission!(run, work_item, pull_request(%{"commits" => [other, reference(@head)]}))
+    commits = "#{@frame}-#{version.public_id}-m3"
+
+    {:ok, view, _html} = page(ctx, work_item)
+    assert has_element?(view, "#{commits}-c1", "a1a1a1a")
+    refute has_element?(view, "#{commits}-fold a")
+
+    links!(run, @commit_links)
+    {:ok, view, _html} = page(ctx, work_item)
+    assert has_element?(view, "#{commits}-c0", "4c4c4c4")
+    refute has_element?(view, "#{commits}-c0 a")
+    assert has_element?(view, "#{commits}-c1 a", "a1a1a1a")
+  end
+
+  test "a commit is text where the integration has no link template", ctx do
     process!(ctx.scope, true)
     work_item = at_shape!(ctx.scope)
     %{dispatch_run: run} = shape_run!(work_item)
@@ -646,6 +715,30 @@ defmodule ApiaryWeb.WorkItemLive.OutputFrameTest do
       assert has_element?(view, "#{row}-applied td", "src/page.tsx")
       assert has_element?(view, "#{row}-applied td", "draft")
       assert has_element?(view, "#{row}-applied td", "ready")
+    end
+
+    test "what the adapter applied links to its page, and the target is text", ctx do
+      version = stored_version!(ctx)
+
+      links!(Repo.get!(Apiary.Dispatches.DispatchRun, version.run_id), [
+        %{"system" => "git.example.com", "template" => "https://git.example.com/{path}"}
+      ])
+
+      deliver!(version,
+        delivery: :delivered,
+        delivery_reply: %{
+          "action" => "created",
+          "applied" => [%{"item" => reference("northwind/storefront/labels/3"), "now" => "added"}]
+        }
+      )
+
+      {:ok, view, _html} = page(ctx, Repo.get!(WorkItem, version_work_item(version)))
+
+      row = "#{@frame}-#{version.public_id}"
+      href = "https://git.example.com/northwind/storefront/labels/3"
+      assert has_element?(view, ~s(#{row}-applied a[href="#{href}"]))
+      assert has_element?(view, "#{row}-m0", "northwind/storefront")
+      refute has_element?(view, "#{row}-m0 a")
     end
 
     test "a failed version that keeps an earlier reply shows no table of what was applied",

@@ -371,7 +371,7 @@ defmodule Apiary.OutputVersionsTest do
       store!(ctx, ctx.first)
 
       assert [row] = rows(ctx)
-      assert commits(row).base == %{commit: @base, line: :start}
+      assert %{commit: @base, line: :start} = commits(row).base
     end
 
     test "is the attempt of the earlier row whose head is the base", ctx do
@@ -389,7 +389,7 @@ defmodule Apiary.OutputVersionsTest do
 
       rows = rows(ctx)
       assert length(rows) == 50
-      assert commits(List.last(rows)).base == %{commit: @base, line: :unknown}
+      assert %{commit: @base, line: :unknown} = commits(List.last(rows)).base
     end
 
     test "is unknown when an earlier version of a cancelled run may have the commit", ctx do
@@ -398,7 +398,7 @@ defmodule Apiary.OutputVersionsTest do
       cancel!(ctx.first)
 
       assert [row] = rows(ctx)
-      assert commits(row).base == %{commit: @base, line: :unknown}
+      assert %{commit: @base, line: :unknown} = commits(row).base
     end
   end
 
@@ -421,7 +421,7 @@ defmodule Apiary.OutputVersionsTest do
       store!(ctx, ctx.second, work(@head, @base))
 
       assert [newest, oldest] = rows(ctx)
-      assert commits(newest).base == %{commit: @base, line: :unknown}
+      assert %{commit: @base, line: :unknown} = commits(newest).base
       assert commits(oldest).base.line == :start
     end
   end

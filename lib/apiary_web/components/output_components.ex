@@ -363,8 +363,8 @@ defmodule ApiaryWeb.OutputComponents do
 
   attr :value, :map, required: true
 
-  # A reference: its address's path, else its collection, as text, a link where that is an
-  # `https` address.
+  # A reference: its address's path, else its collection. The path is a link where it is an
+  # `https` address, else the reference links to its page where the integration has one.
   defp reference(assigns) do
     assigns = assign(assigns, link: Body.https?(assigns.value.path) && assigns.value.path)
 
@@ -378,7 +378,9 @@ defmodule ApiaryWeb.OutputComponents do
     >
       <.external_text text={@value.label} />
     </a>
-    <.external_text :if={!@link} text={@value.label} />
+    <.external_link :if={!@link} href={@value[:link]}>
+      <.external_text text={@value.label} />
+    </.external_link>
     """
   end
 
@@ -410,7 +412,7 @@ defmodule ApiaryWeb.OutputComponents do
           id={"#{@id}-base"}
           class="flex flex-wrap items-baseline gap-x-2"
         >
-          <.commit short={short(@commits.base.commit)} />
+          <.commit commit={@commits.base} />
           <span :if={base_words(@commits.base.line)} class="text-muted">
             {base_words(@commits.base.line)}
           </span>
@@ -425,7 +427,7 @@ defmodule ApiaryWeb.OutputComponents do
           id={"#{@id}-c#{place}"}
           class="flex flex-wrap items-baseline gap-x-2"
         >
-          <.commit short={short(entry.commit)} />
+          <.commit commit={entry} />
           <span :if={step_words(entry.step)}>{step_words(entry.step)}</span>
           <.badge :if={entry.head} color="info">{gettext("Latest")}</.badge>
         </li>
@@ -434,12 +436,12 @@ defmodule ApiaryWeb.OutputComponents do
     """
   end
 
-  attr :short, :string, required: true
+  attr :commit, :map, required: true
 
-  # A commit's short id. A commit is a reference with no address of a page, so it is text.
+  # A commit's short id, a link to its page where the integration has one.
   defp commit(assigns) do
     ~H"""
-    <span class="font-mono">{@short}</span>
+    <.external_link href={@commit[:link]} class="font-mono">{short(@commit.commit)}</.external_link>
     """
   end
 
