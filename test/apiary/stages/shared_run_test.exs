@@ -9579,12 +9579,11 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert map_size(given) == map_size(answers)
 
-      view
-      |> Phoenix.LiveViewTest.element("#work-item-questions-open-form")
-      |> Phoenix.LiveViewTest.render_submit(%{
-        "number" => "#{work_item.number}",
-        "answers" => given
-      })
+      ApiaryWeb.ConnCase.send_feedback(
+        view,
+        %{"answers" => given},
+        "#work-item-questions-open-form"
+      )
 
       ApiaryWeb.ConnCase.confirm_spend(view)
     end
