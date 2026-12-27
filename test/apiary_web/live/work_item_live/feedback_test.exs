@@ -674,7 +674,8 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
       )
     end
 
-    # The same at Explore, whose run wrote the proposal; its gate offers `tracks`.
+    # The same at Explore, whose run wrote the proposal and left a finding that does not
+    # block; its gate offers `tracks`.
     defp asked_at_explore!(scope, tracks \\ []) do
       if tracks != [] do
         declared = for id <- tracks, do: %{"id" => id, "name" => String.capitalize(id)}
@@ -693,6 +694,8 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
         |> end_run!(fn run, registered ->
           push_output!(run, registered, understood_result())
           push_output!(run, registered, two_questions())
+          blocking_finding!(run, "The total is wrong")
+          Repo.update_all(Apiary.Findings.Finding, set: [severity: "non-blocking"])
 
           {:ok, _version} =
             Stages.Artifacts.push_json(
@@ -758,16 +761,20 @@ defmodule ApiaryWeb.WorkItemLive.FeedbackTest do
 
       assert has_element?(view, "#{@proposal}[disabled]", "Approve")
       assert has_element?(view, "#{@send}[disabled]", "Send")
+      unfixed = "#work-item-step-unfixed-list-0-0"
+      assert has_element?(view, unfixed, "The total is wrong")
 
       # Another option: Send, and a click of Approve does nothing.
       view |> element(form) |> render_change(picks.("2"))
       assert has_element?(view, "#{@proposal}[disabled]")
+      assert has_element?(view, unfixed)
       assert has_element?(view, "#{@send}.btn-primary", "Send 2 answers")
       render_click(view, "confirm", %{"number" => "#{work_item.number}"})
       refute has_element?(view, "#spend-dialog")
 
       view |> element(form) |> render_change(picks.("1"))
       assert has_element?(view, "#{@proposal}.btn-primary:not([disabled])", "Approve")
+      assert has_element?(view, unfixed)
       refute has_element?(view, @send)
 
       view |> element(@proposal) |> render_click()

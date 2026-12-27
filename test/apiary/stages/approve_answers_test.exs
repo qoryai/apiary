@@ -188,6 +188,20 @@ defmodule Apiary.Stages.ApproveAnswersTest do
       assert Stages.approved_at(nil, at) == at
     end
 
+    test "stores a time later than the answers' where they are ahead of the clock", %{
+      scope: scope
+    } do
+      ahead = DateTime.add(DateTime.utc_now(), 60)
+      work_item = asked!(scope, two_questions())
+      assert {:ok, _approved} = approve(scope, work_item, recommended(), now: ahead)
+
+      assert %WorkItemEvent{at: ^ahead} =
+               Repo.get_by(WorkItemEvent, work_item_id: work_item.id, kind: :answered)
+
+      assert [%GateDecision{inserted_at: decided_at}] = decisions(work_item)
+      assert DateTime.after?(decided_at, ahead)
+    end
+
     test "writes nothing where the approval is refused after the answers", %{scope: scope} do
       work_item = asked!(scope, two_questions())
 
@@ -400,6 +414,22 @@ defmodule Apiary.Stages.ApproveAnswersTest do
       assert DateTime.after?(decision.inserted_at, answered.at)
       assert Stages.run_notes(approved) == []
       assert Apiary.WorkItems.explore(scope, approved).status == :shape
+    end
+
+    test "stores times later than the answers' where they are ahead of the clock", %{
+      scope: scope
+    } do
+      ahead = DateTime.add(DateTime.utc_now(), 60)
+      work_item = explored!(scope)
+      assert {:ok, _approved} = confirm(scope, work_item, now: ahead)
+
+      assert [%Confirmation{confirmed_at: confirmed_at}] = confirmations(work_item)
+
+      assert [%GateDecision{inserted_at: decided_at}] =
+               Repo.all(from d in GateDecision, where: d.work_item_id == ^work_item.id)
+
+      assert DateTime.after?(confirmed_at, ahead)
+      assert DateTime.after?(decided_at, ahead)
     end
 
     test "records the track the member picked", %{scope: scope} do

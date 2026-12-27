@@ -6948,6 +6948,54 @@ defmodule Apiary.Stages.SharedRunTest do
       assert Repo.reload!(fact).acted_dispatch_run_id == run.id
     end
 
+    test "a start that waits for a person's answers starts once an approval saves them",
+         %{scope: scope} do
+      # Ship, after Build, runs no workflow and waits at its gate.
+      person = %{"gate" => %{"kind" => "person", "approvers" => "members"}}
+      opts = [build: person, later: [stage(@ship, "Ship", [])]]
+
+      ctx =
+        scope
+        |> at_build_listing!(~w(write-acceptance-checks), [@triage, @conflicts], opts)
+        |> adapted!()
+
+      assert {:session, %{session: 1}} = before_first(ctx.run)
+      row = named_row!(ctx)
+      started = started!(scope, ctx, row)
+      fact = comment!(row)
+      assert {:ok, _work_item} = start_on(scope, ctx.work_item, fact)
+
+      question = %{
+        "question" => "Which cards?",
+        "options" => [
+          %{"title" => "Both", "explanation" => "It fits.", "recommended" => true},
+          %{"title" => "Neither", "explanation" => "It waits."}
+        ]
+      }
+
+      registered = Repo.reload!(ctx.registered)
+      push_output!(ctx.run, registered, questions_result([question]))
+      :ok = verdict!(ctx.run, "passed")
+      assert report(ctx.run, 1) == :end
+      exited!(ctx.run, Repo.reload!(registered))
+      assert %WorkItem{stage_state: :waiting_answers} = reload(ctx.work_item)
+
+      exited!(started.run, Repo.reload!(started.registered))
+      assert newest_run(ctx.work_item).id == started.run.id
+      assert Repo.reload!(fact).acted_dispatch_run_id == nil
+
+      assert {:ok, _work_item} =
+               Stages.approve(scope, reload(ctx.work_item), nil,
+                 expect_stage: @build,
+                 attempt: ctx.run.attempt,
+                 answers: [%{"id" => "q1", "option" => "Both", "note" => nil}]
+               )
+
+      run = newest_run(ctx.work_item)
+      assert run.named_change_request_id == row.id
+      assert Repo.reload!(fact).acted_dispatch_run_id == run.id
+    end
+
     test "a click from another work item is no act on the work item taken in from the change request",
          %{scope: scope} do
       ctx = at_adapter!(scope, [@triage, @conflicts])

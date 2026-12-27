@@ -1154,6 +1154,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     ~H"""
     <p :if={!@can_act} id={"#{@id}-waits"} class="q-wi-reader">{@waits}</p>
     <.waits_line :if={@points > 0} count={@points} path={@needs_path} />
+    <.unfixed_block
+      :if={@can_act and @on_answers == :off and @unfixed != []}
+      id={"#{@id}-unfixed"}
+      findings={@unfixed}
+    />
     <Feedback.column :if={@column} number={@number} column={@column}>
       <:approve :if={@can_act and @on_answers == :off}>
         <.approve_proposal id={"#{@id}-go"} number={@number} disabled />

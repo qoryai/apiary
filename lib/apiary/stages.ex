@@ -292,7 +292,8 @@ defmodule Apiary.Stages do
           start: shown_start,
           comments: (WorkItem.t(), boolean -> {:ok, [String.t()]} | {:error, term}),
           answers: [%{String.t() => String.t() | nil}],
-          attempt: pos_integer | nil
+          attempt: pos_integer | nil,
+          now: DateTime.t()
         ]
 
   # on?/0 is whether the workflow model is on for the instance.
@@ -5669,7 +5670,9 @@ defmodule Apiary.Stages do
   # answers that let the gate be approved (`on_answers/1`), as the questions are under the
   # work item's lock, else `{:error, :stage_changed}`. The member needs `work_item.answer`
   # too. At Explore it also confirms the proposal of the run that asked
-  # (`confirm_explore/5`).
+  # (`confirm_explore/5`). A Start a run that waited for the answers then starts, as after a
+  # Send (`after_person/2`). `now` in `opts`, the current time unless given, is the time of
+  # the answers, for tests only.
   @doc false
   @spec approve(Scope.t(), WorkItem.t(), String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -5689,7 +5692,10 @@ defmodule Apiary.Stages do
             work_item = relock!(work_item)
             # A confirmation already wrote the act's entry in the audit trail.
             audit? = not confirmed?
-            approve_locked(scope, work_item, version, stage, note, audit?, track, answered_at)
+
+            scope
+            |> approve_locked(work_item, version, stage, note, audit?, track, answered_at)
+            |> after_person(answered_at && :waiting_answers)
           end
         end)
       end)
@@ -5705,7 +5711,7 @@ defmodule Apiary.Stages do
     with [_ | _] = answers <- opts[:answers],
          :ok <- no_active_run(work_item),
          {:ok, ended} <- gate_on(work_item, version, stage, answers),
-         now = DateTime.utc_now(),
+         now = opts[:now] || DateTime.utc_now(),
          :ok <- Moves.with_changes(scope, work_item, opts[:attempt], answers, [], now) do
       event = {:run, ended.result}
       {work_item, _run} = apply_event(ended.at, version, stage, event, ended.run_id, ended.facts)

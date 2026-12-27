@@ -4137,8 +4137,11 @@ that card keeps its form.
   nothing else, it takes the place of **Send**: one click, with the dialog of an approval,
   saves the answers, approves the stage and starts the next one, with no new round. With
   another option, a note, a comment or a changed decision, **Send** shows and **Approve** is
-  off. At Explore it approves the proposal, and the card is then the one at Confirm, with the
-  tracks that the gate offers.
+  off. Before the picks and after them, the card has what the gate's card shows of the
+  changes, in its order: what changed since the reader last looked, the changed acceptance
+  criteria, **What Qory changed**, and **Findings left unfixed**. At Explore it approves the
+  proposal: the card has **Findings left unfixed** before the picks too, and is then the one
+  at Confirm, with the tracks that the gate offers.
 - **Unsent comments** are the person's alone. They stay after a reload, in every window of
   theirs. After the stage moves on they stay on its tab, under **Comments not sent**, with
   **Delete** only.

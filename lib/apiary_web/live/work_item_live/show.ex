@@ -3719,20 +3719,27 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # When the reader last saw the gate asking (`Apiary.Stages.gate_mark/2`), which the
-  # gate card lists the changes since: read when the gate starts asking and kept while it
-  # asks (`gate_seen/5`), so a refresh keeps them.
+  # When the reader last saw the stage's card ask for an approval
+  # (`Apiary.Stages.gate_mark/2`), which the card lists the changes since: read when it
+  # starts asking and kept while it asks (`gate_seen/5`), so a refresh keeps them.
   defp seen_mark(%{assigns: %{gate_seen: {mark}}}, _scope, _row), do: mark
-  defp seen_mark(_socket, _scope, %{stage_state: state}) when state != :at_gate, do: nil
+
+  defp seen_mark(_socket, _scope, %{stage_state: state})
+       when state not in [:at_gate, :waiting_answers],
+       do: nil
+
   defp seen_mark(_socket, scope, row), do: Stages.gate_mark(row, scope.user.id)
 
-  # `{mark}` while the gate asks on the stage card, nil while it does not, and at
-  # Explore's Confirm gate, whose card shows no changes. As it starts asking, the connected
-  # page marks that the reader sees it now (`Apiary.Stages.mark_gate/2`).
-  defp gate_seen(socket, scope, row, %{state: :at_gate, hold: nil, confirm_gate: false}, mark) do
-    with nil <- socket.assigns[:gate_seen] do
-      if connected?(socket), do: Stages.mark_gate(row, scope.user.id)
-      {mark}
+  # `{mark}` while the stage card asks for an approval (`Workflow.asks_approval?/1`), nil
+  # while it does not, and at Explore's Confirm gate, whose card shows no changes. As it
+  # starts asking, the connected page marks that the reader sees it now
+  # (`Apiary.Stages.mark_gate/2`).
+  defp gate_seen(socket, scope, row, %{hold: nil, confirm_gate: false} = flow, mark) do
+    if Workflow.asks_approval?(flow) and not (flow.explore and flow.on_answers != nil) do
+      with nil <- socket.assigns[:gate_seen] do
+        if connected?(socket), do: Stages.mark_gate(row, scope.user.id)
+        {mark}
+      end
     end
   end
 
@@ -4821,15 +4828,22 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp with_look_at(flow, _artifacts, _take_in, reads), do: {flow, reads}
 
-  # The flow at a gate with each changed version of the acceptance criteria that has a
-  # version approved before it (`flow.changes`, `earlier`) compared with that version
-  # (`GateChanges.compare/2`), as its `criteria`, and each changed demo script with its
-  # title and steps (`VerifyTab.script_scenario/2`), as its `scenario`, nil where its document
-  # could not be read. Each JSON document is read once per version
-  # (`VerifyTab.stored_json/3`). Returns the flow and `reads`.
-  defp with_criteria(%{state: :at_gate, changes: changes} = flow, reads) when changes != %{} do
+  # The flow where the card asks for an approval (`Workflow.asks_approval?/1`) with each
+  # changed version of the acceptance criteria that has a version approved before it
+  # (`flow.changes`, `earlier`) compared with that version (`GateChanges.compare/2`), as its
+  # `criteria`, and each changed demo script with its title and steps
+  # (`VerifyTab.script_scenario/2`), as its `scenario`, nil where its document could not be
+  # read. Each JSON document is read once per version (`VerifyTab.stored_json/3`). Returns
+  # the flow and `reads`.
+  defp with_criteria(%{changes: changes} = flow, reads) when changes != %{} do
+    if Workflow.asks_approval?(flow), do: compared(flow, reads), else: {flow, reads}
+  end
+
+  defp with_criteria(flow, reads), do: {flow, reads}
+
+  defp compared(flow, reads) do
     {changes, reads} =
-      Enum.map_reduce(changes, reads, fn
+      Enum.map_reduce(flow.changes, reads, fn
         {id, %{type: "acceptance-criteria", earlier: %{public_id: before} = earlier} = change},
         reads ->
           reads =
@@ -4862,8 +4876,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     {%{flow | changes: Map.new(changes)}, reads}
   end
-
-  defp with_criteria(flow, reads), do: {flow, reads}
 
   # A frame as the tab draws it, once read: a verification, read as its parts or shown as
   # its Markdown, with the member who accepted the stage's escalation (`accepted/3`); one
@@ -5566,28 +5578,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     do:
       row |> Artifacts.list() |> Enum.reject(&Artifacts.withdrawn?/1) |> Artifacts.with_sessions()
 
-  # The versions an approval at the current stage's gate would record, which the stage
-  # card lists (`Apiary.Stages.gate_frames/3`, the set `Apiary.Stages.approve/4` records);
-  # [] while the stage is not at its gate.
-  defp gate_recorded(row, %{state: :at_gate, stage: %{id: id}}),
-    do: Stages.gate_frames(row, row.process_version, id)
-
-  defp gate_recorded(_row, _flow), do: []
+  # The versions an approval of the current stage would record
+  # (`Apiary.Stages.gate_frames/3`, the set `Apiary.Stages.approve/4` records); [] while its
+  # card asks for none (`Workflow.asks_approval?/1`).
+  defp gate_recorded(row, flow) do
+    if Workflow.asks_approval?(flow),
+      do: Stages.gate_frames(row, row.process_version, flow.stage.id),
+      else: []
+  end
 
   # What runs changed since the last approval by a member at any gate of the take in
   # (`Apiary.Stages.runs_since_approval/1`), as the stage card's lines
   # (`GateChanges.note_lines/4`), each linked to its decision's row (`decision_path/4`), a
-  # criterion with its earlier and new text (`changed_criteria/4`). [] while the stage is
-  # not at its gate. Returns the lines and `reads`.
-  defp gate_note(
-         row,
-         %{state: :at_gate} = flow,
-         questions,
-         artifacts,
-         scope,
-         reads
-       ) do
-    case Enum.filter(questions, &match?(%{decision: %{changed: kind}} when kind != nil, &1)) do
+  # criterion with its earlier and new text (`changed_criteria/4`). [] while the card asks
+  # for no approval (`Workflow.asks_approval?/1`). Returns the lines and `reads`.
+  defp gate_note(row, flow, questions, artifacts, scope, reads) do
+    asks? = Workflow.asks_approval?(flow)
+
+    case for(%{decision: %{changed: kind}} = q when kind != nil <- questions, asks?, do: q) do
       [] ->
         {[], reads}
 
@@ -5598,8 +5606,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         {GateChanges.note_lines(changed, runs, compared, path), reads}
     end
   end
-
-  defp gate_note(_row, _flow, _questions, _artifacts, _scope, reads), do: {[], reads}
 
   # The changes of each acceptance criteria artifact that the `about` of a question of
   # `questions` is of, by the artifact's name: its newest version against the version a
@@ -5657,14 +5663,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       do: tab_path(scope, number, key, flow) <> "##{frame}-decisions-decision-#{question.number}"
   end
 
-  # The versions the tab of the stage `stage_id` frames (`Apiary.Stages.gate_frames/3`): at
-  # the current stage's gate, the set `load/1` read for the stage card (`gate_recorded/2`),
-  # so a load reads it once.
-  defp recorded(%{flow: %{state: :at_gate, stage: %{id: id}}} = assigns, id),
-    do: assigns.gate_recorded
-
-  defp recorded(assigns, stage_id),
-    do: Stages.gate_frames(assigns.row, assigns.row.process_version, stage_id)
+  # The versions the tab of the stage `stage_id` frames (`Apiary.Stages.gate_frames/3`):
+  # where the current stage's card asks for an approval, the set `load/1` read for it
+  # (`gate_recorded/2`), so a load reads it once.
+  defp recorded(%{flow: flow} = assigns, stage_id) do
+    if Workflow.asks_approval?(flow) and flow.stage.id == stage_id,
+      do: assigns.gate_recorded,
+      else: Stages.gate_frames(assigns.row, assigns.row.process_version, stage_id)
+  end
 
   # While the work item's latest run waits in the queue, before a pool claims it (no state
   # yet), whatever Explore's status (a run after a move back to Explore, or a later

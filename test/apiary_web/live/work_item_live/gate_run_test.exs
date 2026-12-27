@@ -10,6 +10,7 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
   import Apiary.DeliveryFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.StagesFixtures
+  import Apiary.WorkItemsFixtures, only: [push_output!: 3, questions_result: 1]
 
   alias Apiary.{Processes, Repo, Stages}
   alias Apiary.Runs.Run
@@ -286,6 +287,66 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       assert has_element?(view, "#{@since}-run-#{number}")
 
       refute has_element?(open(member, scope, work_item), @since)
+    end
+
+    test "is on the card too while questions wait whose recommended options approve the stage",
+         %{conn: conn, scope: scope} do
+      version = Processes.current(scope.workspace)
+
+      stages =
+        Enum.map(version.document["stages"], fn
+          %{"name" => "Shape"} = stage ->
+            %{stage | "sequence" => [%{"workflow" => "shape-a-ticket"}], "outputs" => []}
+
+          stage ->
+            stage
+        end)
+
+      {:ok, _version} =
+        Processes.save(scope, scope.workspace, %{version.document | "stages" => stages})
+
+      starts!(scope, [@conflicts])
+
+      asks = fn run, registered ->
+        push_output!(run, registered, recommending_result())
+        passed!(run)
+      end
+
+      work_item = scope |> shape_gate_fixture() |> end_run!(asks) |> reload()
+      assert %WorkItem{stage_state: :waiting_answers} = work_item
+      {number, _version} = changes!(work_item, start_id("conflicts"))
+
+      view = open(conn, scope, work_item)
+      assert has_element?(view, "#{@approve}[disabled]")
+      assert line(view, "#{@since} h3") == "Changed since you last looked"
+      assert has_element?(view, "#{@since}-run-#{number}")
+      assert line(view, "#{@since}-approve") == "Approve also covers the change."
+
+      # The reader saw it.
+      refute has_element?(open(conn, scope, work_item), @since)
+    end
+
+    defp recommending_result do
+      questions_result([
+        %{
+          "question" => "Which cards?",
+          "options" => [
+            %{"title" => "Both", "explanation" => "It fits.", "recommended" => true},
+            %{"title" => "Neither", "explanation" => "It waits."}
+          ]
+        }
+      ])
+    end
+
+    defp passed!(run) do
+      {:ok, _version} =
+        Stages.Artifacts.push_json(
+          {:run, run},
+          Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
+          "verdict",
+          %{"verdict" => "passed"},
+          stage_id: run.stage_id
+        )
     end
 
     test "lists a change that another process of the file made since the reader looked",

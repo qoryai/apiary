@@ -508,6 +508,15 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       count={length(@page.escalation.points)}
       path={@needs_path}
     />
+    <.covered
+      :if={@column && @page[:on_answers]}
+      id={"#{@id}-gate"}
+      page={@page}
+      version_path={@version_path}
+      recorded={@recorded}
+      column={@column}
+      note={@note}
+    />
     """
   end
 
@@ -584,6 +593,56 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     """
   end
 
+  attr :id, :string, required: true, doc: "the DOM id of the gate card"
+  attr :page, :map, required: true
+  attr :version_path, :any, required: true
+  attr :recorded, :list, required: true
+  attr :column, :map, required: true
+  attr :note, :list, required: true
+
+  # What the gate card shows of the changes and findings an approval covers, in its order,
+  # while the stage waits for answers that may approve it (`page.on_answers`), before the
+  # reader gives them and after.
+  defp covered(assigns) do
+    assigns = assigns |> with_outputs() |> with_changes()
+
+    ~H"""
+    <GateChanges.changed_since
+      :if={@page[:changed_since]}
+      id={"#{@id}-since"}
+      since={@page.changed_since}
+      by_person={@by_person}
+      version_path={@version_path}
+    />
+    <.changed_criteria id={@id} criteria={@criteria} lead={@lead} />
+    <GateChanges.note id={"#{@id}-note"} lines={@note} />
+    <WorkItemComponents.unfixed_block
+      :if={@page[:unfixed] not in [nil, []]}
+      id={"#{@id}-unfixed"}
+      findings={@page.unfixed}
+    />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :criteria, :map, required: true
+  attr :lead, :any, required: true
+
+  # The changed acceptance criteria that `with_changes/1` found, with the line above them.
+  defp changed_criteria(assigns) do
+    ~H"""
+    <GateChanges.changes
+      :if={@criteria}
+      id={"#{@id}-criteria"}
+      lead={@lead && elem(@lead, 1)}
+      lead_id={@lead && "#{@id}-criteria-#{elem(@lead, 0)}"}
+      changes={@criteria.changes}
+      unchanged={@criteria.unchanged}
+      mark={@criteria.mark}
+    />
+    """
+  end
+
   ## The gate card
 
   attr :id, :string, required: true
@@ -621,15 +680,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :workspace, :any, default: nil
 
   defp gate_card(assigns) do
-    shown = assigns.page |> shown_outputs() |> Enum.flat_map(&named_rows/1) |> by_scenario()
-    on_lines = MapSet.new(shown, & &1[:version_id])
-
     assigns =
       assign(assigns,
         marks: Map.new(assigns.page.index, &{{&1.type, &1.name}, &1}),
-        # At a Confirm gate the proposal can exist with no artifact, so an output with no
-        # version is not shown as missing.
-        shown: shown,
         # A verification's tab shows the results, so its card has no list of versions.
         lists?: not StageTab.verify?(assigns.page.stage),
         lines: gate_lines(Map.get(assigns.page, :lines, []), assigns.page),
@@ -637,17 +690,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         # The change requests that count at the gate, by place
         # (`Apiary.Stages.AcceptedGate`).
         gate_changes: Map.get(assigns.page, :gate_changes, []),
-        # Whether a person passes the gate, and not those change requests.
-        by_person: Map.get(assigns.page, :passes, :person) == :person,
-        # The other versions the approval records, one line for each. The questions are
-        # on the Questions tab.
-        others:
-          Enum.reject(
-            assigns.recorded,
-            &(&1.type == "questions" or MapSet.member?(on_lines, &1.version.public_id))
-          ),
-        # A gate `none` takes no decision: the stage passes on once its outputs exist.
-        decides: assigns.page.gate_kind != "none",
         # A run goes on: Approve waits for its end, and Send where that run reads no note.
         hold: assigns.page[:hold],
         # The list of outputs says nothing while no output has a version.
@@ -655,7 +697,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           started_no_run?(assigns.page) and Enum.all?(assigns.page.outputs, &is_nil(&1.version))
       )
 
-    assigns = with_changes(assigns)
+    assigns = assigns |> with_outputs() |> with_changes()
 
     ~H"""
     <div id={@id} class="flex flex-col gap-2">
@@ -781,15 +823,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <p :if={@page[:criteria_path]} id={"#{@id}-criteria-link"}>
         <.link patch={@page.criteria_path} class="text-accent">{gettext("Acceptance criteria")}</.link>
       </p>
-      <GateChanges.changes
-        :if={@criteria}
-        id={"#{@id}-criteria"}
-        lead={@lead && elem(@lead, 1)}
-        lead_id={@lead && "#{@id}-criteria-#{elem(@lead, 0)}"}
-        changes={@criteria.changes}
-        unchanged={@criteria.unchanged}
-        mark={@criteria.mark}
-      />
+      <.changed_criteria id={@id} criteria={@criteria} lead={@lead} />
       <GateChanges.note id={"#{@id}-note"} lines={@note} />
       <.needs
         :if={@page.missing_outputs != [] and not @page.confirm_gate}
@@ -906,6 +940,29 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       "You can approve when Run %{run} ends. If you send comments now, %{workflow} reads them in that run.",
       run: run,
       workflow: workflow
+    )
+  end
+
+  # The versions an approval records: the stage's outputs (`shown`), and the other ones, one
+  # line for each (`others`), without the questions, which are on the Questions tab; and
+  # whether the gate takes a decision (`decides`), by a person (`by_person`).
+  defp with_outputs(assigns) do
+    # At a Confirm gate the proposal can exist with no artifact, so an output with no
+    # version is not shown as missing.
+    shown = assigns.page |> shown_outputs() |> Enum.flat_map(&named_rows/1) |> by_scenario()
+    on_lines = MapSet.new(shown, & &1[:version_id])
+
+    assign(assigns,
+      shown: shown,
+      others:
+        Enum.reject(
+          assigns.recorded,
+          &(&1.type == "questions" or MapSet.member?(on_lines, &1.version.public_id))
+        ),
+      # A gate `none` takes no decision: the stage passes on once its outputs exist.
+      decides: assigns.page.gate_kind != "none",
+      # Whether a person passes the gate, and not its change requests.
+      by_person: Map.get(assigns.page, :passes, :person) == :person
     )
   end
 

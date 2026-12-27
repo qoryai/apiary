@@ -38,7 +38,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Apiary.{Access, Accounts, Artifacts, Features, Organisations, Processes, Repo, Stages}
+  alias Apiary.{Access, Accounts, Artifacts, Features, Findings}
+  alias Apiary.{Organisations, Processes, Repo, Stages}
   alias Apiary.WorkItems
   alias Apiary.Accounts.Scope
   alias Apiary.Dispatches.{DispatchRun, Pause}
@@ -193,6 +194,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       if state == :waiting_answers and can_decide and Access.can?(scope, :"work_item.answer", row),
         do: Stages.on_answers(row)
 
+    unfixed =
+      if on_answers,
+        do: Findings.unfixed(row, [current_id]),
+        else: get(get(status, :gate) || %{}, :unfixed) || []
+
     # Explore's proposal waits, or would with the questions answered.
     proposal? = at_explore and (opts[:proposal] == true or on_answers != nil)
 
@@ -323,11 +329,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # (`Apiary.Stages.AcceptedGate.read/3`), and those that count there, by place.
       passes: get(get(status, :gate) || %{}, :passes) || :person,
       gate_changes: get(get(status, :gate) || %{}, :change_requests) || [],
-      # At a gate, the stage's findings left unfixed (`unfixed/3`).
-      unfixed:
-        unfixed(scope, get(get(status, :gate) || %{}, :unfixed) || [], %{
-          stage.id => stage.name
-        }),
+      # Where the card asks for an approval (`asks_approval?/1`), the stage's findings left
+      # unfixed (`unfixed/3`).
+      unfixed: unfixed(scope, unfixed, %{stage.id => stage.name}),
       # Each version that a person's change made and no person's approval lists yet, by
       # its public id (`changes/3`); the page fills a changed acceptance criteria's
       # `criteria`.
@@ -335,11 +339,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # At a gate, what holds it while a run goes on (`Apiary.Stages.gate_hold/1`), with its
       # workflow by its name, nil for none.
       hold: if(state == :at_gate, do: named_hold(Stages.gate_hold(row), names)),
-      # At a gate, what runs changed since the reader last saw it asking, the option
-      # `seen` (`Apiary.Stages.gate_mark/2`), else since a person last approved a stage
-      # (`GateChanges.since/3`), nil for none.
+      # Where the card asks for an approval (`asks_approval?/1`), what runs changed since the
+      # reader last saw it asking, the option `seen` (`Apiary.Stages.gate_mark/2`), else since
+      # a person last approved a stage (`GateChanges.since/3`), nil for none.
       changed_since:
-        if(state == :at_gate,
+        if(state == :at_gate or on_answers != nil,
           do:
             row
             |> Stages.changes_since(artifacts, opts[:seen], version)
@@ -382,6 +386,15 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       workflow_names: names
     }
   end
+
+  @doc false
+  # asks_approval?/1 is whether the current stage's card shows this reader what an approval
+  # covers: at the stage's gate, and while it waits for answers with which the reader may
+  # approve it (`on_answers`), whether they gave them yet or not.
+  @spec asks_approval?(map | nil) :: boolean
+  def asks_approval?(%{state: :at_gate}), do: true
+  def asks_approval?(%{on_answers: %{}}), do: true
+  def asks_approval?(_flow), do: false
 
   @doc false
   # unfixed/3 is each of `findings` (`Apiary.Findings.unfixed/2`) as the page shows it:
