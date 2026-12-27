@@ -989,8 +989,8 @@ The organisations of an instance set up with a release without tenants, such as 
 Apiary 0.1.0 or a build of `main` from before them, have no tenant. The first release with
 tenants adopts them: `ApiaryPro.Adoption.run/0`, the edition's `after_migrate/0`,
 which the release runs at boot and from the migrate command. Upgrading is swapping the
-image and restarting. An instance goes back by deploying the previous image; the tables
-the upgrade added stay in place.
+image and restarting. An instance goes back to 0.1.0 by restoring the dump taken before
+the upgrade.
 
 - **A tenant for every organisation.** Every organisation without a tenant gets one of
   the kind `organisation`, not suspended: what it was in the core.

@@ -5293,48 +5293,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - An install that ran the separately licensed image has the 19 migrations and its
   organisations adopted already: no migration of them runs, and the adoption changes
   nothing. Set `APIARY_IMAGE` in `.env` to `ghcr.io/qoryai/apiary`, its default.
-- To go back, deploy the previous image. The 15 tables the 19 migrations add stay in
-  place; do not roll the 19 migrations back (Upgrading, Rolling back). On an image
-  without them, these stop taking effect until the next upgrade:
-  - suspensions of accounts and organisations: a suspended account signs in again, and
-    a suspended organisation is no longer read-only;
-  - workspace access: each member reaches every workspace of their organisation again;
-  <!-- feature: organisation_policy -->
-  - each organisation's policy;
-  <!-- /feature -->
-  <!-- feature: organisation_variables -->
-  - each organisation's secrets and variables;
-  <!-- /feature -->
-  <!-- feature: managed_organisations -->
-  - operators, and the operators of workspaces;
-  <!-- /feature -->
-  - the features an instance admin took away from an organisation or granted to it:
-    every organisation has every feature the instance has;
-  - sign-up beyond the first and more than one workspace per organisation: nobody signs
-    up without an invitation, an organisation with a workspace creates no other, and the
-    console offers gateways only at a workspace. Organisations and workspaces that exist
-    stay.
-
-  A member added to an adopted organisation, and a workspace created in one, while the
-  previous image runs get no workspace access at the next upgrade, because the adoption
-  covers only organisations it has not adopted. That member reaches no workspace, and
-  the members of that workspace do not reach it, until they are added to it.
-- Upgrade every Qory Gateway before you upgrade Qory Apiary, to a gateway built with
-  qoryai/forager#52 or later. A gateway built before it returns an error for each batch
-  that contains one of the three image codes `image_access_denied`, `image_rate_limited`
-  and `image_registry_unreachable`.
-<!-- feature: factory, secrets -->
-- Upgrade every Qory Gateway first, to a gateway built with qoryai/forager#53 or later,
-  then upgrade Qory Apiary. Each model key in a run configuration has `pause_for_s`, a
-  member that the run configuration schema of an earlier gateway does not define. A run
-  registered before the upgrade keeps its one key and goes on across the deploy; its run
-  configuration gains `pause_for_s` (Migrations, below). Each key starts with no settings
-  and no state, so it shows “Available” until a gateway reports it.
-- Upgrade every Qory Gateway first, to a gateway built with qoryai/forager#57 or later,
-  then upgrade Qory Apiary. A model key with a Use up to percentage has
-  `use_up_to_percent` and `use_up_to_windows` in a run configuration, members that the run
-  configuration schema of an earlier gateway does not define.
-<!-- /feature -->
+- To go back to 0.1.0, restore the dump taken before the upgrade (the Upgrading guide,
+  Rolling back).
+- Start no new runs and wait until none is active. Then upgrade Qory Apiary, then every
+  gateway, then every machine (the Upgrading guide, The order of an upgrade). A newer
+  gateway or machine can send an end code of a run that an older Qory Apiary does not know.
+  Machines and gateways keep their access keys.
 - On a stop, Qory Apiary finishes the open requests for up to 20 seconds in total, then
   the running jobs for up to 15 seconds. Give the container or the service a stop grace
   period of at least 40 seconds. `compose.yaml` sets `stop_grace_period: 40s` for the
@@ -5342,17 +5306,19 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Qory Apiary needs Postgres 15 or later: the migration 20261206100000 makes unique
   indexes that count a missing value as one (`NULLS NOT DISTINCT`). An install on an
   earlier Postgres stops at that migration; upgrade Postgres first.
+- An instance of 0.1.0 whose `QORY_FEATURES` names `secrets` stops at the migration
+  20261016090200 while a workspace has an integration. Before the upgrade, write the
+  integrations down, back up, and empty the tables `workspace_connections`,
+  `connection_targets`, `integration_releases` and `service_definitions`. Add the
+  integrations again after it.
+- Replace `compose.yaml` with the release's. With the old file, Qory Apiary does not start:
+  it cannot read its keys.
 <!-- feature: factory -->
-- `compose.yaml` changes for the GitHub adapter: replace yours with the release's. Set
-  `QORY_GITHUB_PUBLIC_URL` in `.env` to `https://github.<host of PUBLIC_URL>`, with no
-  slash at the end: Qory Apiary calls the adapter at no other name. If this changes the
-  address:
-  - route the new name to the adapter in the reverse proxy;
-  - if the reverse proxy runs on this machine, set `PUBLIC_HOST` in `.env` to the host of
-    `PUBLIC_URL`;
-  - in the GitHub App's settings on GitHub, change the host of three addresses to the new
-    name: **Webhook URL** (`/v1/events`), **Setup URL** (`/v1/connect/return`) and
-    **Callback URL** (`/v1/connect/authorized`).
+- To turn on the GitHub adapter, set `QORY_GITHUB_PUBLIC_URL` in `.env` to
+  `https://github.<host of PUBLIC_URL>`, with no slash at the end: Qory Apiary calls the
+  adapter at no other name. Route that name to the adapter in the reverse proxy. If the
+  proxy runs on this machine, set `PUBLIC_HOST` in `.env` to the host of `PUBLIC_URL`. The
+  comments in `compose.yaml` list the other settings.
 <!-- /feature -->
 
 ### Migrations
