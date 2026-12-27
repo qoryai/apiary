@@ -38,6 +38,9 @@ defmodule Apiary.WorkItems do
   # that gave no result, was lost or was cancelled. `attempt` is the latest run's, as the
   # page read it. `Apiary.WorkItems.Moves` says how and what each refuses.
   #
+  # The comments that a person writes one at a time on a stage's outputs, and the one Send of
+  # them with the answers and the changed decisions, are `Apiary.WorkItems.Feedback`'s.
+  #
   # ## People's comments on the Thread
   #
   # `comment(scope, work_item, body)` writes a comment of the scope's person on the work

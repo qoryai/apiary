@@ -769,7 +769,8 @@ loaded, because every page's counts read the list, and returns `[]` when the res
 
 The last step, after the role, is the stage's approvers. It applies to approving a
 stage's gate (`gate.approve`), approving Explore's proposal (`work_item.confirm`) and
-the comments on a stage's outputs or round (`work_item.review_comment`), asked of a
+the comments on a stage's outputs or round, those not sent yet too
+(`work_item.review_comment`), asked of a
 work item.
 `Apiary.Stages.check_workflows/3` takes `gate.approve` before it reads the harness, so a
 person the stage does not list reads nothing.

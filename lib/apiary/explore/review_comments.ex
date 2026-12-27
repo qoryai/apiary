@@ -166,6 +166,15 @@ defmodule Apiary.Explore.ReviewComments do
   def entries(%{"review_comments" => comments}) when is_list(comments), do: comments
   def entries(_document), do: []
 
+  # output/1 is the version of an output that `on`, of a review comment, names: `{type, name,
+  # number}`, the artifact's name `main` where `on` has none; nil for the round of a run.
+  @doc false
+  @spec output(map) :: {String.t(), String.t(), pos_integer} | nil
+  def output(%{"artifact" => type, "version" => number} = on),
+    do: {type, Map.get(on, "name", @name), number}
+
+  def output(%{}), do: nil
+
   ## A run's version
 
   # check_run/4 checks `document`, the version a run whose number is `run_number` pushes,
@@ -241,9 +250,9 @@ defmodule Apiary.Explore.ReviewComments do
   ## What members write
 
   # comment/5 is `document`, nil for none yet, with a member's review comment `text` on
-  # `on`, `%{"artifact" => type, "version" => number}`, by the member named `by` (the
-  # explore input's form of a member, `Apiary.Dispatches.Inputs.person_name/1`), at `at`:
-  # `{id, document}`, `id` the next free `c<n>`.
+  # `on`, what it is on (`$defs/output` or `$defs/run` of the schema), by the member named
+  # `by` (the explore input's form of a member, `Apiary.Dispatches.Inputs.person_name/1`),
+  # at `at`: `{id, document}`, `id` the next free `c<n>`.
   @doc false
   @spec comment(document | nil, map, String.t(), String.t(), DateTime.t()) ::
           {String.t(), document}

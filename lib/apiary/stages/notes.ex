@@ -3,7 +3,8 @@ defmodule Apiary.Stages.Notes do
   # for changes or a move at a gate (`Apiary.Stages.GateDecision`, `gd_…`), an
   # escalation that a person resolved with a note (`Apiary.Stages.Escalation`, `es_…`), a
   # member's answer to a run's question (`an_…`) and the comment of Run another round that
-  # is not an escalation's note (`rc_…`). The last two are stored with no id: the id is
+  # is not an escalation's note, or one sent with a round or with Request changes (`rc_…`).
+  # The last two are stored with no id: the id is
   # made from the member's move each time it is read (`Apiary.Explore.Given`, `note_id`).
   # A run's version may have one as its `decision`, the note that asked for it: `find/2`
   # is the check of a push, `times/2` the time of each note, as the notes have it, and
@@ -86,7 +87,7 @@ defmodule Apiary.Stages.Notes do
 
   # Whether `id` is an id that a member's move on the work item could make, from the
   # data of its `:answered` events alone (`Apiary.Explore.Given`): an `an_…` id for each
-  # question the move answered, an `rc_…` id for the comment of Run another round. An id
+  # question the move answered, an `rc_…` id for each comment of Run another round. An id
   # that no event could make needs no file read.
   defp candidate?(work_item_id, id) do
     from(e in WorkItemEvent,
@@ -103,13 +104,18 @@ defmodule Apiary.Stages.Notes do
           is_binary(question),
           do: PublicId.derive("an", event_id <> ":" <> question)
 
-    case data do
-      %{"round_comment" => true, "review_comment" => comment} when is_binary(comment) ->
-        [PublicId.derive("rc", event_id <> ":" <> comment) | answers]
+    comments =
+      case data do
+        %{"round_comments" => comments} -> List.wrap(comments)
+        %{"round_comment" => true, "review_comment" => comment} -> [comment]
+        _none -> []
+      end
 
-      _none ->
-        answers
-    end
+    for(
+      comment <- comments,
+      is_binary(comment),
+      do: PublicId.derive("rc", event_id <> ":" <> comment)
+    ) ++ answers
   end
 
   defp candidates(_event_id, _data), do: []

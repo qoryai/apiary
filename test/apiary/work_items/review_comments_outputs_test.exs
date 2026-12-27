@@ -114,8 +114,8 @@ defmodule Apiary.WorkItems.ReviewCommentsOutputsTest do
         scope |> taken_in_again!(work_item, ticket) |> ran!(["proposal", @other, @other])
 
       assert %{take_in: 2, status: :confirm} = WorkItems.explore(scope, work_item)
-      assert MapSet.member?(Explore.versions(work_item.id, 2), {@other, 2})
-      refute MapSet.member?(Explore.versions(work_item.id, 2), {"proposal", 2})
+      assert MapSet.member?(Explore.versions(work_item.id, 2), {@other, "main", 2})
+      refute MapSet.member?(Explore.versions(work_item.id, 2), {"proposal", "main", 2})
 
       assert WorkItems.send_review_comments(scope, work_item, 1) == {:error, :not_waiting}
       assert WorkItems.reply(scope, work_item, 1, "c1", "Not yet.") == {:error, :not_found}
@@ -230,20 +230,20 @@ defmodule Apiary.WorkItems.ReviewCommentsOutputsTest do
         frames = fn -> ExploreView.newest_outputs(reload(work_item), run.stage_id, [@other]) end
         versions = fn -> Explore.versions(work_item.id, work_item.take_in) end
         assert frames.() == %{@other => 1}
-        assert MapSet.member?(versions.(), {@other, 1})
+        assert MapSet.member?(versions.(), {@other, "main", 1})
 
         {:ok, _withdrawal} =
           Artifacts.withdraw({:run, run}, reload(work_item), @other, stage_id: run.stage_id)
 
         # Neither the withdrawal, version 2, nor version 1 of the withdrawn name.
         assert frames.() == %{}
-        assert MapSet.member?(versions.(), {"proposal", 1})
+        assert MapSet.member?(versions.(), {"proposal", "main", 1})
         refute Enum.any?(versions.(), &(elem(&1, 0) == @other))
 
         push!(run, work_item, @other)
         assert frames.() == %{@other => 3}
-        assert MapSet.member?(versions.(), {@other, 3})
-        refute MapSet.member?(versions.(), {@other, 2})
+        assert MapSet.member?(versions.(), {@other, "main", 3})
+        refute MapSet.member?(versions.(), {@other, "main", 2})
       end)
     end
   end

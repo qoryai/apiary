@@ -280,14 +280,16 @@ defmodule Apiary.Stages do
   `version`, `entry` and `run` of `accept_starts/1` (`t:shown_start/0`). An accept that
   now reads another of them is refused with `{:error, :stage_changed}`
   (`resolve_escalation/5`). A `version` of nil, where the person was shown no accept
-  read, is not checked.
+  read, is not checked. `comments` writes the comments that a request for changes stands
+  for (`request_changes/5`).
   """
   @type expect :: [
           expect_stage: String.t(),
           track: String.t() | nil,
           criteria: [String.t()],
           trail: %{String.t() => term},
-          start: shown_start
+          start: shown_start,
+          comments: (WorkItem.t(), boolean -> {:ok, [String.t()]} | {:error, term})
         ]
 
   # on?/0 is whether the workflow model is on for the instance.
@@ -5841,14 +5843,15 @@ defmodule Apiary.Stages do
   # would write the draft (`end_held/1`), and pass a run that does not write it, and one
   # that a start of the process that starts on a conflict holds, which may wait for this
   # gate (`WritePlace.conflict_held?/2`).
-  defp draft_held(work_item) do
+  defp draft_held(work_item), do: work_item |> draft_runs() |> end_held()
+
+  defp draft_runs(work_item) do
     places = WritePlace.work_places(work_item)
 
     work_item
     |> active_runs()
     |> Enum.reject(&(places != [] and not writes_any?(&1, places)))
     |> Enum.reject(&(&1.state == :waiting and WritePlace.conflict_held?(&1)))
-    |> end_held()
   end
 
   defp writes_any?(run, places), do: Enum.any?(WritePlace.of_run(run), &(&1 in places))
@@ -6191,6 +6194,12 @@ defmodule Apiary.Stages do
   # `criteria` in `opts` is the ids of the acceptance criteria the note changes
   # (`note_criteria/5`).
   #
+  # With `comments` in `opts` the request stands for comments instead of a note: a function
+  # that is given the work item under its lock, after the checks, and whether a run that is
+  # going reads the note, writes the comments (`Apiary.WorkItems.Moves.with_changes/5`) and
+  # returns the ids of the criteria that they let a run change. The note is then empty, and
+  # the comments are the feedback that the next run reads.
+  #
   # Where a process with a `feedback` start reads the note (`note_goes/3`), the work item
   # stays at its gate: while a run of it has not ended, the note is stored and that run
   # reads it at its next request for a session; with no such run, a run of that process
@@ -6209,13 +6218,15 @@ defmodule Apiary.Stages do
     by_member(fn ->
       transact(fn ->
         with {:ok, note} <- note(note),
-             :ok <- if(is_nil(note), do: {:error, :note_missing}, else: :ok),
+             :ok <- if(is_nil(note || opts[:comments]), do: {:error, :note_missing}, else: :ok),
              {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
              :ok <- at_gate(work_item, stage),
              {:ok, goes} <- note_goes(work_item, version, stage),
              :ok <- if(goes == :run, do: :ok, else: draft_held(work_item)),
              :ok <- version_of(work_item, artifact_version_id),
-             {:ok, criteria} <- note_criteria(work_item, note, opts, version, stage["id"]),
+             {:ok, opts} <- with_comments(work_item, goes == :run, opts),
+             {:ok, criteria} <-
+               note_criteria(work_item, note || opts[:comments], opts, version, stage["id"]),
              {:ok, _decision} <-
                decide(
                  scope,
@@ -6254,6 +6265,55 @@ defmodule Apiary.Stages do
         end
       end)
     end)
+  end
+
+  # The comments of `comments` in `opts` written, and `criteria` with the ids they give.
+  defp with_comments(work_item, going?, opts) do
+    case opts[:comments] do
+      nil ->
+        {:ok, opts}
+
+      write ->
+        with {:ok, criteria} <- write.(work_item, going?),
+             do: {:ok, Keyword.put(opts, :criteria, criteria)}
+    end
+  end
+
+  # changes_possible/3 is whether the scope's person may Request changes at the gate of the
+  # stage of `work_item` now, `{:ok, going?}`, `going?` whether a run that is going would read
+  # the note, else the refusal: the checks of `request_changes/5`, with no lock, for the page.
+  @doc false
+  @spec changes_possible(Scope.t(), WorkItem.t(), expect) :: {:ok, boolean} | {:error, refusal}
+  def changes_possible(%Scope{} = scope, %WorkItem{} = work_item, opts) do
+    by_member(fn ->
+      with :ok <- Access.authorize(scope, @action, work_item),
+           :ok <- expected(work_item, opts),
+           :ok <- live(work_item),
+           {:ok, version, stage} <- place(work_item),
+           :ok <- at_gate(work_item, stage),
+           {:ok, goes} <- note_goes(work_item, version, stage),
+           runs = if(goes == :run, do: [], else: draft_runs(work_item)),
+           nil <- Enum.find(runs, &(not Base.held?(&1))) do
+        {:ok, goes == :run}
+      else
+        %DispatchRun{} = run -> {:error, {:run_active, run_number(run)}}
+        {:error, _reason} = refused -> refused
+        _not_placed -> {:error, :not_placed}
+      end
+    end)
+  end
+
+  # later_gate?/1 is whether `work_item` is at the gate of a stage after Explore's.
+  @doc false
+  @spec later_gate?(WorkItem.t()) :: boolean
+  def later_gate?(%WorkItem{} = work_item) do
+    case placed(work_item) do
+      {:ok, version, stage} ->
+        stage["id"] != explore_stage_in(version) and at_gate(work_item, stage) == :ok
+
+      :not_placed ->
+        false
+    end
   end
 
   # comment_round/4 is a member's Run another round on the comment from outside `fact_id`
@@ -9403,9 +9463,11 @@ defmodule Apiary.Stages do
   # `:accept` and its note or none, and the gaps of failed checks that started a round
   # (`:check`, with no person). What members gave Explore (`Apiary.Explore.Given`) are
   # notes of kind `:answer`: an answer, a review comment or a reply, the last two with
-  # `comment` true. The page labels a comment by it; the run API sends no `comment`. A
-  # request for changes, a move, an escalation, an answer to a question and the comment of
-  # Run another round have `id`, their public id (`gd_…`, `es_…`, `an_…`, `rc_…`); a run
+  # `comment` true. The page labels a comment by it; the run API does not send it. A
+  # comment with an id also has `comment_id`, its id in the review comments, and `on`, what
+  # it is on. A request for changes, a move, an escalation, an answer to a question, the
+  # comment of Run another round and a comment sent with a round or with Request changes
+  # have `id`, their public id (`gd_…`, `es_…`, `an_…`, `rc_…`); a run
   # sends it as `decision` in a push (`Apiary.Stages.Notes`). Every other review comment,
   # a reply and a check have `id` nil. A request for changes, a move and an escalation
   # have `criteria`, the ids of the acceptance criteria the note changes, in the order of
@@ -9725,19 +9787,28 @@ defmodule Apiary.Stages do
           )
 
         for entry <- given do
-          %{
-            id: entry.note_id,
-            kind: :answer,
-            comment: entry.kind != :answer,
-            stage_id: Map.get(stages, {entry.take_in, entry.attempt}),
-            user_id: entry.by_id,
-            note: entry.text,
-            artifact_version_id: nil,
-            inserted_at: entry.at
-          }
+          Map.merge(
+            %{
+              id: entry.note_id,
+              kind: :answer,
+              comment: entry.kind != :answer,
+              stage_id: entry.stage_id || Map.get(stages, {entry.take_in, entry.attempt}),
+              user_id: entry.by_id,
+              note: entry.text,
+              artifact_version_id: nil,
+              inserted_at: entry.at
+            },
+            comment_place(entry)
+          )
         end
     end
   end
+
+  # For a comment with an id, its id among the review comments and what it is on.
+  defp comment_place(%{kind: :comment, note_id: "rc_" <> _rest, id: id, on: on}),
+    do: %{comment_id: id, on: on}
+
+  defp comment_place(_entry), do: %{}
 
   # A version of an artifact as the reads return it, with the approvals that cover it,
   # `decision`, the id of the person's note that asked for it, with `decision_at`, the
@@ -12629,8 +12700,8 @@ defmodule Apiary.Stages do
   # The ids of the acceptance criteria that a person's note changes, `criteria` in
   # `opts`, checked and put in the order of the criteria (`NoteCriteria.checked/2`): an
   # id that is not one of the live criteria of the work item's newest acceptance criteria
-  # is `{:error, {:invalid, :criteria}}`. With no note there is none to change, so the
-  # record keeps no criteria. The note goes to the run of the stage `reader_id` of
+  # is `{:error, {:invalid, :criteria}}`. With no note, and no comments that stand for one,
+  # there is none to change, so the record keeps no criteria. The note goes to the run of the stage `reader_id` of
   # `version`: a move's target, else the current stage. Where the criteria are not locked
   # there (`NoteCriteria.locked?/2`), the page offers no boxes, and the record keeps no
   # criteria whatever `opts` has.
