@@ -7,8 +7,11 @@
 // still works. Escape and Leave full screen (`data-leave`) leave, and the focus goes back to
 // the button.
 //
-// While the figure is over the page, the focus stays in it: focus that lands on the page
-// behind goes to Leave full screen. A key pressed inside the frame never reaches this page,
+// An element of the page with `data-mockup-beside`, such as the card with the comments, stays
+// in sight beside the frame, by the stylesheet, and the figure is then no modal dialog.
+//
+// While the figure is over the page, the focus stays in it and in what is beside it: focus
+// that lands on the page behind goes to Leave full screen. A key pressed inside the frame never reaches this page,
 // Escape included, so when a click moves the focus into the frame the hook moves it to the
 // figure, where Space and Enter do nothing.
 // shortcut: focus that Tab moves into the frame stays there, so the links of a screen work
@@ -23,7 +26,12 @@
 // shortcut: a link inside the frame followed while the page is not connected is not known
 // here. Replace it when the server keeps each window's screen.
 
+// `mockup:open` loads an address in the frame, such as the screen again with a new comment's
+// pin (`ApiaryWeb.ArtifactLive.MockupViewer.open/5`). It replaces the frame's address, so
+// Back does not go through each.
+
 const TAB_MS = 200
+const BESIDE = "[data-mockup-beside]"
 
 let last = null
 
@@ -39,6 +47,10 @@ export const MockupFullScreen = {
     const box = this.el
     this.current = this.currentScreen()
     this.sendShown()
+    this.handleEvent("mockup:open", ({version, url}) => {
+      if (version !== box.dataset.version) return
+      box.querySelector("iframe").contentWindow.location.replace(new URL(url, location.href))
+    })
     this.onClick = event => {
       if (event.target?.closest?.(`[data-full-screen="${box.id}"]`)) this.enter()
       else if (this.full() && event.target?.closest?.("[data-leave]")) this.leave()
@@ -52,13 +64,13 @@ export const MockupFullScreen = {
       } else if (event.key === "Tab") {
         this.tabbed = Date.now()
         // Safari focuses no button on a click, so Tab may start from the page itself.
-        if (box.contains(document.activeElement)) return
+        if (this.shows(document.activeElement)) return
         event.preventDefault()
         this.focusLeave()
       }
     }
     this.onFocus = event => {
-      if (this.full() && !box.contains(event.target)) this.focusLeave()
+      if (this.full() && !this.shows(event.target)) this.focusLeave()
     }
     // The browser moves the focus into the frame after the window's blur.
     this.onBlur = () =>
@@ -119,6 +131,11 @@ export const MockupFullScreen = {
     this.pushEvent("mockup-shown", {id: this.el.dataset.version, screen: last.screen})
   },
 
+  // Whether an element is in sight in full screen: in the figure or beside it.
+  shows(element) {
+    return this.el.contains(element) || !!element?.closest?.(BESIDE)
+  },
+
   full() {
     return this.el.hasAttribute("data-full")
   },
@@ -126,7 +143,7 @@ export const MockupFullScreen = {
   enter() {
     this.el.setAttribute("data-full", "")
     this.el.setAttribute("role", "dialog")
-    this.el.setAttribute("aria-modal", "true")
+    if (!document.querySelector(BESIDE)) this.el.setAttribute("aria-modal", "true")
     this.focusLeave()
   },
 

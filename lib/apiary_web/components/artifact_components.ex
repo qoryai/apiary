@@ -483,12 +483,23 @@ defmodule ApiaryWeb.ArtifactComponents do
       Its controls, Show clickable areas and Full screen, are `mockup_controls/1`, in
       the header of the page or frame the view sits in. `mockup` is the screens (`ApiaryWeb.ArtifactLive.Load.mockup/2`),
       `screen_path` a function from a screen's id to its address (`mockup_path/5`), whose
-      token shows the clickable areas where `areas` is true. The frame's id differs with the
-      version and `areas`, so another version loads in the frame, and turning the switch
-      loads the frame again, at `current`. Full screen
+      token shows the clickable areas where `areas` is true, and the comment layer in their
+      place where `commenting` is (`ApiaryWeb.ArtifactLive.MockupViewer`). The frame's id
+      differs with the version and the two, so another version loads in the frame, and
+      turning a switch loads the frame again, at `current`. Full screen
       (the `MockupFullScreen` hook, `assets/js/hooks/mockup_full_screen.js`) lays the
       `<figure>` over the whole page, in the browser's window: the list stays beside the
-      frame, under Leave full screen and the switch;
+      frame, under Leave full screen and the switches. An element of the page with
+      `data-mockup-beside`, such as a card, stays in sight at the right of the frame, in a
+      window at least 1007px wide, and the other children of its parent do not show.
+
+      The slot `spot` is the field of a comment, over the frame at `x` and `y`, the click's
+      place in the frame's window (`t:ApiaryWeb.ArtifactMockupController.spot/0`). The
+      `MockupSpot` hook (`assets/js/hooks/mockup_spot.js`) puts it under the click, or over it
+      where there is no room, inside the window; it moves the focus to the slot's
+      `[autofocus]`, else its first field, and Escape clicks the slot's `[data-cancel]`.
+      The frame takes no pointer while the slot is there. A new `id` for each click makes the
+      field a new one;
     * structured: the JSON document as a table, nested objects and lists as nested
       rows, every value as text, and a `questions` document's `context` is Markdown, as on
       Explore's tab.
@@ -519,7 +530,18 @@ defmodule ApiaryWeb.ArtifactComponents do
   attr :areas, :boolean, default: true
   attr :seen, :any, default: MapSet.new()
   attr :current, :string, default: nil
+
+  attr :commenting, :boolean,
+    default: nil,
+    doc: "whether the person comments on the mockup; nil for no switch Comment"
+
   attr :player, :map, default: nil
+
+  slot :spot, doc: "the comment's field, over a mockup's frame at the click" do
+    attr :id, :string, required: true
+    attr :x, :integer, doc: "the click's place in the frame's window, nil for none"
+    attr :y, :integer
+  end
 
   # Before the page has read the files, the view is an empty block of another id: the
   # document's block is left alone by later patches (`phx-update="ignore"`, so the
@@ -592,8 +614,7 @@ defmodule ApiaryWeb.ArtifactComponents do
 
     assigns =
       assign(assigns,
-        frame:
-          "#{assigns.id}-frame-#{assigns.version.public_id}#{if !assigns.areas, do: "-plain"}",
+        frame: "#{assigns.id}-frame-#{assigns.version.public_id}#{frame_kind(assigns)}",
         current: assigns.current || start,
         screens_line:
           ngettext("%{count} screen", "%{count} screens", total,
@@ -623,7 +644,17 @@ defmodule ApiaryWeb.ArtifactComponents do
               <.icon name="hero-arrows-pointing-in-micro" class="size-4 shrink-0" />
               <span>{gettext("Leave full screen")}</span>
             </.button>
-            <.areas_switch id={"#{@id}-full-areas"} version_id={@version.public_id} areas={@areas} />
+            <.comment_switch
+              :if={@commenting != nil}
+              id={"#{@id}-full-comment"}
+              version_id={@version.public_id}
+              commenting={@commenting}
+            />
+            <.areas_switch
+              id={"#{@id}-full-areas"}
+              version_id={@version.public_id}
+              areas={@areas and !@commenting}
+            />
           </div>
           <nav
             id={"#{@id}-screens"}
@@ -658,14 +689,28 @@ defmodule ApiaryWeb.ArtifactComponents do
             </ol>
           </nav>
         </div>
-        <iframe
-          id={@frame}
-          name={@frame}
-          sandbox
-          src={@screen_path.(@current)}
-          title={gettext("Mockup screen")}
-          phx-update="ignore"
-        ></iframe>
+        <div class="q-mockup-frame">
+          <iframe
+            id={@frame}
+            name={@frame}
+            sandbox
+            src={@screen_path.(@current)}
+            title={gettext("Mockup screen")}
+            phx-update="ignore"
+          ></iframe>
+          <div
+            :for={spot <- @spot}
+            id={spot.id}
+            class="q-mockup-spot"
+            phx-hook="MockupSpot"
+            data-x={spot[:x]}
+            data-y={spot[:y]}
+            phx-mounted={JS.ignore_attributes(["style"])}
+          >
+            <span :if={spot[:x]} class="q-mockup-dot" aria-hidden="true"></span>
+            <div class="q-mockup-field">{render_slot(spot)}</div>
+          </div>
+        </div>
       </figure>
     </div>
     """
@@ -834,15 +879,31 @@ defmodule ApiaryWeb.ArtifactComponents do
   attr :version_id, :string, required: true, doc: "the version's public id"
   attr :areas, :boolean, required: true, doc: "whether the clickable areas are shown"
 
+  attr :commenting, :boolean,
+    default: nil,
+    doc: "whether the person comments on the mockup; nil for no switch Comment"
+
   @doc """
-  The controls of a mockup of pages, for the header the mockup sits under: the switch Show
-  clickable areas, which sends `mockup-areas` with the version's id, and Full screen,
-  which names the view's `<figure>` (`data-full-screen`) for the `MockupFullScreen` hook.
+  The controls of a mockup of pages, for the header the mockup sits under: the switch
+  Comment, which sends `mockup-comment` with the version's id, on a page that takes comments;
+  the switch Show clickable areas, which sends `mockup-areas` with the version's id and is off
+  while Comment is on; and Full screen, which names the view's `<figure>`
+  (`data-full-screen`) for the `MockupFullScreen` hook.
   """
   def mockup_controls(assigns) do
     ~H"""
     <div id={"#{@id}-controls"} class="q-mockup-controls">
-      <.areas_switch id={"#{@id}-areas"} version_id={@version_id} areas={@areas} />
+      <.comment_switch
+        :if={@commenting != nil}
+        id={"#{@id}-comment"}
+        version_id={@version_id}
+        commenting={@commenting}
+      />
+      <.areas_switch
+        id={"#{@id}-areas"}
+        version_id={@version_id}
+        areas={@areas and !@commenting}
+      />
       <.button
         id={"#{@id}-full-screen"}
         type="button"
@@ -873,6 +934,27 @@ defmodule ApiaryWeb.ArtifactComponents do
     />
     """
   end
+
+  attr :id, :string, required: true
+  attr :version_id, :string, required: true
+  attr :commenting, :boolean, required: true
+
+  defp comment_switch(assigns) do
+    ~H"""
+    <.switch
+      id={@id}
+      label={gettext("Comment")}
+      checked={@commenting}
+      phx-click="mockup-comment"
+      phx-value-id={@version_id}
+    />
+    """
+  end
+
+  # The frame's page differs with the two switches, and so does its id, so that it loads again.
+  defp frame_kind(%{commenting: true}), do: "-comment"
+  defp frame_kind(%{areas: true}), do: ""
+  defp frame_kind(_plain), do: "-plain"
 
   # Only the first film of a version has Cinema and Full screen, so the page has one of each.
   defp controls?(player, n), do: player != nil and n == 0

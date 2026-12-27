@@ -67,8 +67,10 @@ const mount = ({current = null, name = FRAME} = {}) => {
   hook.el = box
   const sent = []
   hook.pushEvent = (name, payload) => sent.push([name, payload])
+  const events = {}
+  hook.handleEvent = (name, handler) => (events[name] = handler)
   hook.mounted()
-  return {sent, hook, box, attributes, full, leave, link, frame}
+  return {sent, hook, box, attributes, full, leave, link, frame, events}
 }
 
 const key = name => {
@@ -133,6 +135,33 @@ test("the focus stays in the figure while it is over the page", () => {
   document.activeElement = behind
   assert.equal(key("Tab").prevented, true)
   assert.equal(document.activeElement, leave)
+})
+
+test("what is beside the figure keeps the focus, and the figure is no modal then", () => {
+  const {full, attributes} = mount()
+  const card = {}
+  const field = element("[data-mockup-beside]")
+  const find = document.querySelector
+  document.querySelector = selector => (selector === "[data-mockup-beside]" ? card : find(selector))
+
+  document.fire("click", {target: full})
+  assert.equal(attributes.get("role"), "dialog")
+  assert.equal(attributes.has("aria-modal"), false)
+
+  field.focus()
+  assert.equal(document.activeElement, field)
+  assert.equal(key("Tab").prevented, false)
+})
+
+test("the page opens an address in the frame of its version, in place of the one there", () => {
+  const {frame, events} = mount()
+  const opened = []
+  frame.contentWindow = {location: {replace: url => opened.push(url.href)}}
+  globalThis.location = {href: "https://apiary.example/org/work/1"}
+  events["mockup:open"]({version: "av_2", url: "/other"})
+  events["mockup:open"]({version: "av_1", url: "/mockup/home.html?to=1&n=2"})
+  assert.deepEqual(opened, ["https://apiary.example/mockup/home.html?to=1&n=2"])
+  delete globalThis.location
 })
 
 test("a click that moves the focus into the frame moves it to the figure, never to a button", () => {

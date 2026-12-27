@@ -6504,6 +6504,11 @@ msgstr ""
 msgid "Architecture"
 msgstr ""
 
+#: lib/apiary_web/live/artifact_live/mockup_layer.ex
+#, elixir-autogen, elixir-format
+msgid "Area"
+msgstr ""
+
 #: lib/apiary_web/live/integration_live/release.ex
 #: lib/apiary_web/live/integration_live/show.ex
 #, elixir-autogen, elixir-format
@@ -7214,6 +7219,11 @@ msgstr ""
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Built for this target"
+msgstr ""
+
+#: lib/apiary_web/live/artifact_live/mockup_layer.ex
+#, elixir-autogen, elixir-format
+msgid "Button"
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -8736,8 +8746,10 @@ msgstr ""
 msgid "Command made"
 msgstr ""
 
+#: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/components/backlog_components.ex
 #: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/artifact_live/mockup_layer.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Comment"
@@ -11398,6 +11410,11 @@ msgstr ""
 msgid "Fetching the release's description.json and checksums.txt…"
 msgstr ""
 
+#: lib/apiary_web/live/artifact_live/mockup_layer.ex
+#, elixir-autogen, elixir-format
+msgid "Field"
+msgstr ""
+
 #: lib/apiary_web/live/artifact_live/load.ex
 #, elixir-autogen, elixir-format
 msgid "File"
@@ -12644,6 +12661,7 @@ msgstr ""
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/live/artifact_live/load.ex
 #: lib/apiary_web/live/artifact_live/markdown.ex
+#: lib/apiary_web/live/artifact_live/mockup_layer.ex
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Image"
