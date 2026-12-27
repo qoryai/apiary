@@ -388,13 +388,16 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                "id" => ctx.run.node_run_id,
                "number" => ctx.run.number,
                "workflow" => "explore-a-ticket",
-               "round" => 1
+               "round" => 1,
+               "can_return" => false
              }
 
       assert is_integer(ctx.run.number)
 
       ordered = Jason.decode!(conn.resp_body, objects: :ordered_objects)
-      assert Enum.map(ordered["run"].values, &elem(&1, 0)) == ~w(id number workflow round)
+
+      assert Enum.map(ordered["run"].values, &elem(&1, 0)) ==
+               ~w(id number workflow round can_return)
 
       assert body["ticket"]["title"] == ctx.work_item.title
       assert is_list(body["comments"])
@@ -5301,6 +5304,208 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       version = process!(ctx, stages)
       assert criteria_locked(ctx, version, @explore) == false
       assert criteria_locked(ctx, version, @build) == false
+    end
+  end
+
+  describe "GET work-item run.can_return" do
+    @plan "st_2qk8vcr5td"
+    @verify "st_m1mqbeywdg"
+
+    defp check(name, stage_id, extra \\ %{}),
+      do: %{"workflow" => name, "return" => Map.merge(%{"stage" => stage_id}, extra)}
+
+    # The process of the run's workspace: Plan, with no person at its gate, then Verify
+    # with the entries `sequence`.
+    defp plan_and_verify!(ctx, sequence, extra \\ %{}) do
+      stage = %{"inputs" => [], "outputs" => []}
+
+      plan = %{
+        "id" => @plan,
+        "name" => "Plan",
+        "sequence" => [%{"workflow" => "plan-the-build"}],
+        "gate" => %{"kind" => "none"}
+      }
+
+      verify = %{
+        "id" => @verify,
+        "name" => "Verify",
+        "sequence" => sequence,
+        "gate" => %{"kind" => "person", "approvers" => "members"}
+      }
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "stages" => [Map.merge(stage, plan), stage |> Map.merge(verify) |> Map.merge(extra)]
+      }
+
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+      version
+    end
+
+    # A work item taken in on that process, in Verify, and its run there.
+    defp in_verify!(ctx) do
+      work_item = Apiary.StagesFixtures.taken_in_fixture(ctx.scope)
+      work_item = ended!(work_item, "passed")
+      assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+      work_item
+    end
+
+    # The work item's newest run ended with the verdict `verdict`.
+    defp ended!(work_item, verdict) do
+      Apiary.StagesFixtures.end_run!(work_item, fn run, _registered ->
+        {:ok, _version} =
+          Apiary.Stages.Artifacts.push_json(
+            {:run, run},
+            Apiary.Stages.at_row(Repo.get!(WorkItem, run.work_item_id)),
+            "verdict",
+            %{"verdict" => verdict},
+            stage_id: run.stage_id
+          )
+      end)
+    end
+
+    # `ctx` with the work item's newest run as the run that `ctx`'s gateway attached.
+    defp attached!(ctx, work_item) do
+      run = Apiary.StagesFixtures.newest_run(work_item)
+      Repo.delete_all(from(r in Run, where: r.dispatch_run_id == ^run.id))
+
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id),
+          set: [dispatch_run_id: run.id]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
+          set: [state: :handed_over]
+        )
+
+      %{ctx | work_item: work_item, dispatch_run: Repo.get!(DispatchRun, run.id)}
+    end
+
+    defp can_return(ctx), do: json_response(read(ctx, "/work-item"), 200)["run"]["can_return"]
+
+    test "is true for a return to an earlier stage, and false once the work item is there",
+         ctx do
+      plan_and_verify!(ctx, [check("verify-a-ticket", @plan)])
+      ctx = attached!(ctx, in_verify!(ctx))
+      assert can_return(ctx) == true
+
+      work_item = ended!(ctx.work_item, "changes-requested")
+      assert %WorkItem{stage_id: @plan, stage_state: :running} = work_item
+      assert can_return(ctx) == false
+    end
+
+    test "is true at the limit, where the verdict stops the work item for a person", ctx do
+      plan_and_verify!(ctx, [check("verify-a-ticket", @plan, %{"limit" => 1})])
+      work_item = ctx |> in_verify!() |> ended!("changes-requested") |> ended!("passed")
+      ctx = attached!(ctx, work_item)
+      assert can_return(ctx) == true
+
+      assert %WorkItem{stage_id: @verify, stage_state: :escalated} =
+               ended!(work_item, "changes-requested")
+    end
+
+    test "is false in a loop, at the entry with a return to the loop's stage", ctx do
+      body = [%{"workflow" => "implement-changes"}, check("review-changes", @verify)]
+      plan_and_verify!(ctx, [%{"loop" => %{"rounds" => 3, "body" => body}}])
+      ctx = attached!(ctx, ctx |> in_verify!() |> ended!("changes-requested"))
+      assert ctx.dispatch_run.workflow == "review-changes"
+      assert can_return(ctx) == false
+    end
+
+    test "is true for a return to the run's stage, and false once a newer run has it", ctx do
+      plan_and_verify!(ctx, [check("verify-a-ticket", @verify)])
+      ctx = attached!(ctx, in_verify!(ctx))
+      assert can_return(ctx) == true
+
+      work_item = ended!(ctx.work_item, "changes-requested")
+      assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+      assert Apiary.StagesFixtures.newest_run(work_item).id != ctx.dispatch_run.id
+      assert can_return(ctx) == false
+    end
+
+    test "is false with no return, on the process version the run started with", ctx do
+      without = plan_and_verify!(ctx, [%{"workflow" => "verify-a-ticket"}])
+      ctx = attached!(ctx, in_verify!(ctx))
+      assert ctx.dispatch_run.process_version_id == without.id
+      assert can_return(ctx) == false
+
+      # The workspace's current version has the return, and the run's does not.
+      with_return = plan_and_verify!(ctx, [check("verify-a-ticket", @plan)])
+      assert can_return(ctx) == false
+
+      on_version!(ctx, with_return)
+      assert can_return(ctx) == true
+    end
+
+    test "is false for a return to a later stage", ctx do
+      version = plan_and_verify!(ctx, [check("verify-a-ticket", @plan)])
+      ctx = attached!(ctx, in_verify!(ctx))
+
+      # A save refuses such a process, so the stored document is changed.
+      stages = Enum.reverse(version.document["stages"])
+
+      {1, _rows} =
+        Repo.update_all(from(v in Apiary.Processes.Version, where: v.id == ^version.id),
+          set: [document: %{version.document | "stages" => stages}]
+        )
+
+      assert can_return(ctx) == false
+    end
+
+    test "is false while the work item is in another stage than the run's", ctx do
+      plan_and_verify!(ctx, [check("verify-a-ticket", @plan)])
+      ctx = attached!(ctx, in_verify!(ctx))
+
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id,
+        stage_id: @plan,
+        stage_workflow: "plan-the-build"
+      )
+
+      assert can_return(ctx) == false
+    end
+
+    test "follows the session that a run of several sessions is in", ctx do
+      sequence = [
+        check("verify-a-ticket", @plan),
+        %{"workflow" => "capture-demos"},
+        check("review-changes", @plan)
+      ]
+
+      plan_and_verify!(ctx, sequence, %{"shared_run" => true})
+      ctx = attached!(ctx, in_verify!(ctx))
+
+      {:ok, :ok} =
+        Repo.transact(fn -> {:ok, Apiary.Stages.claim_sessions!(ctx.dispatch_run, %{})} end)
+
+      assert can_return(ctx) == true
+
+      # The end of a session, not its verdict, starts the next one.
+      next = fn session ->
+        assert write(ctx, "/verdict", %{"verdict" => "passed"}).status == 201
+        before = can_return(ctx)
+        ended = %{"session" => session, "state" => "succeeded", "reason" => nil}
+        answer = json_response(write(ctx, "/next-session", ended), 200)
+        {before, answer["workflow"], can_return(ctx)}
+      end
+
+      assert next.(1) == {true, "capture-demos", false}
+      assert next.(2) == {false, "review-changes", true}
+    end
+
+    test "is false for a run with no stage and for a work item in no stage", ctx do
+      plan_and_verify!(ctx, [check("verify-a-ticket", @plan)])
+      ctx = attached!(ctx, in_verify!(ctx))
+      place = [stage_id: nil, stage_entry: nil]
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id), set: place)
+
+      assert can_return(ctx) == false
+
+      Apiary.StagesFixtures.place_row!(ctx.work_item.id, [stage_state: nil] ++ place)
+      assert can_return(ctx) == false
     end
   end
 

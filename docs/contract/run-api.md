@@ -335,7 +335,8 @@ Returns `200` with the work item snapshot:
 {
   "version": 1,
   "work_item": {"id": "wi_...", "number": 12, "url": "https://...", "take_in": {"number": 1}},
-  "run": {"id": "<run_id>", "number": 57, "workflow": "capture-demo", "round": 2},
+  "run": {"id": "<run_id>", "number": 57, "workflow": "capture-demo", "round": 2,
+          "can_return": false},
   "stage": {"id": "st_...", "name": "Build", "slug": "build", "round": 2, "rounds": 3,
             "state": "running", "criteria_locked": true},
   "stages": ["st_...", "st_..."],
@@ -373,6 +374,11 @@ Returns `200` with the work item snapshot:
 - `work_item.take_in.number` is the take in that the work item is in at the read, from 1.
   Taking the work item in again adds 1, and the next read of a run shows the new number.
   `GET findings` returns the findings and the bases of this take in.
+- `run.can_return` is true when a `changes-requested` verdict with no points returns the
+  work item from the run's current workflow entry to a stage, or, once the limit is
+  reached, stops it for a person. It is false when the entry has no such `return` or is in
+  a loop, when the work item is in another stage than the run's, and for a run that is no
+  longer the stage's current one.
 - `stage.slug` is the stage's name in lower case, with each run of characters other than
   `a-z` and `0-9` written as one hyphen, at most 64 characters: `Code review` is
   `code-review`. A stage gets the characters of its id after `st_` in place of that name
