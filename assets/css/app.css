@@ -15581,12 +15581,6 @@
     padding-top: 14px;
     border-top: 1px solid var(--q-border-subtle);
   }
-  .q-xp-form-foot > p {
-    flex: 1 1 260px;
-    color: var(--q-muted);
-    font-size: 0.78125rem;
-    line-height: 1.125rem;
-  }
 
   /* The take in's earlier runs, and earlier take ins: folded. The rules reach the folds
      and the run folds inside them, not the folds of a proposal inside those. */
@@ -15846,10 +15840,6 @@
   .q-xp-arts {
     margin-top: 16px;
   }
-  .q-xp-cap.q-xp-gate-cap {
-    padding: 0;
-    border: 0;
-  }
   .q-xp-gate-go {
     margin-top: 0;
     padding-top: 0;
@@ -15949,41 +15939,6 @@
   }
   .q-xp-more > :not(summary) + :not(summary) {
     margin-top: 12px;
-  }
-
-  /* The comment on the whole proposal: under the questions, or above the gate's
-     buttons. */
-  .q-xp-comment {
-    display: grid;
-    gap: 8px;
-    margin-top: 20px;
-  }
-  .q-xp-comment > label {
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-  .q-xp-comment textarea {
-    display: block;
-    width: 100%;
-    min-height: 64px;
-    padding: 8px 10px;
-    border: 1px solid var(--q-border-field);
-    border-radius: var(--radius-field);
-    background-color: var(--color-base-100);
-    color: var(--color-base-content);
-    font: inherit;
-    font-size: 0.875rem;
-    line-height: 1.25rem;
-    field-sizing: content;
-    resize: vertical;
-  }
-  .q-xp-comment textarea:focus {
-    outline: 2px solid var(--q-ring);
-    outline-offset: -1px;
-  }
-  .q-xp-reply .q-xp-comment {
-    display: grid;
-    margin-top: 0;
   }
 
   /* The tracks that Explore's gate offers: a radio, the name, and the description. The
@@ -16292,10 +16247,6 @@
     }
     .q-xp-inner {
       padding: 0 12px 14px;
-    }
-    .q-xp-form-foot > .btn,
-    .q-xp-form-foot > .q-wi-acts {
-      width: 100%;
     }
   }
 
