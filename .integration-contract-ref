@@ -45,4 +45,4 @@
 # `links` entry. Qory Apiary ignores an entry whose template has another host than its
 # system. It does not check that each system is listed once, which integrations'
 # `contracts.CheckLinks` checks.
-823db0b32eb5e35e6e4418f6f1cb973ba9044400
+b2c60418377795cbcd6d2a225c9e986527c38565

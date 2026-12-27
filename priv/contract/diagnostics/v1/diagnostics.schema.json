@@ -595,7 +595,7 @@
           "minimum": 1
         },
         "fixer": {
-          "description": "The role of the person who can fix the cause. instance_admin: the cause lies in the instance's pool. operator_admin: the cause lies in a pool of an operator that manages the run's organisation. workspace_admin: the cause lies in a pool of the run's workspace, or in the target, harness or setup of the workspace, which the steps fetch, compose and setup use. A failure of the steps image, join or wall takes the role of the owner of the pool.",
+          "description": "The role of the person who can fix the cause. instance_admin: the cause lies in the instance's pool, or a build failed on Qory's side (exit_reason build_platform_failed or environment_image_missing). operator_admin: the cause lies in a pool of an operator that manages the run's organisation. workspace_admin: the cause lies in a pool of the run's workspace, or in the target, harness or setup of the workspace, which the steps fetch, compose and setup use. A failure of the steps image, join or wall takes the role of the owner of the pool.",
           "type": "string",
           "enum": [
             "instance_admin",
