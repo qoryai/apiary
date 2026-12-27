@@ -38,6 +38,9 @@ defmodule ApiaryWeb.Contract.ChangesController do
   # process exits, a crash or a kill included. A hold whose client went away runs to its
   # end, at most the hold, and then gives its slot back.
   #
+  # **The stop.** Once the endpoint is stopping (`ApiaryWeb.EndpointDeadline`), no request
+  # is held, and a hold ends at once, as one that ended. The answer closes the connection.
+  #
   # The GET names no connection and no organisation: the feed is the adapter's, one log
   # for all its connections, as the contract has it, and a key reads only the feed of its
   # adapter. When the answer cannot be read, it is `503` `unavailable`. Nothing here logs a
@@ -55,6 +58,7 @@ defmodule ApiaryWeb.Contract.ChangesController do
   alias Apiary.Accounts.Scope
   alias Apiary.Adapters
   alias Apiary.Adapters.Feed
+  alias ApiaryWeb.{Endpoint, EndpointDeadline}
 
   @hold 25_000
   @poll 1_000
@@ -112,6 +116,9 @@ defmodule ApiaryWeb.Contract.ChangesController do
             nothing
 
           slot ->
+            # Before the wait, so that no stop told meanwhile is missed.
+            :ok = EndpointDeadline.subscribe(Endpoint)
+
             try do
               poll(
                 adapter,
@@ -121,6 +128,7 @@ defmodule ApiaryWeb.Contract.ChangesController do
                 Keyword.get(settings, :poll, @poll)
               )
             after
+              EndpointDeadline.unsubscribe(Endpoint)
               Registry.unregister(@holds, slot)
             end
         end
@@ -141,17 +149,22 @@ defmodule ApiaryWeb.Contract.ChangesController do
   end
 
   # A page that ends where it started holds nothing: read again until one does, or the
-  # deadline passes.
+  # deadline passes or the endpoint is stopping.
   defp poll(adapter, after_seq, revision, deadline, every) do
     case Feed.read(adapter, after_seq, revision) do
       {:ok, %{seq: ^after_seq}} = nothing ->
-        case deadline - now() do
-          left when left > 0 ->
-            Process.sleep(min(every, left))
-            poll(adapter, after_seq, revision, deadline, every)
+        left = deadline - now()
 
-          _passed ->
-            nothing
+        if left > 0 and not EndpointDeadline.stopping?(Endpoint) do
+          receive do
+            {EndpointDeadline, :stopping} -> :ok
+          after
+            min(every, left) -> :ok
+          end
+
+          poll(adapter, after_seq, revision, deadline, every)
+        else
+          nothing
         end
 
       other ->
@@ -164,6 +177,7 @@ defmodule ApiaryWeb.Contract.ChangesController do
   defp answer(conn, revision, page) do
     conn
     |> put_resp_content_type("application/json")
+    |> EndpointDeadline.close_if_stopping(Endpoint)
     |> send_resp(200, Feed.body(revision, page))
   end
 
