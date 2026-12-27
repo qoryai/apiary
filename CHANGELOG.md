@@ -335,8 +335,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   it, `draft_version`, the version of the change request that the session worked on, as
   the request that reported the session's end had it, and `stage`, each where it has one.
 - A run that qory closes with `next_session_failed` before its first session started
-  reads “The run stopped: Qory Apiary refused or did not answer the request to start
-  the first session.”
+  reads “The run stopped: its first session did not start.”
 <!-- /feature -->
 <!-- feature: factory -->
 - A stage of a process can have `hands_over: true`. From the first stage with it on, a
@@ -2811,6 +2810,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The work item of a run with a step that ran out of disk space says "A step ran out of disk
   space.", and whoever manages the pool reads where to see the cause. Before, it said "The
   stage ended without a result."
+- An artifact's title has spaces in its type, “acceptance criteria v1” in place of
+  “acceptance-criteria v1”, on its version's page and in a work item's **Artifacts**. The
+  rows of a JSON artifact have the titles of its type's schema; a member without one has
+  its name in words, “Acted by” in place of `acted_by`.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway you add receives the model keys, repository access and stored secrets of its
@@ -3006,11 +3009,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   output name. The page counts attempts, not run numbers ("Asked in Build, attempt 2"),
   and a fix for a machine asks the admin of your machines to make it.
 - A run that qory closes with `next_session_failed` after a session reads on its work
-  item "Build stopped after the session Plan implementation (2): Qory Apiary refused or
-  did not answer the request to start the next session.", with the session's name on the
+  item "Build stopped after the session Plan implementation (2): the next session did
+  not start.", with the session's name on the
   run page.
-- A run that qory closes with `run_api_failed` reads on its work item "Build stopped: a
-  call from qory to Qory Apiary failed." Before, it read "The run stopped: its machine
+- A run that qory closes with `run_api_failed` reads on its work item "Build stopped,
+  because Qory had a fault." Before, it read "The run stopped: its machine
   lost its connection during the run."
 - A run that qory closes with `outputs_invalid` reads on its work item "Build stopped:
   the output release-notes does not meet its output type.", with the
@@ -3227,7 +3230,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   fix after a failed step reads “Nothing in acme/shop needs to change.” in place of
   “Contact support with run #128.”
 - The overview's **To review** says “Lost, machine stopped responding” for a run whose
-  machine went silent, with a tip that says what that means for the run.
+  machine went silent, with a tip that says what that means for the run. Any other lost
+  run says “Lost, end unknown”, and its run page “end unknown”.
 <!-- feature: factory -->
 - A run that qory closed with an end code it knows the cause of says the cause on its
   work item and in Explore, in place of “it ended without a result”, and its run page
@@ -3471,12 +3475,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   **Workspaces** shows also when the organisation has one workspace: “Every workspace in
   Northwind” or “Only these workspaces”, with a checkbox per workspace and the current
   workspace ticked. With none ticked, the save shows “Choose at least one workspace.” A
-  person with access to only some workspaces adds a key for those, and for every
-  workspace only when they have access to all of them. A save returns to the list with
-  “Team subscription is added.”
+  person with access to only some workspaces sees a checkbox for each of those alone. A
+  save returns to the list with “Team subscription is added.”
 - A new key gets the value ID `key-<n>`, the number after the highest among the
   organisation's keys of that provider kind, which no page shows.
-  **Edit key** has **Workspaces** as **New model provider key** has. A save with other
+  **Edit key** has **Workspaces** as **New model provider key** has; a person with access to
+  only some workspaces reads “Every workspace in Northwind” there for a key of every
+  workspace, and cannot change it. A save with other
   workspaces moves the key, with its name, value, settings and state, to a provider of its
   key group that serves them, or to a new one, under the rules of **Remove** for a
   provider's last key. Where the keys of that provider already use the key's value ID,
@@ -4694,6 +4699,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: factory -->
+- The page of a run that could not start, such as when its harness could not be read, reads
+  “The run did not start.” and shows the cause and the fix that its work item shows.
+  Before, it showed a code, such as “did not start: harness_unresolved”.
+<!-- /feature -->
 <!-- feature: factory, workflow_model -->
 - A work item's title with a tag character, such as U+E0067, or with only U+200C and
   U+200D, is left out of a run's documents. Before, the documents had such a title, which

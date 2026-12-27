@@ -1198,7 +1198,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       path = page(scope, work_item.number, "/explore")
       {:ok, view, _html} = live(conn, path)
-      assert_link_alone(conn, scope, work_item, view, "demo-video", "demo-video v1", path)
+      assert_link_alone(conn, scope, work_item, view, "demo-video", "demo video v1", path)
     end
 
     test "a new version shows on the open page while the next round runs", %{
@@ -2161,7 +2161,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "Run #{registered.number} · round 2"
 
       row = "#work-item-tab-output-demo-video--second---row li"
-      assert has_element?(view, row, ~r/^\s*demo-video second v1\s*$/)
+      assert has_element?(view, row, ~r/^\s*demo video second v1\s*$/)
     end
 
     test "a version of a shared run with no loop is round 1; one of another run keeps its round",

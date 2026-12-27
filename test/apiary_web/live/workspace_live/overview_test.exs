@@ -1840,12 +1840,10 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
 
       silent = "The run's machine stopped responding. If it responds again, the run goes on."
 
-      never =
-        "It never started: its gateway did not pick it up in the time it was given, and now it can't."
+      never = "It never started, and now it can't."
 
-      backstop = fn word ->
-        "Qory Apiary received no exit within #{word} after the gateway took the run, so it marked the run lost. The run may still be running; only its exit changes this record now."
-      end
+      past_limit =
+        "It passed its time limit, and its end is unknown. It may still be running."
 
       # The run has no target, so the tip has no sentence about one.
       ended_silent =
@@ -1883,19 +1881,8 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
             # Never attached, and lost at its attach_by or before it: not by that rule.
             {Map.put(unattached, :lost_at, attach_by), silent},
             {Map.put(unattached, :lost_at, DateTime.add(attach_by, -1, :second)), silent},
-            # Past its backstop, in the minutes its attach gave it.
-            {attached_with.(1200, DateTime.add(attached, 1201, :second)),
-             backstop.("20 minutes")},
-            {attached_with.(2700, DateTime.add(attached, 2701, :second)),
-             backstop.("45 minutes")},
-            {attached_with.(60, DateTime.add(attached, 61, :second)), backstop.("1 minute")},
-            # In hours and minutes from 60 minutes on.
-            {attached_with.(87_300, DateTime.add(attached, 87_301, :second)),
-             backstop.("24 hours and 15 minutes")},
-            {attached_with.(3600, DateTime.add(attached, 3601, :second)), backstop.("1 hour")},
-            {attached_with.(7200, DateTime.add(attached, 7201, :second)), backstop.("2 hours")},
-            {attached_with.(3660, DateTime.add(attached, 3661, :second)),
-             backstop.("1 hour and 1 minute")},
+            # Past its backstop.
+            {attached_with.(1200, DateTime.add(attached, 1201, :second)), past_limit},
             # Lost to silence before its backstop.
             {attached_with.(1200, DateTime.add(attached, 600, :second)), silent},
             {attached_with.(1200, DateTime.add(attached, 1200, :second)), silent},
@@ -1918,11 +1905,11 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
         case_ = inspect(Map.take(attrs, [:attached_at, :backstop_at, :lost_at, :silenced_at]))
 
         # A run the check marked for its silence stopped responding; one never picked up
-        # or past its backstop never posted its exit.
+        # or past its backstop has an unknown end.
         words =
           if tip in [silent, ended_silent],
             do: "Lost, machine stopped responding",
-            else: "Lost, never posted its exit"
+            else: "Lost, end unknown"
 
         assert text(view, "#att-run-#{run.public_id}") =~ words, case_
 
@@ -1989,12 +1976,11 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
       for {run, words, tip} <- [
             {silent, "Lost, machine stopped responding",
              ~r/\AThe run's machine stopped responding during the run\. Nothing in acme\/shop needs to change\.\z/},
-            {unrecorded, "Lost, end not recorded",
+            {unrecorded, "Lost, end unknown",
              ~r/\AThe run's end was not recorded; how it went is not known\.\z/}
           ] do
         assert has_element?(view, "#att-run-#{run.public_id}[data-kind=lost]", "Lost")
         assert text(view, "#att-run-#{run.public_id}") =~ words
-        refute text(view, "#att-run-#{run.public_id}") =~ "never posted its exit"
 
         assert [title] =
                  view

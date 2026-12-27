@@ -20,7 +20,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   alias ApiaryWeb.ArtifactComponents
   alias ApiaryWeb.ArtifactLive.Markdown
   alias ApiaryWeb.WorkItemComponents
-  alias ApiaryWeb.WorkItemLive.{Feedback, StageComponents}
+  alias ApiaryWeb.WorkItemLive.Feedback
 
   # The types whose versions are a scenario's film or pictures.
   @media ~w(demo-video screenshot)
@@ -309,26 +309,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   defp text(value) when is_binary(value), do: value
   defp text(_value), do: nil
-
-  @doc false
-  # label/2 is an artifact's words in a row on the tab, in today's plain form: the type
-  # with a space for each "-" (`StageComponents.type_words/1`), the name where it is not
-  # `main`, and the version's number, such as "demo video scenario-1 v1".
-  @spec label(map, map) :: String.t()
-  def label(%{type: type, name: "main"}, %{number: number}),
-    do:
-      gettext("%{type} v%{number}",
-        type: StageComponents.type_words(type),
-        number: ApiaryWeb.Format.number(number)
-      )
-
-  def label(%{type: type, name: name}, %{number: number}),
-    do:
-      gettext("%{type} %{name} v%{number}",
-        type: StageComponents.type_words(type),
-        name: name,
-        number: ApiaryWeb.Format.number(number)
-      )
 
   ## The frames' bodies
 
