@@ -98,9 +98,10 @@ defmodule Apiary.Runs.Preparation do
   alias Apiary.{Access, ExternalText, Repo, SecretLogFilter}
   alias Apiary.Accounts.Scope
   alias Apiary.Artifacts.Version
-  alias Apiary.Dispatches.{Dispatch, DispatchRun}
+  alias Apiary.Dispatches.{Dispatch, DispatchRun, Queued}
   alias Apiary.Nodes.Node
   alias Apiary.Runs.{Record, Run, Step, Waiting}
+  alias Apiary.Stages.StopCause
 
   # The most of a step's output that is kept, in bytes of UTF-8, and in lines: its end,
   # and, when the end is cut, its start. The page draws about 330 bytes of markup for each
@@ -446,7 +447,7 @@ defmodule Apiary.Runs.Preparation do
   # the run's run of the queue and work item, in the scope's organisation and workspace.
   defp action(scope, %Run{exit_state: "failed", dispatch_run_id: id} = run)
        when is_binary(id) do
-    with true <- Apiary.Stages.StopCause.action_code?(run.exit_reason),
+    with true <- StopCause.action_code?(run.exit_reason),
          %DispatchRun{} = queued <-
            Repo.one(
              from d in DispatchRun,
@@ -455,18 +456,36 @@ defmodule Apiary.Runs.Preparation do
                    d.workspace_id == ^run.workspace_id
            ),
          %{} = work_item <- work_item(scope, run) do
-      Apiary.Stages.StopCause.action(
-        run,
-        queued,
-        work_item,
-        Apiary.Stages.StopCause.reader(scope)
-      )
+      StopCause.action(run, queued, work_item, StopCause.reader(scope))
     else
       _none -> nil
     end
   end
 
   defp action(_scope, _run), do: nil
+
+  # not_started/2 is why a run that ended before its handover because of a fault did not
+  # start (`Apiary.Dispatches.Queued.not_started/0`), and what fixes it, nil where nothing
+  # but another round does: the words of its work item's page
+  # (`Apiary.Stages.StopCause.parts/2`, `action/4`), for a reader who may read that page.
+  # Nil for any other run, and for one with no work item.
+  @doc false
+  @spec not_started(Scope.t(), Run.t()) :: {String.t(), String.t() | nil} | nil
+  def not_started(scope, %Run{} = run) do
+    with true <- Run.refused?(run) and run.reason in Queued.not_started(),
+         %{} = work_item <- work_item(scope, run),
+         true <- Access.can?(scope, :"work_item.read", work_item) do
+      queued = Repo.get!(DispatchRun, run.dispatch_run_id)
+      action = StopCause.action(nil, queued, work_item, StopCause.reader(scope))
+
+      case StopCause.parts(queued, work_item) do
+        {:whole, line} -> {line, nil}
+        {cause, fix} -> {cause, action || fix}
+      end
+    else
+      _none -> nil
+    end
+  end
 
   # A queued run (`Apiary.Runs.Run.queued?/1`): when it began to wait, its record's
   # `inserted_at` (`Apiary.Dispatches.Queued`), the machine type it was queued on, and why

@@ -16,7 +16,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
   alias Apiary.{Artifacts, Findings, Processes, Repo, Stages, WorkItems}
   alias Apiary.Artifacts.Verification
-  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Dispatches.{DispatchRun, Queued}
   alias Apiary.Runs.Target
   alias Apiary.Stages.Escalation
   alias Apiary.WorkItems.{WorkItem, WorkItemTarget}
@@ -236,7 +236,15 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       queued_at: DateTime.utc_now()
     })
     |> Ecto.Changeset.put_change(:stage_id, @verify)
-    |> Repo.insert!()
+    |> queued!()
+  end
+
+  # The run of the queue, with its record, as the queue writes both.
+  defp queued!(changeset) do
+    {:ok, run} =
+      Repo.transaction(fn -> changeset |> Repo.insert!() |> tap(&Queued.insert!/1) end)
+
+    run
   end
 
   # The run, cancelled by a member.
@@ -863,6 +871,386 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute has_element?(view, ~s(#{parts} a[href="#{url}"]))
       refute has_element?(view, parts, "Show math in the note")
       refute has_element?(view, parts, "Pull request")
+    end
+  end
+
+  @column "#work-item-feedback"
+  @stage_field "#work-item-feedback-stage"
+
+  defp menu(view), do: texts(view, "#{@column}-about [role^=menuitem]")
+  defp picked(view), do: texts(view, "#{@column}-about-button")
+
+  defp pick!(view, words) do
+    view
+    |> element("#{@column}-about [role^=menuitem]", ~r/^\s*#{Regex.escape(words)}\s*$/)
+    |> render_click()
+  end
+
+  defp comment!(view, words, text) do
+    pick!(view, words)
+    view |> element(@stage_field) |> render_submit(%{"comment" => text})
+  end
+
+  defp listed(view),
+    do:
+      Enum.zip(
+        texts(view, "#{@column}-comments .q-fb-spot"),
+        texts(view, "#{@column}-comments .q-fb-text")
+      )
+
+  defp picture_row(criterion, files),
+    do: %{
+      "criterion" => criterion,
+      "state" => "met",
+      "proof" => Enum.map(files, &proof("screenshot", &1))
+    }
+
+  # A film, a picture of AC-1, one of AC-2 and AC-3 and a second of AC-3.
+  defp pictured!(run, work_item) do
+    film = demo!(run, work_item)
+    files = for file <- ~w(ac-1.png both.png ac-3.png), do: {file, @png}
+    pictures = push!(run, work_item, "screenshot", "checks", files)
+
+    [first | rest] = [
+      picture_row("ac-1", ["ac-1.png"]),
+      picture_row("ac-2", ["both.png"]),
+      picture_row("ac-3", ["both.png", "ac-3.png"])
+    ]
+
+    verification!(run, work_item, proved([update_in(first["proof"], &[proof_at(5) | &1]) | rest]))
+    {film, pictures}
+  end
+
+  describe "a comment on what Verify shows" do
+    setup %{scope: scope} do
+      save_process!(scope, ~w(verification demo-video screenshot pull-request))
+      :ok = delivered_pull_request!(scope)
+    end
+
+    test "goes on the stage, the film, a picture or the pull request, picked in the menu",
+         %{conn: conn, scope: scope} do
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          pull_request!(run, work_item)
+          send(self(), {:shown, pictured!(run, work_item)})
+        end)
+
+      assert_received {:shown, {film, pictures}}
+      view = tab(conn, scope, work_item)
+
+      entries = [
+        "Verify",
+        "Film",
+        "Picture · AC-1",
+        "Picture 1 · AC-2, AC-3",
+        "Picture 2 · AC-3",
+        "Pull request"
+      ]
+
+      assert menu(view) == entries
+      assert menu(item_page(conn, scope, work_item)) == entries
+      assert picked(view) == ["Verify"]
+      assert has_element?(view, "#{@stage_field} textarea[placeholder='Comment on Verify']")
+
+      # The entry and the text stay when the page reads again, and Add is the filled button.
+      pick!(view, "Picture 2 · AC-3")
+      view |> element(@stage_field) |> render_change(%{"comment" => "Too dark."})
+      send(view.pid, {:artifact_pushed, work_item.id, pictures.public_id})
+      assert picked(view) == ["Picture 2 · AC-3"]
+      assert has_element?(view, "#{@stage_field} textarea", "Too dark.")
+      assert has_element?(view, "#{@column}-about [aria-checked=true]", "Picture 2 · AC-3")
+      assert has_element?(view, "#{@column}-stage-add.btn-primary")
+      refute has_element?(view, "#{@column}-send.btn-primary")
+
+      view |> element(@stage_field) |> render_submit(%{"comment" => "Too dark."})
+      assert picked(view) == ["Verify"]
+      comment!(view, "Film", "Slower.")
+      comment!(view, "Pull request", "Shorter title.")
+      comment!(view, "Verify", "Nearly there.")
+
+      comments = [
+        {"Picture 2 · AC-3", "Too dark."},
+        {"Film", "Slower."},
+        {"Pull request", "Shorter title."},
+        {"Verify", "Nearly there."}
+      ]
+
+      assert listed(view) == comments
+      assert listed(tab(conn, scope, work_item)) == comments
+
+      # A film's or a picture's name leads to its place, also from another tab.
+      other = item_page(conn, scope, work_item)
+      assert texts(other, "#{@column}-comments button.q-fb-spot") == ["Picture 2 · AC-3", "Film"]
+
+      for {words, at} <- [{"Picture 2 · AC-3", "matrix-ac-3"}, {"Film", "verified"}] do
+        other |> element("#{@column}-comments button.q-fb-spot", words) |> render_click()
+        at = "#{@parts}-#{at}"
+        assert_push_event(other, "feedback:show", %{target: ^at})
+      end
+
+      # What is typed and not added is sent on the entry picked.
+      pick!(view, "Picture 1 · AC-2, AC-3")
+      view |> element(@stage_field) |> render_change(%{"comment" => "Too small."})
+      send_feedback(view)
+      confirm_spend(view)
+
+      on = &%{"artifact" => &1.artifact.type, "name" => &1.artifact.name, "version" => 1}
+      checks = on.(Repo.preload(pictures, :artifact))
+      {_version, document} = Apiary.Explore.ReviewComments.newest(work_item)
+
+      assert [
+               {"Too dark.", Map.put(checks, "file", "ac-3.png")},
+               {"Slower.", on.(Repo.preload(film, :artifact))},
+               {"Shorter title.",
+                %{
+                  "artifact" => "pull-request",
+                  "name" => Apiary.Artifacts.Delivery.name("example-org/example-site"),
+                  "version" => 1
+                }},
+               {"Nearly there.", %{"run" => 1}},
+               {"Too small.", Map.put(checks, "file", "both.png")}
+             ] ==
+               for(
+                 c <- document["review_comments"],
+                 do: {c["text"], Map.replace(c["on"], "run", 1)}
+               )
+
+      {:ok, thread, _html} =
+        live(
+          conn,
+          ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}/thread"
+        )
+
+      names = [
+        "Picture 2 · AC-3",
+        "Film",
+        "Pull request",
+        "Verify",
+        "Picture 1 · AC-2, AC-3"
+      ]
+
+      assert texts(thread, "#work-item-thread .q-fb-spot") == names
+
+      # The sent comments, on the stage's tab.
+      cards = tab(conn, scope, work_item)
+      for name <- names -- ["Verify"], do: assert(name in texts(cards, "p.q-fb-spot"))
+
+      for page <- [render(cards), render(thread)],
+          stored <- ["both.png", "checks", "Version 1"] do
+        refute page |> LazyHTML.from_document() |> LazyHTML.query(".q-fb-spot") |> LazyHTML.text() =~
+                 stored
+      end
+    end
+
+    test "turns Approve off while questions wait, on the stage, the film or a picture",
+         %{conn: conn, scope: scope} do
+      options = for title <- ~w(All One), do: %{"title" => title, "explanation" => "It fits."}
+
+      question = %{
+        "question" => "Which browsers?",
+        "options" => List.update_at(options, 0, &Map.put(&1, "recommended", true))
+      }
+
+      work_item =
+        at_verify_gate!(
+          scope,
+          fn run, work_item ->
+            pictured!(run, work_item)
+            registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+            push_output!(run, registered, questions_result([question]))
+          end,
+          :waiting_answers
+        )
+
+      view = tab(conn, scope, work_item)
+      approve = "#work-item-stage-gate-approve-go"
+
+      view
+      |> element("#work-item-tab-questions-open-form")
+      |> render_change(%{"answers" => %{"q1" => %{"option" => "1", "note" => ""}}})
+
+      for words <- ["Verify", "Film", "Picture · AC-1"] do
+        pick!(view, words)
+        assert has_element?(view, "#{approve}.btn-primary:not([disabled])")
+        refute has_element?(view, "#{@column}-send")
+
+        view |> element(@stage_field) |> render_change(%{"comment" => "Too dark."})
+        assert has_element?(view, "#{approve}[disabled]")
+        assert has_element?(view, "#{@column}-send", "Send 1 answer and 1 comment")
+        assert has_element?(view, "#{@column}-stage-add.btn-primary")
+
+        view |> element(@stage_field) |> render_change(%{"comment" => ""})
+      end
+
+      # Typed and added, it is sent and Approve stays off.
+      comment!(view, "Film", "Slower.")
+      assert has_element?(view, "#{approve}[disabled]")
+      send_feedback(view)
+      confirm_spend(view)
+
+      assert %WorkItem{stage_id: @verify, stage_state: :running} =
+               Stages.at_row(Repo.reload!(work_item))
+    end
+
+    test "keeps the output it was picked for when a newer one comes",
+         %{conn: conn, scope: scope} do
+      work_item = at_verify_gate!(scope, &pictured!/2)
+      view = tab(conn, scope, work_item)
+      comment!(view, "Film", "Slower.")
+      comment!(view, "Picture · AC-1", "Too dark.")
+      pick!(view, "Film")
+      view |> element(@stage_field) |> render_change(%{"comment" => "Name the shop."})
+
+      run = verify_run!(work_item, work_item.take_in)
+      {film, _pictures} = pictured!(run, work_item)
+      send(view.pid, {:artifact_pushed, work_item.id, film.public_id})
+
+      assert picked(view) == ["Film · Version 1"]
+      assert has_element?(view, "#{@stage_field} textarea", "Name the shop.")
+
+      assert listed(view) == [
+               {"Film · Version 1", "Slower."},
+               {"Picture · AC-1 · Version 1", "Too dark."}
+             ]
+
+      # A page connected again has the entry and the text back.
+      place = view |> element("#{@stage_field} input[name=place]") |> render()
+      [place] = place |> LazyHTML.from_fragment() |> LazyHTML.attribute("value")
+      again = tab(conn, scope, work_item)
+      assert has_element?(again, "#{@stage_field}[phx-auto-recover=answer_recover]")
+
+      render_hook(again, "answer_recover", %{
+        "number" => "#{work_item.number}",
+        "place" => place,
+        "comment" => "Name the shop."
+      })
+
+      assert picked(again) == ["Film · Version 1"]
+      assert has_element?(again, "#{@stage_field} textarea", "Name the shop.")
+
+      # With no text, the entry is the newest film.
+      view |> element(@stage_field) |> render_change(%{"comment" => ""})
+      send(view.pid, {:artifact_pushed, work_item.id, film.public_id})
+      assert picked(view) == ["Film"]
+    end
+
+    test "has the target's name where there are several", %{conn: conn, scope: scope} do
+      {work_item, targets} =
+        in_repositories!(scope, ["acme/web", "acme/api"], fn run, work_item, _path ->
+          pictured!(run, work_item)
+        end)
+
+      view = tab(conn, scope, work_item)
+
+      assert Enum.take(menu(view), 4) ==
+               ["Verify", "Film · acme/api", "Film · acme/web", "Picture · AC-1 · acme/api"]
+
+      comment!(view, "Film · acme/web", "Slower.")
+      comment!(view, "Film · acme/api", "Faster.")
+      assert listed(view) == [{"Film · acme/web", "Slower."}, {"Film · acme/api", "Faster."}]
+
+      view |> element("#{@column}-comments button.q-fb-spot", "acme/web") |> render_click()
+      at = "#{@parts}-#{targets["acme/web"].public_id}-verified"
+      assert_push_event(view, "feedback:show", %{target: ^at})
+    end
+
+    test "stays on the film where a newer verification has none", %{conn: conn, scope: scope} do
+      work_item = at_verify_gate!(scope, &pictured!/2)
+      view = tab(conn, scope, work_item)
+      pick!(view, "Film")
+      view |> element(@stage_field) |> render_change(%{"comment" => "Name the shop."})
+
+      verification = work_item |> verify_run!(work_item.take_in) |> verification!(work_item)
+      send(view.pid, {:artifact_pushed, work_item.id, verification.public_id})
+
+      assert menu(view) == ["Verify"]
+      assert picked(view) == ["Film"]
+      assert has_element?(view, "#{@column}-stage-add.btn-primary")
+      view |> element(@stage_field) |> render_submit(%{"comment" => "Name the shop."})
+      assert listed(view) == [{"Film", "Name the shop."}]
+      refute has_element?(view, "#{@column}-about")
+    end
+
+    test "names the version of a comment on a criterion once any target has a newer one",
+         %{conn: conn, scope: scope} do
+      {work_item, targets} =
+        in_repositories!(scope, ["acme/web", "acme/api"], fn run, work_item, path ->
+          if path == "acme/web", do: pictured!(run, work_item)
+        end)
+
+      criteria = Enum.find(Artifacts.list(work_item), &(&1.type == "acceptance-criteria"))
+
+      {:ok, _draft} =
+        WorkItems.Feedback.add(
+          scope,
+          work_item,
+          %{
+            text: "Say which.",
+            version: hd(criteria.versions).public_id,
+            spot: %{"criterion" => "ac-1"}
+          },
+          expect_stage: @verify
+        )
+
+      comment!(tab(conn, scope, work_item), "Film", "Slower.")
+
+      {1, [run]} =
+        Repo.update_all(
+          from(r in DispatchRun,
+            where: r.id == ^verify_run!(work_item, work_item.take_in).id,
+            select: r
+          ),
+          set: [target_id: targets["acme/api"].id]
+        )
+
+      pictured!(run, work_item)
+
+      assert listed(tab(conn, scope, work_item)) == [
+               {"AC-1 · Version 1", "Say which."},
+               {"Film · acme/web", "Slower."}
+             ]
+    end
+
+    test "offers no pull request of an earlier take in", %{conn: conn, scope: scope} do
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          pull_request!(run, work_item)
+          pictured!(run, work_item)
+        end)
+
+      assert "Pull request" in menu(tab(conn, scope, work_item))
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [take_in: work_item.take_in + 1]
+        )
+
+      work_item = Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
+      work_item |> verify_run!(work_item.take_in) |> pictured!(work_item)
+      entries = menu(tab(conn, scope, work_item))
+      assert "Film" in entries
+      refute "Pull request" in entries
+    end
+
+    test "keeps its name once the run of its output is cancelled", %{conn: conn, scope: scope} do
+      work_item = at_verify_gate!(scope, &pictured!/2)
+      run = verify_run!(work_item, work_item.take_in)
+      pictured!(run, work_item)
+      view = tab(conn, scope, work_item)
+      comment!(view, "Film", "Slower.")
+      comment!(view, "Picture · AC-1", "Too dark.")
+      cancel!(scope, run)
+
+      assert listed(tab(conn, scope, work_item)) ==
+               [{"Film", "Slower."}, {"Picture · AC-1", "Too dark."}]
+    end
+
+    test "has no menu where the stage has no output", %{conn: conn, scope: scope} do
+      work_item = at_verify_gate!(scope, fn _run, _work_item -> :ok end)
+      view = tab(conn, scope, work_item)
+      refute has_element?(view, "#{@column}-about")
+      view |> element(@stage_field) |> render_submit(%{"comment" => "Nearly there."})
+      assert listed(view) == [{"Verify", "Nearly there."}]
     end
   end
 
@@ -2246,7 +2634,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           of: max(newest.of, newest.attempt + 1),
           queued_at: DateTime.utc_now()
         })
-        |> Repo.insert!()
+        |> queued!()
 
       {:ok, %{number: 2}} =
         Stages.Artifacts.push(
@@ -2483,13 +2871,8 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
                "demo evidence scenario-1 v1"
              )
 
-      # The tab's Artifacts list has the same words; the page's other lists and the
-      # artifact page keep the type's id.
+      # The tab's Artifacts list has the same words.
       assert has_element?(view, "#work-item-artifact-list", "demo video scenario-1 v1")
-      refute has_element?(view, "#work-item-artifact-list", "demo-video scenario-1 v1")
-
-      explore = item_page(conn, scope, work_item)
-      refute has_element?(explore, "#work-item-artifact-list", "demo video scenario-1 v1")
     end
 
     test "the tab's Artifacts list links the newest version of each artifact and its run",

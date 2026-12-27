@@ -131,7 +131,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   alias Apiary.{Access, AccessKeys, Artifacts, ChangeRequests, Edition, Findings, Gateways}
   alias Apiary.{Processes, Runs}
-  alias Apiary.{OutputVersions, Stages, Targets, WorkItems, WorkspaceSetup}
+  alias Apiary.{OutputVersions, Stages, WorkItems, WorkspaceSetup}
   alias Apiary.Artifacts.{ChangeOutcome, Verification}
   alias Apiary.ChangeRequests.Links
   alias Apiary.Runs.Run
@@ -145,8 +145,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     RunPaths,
     SettingsComponents,
     SourceComponents,
-    SpendDialog,
-    TargetComponents
+    SpendDialog
   }
 
   alias ApiaryWeb.ArtifactLive.{Load, Markdown, MockupViewer}
@@ -237,6 +236,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         error={@page_error}
         submits={@page_submits}
         cancel={tab_path(@current_scope, @number, @tab, @flow)}
+        explore_path={tab_path(@current_scope, @number, :questions)}
+        question_numbers={tab_numbers(@questions, @flow)}
       />
       <.work_item_frame :if={!@page} label={gettext("Work item #%{number}", number: @number)}>
         <:header>
@@ -323,6 +324,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             note_draft={@note_draft}
             change_noun={@source.change_noun}
             workspace={@current_scope.workspace}
+            run_path={&run_page(@current_scope, &1)}
           />
           <StageComponents.start_card
             :if={@start}
@@ -544,6 +546,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               <.tab_questions
                 id="work-item-explore-questions"
                 number={@number}
+                questions_path={tab_path(@current_scope, @number, :questions)}
                 questions={@questions}
                 flow={@flow}
                 tab={@tab}
@@ -627,6 +630,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               <.tab_questions
                 id="work-item-tab-questions"
                 number={@number}
+                questions_path={tab_path(@current_scope, @number, :questions)}
                 questions={@questions}
                 flow={@flow}
                 tab={@tab}
@@ -646,7 +650,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 index={@view.index}
                 scope={@current_scope}
                 number={@number}
-                label={verify_label(@view.stage)}
                 delivered={@delivered_types}
               />
             </:artifacts>
@@ -771,7 +774,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   attr :number, :integer, required: true
   attr :round, :boolean, default: true, doc: "whether a run's writer shows its round"
   attr :index, :list, default: nil, doc: "the approval marks; nil for all of `flow`'s"
-  attr :label, :any, default: nil, doc: "`ArtifactComponents.list/1`'s `label`"
 
   attr :delivered, :list,
     default: [],
@@ -789,7 +791,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         scope={@scope}
         number={@number}
         round={@round}
-        label={output_label(@label, @delivered)}
+        label={output_label(@delivered)}
       />
     </section>
     """
@@ -926,11 +928,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       artifacts={@artifacts |> row_artifacts(@output, @view, @row) |> at_version(@output, @delivered)}
       scope={@scope}
       number={@number}
-      label={
-        output_label(verify_label(@view.stage), @delivered,
-          standing: verify_label(@view.stage) != nil
-        )
-      }
+      label={output_label(@delivered, standing: StageTab.verify?(@view.stage))}
       source={false}
     />
     """
@@ -1197,8 +1195,55 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp open_page(%{assigns: %{asked_page: {:reply, id}} = assigns} = socket) do
     case acts?(assigns.tab, assigns.flow, assigns.item) &&
            Enum.find(assigns.view.review_comments, &(&1.id == id)) do
-      %{} = comment -> assign(socket, :page, {:reply, comment})
-      _none -> back(socket)
+      %{} = comment ->
+        {path, reads} = criterion_path(comment.on, assigns)
+        page = {:reply, Map.put(comment, :words_path, path)}
+        assign(socket, page: page, stored_reads: reads)
+
+      _none ->
+        back(socket)
+    end
+  end
+
+  # The address of the row of the criterion that a comment is on, with the frame of the
+  # acceptance criteria open: on the tab of the stage that wrote the newest criteria, else
+  # of the last stage whose outputs list them, as a later stage's run may write them too.
+  # Nil for a comment on no criterion of the criteria `main`, and where neither tab shows
+  # it. With `stored_reads`, which has the criteria once read.
+  defp criterion_path(
+         %{"artifact" => "acceptance-criteria", "criterion" => criterion} = on,
+         %{flow: %{} = flow} = assigns
+       )
+       when not is_map_key(on, "name") do
+    {_criteria, version, reads} =
+      VerifyTab.newest_criteria(assigns.spot_artifacts, assigns.stored_reads)
+
+    lists = flow.stages |> Enum.reverse() |> Enum.find(&("acceptance-criteria" in &1.outputs))
+    stages = [version && (version.stage_id || flow.explore_id), lists && lists.id]
+
+    for id <- Enum.uniq(stages), is_binary(id), reduce: {nil, reads} do
+      {nil, reads} -> criterion_path(assigns, id, criterion, reads)
+      found -> found
+    end
+  end
+
+  defp criterion_path(_on, assigns), do: {nil, assigns.stored_reads}
+
+  # `criterion_path/2` on the tab of the stage `id`, whose frame may show an older version
+  # than the newest (`recorded/2`).
+  defp criterion_path(%{flow: flow, row: row} = assigns, id, criterion, reads) do
+    with frame when is_binary(frame) <-
+           criteria_frame(flow, id, assigns.current_scope, row.number),
+         %{version: version} <-
+           Enum.find(
+             recorded(assigns, id),
+             &match?(%{type: "acceptance-criteria", name: "main"}, &1)
+           ) do
+      reads = VerifyTab.stored_json(reads, version.public_id, version)
+      criteria = Verification.criteria(reads[{:json, version.public_id}])
+      {Verification.criterion_text(criteria, criterion) && "#{frame}-parts-#{criterion}", reads}
+    else
+      _none -> {nil, reads}
     end
   end
 
@@ -1402,6 +1447,16 @@ defmodule ApiaryWeb.WorkItemLive.Show do
        event
        |> Feedback.handle_event(params, socket)
        |> feedback(if(event == "feedback_draft", do: :typed, else: :read))}
+
+  # The form of "Comment on <stage>" as it was when the connection was lost, with what its text
+  # is on.
+  def handle_event("answer_recover", params, socket),
+    do:
+      handle_event(
+        "answer_draft",
+        params,
+        Feedback.handle_event("feedback_about", params, socket)
+      )
 
   # The screen a mockup's frame shows, from the page itself after it was not connected.
   def handle_event("mockup-shown", %{"id" => id, "screen" => screen}, socket) do
@@ -2248,7 +2303,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           {:ok, _work_item} ->
             {:noreply,
              socket
-             |> assign(answers: %{}, comment: "", track: nil, errors: %{}, form_error: nil)
+             |> assign(answers: %{}, comment: "", about: nil, track: nil)
+             |> assign(errors: %{}, form_error: nil)
              |> update(:stage_key, &(&1 + 1))
              |> Feedback.sent()
              |> load()}
@@ -3024,6 +3080,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp send_refused(socket, {:invalid, %{text: _error}} = reason, _answers, _params),
     do: socket |> assign(:move_error, Feedback.error(reason)) |> feedback()
 
+  # What the text of "Comment on <stage>" is on is not there now.
+  defp send_refused(socket, {:invalid, place} = reason, _answers, _params)
+       when place in [:spot, :version],
+       do: above_send(socket, Feedback.error(reason))
+
   # A comment that lets a run change its criterion, while the questions wait: such a run
   # reads no ticks.
   defp send_refused(socket, {:invalid, :criteria}, _answers, _params) do
@@ -3707,6 +3768,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         no_fit: no_fit(scope, row, page.work_item)
       )
       |> then(&Feedback.offer(&1, run_attempt(&1)))
+      |> Feedback.placed()
       |> Feedback.load()
       |> current_tab()
       |> viewed()
@@ -3825,12 +3887,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     %{spot_artifacts: artifacts, titles: titles, flow: flow} = socket.assigns
 
     words = fn comment ->
-      Map.put(
-        comment,
-        :words,
-        Feedback.words(comment.on, artifacts, titles) ||
-          stage_name(flow, comment.stage_id) || stage_now(nil)
-      )
+      Map.merge(comment, %{
+        words:
+          Feedback.words(comment.on, artifacts, titles) ||
+            stage_name(flow, comment.stage_id) || stage_now(nil),
+        headed: Feedback.headed?(socket.assigns, comment.on)
+      })
     end
 
     assign(socket,
@@ -3847,10 +3909,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # read and what they typed: the marks of the tab, the column of the stage's card, and the
   # comments of the tab's stage that the column does not have. `:typed` is after a change of
   # the typed text alone (`plan/2`).
-  defp feedback(%{assigns: %{drafts: drafts} = assigns} = socket, after_change \\ :read) do
-    %{row: row, spot_artifacts: artifacts, titles: titles, offer: offer} = assigns
+  defp feedback(%{assigns: assigns} = socket, after_change \\ :read) do
+    %{row: row, offer: offer} = assigns
     stage_id = tab_stage(assigns)
-    here = Feedback.listed(drafts, stage_id, artifacts, titles)
+    here = Feedback.listed(assigns, stage_id)
     on = commenting?(assigns)
     criteria = if(not on, do: criteria_marks(assigns))
     column? = column?(assigns)
@@ -3877,10 +3939,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             questions: column_questions(assigns),
             answered: answered(assigns),
             decisions: decision_places(assigns),
-            comments: Feedback.listed(drafts, row.stage_id, artifacts, titles),
+            comments: Feedback.listed(assigns, row.stage_id),
             on: offer,
             text: assigns.comment,
             key: assigns.stage_key,
+            places: assigns.places,
+            about: Feedback.about(assigns),
             changing: assigns.changing,
             writing: assigns.writing != nil,
             send: %{
@@ -3995,12 +4059,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # there are the current stage's. nil where the reader cannot write one.
   defp criteria_marks(%{offer: true, note_criteria: [_ | _], flow: flow} = assigns) do
     if stage_tab?(assigns.tab) and later_gate?(flow) do
-      %{drafts: drafts, row: row, spot_artifacts: artifacts, titles: titles} = assigns
-
       %{
         on: true,
-        version: Feedback.criteria_version(artifacts),
-        comments: Feedback.listed(drafts, row.stage_id, artifacts, titles),
+        version: Feedback.criteria_version(assigns.spot_artifacts),
+        comments: Feedback.listed(assigns, assigns.row.stage_id),
         writing: nil
       }
     end
@@ -4096,9 +4158,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The column with what the whole page decides: its filled button (`:field` for the form of
-  # a comment, which is open, `:send`, `:approve` or nil), whether Approve is off
-  # (`approve_off?/1`), and why the last Send was not made. While the stage waits for answers,
-  # Approve that is on takes the place of Send, and one that is off leaves no comment unread.
+  # a comment, which is open, `:stage` for a text typed under the menu, `:send`, `:approve` or
+  # nil), whether Approve is off (`approve_off?/1`), and why the last Send was not made. While
+  # the stage waits for answers, Approve that is on takes the place of Send, and one that is
+  # off leaves no comment unread.
   defp shown_column(%{column: nil}), do: nil
 
   defp shown_column(%{column: column} = assigns) do
@@ -4122,6 +4185,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       cond do
         assigns.writing != nil or assigns.changing != %{} -> :field
         confirming?(assigns) or not frame_filled?(assigns.flow, assigns.tab) -> nil
+        Feedback.menu?(column) and typed?(column.text) -> :stage
         column.send && not column.send.disabled -> :send
         approve? -> :approve
         true -> nil
@@ -4140,7 +4204,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The place of the comment `going` in view: on its stage's tab, or for a criterion with no
   # row there on the tab of the stage that made it, in its output's frame, which opens, at
-  # its sentence, its criterion's row or its screen.
+  # its sentence, its criterion's row or its screen; a film or a picture in the verification's.
   defp go(%{assigns: %{going: nil}} = socket), do: socket
   defp go(%{redirected: redirected} = socket) when redirected != nil, do: socket
 
@@ -4189,7 +4253,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp go(socket, draft, %{artifact: %{type: type} = artifact} = version) do
-    frame = place_frame(socket.assigns.frames, artifact)
+    frames = socket.assigns.frames
+    shown = Feedback.at(socket.assigns.titles, draft)
+    verification = shown && Enum.find(frames, &(&1.type == "verification"))
+    frame = verification || place_frame(frames, artifact)
 
     cond do
       frame ->
@@ -4204,6 +4271,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         viewer = socket.assigns.mockup_viewers[version.public_id]
 
         case draft.spot do
+          _spot when verification != nil ->
+            Feedback.show(socket, id, "#{id}-#{shown}")
+
           %{"screen" => screen} = spot when viewer != nil ->
             socket
             |> Feedback.open(viewer, screen, {get_in(spot, ["element", "selector"]), nil})
@@ -4723,20 +4793,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     %{artifacts: artifacts} = assigns = socket.assigns
 
     {read, reads} =
-      Enum.flat_map_reduce(verified(number, assigns), reads, fn version, reads ->
-        case VerifyTab.verification_parts(artifacts, version.number, reads) do
-          {%{} = parts, reads} -> {[Map.put(parts, :version, version)], reads}
-          {nil, reads} -> {[], reads}
-        end
-      end)
+      VerifyTab.verifications(artifacts, verified(number, assigns), scope(socket), reads)
 
     if Enum.any?(read, &(&1.version.number == number)) do
       {criteria, _version, reads} = VerifyTab.newest_criteria(artifacts, reads)
 
-      verifications =
-        for parts <- with_targets(read, scope(socket)), do: Map.put(parts, :criteria, criteria)
-
-      {{:verification, verifications}, reads}
+      {{:verification, Enum.map(read, &Map.put(&1, :criteria, criteria))}, reads}
     else
       {shown_output(socket, {"verification", "main", number}), reads}
     end
@@ -4759,30 +4821,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp read_output(socket, key, reads), do: {shown_output(socket, key), reads}
-
-  # The verifications of a frame with the `target` of each, `%{id:, name:}`, nil for none,
-  # by name.
-  defp with_targets(verifications, scope) do
-    targets =
-      Targets.by_ids(
-        scope,
-        for(%{version: %{run: %{target_id: id}}} when id != nil <- verifications, do: id)
-      )
-
-    shared =
-      Runs.shared_paths(scope, for({_id, %{path: path}} when path != nil <- targets, do: path))
-
-    verifications
-    |> Enum.map(fn %{version: %{run: run}} = verification ->
-      Map.put(verification, :target, target(targets[run.target_id], shared))
-    end)
-    |> Enum.sort_by(&(&1.target && &1.target.name))
-  end
-
-  defp target(nil, _shared), do: nil
-
-  defp target(target, shared),
-    do: %{id: target.public_id, name: TargetComponents.target_label(target, shared)}
 
   # The output's Markdown as read, which `View.shown_outputs/3` renders.
   defp shown_output(%{assigns: %{row: row}}, {type, name, version}),
@@ -4997,23 +5035,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp at_version(artifacts, _frame, _delivered), do: artifacts
 
-  # The words of the artifact rows in a frame: on the tab of a stage with a `verification`
-  # output, today's plain form (`VerifyTab.label/2`); elsewhere `ArtifactComponents.title/2`.
-  defp verify_label(%{outputs: outputs}) when is_list(outputs) do
-    if "verification" in outputs, do: &VerifyTab.label/2
-  end
-
-  defp verify_label(_stage), do: nil
-
   # The label of the artifact rows on every tab: a version of a type in `delivered`, the
   # delivered types of the work item's process version, reads the type in words and the
-  # number, "pull request v2", not the name of its target; any other row reads as `label`,
-  # else `ArtifactComponents.title/2`. With `standing: true`, for the row of Verify's gate,
+  # number, "pull request v2", not the name of its target; any other row reads as
+  # `ArtifactComponents.title/2`. With `standing: true`, for the row of Verify's gate,
   # where its delivery stands follows (`delivered_label/2`).
-  defp output_label(label, delivered, opts \\ [])
-  defp output_label(label, [], _opts), do: label
+  defp output_label(delivered, opts \\ [])
+  defp output_label([], _opts), do: nil
 
-  defp output_label(label, delivered, opts) do
+  defp output_label(delivered, opts) do
     fn artifact, version ->
       cond do
         artifact.type in delivered and opts[:standing] ->
@@ -5024,9 +5054,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             type: StageComponents.type_words(artifact.type),
             number: ApiaryWeb.Format.number(version.number)
           )
-
-        label ->
-          label.(artifact, version)
 
         true ->
           ArtifactComponents.title(artifact, version)
@@ -5952,6 +5979,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether the reader may answer the open questions now: the work item waits for answers.
   attr :id, :string, required: true
   attr :number, :integer, required: true
+  attr :questions_path, :string, required: true
   attr :questions, :list, required: true
   attr :flow, :map, default: nil
   attr :tab, :any, required: true
@@ -5970,6 +5998,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     <.open_questions
       id={@id}
       number={@number}
+      questions_path={@questions_path}
       questions={@questions}
       stages={question_stages(@flow)}
       fallback={question_fallback(@flow)}

@@ -269,20 +269,18 @@ defmodule ApiaryWeb.ArtifactComponents do
   defp newest(_artifact), do: nil
 
   @doc """
-  title/2 is an artifact's words in a list or a heading: its type, its name where it is
-  not `main`, and the version's number, such as "demo-video v2" or "mockup checkout v1".
+  title/2 is an artifact's words in a list or a heading: its type and its name, as
+  `plain_name/2` has them, and the version's number, such as "demo video v2" or "mockup
+  checkout v1".
   """
   @spec title(Artifact.t(), Version.t()) :: String.t()
-  def title(%Artifact{type: type, name: "main"}, %Version{number: number}),
-    do: gettext("%{type} v%{number}", type: type, number: number)
-
   def title(%Artifact{type: type, name: name}, %Version{number: number}),
-    do: gettext("%{type} %{name} v%{number}", type: type, name: name, number: number)
+    do: gettext("%{type} v%{number}", type: plain_name(type, name), number: number)
 
   @doc """
   plain_name/2 is an artifact's type and name in today's plain form, where a member reads
   a type id: the type with a space for each "-", then the name unless it is `main` or nil,
-  such as "demo video scenario-2". `title/2` is unchanged.
+  such as "demo video scenario-2".
   """
   @spec plain_name(String.t(), String.t() | nil) :: String.t()
   def plain_name(type, name) when name in [nil, "main"], do: String.replace(type, "-", " ")
@@ -505,7 +503,8 @@ defmodule ApiaryWeb.ArtifactComponents do
       The frame takes no pointer while the slot is there. A new `id` for each click makes the
       field a new one;
     * structured: the JSON document as a table, nested objects and lists as nested
-      rows, every value as text, and what a run wrote in a `questions` document is
+      rows, each member under its title in the type's JSON Schema or its name in words,
+      every value as text, and what a run wrote in a `questions` document is
       Markdown, as on Explore's tab: a question, its `context`, and an `explanation`, a
       `proposal` and a `reason`.
 
@@ -886,6 +885,7 @@ defmodule ApiaryWeb.ArtifactComponents do
         :for={file <- @version.files}
         content={content(@content, file)}
         view={@type.view}
+        schema={@type.json_schema}
       />
     </div>
     """
@@ -1131,11 +1131,12 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   attr :content, :any, required: true
   attr :view, :atom, default: nil
+  attr :schema, :map, default: nil, doc: "the type's JSON Schema, for the titles of the rows"
 
   defp structured(%{content: :pending} = assigns), do: ~H|<div class="min-h-6"></div>|
 
   defp structured(%{content: {:json, value}} = assigns) do
-    {rows, _shown} = rows(value, assigns.view, 0, @max_values)
+    {rows, _shown} = rows(value, assigns.view, {assigns.schema, assigns.schema}, 0, @max_values)
     assigns = assign(assigns, rows: rows, cut: values(value, @max_values + 1) > @max_values)
 
     ~H"""
@@ -1167,8 +1168,8 @@ defmodule ApiaryWeb.ArtifactComponents do
     <table class="q-artifact-table w-full border-collapse text-[13px]/5">
       <tbody>
         <tr :for={row <- @rows} class="border-b border-base-300 align-top last:border-b-0">
-          <th scope="row" class="w-[1%] whitespace-nowrap py-1.5 pr-4 text-left font-medium">
-            {row.key}
+          <th scope="row" class="w-[1%] py-1.5 pr-4 text-left font-medium">
+            <span class="block w-max max-w-[28ch] break-words">{row.key}</span>
           </th>
           <td class="py-1.5 break-words">
             <%= case row.value do %>
@@ -1194,39 +1195,77 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   # The rows of a JSON value, and how many values they show, at most `left` more: an
   # object's members by key, a list's items by position from 1, nested values as nested
-  # rows. A scalar at the top is one row with no key.
-  defp rows(value, view, used, left) when is_map(value) do
+  # rows. A scalar at the top is one row with no key. `at` is the value's schema and the
+  # whole JSON Schema it is a part of, for the members' titles (`member_title/2`).
+  defp rows(value, view, at, used, left) when is_map(value) do
     value
     |> Enum.sort_by(&elem(&1, 0))
     |> Enum.reduce_while({[], used}, fn {key, member}, {acc, used} ->
       if used >= left do
         {:halt, {acc, used}}
       else
-        {cell, used} = cell(member, shown_as(view, key), view, used + 1, left)
-        {:cont, {[%{key: Apiary.ExternalText.lines(key), value: cell} | acc], used}}
+        at = part(at, ["properties", key])
+        {cell, used} = cell(member, shown_as(view, key), view, at, used + 1, left)
+        {:cont, {[%{key: member_title(at, key), value: cell} | acc], used}}
       end
     end)
     |> then(fn {acc, used} -> {Enum.reverse(acc), used} end)
   end
 
-  defp rows(value, view, used, left) when is_list(value) do
+  defp rows(value, view, at, used, left) when is_list(value) do
+    at = part(at, ["items"])
+
     value
     |> Enum.with_index(1)
     |> Enum.reduce_while({[], used}, fn {item, index}, {acc, used} ->
       if used >= left do
         {:halt, {acc, used}}
       else
-        {cell, used} = cell(item, :text, view, used + 1, left)
+        {cell, used} = cell(item, :text, view, at, used + 1, left)
         {:cont, {[%{key: Integer.to_string(index), value: cell} | acc], used}}
       end
     end)
     |> then(fn {acc, used} -> {Enum.reverse(acc), used} end)
   end
 
-  defp rows(value, _view, used, _left) do
-    {cell, used} = cell(value, :text, nil, used + 1, used + 1)
+  defp rows(value, _view, at, used, _left) do
+    {cell, used} = cell(value, :text, nil, at, used + 1, used + 1)
     {[%{key: "", value: cell}], used}
   end
+
+  # The title of the row of the member `key`: the `title` its property has in the type's
+  # schema, a text of the harness or of a member, shown as one (`Apiary.ExternalText`);
+  # with none, the member's name with a space for each "_" and "-" and a capital first
+  # letter, "Acted by" for `acted_by`. No standard type's schema has such a title.
+  defp member_title({%{"title" => title}, _root}, key) when is_binary(title),
+    do: Apiary.ExternalText.present(title) || member_title(nil, key)
+
+  defp member_title(_at, key) do
+    {first, rest} =
+      key |> Apiary.ExternalText.lines() |> String.replace(["_", "-"], " ") |> String.split_at(1)
+
+    String.upcase(first) <> rest
+  end
+
+  # The part of a value's schema at `path`, a property of an object or the items of a list,
+  # through the `$ref`s to the `$defs` of the whole schema, each followed once.
+  defp part({schema, root}, path), do: {part(schema, root, path, []), root}
+
+  defp part(%{} = schema, root, path, seen) do
+    case {get_in(schema, path), schema} do
+      {%{} = found, _schema} ->
+        found
+
+      {nil, %{"$ref" => "#/$defs/" <> name}} ->
+        if name not in seen,
+          do: part(get_in(root, ["$defs", name]), root, path, [name | seen])
+
+      _none ->
+        nil
+    end
+  end
+
+  defp part(_schema, _root, _path, _seen), do: nil
 
   defp shown_as(:questions, "context"), do: :markdown
 
@@ -1235,7 +1274,7 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   defp shown_as(_view, _key), do: :text
 
-  # How many values `rows/4` would show of a JSON value with no bound, counted up to
+  # How many values `rows/5` would show of a JSON value with no bound, counted up to
   # `limit`: each member or item, nested ones too, and a scalar at the top as one.
   defp values(value, limit) when is_map(value) or is_list(value), do: count(value, 0, limit)
   defp values(_scalar, _limit), do: 1
@@ -1251,22 +1290,22 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   defp count(_scalar, counted, _limit), do: counted
 
-  defp cell(value, _shown_as, view, used, left) when is_map(value) or is_list(value) do
-    {nested, used} = rows(value, view, used, left)
+  defp cell(value, _shown_as, view, at, used, left) when is_map(value) or is_list(value) do
+    {nested, used} = rows(value, view, at, used, left)
     {{:rows, nested}, used}
   end
 
-  defp cell(nil, _shown_as, _view, used, _left), do: {{:null}, used}
+  defp cell(nil, _shown_as, _view, _at, used, _left), do: {{:null}, used}
 
-  defp cell(value, shown_as, _view, used, _left)
+  defp cell(value, shown_as, _view, _at, used, _left)
        when is_binary(value) and shown_as in [:markdown, :short_markdown],
        do: {{shown_as, value}, used}
 
-  defp cell(value, _shown_as, _view, used, _left) when is_binary(value),
+  defp cell(value, _shown_as, _view, _at, used, _left) when is_binary(value),
     do: {{:text, Apiary.ExternalText.lines(value)}, used}
 
-  defp cell(value, _shown_as, _view, used, _left) when is_boolean(value),
+  defp cell(value, _shown_as, _view, _at, used, _left) when is_boolean(value),
     do: {{:text, if(value, do: "true", else: "false")}, used}
 
-  defp cell(value, _shown_as, _view, used, _left), do: {{:text, to_string(value)}, used}
+  defp cell(value, _shown_as, _view, _at, used, _left), do: {{:text, to_string(value)}, used}
 end

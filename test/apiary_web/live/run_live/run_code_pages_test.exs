@@ -15,7 +15,7 @@ defmodule ApiaryWeb.RunLive.RunCodePagesTest do
 
   @moduletag needs: :factory
 
-  @never "It never started: its gateway did not pick it up in the time it was given, and now it can't."
+  @never "It never started, and now it can't."
 
   # A workspace's set-up is finished: a link to it leads to its first page.
   setup do
@@ -66,7 +66,7 @@ defmodule ApiaryWeb.RunLive.RunCodePagesTest do
 
     assert view
            |> element("#att-run-#{run.public_id}")
-           |> render() =~ "Lost, never posted its exit"
+           |> render() =~ "Lost, end unknown"
 
     assert view
            |> render()

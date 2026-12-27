@@ -1258,6 +1258,16 @@ defmodule Apiary.Artifacts do
 
   defp checked_type(_writer, type, _files), do: type
 
+  # version_type/2 is `type`, the type of `version`, with the JSON Schema that the version
+  # was checked against (`checked_type/3`): for a run's version, the one of the run's
+  # process where its record has one.
+  @doc false
+  @spec version_type(Version.t(), Type.t()) :: Type.t()
+  def version_type(%Version{writer: :run, run: %DispatchRun{} = run}, %Type{} = type),
+    do: checked_type(%{actor: :run, run: run}, type, [])
+
+  def version_type(%Version{}, %Type{} = type), do: type
+
   # A version of a video type has a video, not captions alone, a version of `proposal`
   # exactly one Markdown file, and a mockup of pages passes the mockup checks
   # (`Apiary.Artifacts.Mockup.check_version/1`); else every staged copy is dropped.

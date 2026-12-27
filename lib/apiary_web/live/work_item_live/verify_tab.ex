@@ -15,12 +15,13 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   use ApiaryWeb, :html
 
-  alias Apiary.Artifacts
+  alias Apiary.{Artifacts, Runs, Targets}
   alias Apiary.Artifacts.Verification
   alias ApiaryWeb.ArtifactComponents
   alias ApiaryWeb.ArtifactLive.Markdown
+  alias ApiaryWeb.TargetComponents
   alias ApiaryWeb.WorkItemComponents
-  alias ApiaryWeb.WorkItemLive.{Feedback, StageComponents}
+  alias ApiaryWeb.WorkItemLive.Feedback
 
   # The types whose versions are a scenario's film or pictures.
   @media ~w(demo-video screenshot)
@@ -185,6 +186,40 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   end
 
   @doc false
+  # verifications/4 is the parts of each of `versions`, of the verification `main` of
+  # `artifacts` (`verification_parts/3`), with its `version` and its `target`, `%{id:,
+  # name:}`, nil for none, by the target's name; and `reads`. A version with no parts is
+  # left out.
+  @spec verifications([map], [map], Apiary.Accounts.Scope.t(), map) :: {[map], map}
+  def verifications(artifacts, versions, scope, reads) do
+    {read, reads} =
+      Enum.flat_map_reduce(versions, reads, fn version, reads ->
+        case verification_parts(artifacts, version.number, reads) do
+          {%{} = parts, reads} -> {[Map.put(parts, :version, version)], reads}
+          {nil, reads} -> {[], reads}
+        end
+      end)
+
+    targets =
+      Targets.by_ids(
+        scope,
+        for(%{version: %{run: %{target_id: id}}} when id != nil <- read, do: id)
+      )
+
+    shared =
+      Runs.shared_paths(scope, for({_id, %{path: path}} when path != nil <- targets, do: path))
+
+    {read
+     |> Enum.map(&Map.put(&1, :target, target(targets[&1.version.run.target_id], shared)))
+     |> Enum.sort_by(&(&1.target && &1.target.name)), reads}
+  end
+
+  defp target(nil, _shared), do: nil
+
+  defp target(target, shared),
+    do: %{id: target.public_id, name: TargetComponents.target_label(target, shared)}
+
+  @doc false
   # stored_json/3 is `reads` with the JSON document of the version whose public id is `id`,
   # read once. A read the store could not do is not kept, so the next read tries again.
   @spec stored_json(map, String.t(), map) :: map
@@ -309,26 +344,6 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
 
   defp text(value) when is_binary(value), do: value
   defp text(_value), do: nil
-
-  @doc false
-  # label/2 is an artifact's words in a row on the tab, in today's plain form: the type
-  # with a space for each "-" (`StageComponents.type_words/1`), the name where it is not
-  # `main`, and the version's number, such as "demo video scenario-1 v1".
-  @spec label(map, map) :: String.t()
-  def label(%{type: type, name: "main"}, %{number: number}),
-    do:
-      gettext("%{type} v%{number}",
-        type: StageComponents.type_words(type),
-        number: ApiaryWeb.Format.number(number)
-      )
-
-  def label(%{type: type, name: name}, %{number: number}),
-    do:
-      gettext("%{type} %{name} v%{number}",
-        type: StageComponents.type_words(type),
-        name: name,
-        number: ApiaryWeb.Format.number(number)
-      )
 
   ## The frames' bodies
 
@@ -500,8 +515,11 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
     end)
   end
 
-  defp target_key(%{target: %{id: id}}), do: id
-  defp target_key(_verification), do: "none"
+  @doc false
+  # target_key/1 ends the DOM ids of the result of one of several targets.
+  @spec target_key(map) :: String.t()
+  def target_key(%{target: %{id: id}}), do: id
+  def target_key(_verification), do: "none"
 
   attr :id, :string, required: true
   attr :verification, :map, required: true

@@ -4405,7 +4405,7 @@ defmodule Apiary.Stages.SharedRunTest do
         if claim, do: assert({:session, _first} = before_first(ctx.run, %{base: "conflicted"}))
         run = number(ctx.run)
         held = {:error, {:run_active, run}}
-        assert hold(ctx.work_item) == %{run: run, workflow: nil}
+        assert hold(ctx.work_item) == %{run: run, workspace_id: scope.workspace.id, workflow: nil}
         assert approve(scope, ctx.work_item, @build) == held
         assert ask(scope, ctx.work_item) == held
         work_item = reload(ctx.work_item)
@@ -4578,7 +4578,10 @@ defmodule Apiary.Stages.SharedRunTest do
         end
 
         run = number(ctx.run)
-        assert {reason, hold(ctx.work_item)} == {reason, %{run: run, workflow: nil}}
+
+        assert {reason, hold(ctx.work_item)} ==
+                 {reason, %{run: run, workspace_id: scope.workspace.id, workflow: nil}}
+
         assert ask(scope, ctx.work_item) == {:error, {:run_active, run}}
       end
     end
@@ -4601,7 +4604,13 @@ defmodule Apiary.Stages.SharedRunTest do
       run = newest_run(ctx.work_item)
       assert %{list_entry_id: @triage_id, workflow: "triage-review"} = run
       assert run.id != ctx.run.id
-      assert hold(ctx.work_item) == %{run: number(run), workflow: "triage-review"}
+
+      assert hold(ctx.work_item) == %{
+               run: number(run),
+               workspace_id: scope.workspace.id,
+               workflow: "triage-review"
+             }
+
       claim_listing!(scope, run)
       assert {:session, %{workflow: "triage-review"}} = before_first(run)
     end
@@ -6009,7 +6018,13 @@ defmodule Apiary.Stages.SharedRunTest do
       run = waiting!(ctx)
       cleared!(ctx)
       number = Repo.one!(from r in Run, where: r.dispatch_run_id == ^run.id, select: r.number)
-      assert Stages.gate_hold(reload(ctx.work_item)) == %{run: number, workflow: nil}
+
+      assert Stages.gate_hold(reload(ctx.work_item)) == %{
+               run: number,
+               workspace_id: scope.workspace.id,
+               workflow: nil
+             }
+
       assert approve(scope, ctx.work_item, @build) == {:error, {:run_active, number}}
       assert Repo.reload!(run).state == :waiting
     end

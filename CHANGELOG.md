@@ -73,6 +73,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   option of each question and **Approve** takes the place of **Send**: it saves your answers,
   approves the stage and starts the next one at once. With another option, a note or a
   comment, **Send** runs the stage again, as before.
+- The menu in **Comment on Verify** puts a comment on the film, on one picture or on the
+  pull request.
 - A comment on a locked acceptance criterion has **Let the run change AC-4**. The next run
   can change only the criteria you ticked. The card of a gate whose tab does not show the
   criteria, such as Release's, links them: **Acceptance criteria**.
@@ -339,8 +341,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   it, `draft_version`, the version of the change request that the session worked on, as
   the request that reported the session's end had it, and `stage`, each where it has one.
 - A run that qory closes with `next_session_failed` before its first session started
-  reads “The run stopped: Qory Apiary refused or did not answer the request to start
-  the first session.”
+  reads “The run stopped: its first session did not start.”
 <!-- /feature -->
 <!-- feature: factory -->
 - A stage of a process can have `hands_over: true`. From the first stage with it on, a
@@ -831,9 +832,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   gate card's list of outputs do not list “questions v5”; the list of **Artifacts** lists
   the questions artifact. “Answer question 4.” in the wait block and “Asked as question
   2” go to the Questions tab. “Follows question 1” goes to that question on the same tab,
-  so in a stage tab's frame **Open questions** to the question on that tab. “Follows
-  question 1” and “Asked as question 2” are links only where the tab shows that question,
-  else plain text.
+  so in a stage tab's frame **Open questions** to the question on that tab, or to the
+  Questions tab where that frame does not show it. “Follows question 1” and “Asked as
+  question 2” are links only where the tab shows that question, else plain text.
 - An option of a question about an acceptance criterion (its `criterion`, such as `ac-4`)
   may have a `proposal`, the new wording of the criterion that the agent proposes, 1 to
   2,000 characters. The questions format, as qory's harness contract v1 has it since qory
@@ -2815,6 +2816,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The work item of a run with a step that ran out of disk space says "A step ran out of disk
   space.", and whoever manages the pool reads where to see the cause. Before, it said "The
   stage ended without a result."
+- An artifact's title has spaces in its type, “acceptance criteria v1” in place of
+  “acceptance-criteria v1”, on its version's page and in a work item's **Artifacts**. The
+  rows of a JSON artifact have the titles of its type's schema; a member without one has
+  its name in words, “Acted by” in place of `acted_by`.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway you add receives the model keys, repository access and stored secrets of its
@@ -2844,6 +2849,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The Thread shows everything you sent together as one entry: each comment with its place
   and the replies to it. At a stage that ran no agent, a comment on the whole stage shows
   as the note of the request for changes.
+- An output on a stage's tab, such as **Pull request**, shows the newest attempt for each
+  target in full and each older one as a closed line. A click on the line opens the attempt.
+- An attempt that stored several versions of an output is one entry there, with the last
+  version. The run's page has the earlier ones. "Builds on" no longer names the attempt it
+  is shown on.
 <!-- /feature -->
 <!-- feature: factory -->
 - The branch of a new work item has its number and the first words of its title, such as
@@ -3010,11 +3020,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   output name. The page counts attempts, not run numbers ("Asked in Build, attempt 2"),
   and a fix for a machine asks the admin of your machines to make it.
 - A run that qory closes with `next_session_failed` after a session reads on its work
-  item "Build stopped after the session Plan implementation (2): Qory Apiary refused or
-  did not answer the request to start the next session.", with the session's name on the
+  item "Build stopped after the session Plan implementation (2): the next session did
+  not start.", with the session's name on the
   run page.
-- A run that qory closes with `run_api_failed` reads on its work item "Build stopped: a
-  call from qory to Qory Apiary failed." Before, it read "The run stopped: its machine
+- A run that qory closes with `run_api_failed` reads on its work item "Build stopped,
+  because Qory had a fault." Before, it read "The run stopped: its machine
   lost its connection during the run."
 - A run that qory closes with `outputs_invalid` reads on its work item "Build stopped:
   the output release-notes does not meet its output type.", with the
@@ -3231,7 +3241,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   fix after a failed step reads “Nothing in acme/shop needs to change.” in place of
   “Contact support with run #128.”
 - The overview's **To review** says “Lost, machine stopped responding” for a run whose
-  machine went silent, with a tip that says what that means for the run.
+  machine went silent, with a tip that says what that means for the run. Any other lost
+  run says “Lost, end unknown”, and its run page “end unknown”.
 <!-- feature: factory -->
 - A run that qory closed with an end code it knows the cause of says the cause on its
   work item and in Explore, in place of “it ended without a result”, and its run page
@@ -3475,12 +3486,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   **Workspaces** shows also when the organisation has one workspace: “Every workspace in
   Northwind” or “Only these workspaces”, with a checkbox per workspace and the current
   workspace ticked. With none ticked, the save shows “Choose at least one workspace.” A
-  person with access to only some workspaces adds a key for those, and for every
-  workspace only when they have access to all of them. A save returns to the list with
-  “Team subscription is added.”
+  person with access to only some workspaces sees a checkbox for each of those alone. A
+  save returns to the list with “Team subscription is added.”
 - A new key gets the value ID `key-<n>`, the number after the highest among the
   organisation's keys of that provider kind, which no page shows.
-  **Edit key** has **Workspaces** as **New model provider key** has. A save with other
+  **Edit key** has **Workspaces** as **New model provider key** has; a person with access to
+  only some workspaces reads “Every workspace in Northwind” there for a key of every
+  workspace, and cannot change it. A save with other
   workspaces moves the key, with its name, value, settings and state, to a provider of its
   key group that serves them, or to a new one, under the rules of **Remove** for a
   provider's last key. Where the keys of that provider already use the key's value ID,
@@ -4698,6 +4710,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: factory -->
+- The page of a run that could not start, such as when its harness could not be read, reads
+  “The run did not start.” and shows the cause and the fix that its work item shows.
+  Before, it showed a code, such as “did not start: harness_unresolved”.
+<!-- /feature -->
 <!-- feature: factory, workflow_model -->
 - A work item's title with a tag character, such as U+E0067, or with only U+200C and
   U+200D, is left out of a run's documents. Before, the documents had such a title, which
@@ -4802,6 +4819,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   verification, in its output frames, and a review comment written after it is on the
   proposal before it. Such a version counts for no stage, as the Thread and the Artifacts
   lists showed.
+- On the page **Reply**, "Asked as question 4" opens that question on the Questions tab,
+  in a new browser tab, so a reply you are writing stays. Before, the link did nothing.
+- On a stage's tab, "Follows question 2" opens an answered question 2 on the Questions
+  tab, and a decision 2 in the same frame. Before, the first was plain text and the link to
+  the second did nothing.
+- On the gate card, the run's number in "You can approve or send comments when Run 12
+  ends." links to that run. Before, it was plain text.
+- On the page **Reply** to a comment on a criterion, "AC-4" opens that criterion on the tab
+  that shows the acceptance criteria, in a new browser tab. Before, it was plain text.
 - An agent can read all of a work item's questions and review comments after a member's
   answer or comment: Qory Apiary stores both files with line breaks. Before, each file was
   one line, and an agent saw only the start of a long one.
@@ -5297,48 +5323,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - An install that ran the separately licensed image has the 19 migrations and its
   organisations adopted already: no migration of them runs, and the adoption changes
   nothing. Set `APIARY_IMAGE` in `.env` to `ghcr.io/qoryai/apiary`, its default.
-- To go back, deploy the previous image. The 15 tables the 19 migrations add stay in
-  place; do not roll the 19 migrations back (Upgrading, Rolling back). On an image
-  without them, these stop taking effect until the next upgrade:
-  - suspensions of accounts and organisations: a suspended account signs in again, and
-    a suspended organisation is no longer read-only;
-  - workspace access: each member reaches every workspace of their organisation again;
-  <!-- feature: organisation_policy -->
-  - each organisation's policy;
-  <!-- /feature -->
-  <!-- feature: organisation_variables -->
-  - each organisation's secrets and variables;
-  <!-- /feature -->
-  <!-- feature: managed_organisations -->
-  - operators, and the operators of workspaces;
-  <!-- /feature -->
-  - the features an instance admin took away from an organisation or granted to it:
-    every organisation has every feature the instance has;
-  - sign-up beyond the first and more than one workspace per organisation: nobody signs
-    up without an invitation, an organisation with a workspace creates no other, and the
-    console offers gateways only at a workspace. Organisations and workspaces that exist
-    stay.
-
-  A member added to an adopted organisation, and a workspace created in one, while the
-  previous image runs get no workspace access at the next upgrade, because the adoption
-  covers only organisations it has not adopted. That member reaches no workspace, and
-  the members of that workspace do not reach it, until they are added to it.
-- Upgrade every Qory Gateway before you upgrade Qory Apiary, to a gateway built with
-  qoryai/forager#52 or later. A gateway built before it returns an error for each batch
-  that contains one of the three image codes `image_access_denied`, `image_rate_limited`
-  and `image_registry_unreachable`.
-<!-- feature: factory, secrets -->
-- Upgrade every Qory Gateway first, to a gateway built with qoryai/forager#53 or later,
-  then upgrade Qory Apiary. Each model key in a run configuration has `pause_for_s`, a
-  member that the run configuration schema of an earlier gateway does not define. A run
-  registered before the upgrade keeps its one key and goes on across the deploy; its run
-  configuration gains `pause_for_s` (Migrations, below). Each key starts with no settings
-  and no state, so it shows “Available” until a gateway reports it.
-- Upgrade every Qory Gateway first, to a gateway built with qoryai/forager#57 or later,
-  then upgrade Qory Apiary. A model key with a Use up to percentage has
-  `use_up_to_percent` and `use_up_to_windows` in a run configuration, members that the run
-  configuration schema of an earlier gateway does not define.
-<!-- /feature -->
+- To go back to 0.1.0, restore the dump taken before the upgrade (the Upgrading guide,
+  Rolling back).
+- Start no new runs and wait until none is active. Then upgrade Qory Apiary, then every
+  gateway, then every machine (the Upgrading guide, The order of an upgrade). A newer
+  gateway or machine can send an end code of a run that an older Qory Apiary does not know.
+  Machines and gateways keep their access keys.
 - On a stop, Qory Apiary finishes the open requests for up to 20 seconds in total, then
   the running jobs for up to 15 seconds. Give the container or the service a stop grace
   period of at least 40 seconds. `compose.yaml` sets `stop_grace_period: 40s` for the
@@ -5346,17 +5336,19 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Qory Apiary needs Postgres 15 or later: the migration 20261206100000 makes unique
   indexes that count a missing value as one (`NULLS NOT DISTINCT`). An install on an
   earlier Postgres stops at that migration; upgrade Postgres first.
+- An instance of 0.1.0 whose `QORY_FEATURES` names `secrets` stops at the migration
+  20261016090200 while a workspace has an integration. Before the upgrade, write the
+  integrations down, back up, and empty the tables `workspace_connections`,
+  `connection_targets`, `integration_releases` and `service_definitions`. Add the
+  integrations again after it.
+- Replace `compose.yaml` with the release's. With the old file, Qory Apiary does not start:
+  it cannot read its keys.
 <!-- feature: factory -->
-- `compose.yaml` changes for the GitHub adapter: replace yours with the release's. Set
-  `QORY_GITHUB_PUBLIC_URL` in `.env` to `https://github.<host of PUBLIC_URL>`, with no
-  slash at the end: Qory Apiary calls the adapter at no other name. If this changes the
-  address:
-  - route the new name to the adapter in the reverse proxy;
-  - if the reverse proxy runs on this machine, set `PUBLIC_HOST` in `.env` to the host of
-    `PUBLIC_URL`;
-  - in the GitHub App's settings on GitHub, change the host of three addresses to the new
-    name: **Webhook URL** (`/v1/events`), **Setup URL** (`/v1/connect/return`) and
-    **Callback URL** (`/v1/connect/authorized`).
+- To turn on the GitHub adapter, set `QORY_GITHUB_PUBLIC_URL` in `.env` to
+  `https://github.<host of PUBLIC_URL>`, with no slash at the end: Qory Apiary calls the
+  adapter at no other name. Route that name to the adapter in the reverse proxy. If the
+  proxy runs on this machine, set `PUBLIC_HOST` in `.env` to the host of `PUBLIC_URL`. The
+  comments in `compose.yaml` list the other settings.
 <!-- /feature -->
 
 ### Migrations

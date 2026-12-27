@@ -1,3 +1,9 @@
+defmodule ApiaryWeb.WorkItemLive.GateRunTest.NoRunRead do
+  # A reader who may not read runs.
+  def check(_scope, :"run.read", _subject), do: {:error, :forbidden}
+  def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
+end
+
 defmodule ApiaryWeb.WorkItemLive.GateRunTest do
   # The gate card of a work item while a run goes on (`Apiary.Stages.gate_hold/1`), what
   # Request changes starts where a process reads the note, and the block of what
@@ -13,6 +19,7 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
   import Apiary.WorkItemsFixtures, only: [push_output!: 3, questions_result: 1]
 
   alias Apiary.{Processes, Repo, Stages}
+  alias Apiary.Dispatches.{DispatchRun, WritePlace}
   alias Apiary.Runs.Run
   alias Apiary.Stages.{GateDecision, Session}
   alias Apiary.WorkItems.WorkItem
@@ -45,6 +52,25 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
   # The processes of `entries`, besides the taken-in one.
   defp starts!(scope, entries), do: starts_fixture(scope.workspace, entries)
 
+  # Makes `run` a run of `workspace` that holds the draft of `work_item`, with no target, as
+  # a target is of one workspace.
+  defp holds_from!(run, workspace, work_item) do
+    record = Repo.one!(from r in Run, where: r.dispatch_run_id == ^run.id, select: r.id)
+    record = from r in Run, where: r.id == ^record
+    Repo.update_all(record, set: [dispatch_run_id: nil])
+    queued = from r in DispatchRun, where: r.id == ^run.id
+    moved = [workspace_id: workspace.id, target_id: nil, state: :claimed]
+    Repo.update_all(queued, set: moved)
+    Repo.update_all(record, set: [dispatch_run_id: run.id, workspace_id: workspace.id])
+
+    Repo.insert_all(
+      WritePlace,
+      for place <- WritePlace.work_places(work_item) do
+        Map.merge(place, %{organisation_id: run.organisation_id, dispatch_run_id: run.id})
+      end
+    )
+  end
+
   # A run of the process `id` alone, with its number.
   defp run!(work_item, id) do
     {:ok, run} = Repo.transact(fn -> Stages.queue_fact_run(reload(work_item), id) end)
@@ -71,6 +97,9 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
     |> Enum.join(" ")
   end
 
+  defp run_link(%{organisation: organisation, workspace: workspace}, number),
+    do: ~s|#{@hold} a.text-accent[href="#{~p"/#{organisation}/#{workspace}/runs/#{number}"}"]|
+
   defp requests(work_item) do
     Repo.all(
       from d in GateDecision,
@@ -91,6 +120,8 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       assert line(view, @hold) ==
                "You can approve when Run #{number} ends. If you send comments now, " <>
                  "triage-review reads them in that run."
+
+      assert has_element?(view, run_link(scope, number), "#{number}")
 
       assert has_element?(view, "#{@approve}[disabled]")
       assert has_element?(view, "#work-item-feedback-stage textarea")
@@ -125,6 +156,8 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       assert line(view, @hold) ==
                "You can approve or send comments when Run #{number} ends."
 
+      assert has_element?(view, run_link(scope, number), "#{number}")
+
       assert has_element?(view, "#{@approve}[disabled]")
 
       # What a person wrote before waits: Send is off, and no output has a comment button.
@@ -135,6 +168,35 @@ defmodule ApiaryWeb.WorkItemLive.GateRunTest do
       assert has_element?(view, "#work-item-feedback-send[disabled]", "Send 1 comment")
       render_click(view, "send", %{"seen" => work_item.stage_id})
       assert requests(work_item) == []
+    end
+
+    test "the run's number is text for a reader who may not read runs", %{
+      conn: conn,
+      scope: scope,
+      work_item: work_item
+    } do
+      starts!(scope, [@conflicts])
+      {_run, number} = run!(work_item, start_id("conflicts"))
+      :ok = Apiary.Edition.put_test_stub(__MODULE__.NoRunRead)
+      view = open(conn, scope, work_item)
+
+      assert line(view, @hold) == "You can approve or send comments when Run #{number} ends."
+      refute has_element?(view, "#{@hold} a")
+    end
+
+    # Another workspace has another run with the same number.
+    test "the number of a run of another workspace is text", %{
+      conn: conn,
+      scope: scope,
+      work_item: work_item
+    } do
+      starts!(scope, [@conflicts])
+      {run, number} = run!(work_item, start_id("conflicts"))
+      holds_from!(run, workspace_fixture(scope.organisation), reload(work_item))
+      view = open(conn, scope, work_item)
+
+      assert line(view, @hold) == "You can approve or send comments when Run #{number} ends."
+      refute has_element?(view, "#{@hold} a")
     end
 
     test "the line names the workflow by the name the workspace gives it", %{

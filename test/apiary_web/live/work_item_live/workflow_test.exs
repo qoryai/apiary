@@ -3280,7 +3280,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-stage-gate-outputs")
       assert has_element?(view, "#work-item-stage-gate-input-walkthrough")
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/ticket")
-      assert has_element?(view, "#work-item-artifact-list", "acceptance-criteria v1")
+      assert has_element?(view, "#work-item-artifact-list", "acceptance criteria v1")
     end
 
     test "a member the gate does not list sees the line and has no Approve", %{
@@ -8485,7 +8485,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         assert has_element?(
                  view,
                  "#work-item-record #work-item-artifact-list",
-                 "acceptance-criteria v1"
+                 "acceptance criteria v1"
                )
 
         assert has_element?(view, "#work-item-record #work-item-artifacts-h", "Artifacts")
@@ -8501,7 +8501,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(
                view,
                "#work-item-record #work-item-artifact-list",
-               "acceptance-criteria v1"
+               "acceptance criteria v1"
              )
     end
 

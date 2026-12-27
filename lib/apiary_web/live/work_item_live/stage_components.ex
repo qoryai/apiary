@@ -172,6 +172,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   attr :workspace, :any, default: nil, doc: "the workspace, whose domain chooses the icons"
 
+  attr :run_path, :any,
+    default: nil,
+    doc: "a function of a run's number to its page, or nil; nil for no links"
+
   def stage_card(assigns) do
     ~H"""
     <section
@@ -231,6 +235,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         note={@note}
         change_noun={@change_noun}
         workspace={@workspace}
+        run_path={@run_path}
       />
       <Feedback.column
         :if={@column && @page.state != :at_gate}
@@ -450,6 +455,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :note, :list, default: []
   attr :change_noun, :map, default: nil
   attr :workspace, :any, default: nil
+  attr :run_path, :any, default: nil
 
   defp stage_body(%{page: %{state: :running}} = assigns) do
     assigns =
@@ -574,6 +580,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       note={@note}
       change_noun={@change_noun}
       workspace={@workspace}
+      run_path={@run_path}
     />
     """
   end
@@ -678,6 +685,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :note, :list, default: []
   attr :change_noun, :map, default: nil
   attr :workspace, :any, default: nil
+  attr :run_path, :any, default: nil
 
   defp gate_card(assigns) do
     assigns =
@@ -864,7 +872,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         </div>
       </div>
       <p :if={@hold && @controls != []} id={"#{@id}-hold"} class="opacity-70">
-        {hold_line(@hold, @by_person)}
+        <.rich text={hold_line(@hold, hold_run(@hold, @workspace, @run_path), @by_person)} />
       </p>
       <Feedback.column
         :if={@column != nil or @controls != []}
@@ -921,22 +929,22 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   # Why the gate card's buttons are off while a run goes on (`Apiary.Stages.gate_hold/1`).
   # Where the gate's change requests pass it, and no person (`by_person?` false), the card
-  # has no Approve, so the line does not name it.
-  defp hold_line(%{run: run, workflow: nil}, false),
-    do: gettext("You can send comments when Run %{run} ends.", run: run)
+  # has no Approve, so the line does not name it. `run` is the run's number (`hold_run/3`).
+  defp hold_line(%{workflow: nil}, run, false),
+    do: rich_gettext("You can send comments when Run %{run} ends.", run: run)
 
-  defp hold_line(%{run: run, workflow: workflow}, false),
+  defp hold_line(%{workflow: workflow}, run, false),
     do:
-      gettext("If you send comments now, %{workflow} reads them in Run %{run}.",
+      rich_gettext("If you send comments now, %{workflow} reads them in Run %{run}.",
         run: run,
         workflow: workflow
       )
 
-  defp hold_line(%{run: run, workflow: nil}, _by_person?),
-    do: gettext("You can approve or send comments when Run %{run} ends.", run: run)
+  defp hold_line(%{workflow: nil}, run, _by_person?),
+    do: rich_gettext("You can approve or send comments when Run %{run} ends.", run: run)
 
-  defp hold_line(%{run: run, workflow: workflow}, _by_person?) do
-    gettext(
+  defp hold_line(%{workflow: workflow}, run, _by_person?) do
+    rich_gettext(
       "You can approve when Run %{run} ends. If you send comments now, %{workflow} reads them in that run.",
       run: run,
       workflow: workflow
@@ -964,6 +972,13 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       # Whether a person passes the gate, and not its change requests.
       by_person: Map.get(assigns.page, :passes, :person) == :person
     )
+  end
+
+  # The number of the run that holds the gate, a link to its page where it is a run of the
+  # page's workspace that the reader may read.
+  defp hold_run(%{run: number, workspace_id: id}, workspace, run_path) do
+    path = run_path && workspace && workspace.id == id && run_path.(number)
+    if path, do: {:link, path, to_string(number), "text-accent"}, else: number
   end
 
   # The gate card's controls (`gate_controls/2`), the mark of each changed version on its

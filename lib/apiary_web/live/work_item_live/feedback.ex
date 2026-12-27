@@ -16,8 +16,14 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   #     error:}`;
   #   * `stage_key`, a number that a sent or added comment raises, so that the field "Comment
   #     on <stage>" is a new one, empty;
-  #   * `titles`, by a mockup version's public id, its screens' titles by id, and by the name
+  #   * `places`, what a comment in that field can be on beside the whole stage, the entries of
+  #     its menu (`placed/1`), and `about`, the one picked, nil for the whole stage: each
+  #     `%{version:, spot:, on:, words:}`. An `about` with a text stays on its version when the
+  #     output gets a newer one;
+  #   * `titles`, by a mockup version's public id, its screens' titles by id; by the name
   #     of an output named after its target (`Apiary.Artifacts.Delivery.name/1`), the target's;
+  #     and by the `on` of a film or a picture of a verification, `{words, at}`, `at` the end of
+  #     the DOM id of its place in the verification's frame;
   #   * `pinned`, by a mockup version's public id, the pins its frame has;
   #   * `going`, the comment to go to once the page has its tab;
   #   * `offer`, whether the person can comment now (`offer/2`);
@@ -28,7 +34,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   # `ApiaryWeb.WorkItemLive.Show` makes of these what the page shows: `marks`, the comments of
   # the tab's stage at their places (`frame/2`), with `criteria`, those at the criteria's rows
   # of an earlier stage's tab at a later gate (`criteria_marks/2`), nil for none; `column`, `column/1`'s; and `kept`, the
-  # comments of the tab's stage that the column does not have, as after Approve. `listed/4`
+  # comments of the tab's stage that the column does not have, as after Approve. `listed/2`
   # makes a stage's drafts the comments it shows, numbered in the order they were written.
   #
   # A page that connects again, as after a deploy, begins with no form open. The browser
@@ -41,16 +47,19 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   import Phoenix.LiveView, only: [push_event: 3]
 
   alias Apiary.{Artifacts, Runs}
-  alias Apiary.Artifacts.Delivery
+  alias Apiary.Artifacts.{ChangeOutcome, Delivery, Verification}
   alias Apiary.WorkItems.{Feedback, Spot, WorkItemTarget}
   alias ApiaryWeb.ArtifactComponents
   alias ApiaryWeb.ArtifactLive.{Load, Markdown, MockupViewer}
   alias ApiaryWeb.{Format, TargetComponents}
   alias ApiaryWeb.WorkItemComponents
-  alias ApiaryWeb.WorkItemLive.VerifyTab
+  alias ApiaryWeb.WorkItemLive.{StageTab, VerifyTab}
 
   @events ~w(feedback_open feedback_draft feedback_cancel feedback_add feedback_stage
-             feedback_change feedback_save feedback_delete feedback_go feedback_recover)
+             feedback_about feedback_change feedback_save feedback_delete feedback_go
+             feedback_recover)
+
+  @videos Artifacts.Format.video_types()
 
   def events, do: @events
 
@@ -65,6 +74,8 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
       writing: nil,
       changing: %{},
       stage_key: 0,
+      places: [],
+      about: nil,
       titles: %{},
       pinned: %{},
       going: nil
@@ -83,10 +94,187 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     |> titled(for(%{version: %{}} = draft <- drafts, do: Spot.on(draft.version, draft.spot)))
   end
 
+  # placed/1 is the socket with `places`: at a stage with a `verification` output, where the
+  # person can comment now, the film of each target's verification that waits for the approval,
+  # each picture that proves a criterion there, and the newest version of each output the take
+  # in delivers, such as the pull request.
+  def placed(%{assigns: %{offer: true, flow: %{stage: %{} = stage} = flow}} = socket) do
+    if StageTab.verify?(stage) do
+      %{spot_artifacts: artifacts, row: row} = socket.assigns
+
+      {shown, socket} =
+        shown(socket, ChangeOutcome.to_approve(artifacts, stage.id, row.take_in))
+
+      changes =
+        for %{type: type} = artifact <- Artifacts.of_take_in(artifacts, row.take_in),
+            type in delivered(flow),
+            %{} = version <- [Artifacts.newest_counted(artifact)],
+            do: {version.public_id, nil, on(socket, version.public_id, nil)}
+
+      socket = titled(socket, for({_version, _spot, on} <- changes, do: on))
+      socket = update(socket, :titles, &Map.merge(&1, titles_of(shown)))
+
+      places(
+        socket,
+        for {version, spot, on} <- Enum.map(shown, &Tuple.delete_at(&1, 3)) ++ changes do
+          words = words(on, artifacts, socket.assigns.titles)
+          %{version: version, spot: spot, on: on, words: words}
+        end
+      )
+    else
+      places(socket, [])
+    end
+  end
+
+  def placed(socket), do: places(socket, [])
+
+  # With no text typed, the entry picked is the newest version's.
+  defp places(%{assigns: %{about: about, comment: comment}} = socket, places) do
+    about =
+      if about && !text(comment),
+        do: picked(places, about) || Enum.find(places, &(&1.words == about.words)),
+        else: about
+
+    assign(socket, places: places, about: about)
+  end
+
+  defp picked(places, %{version: version, spot: spot}),
+    do: Enum.find(places, &(&1.version == version and &1.spot == spot))
+
+  defp delivered(flow), do: Enum.map(flow.delivered, & &1.type)
+
+  # about/1 is what the text of "Comment on <stage>" is on, as the menu shows it, nil for the
+  # whole stage.
+  def about(%{about: nil}), do: nil
+
+  def about(%{places: places, about: about, spot_artifacts: artifacts, titles: titles}) do
+    with nil <- picked(places, about) do
+      old = old(about.on, artifacts, titles)
+      %{about | words: Enum.join([about.words | List.wrap(old && old_words(old))], " · ")}
+    end
+  end
+
+  # The films and the pictures of `versions` of the verification, in the menu's order, each
+  # `{version, spot, on, {words, at}}`: a film for each target; then each picture by the
+  # criteria it proves, with its number among those of its first criterion where one of them
+  # has another picture, or it proves several. With several targets each has its target's name.
+  defp shown(socket, versions) do
+    %{spot_artifacts: artifacts, stored_reads: reads} = socket.assigns
+    {verifications, reads} = VerifyTab.verifications(artifacts, versions, scope(socket), reads)
+
+    shown =
+      for %{version: %{run: run, number: number} = version} = verification <- verifications do
+        several? =
+          Enum.any?(verifications, fn %{version: %{run: other}} ->
+            other.take_in == run.take_in and other.target_id != run.target_id
+          end)
+
+        written = counting(artifacts, version.run_id)
+        verification = Verification.with_proof(verification, written, run.take_in, number)
+        parts = if several?, do: "parts-#{VerifyTab.target_key(verification)}", else: "parts"
+        target = if several?, do: List.wrap(verification.target && verification.target.name)
+
+        film =
+          for %{version: %{public_id: id}} <- List.wrap(Verification.film(verification)),
+              do: {id, nil, [gettext("Film")], "#{parts}-verified"}
+
+        pictures =
+          for {{id, file}, words, criterion} <- pictures(verification),
+              do: {id, %{"file" => file}, words, "#{parts}-matrix-#{criterion}"}
+
+        for places <- [film, pictures] do
+          for {id, spot, words, at} <- places do
+            {id, spot, on(socket, id, spot), {Enum.join(words ++ List.wrap(target), " · "), at}}
+          end
+        end
+      end
+
+    {films, pictures} = shown |> Enum.map(&List.to_tuple/1) |> Enum.unzip()
+    {Enum.concat(films ++ pictures), assign(socket, :stored_reads, reads)}
+  end
+
+  # The artifacts, in which the versions that the run `run_id` wrote count, also once it is
+  # cancelled: they are what its verification shows.
+  defp counting(artifacts, run_id) do
+    for artifact <- artifacts do
+      versions =
+        for version <- artifact.versions,
+            do:
+              if(version.run_id == run_id, do: Map.put(version, :cancelled, false), else: version)
+
+      %{artifact | versions: versions}
+    end
+  end
+
+  defp pictures(%{rows: rows}) do
+    linked =
+      for %{criterion: criterion, proof: proof} <- rows,
+          %{kind: :picture, version: version, file: file} <- proof,
+          uniq: true,
+          do: {{version.public_id, file.filename}, criterion}
+
+    for picture <- linked |> Enum.map(&elem(&1, 0)) |> Enum.uniq() do
+      [first | _rest] = criteria = for {^picture, criterion} <- linked, do: criterion
+      alike = for {other, ^first} <- linked, do: other
+      number = Enum.find_index(alike, &(&1 == picture)) + 1
+
+      name =
+        if Enum.count(linked, fn {_picture, criterion} -> criterion in criteria end) > 1,
+          do: gettext("Picture %{number}", number: Format.number(number)),
+          else: gettext("Picture")
+
+      {picture, [name, Enum.map_join(criteria, ", ", &VerifyTab.shown_id/1)], first}
+    end
+  end
+
+  # Of two with one `on`, the first counts.
+  defp titles_of(shown),
+    do: for({_version, _spot, on, title} <- Enum.reverse(shown), into: %{}, do: {on, title})
+
+  # The socket with the words of the films and the pictures of `ons` that it has none of yet:
+  # those of an earlier verification, or of one that a cancelled run wrote, which comes last.
+  defp shown_before(socket, ons) do
+    %{spot_artifacts: artifacts, titles: titles} = socket.assigns
+
+    if Enum.any?(ons, &(not is_map_key(titles, &1) and media?(&1, artifacts))) do
+      versions =
+        for %{type: "verification", name: "main", versions: versions} <- artifacts,
+            %{withdrawn: false, run: %{}} = version <- versions,
+            do: version
+
+      {shown, socket} = shown(socket, Enum.sort_by(versions, &Artifacts.cancelled?/1))
+      assign(socket, :titles, Map.merge(titles_of(shown), titles))
+    else
+      socket
+    end
+  end
+
+  defp media?(%{"file" => _name}, _artifacts), do: true
+
+  defp media?(%{"artifact" => _type, "version" => _number} = on, artifacts) do
+    version = if not spot?(on), do: version(artifacts, on)
+    version != nil and Enum.any?(version.files, &(&1.content_type in @videos))
+  end
+
+  defp media?(_on, _artifacts), do: false
+
+  # headed?/2 is whether the card of a sent comment on `on` has its words as the head: an entry
+  # of the menu beside the stage.
+  def headed?(%{titles: titles, flow: flow}, on),
+    do: is_map_key(titles, on) or (flow != nil and on["artifact"] in delivered(flow))
+
+  # at/2 is the end of the DOM id of the place of the comment `draft` in the verification's
+  # frame, for a film or a picture; else nil.
+  def at(titles, draft) do
+    with {_words, at} <- titles[Spot.on(draft.version, draft.spot)], do: at
+  end
+
   # titled/2 reads the titles of the screens that `ons` are on, `t:Spot.on/2` or an artifact
-  # comment's `on`, once for each version of a mockup, and the names of the targets that the
-  # outputs are named after.
+  # comment's `on`, once for each version of a mockup, the names of the targets that the
+  # outputs are named after, and the words of the films and the pictures.
   def titled(socket, ons) do
+    socket = shown_before(socket, ons)
+
     titles =
       for %{"artifact" => "mockup", "screen" => _screen} = on <- ons,
           version = version(socket.assigns.spot_artifacts, on),
@@ -133,12 +321,13 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
      socket}
   end
 
-  defp version(artifacts, %{"artifact" => type, "version" => number} = on) do
-    name = on["name"] || "main"
-
-    with %{versions: versions} <- Enum.find(artifacts, &(&1.type == type and &1.name == name)),
+  defp version(artifacts, %{"version" => number} = on) do
+    with %{versions: versions} <- output(artifacts, on),
          do: Enum.find(versions, &(&1.number == number))
   end
+
+  defp output(artifacts, %{"artifact" => type} = on),
+    do: Enum.find(artifacts, &(&1.type == type and &1.name == (on["name"] || "main")))
 
   # offer/2 is whether the person can comment at the stage, whose latest run is `attempt`:
   # where Send would take a comment now or once the run that goes on ends (`Feedback.plan/5`).
@@ -171,10 +360,15 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
 
   defp asks_nothing?(_flow), do: false
 
-  # listed/4 is the comments of `drafts` on the stage `stage_id`: `%{id:, n:, words:, text:,
-  # change:, lock:, version:, spot:, type:, name:, old:}`, `version` the public id, nil for the
-  # whole stage, and `old` its number where the output has a newer one.
-  def listed(drafts, stage_id, artifacts, titles) do
+  # listed/2 is the comments of the page's `drafts` on the stage `stage_id`: `%{id:, n:, words:,
+  # text:, change:, lock:, version:, spot:, type:, name:, old:, link:}`, `version` the public
+  # id, nil for the whole stage, `old` its number where the output has a newer one, and `link`
+  # whether the page has its place: a stage with a verification has none of what it delivers.
+  def listed(assigns, stage_id) do
+    %{drafts: drafts, spot_artifacts: artifacts, titles: titles, flow: flow} = assigns
+    stage = flow && Enum.find(flow.stages, &(&1.id == stage_id))
+    placeless = if stage && StageTab.verify?(stage), do: delivered(flow), else: []
+
     drafts
     |> Enum.filter(&(&1.stage_id == stage_id))
     |> Enum.with_index(1)
@@ -192,30 +386,47 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
         spot: draft.spot,
         type: artifact && artifact.type,
         name: artifact && artifact.name,
-        old: draft.version && old(draft.version, artifacts)
+        old: draft.version && old(Spot.on(draft.version, draft.spot), artifacts, titles),
+        link: artifact != nil and artifact.type not in placeless
       }
     end)
   end
 
-  defp old(%{number: number, artifact: %{type: type, name: name}}, artifacts) do
-    case Enum.find(artifacts, &(&1.type == type and &1.name == name)) do
-      %{} = artifact ->
-        newest = Artifacts.newest_counted(artifact)
-        if newest && newest.number > number, do: number
-
-      nil ->
-        nil
-    end
+  # The number of the version that `on` is on, where its output has a newer one; for a film or
+  # a picture one of the same target, as the runs of every target write versions of the same
+  # names.
+  defp old(%{"version" => number} = on, artifacts, titles) do
+    with %{} = output <- output(artifacts, on),
+         output = if(is_map_key(titles, on), do: of_target(output, number), else: output),
+         %{number: newest} when newest > number <- Artifacts.newest_counted(output),
+         do: number,
+         else: (_newest -> nil)
   end
 
-  # words/3 is the place `on` as a person reads it: "Bookings · Export", “the sentence”, "AC-4"
-  # or "Spec", with its target where it is one of several outputs named after theirs.
+  defp of_target(%{versions: versions}, number) do
+    target = versions |> Enum.find(&(&1.number == number)) |> target_id()
+    %{versions: Enum.filter(versions, &(target_id(&1) == target))}
+  end
+
+  defp target_id(%{run: %{target_id: id}}), do: id
+  defp target_id(_version), do: nil
+
+  defp old_words(number),
+    do: gettext("Version %{version}", version: Format.number(number))
+
+  # words/3 is the place `on` as a person reads it: "Bookings · Export", “the sentence”, "AC-4",
+  # "Film", "Picture · AC-4" or "Spec", with its target where it is one of several outputs
+  # named after theirs.
   def words(on, artifacts \\ [], titles \\ %{})
+
+  def words(on, _artifacts, titles) when is_map_key(titles, on), do: elem(titles[on], 0)
 
   # The whole round of a run.
   def words(%{"run" => _number}, _artifacts, _titles), do: nil
   def words(%{"quote" => sentence}, _artifacts, _titles), do: "“#{sentence}”"
   def words(%{"criterion" => id}, _artifacts, _titles), do: VerifyTab.shown_id(id)
+  # A picture of no verification.
+  def words(%{"file" => _name}, _artifacts, _titles), do: gettext("Picture")
 
   def words(%{"screen" => screen} = on, artifacts, titles) do
     version = version(artifacts, on)
@@ -310,15 +521,31 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   def handle_event("feedback_stage", params, socket) do
     text = params["comment"] || ""
 
-    case text(text) && added(socket, %{text: text, version: nil}) do
+    case text(text) && added(socket, Map.put(on_about(socket) || %{}, :text, text)) do
       nil ->
         socket
 
       {:ok, _draft} ->
-        socket |> assign(comment: "", move_error: nil) |> update(:stage_key, &(&1 + 1)) |> load()
+        socket
+        |> assign(comment: "", about: nil, move_error: nil)
+        |> update(:stage_key, &(&1 + 1))
+        |> load()
 
       {:error, reason} ->
         assign(socket, comment: text, move_error: error(reason))
+    end
+  end
+
+  # The entry picked in the menu, with none the whole stage.
+  def handle_event("feedback_about", params, socket) do
+    with %{"version" => version} = at <- recovered(params),
+         {:ok, spot} <- Spot.cast(at["spot"]),
+         %{} = on <- on(socket, version, spot) do
+      socket = titled(socket, [on])
+      words = words(on, socket.assigns.spot_artifacts, socket.assigns.titles)
+      assign(socket, :about, %{version: version, spot: spot, on: on, words: words})
+    else
+      _stage -> assign(socket, :about, nil)
     end
   end
 
@@ -426,12 +653,18 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   # `Feedback.send_all/5` takes it (`t:Feedback.given/0`).
   def typed(%{assigns: %{writing: writing, changing: changing, row: row}} = socket) do
     %{
+      about: on_about(socket),
       new: if(writing && writing.stage == row.stage_id, do: given(writing)),
       changes:
         for {id, form} <- changing, find(socket, id).stage_id == row.stage_id do
           form |> given() |> Map.put(:id, id)
         end
     }
+  end
+
+  defp on_about(%{assigns: assigns}) do
+    about = about(assigns)
+    about && Map.take(about, [:version, :spot])
   end
 
   defp given(form) do
@@ -873,7 +1106,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   attr :column, :map,
     default: nil,
     doc:
-      "`%{stage:, seen:, questions:, answered:, decisions:, comments:, on:, text:, key:, writing:, changing:, filled:, send:, approve_off:, unread:, error:}`, `send` nil where Approve takes its place; nil for the buttons alone"
+      "`%{stage:, seen:, questions:, answered:, decisions:, comments:, on:, text:, key:, places:, about:, writing:, changing:, filled:, send:, approve_off:, unread:, error:}`, `send` nil where Approve takes its place; nil for the buttons alone"
 
   attr :form, :boolean,
     default: false,
@@ -929,22 +1162,38 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
         class="q-fb-stage"
         phx-change={draft_change("answer_draft")}
         phx-submit="feedback_stage"
+        phx-auto-recover="answer_recover"
         novalidate
         hidden={!(@column && @column.on)}
       >
         <input type="hidden" name="number" value={@number} />
-        <textarea
+        <div :if={@column && @column.on} class={["q-fb-about", menu?(@column) && "textarea"]}>
+          <.about_menu
+            :if={menu?(@column)}
+            id={"#{@id}-about"}
+            field={"#{@id}-stage-text-#{@column.key}"}
+            stage={@column.stage}
+            places={@column.places}
+            about={@column.about}
+          />
+          <textarea
+            id={"#{@id}-stage-text-#{@column.key}"}
+            name="comment"
+            rows="1"
+            class={!menu?(@column) && "textarea"}
+            placeholder={gettext("Comment on %{stage}", stage: about_words(@column))}
+            aria-label={gettext("Comment on %{stage}", stage: about_words(@column))}
+            phx-blur={JS.remove_attribute("phx-debounce")}
+            phx-no-format
+          >{["\n", @column.text]}</textarea>
+        </div>
+        <.button
           :if={@column && @column.on}
-          id={"#{@id}-stage-text-#{@column.key}"}
-          name="comment"
-          rows="1"
-          class="textarea"
-          placeholder={gettext("Comment on %{stage}", stage: @column.stage)}
-          aria-label={gettext("Comment on %{stage}", stage: @column.stage)}
-          phx-blur={JS.remove_attribute("phx-debounce")}
-          phx-no-format
-        >{["\n", @column.text]}</textarea>
-        <.button :if={@column && @column.on} id={"#{@id}-stage-add"} type="submit" size="xs">
+          id={"#{@id}-stage-add"}
+          type="submit"
+          size="xs"
+          variant={if @column.filled == :stage, do: "primary", else: "default"}
+        >
           {gettext("Add")}
         </.button>
       </form>
@@ -990,6 +1239,65 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
     </div>
     """
   end
+
+  # menu?/1 is whether the field "Comment on <stage>" of the column has its menu.
+  def menu?(%{places: places, about: about}), do: places != [] or about != nil
+
+  defp about_words(%{about: about, stage: stage}), do: if(about, do: about.words, else: stage)
+
+  attr :id, :string, required: true
+  attr :field, :string, required: true, doc: "the DOM id of the field under it"
+  attr :stage, :string, required: true
+  attr :places, :list, required: true
+  attr :about, :map, required: true
+
+  # about_menu/1 is the menu over the field "Comment on <stage>": what the comment is on.
+  defp about_menu(assigns) do
+    ~H"""
+    <input :if={@about} type="hidden" name="place" value={place_json(@about)} />
+    <div
+      id={@id}
+      class="q-fb-menu dropdown dropdown-end"
+      phx-hook="Menu"
+      data-float
+      phx-mounted={JS.ignore_attributes(["class"])}
+    >
+      <button
+        id={"#{@id}-button"}
+        type="button"
+        class="q-fb-menu-btn"
+        aria-haspopup="menu"
+        aria-expanded="false"
+        aria-label={gettext("About: %{place}", place: about_words(assigns))}
+        phx-mounted={JS.ignore_attributes(["aria-expanded"])}
+      >
+        <span class="truncate">{about_words(assigns)}</span>
+        <.icon name="hero-chevron-down-micro" class="size-4 text-faint" />
+      </button>
+      <ul
+        class="q-rowmenu-list menu menu-sm dropdown-content"
+        role="menu"
+        aria-label={gettext("About")}
+        popover="manual"
+        phx-mounted={JS.ignore_attributes(["style"])}
+      >
+        <.menu_item checked={@about == nil} phx-click={about("", @field)}>{@stage}</.menu_item>
+        <.menu_item
+          :for={place <- @places}
+          checked={@about != nil and picked([place], @about) != nil}
+          phx-click={about(place_json(place), @field)}
+        >
+          {place.words}
+        </.menu_item>
+      </ul>
+    </div>
+    """
+  end
+
+  defp about(place, field),
+    do: "feedback_about" |> JS.push(value: %{place: place}) |> JS.focus(to: "##{field}")
+
+  defp place_json(place), do: Jason.encode!(Map.take(place, [:version, :spot]))
 
   attr :id, :string, required: true
 
@@ -1046,7 +1354,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
           <span class="q-fb-n">{comment.n}</span>
           <div class="min-w-0">
             <button
-              :if={comment.version}
+              :if={comment.link}
               id={"#{@id}-#{comment.id}-go"}
               type="button"
               class="q-fb-spot"
@@ -1054,8 +1362,8 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
               phx-value-id={comment.id}
               title={if(comment.lock, do: let_words(comment.lock), else: comment.words)}
               phx-no-format
-            >{comment.words}<span :if={comment.old}> · {gettext("Version %{version}", version: Format.number(comment.old))}</span><.icon :if={comment.lock} name="hero-lock-open-micro" class="q-fb-open size-3.5" /><span :if={comment.lock} class="sr-only">{let_words(comment.lock)}</span></button>
-            <span :if={!comment.version} class="q-fb-spot">{@stage}</span>
+            >{comment.words}<span :if={comment.old}> · {old_words(comment.old)}</span><.icon :if={comment.lock} name="hero-lock-open-micro" class="q-fb-open size-3.5" /><span :if={comment.lock} class="sr-only">{let_words(comment.lock)}</span></button>
+            <span :if={!comment.link} class="q-fb-spot" phx-no-format>{comment.words || @stage}<span :if={comment.old}> · {old_words(comment.old)}</span></span>
             <p :if={!@changing[comment.id]} class="q-fb-text" phx-no-format>{comment.text}</p>
             <.closed_form
               :if={@change and !@changing[comment.id]}
@@ -1153,7 +1461,7 @@ defmodule ApiaryWeb.WorkItemLive.Feedback do
   end
 
   # spot?/1 is whether `on` has a place in its output.
-  def spot?(on), do: Enum.any?(~w(quote criterion screen), &is_map_key(on, &1))
+  def spot?(on), do: Enum.any?(~w(quote criterion screen file), &is_map_key(on, &1))
 
   # version_id/4 is the public id of the version `number` of an output, nil for none.
   def version_id(artifacts, type, name, number) do

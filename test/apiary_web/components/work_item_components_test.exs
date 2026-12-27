@@ -480,6 +480,8 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
         on: true,
         text: "",
         key: 0,
+        places: [],
+        about: nil,
         changing: %{},
         writing: false,
         filled: :approve,

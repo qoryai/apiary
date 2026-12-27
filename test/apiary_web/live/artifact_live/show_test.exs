@@ -660,7 +660,7 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
 
       {:ok, view, _html} = live(ctx.conn, page(ctx, bids))
 
-      assert has_element?(view, "table table th", "name")
+      assert has_element?(view, "table table th", "Name")
       assert has_element?(view, "table table td", "Web shop")
       assert has_element?(view, "table table table td", "javascript:x")
       refute has_element?(view, ~s(a[href="javascript:x"]))
@@ -737,6 +737,60 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
         assert html =~ markdown, name
         refute html =~ "<a href", name
       end
+    end
+
+    test "a member's row has its title in the type's schema, else its name in words" do
+      schema = %{
+        "title" => "Feedback",
+        "properties" => %{
+          "sources" => %{"title" => "What people asked", "items" => %{"$ref" => "#/$defs/source"}},
+          "loop" => %{"$ref" => "#/$defs/loop"}
+        },
+        "$defs" => %{
+          "source" => %{
+            "type" => "object",
+            "properties" => %{
+              "by" => %{"title" => "Asked\u202E by"},
+              "at" => %{"title" => "\u202E"},
+              "acted_by" => %{"anyOf" => [%{"type" => "string"}, %{"type" => "null"}]}
+            }
+          },
+          "loop" => %{"$ref" => "#/$defs/loop"}
+        }
+      }
+
+      titles = fn schema, value ->
+        render_component(&ArtifactComponents.view/1,
+          id: "view",
+          type: %Apiary.Artifacts.Type{
+            name: "feedback",
+            base_view: :structured,
+            json_schema: schema
+          },
+          version: %Apiary.Artifacts.Version{
+            files: [%Apiary.Artifacts.ArtifactFile{filename: "a.json"}]
+          },
+          content: %{"a.json" => {:json, value}},
+          path: fn _file -> "/a.json" end
+        )
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("th")
+        |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+      end
+
+      value = %{
+        "sources" => [%{"acted_by" => nil, "at" => "10:00", "by" => "ana"}],
+        "loop" => %{"in-turn" => 1},
+        "extra_member" => true
+      }
+
+      assert titles.(schema, value) ==
+               ["Extra member", "Loop", "In turn", "What people asked", "1"] ++
+                 ["Acted by", "At", "Asked by"]
+
+      # A type with no schema, such as a standard one.
+      assert titles.(nil, value) ==
+               ["Extra member", "Loop", "In turn", "Sources", "1", "Acted by", "At", "By"]
     end
 
     test "says the table is cut only when values are left out" do
@@ -932,8 +986,7 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
                "Withdrew demo note voucher-expired (version 2)"
              )
 
-      # The title of the other versions keeps the type's id.
-      assert has_element?(view, "#artifact-header", "demo-note voucher-expired v1")
+      assert has_element?(view, "#artifact-header", "demo note voucher-expired v1")
     end
 
     test "a withdrawal's own page reads as a withdrawal, with no view and no file list", ctx do
@@ -1253,7 +1306,7 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
             "base_branch",
             "qory/wi_example",
             "Structured",
-            ~r/pull-request (t-|v1|·)/,
+            ~r/pull[- ]request (t-|v1|·)/,
             name
           ],
           do: refute(html =~ word)
@@ -1271,7 +1324,7 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       refute dead =~ "base_branch"
       # The type and the target's hashed name, as the title read before; the chrome's icon
       # `lucide-git-pull-request` stays.
-      refute dead =~ ~r/pull-request (t-|v1|·)/
+      refute dead =~ ~r/pull[- ]request (t-|v1|·)/
       refute dead =~ Apiary.Artifacts.Delivery.name("example-org/example-site")
       assert has_element?(view, ".q-trail-page[aria-current=page]", "Show math in the note")
       refute dead =~ ~s(id="artifact-view-part")
@@ -1304,6 +1357,36 @@ defmodule ApiaryWeb.ArtifactLive.ShowTest do
       refute has_element?(view, "#artifact-change-link", "Not delivered yet")
       assert has_element?(view, "#artifact-change-text strong", ~r/^math$/)
       no_stored_fields(view, render(view))
+    end
+
+    test "a version's rows have the titles of the schema in its run's process", ctx do
+      {:ok, _type} =
+        Artifacts.create_type(ctx.scope, ctx.scope.workspace, %{
+          name: "feedback",
+          base_view: :structured,
+          json_schema: %{"properties" => %{"acted_by" => %{"title" => "Title of the workspace"}}}
+        })
+
+      entry = %{
+        "name" => "feedback",
+        "base_view" => "structured",
+        "json_schema" => %{"properties" => %{"acted_by" => %{"title" => "Clicked by"}}}
+      }
+
+      version = pushed!(ctx, "feedback", [{"feedback.json", ~s({"acted_by":"ana"})}])
+      {:ok, view, _html} = live(ctx.conn, page(ctx, version))
+      assert has_element?(view, "#artifact-view-part th", "Title of the workspace")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^ctx.run.id),
+          set: [
+            harness_record: %{"commit" => String.duplicate("a", 40), "artifact_types" => [entry]}
+          ]
+        )
+
+      {:ok, view, _html} = live(ctx.conn, page(ctx, version))
+      assert has_element?(view, "#artifact-view-part th", "Clicked by")
     end
 
     test "a version of a type the process does not deliver keeps its structured view", ctx do

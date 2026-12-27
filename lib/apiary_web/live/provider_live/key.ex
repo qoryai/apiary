@@ -63,6 +63,7 @@ defmodule ApiaryWeb.ProviderLive.Key do
       login? = Login.provider?(provider)
       rejection = ModelKeys.rejections(provider)[key.id]
       identity = Identity.of(provider, key, Login.by_key(provider))
+      reached = ModelKeyComponents.reached(scope)
 
       {:ok,
        socket
@@ -76,7 +77,8 @@ defmodule ApiaryWeb.ProviderLive.Key do
          new_key: ModelKeyComponents.new_key(rejection, provider),
          identity: identity,
          title: Identity.display_name(key, identity),
-         workspaces: Organisations.list_workspaces(scope),
+         workspaces: reached,
+         unlisted: unlisted(scope, provider, reached),
          choose_workspaces: Apiary.Edition.scope_setting?(scope),
          limit_windows: ModelKeys.limit_windows(provider),
          sections: SettingsComponents.sections(scope, :organisation),
@@ -102,6 +104,14 @@ defmodule ApiaryWeb.ProviderLive.Key do
     else
       _not_there -> raise ApiaryWeb.NotFound
     end
+  end
+
+  # The ids of the key's workspaces in use that the form does not list, as the person does
+  # not reach them. A save sends them too (`reach/2`), so it keeps them also when the
+  # person got access to one while the form was open.
+  defp unlisted(scope, provider, reached) do
+    served = Connections.workspace_ids_of(provider)
+    for %{id: id} <- Organisations.list_workspaces(scope) -- reached, id in served, do: id
   end
 
   # The key's state when it needs a new sign-in, as the list of keys shows it; else nil.
@@ -255,13 +265,17 @@ defmodule ApiaryWeb.ProviderLive.Key do
      |> push_navigate(to: list_path(socket.assigns.current_scope))}
   end
 
-  # The workspaces the form chose, where it shows Workspaces; else none, and the key stays
+  # The workspaces the form chose, with those it does not list (`unlisted/3`), where it
+  # shows Workspaces; else none, and the key stays
   # where it is. A save of the provider's workspaces moves nothing
   # (`Apiary.Connections.update_provider_key/4`).
-  defp reach(%{choose_workspaces: true}, params) do
+  defp reach(%{choose_workspaces: true, unlisted: unlisted}, params) do
     if params["reach"] == "all",
       do: %{"applies_to" => "all"},
-      else: %{"applies_to" => "selected", "workspace_ids" => ticked(params["workspace_ids"])}
+      else: %{
+        "applies_to" => "selected",
+        "workspace_ids" => ticked(params["workspace_ids"]) ++ unlisted
+      }
   end
 
   defp reach(_assigns, _params), do: %{}
@@ -415,7 +429,8 @@ defmodule ApiaryWeb.ProviderLive.Key do
             id="key"
             form={@form}
             workspaces={@workspaces}
-            organisation={@current_scope.organisation.name}
+            scope={@current_scope}
+            every_workspace={@provider.applies_to == "all"}
           />
           <ModelKeyComponents.settings_fields
             form={@form}

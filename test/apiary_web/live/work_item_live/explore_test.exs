@@ -3061,6 +3061,14 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       # The rows read 1, 2, 3, 4 from the top: the open question, the decision, then the
       # two that follow it.
       assert numbered(view, "##{q}") == ["#{n}-1", "#{n}-2", "#{n}-3", "#{n}-4"]
+
+      # Explore's tab has the same frame, where each link opens a row of that frame too.
+      {:ok, view, _html} = live(conn, explore(scope, work_item.number))
+      e = "work-item-explore-questions"
+
+      assert has_element?(view, ~s(##{e}-question-3 a[href="##{n}-2"]), "Follows question 2")
+      assert has_element?(view, "##{e}-open-decision-2 > summary ##{n}-2")
+      assert has_element?(view, ~s(##{e}-question-4 a[href="##{e}-question-3"]))
     end
 
     test "a decision asked before an open question is the frame's first row", %{
