@@ -75,10 +75,21 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   # of the numbers of places, of the comments' numbers and of the screen's id alone: none of
   # the screen's texts, ids or classes is in it. The words of an element (`element/2`) go to
   # the person's page as a text.
+  #
+  # The layer relies on the check of a push (`Apiary.Artifacts.Mockup.check_version/1`) for
+  # the page's links and its size: a page that passed it has no link but to a screen, so none
+  # that is a click, and no more tags than the parse takes in a short time. Neither the layer
+  # nor the route checks that again.
+  #
+  # Such a page can still be made to cost much work, so each function that reads a page does
+  # it in a process with a limit of work and memory (`@budget`). Over it there is no layer:
+  # the frame shows the screen as the run pushed it, and a person comments on the whole mockup
+  # with the output's button.
   @moduledoc false
 
   use Gettext, backend: ApiaryWeb.Gettext
 
+  alias Apiary.Kinds.Budget
   alias Apiary.WorkItems.Spot
   alias ApiaryWeb.ArtifactLive.MockupStyles
 
@@ -93,8 +104,24 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
 
   @max_selector 1000
   @max_words 200
+  # The most elements around one with a link: each is a step of `>:nth-child(1)` or more in
+  # the selector.
+  @max_depth div(@max_selector - byte_size("body"), byte_size(">:nth-child(1)"))
+  # The ids read of an `aria-labelledby`, and the bytes of an id that an address can end in.
+  @max_labels 10
+  @max_id 1000
   @screen "0"
   @modes [:comment, :areas, :plain]
+
+  # What the work on one page may take (`Apiary.Kinds.Budget`): 50,000,000 reductions and
+  # 128 MiB of heap, in 8-byte words. The time is only for a parse, which counts few
+  # reductions. Measured on OTP 29: ordinary screens of 4 to 6 KiB take 160,000 reductions,
+  # 2 MiB and 5 ms at most, and one of 435 KiB, with 5,000 elements and 300 KB of CSS,
+  # 7,700,000 reductions, 64 MiB and 0.2 s.
+  @budget [reductions: 50_000_000, heap_words: 16_777_216, ms: 10_000]
+
+  # The bytes of a text read at a time.
+  @part 500
 
   # Elements that are one thing to a reader, whatever is in them.
   @leaves ~w(img picture svg input textarea button progress meter)
@@ -176,6 +203,8 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   # element/2 is the element of a screen's page at `place`: `{:ok, %{words: words, selector:
   # selector}}`, `{:ok, nil}` for the screen as a whole, or `:error` for none.
   #
+  # `:error` too where the page is over the limit.
+  #
   # The words are what the comment's list shows for the element: its text on one line, else
   # its accessible name, else its kind, such as "Image", cut to `@max_words` characters.
   # They are as the comment keeps them (`Apiary.WorkItems.Spot.line/1`), without invisible
@@ -186,26 +215,31 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   def element(_bytes, @screen), do: {:ok, nil}
 
   def element(bytes, place) do
-    with {:ok, path} <- path(place),
-         {:ok, body} <- body(tree(bytes)),
-         {:ok, [element | around]} <- find(body, path, []) do
-      {:ok, %{words: words(element, around, body), selector: selector(place)}}
-    end
+    within_budget(bytes, fn bytes ->
+      with {:ok, path} <- path(place),
+           {:ok, body} <- body(tree(bytes)),
+           {:ok, [element | around]} <- find(body, path, []) do
+        {:ok, %{words: words(element, around, body), selector: selector(place)}}
+      end
+    end)
   end
 
   # target/2 is the id that an address shows the element at `place` by, `#<id>`: the
-  # element's, or the one `page/2` gives it; `:error` for no element.
+  # element's, or the one `page/2` gives it; `:error` for no element, or over the limit.
   @doc false
   @spec target(binary, term) :: {:ok, String.t()} | :error
   def target(bytes, place) do
-    with {:ok, path} <- path(place),
-         {:ok, body} <- body(tree(bytes)),
-         {:ok, [{_tag, attributes, _children} | _around]} <- find(body, path, []) do
-      {:ok, id(attributes) || "q-mk-at"}
-    end
+    within_budget(bytes, fn bytes ->
+      with {:ok, path} <- path(place),
+           {:ok, body} <- body(tree(bytes)),
+           {:ok, [{_tag, attributes, _children} | _around]} <- find(body, path, []) do
+        {:ok, id(attributes) || "q-mk-at"}
+      end
+    end)
   end
 
-  # page/2 is the screen's page `bytes` with the layer:
+  # page/2 is `{:ok, page}`, the screen's page `bytes` with the layer, or `:error` where it is
+  # over the limit:
   #
   #   * `:screen`, the screen's id;
   #   * `:comments`, whether the elements have links;
@@ -217,11 +251,27 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   #
   # The page as it is where there is nothing to add.
   @doc false
-  @spec page(binary, keyword) :: binary
+  @spec page(binary, keyword) :: {:ok, binary} | :error
   def page(bytes, opts) do
     if opts[:comments] or opts[:pins] != [] or opts[:at] != nil,
-      do: layered(bytes, opts),
-      else: bytes
+      do: within_budget(bytes, &{:ok, layered(&1, opts)}),
+      else: {:ok, bytes}
+  end
+
+  # What `fun` makes of the page, `:error` over `@budget` or where it fails. The process takes the caller's
+  # locale, which the layer's words are in, and a copy of the page.
+  defp within_budget(bytes, fun) do
+    locale = Gettext.get_locale()
+
+    work = fn ->
+      Gettext.put_locale(locale)
+      fun.(:binary.copy(bytes))
+    end
+
+    case Budget.run(work, @budget) do
+      {:ok, result} -> result
+      {:error, _passed} -> :error
+    end
   end
 
   # within/2 is a selector, of no weight, of the page in `mode`, where it was served in
@@ -244,7 +294,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
 
     {body, added, found} =
       marked(body, %{
-        styles: MockupStyles.read(body, sheets(tree)),
+        styles: MockupStyles.read(body, sheets(tree), @max_depth),
         page: opts[:screen] <> ".html",
         comments?: opts[:comments] == true,
         pins: pins,
@@ -275,9 +325,11 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   end
 
   # In a comment or a string, which stay as they are, or a pseudo-class that counts from the
-  # end.
+  # end. A comment or a string with no end is one too, else each later `/*` or quote would be
+  # looked at to the end of the text again.
   @from_end ~r"""
-  /\*.*?\*/|"[^"\\\n]*+(?:\\.[^"\\\n]*+)*+"|'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'|
+  /\*[^*]*+(?:\*(?!/)[^*]*+)*+(?:\*/)?|
+  "[^"\\\n]*+(?:\\.[^"\\\n]*+)*+"?|'[^'\\\n]*+(?:\\.[^'\\\n]*+)*+'?|
   :(?:last|only)-child(?![\w-])|:nth-last-child\([^()]*\)
   """isx
 
@@ -372,7 +424,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
 
   # The tree has no doctype, and a page without one is laid out in another mode.
   defp doctype(bytes) do
-    case Regex.run(~r/\A(?:\s|<!--.*?-->)*(<!doctype[^>]*>)/is, bytes) do
+    case Regex.run(~r/\A(?:\s++|<!--(?:[^-]++|-(?!->))*+-->)*+(<!doctype[^>]*+>)/i, bytes) do
       [_all, doctype] -> doctype
       nil -> ""
     end
@@ -425,7 +477,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
 
   defp id(attributes) do
     case List.keyfind(attributes, "id", 0) do
-      {"id", id} when id != "" -> id
+      {"id", id} when id != "" and byte_size(id) <= @max_id -> id
       _none -> nil
     end
   end
@@ -571,7 +623,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   defp listed?({tag, _attributes, _children}) when tag in @leaves, do: true
 
   defp listed?({_tag, _attributes, children}) do
-    Enum.any?(children, &(is_binary(&1) and line(&1) != nil)) or
+    Enum.any?(children, &(is_binary(&1) and seen?(&1))) or
       not Enum.any?(children, &element?/1)
   end
 
@@ -634,11 +686,11 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
   ## The words
 
   defp words({tag, attributes, _children} = element, around, body) do
-    (if(tag in ["svg" | @fields], do: nil, else: line(text(element))) ||
+    (if(tag in ["svg" | @fields], do: nil, else: line(element)) ||
        named(element, body) ||
        if(tag in @fields, do: label(attributes, around, body)) ||
        line(attribute(attributes, "placeholder")) ||
-       line(text(element)) ||
+       line(element) ||
        value(element) ||
        link_name(around) ||
        kind(tag))
@@ -650,17 +702,19 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
     labelled = attribute(attributes, "aria-labelledby") || ""
     title = tag == "svg" && Enum.find(children, &match?({"title", _, _}, &1))
 
-    labelled |> String.split() |> Enum.map_join(" ", &text(by(body, "id", &1))) |> line() ||
+    labels = labelled |> String.split() |> Enum.take(@max_labels)
+
+    line(for id <- labels, do: [by(body, "id", id), " "]) ||
       line(attribute(attributes, "aria-label")) ||
       line(attribute(attributes, "alt")) ||
-      if(title, do: title |> elem(2) |> Enum.map_join(&text/1) |> line()) ||
+      if(title, do: line(elem(title, 2))) ||
       line(attribute(attributes, "title"))
   end
 
   # A field's label: the one for its id, or the one around it.
   defp label(attributes, around, body) do
     id = id(attributes)
-    line(text(id && by(body, "for", id))) || line(text(List.keyfind(around, "label", 0)))
+    line(id && by(body, "for", id)) || line(List.keyfind(around, "label", 0))
   end
 
   # The value a field shows.
@@ -701,28 +755,71 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayer do
     end
   end
 
-  # The text a reader sees of an element, with a space between two blocks.
-  defp text({tag, attributes, children}) when is_binary(tag) do
+  # The text a reader sees of a text, an element or a list of them, on one line; nil where
+  # there is nothing to see. It is read only until it is longer than a comment keeps
+  # (`cut/1`).
+  defp line(nil), do: nil
+
+  defp line(nodes) do
+    {characters, _left} = read(nodes, {[], @max_words + 1})
+    line = characters |> Enum.reverse() |> List.to_string() |> Spot.line()
+    if String.replace(line, ["\u200C", "\u200D"], "") in ["", " "], do: nil, else: line
+  end
+
+  defp seen?(text), do: match?({_characters, 0}, read(text, {[], 1}))
+
+  # The characters of `nodes` before the ones read, `{characters, left}`, the last first,
+  # until as many as are left can be seen; with a space between two blocks.
+  defp read(_nodes, {_characters, 0} = read), do: read
+  defp read(nil, read), do: read
+  defp read(nodes, read) when is_list(nodes), do: Enum.reduce(nodes, read, &read/2)
+
+  defp read({tag, attributes, children}, read) when is_binary(tag) do
     cond do
-      tag in ["br", "hr"] -> " "
-      tag in @left_out or attribute(attributes, "hidden") != nil -> ""
-      tag in @in_word -> Enum.map_join(children, &text/1)
-      true -> " " <> Enum.map_join(children, &text/1) <> " "
+      tag in ["br", "hr"] -> space(read)
+      tag in @left_out or attribute(attributes, "hidden") != nil -> read
+      tag in @in_word -> read(children, read)
+      true -> space(read(children, space(read)))
     end
   end
 
-  defp text(text) when is_binary(text), do: text
-  defp text(_other), do: ""
+  defp read(<<character, rest::binary>>, {characters, left}) when character in ?!..?~,
+    do: read(rest, {[character | characters], left - 1})
 
-  # A text on one line, without the characters a reader does not see; nil where nothing is
-  # left to see.
-  defp line(nil), do: nil
-
-  defp line(text) do
+  # Other text a part at a time, as `Spot.line/1` keeps it: between two dots, so that the part
+  # keeps a space at its ends.
+  defp read(text, read) when is_binary(text) and text != "" do
+    {part, rest} = split(text, @part)
     # A no-break space is a space to a reader, and an element with that alone is empty.
-    line = text |> String.replace(~r/\p{Zs}/u, " ") |> Spot.line()
-    if String.replace(line, ["\u200C", "\u200D"], "") in ["", " "], do: nil, else: line
+    line = Spot.line("." <> String.replace(part, ~r/\p{Zs}/u, " ") <> ".")
+    kept = line |> binary_part(1, byte_size(line) - 2) |> String.to_charlist()
+
+    read(rest, Enum.reduce(kept, read, &kept/2))
   end
+
+  defp read(_other, read), do: read
+
+  defp kept(?\s, read), do: space(read)
+  # The joiners show nothing alone.
+  defp kept(joiner, {kept, left}) when joiner in [0x200C, 0x200D], do: {[joiner | kept], left}
+  defp kept(character, {kept, left}), do: {[character | kept], max(left - 1, 0)}
+
+  # The first `size` bytes of a text or a few more, up to the end of a character, and the rest.
+  defp split(text, size) do
+    case text do
+      <<_part::binary-size(^size), next, _rest::binary>> when next in 0x80..0xBF ->
+        split(text, size + 1)
+
+      <<part::binary-size(^size), rest::binary>> ->
+        {part, rest}
+
+      _short ->
+        {text, ""}
+    end
+  end
+
+  defp space({[?\s | _characters], _left} = read), do: read
+  defp space({characters, left}), do: {[?\s | characters], left}
 
   # The schema counts code points.
   defp cut(words) do

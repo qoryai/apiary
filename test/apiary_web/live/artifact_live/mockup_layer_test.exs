@@ -16,6 +16,7 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
     [screen: "home", comments: true, mode: :comment, areas: "", pins: [], at: nil]
     |> Keyword.merge(opts)
     |> then(&MockupLayer.page(bytes, &1))
+    |> then(fn {:ok, page} -> page end)
   end
 
   # The places of the links of `class` in `within`, in the page's order.
@@ -433,11 +434,81 @@ defmodule ApiaryWeb.ArtifactLive.MockupLayerTest do
             ~s(p::after{content:":last-child"}),
             ~s(p::after{content:'\\':last-child'}),
             "/* :last-child */p{a:b}",
+            "/**/p{a:b}/* * / ** :last-child **/",
+            "p{a:b}/* :last-child",
+            ~s(p::after{content:":last-child),
             "p:first-child,p:last-of-type,p:nth-child(2){a:b}",
             "p:nth-last-child(2 of .row){a:b}"
           ] do
         assert css(css) == css
       end
+    end
+  end
+
+  # Each of these pages passes the check of a push. The layer's work has a limit of reductions
+  # and memory, and `:error` is over it, so a function whose work grows faster than the page
+  # fails here soon, on any machine.
+  describe "a page made to cost much work" do
+    defp many(text, times), do: String.duplicate(text, times)
+
+    test "is read only as far as the words of an element go" do
+      text = ~s(<div id="a">#{many("x", 400_000)}</div>)
+      expected = many("x", 199) <> "…"
+
+      assert words(~s(#{text}<i aria-labelledby="#{many("a ", 100)}"></i>), "2") == expected
+      assert words(~s(<input id="i"><label for="i">#{text}</label>), "1") == expected
+      assert words(many("<div>", 2_000) <> many("x", 900_000), "1") == expected
+      assert words(~s(<input placeholder="#{many("x", 900_000)}">), "1") == expected
+      assert words(~s(<p>#{many("\u00AD", 400_000)}Save</p>), "1") == "Save"
+    end
+
+    test "has at most ten ids read of an aria-labelledby" do
+      names = for n <- 1..11, do: ~s(<b id="b#{n}">#{n}</b>)
+      ids = Enum.map_join(1..11, " ", &"b#{&1}")
+      assert words(~s(#{names}<i aria-labelledby="#{ids}"></i>), "12") == "1 2 3 4 5 6 7 8 9 10"
+      assert words(~s(<i aria-labelledby="#{many("z ", 300_000)}"></i>), "1") == "Area"
+    end
+
+    test "has its styles read once, with a comment or a string left open" do
+      for css <- [
+            many("/* ", 300_000),
+            many(~S(\"), 300_000),
+            many(~S(\'), 300_000),
+            many(":nth-last-child(", 60_000)
+          ] do
+        assert places(page(screen("<p>a</p>", css)), "a.q-mk") == ["1"]
+      end
+    end
+
+    test "has the comments before its doctype read once" do
+      page = many("<!-- - -->", 90_000) <> screen("<p>a</p>")
+      assert "<!doctype html><!-- - -->" <> _rest = page(page)
+    end
+
+    test "has the rules matched no deeper than the links go" do
+      around = Enum.map_join(1..5, ",", fn _selector -> many("div ", 12) end)
+      css = "#{around}{#{many("&{overflow:auto}", 100)}}"
+      page = page(screen(many("<div>", 4_000) <> "a", css))
+      assert length(places(page, "a.q-mk-gap")) > 50
+    end
+
+    test "gives no address an id that is too long for one" do
+      id = many("x", 1_001)
+      pushed = screen(~s(<p id="#{id}">a</p>))
+      assert MockupLayer.target(pushed, "1") == {:ok, "q-mk-at"}
+      assert page(pushed, at: "1") =~ ~s(<p id="q-mk-at">)
+    end
+
+    test "has no layer where the work is over the limit" do
+      body = many(many("<div>", 69) <> many("</div>", 69), 140)
+      around = Enum.map_join(1..5, ",", fn _selector -> many("div ", 12) end)
+      pushed = screen(body, "#{around}{#{many("&{overflow:auto}", 100)}}")
+      opts = [screen: "home", comments: true, mode: :comment, areas: "", pins: [], at: nil]
+      assert MockupLayer.page(pushed, opts) == :error
+
+      text = ~s(<div id="a">#{many("\u00AD", 400_000)}</div>)
+      pushed = screen(~s(#{text}<i aria-labelledby="#{many("a ", 10)}"></i>))
+      assert MockupLayer.element(pushed, "2") == :error
     end
   end
 end
