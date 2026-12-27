@@ -204,8 +204,8 @@ defmodule ApiaryWeb.TranscriptComponentsTest do
     assert denied.("Blocked\a by\u202E policy") == ["Denied: Blocked\u{FFFD} by policy"]
   end
 
-  test "a failed call shows its error in the failure colour" do
-    html =
+  test "a failed call shows its error, in the failure colour only where the run ended on it" do
+    [failed] =
       [
         started(1, "a"),
         event(2, "tool_failed", %{
@@ -215,9 +215,27 @@ defmodule ApiaryWeb.TranscriptComponentsTest do
         })
       ]
       |> items()
-      |> html()
 
+    html = html([failed])
+    assert texts(html, ".q-tr-out .q-tr-ln") == ["Exit code 1"]
+    assert query(html, ".q-tr-dot.q-tr-finished") |> Enum.count() == 1
+    assert query(html, ".q-tr-bad, .q-tr-failed") |> Enum.count() == 0
+
+    html = html([Map.put(failed, :ended_run, true)])
     assert texts(html, ".q-tr-bad .q-tr-ln") == ["Exit code 1"]
+    assert query(html, ".q-tr-dot.q-tr-failed") |> Enum.count() == 1
+  end
+
+  test "a result's mark: a check for success, a cross only where the run ended on it" do
+    mark = fn outcome, attrs ->
+      [item] = items([event(1, "result", %{"outcome" => outcome})])
+      html = html([Map.merge(item, attrs)])
+      {html |> texts(".q-tr-mark") |> Enum.map(&squeeze/1), html =~ "q-tr-failed"}
+    end
+
+    assert mark.("success", %{}) == {["✓"], false}
+    assert mark.("error", %{}) == {["⏺"], false}
+    assert mark.("error", %{ended_run: true}) == {["✗"], true}
   end
 
   test "a text is Markdown with its line breaks kept, and no HTML of the text" do

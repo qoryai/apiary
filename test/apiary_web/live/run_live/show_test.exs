@@ -1008,7 +1008,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute has_element?(lv, "#e-26")
     end
 
-    test "a tool pairs its events: summary, duration, input and response; a failed one starts open",
+    test "a tool pairs its events: summary, duration, input and response; one with a denial starts open",
          %{conn: conn, run: run, scope: scope} do
       {:ok, lv, _html} =
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
@@ -1025,10 +1025,11 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       # the end of a call is not a separate item
       refute has_element?(lv, "#e-70")
 
-      assert has_element?(lv, "#e-59 details[open]")
-      assert has_element?(lv, "#e-59 summary .q-bad", "Failed")
-      assert has_element?(lv, "#e-59 .q-n.q-n-fail")
-      assert has_element?(lv, "#e-59 .q-well.q-well-err", "error")
+      # Open for the denied connection inside, not for its failure, which the run went on from.
+      assert has_element?(lv, "#e-59 details[open] .q-xb-bad .q-cx-denied")
+      refute has_element?(lv, "#e-59 .q-bad")
+      refute has_element?(lv, "#e-59 .q-n-fail")
+      assert has_element?(lv, "#e-59 .q-well:not(.q-well-err)", "error")
     end
 
     @tag :feature_sets
@@ -1951,7 +1952,6 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       # A failed call with a denied connection inside opens to that connection.
       assert has_element?(lv, "#e-59 details[open] > summary .q-chev")
-      assert has_element?(lv, "#e-59 summary .q-bad", "Failed")
       assert has_element?(lv, "#e-59 .q-during", "1 connection while this call was open")
       refute has_element?(lv, "#e-59 .q-well")
     end
@@ -5244,6 +5244,124 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, "#policy-credentials", "and 5 more")
       assert has_element?(lv, "#policy-tools-19")
       assert has_element?(lv, "#policy-tools", "and 1 more")
+    end
+  end
+
+  describe "what a run went on from" do
+    @failure_marks ".q-n-fail, .q-bad, .q-xb-bad, .q-well-err, .q-tr-failed, .q-tr-bad"
+
+    # A run whose agent went on from two failed calls and a failed turn, from a host's 404 and
+    # a tool's 429 and from a dial that failed, and which the policy denied a host.
+    defp went_on do
+      [
+        {1, "run.started", started_data()},
+        {2, "runtime.tool_started", %{"tool" => "Read", "tool_use_id" => "a"}},
+        {3, "runtime.tool_failed",
+         %{"tool" => "Read", "tool_use_id" => "a", "error" => "File does not exist."}},
+        {4, "runtime.turn_failed", %{"error" => "rate_limit", "details" => "Try later."}},
+        {5, "run.egress", egress_data(%{"host" => "registry.example", "status" => 404})},
+        {6, "run.egress",
+         egress_data(%{"host" => "tools.example", "tool" => "run-api", "status" => 429})},
+        {7, "run.egress", egress_data(%{"host" => "mirror.example", "outcome" => "dial_failed"})},
+        {8, "run.egress",
+         egress_data(%{"host" => "ads.example", "decision" => "denied", "outcome" => "refused"})},
+        {9, "runtime.tool_started", %{"tool" => "Grep", "tool_use_id" => "b"}},
+        {10, "runtime.tool_failed",
+         %{
+           "tool" => "Grep",
+           "tool_use_id" => "b",
+           "error" => "No such file or directory",
+           "interrupted" => true
+         }}
+      ]
+    end
+
+    defp run_path(scope, run, rest \\ ""),
+      do: ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}" <> rest
+
+    test "a running run and a completed one show no failure mark, and keep the errors", %{
+      conn: conn,
+      scope: scope
+    } do
+      completed =
+        {11, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}}
+
+      for events <- [went_on(), went_on() ++ [completed]] do
+        run = projected(scope, events)
+        {:ok, lv, _html} = live(conn, run_path(scope, run, "?cx=1"))
+
+        refute has_element?(lv, "#run-why")
+        refute has_element?(lv, @failure_marks)
+        refute has_element?(lv, "[id^=e-] details[open]")
+        assert has_element?(lv, "#e-2 .q-well", "File does not exist.")
+        assert has_element?(lv, "#e-4 details.q-tool > summary", "Turn failed")
+        assert has_element?(lv, "#e-4 .q-well", "Try later.")
+        assert has_element?(lv, "#e-9 summary .q-no-end", "Interrupted")
+
+        for {row, words} <- [{5, "404"}, {6, "Answered 429"}, {7, "Dial failed"}],
+            do: assert(has_element?(lv, "#e-#{row} .q-outcome:not(.q-outcome-refused)", words))
+
+        # What the policy denied keeps its look.
+        assert has_element?(lv, "#e-8[data-denied] .q-cx-denied .q-outcome-refused", "Refused")
+
+        {:ok, lv, _html} = live(conn, run_path(scope, run, "/terminal"))
+        assert has_element?(lv, "#e-2 .q-tr-dot.q-tr-finished")
+        assert has_element?(lv, "#e-2 .q-tr-ln", "File does not exist.")
+        refute has_element?(lv, @failure_marks)
+      end
+    end
+
+    test "a run that fails marks the item it ended on alone, on a page open as it ends", %{
+      conn: conn,
+      scope: scope
+    } do
+      run = projected(scope, went_on())
+      {:ok, steps, _html} = live(conn, run_path(scope, run))
+      {:ok, terminal, _html} = live(conn, run_path(scope, run, "/terminal"))
+      refute has_element?(steps, "#e-9 .q-n-fail")
+      render_hook(element(steps, "#live-end"), "live_end", %{"at_end" => true})
+
+      project_more(run, [
+        {11, "run.exited", %{"state" => "failed", "exit_code" => 1, "duration_ms" => 1000}}
+      ])
+
+      {:ok, opened, _html} = live(conn, run_path(scope, run))
+      Enum.each([steps, terminal], &flush/1)
+
+      for lv <- [steps, opened] do
+        assert has_element?(lv, ~s(#run-why-jump[href$="seq=9"]))
+        assert has_element?(lv, "#e-9 .q-n-fail")
+        assert has_element?(lv, "#e-9-tool-failed[open] summary .q-bad", "Interrupted")
+        assert has_element?(lv, "#e-9 .q-xb-bad .q-well-err", "No such file or directory")
+        assert has_element?(lv, "#e-11 .q-n-fail")
+
+        for row <- [2, 4],
+            mark <- String.split(@failure_marks, ", "),
+            do: refute(has_element?(lv, "#e-#{row} #{mark}"))
+      end
+
+      assert has_element?(terminal, "#e-9 .q-tr-dot.q-tr-failed")
+      assert has_element?(terminal, "#e-9 .q-tr-bad", "No such file or directory")
+      assert has_element?(terminal, "#e-2 .q-tr-dot.q-tr-finished")
+      refute has_element?(terminal, "#e-2 .q-tr-bad")
+    end
+
+    test "the turn a run ended on is marked and open", %{conn: conn, scope: scope} do
+      run =
+        projected(scope, [
+          {1, "run.started", started_data()},
+          {2, "runtime.turn_failed", %{"error" => "rate_limit"}},
+          {3, "runtime.turn_failed", %{"error" => "server_error", "details" => "Overloaded."}},
+          {4, "run.exited", %{"state" => "failed", "exit_code" => 1, "duration_ms" => 1000}}
+        ])
+
+      {:ok, lv, _html} = live(conn, run_path(scope, run))
+      assert has_element?(lv, "#e-3 .q-n-fail")
+      assert has_element?(lv, "#e-3-turn-failed[open] > summary .q-bad", "Turn failed")
+      assert has_element?(lv, "#e-3 .q-xb-bad .q-well-err", "Overloaded.")
+      assert has_element?(lv, "#e-2", "rate_limit")
+      refute has_element?(lv, "#e-2 .q-n-fail")
+      refute has_element?(lv, "#e-2 .q-bad")
     end
   end
 

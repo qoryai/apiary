@@ -17,6 +17,7 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   alias Apiary.Artifacts.{Artifact, ArtifactFile, Type, Version}
   alias Apiary.Runs.Run
+  alias ApiaryWeb.ArtifactLive.Markdown
   alias ApiaryWeb.People
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.VerifyTab
@@ -490,8 +491,9 @@ defmodule ApiaryWeb.ArtifactComponents do
       `<figure>` over the whole page, in the browser's window: the list stays beside the
       frame, under Leave full screen and the switch;
     * structured: the JSON document as a table, nested objects and lists as nested
-      rows, every value as text, and a `questions` document's `context` is Markdown, as on
-      Explore's tab.
+      rows, every value as text, and what a run wrote in a `questions` document is
+      Markdown, as on Explore's tab: a question, its `context`, and an `explanation`, a
+      `proposal` and a `reason`.
 
   `player` is `nil` where the page is no player page: the run page, with no controls. A
   player page passes a map: with a video view, `%{}` gives the first film Cinema and Full
@@ -693,7 +695,8 @@ defmodule ApiaryWeb.ArtifactComponents do
             src={@path.(@file)}
             alt={
               if @step,
-                do: gettext("Picture: %{step}", step: VerifyTab.step_title(@number, @step)),
+                do:
+                  gettext("Picture: %{step}", step: plain_text(VerifyTab.step_title(@number, @step))),
                 else: gettext("Image: %{filename}", filename: @file.filename)
             }
             class="h-[70vh] max-w-full rounded-field border border-base-300 object-contain"
@@ -730,9 +733,9 @@ defmodule ApiaryWeb.ArtifactComponents do
           <.sizes id={"#{@id}-sizes"} />
         </div>
         <figcaption class="grid gap-0.5 text-[13px]/5">
-          <span :if={@step}>{VerifyTab.step_title(@number, @step)}</span>
+          <span :if={@step}><.rich text={VerifyTab.step_title(@number, @step)} /></span>
           <span :if={@step && @step.expected} class="text-[12.5px]/5 text-muted">
-            {gettext("Expected: %{result}", result: @step.expected)}
+            <.rich text={rich_gettext("Expected: %{result}", result: Markdown.inline(@step.expected))} />
           </span>
           <span class="text-[12.5px] text-muted break-all">{@file.filename}</span>
         </figcaption>
@@ -1075,6 +1078,8 @@ defmodule ApiaryWeb.ArtifactComponents do
                 <.value_table rows={nested} />
               <% {:markdown, text} -> %>
                 <WorkItemComponents.run_text value={%{text: text}} key={:text} written />
+              <% {:short_markdown, text} -> %>
+                <WorkItemComponents.run_text value={%{text: text}} key={:text} />
               <% {:null} -> %>
                 <span class="text-muted">{gettext("(none)")}</span>
               <% {:text, text} -> %>
@@ -1124,6 +1129,10 @@ defmodule ApiaryWeb.ArtifactComponents do
   end
 
   defp shown_as(:questions, "context"), do: :markdown
+
+  defp shown_as(:questions, key) when key in ~w(question explanation proposal reason),
+    do: :short_markdown
+
   defp shown_as(_view, _key), do: :text
 
   # How many values `rows/4` would show of a JSON value with no bound, counted up to
@@ -1149,8 +1158,9 @@ defmodule ApiaryWeb.ArtifactComponents do
 
   defp cell(nil, _shown_as, _view, used, _left), do: {{:null}, used}
 
-  defp cell(value, :markdown, _view, used, _left) when is_binary(value),
-    do: {{:markdown, value}, used}
+  defp cell(value, shown_as, _view, used, _left)
+       when is_binary(value) and shown_as in [:markdown, :short_markdown],
+       do: {{shown_as, value}, used}
 
   defp cell(value, _shown_as, _view, used, _left) when is_binary(value),
     do: {{:text, Apiary.ExternalText.lines(value)}, used}

@@ -1289,9 +1289,8 @@ defmodule Apiary.Runs.Record.Timeline do
   defp denied?(%{type: type}), do: type == @prefix <> "runtime.tool_denied"
 
   # The content the runtime gave the model, as the Transcript shows it: the text, cut at
-  # `limit`, how many lines and bytes it has whole, whether the session cut it at 64 KiB,
-  # and whether the runtime reported it as an error. Nil without a result, or with an
-  # empty one.
+  # `limit`, how many lines and bytes it has whole, and whether the session cut it at
+  # 64 KiB. Nil without a result, or with an empty one.
   defp result_of(%{content: content} = result, limit) when is_binary(content) do
     {shown, cut?} = cap(content, limit)
     bytes = result.content_bytes || byte_size(content)
@@ -1302,7 +1301,6 @@ defmodule Apiary.Runs.Record.Timeline do
       lines: result.content_lines || lines(content),
       cut: cut? or bytes > byte_size(shown),
       truncated: result.truncated == true,
-      error: result.is_error == true,
       line: result.line
     }
   end
@@ -1448,7 +1446,7 @@ defmodule Apiary.Runs.Record.Timeline do
 
   @slim_keys ~w(sequence type time tool agent_id agent_type runtime runtime_version host wall
     mode source model cwd kind outcome reason state code signal method request_method path decision rule
-    path_rule credential request_id port exit_code duration_ms turns status line session cost_usd interrupted in_background truncated is_error allow
+    path_rule credential request_id port exit_code duration_ms turns status line session cost_usd interrupted in_background truncated allow
     allow_count allow_first allow_first_count credentials deny deny_count run_configuration terminated terminated_count tools summary text
     text_bytes error error_bytes error_lines details details_bytes details_lines input input_bytes response response_bytes response_lines stdout stdout_bytes
     stdout_lines stderr stderr_bytes stderr_lines response_json response_json_bytes content content_bytes content_lines)a
@@ -1520,7 +1518,6 @@ defmodule Apiary.Runs.Record.Timeline do
       cost_usd: if(is_number(data["cost_usd"]), do: data["cost_usd"]),
       interrupted: data["interrupted"] == true,
       truncated: data["truncated"] == true,
-      is_error: data["is_error"] == true,
       in_background: input["run_in_background"] == true,
       allow: hosts(data["allow"]),
       allow_count: if(is_list(data["allow"]), do: length(data["allow"]), else: 0),

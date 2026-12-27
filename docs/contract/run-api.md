@@ -1350,7 +1350,9 @@ The body, at most 64 KiB:
   does about it; an `answer` point has no `fix`. For an escalation, the work item page
   adds "Answer question 4." after an `answer` point, and a point's `fix` after a
   `run_again` point; a `run_again` point with no `fix` gets nothing after it. The page
-  shows `text` and `fix` as plain text. The schema of the type `verdict` checks them
+  shows both with their inline Markdown: bold, emphasis, code and strikethrough, a link as
+  its words. Where a point shows on two lines, what the review found and what it needs,
+  the links of its `text` work too. The schema of the type `verdict` checks them
   (`priv/schemas/artifacts/verdict.schema.json`).
   That file is a byte copy of qory's verdict format,
   `contracts/harness/v1/verdict.schema.json`. A one-line text of a verdict, which is a

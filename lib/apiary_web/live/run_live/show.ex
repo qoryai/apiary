@@ -61,7 +61,7 @@ defmodule ApiaryWeb.RunLive.Show do
   alias Apiary.Runs.Record.{Overview, Timeline}
   alias Apiary.Stages.StopCause
   alias ApiaryWeb.ConnectionLive.Rules
-  alias ApiaryWeb.RunLive.Concealed
+  alias ApiaryWeb.RunLive.{Concealed, Ending}
   alias ApiaryWeb.MachineTypeWords
   alias ApiaryWeb.PauseWords
   alias ApiaryWeb.PreparationComponents
@@ -2574,9 +2574,10 @@ defmodule ApiaryWeb.RunLive.Show do
   # sequence, the Main session or a Pushed row, is made by `Overview.build/2`, as
   # `Timeline.build/3` skips it; the Main session row reads its last text and result,
   # which are built for it when the window does not have them. A row keeps its
-  # `terminal_seq`.
+  # `terminal_seq`. The item "How it ended" names has `ended_run` true.
   defp build(socket, light) do
     %{current_scope: scope, run: run, full: full, opened: opened, index: index} = socket.assigns
+    ending = socket.assigns.ending[:seq]
     {numbered, rows} = Enum.split_with(light, &is_integer(&1.seq))
 
     needed =
@@ -2609,8 +2610,16 @@ defmodule ApiaryWeb.RunLive.Show do
 
       row ->
         case by_seq[row.seq] do
-          nil -> []
-          item -> [Map.put(item, :terminal_seq, row[:terminal_seq])]
+          nil ->
+            []
+
+          item ->
+            [
+              Map.merge(item, %{
+                terminal_seq: row[:terminal_seq],
+                ended_run: Ending.of_item?(row, ending)
+              })
+            ]
         end
     end)
     |> conceal(Access.can?(scope, :"run.read_log", run))
@@ -2808,7 +2817,7 @@ defmodule ApiaryWeb.RunLive.Show do
           step_ending(
             Preparation.stop_line(preparation) || PreparationComponents.built_line(preparation)
           ) ||
-            (not Run.escalated_end?(run) and item_ending(scope, run, index, preparation)) ||
+            Ending.of_items(scope, run, index, preparation) ||
             step_ending(Preparation.push_line(preparation)) ||
             unsaved_ending(run, preparation)
 
@@ -2878,81 +2887,6 @@ defmodule ApiaryWeb.RunLive.Show do
     do: PreparationComponents.starts_words(reason, nil) != nil
 
   defp starts?(_preparation), do: false
-
-  defp item_ending(scope, run, index, preparation) do
-    candidates = ending_candidates(index, preparation)
-    log? = Access.can?(scope, :"run.read_log", run)
-
-    if candidates != [],
-      do:
-        scope
-        |> Record.items(run, candidates)
-        |> Enum.reverse()
-        |> Enum.find_value(&ending_of(&1, log?))
-  end
-
-  defp ending_candidates(index, preparation) do
-    {kinds, last} =
-      if Preparation.push_failed?(preparation),
-        do: {[:result, :turn_failed], 1},
-        else: {[:result, :turn_failed, :tool], 12}
-
-    index.items |> Enum.filter(&(&1.kind in kinds)) |> Enum.take(-last)
-  end
-
-  defp ending_of(%{kind: :result, outcome: outcome, text: text} = item)
-       when outcome != "success" and is_binary(text) and text != "",
-       do: ending(item, text)
-
-  defp ending_of(%{kind: :turn_failed} = item) do
-    case item[:error] || item[:message] do
-      text when is_binary(text) and text != "" -> ending(item, text)
-      _ -> nil
-    end
-  end
-
-  defp ending_of(%{kind: :tool, status: :failed} = item) do
-    tool = shown_sent(item.tool)
-
-    text =
-      if is_binary(item.summary) and item.summary != "",
-        do: gettext("%{tool} failed: %{summary}", tool: tool, summary: shown_sent(item.summary)),
-        else: gettext("%{tool} failed", tool: tool)
-
-    ending(item, text)
-  end
-
-  defp ending_of(_item), do: nil
-
-  # For a reader who may not read the log, the ending is chosen as for any reader and keeps
-  # its item, but none of the session's text: a failed tool keeps its name, a result or a
-  # failed turn only the way to it (`ApiaryWeb.RunLive.Concealed`).
-  defp ending_of(item, true), do: ending_of(item)
-
-  defp ending_of(item, false) do
-    case ending_of(item) do
-      nil -> nil
-      _ending when item.kind == :tool -> item |> Concealed.item() |> ending_of()
-      ending -> %{ending | text: nil}
-    end
-  end
-
-  # The item's words are texts the runtime sent, shown as one is
-  # (`Apiary.ExternalText.lines/1`), on one line. Words with nothing left to show are
-  # marked (`Apiary.ExternalText.marked/1`), since the item sent them: the ending names
-  # this item, never the one before it.
-  defp ending(item, text) do
-    line =
-      case text |> Apiary.ExternalText.lines() |> one_line() do
-        "" -> text |> Apiary.ExternalText.marked() |> one_line()
-        line -> line
-      end
-
-    %{seq: item.seq, text: line}
-  end
-
-  defp one_line(text),
-    do: text |> String.replace(~r/\s+/u, " ") |> String.trim() |> String.slice(0, 400)
 
   # The run's session shows only its result: every session item is one. With runtime
   # events read from the output, a run behind a wall shows more than its result.
@@ -4206,6 +4140,7 @@ defmodule ApiaryWeb.RunLive.Show do
     %{current_scope: scope, index: old, overview: old_rows, range: range, tab: tab} =
       socket.assigns
 
+    old_ending = socket.assigns.ending[:seq]
     socket = assign(socket, range: nil)
 
     {index, rows} =
@@ -4265,7 +4200,7 @@ defmodule ApiaryWeb.RunLive.Show do
             else: &1
           )
         )
-        |> flush_tab(tab, %{index: old, overview: old_rows}, types, range)
+        |> flush_tab(tab, %{index: old, overview: old_rows, ending: old_ending}, types, range)
     end
     |> refresh_outputs()
     |> assign_projected_at()
@@ -4730,7 +4665,7 @@ defmodule ApiaryWeb.RunLive.Show do
   # and the overview's rows before. The Transcript is followed while its window ends at
   # the record's end; the Timeline while the reader is at its live end too, else a pill
   # counts what arrived.
-  defp follow_timeline(socket, %{index: old_index, overview: old_rows}) do
+  defp follow_timeline(socket, %{index: old_index, overview: old_rows, ending: old_ending}) do
     %{index: index, tab: tab} = socket.assigns
     # A result is drawn again when the Transcript's choice of texts changes: it shows its
     # text only in a run with neither texts nor turn ends.
@@ -4738,8 +4673,13 @@ defmodule ApiaryWeb.RunLive.Show do
     # The first agent of a kind that has a second one now is numbered: "Proposal writer 1".
     numbered = numbered_kinds(old_index, index)
 
+    # The item "How it ended" names is drawn as the one that failed, and one it named before
+    # as any other.
+    ending = socket.assigns.ending[:seq]
+    endings = if ending != old_ending, do: Enum.reject([old_ending, ending], &is_nil/1), else: []
+
     again? =
-      &((fallback_changed and &1.kind == :result) or
+      &((fallback_changed and &1.kind == :result) or Ending.call_seq(&1) in endings or
           (numbered != [] and &1[:lane][:kind] in numbered))
 
     follow_items(

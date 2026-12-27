@@ -3817,12 +3817,12 @@ msgstr ""
 msgid "%{title} · Runs"
 msgstr ""
 
-#: lib/apiary_web/live/run_live/show.ex
+#: lib/apiary_web/live/run_live/ending.ex
 #, elixir-autogen, elixir-format
 msgid "%{tool} failed"
 msgstr ""
 
-#: lib/apiary_web/live/run_live/show.ex
+#: lib/apiary_web/live/run_live/ending.ex
 #, elixir-autogen, elixir-format
 msgid "%{tool} failed: %{summary}"
 msgstr ""

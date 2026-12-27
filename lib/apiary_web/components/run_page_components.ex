@@ -802,7 +802,9 @@ defmodule ApiaryWeb.RunPageComponents do
   defp node_look(%{kind: :pushed}),
     do: %{glyph: "hero-arrow-up-tray-micro", shape: :round, tone: :info}
 
-  defp node_look(%{kind: :tool, status: :failed}),
+  # A failed call or turn is marked only where the run ended on it (`ended_run`, set by the
+  # run page): what the run went on from has the look of a finished one.
+  defp node_look(%{kind: :tool, ended_run: true}),
     do: %{glyph: "hero-x-mark-micro", shape: :round, tone: :fail}
 
   defp node_look(%{kind: :tool, status: :open}),
@@ -829,11 +831,11 @@ defmodule ApiaryWeb.RunPageComponents do
   defp node_look(%{kind: :text}),
     do: %{glyph: "hero-bars-3-bottom-left-micro", shape: :round, tone: nil}
 
-  defp node_look(%{kind: :turn_finished}),
-    do: %{glyph: "hero-bars-3-bottom-left-micro", shape: :round, tone: nil}
-
-  defp node_look(%{kind: :turn_failed}),
+  defp node_look(%{kind: :turn_failed, ended_run: true}),
     do: %{glyph: "hero-x-mark-micro", shape: :round, tone: :fail}
+
+  defp node_look(%{kind: kind}) when kind in [:turn_finished, :turn_failed],
+    do: %{glyph: "hero-bars-3-bottom-left-micro", shape: :round, tone: nil}
 
   defp node_look(%{kind: :result}), do: %{glyph: "hero-flag-micro", shape: :round, tone: nil}
 
@@ -1158,6 +1160,9 @@ defmodule ApiaryWeb.RunPageComponents do
   # blank (`ApiaryWeb.RunLive.Concealed`): a call with no connection then has nothing to
   # open, and its row is a line with no arrow. A row for a reader of the log, or with
   # input or output to show, opens as before.
+  #
+  # The call the run ended on is open. Its `<details>` has another id (`open_id/2`), so a
+  # page open as the run ends mounts it again, open.
   defp item_body(%{item: %{kind: :tool} = item} = assigns) do
     assigns =
       assign(
@@ -1177,9 +1182,9 @@ defmodule ApiaryWeb.RunPageComponents do
     </div>
     <div :if={@opens} class="q-tool-box">
       <details
-        id={"#{@id}-tool"}
+        id={open_id("#{@id}-tool", @item)}
         class="q-tool"
-        open={@item.status == :failed or @item.denied_inside}
+        open={@item[:ended_run] || @item.denied_inside}
         phx-mounted={JS.ignore_attributes(["open"])}
       >
         <summary class="q-hd">
@@ -1194,7 +1199,7 @@ defmodule ApiaryWeb.RunPageComponents do
         </summary>
         <div
           :if={@item.connections != [] or @item.wells != []}
-          class={["q-xb", (@item.status == :failed or @item.denied_inside) && "q-xb-bad"]}
+          class={["q-xb", (@item[:ended_run] || @item.denied_inside) && "q-xb-bad"]}
         >
           <div :if={@item.connections != []} class="q-during">
             <small>
@@ -1218,7 +1223,13 @@ defmodule ApiaryWeb.RunPageComponents do
             </small>
           </div>
           <div :if={@item.wells != []} class="q-io">
-            <.well :for={well <- @item.wells} well={well} seq={@item.sequence} full={@item.full} />
+            <.well
+              :for={well <- @item.wells}
+              well={well}
+              seq={@item.sequence}
+              full={@item.full}
+              failed={@item[:ended_run]}
+            />
           </div>
         </div>
       </details>
@@ -1337,6 +1348,41 @@ defmodule ApiaryWeb.RunPageComponents do
     """
   end
 
+  # A failed turn with details opens to them, as a tool call does; the turn the run ended
+  # on is open.
+  defp item_body(%{item: %{kind: :turn_failed, wells: [_ | _]}} = assigns) do
+    ~H"""
+    <details
+      id={open_id("#{@id}-turn", @item)}
+      class="q-tool"
+      open={@item[:ended_run]}
+      phx-mounted={JS.ignore_attributes(["open"])}
+    >
+      <.head
+        item={@item}
+        started_at={@started_at}
+        seq_path={@seq_path}
+        kind={gettext("Turn failed")}
+        tone={@item[:ended_run] && "error"}
+        summary
+      >
+        {said([@item.error, @item.message])}
+      </.head>
+      <div class={["q-xb", @item[:ended_run] && "q-xb-bad"]}>
+        <div class="q-io">
+          <.well
+            :for={well <- @item.wells}
+            well={well}
+            seq={@item.sequence}
+            full={@item.full}
+            failed={@item[:ended_run]}
+          />
+        </div>
+      </div>
+    </details>
+    """
+  end
+
   defp item_body(%{item: %{kind: :turn_failed}} = assigns) do
     ~H"""
     <.head
@@ -1345,15 +1391,10 @@ defmodule ApiaryWeb.RunPageComponents do
       seq_path={@seq_path}
       terminal_path={@terminal_path}
       kind={gettext("Turn failed")}
-      tone="error"
+      tone={@item[:ended_run] && "error"}
     >
       {said([@item.error, @item.message])}
     </.head>
-    <div :if={@item.wells != []} class="q-xb q-xb-bad">
-      <div class="q-io">
-        <.well :for={well <- @item.wells} well={well} seq={@item.sequence} full={@item.full} />
-      </div>
-    </div>
     """
   end
 
@@ -1583,6 +1624,9 @@ defmodule ApiaryWeb.RunPageComponents do
         number: Format.number(n)
       )
 
+  defp open_id(id, %{ended_run: true}), do: id <> "-failed"
+  defp open_id(id, _item), do: id
+
   ## The head row
 
   # A tool call's head row: its tool, agent, summary, state and times. A call with
@@ -1628,9 +1672,12 @@ defmodule ApiaryWeb.RunPageComponents do
       in_summary={@in_summary}
       over={@over}
     >
-      <span :if={@item.status == :failed} class="q-bad" aria-hidden={@hide}>{if @item.interrupted,
+      <span :if={@item[:ended_run]} class="q-bad" aria-hidden={@hide}>{if @item.interrupted,
         do: gettext("Interrupted"),
         else: gettext("Failed")}</span>
+      <span :if={@item.interrupted && !@item[:ended_run]} class="q-no-end" aria-hidden={@hide}>{gettext(
+        "Interrupted"
+      )}</span>
       <span :if={@item.status == :open} class="q-running" aria-hidden={@hide}>{gettext("Running")}</span>
       <span :if={@item.status == :no_end} class="q-no-end" aria-hidden={@hide}>{gettext(
         "No end recorded"
@@ -1648,21 +1695,29 @@ defmodule ApiaryWeb.RunPageComponents do
   attr :terminal_path, :any, default: nil
   attr :kind, :string, required: true
   attr :tone, :string, default: nil
+  attr :summary, :boolean, default: false, doc: "whether the row is the summary of a disclosure"
   slot :inner_block
   slot :chips, doc: "after the summary: the delta of a reload"
   slot :version, doc: "before the offset: the version link of a policy applied"
 
   defp head(assigns) do
     ~H"""
-    <div class="q-hd">
+    <.dynamic_tag tag_name={if @summary, do: "summary", else: "div"} class="q-hd">
+      <.icon :if={@summary} name="hero-chevron-right-micro" class="q-chev size-3" />
       <span class={["q-k", @tone == "error" && "q-bad"]}>{@kind}</span>
       <.who :if={@item.who} lane={@item.lane} />
       <span class="q-s">{render_slot(@inner_block)}</span>
       {render_slot(@chips)}
-      <.tail item={@item} started_at={@started_at} seq_path={@seq_path} terminal_path={@terminal_path}>
+      <.tail
+        item={@item}
+        started_at={@started_at}
+        seq_path={@seq_path}
+        terminal_path={@terminal_path}
+        in_summary={@summary}
+      >
         {render_slot(@version)}
       </.tail>
-    </div>
+    </.dynamic_tag>
     """
   end
 
@@ -1821,10 +1876,11 @@ defmodule ApiaryWeb.RunPageComponents do
   attr :well, :map, required: true
   attr :seq, :integer, required: true
   attr :full, :boolean, default: false
+  attr :failed, :boolean, default: false, doc: "whether the run ended on the item"
 
   defp well(assigns) do
     ~H"""
-    <div class={["q-well", @well.tone == :error && "q-well-err"]}>
+    <div class={["q-well", @failed && @well.tone == :error && "q-well-err"]}>
       <div>
         <span>{@well.label}</span>
         <span>{well_size(@well)}</span>

@@ -16,6 +16,13 @@ defmodule ApiaryWeb.RunComponentsTest do
     |> String.trim()
   end
 
+  defp outcome_class(html) do
+    html
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(".q-outcome")
+    |> LazyHTML.attribute("class")
+  end
+
   # Forager's own end reasons, reserved in the contract's run.exited, and the three names
   # three of them had before; and the codes of its run.refused.
   @reserved ~w(timeout quiet credential_expired stopped interrupted no_session session_lost gateway_lost
@@ -1276,7 +1283,7 @@ defmodule ApiaryWeb.RunComponentsTest do
         )
 
       assert text(html) =~ "by rule *.internal.example Dial failed"
-      assert html =~ "q-outcome-dial"
+      assert outcome_class(html) == ["q-outcome"]
     end
 
     test "the inline variant leads with the decision and reads one egress event" do
@@ -1407,10 +1414,11 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       row = &row(&1, "inline")
 
-      # A tool that answered with an error is told apart; one with no path rule says none.
+      # A tool's error answer keeps its number, with no other look; one with no path rule
+      # says none.
       html = row.(%{invocation | last_status: 502, last_path_rule: nil})
       assert text(html) =~ "Handed to files by rule files.tools.internal Answered 502"
-      assert html =~ "q-outcome-error"
+      assert outcome_class(html) == ["q-outcome"]
 
       # No answer recorded: handed over, not connected.
       assert text(row.(%{invocation | last_status: nil})) =~ "Handed over"
@@ -1570,7 +1578,7 @@ defmodule ApiaryWeb.RunComponentsTest do
       assert outcome |> LazyHTML.query(".q-status") |> Enum.to_list() == []
       assert text(LazyHTML.to_html(outcome)) =~ ~r/^Connected\s?429$/
 
-      assert html =~ "q-outcome-error"
+      assert outcome_class(html) == ["q-outcome"]
       assert html =~ ~s(data-request-id="1f2e3d4c5b6a79880a9b8c7d6e5f4a3b")
       assert html =~ "request 1f2e3d4c5b6a79880a9b8c7d6e5f4a3b"
 

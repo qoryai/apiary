@@ -20,6 +20,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
 
   use ApiaryWeb, :html
 
+  alias ApiaryWeb.ArtifactLive.Markdown
   alias ApiaryWeb.WorkItemLive.VerifyTab
 
   @typedoc """
@@ -432,17 +433,20 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   defp texts(assigns) do
     ~H"""
     <p :if={@change.kind == :check} id={"#{@id}-text"}>
-      <span class="font-semibold">{gettext("Text:")}</span> {@change.new}
+      <span class="font-semibold">{gettext("Text:")}</span>
+      <.rich text={Markdown.inline(@change.new)} />
     </p>
     <p :if={@change.kind != :check} id={"#{@id}-earlier"}>
       <span class="font-semibold">{gettext("Earlier:")}</span>
-      {@change.earlier || gettext("none. This criterion is new.")}
+      <.rich text={Markdown.inline(@change.earlier) || gettext("none. This criterion is new.")} />
     </p>
     <p :if={@change.kind != :check} id={"#{@id}-new"}>
       <span class="font-semibold">{gettext("New:")}</span>
-      {if @change.kind == :removed,
-        do: gettext("Removed. Reason: %{reason}", reason: @change.reason),
-        else: @change.new}
+      <.rich text={
+        if @change.kind == :removed,
+          do: rich_gettext("Removed. Reason: %{reason}", reason: Markdown.inline(@change.reason)),
+          else: Markdown.inline(@change.new)
+      } />
     </p>
     <p :if={@change.earlier_check} id={"#{@id}-earlier-check"}>
       <span class="font-semibold">{gettext("Earlier check:")}</span>
@@ -518,9 +522,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
               patch={line.path}
               class="text-accent"
             >
-              {line.text}
+              <.rich text={Markdown.inline(line.text)} />
             </.link>
-            <span :if={!line.path}>{line.text}</span>
+            <span :if={!line.path}><.rich text={Markdown.inline(line.text)} /></span>
           </p>
           <.texts :if={line.change} id={"#{@id}-#{line.number}"} change={line.change} />
         </li>

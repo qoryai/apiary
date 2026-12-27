@@ -2608,6 +2608,32 @@ defmodule ApiaryWeb.RunLive.IndexTest do
              )
     end
 
+    test "the call a failed run ended on has its mark, and one it went on from has none",
+         %{conn: conn, scope: scope} do
+      failed = fn sequence, id ->
+        [
+          {sequence, "runtime.tool_started", %{"tool" => "Read", "tool_use_id" => id}},
+          {sequence + 1, "runtime.tool_failed",
+           %{"tool" => "Read", "tool_use_id" => id, "error" => "No such file."}}
+        ]
+      end
+
+      events = [{1, "run.started", started_data()}] ++ failed.(2, "a") ++ failed.(4, "b")
+
+      for {state, code, ended} <- [{"failed", 1, "failed"}, {"succeeded", 0, "finished"}] do
+        exited = {6, "run.exited", %{"state" => state, "exit_code" => code, "duration_ms" => 9}}
+        run = transcript_run(scope, events ++ [exited])
+        view = open(conn, runs(scope, "?run=#{run.number}"))
+        render_hook(view, "viewport", %{"wide" => true})
+        render_async(view)
+
+        assert has_element?(view, "#runs-preview-e-2 .q-tr-dot.q-tr-finished")
+        refute has_element?(view, "#runs-preview-e-2 .q-tr-bad")
+        assert has_element?(view, "#runs-preview-e-4 .q-tr-dot.q-tr-#{ended}")
+        assert has_element?(view, "#runs-preview-e-4 .q-tr-bad") == (state == "failed")
+      end
+    end
+
     test "the preview shows the Transcript's last 30 lines, a result's first 3 lines and no fold, and follows the run",
          %{conn: conn, scope: scope} do
       prompts =

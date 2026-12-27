@@ -198,7 +198,12 @@ defmodule ApiaryWeb.WorkItemLive.View do
     |> Map.delete(:by_id)
   end
 
-  defp reply(%{run: number} = reply, _ctx) when is_integer(number), do: Map.delete(reply, :by_id)
+  # A run's reply, Markdown as a proposal is, with its text rendered.
+  defp reply(%{run: number} = reply, ctx) when is_integer(number) do
+    reply
+    |> Map.put(:rendered, WorkItemComponents.markdown(reply.text, nil, ctx.targets, :text))
+    |> Map.delete(:by_id)
+  end
 
   defp reply(reply, ctx),
     do: reply |> Map.put(:by, given_by(reply.by_id, nil, ctx)) |> Map.delete(:by_id)
@@ -276,7 +281,8 @@ defmodule ApiaryWeb.WorkItemLive.View do
   end
 
   # The Markdown texts the page renders: the proposals, the questions' texts and contexts,
-  # of the take in, its runs, the earlier take ins' runs and the Thread.
+  # of the take in, its runs, the earlier take ins' runs and the Thread, and the runs'
+  # replies to the review comments.
   defp texts(explore, runs, thread) do
     questions =
       Enum.flat_map(runs, &List.wrap(&1[:questions])) ++
@@ -287,7 +293,12 @@ defmodule ApiaryWeb.WorkItemLive.View do
       | for(question <- explore[:questions] || [], do: question.context)
     ] ++
       Enum.flat_map(runs, &[message(&1[:wrote_proposal]), message(&1[:proposal])]) ++
-      for(%{} = question <- questions, do: question[:text])
+      for(%{} = question <- questions, do: question[:text]) ++
+      for(
+        comment <- explore[:review_comments] || [],
+        %{run: number} = reply when is_integer(number) <- comment.replies,
+        do: reply.text
+      )
   end
 
   defp message(%{} = proposal), do: proposal[:message]
