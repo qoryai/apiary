@@ -19,8 +19,9 @@ defmodule Apiary.WorkItems.Feedback do
   # ## Send
   #
   # `send_all/5` sends the person's comments on the stage with the answers and the changed
-  # decisions, in one transaction that queues at most one run. A comment typed and not
-  # added, and a change typed and not saved, are sent as typed. A refusal keeps them.
+  # decisions, in one transaction that queues at most one run of each process. A comment
+  # typed and not added, and a change typed and not saved, are sent as typed. A refusal
+  # keeps them.
   #
   #   * At the gate of a stage after Explore's, with at least one comment: the decisions are
   #     stored as answers, the comments go into one version of the review comments, and one
@@ -31,6 +32,11 @@ defmodule Apiary.WorkItems.Feedback do
   #   * Anywhere else: Run another round, with the comments (`Apiary.WorkItems.another_round/5`,
   #     `comments:`). A round has no criteria to open: with a comment that lets a run change
   #     one, it is `{:invalid, :criteria}`.
+  #   * An answer to a question that another process waits on starts that process's next run
+  #     (`Moves.answers_beside/2`), at any gate and while the stage is escalated. Where that
+  #     run reads the comments too, they start no run besides
+  #     (`Apiary.Stages.answers_read_notes?/2`). While the stage is escalated, the comments
+  #     stay unsent, as it takes none.
   #
   # A review comment that a person's reply opened again also counts as something to send; one
   # that no run has replied to yet does not. With nothing to send it is `:nothing_to_send`.
@@ -93,8 +99,9 @@ defmodule Apiary.WorkItems.Feedback do
   What Send would send: how many answers to open questions, changed decisions, comments (those
   typed count) and comments opened again; `open`, how many sent comments of the stage
   are open, those opened again among them; `act`, what it does, which
-  `Apiary.Stages.starts_in/4` takes, with `noted` for whether the run reads feedback; and
-  `possible`, `:ok` or the refusal it would get now.
+  `Apiary.Stages.starts_in/4` takes, with `noted` for whether the run reads feedback;
+  `starts`, the arguments of `starts_in/4` for each process whose run it may start, the
+  work item at the process's row; and `possible`, `:ok` or the refusal it would get now.
   """
   @type plan :: %{
           answers: non_neg_integer,
@@ -104,6 +111,7 @@ defmodule Apiary.WorkItems.Feedback do
           open: non_neg_integer,
           act: :request_changes | :next_run,
           noted: boolean,
+          starts: [{WorkItem.t(), :request_changes | :next_run, boolean}],
           possible: :ok | {:error, term}
         }
 
@@ -322,18 +330,22 @@ defmodule Apiary.WorkItems.Feedback do
 
   # send_all/5 sends (the moduledoc). `attempt` is the take in's latest run as the page read
   # it, and `expect_stage:` in `opts` the stage it showed. A comment of `given` that cannot be
-  # kept is `{:form, id, refusal}`, `id` nil for the new one: nothing is sent.
+  # kept is `{:form, id, refusal}`, `id` nil for the new one: nothing is sent. Where the
+  # answers went and the comments stay unsent (the moduledoc), it is
+  # `{:ok, work_item, :comments_left}`.
   @doc false
   @spec send_all(Scope.t(), WorkItem.t(), pos_integer | nil, given, keyword) ::
-          {:ok, WorkItem.t()} | {:error, term}
+          {:ok, WorkItem.t()} | {:ok, WorkItem.t(), :comments_left} | {:error, term}
   def send_all(%Scope{} = scope, %WorkItem{} = work_item, attempt, given, opts \\ []) do
     answers = Map.get(given, :answers) || []
 
     with {:ok, row} <- held(scope, work_item, opts, :"work_item.read"),
          {beside, answers} = Moves.answers_beside(row, answers),
-         {:ok, counts} <- counts(scope, row, answers, given),
+         {:ok, %{comments: comments} = counts} <- counts(scope, row, answers, given),
+         counts = with_answers(counts, row, beside),
          :ok <- if(beside == [] and nothing?(counts), do: {:error, :nothing_to_send}, else: :ok),
          act = if(not nothing?(counts), do: act(row, counts)),
+         opts = Keyword.put(opts, :answered, rows(beside)),
          {:ok, sent} <-
            with_beside(scope, row, beside, fn ->
              if act, do: go(scope, row, attempt, answers, given, act, opts), else: {:ok, row}
@@ -342,9 +354,27 @@ defmodule Apiary.WorkItems.Feedback do
       # one transaction with other rows wrote is told once it is stored.
       if act == :request_changes or beside != [], do: Moves.tell(sent)
       tell(scope, sent)
-      {:ok, sent}
+      if counts.comments < comments, do: {:ok, sent, :comments_left}, else: {:ok, sent}
     end
   end
+
+  # `counts`, what the stage gets, where the send also answers another process (`beside`):
+  # comments only at its gate, and no round for reopened comments alone.
+  defp with_answers(counts, _row, []), do: counts
+
+  defp with_answers(counts, row, _beside) do
+    counts =
+      if row.stage_state == :at_gate,
+        do: counts,
+        else: %{counts | comments: 0, whole?: false, ticked?: false}
+
+    if counts.answers + counts.decisions + counts.comments == 0,
+      do: %{counts | reopened: 0},
+      else: counts
+  end
+
+  # The process rows of the parts of `beside`.
+  defp rows(beside), do: for({at, _answers} <- beside, do: Stages.process_row(at))
 
   # `go`, what the work item's stage gets, then each part of `beside`, the answers to the
   # questions of another process, at its row (`Moves.answers_beside/2`): all or nothing.
@@ -369,19 +399,29 @@ defmodule Apiary.WorkItems.Feedback do
     with {:ok, row} <- held(scope, work_item, opts, :"work_item.read"),
          {beside, answers} = Moves.answers_beside(row, answers),
          {:ok, counts} <- counts(scope, row, answers, given),
+         counts = with_answers(counts, row, beside),
          {:ok, all} <- counts_beside(counts, beside) do
       act = act(row, counts)
-      alone = if nothing?(counts), do: List.first(beside)
+      alone? = beside != [] and nothing?(counts)
+      noted = counts.comments + counts.reopened > 0
 
       possible =
         with :ok <- may(scope, row, all),
-             do: if(alone, do: :ok, else: possible(scope, row, attempt, counts, act, opts))
+             do: if(alone?, do: :ok, else: possible(scope, row, attempt, counts, act, opts))
+
+      stage? =
+        not alone? and
+          not (act == :request_changes and Stages.answers_read_notes?(row, rows(beside)))
 
       {:ok,
        all
        |> Map.take([:answers, :decisions, :comments, :reopened, :open])
-       |> Map.merge(%{act: act, noted: counts.comments + counts.reopened > 0, possible: possible})
-       |> Map.put(:row, if(alone, do: elem(alone, 0), else: row))}
+       |> Map.merge(%{act: act, noted: noted, possible: possible})
+       |> Map.put(
+         :starts,
+         if(stage?, do: [{row, act, noted}], else: []) ++
+           for({at, _answers} <- beside, do: {at, :next_run, false})
+       )}
     end
   end
 

@@ -1909,15 +1909,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     with true <- seen?,
          {:ok, _answers} <- draft_answers(socket),
          # Read again: the page's is of the first letter typed (`plan/2`).
-         %{possible: :ok, act: act, noted: noted} = plan <- plan(socket, :read),
-         # The run is on the row of the process whose questions alone the send answers.
-         {:ok, line} <- send_line(assign(socket, :row, plan.row), act, noted) do
+         %{possible: :ok, starts: starts} = plan <- plan(socket, :read),
+         # One line for each run, on the row of the process that it runs.
+         [_ | _] = lines <-
+           for({row, act, noted} <- starts, do: send_line(assign(socket, :row, row), act, noted))
+           |> Enum.flat_map(&if(&1 == :none, do: [], else: [elem(&1, 1)])) do
       words = Feedback.send_words(plan)
 
       SpendDialog.ask("send", params,
         title: gettext("%{send}?", send: words),
         action: words,
-        line: line,
+        line: Enum.intersperse(lines, " "),
         return_to: "work-item-feedback-send"
       )
     else
@@ -2381,6 +2383,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
              |> update(:stage_key, &(&1 + 1))
              |> Feedback.sent()
              |> load()}
+
+          # The comments typed stay, as they were not sent.
+          {:ok, _work_item, :comments_left} ->
+            {:noreply, socket |> assign(answers: %{}, errors: %{}, form_error: nil) |> load()}
 
           {:error, reason} ->
             {:noreply, send_refused(socket, reason, answers, params)}
@@ -4126,7 +4132,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     kind = {Map.new(given, fn {what, n} -> {what, n > 0} end), typed, ticks}
 
     with %{kind: ^kind} = plan when after_change == :typed <- socket.assigns[:plan] do
-      Map.merge(plan, given)
+      # The comments that wait for the stage's gate stay out (`t:Feedback.plan/0`).
+      Map.merge(plan, if(plan.comments == 0, do: Map.delete(given, :comments), else: given))
     else
       _read -> socket |> read_plan(answers, given) |> Map.put(:kind, kind)
     end
