@@ -7388,6 +7388,151 @@ defmodule Apiary.Stages do
 
   defp returned_findings(_work_item, _stage, _escalation), do: []
 
+  # sent_back/1 is why the work item's stage runs again after a later stage returned the
+  # work item to it, for the page of a stage that runs: the returns that the stage's round
+  # answers, those since the round before it ended (`round_ended_at/3`). Each run of the
+  # stage counts for them, a retry and a later entry of its sequence too. `from` is the ids
+  # of the stages that returned the work item, the newest return first; `reasons` each
+  # finding and point of them, `%{severity, text}`; and `attempt` the newest returning
+  # run's. nil for none.
+  #
+  # The findings are those of `returned_findings/3`, and those that the stage answered as
+  # fixed since the return too: they are why the stage runs, not what is left. A returning
+  # run with none of them has the points of its verdict, with no severity.
+  @doc false
+  @spec sent_back(WorkItem.t()) ::
+          %{from: [String.t(), ...], reasons: [map], attempt: pos_integer} | nil
+  def sent_back(%WorkItem{stage_id: stage_id} = work_item) when is_binary(stage_id) do
+    stage = %{"id" => stage_id}
+
+    returned =
+      for {run, at} <- returned_runs(work_item, stage),
+          run.stage_id != stage_id,
+          do: %{run: run, at: at, stage_id: run.stage_id, ids: continued_ids(run)}
+
+    with [_ | _] <- returned,
+         ended_at = round_ended_at(work_item, stage, List.last(returned).at),
+         [_ | _] = answers <-
+           Enum.filter(returned, &(is_nil(ended_at) or DateTime.after?(&1.at, ended_at))) do
+      newest = Enum.uniq_by(answers, & &1.stage_id)
+
+      findings =
+        Enum.flat_map(newest, fn %{stage_id: from, at: at} ->
+          ids = for %{stage_id: ^from, ids: ids} <- returned, id <- ids, do: id
+          Findings.open_of_runs(work_item, from, ids, at)
+        end)
+
+      points =
+        for %{run: run, ids: ids} <- answers,
+            not Enum.any?(findings, fn finding -> Enum.any?(finding.runs, &(&1 in ids)) end),
+            reason <- verdict_reasons(run),
+            uniq: true,
+            do: reason
+
+      %{
+        from: Enum.map(newest, & &1.stage_id),
+        reasons: finding_reasons(findings) ++ points,
+        attempt: answers |> Enum.map(& &1.run.attempt) |> Enum.max()
+      }
+    else
+      _none -> nil
+    end
+  end
+
+  def sent_back(%WorkItem{}), do: nil
+
+  # run_sent_back/1 is the stage that the registered run `run` returned its work item to,
+  # by its name, and what the run found (`Apiary.Findings.of_run/1`), whatever became of it
+  # since, with the points of its verdict where no finding of it blocks:
+  # `%{stage, reasons}`, as `sent_back/1` has the reasons. nil for a run that returned it to
+  # no other stage, also where a member moved it back.
+  @doc false
+  @spec run_sent_back(Run.t()) :: %{stage: String.t(), reasons: [map]} | nil
+  def run_sent_back(%Run{id: id, dispatch_run_id: dispatch_run_id})
+      when is_binary(dispatch_run_id) do
+    row =
+      Repo.one(
+        from d in DispatchRun,
+          join: v in Processes.Version,
+          on: v.id == d.process_version_id,
+          where: d.id == ^dispatch_run_id and not is_nil(d.returned_to),
+          where: d.returned_to != d.stage_id,
+          select: {d, v}
+      )
+
+    with {run, version} <- row,
+         %{"name" => name} <- Processes.stage(version, run.returned_to) do
+      findings = Findings.of_run(id)
+      blocking? = Enum.any?(findings, &(&1.severity == "blocking"))
+      points = if blocking?, do: [], else: verdict_reasons(run)
+      %{stage: name, reasons: finding_reasons(findings) ++ points}
+    else
+      _none -> nil
+    end
+  end
+
+  def run_sent_back(%Run{}), do: nil
+
+  # When the round of `stage` before the one that runs ended, after `since`, nil for none:
+  # its gate was approved, or a person asked for changes there, ran another round there on a
+  # comment from outside (`Apiary.Facts.Comments.last_round/3`), moved the work item out of
+  # the stage or into it, or resolved its escalation. Another round of a stage that stopped
+  # is the same round, tried again.
+  defp round_ended_at(work_item, %{"id" => stage_id}, since) do
+    %WorkItem{id: id, take_in: take_in} = work_item
+
+    decided =
+      Repo.one(
+        from d in GateDecision,
+          where: d.work_item_id == ^id and d.take_in == ^take_in and d.inserted_at > ^since,
+          where:
+            (d.stage_id == ^stage_id and d.kind in [:approve, :request_changes]) or
+              (d.kind == :move and not d.automatic and
+                 (d.stage_id == ^stage_id or d.to_stage_id == ^stage_id)),
+          select: max(d.inserted_at)
+      )
+
+    resolved =
+      Repo.all(
+        from e in Escalation,
+          where: e.work_item_id == ^id and e.stage_id == ^stage_id and e.resolved_at > ^since,
+          where: not is_nil(e.resolved_by_id),
+          order_by: [desc: e.resolved_at]
+      )
+      |> Enum.find(&(not Points.side_workflow?(&1.points || []) and not tried_again?(&1)))
+
+    commented = Comments.last_round(work_item, stage_id, since)
+
+    [decided, commented, resolved && resolved.resolved_at]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.max(DateTime, fn -> nil end)
+  end
+
+  defp tried_again?(%Escalation{resolution: :another_round, cause: :run_stopped}), do: true
+
+  defp tried_again?(%Escalation{resolution: :another_round, cause: :check_failed} = escalation),
+    do: paused_escalation?(escalation)
+
+  defp tried_again?(%Escalation{}), do: false
+
+  defp finding_reasons(findings) do
+    for {finding, text} <- Enum.zip(findings, Findings.texts(findings)),
+        do: %{severity: finding.severity, text: text}
+  end
+
+  # The points of the newest verdict of the run of the queue `run`; [] for none, and where
+  # the store cannot read the verdict.
+  defp verdict_reasons(run) do
+    case newest_verdict(run) do
+      {:verdict, _kind, [_ | _] = points} ->
+        for %{"text" => text} when is_binary(text) and text != "" <- points,
+            do: %{severity: nil, text: Findings.sentence(text)}
+
+      _none ->
+        []
+    end
+  end
+
   # An accept passes the stage, so it is refused while the stage owns an open blocking
   # finding. One that passes a gate `none` is the approval, recorded with the member
   # (`approve_none!/4`).
@@ -9104,7 +9249,8 @@ defmodule Apiary.Stages do
   # escalation came from it, or, with none stored, it is the newest run of a work item
   # that waits for a person or for answers. `dispatch_run_id` is the run of the queue's id,
   # `continues` is true for a run that continues a run that paused or asked for variables
-  # (`continues_id`), and
+  # (`continues_id`), `queued_at` is when the run was queued, `returned` the stage it
+  # returned the work item to and when, `%{to, at}`, nil for none (`returned_runs/2`), and
   # `exit_state` is the registered run's, nil for none. `stage_session` is `:none` for a
   # run that ended or ends with none of the stage's sessions, and nil for any other.
   @doc false
@@ -9175,6 +9321,8 @@ defmodule Apiary.Stages do
         id: run && run.public_id,
         dispatch_run_id: dispatch_run.id,
         continues: not is_nil(dispatch_run.continues_id),
+        queued_at: dispatch_run.inserted_at,
+        returned: returned_to(dispatch_run),
         exit_state: registered.exit_state,
         workflow: dispatch_run.workflow,
         stage_id: dispatch_run.stage_id,
@@ -9208,6 +9356,12 @@ defmodule Apiary.Stages do
       }
     end)
   end
+
+  defp returned_to(%DispatchRun{returned_at: %DateTime{} = at, returned_entry: entry} = run)
+       when is_integer(entry),
+       do: %{to: run.returned_to, at: at}
+
+  defp returned_to(%DispatchRun{}), do: nil
 
   # The runs of stages: a run of a process that starts besides at take in is none of its
   # stage. Else the runs of such processes at a stage, or the start runs, of such a

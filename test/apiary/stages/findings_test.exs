@@ -11,7 +11,9 @@ defmodule Apiary.Stages.FindingsTest do
 
   alias Apiary.{Findings, Processes, Repo, Stages, WorkItems}
   alias Apiary.Findings.{Event, Finding}
-  alias Apiary.Runs.Target
+  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Facts.{Comments, Fact}
+  alias Apiary.Runs.{Run, Target}
   alias Apiary.Stages.{Escalation, GateDecision}
   alias Apiary.WorkItems.WorkItem
 
@@ -903,6 +905,203 @@ defmodule Apiary.Stages.FindingsTest do
 
     assert %WorkItem{stage_id: @explore, stage_state: :escalated} = work_item
     assert %Escalation{cause: :round_limit} = escalation(work_item)
+  end
+
+  describe "why a stage runs again after a return" do
+    # The work item runs at Build after Verify returned it with `findings` and `points`.
+    defp sent_back!(scope, findings, points \\ nil) do
+      process!(scope)
+      work_item = scope |> take_in!() |> end_run!(passed()) |> end_run!(passed())
+      return!(work_item, findings, points)
+    end
+
+    defp return!(work_item, findings, points \\ nil) do
+      work_item =
+        end_run!(work_item, fn run, registered ->
+          raising(findings, nil).(run, registered)
+          {:ok, _version} = push_verdict(run, "changes-requested", points)
+        end)
+
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      work_item
+    end
+
+    defp reasons(work_item) do
+      with %{reasons: reasons} <- Stages.sent_back(reload(work_item)),
+           do: Enum.map(reasons, &{&1.severity, &1.text})
+    end
+
+    defp replying(replies) do
+      fn run, registered ->
+        reply!(run, registered.id, replies)
+        passed().(run, registered)
+      end
+    end
+
+    @total {@verify, "blocking", "The total is wrong"}
+    @page {@verify, "blocking", "The page is blank"}
+
+    test "each run of the stage has the blocking findings, answered or not", %{scope: scope} do
+      work_item = sent_back!(scope, [@total, @page, {@verify, "non-blocking", "A long name"}])
+      both = [{"blocking", "The total is wrong."}, {"blocking", "The page is blank."}]
+      assert %{from: [@verify]} = Stages.sent_back(work_item)
+      assert reasons(work_item) == both
+
+      work_item = end_run!(work_item, replying([{1, "reply_fixed"}]))
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      assert reasons(work_item) == both
+    end
+
+    test "a second return has what stops the later stage still, not what was fixed before it", %{
+      scope: scope
+    } do
+      work_item =
+        scope
+        |> sent_back!([@total, @page])
+        |> end_run!(replying([{1, "reply_fixed"}]))
+        |> end_run!(passed())
+
+      assert Stages.sent_back(work_item) == nil
+
+      work_item = return!(work_item, [{@verify, "blocking", "The export has no PDF"}])
+
+      assert reasons(work_item) ==
+               [{"blocking", "The page is blank."}, {"blocking", "The export has no PDF."}]
+    end
+
+    test "every return that the round answers counts, of each stage", %{scope: scope} do
+      work_item = sent_back!(scope, [@total])
+      [%{returned_at: at}] = Repo.all(from r in DispatchRun, where: not is_nil(r.returned_at))
+
+      # Release returned it too, with no run of Build between the two returns.
+      first = Repo.get_by!(DispatchRun, work_item_id: work_item.id, attempt: 1)
+
+      release = fn at ->
+        first
+        |> Ecto.Changeset.change(
+          stage_id: @release,
+          returned_to: @build,
+          returned_entry: 0,
+          returned_at: at
+        )
+        |> Repo.update!(force: true)
+      end
+
+      release.(DateTime.add(at, -1, :microsecond))
+      assert %{from: [@verify, @release], reasons: [_total]} = Stages.sent_back(work_item)
+
+      # A return before Build passed its gate is an earlier round's.
+      release.(DateTime.add(at, -1, :hour))
+      assert %{from: [@verify]} = Stages.sent_back(work_item)
+    end
+
+    test "a return with no finding has the points of the verdict, or nothing", %{scope: scope} do
+      points = [%{"text" => "Show the total", "action" => "run_again"}]
+      work_item = sent_back!(scope, [], points)
+      assert reasons(work_item) == [{nil, "Show the total."}]
+
+      work_item = work_item |> end_run!(passed()) |> end_run!(passed()) |> return!([])
+      assert reasons(work_item) == []
+    end
+
+    test "a run that stopped and runs again keeps the reason", %{scope: scope} do
+      work_item = sent_back!(scope, [@total])
+      work_item = end_run!(work_item, nil, %{exit_state: "failed", state: "failed"})
+      assert %Escalation{cause: :run_stopped} = escalation(work_item)
+
+      assert {:ok, work_item} = resolve(scope, work_item, :another_round)
+      assert reasons(work_item) == [{"blocking", "The total is wrong."}]
+    end
+
+    test "a member's other round and Move back end it", %{scope: scope} do
+      work_item = scope |> sent_back!([@total]) |> stopped!()
+      assert {:ok, again} = resolve(scope, work_item, :another_round)
+      assert %WorkItem{stage_id: @build, stage_state: :running} = again
+      assert Stages.sent_back(again) == nil
+
+      work_item = escalated!(again)
+
+      # Explore's one entry waits for feedback, so the work item is at Build again.
+      assert {:ok, %WorkItem{stage_id: @build} = work_item} =
+               resolve(scope, work_item, {:move_back, @explore})
+
+      assert Stages.sent_back(work_item) == nil
+
+      # Verify's run alone sent it back: the run that the member moved it back from did not.
+      sent = for r <- Repo.all(Run), %{stage: name} <- [Stages.run_sent_back(r)], do: name
+      assert sent == ["Build"]
+    end
+
+    test "a member's other round on a comment from outside ends it, a Start a run does not", %{
+      scope: scope
+    } do
+      person = %{"gate" => gate("person")}
+      entry = %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
+
+      save!(scope, [
+        explore_stage(),
+        stage(@build, "Build", [%{"workflow" => "implement-changes"}], person),
+        stage(@verify, "Verify", [entry], person)
+      ])
+
+      work_item = scope |> take_in!() |> end_run!(passed())
+      {:ok, _approved} = approve(scope, work_item)
+      work_item = return!(work_item, [@total])
+
+      # A member's Start a run on the comment of a linked change request waits for its run.
+      seen = Apiary.DeliveryFixtures.seen_change_request_fixture(work_item.organisation_id)
+      :ok = Comments.mark(comment!(seen, work_item), nil, DateTime.utc_now(), work_item.id)
+      assert reasons(work_item) == [{"blocking", "The total is wrong."}]
+
+      work_item = end_run!(work_item, passed())
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+      own = Apiary.DeliveryFixtures.change_request_fixture(work_item)
+      comment = comment!(own, work_item)
+
+      assert {:ok, _again} =
+               WorkItems.round_on_comment(scope, work_item, comment.id, expect_stage: @build)
+
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item = reload(work_item)
+      assert %{acted_at: %DateTime{}, acted_dispatch_run_id: nil} = Repo.reload!(comment)
+      assert Stages.sent_back(work_item) == nil
+    end
+
+    defp comment!(change_request, work_item) do
+      Repo.insert!(%Fact{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        change_request_id: change_request.id,
+        work_item_id: work_item.id,
+        kind: "change.review_commented",
+        key: "c1",
+        state: :open,
+        summary: "The change has a comment.",
+        reported_at: DateTime.utc_now(),
+        comment_author_name: "Riley Example",
+        comment_text: "Round the tax too.",
+        comment_url: "https://example.com/pull/7#comment-1"
+      })
+    end
+
+    test "the run that returned has all that it found, whatever became of it", %{scope: scope} do
+      work_item = sent_back!(scope, [{@verify, "non-blocking", "A long name"}, @total])
+      fixed!(work_item)
+
+      runs = Stages.runs(work_item)
+      assert %{returned: %{to: @build}, id: id} = Enum.find(runs, &(&1.stage_id == @verify))
+      returning = Repo.get_by!(Run, public_id: id)
+
+      assert Stages.run_sent_back(returning) == %{
+               stage: "Build",
+               reasons: [
+                 %{severity: "blocking", text: "The total is wrong."},
+                 %{severity: "non-blocking", text: "A long name."}
+               ]
+             }
+
+      for %{stage_id: @build, id: id} when id != nil <- runs,
+          do: assert(Stages.run_sent_back(Repo.get_by!(Run, public_id: id)) == nil)
+    end
   end
 
   describe "a move" do

@@ -1658,7 +1658,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         |> reload()
 
       assert %WorkItem{stage_id: @shape, stage_state: :running} = work_item
-      assert heading.(work_item) =~ "Shape is queued."
+      assert heading.(work_item) =~ "Shape is queued again, sent back by Build."
     end
 
     test "the workflow after an accepted stopped run has the heading without the answers",

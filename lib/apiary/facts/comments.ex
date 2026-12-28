@@ -768,6 +768,29 @@ defmodule Apiary.Facts.Comments do
     end
   end
 
+  @doc """
+  When a member last ran another round of the stage `stage_id` of `work_item` on one of its
+  comments, after `since`, where that act worked like Request changes at the stage's gate:
+  the mark of the act has no run (`went_to/2`), and its trail entry `another_round` names
+  the stage. nil for none. A Start a run that waits for its run has no such entry.
+  """
+  @spec last_round(WorkItem.t(), String.t(), DateTime.t()) :: DateTime.t() | nil
+  def last_round(%WorkItem{id: id, workspace_id: workspace_id} = work_item, stage_id, since) do
+    Repo.one(
+      from [f, _c] in of(work_item),
+        join: e in Apiary.Audit.Entry,
+        on:
+          e.workspace_id == ^workspace_id and e.subject_id == ^id and
+            e.action == "gate.approve" and
+            fragment("?->>'change'", e.details) == "another_round" and
+            fragment("?->>'fact_id'", e.details) == type(f.id, :string) and
+            fragment("?->>'stage_id'", e.details) == ^stage_id,
+        where: f.acted_work_item_id == ^id and f.acted_at > ^since,
+        where: is_nil(f.acted_dispatch_run_id),
+        select: max(f.acted_at)
+    )
+  end
+
   # The stage of the trail entry `another_round` that the act on the comment `fact_id` of
   # `work_item` wrote; nil for none.
   defp trail_stage_id(%WorkItem{id: id}, fact_id) do

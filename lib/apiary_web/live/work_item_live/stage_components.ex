@@ -1460,15 +1460,19 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :id, :string, default: nil
   attr :findings, :list, required: true, doc: "each `%{severity:, text:}`, and `stage`, if any"
 
-  # Findings with their severity, each with the name of its stage where it has one.
-  defp findings(assigns) do
+  @doc false
+  # findings/1 is a list of findings with their severity, each with the name of its stage
+  # where it has one: on the card of a stage that waits, on the tab of a stage that runs
+  # again after a return, and on the page of the run that returned the work item. A point of
+  # a verdict has no severity, nil, and no badge.
+  def findings(assigns) do
     ~H"""
     <ul id={@id} class="my-2 grid gap-2">
       <li
         :for={finding <- @findings}
         class="flex items-start gap-2 border-b border-base-300 pb-2 last:border-b-0"
       >
-        <WorkItemComponents.finding_severity severity={finding.severity} />
+        <WorkItemComponents.finding_severity :if={finding.severity} severity={finding.severity} />
         <div class="min-w-0 flex-1">
           <WorkItemComponents.run_text value={finding} key={:text} />
           <p :if={finding[:stage]} class="text-xs opacity-70">{finding.stage}</p>
