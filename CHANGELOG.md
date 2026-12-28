@@ -2828,6 +2828,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - **Accept as it is** and **Go on to** keep the criteria you ticked also where the accept
   passes the stage, so the next stage's run can change them. Before, the ticks were dropped.
 <!-- /feature -->
+<!-- feature: factory -->
+- A target's environment image is built again once a week: the first run after the image is
+  7 days old builds it, with every package updated, and the target's other runs start in
+  the old image meanwhile. If that build fails, the run is queued again and starts in the
+  old image, and a later run tries again after a day. Before, only a changed environment, a
+  new prebuild image or an image the registry lost built the image again.
+<!-- /feature -->
 - A run whose machine could not install its runtime, such as Claude Code, reads "Failed ·
   runtime could not be installed". Before, it read "Failed · agent did not start". On the
   Qory Pool, its diagnostics give `instance_admin` as the `fixer`.
@@ -4739,6 +4746,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: factory -->
+- A run you started with a comment on a linked pull request, and that is queued again
+  because its environment image is missing, works on that pull request and reads your
+  comment. Before, it did neither.
 - The page of a run that could not start, such as when its harness could not be read, reads
   “The run did not start.” and shows the cause and the fix that its work item shows.
   Before, it showed a code, such as “did not start: harness_unresolved”.

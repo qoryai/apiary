@@ -40,7 +40,8 @@ defmodule Apiary.Dispatches do
   #
   # `requeue_for_image(dispatch_run)` writes, inside the caller's transaction, which holds
   # the work item `FOR UPDATE`, the next run of the take in of a run whose exit found its
-  # image missing from the registry (`Apiary.Dispatches.RunEnd`): waiting, with its
+  # image missing from the registry, or whose build failed while an image still serves its
+  # target (`Apiary.Dispatches.RunEnd`): waiting, with its
   # `attempt` and its `of` one more each and `image_requeue` set, so the take in loses no
   # attempt; attempt 2 of 3 ends, attempt 3 of 4 waits. It writes none for a run that came
   # from such a requeue, for a work item no longer in Explore, in another workspace or at
@@ -256,7 +257,7 @@ defmodule Apiary.Dispatches do
   alias Apiary.Dispatches.{MachineLogs, Queued, Release}
   alias Apiary.Dispatches.{RunEnd, RunSettings, Settle}
   alias Apiary.Dispatches.{Slots, WritePlace}
-  alias Apiary.Facts.Base
+  alias Apiary.Facts.{Base, Comments}
   alias Apiary.Harnesses.{RunHarness, WalkJob}
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
@@ -830,13 +831,16 @@ defmodule Apiary.Dispatches do
   def take_in_run?(_run), do: false
 
   # requeue_for_image/1 writes the next run of the take in of `dispatch_run`, which its
-  # end by an exit that found its image missing ended in the caller's transaction, which
+  # end ended in the caller's transaction, by an exit that found its image missing or by a
+  # failed build of an image that still serves, and which
   # holds its work item `FOR UPDATE` (`Apiary.Dispatches.RunEnd`): waiting, with its
   # attempt and its `of` one more each and `image_requeue` set, so the take in loses no
   # attempt. Only while `dispatch_run` is not such a run itself, its work item is in
   # Explore, in the run's workspace, at the run's take in, and every run of the take in
   # in the run's process row (`same_row/1`) and target ended, `dispatch_run` the last; else
-  # `{:error, :not_requeued}`. The next run takes the take in's next attempt.
+  # `{:error, :not_requeued}`. The next run takes the take in's next attempt, the change
+  # request that a member named for `dispatch_run`, and the comments that went with it
+  # (`Apiary.Facts.Comments.go_on/2`).
   @doc false
   @spec requeue_for_image(DispatchRun.t()) ::
           {:ok, DispatchRun.t()} | {:error, :not_requeued | Ecto.Changeset.t()}
@@ -889,18 +893,26 @@ defmodule Apiary.Dispatches do
          work_item.take_in == take_in and Enum.all?(runs, &(elem(&1, 0) == :ended)) and
          Enum.max(Enum.map(runs, &elem(&1, 1))) == attempt,
        do:
-         insert_run(
+         insert_requeue(
            work_item,
-           take_in,
+           dispatch_run,
            next,
-           of + next - attempt,
-           true,
-           stage_place(dispatch_run)
+           of + next - attempt
          ),
        else: {:error, :not_requeued}
   end
 
   def requeue_for_image(%DispatchRun{}), do: {:error, :not_requeued}
+
+  defp insert_requeue(work_item, %DispatchRun{take_in: take_in} = dispatch_run, attempt, of) do
+    named = Map.take(dispatch_run, [:named_change_request_id])
+    place = Map.merge(stage_place(dispatch_run), named)
+
+    with {:ok, next} <- insert_run(work_item, take_in, attempt, of, true, place) do
+      :ok = Comments.go_on(dispatch_run, next)
+      {:ok, next}
+    end
+  end
 
   # requeue_for_pause/3 writes the run that continues `dispatch_run`, which its end by an
   # exit that paused it ended in the caller's transaction, in which its work item is
@@ -1762,7 +1774,10 @@ defmodule Apiary.Dispatches do
   # passes it. So is a run that would build while the claim holds the record of another
   # build, `holds_record` (`holding/2`): a claim locks one environment record at most;
   # and one that would build under a claim with no `prebuild_image`, as its pool cannot
-  # build: it waits for a pool that can.
+  # build: it waits for a pool that can. A run whose image serves and is a week old builds
+  # it again only where it could be queued again after that build failed: not a run queued
+  # again for its image, nor one that continues another, which a requeue for its image
+  # would start from the beginning.
   defp for_run(%DispatchRun{} = run, default, holds_record, prebuild_image) do
     with {:ok, work_item} <- work_item_of(run) do
       work_item = Apiary.Stages.at_row(work_item)
@@ -1771,8 +1786,9 @@ defmodule Apiary.Dispatches do
       at_target = %{work_item | target_system: target[:system], target_path: target[:path]}
 
       may_build = not holds_record and is_binary(prebuild_image)
+      renews = not run.image_requeue and is_nil(run.continues_id)
 
-      case Environments.claim_image(arch, at_target, may_build, prebuild_image) do
+      case Environments.claim_image(arch, at_target, may_build, prebuild_image, renews) do
         {:ok, image} ->
           {:ok, %{work_item: work_item, image: image}}
 

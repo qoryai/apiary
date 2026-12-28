@@ -188,7 +188,8 @@ defmodule Apiary.Dispatches.Slots do
   # `FOR UPDATE`, by id, then its environment record `FOR UPDATE`, as 3. has it, then its
   # run of the queue, its registered run and its dispatches, then the free of its run,
   # which finds none lapsed; then, for a failure, the waiting runs of those work items it
-  # ends `build_failed`; then, with the workflow model, the next run of its stage, whose
+  # ends `build_failed`, or the run queued again after it where an image still serves its
+  # target; then, with the workflow model, the next run of its stage, whose
   # number takes the counter, as 7.; last, for an exit `environment_image_missing`, the
   # records of its workspace with that environment image's name
   # `FOR UPDATE SKIP LOCKED`, as 3. has them.

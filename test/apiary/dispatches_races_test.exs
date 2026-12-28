@@ -750,8 +750,8 @@ defmodule Apiary.DispatchesRacesTest do
 
     # The environment record of `collection` for the architecture of the runs here,
     # committed: with no build, or with `image` built for the collection's
-    # `environment_ref` and target.
-    defp record!(organisation_id, workspace_id, collection, image \\ nil) do
+    # `environment_ref` and target, `days` days ago.
+    defp record!(organisation_id, workspace_id, collection, image \\ nil, days \\ 0) do
       now = DateTime.utc_now()
 
       built =
@@ -760,7 +760,7 @@ defmodule Apiary.DispatchesRacesTest do
             image: image,
             size: 1_048_576,
             commit: "4b7d0a3f",
-            built_at: now,
+            built_at: DateTime.add(now, -days, :day),
             reported_ref: collection.environment_ref,
             built_ref: collection.environment_ref,
             prebuild_image: Apiary.DispatchedRunsFixtures.prebuild_image(),
@@ -891,6 +891,83 @@ defmodule Apiary.DispatchesRacesTest do
         assert live_builds(collection) == [{arch(), "env-0"}]
         assert records(collection) == 1
       end
+    end
+
+    # A collection of the target `path` whose image was built 8 days ago, and that image.
+    defp old_image!(ctx, ref, path) do
+      %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
+      collection = collection!(ctx, ref, path)
+
+      image =
+        registry_image(organisation_id, String.duplicate("3b9d", 16))
+
+      :ok = record!(organisation_id, workspace_id, collection, image, 8)
+      {collection, image}
+    end
+
+    @tag needs: [:factory, :registry]
+    test "of many claims by two pools of three runs of a target whose image is a week old: one run builds, and the others take the image",
+         ctx do
+      keys = for _ <- 1..2, do: key!(ctx, pool_fixture(ctx.scope))
+
+      for round <- 1..3 do
+        path = "acme/old-#{round}"
+        {collection, image} = old_image!(ctx, "O#{round}", path)
+        runs = for _ <- 1..3, do: held!(ctx, path)
+
+        # Claims at once can each pass a run another holds, so claims go on until none is
+        # left.
+        answers = claims(Enum.take(Stream.cycle(keys), sides(6)))
+        assert Enum.all?(answers, &match?({:ok, _}, &1)), "round #{round}: #{inspect(answers)}"
+        rest = for _ <- runs, do: claim_answer(hd(keys)).()
+
+        ids = Enum.map(runs, & &1.id)
+        assert Enum.sort(taken(answers ++ rest)) == Enum.sort(ids), "round #{round}"
+
+        images =
+          Repo.all(
+            from r in Apiary.Runs.Run,
+              where: r.dispatch_run_id in ^ids,
+              select: r.configured_image
+          )
+
+        assert Enum.sort(images) == Enum.sort([nil, image, image]), "round #{round}"
+        assert live_builds(collection) == [{arch(), "env-0"}]
+      end
+    end
+
+    @tag needs: [:factory, :registry]
+    test "a claim takes a run in the week-old image at once while another claim is giving its new build",
+         ctx do
+      [a, b] = for _ <- 1..2, do: key!(ctx, pool_fixture(ctx.scope))
+      {_collection, image} = old_image!(ctx, "OLD", "acme/old")
+      builder = held!(ctx, "acme/old")
+      next = held!(ctx, "acme/old")
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+      # The first claim gave its run the build, and has not committed.
+      {held, held_backend} =
+        hold(fn ->
+          Dispatches.claim(
+            a,
+            Dispatches.now(),
+            "",
+            nil,
+            Apiary.DispatchedRunsFixtures.prebuild_image()
+          )
+        end)
+
+      assert {:ok, %{run: %DispatchRun{id: id} = build}} = held.result
+      assert id == builder.id
+      assert DispatchRun.builds?(build)
+
+      claim = start(claim_answer(b))
+      refute_blocked(claim.backend, held_backend)
+      assert {:ok, %{run: taken, registered: registered}} = Task.await(claim.task, 15_000)
+      assert taken.id == next.id
+      refute DispatchRun.builds?(taken)
+      assert registered.configured_image == image
+      commit(held)
     end
 
     # The record of `collection` locked `FOR UPDATE NOWAIT` from the test's connection, and

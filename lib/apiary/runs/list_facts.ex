@@ -100,7 +100,7 @@ defmodule Apiary.Runs.ListFacts do
             take_in: d.take_in,
             attempt: d.attempt,
             of: d.of,
-            image_requeue: d.image_requeue,
+            image_requeue: d.image_requeue and is_nil(subquery(build_before())),
             process_version_id: d.process_version_id,
             stage_id: d.stage_id,
             round: d.round,
@@ -164,6 +164,27 @@ defmodule Apiary.Runs.ListFacts do
       )
 
     row && work_item(row)
+  end
+
+  # The `environment_ref` that the run before the run of the queue `:queued` built, in its
+  # process row and target; nil for one that built none. A run queued again with
+  # `image_requeue` after a run that built comes from its failed build, not from an image
+  # that was missing (`Apiary.Dispatches.RunEnd`).
+  defp build_before do
+    from b in DispatchRun,
+      where: b.work_item_id == parent_as(:queued).work_item_id,
+      where: b.take_in == parent_as(:queued).take_in,
+      where: b.attempt < parent_as(:queued).attempt,
+      where:
+        fragment(
+          "? IS NOT DISTINCT FROM ?",
+          b.work_item_process_id,
+          parent_as(:queued).work_item_process_id
+        ),
+      where: fragment("? IS NOT DISTINCT FROM ?", b.target_id, parent_as(:queued).target_id),
+      order_by: [desc: b.attempt],
+      limit: 1,
+      select: b.environment_ref
   end
 
   # The runs of `ids` in the workspace, each with its run of the queue (`:queued`) and that

@@ -37,8 +37,9 @@ defmodule Apiary.Dispatches.DispatchRun do
   # Each has ended; the lists and pages still read them.
   #
   # `image_requeue` is true for a run queued after the run before it in its take in
-  # ended by an exit that found its image missing from the registry, with one more
-  # attempt in its take in (`Apiary.Dispatches.RunEnd`); false for any other.
+  # ended by an exit that found its image missing from the registry, or by a failed build
+  # of an image that still serves, with one more attempt in its take in
+  # (`Apiary.Dispatches.RunEnd`); false for any other.
   #
   # `state` is `:waiting`, `:claimed`, `:handed_over` or `:ended`. An ended run has its
   # end cause, `end_cause`, and only an ended one has it (`end_causes/0`). `end_detail` is
@@ -270,8 +271,8 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :paused_until, :utc_datetime_usec
     # The change request that a member named for the run, which its documents list and it
     # may write to (`Apiary.Dispatches.WritableChanges`), nil for none. A run that
-    # continues a paused run has the paused run's; any other new run has none. No
-    # changeset casts it.
+    # continues a paused run, or is queued again for its image, has that run's; any other
+    # new run has none. No changeset casts it.
     belongs_to :named_change_request, Apiary.ChangeRequests.ChangeRequest
     # On a run that continues a run whose exit paused it with `model_key_switch`, the end
     # of the window after that exit in which Qory Apiary still records the paused run's

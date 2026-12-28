@@ -11725,12 +11725,14 @@ defmodule Apiary.Stages do
 
   # The runs queued before for the entry of `spec`, in its round, in the take in, and,
   # with `per_target?`, in the target `target_id`. A run that continues a paused run
-  # (`Apiary.Dispatches.requeue_for_pause/2`) is no new run.
+  # (`Apiary.Dispatches.requeue_for_pause/2`) is no new run, and neither is one queued
+  # again for its image (`Apiary.Dispatches.requeue_for_image/1`).
   defp runs_of_entry(work_item, stage, spec, per_target?, target_id) do
     from(d in DispatchRun,
       where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
       where: d.stage_id == ^stage["id"] and d.workflow == ^spec.workflow,
-      where: d.round == ^spec.round and is_nil(d.continues_id) and not is_nil(d.stage_entry)
+      where: d.round == ^spec.round and is_nil(d.continues_id) and not d.image_requeue,
+      where: not is_nil(d.stage_entry)
     )
     |> then(&if(per_target?, do: from(d in &1, where: ^in_target(target_id)), else: &1))
     |> Repo.all()

@@ -1362,7 +1362,9 @@ reads are `Apiary.Targets`'s, the looks `ApiaryWeb.TargetComponents`'s).
     Until then, runs start in the pool's default image." to an instance admin and "Runs
     of this target start in the pool's default image." to anyone else. The card has no
     button: a target's image builds again when its `environment_ref` changes, when the
-    registry has lost it, and when the pool's prebuild image changes.
+    registry has lost it, when the pool's prebuild image changes, and at the first run
+    after it is 7 days old. The line keeps the image and its date while that run builds,
+    and after a build that failed.
   - Its runs and its Network access are the workspace's lists narrowed to it
     (`/runs?target=tg_…`, `/network?target=tg_…`).
   - **Policy**: the target's view of the policy (`ApiaryWeb.PolicyLive.Target`): its

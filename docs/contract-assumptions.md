@@ -551,6 +551,23 @@ image's name and the run's end read the stored architecture, so a default machin
 an instance admin sets after the claim changes none of them. Every claim clears
 `build_over_at`, and a claim of a run that builds nothing clears those columns.
 
+**An image a week old.** A build updates every package of the image, so an image that
+serves is built again once a week. The first claim that would give a run an image whose
+`built_at` is more than 7 days ago gives it the build in its place, while no run builds an
+image of that target and architecture and no build of it failed in the last day
+(`failed_at`). The image stays on its record and serves every other run meanwhile: no run
+is held on that build, and a claim that finds the build lock (below) taken, or that sends
+no `prebuild_image`, gives the image. When the build lands, its image takes the old one's
+place. When it fails, whether the exit has a reason of a build, the build passed its
+limit, the run is lost or it passes its backstop, the record keeps the image beside the
+failure, and the end of the run queues it again as after an image the registry lost
+(below): with the attempt total raised by one, so the work item loses no attempt and its
+stage does not stop, and once. The next claim gives that run the old image. A run that a
+member cancelled is not queued again. A build that ended with no failure recorded, such
+as a cancelled one, waits for no day: the next claim builds. A run that was queued again
+for its image already, or that continues another run, is given the old image and never
+that build, as it could not be queued again at its place.
+
 Before a claim gives a run the build, it takes the build lock of the run's workspace,
 its target and architecture, a transaction-level advisory lock, without waiting
 (`Apiary.Environments.claim_image/4`): a collection listed with the target between two
@@ -783,14 +800,17 @@ at its backstop; for an exit, `lost` when the exit is `lost`, and `failed` when 
 `failed` with a reason of a build: `build_config_missing`, `build_config_refused`,
 `build_commands_failed`, `build_platform_failed`, `prebuilt_image_too_large`,
 `environment_image_missing` or `prebuild_failed`, the code of builds recorded before the
-four that say on whose side the cause is. Any other exit, a refusal, a run whose image
-was recorded, a run whose build was over before its end and a run that stored its report
-before its end record no failure. The record
-keeps its last good build. A run whose `environment_ref` is older than the record's
-image's (`Apiary.Environments.newer_build?/2`) records no failure, and so does a run
+four that say on whose side the cause is. qory ends a run whose build passed the build's
+limit `cancelled` with `timeout`: that is `timed_out` where an image still serves the
+target. Any other exit, a build past its limit where no image serves, a refusal, a run
+whose image was recorded, a run whose build was over before its end and a run that
+stored its report before its end record no failure. The record keeps its last good
+build. A run whose `environment_ref` is older than the record's image's
+(`Apiary.Environments.newer_build?/2`) records no failure, and so does a run
 whose reported image is the record's (`Apiary.Environments.built_by?/2`), whether its
 report came before its end or after it.
-While the run's `environment_ref` is still its collection's, the runs held on the build
+While the run's `environment_ref` is still its collection's and no image serves the target
+on that architecture, the runs held on the build
 then go on (`Apiary.Environments.build_failed/6`): after the first loss of that ref,
 `lost`, while a live pool that serves the workspace runs machines of that architecture,
 whether or not the pool that claimed the run is deleted, the record keeps the ref as
@@ -798,9 +818,10 @@ whether or not the pool that claimed the run is deleted, the record keeps the re
 the build again. A failure (`failed` or `timed_out`), a second loss of the ref, or a
 loss while no live pool serves the workspace on that architecture clears `lost_ref`, and
 the waiting runs of that architecture held for the target end `build_failed`, with the
-outcome `error` (`Apiary.Dispatches.end_held/5`), unless a record of the target's
+outcome `error` (`Apiary.Dispatches.end_held/5`). Where a record of the target's
 collections for that architecture keeps an image of the target from its collection's
-`environment_ref`. A waiting run of the other architecture is left as
+`environment_ref`, no run is held, and the run that built is queued again (An image a week
+old, above). A waiting run of the other architecture is left as
 it is. A run that comes to wait later gives the next claim of a pool of its architecture
 a build again. After an end that records no failure, the runs that were held wait on no
 run: the next claim gives them the image where one was recorded, else gives one of them
@@ -825,18 +846,19 @@ way.
 A claim takes its workspace's run counter in its free, for a lapsed run that waits again
 (`Apiary.Dispatches.Queued.requeue!/2`), before it makes the record of a build, while
 two ends take a record before that counter: the end of a run whose exit says its image
-was missing, for the next run of its take in; and the end of a run that builds, with the
-workflow model, for the next run of its stage. While a run's build is not over and its
-`environment_ref` is still its collection's, no claim of any pool of its architecture
-makes its record; once its build is over or the collection's ref moved on, a claim may
-give another run the build there. So a claim and one of these ends can wait on each
-other, and Postgres refuses one of them (`deadlock_detected`). The records that the end
-of an `environment_image_missing` build clears come after its counter and wait on
-nothing, and a claim takes the build lock without waiting and locks one record at most,
-so neither adds a cycle. The refused side writes nothing and is tried again: a refused
-claim is `503` `unavailable`, and its caller claims again; a refused end is logged, and
-the lost-run check ends the run at its next tick, about 15 seconds later, by the exit
-that is stored (`Apiary.Dispatches.RunEnd.lose/3`). The lost-run check runs on every
+was missing, for the next run of its take in; and the end of a run that builds, for the
+run queued again after it, or, with the workflow model, for the next run of its stage.
+While a run's build is not over and its `environment_ref` is still its collection's, no
+claim of any pool of its architecture makes its record; once its build is over or the
+collection's ref moved on, a claim may give another run the build there. So a claim and
+one of these ends can wait on each other, and Postgres refuses one of them
+(`deadlock_detected`). The records that the end of an `environment_image_missing` build
+clears come after its counter and wait on nothing, and a claim takes the build lock
+without waiting and locks one record at most, so neither adds a cycle. The refused side
+writes nothing and is tried again: a refused claim is `503` `unavailable`, and its
+caller claims again; a refused end is logged, and the lost-run check ends the run at its
+next tick, about 15 seconds later, by the exit that is stored
+(`Apiary.Dispatches.RunEnd.lose/3`). The lost-run check runs on every
 instance; a configuration that turns it off leaves such a run handed over.
 
 When a run of the queue that was handed over ends, its dispatch ends with it,
@@ -896,15 +918,15 @@ so no run is given it again. No build is queued: the next run of the work item's
 is queued with the attempt total raised by one, so the work item loses no attempt:
 attempt 2 of 3 ends, attempt 3 of 4 waits (`dispatch_runs.image_requeue`), and the next
 claim of a pool of its architecture gives it, or the run it is held on, the build of that
-image. The run's explore
-input counts only the runs of the take in that started, so that run's `run` is
-`{"attempt": 2, "of": 3}`, within the explore contract's 1 to 3 of 3. A second
-`image_missing` on a run queued so ends it with no requeue. No run is queued while the
-work item is not in Explore, is in another workspace or at another take in. That end
-first holds the connections and then the collections of those records `FOR SHARE`, by
-id, then the run's work item `FOR UPDATE`, then those records
-`FOR UPDATE`, by collection and then architecture, before the run of the queue. An end
-by the lost-run check that read the
+image. The next run keeps the change request that a member named for the run, and the
+comments that went with it. The run's explore input counts only the runs of the take in
+that started, so that run's `run` is `{"attempt": 2, "of": 3}`, within the explore
+contract's 1 to 3 of 3. A second `image_missing` on a run queued so ends it with no
+requeue. No run is queued while the work item is not in Explore, is in another workspace
+or at another take in. That end first holds the connections and then the collections of
+those records `FOR SHARE`, by id, then the run's work item `FOR UPDATE`, then those
+records `FOR UPDATE`, by collection and then architecture, before the run of the queue.
+An end by the lost-run check that read the
 run before its exit was folded, and so holds none of them, ends nothing; the
 projection's end, or the next check, ends it.
 
