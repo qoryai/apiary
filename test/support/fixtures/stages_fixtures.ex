@@ -396,6 +396,49 @@ defmodule Apiary.StagesFixtures do
     Apiary.Stages.at_row(Repo.get!(WorkItem, work_item.id))
   end
 
+  @doc """
+  A run of the process that starts on a conflict, queued beside `run`, a run of a stage of
+  its work item, in the same target; with `state` `:ended`, it ended since. Needs a work
+  item that the process has placed.
+  """
+  def conflict_run_fixture(%DispatchRun{} = run, state \\ :waiting) do
+    starts_fixture(Repo.get!(Apiary.Organisations.Workspace, run.workspace_id), [
+      %{
+        "id" => "resolve-conflicts",
+        "workflow" => "resolve-conflicts",
+        "when" => %{"event" => "change.conflicted"}
+      }
+    ])
+
+    work_item = Repo.get!(WorkItem, run.work_item_id)
+
+    {:ok, conflict} =
+      Repo.transact(fn ->
+        Apiary.Stages.queue_fact_run(work_item, start_id("resolve-conflicts"),
+          target: run.target_id
+        )
+      end)
+
+    if state == :ended,
+      do:
+        conflict
+        |> Ecto.Changeset.change(state: :ended, end_cause: :superseded)
+        |> Repo.update!(),
+      else: conflict
+  end
+
+  @doc "A waiting run of the queue at the place of `run`, a run of the queue, newer than it."
+  def newer_run_fixture(%DispatchRun{} = run) do
+    Repo.insert!(%{
+      run
+      | id: nil,
+        run_id: Ecto.UUID.generate(),
+        attempt: run.attempt + 1,
+        of: run.of + 1,
+        state: :waiting
+    })
+  end
+
   @doc "The newest run of the queue of the work item."
   def newest_run(%WorkItem{id: id}) do
     Repo.one(

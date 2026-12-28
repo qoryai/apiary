@@ -4754,6 +4754,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Before, it showed a code, such as “did not start: harness_unresolved”.
 <!-- /feature -->
 <!-- feature: factory, workflow_model -->
+- A stage's run whose environment image is missing, or whose weekly build of it failed, is
+  queued again also when another process, such as Resolve conflicts, ran meanwhile. A run
+  that stopped at a usage limit or asked for variables goes on then too. Before, the stage
+  waited for a person.
 - A work item's title with a tag character, such as U+E0067, or with only U+200C and
   U+200D, is left out of a run's documents. Before, the documents had such a title, which
   the integration contract refuses.

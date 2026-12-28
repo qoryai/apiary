@@ -20,6 +20,7 @@ defmodule Apiary.Dispatches.PauseTest do
   alias Apiary.Connections
   alias Apiary.Dispatches.{DispatchRun, Pause}
   alias Apiary.Runs.{Projector, Run, SessionChunk, Transcript}
+  alias Apiary.StagesFixtures
   alias Apiary.WorkItems.WorkItem
 
   @moduletag needs: [:factory, :secrets]
@@ -298,6 +299,41 @@ defmodule Apiary.Dispatches.PauseTest do
 
     next_id = next.id
     assert %DispatchRun{continues_id: ^next_id} = run_of(dispatch_run.work_item_id, 3)
+  end
+
+  describe "beside a run of another process of the work item" do
+    @describetag needs: [:factory, :secrets, :workflow_model]
+
+    setup ctx do
+      queued = StagesFixtures.newest_run(StagesFixtures.taken_in_fixture(ctx.scope))
+      Map.merge(ctx, handed_over(ctx.scope, ctx.key, queued, ctx.given))
+    end
+
+    for {state, cause} <- [waiting: nil, ended: :superseded] do
+      test "a paused run is continued while that run is #{state}", ctx do
+        StagesFixtures.conflict_run_fixture(ctx.dispatch_run, unquote(state))
+        exit!(ctx.run, @paused)
+
+        assert runs_of(ctx.dispatch_run.work_item_id) == [
+                 {1, :ended, :run_ended},
+                 {2, unquote(state), unquote(cause)},
+                 {3, :waiting, nil}
+               ]
+
+        next = run_of(ctx.dispatch_run.work_item_id, 3)
+        assert {next.continues_id, next.list_entry_id} == {ctx.dispatch_run.id, nil}
+      end
+    end
+
+    test "a paused run with a newer run at its place is not continued", ctx do
+      StagesFixtures.newer_run_fixture(ctx.dispatch_run)
+      exit!(ctx.run, @paused)
+
+      assert runs_of(ctx.dispatch_run.work_item_id) == [
+               {1, :ended, :run_ended},
+               {2, :waiting, nil}
+             ]
+    end
   end
 
   test "a paused run of a work item that left Explore is not continued", ctx do
