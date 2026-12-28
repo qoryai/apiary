@@ -41,7 +41,7 @@ defmodule ApiaryWeb.UserLive.ComputersPartTest do
     assert has_element?(view, "#computer-#{key.key_id}", "Logged in")
     assert has_element?(view, "#computer-#{key.key_id}-logged-in")
     # The command stands above the list.
-    assert has_element?(view, "#computers-command ~ #computers-list")
+    assert has_element?(view, "div:has(> #computers-command) ~ #computers-list")
     assert has_element?(view, "#computer-#{key.key_id}", "Last used")
     assert has_element?(view, "#computer-#{key.key_id}-used", "Never")
 
