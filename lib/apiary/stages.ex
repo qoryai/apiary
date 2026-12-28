@@ -15509,6 +15509,22 @@ defmodule Apiary.Stages do
     Map.new(ids, &{&1, Map.get(asked, &1) || by_run[runs[&1]]})
   end
 
+  # running_beside/2 is the name of the stage that a run goes on in, on the first such row
+  # of `rows`, ids of rows of the work item (nil for the taken-in row), other than the one
+  # whose place it carries; nil where none has a run that has not ended. A round of such a
+  # row is refused as `:running` (`Apiary.Dispatches.queue_next/3`).
+  @doc false
+  @spec running_beside(WorkItem.t(), [Ecto.UUID.t() | nil]) :: String.t() | nil
+  def running_beside(%WorkItem{} = work_item, rows) do
+    going = MapSet.new(active_runs(work_item), & &1.work_item_process_id)
+
+    with row when is_binary(row) <-
+           Enum.find(rows, &(&1 != process_row(work_item) and is_binary(&1) and &1 in going)) do
+      at = at_row(work_item, row)
+      Processes.run_stage(Processes.version_for(at), at.stage_id)["name"]
+    end
+  end
+
   # row_run?/1 is whether a run of the queue is one of the row whose place `work_item`
   # carries, as a function of the run: of another process's row, its runs; of the
   # taken-in row, the runs of no other row but a run of the start of another process

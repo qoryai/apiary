@@ -2049,6 +2049,19 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp running(socket, run),
     do: {:running, Map.put(run || %{}, :stage_name, stage_now(socket.assigns.flow))}
 
+  # The refusal of Send: the run that started first is the stage's, or one of another
+  # process that the send would run (`Apiary.Stages.running_beside/2`).
+  defp send_running(%{assigns: %{row: row, item: item}} = socket) do
+    rows =
+      for {at, _act, _noted} <- Map.get(plan(socket, :read), :starts, []),
+          do: Stages.process_row(at)
+
+    case Stages.running_beside(row, rows) do
+      nil -> running(socket, item.run)
+      stage -> {:running, %{stage_name: stage}}
+    end
+  end
+
   # Approve while it is off (`stage_act/3`) opens none.
   defp stage_spend("stage_approve", params, socket) do
     if approve_off?(socket.assigns), do: nil, else: approve_spend(params, socket)
@@ -3214,7 +3227,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
       # The page keeps what it drew: it reads the run's start on its next change.
       :running ->
-        above_send(socket, send_error(running(socket, socket.assigns.item.run)))
+        above_send(socket, send_error(send_running(socket)))
 
       # Reading the work item again would need the artifact store.
       reason ->
@@ -4115,8 +4128,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # What Send sends now, as `Apiary.WorkItems.Feedback.plan/5` counts it. An answer with an
   # error counts too, and where the drafts cannot be read or are refused, what the page shows
   # counts: the click says why. While the reader types (`:typed`), the plan is read again only
-  # where they gave the first answer or comment, or took the last one away: another letter
-  # changes no more than the counts.
+  # where they answered another question, gave the first comment, or took an answer or the
+  # last comment away: another letter changes no more than the counts.
   defp plan(socket, after_change) do
     %{comment: comment, answers: draft} = socket.assigns
 
@@ -4131,9 +4144,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           {answers, wrong}
       end
 
+    answered = Enum.sort(wrong ++ Enum.map(answers, & &1["id"]))
+
     given =
       socket
-      |> counted(wrong ++ Enum.map(answers, & &1["id"]))
+      |> counted(answered)
       |> Map.put(:comments, commented(socket))
 
     ticks = for {id, %{change: true}} <- socket.assigns.changing, do: id
@@ -4141,7 +4156,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     typed =
       {typed?(comment), new_comment?(socket), match?(%{change: true}, socket.assigns.writing)}
 
-    kind = {Map.new(given, fn {what, n} -> {what, n > 0} end), typed, ticks}
+    kind = {Map.new(given, fn {what, n} -> {what, n > 0} end), answered, typed, ticks}
 
     with %{kind: ^kind} = plan when after_change == :typed <- socket.assigns[:plan] do
       # The comments that wait for the stage's gate stay out (`t:Feedback.plan/0`).
