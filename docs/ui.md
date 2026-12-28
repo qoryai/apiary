@@ -295,7 +295,15 @@ place:
   is. Where the block is on the page,
   the card has no "Waits for you" line: the block lists the points. The block has the
   points, the note and the button, and no output of the stage: the stage's tab shows those.
-  An open finding in a point has no finding id. The note under the points has no hint.
+  An open finding in a point has no finding id. Below the points the block lists the
+  findings that sent the work item back to the stage: the blocking findings still open of
+  every return from the later stage that returned it last, on every target, each with its
+  severity, its text and the name of the stage it comes from. Findings that the stage
+  answered as fixed are not listed: the later stage checks them. Accept closes the listed
+  ones as accepted by the member. If one was added or closed after the page was drawn,
+  accept changes nothing and the page reads the stage again. A member's Move back is not
+  such a return, and a paused stage lists none.
+  The note under the points has no hint.
   The card of a stage that waits for a person has two controls: **Go on to** the entry or
   **Accept as it is**, and **Move back**. Move back opens a menu of the
   earlier stages, nearest first, and last the escalated stage, "Build, from its first

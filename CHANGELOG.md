@@ -125,6 +125,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `run.target.change_kinds` lists the kinds of change that the target's adapter lists.
 
 <!-- feature: workflow_model -->
+- A stage that stops after a later stage returned the work item to it lists, under the
+  points, the open blocking findings that sent it back, each with the name of that stage.
+  Findings that the stage answered as fixed are not listed: the later stage checks them.
+  **Go on to** and **Accept as it is** accept the listed ones too, and no other finding of
+  that stage, so they do not return the work item again.
 - At the gate of every stage after the first, a work item's **More** menu has
   **Move back…**, which moves the work item back to an earlier stage, with a note, for a
   member who may decide at the gate.
