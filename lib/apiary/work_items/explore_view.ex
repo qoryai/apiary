@@ -107,8 +107,9 @@ defmodule Apiary.WorkItems.ExploreView do
   # the run; and `answered_by_id` and `answered_at` once a member answered at it;
   # `sent`, true for a run that a send of the review comments at the run before it
   # started, with `sent_by_id`, the member who sent them, and `sent_count`, how many, nil
-  # for any other run; `process`, the workflow of the process that starts besides at take
-  # in whose sessions the run runs alone, nil for a run of the stage. A
+  # for any other run; `after_answers`, whether answers started it (`after_answers?/2`);
+  # `process`, the workflow of the process that starts besides at take in whose sessions
+  # the run runs alone, nil for a run of the stage. A
   # confirmed run's proposal is the version in its confirmation. A run that ended before
   # Explore's runs pushed artifacts shows the proposal in its result, and no questions.
   # `wrote` is the version of the proposal the run pushed, nil for none, with
@@ -957,6 +958,7 @@ defmodule Apiary.WorkItems.ExploreView do
       sent: sent_count != nil,
       sent_by_id: sent_by_id,
       sent_count: sent_count,
+      after_answers: after_answers?(step, ctx),
       process: step.dispatch_run.list_entry_id && step.dispatch_run.workflow,
       wrote: wrote,
       wrote_proposal: wrote_proposal,
@@ -986,6 +988,50 @@ defmodule Apiary.WorkItems.ExploreView do
       [first | _rest] -> %{view | answered_by_id: first.by_id, answered_at: first.at}
       [] -> view
     end
+  end
+
+  # Whether answers started the run `step`, by the newest run before it in its process row
+  # and at its stage: a member answered at that run, or answers started that run and what
+  # started it started `step` too.
+  defp after_answers?(%{dispatch_run: queued} = step, ctx) do
+    before =
+      ctx.current
+      |> Enum.filter(&(&1.take_in == step.take_in and &1.attempt < step.attempt))
+      |> Enum.filter(&same_row?(&1.dispatch_run, queued))
+      |> List.last()
+
+    before != nil and before.dispatch_run.stage_id == queued.stage_id and
+      (answers_of(ctx, before) != [] or
+         (same_start?(before, queued) and after_answers?(before, ctx)))
+  end
+
+  # A run of a process that starts besides at take in has its `list_entry_id`.
+  defp same_row?(before, queued),
+    do:
+      before.work_item_process_id == queued.work_item_process_id and
+        before.list_entry_id == queued.list_entry_id
+
+  # Whether what started the run `before` started `queued` too: `queued` was queued again
+  # for a missing image, a pause or variables, `before` stopped at the same entry of the
+  # stage's sequence, or both were queued at once, each in another target.
+  defp same_start?(before, queued) do
+    queued.image_requeue or queued.continues_id != nil or
+      (stopped?(before) and before.dispatch_run.stage_entry == queued.stage_entry) or
+      beside?(before, queued)
+  end
+
+  # A run that its agent ended with the verdict `escalate` is stored failed, and did not
+  # stop.
+  defp stopped?(step) do
+    Explore.run_state(step) in [:failed, :lost, :cancelled] and
+      not Apiary.Runs.Run.escalated_end?(step.run)
+  end
+
+  defp beside?(before, queued) do
+    ended_at = Explore.ended_at(before)
+
+    before.dispatch_run.target_id != queued.target_id and
+      (is_nil(ended_at) or DateTime.after?(ended_at, queued.queued_at))
   end
 
   defp ended_after_session(%{end_cause: cause} = dispatch_run)

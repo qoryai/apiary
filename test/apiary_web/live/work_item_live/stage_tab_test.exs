@@ -1609,6 +1609,77 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert Explore.status([%{place: :no_result, attempt: 1, of: 3}], true, running) == :shape
     end
 
+    test "the heading has the answers for the run they started and its retries, not after a return",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{}, %{
+        "sequence" => [
+          %{"workflow" => "build-it", "return" => %{"stage" => @shape, "limit" => 2}}
+        ]
+      })
+
+      heading = fn work_item ->
+        {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+        view |> element("#work-item-tab-wait-h") |> render()
+      end
+
+      work_item = waiting!(scope)
+      answers = %{"1" => "The cart.", "2" => "The spring sale."}
+      {:ok, _answered} = WorkItems.answer(scope, work_item, attempt(work_item), answers)
+      assert heading.(work_item) =~ "Shape is queued again, with your answers."
+
+      # The run is lost, and a member runs the stage again.
+      work_item = stopped!(work_item)
+      assert %WorkItem{stage_state: :escalated} = work_item
+
+      {:ok, _again} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @shape)
+
+      assert heading.(work_item) =~ "Shape is queued again, with your answers."
+
+      # That run pauses, and another run continues it.
+      {:ok, continuation} =
+        Repo.transact(fn ->
+          newest_run(work_item)
+          |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+          |> Repo.update!()
+          |> Apiary.Dispatches.requeue_for_pause(nil, nil)
+        end)
+
+      assert continuation.id == newest_run(work_item).id
+      assert heading.(work_item) =~ "Shape is queued again, with your answers."
+
+      # Shape passes, and Build returns the work item to it.
+      work_item = work_item |> end_run!(fn run, _registered -> passed!(run) end) |> reload()
+      {:ok, _approved} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+
+      work_item =
+        work_item
+        |> end_run!(fn run, _registered -> :ok = verdict!(run, "changes-requested") end)
+        |> reload()
+
+      assert %WorkItem{stage_id: @shape, stage_state: :running} = work_item
+      assert heading.(work_item) =~ "Shape is queued."
+    end
+
+    test "the workflow after an accepted stopped run has the heading without the answers",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "sequence" => [%{"workflow" => "shape-a-ticket"}, %{"workflow" => "build-it"}]
+      })
+
+      work_item = waiting!(scope)
+      answers = %{"1" => "The cart.", "2" => "The spring sale."}
+      {:ok, _answered} = WorkItems.answer(scope, work_item, attempt(work_item), answers)
+      work_item = stopped!(work_item)
+
+      {:ok, _accepted} =
+        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @shape)
+
+      assert newest_run(work_item).workflow == "build-it"
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      assert has_element?(view, "#work-item-tab-wait-h", "Shape is queued.")
+    end
+
     test "a member's answer reads the stage's state in both orders", %{scope: scope} do
       work_item = at_shape!(scope)
       current = %{status: :shape, step: %{place: :no_result}}

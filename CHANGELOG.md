@@ -4738,6 +4738,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   stage's end still checks them all.
 - A work item's header and its row in the Work items list say "Resolve conflicts · Running"
   while that run works. Before, they said "Queued" until the run ended.
+- A stage's tab says "Build is running again, with your answers." only for a run that
+  answers started, and for its retries. Before, each later run of the stage had that heading.
 - When a member's approval or accept ends a process that starts another one, the other
   process gets its run at once. Before, it waited until some other run of the work item
   ended.

@@ -70,6 +70,24 @@ defmodule Apiary.WorkItems.ExploreViewTest do
       assert marks.(question) == expected
     end
 
+    test "answers started the run after them, and that run queued again for its image", ctx do
+      explore_run_fixture(ctx.work_item, result: questions_result(["Which basket?"]))
+      {:ok, item} = WorkItems.answer(ctx.scope, ctx.work_item, 1, %{"1" => "At checkout."})
+      assert %{attempt: 2, after_answers: true} = WorkItems.explore(ctx.scope, item).run
+
+      queued = Repo.get_by!(DispatchRun, work_item_id: item.id, attempt: 2)
+
+      {:ok, _next} =
+        Repo.transact(fn ->
+          queued
+          |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+          |> Repo.update!()
+          |> Apiary.Dispatches.requeue_for_image()
+        end)
+
+      assert %{attempt: 3, after_answers: true} = WorkItems.explore(ctx.scope, item).run
+    end
+
     test "a run with questions: its questions by position, then answered, its answers and who gave them",
          ctx do
       asked =
